@@ -58,6 +58,25 @@ export type CutlistBuildOptions = {
   backingThickness: number;
   doorCount: number;
   drawerCount: number;
+  fullDrawerCount: number;
+  halfDrawerCount: number;
+  drawerHeight: number;
+  drawerRunnerClearance: number;
+  drawerWidthClearance: number;
+  drawerBottomThickness: number;
+  fullFixedShelfCount: number;
+  fullLooseShelfCount: number;
+  halfFixedShelfCount: number;
+  halfLooseShelfCount: number;
+  shelfVerticalHeights: number[];
+  backPanelThickness: number;
+  skirtingHeight: number;
+  skirtingType: 'none' | 'front' | 'front_side' | 'front_both';
+  fillerHeight: number;
+  fillerWidth: number;
+  fillerQuantity: number;
+  shutterCount: number;
+  shutterSide: 'none' | 'both' | 'left' | 'right';
   construction: 'box' | 'frame';
   grain: 'length' | 'width' | 'free';
   edgeBandThickness: number;
@@ -113,6 +132,25 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   backingThickness: 6,
   doorCount: 2,
   drawerCount: 0,
+  fullDrawerCount: 0,
+  halfDrawerCount: 0,
+  drawerHeight: 200,
+  drawerRunnerClearance: 50,
+  drawerWidthClearance: 40,
+  drawerBottomThickness: 9,
+  fullFixedShelfCount: 0,
+  fullLooseShelfCount: 0,
+  halfFixedShelfCount: 0,
+  halfLooseShelfCount: 0,
+  shelfVerticalHeights: [],
+  backPanelThickness: 6,
+  skirtingHeight: 100,
+  skirtingType: 'none',
+  fillerHeight: 2100,
+  fillerWidth: 75,
+  fillerQuantity: 0,
+  shutterCount: 0,
+  shutterSide: 'none',
   construction: 'box',
   grain: 'length',
   edgeBandThickness: 0.8,
@@ -313,10 +351,10 @@ export function createCutlistPanel(
     quantity: Math.max(0, Math.round(quantity * Math.max(1, cabinetCount))),
     material:
       name === 'Back panel'
-        ? `${options.backingThickness} mm backing panel`
+        ? `${options.backPanelThickness} mm backing panel`
         : `${options.plyThickness} mm plywood`,
     thickness:
-      name === 'Back panel' ? options.backingThickness : options.plyThickness,
+      name === 'Back panel' ? options.backPanelThickness : options.plyThickness,
     edge:
       edge === '0.8 mm edge band'
         ? `${options.edgeBandThickness} mm edge band`
@@ -331,7 +369,8 @@ export function createCutlistPanel(
     outerLaminateThickness: options.outerLaminateThickness,
     laminateApplication: options.laminateApplication,
     matchLaminateSides: options.matchLaminateSides,
-    backingThickness: options.backingThickness,
+    backingThickness:
+      name === 'Back panel' ? options.backPanelThickness : options.backingThickness,
     construction: options.construction,
     hardware: options.hardware,
     finish: options.finish,
@@ -339,6 +378,54 @@ export function createCutlistPanel(
     hardwareItems: manufacturing.hardwareItems,
     machining: manufacturing.machining,
   };
+}
+
+export function cutlistShelfPanels(
+  item: CutlistItem,
+  dimensions: { width: number; height: number; depth: number },
+  cabinetCount: number,
+  buildOptions: Partial<CutlistBuildOptions> = {},
+): CutlistPanel[] {
+  const options = resolveCutlistOptions(buildOptions);
+  const count = Math.max(1, Math.round(cabinetCount));
+  const width = Math.max(50, dimensions.width - 2 * options.plyThickness);
+  const depth = Math.max(50, dimensions.depth);
+  const rows: CutlistPanel[] = [];
+  const addShelves = (prefix: string, name: string, quantity: number, shelfWidth: number) => {
+    for (let index = 1; index <= quantity; index += 1) {
+      rows.push(
+        createCutlistPanel(
+          item,
+          name,
+          `${item.key.toUpperCase()}-${prefix}-${index}`,
+          shelfWidth,
+          depth,
+          count,
+          1,
+          options,
+        ),
+      );
+    }
+  };
+  addShelves('SF-F', 'Full fixed shelf', options.fullFixedShelfCount, width);
+  addShelves('SF-L', 'Full loose shelf', options.fullLooseShelfCount, width);
+  addShelves('SH-F', 'Half fixed shelf', options.halfFixedShelfCount, width / 2);
+  addShelves('SH-L', 'Half loose shelf', options.halfLooseShelfCount, width / 2);
+  options.shelfVerticalHeights.forEach((shelfHeight, index) => {
+    rows.push(
+      createCutlistPanel(
+        item,
+        'Half shelf vertical support',
+        `${item.key.toUpperCase()}-V-SH-${index + 1}`,
+        shelfHeight,
+        depth,
+        count,
+        1,
+        options,
+      ),
+    );
+  });
+  return rows;
 }
 
 export function cutlistDrawerPanels(
@@ -351,55 +438,129 @@ export function cutlistDrawerPanels(
   const count = Math.max(1, Math.round(cabinetCount));
   const width = Math.max(0, dimensions.width);
   const depth = Math.max(0, dimensions.depth);
-  const drawerHeight = Math.max(50, options.deductions.drawerHeightDeduction);
-  const drawerWidth = Math.max(
-    50,
-    width - options.deductions.drawerChannelDeduction,
+  const drawerHeight = Math.max(50, options.drawerHeight);
+  const fullCount = Math.max(
+    0,
+    Math.round(options.fullDrawerCount || options.drawerCount),
   );
-  const drawerDepth = Math.max(
-    50,
-    depth - options.deductions.drawerDepthDeduction,
-  );
+  const halfCount = Math.max(0, Math.round(options.halfDrawerCount));
+  const innerWidth = Math.max(50, width - 2 * options.plyThickness);
+  const drawerDepth = Math.max(50, depth - options.drawerRunnerClearance);
   const rows: CutlistPanel[] = [];
-  for (let index = 0; index < options.drawerCount; index += 1) {
-    const number = index + 1;
-    rows.push(
-      createCutlistPanel(
+  const addDrawer = (prefix: string, number: number, openingWidth: number) => {
+    const drawerWidth = Math.max(50, openingWidth);
+    const drawerBoxWidth = Math.max(
+      50,
+      openingWidth - 2 * options.plyThickness - options.drawerWidthClearance,
+    );
+    const createDrawerPart = (
+      name: string,
+      code: string,
+      length: number,
+      panelWidth: number,
+      quantity: number,
+      thickness = options.plyThickness,
+      laminateOverride?: string,
+    ) => {
+      const panel = createCutlistPanel(
         item,
-        `Drawer ${number} front`,
-        `${item.key.toUpperCase()}-DR${number}-FRONT`,
+        name,
+        code,
+        length,
+        panelWidth,
+        quantity,
+        count,
+        options,
+      );
+      return {
+        ...panel,
+        thickness,
+        material: `${thickness} mm plywood`,
+        innerLaminate: laminateOverride ?? panel.innerLaminate,
+        outerLaminate: laminateOverride ?? panel.outerLaminate,
+      };
+    };
+    rows.push(
+      createDrawerPart(
+        'Drawer front (box)',
+        `${item.key.toUpperCase()}-${prefix}${number}-FRONT`,
         drawerHeight,
         drawerWidth,
         1,
-        count,
-        options,
       ),
-      createCutlistPanel(
-        item,
-        `Drawer ${number} side`,
-        `${item.key.toUpperCase()}-DR${number}-SIDE`,
+      createDrawerPart(
+        'Drawer back',
+        `${item.key.toUpperCase()}-${prefix}${number}-BACK`,
+        drawerHeight,
+        drawerBoxWidth,
+        1,
+      ),
+      createDrawerPart(
+        'Drawer side',
+        `${item.key.toUpperCase()}-${prefix}${number}-SIDE`,
         drawerDepth,
-        Math.max(50, drawerHeight - options.deductions.drawerBottomDeduction),
+        drawerHeight,
         2,
-        count,
-        options,
       ),
+      createDrawerPart(
+        'Drawer bottom',
+        `${item.key.toUpperCase()}-${prefix}${number}-BOTTOM`,
+        drawerBoxWidth,
+        drawerDepth,
+        1,
+        options.drawerBottomThickness,
+      ),
+      createDrawerPart(
+        'Drawer fascia',
+        `${item.key.toUpperCase()}-${prefix}${number}-FASCIA`,
+        drawerHeight,
+        openingWidth,
+        1,
+        options.plyThickness,
+        options.outerLaminate,
+      ),
+    );
+  };
+  for (let index = 1; index <= fullCount; index += 1) {
+    addDrawer('DF', index, innerWidth);
+  }
+  for (let index = 1; index <= halfCount; index += 1) {
+    addDrawer('DH', index, innerWidth / 2);
+  }
+  return rows;
+}
+
+export function cutlistAccessoryPanels(
+  item: CutlistItem,
+  dimensions: { width: number; height: number; depth: number },
+  cabinetCount: number,
+  buildOptions: Partial<CutlistBuildOptions> = {},
+): CutlistPanel[] {
+  const options = resolveCutlistOptions(buildOptions);
+  const count = Math.max(1, Math.round(cabinetCount));
+  const rows: CutlistPanel[] = [];
+  if (options.skirtingHeight > 0 && options.skirtingType !== 'none') {
+    rows.push(
       createCutlistPanel(
         item,
-        `Drawer ${number} back`,
-        `${item.key.toUpperCase()}-DR${number}-BACK`,
-        drawerWidth,
-        Math.max(50, drawerHeight - options.deductions.drawerBottomDeduction),
+        'Skirting',
+        `${item.key.toUpperCase()}-SKIRTING`,
+        dimensions.width,
+        options.skirtingHeight,
         1,
         count,
         options,
       ),
+    );
+  }
+  for (let index = 1; index <= options.fillerQuantity; index += 1) {
+    rows.push(
       createCutlistPanel(
         item,
-        `Drawer ${number} bottom`,
-        `${item.key.toUpperCase()}-DR${number}-BOTTOM`,
-        drawerWidth,
-        drawerDepth,
+        'Filler',
+        `${item.key.toUpperCase()}-FILLER-${index}`,
+        options.fillerHeight,
+        options.fillerWidth,
         1,
         count,
         options,
@@ -428,7 +589,7 @@ export function cutlistPanels(
     panelWidth: number,
     quantity: number,
     edge = '0.8 mm edge band',
-    grain: CutlistPanel['grain'] = options.grain,
+    grain?: CutlistPanel['grain'],
   ): CutlistPanel => {
     const cleared = applyPanelClearance(
       item.key,
@@ -463,10 +624,10 @@ export function cutlistPanels(
       ),
       material:
         name === 'Back panel'
-          ? `${options.backingThickness} mm backing panel`
+          ? `${options.backPanelThickness} mm backing panel`
           : `${options.plyThickness} mm plywood`,
       thickness:
-        name === 'Back panel' ? options.backingThickness : options.plyThickness,
+        name === 'Back panel' ? options.backPanelThickness : options.plyThickness,
       edge:
         edge === '0.8 mm edge band'
           ? `${options.edgeBandThickness} mm edge band`
@@ -481,7 +642,8 @@ export function cutlistPanels(
       outerLaminateThickness: options.outerLaminateThickness,
       laminateApplication: options.laminateApplication,
       matchLaminateSides: options.matchLaminateSides,
-      backingThickness: options.backingThickness,
+      backingThickness:
+        name === 'Back panel' ? options.backPanelThickness : options.backingThickness,
       construction: options.construction,
       hardware: options.hardware,
       finish: options.finish,
