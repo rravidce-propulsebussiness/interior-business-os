@@ -64,6 +64,22 @@ export type CutlistBuildOptions = {
   hardware: string;
   finish: string;
   deductions: CutlistDeductions;
+  laminateLibrary: string[];
+  globalGrain: boolean;
+  panelGrainRules: Record<string, CutlistGrainRule>;
+  panelClearanceRules: Record<string, PanelClearanceRule[]>;
+  trimAllowance: number;
+  sawKerf: number;
+};
+
+export type CutlistGrainRule = 'any' | 'length' | 'width' | 'free';
+
+export type PanelClearanceRule = {
+  name: string;
+  L: number;
+  W: number;
+  Lply: number;
+  Wply: number;
 };
 
 export type CutlistDeductions = {
@@ -103,6 +119,20 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   hardware: 'Standard hardware',
   finish: 'Laminate',
   deductions: DEFAULT_CUTLIST_DEDUCTIONS,
+  laminateLibrary: [
+    'White 280 laminate',
+    'Grey laminate',
+    'Oak laminate',
+    'Walnut laminate',
+    'Acrylic white',
+    'PU paint',
+    'None / paint grade',
+  ],
+  globalGrain: true,
+  panelGrainRules: {},
+  panelClearanceRules: {},
+  trimAllowance: 10,
+  sawKerf: 3,
 };
 
 export const CUTLIST_ITEMS: readonly CutlistItem[] = [
@@ -188,6 +218,20 @@ export function resolveCutlistOptions(
       ...DEFAULT_CUTLIST_DEDUCTIONS,
       ...buildOptions.deductions,
     },
+    laminateLibrary: Array.from(
+      new Set([
+        ...DEFAULT_CUTLIST_OPTIONS.laminateLibrary,
+        ...(buildOptions.laminateLibrary ?? []),
+      ]),
+    ),
+    panelGrainRules: {
+      ...DEFAULT_CUTLIST_OPTIONS.panelGrainRules,
+      ...buildOptions.panelGrainRules,
+    },
+    panelClearanceRules: {
+      ...DEFAULT_CUTLIST_OPTIONS.panelClearanceRules,
+      ...buildOptions.panelClearanceRules,
+    },
   };
   return options.matchLaminateSides
     ? {
@@ -196,6 +240,38 @@ export function resolveCutlistOptions(
         outerLaminateThickness: options.innerLaminateThickness,
       }
     : options;
+}
+
+function panelRuleKey(itemKey: CutlistItemKey, code: string) {
+  return `${itemKey}:${code}`;
+}
+
+function applyPanelClearance(
+  itemKey: CutlistItemKey,
+  code: string,
+  length: number,
+  width: number,
+  options: CutlistBuildOptions,
+) {
+  const rules = options.panelClearanceRules[panelRuleKey(itemKey, code)] ?? [];
+  return rules.reduce(
+    (size, rule) => ({
+      length: Math.max(0, size.length - rule.L - rule.Lply * options.plyThickness),
+      width: Math.max(0, size.width - rule.W - rule.Wply * options.plyThickness),
+    }),
+    { length, width },
+  );
+}
+
+function resolvePanelGrain(
+  itemKey: CutlistItemKey,
+  code: string,
+  options: CutlistBuildOptions,
+): CutlistPanel['grain'] {
+  if (!options.globalGrain) return 'free';
+  const rule = options.panelGrainRules[panelRuleKey(itemKey, code)];
+  if (rule === 'any' || !rule) return options.grain;
+  return rule;
 }
 
 export function createCutlistPanel(
@@ -211,8 +287,15 @@ export function createCutlistPanel(
   grain?: CutlistPanel['grain'],
 ): CutlistPanel {
   const options = resolveCutlistOptions(buildOptions);
-  const normalizedLength = Math.max(0, Math.round(length));
-  const normalizedWidth = Math.max(0, Math.round(panelWidth));
+  const cleared = applyPanelClearance(
+    item.key,
+    code,
+    Math.max(0, Math.round(length)),
+    Math.max(0, Math.round(panelWidth)),
+    options,
+  );
+  const normalizedLength = cleared.length;
+  const normalizedWidth = cleared.width;
   const manufacturing = manufacturingForPanel(
     item.key,
     name,
@@ -238,7 +321,10 @@ export function createCutlistPanel(
       edge === '0.8 mm edge band'
         ? `${options.edgeBandThickness} mm edge band`
         : edge,
-    grain: name === 'Back panel' ? 'none' : grain ?? options.grain,
+    grain:
+      name === 'Back panel'
+        ? 'none'
+        : grain ?? resolvePanelGrain(item.key, code, options),
     innerLaminate: options.innerLaminate,
     innerLaminateThickness: options.innerLaminateThickness,
     outerLaminate: options.outerLaminate,
@@ -344,8 +430,15 @@ export function cutlistPanels(
     edge = '0.8 mm edge band',
     grain: CutlistPanel['grain'] = options.grain,
   ): CutlistPanel => {
-    const normalizedLength = Math.round(length);
-    const normalizedWidth = Math.round(panelWidth);
+    const cleared = applyPanelClearance(
+      item.key,
+      code,
+      Math.max(0, Math.round(length)),
+      Math.max(0, Math.round(panelWidth)),
+      options,
+    );
+    const normalizedLength = cleared.length;
+    const normalizedWidth = cleared.width;
     const manufacturing = manufacturingForPanel(
       item.key,
       name,
@@ -378,7 +471,10 @@ export function cutlistPanels(
         edge === '0.8 mm edge band'
           ? `${options.edgeBandThickness} mm edge band`
           : edge,
-      grain: name === 'Back panel' ? 'none' : grain,
+      grain:
+        name === 'Back panel'
+          ? 'none'
+          : grain ?? resolvePanelGrain(item.key, code, options),
       innerLaminate: options.innerLaminate,
       innerLaminateThickness: options.innerLaminateThickness,
       outerLaminate: options.outerLaminate,

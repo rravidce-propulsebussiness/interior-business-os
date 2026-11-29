@@ -11,6 +11,7 @@ import {
   type CutlistItemKey,
   type CutlistPanel,
   type CutlistBuildOptions,
+  type PanelClearanceRule,
 } from './interior-cutlist';
 import {
   BOARD_SIZES,
@@ -24,6 +25,22 @@ import type {
 import { buildFactoryLabels } from './factory-labels';
 
 const STORAGE_KEY = 'business-os-interior-cutlist-v1';
+const DEFAULT_PANEL_CODES: Record<CutlistItemKey, string[]> = {
+  wardrobe: ['WR-SIDE', 'WR-TOP', 'WR-SHELF', 'WR-SHUTTER'],
+  kitchen_base: ['KB-SIDE', 'KB-SHUTTER', 'KB-BOTTOM', 'KB-SHELF'],
+  kitchen_platform: ['KP-SIDE', 'KP-BOTTOM', 'KP-DIVIDER', 'KP-SHUTTER'],
+  kitchen_overhead: ['KO-SIDE', 'KO-TOP', 'KO-SHELF', 'KO-SHUTTER'],
+  kitchen_loft: ['KL-SIDE', 'KL-TOP', 'KL-SHUTTER'],
+  loft: ['LF-SIDE', 'LF-TOP', 'LF-SHUTTER'],
+  individual: ['IND-SIDE', 'IND-TOP', 'IND-SHELF', 'IND-SHUTTER'],
+  crockery: ['CR-SIDE', 'CR-TOP', 'CR-SHELF', 'CR-SHUTTER', 'CR-GLASS'],
+  overhead: ['OH-SIDE', 'OH-TOP', 'OH-SHELF', 'OH-SHUTTER'],
+  tall_unit: ['TU-SIDE', 'TU-TOP', 'TU-SHELF', 'TU-SHUTTER'],
+  shoe_unit: ['SH-SIDE', 'SH-TOP', 'SH-SHELF', 'SH-SHUTTER'],
+  tv_unit: ['TV-SIDE', 'TV-TOP', 'TV-SHELF', 'TV-BACK', 'TV-DRAWER'],
+  pooja_unit: ['PJ-SIDE', 'PJ-TOP', 'PJ-SHELF', 'PJ-SHUTTER'],
+  study_unit: ['ST-SIDE', 'ST-TOP', 'ST-SHELF', 'ST-SHUTTER'],
+};
 
 export function InteriorCutlistWorkspace({
   canCreate,
@@ -41,6 +58,15 @@ export function InteriorCutlistWorkspace({
   const [singlePanelLength, setSinglePanelLength] = useState(600);
   const [singlePanelWidth, setSinglePanelWidth] = useState(300);
   const [singlePanelQuantity, setSinglePanelQuantity] = useState(1);
+  const [newLaminate, setNewLaminate] = useState('');
+  const [settingsPanelCode, setSettingsPanelCode] = useState('');
+  const [clearanceDraft, setClearanceDraft] = useState<PanelClearanceRule>({
+    name: 'Custom clearance',
+    L: 0,
+    W: 0,
+    Lply: 0,
+    Wply: 0,
+  });
   const [buildOptions, setBuildOptions] = useState<CutlistBuildOptions>(
     DEFAULT_CUTLIST_OPTIONS,
   );
@@ -57,8 +83,15 @@ export function InteriorCutlistWorkspace({
   const board =
     BOARD_SIZES.find((entry) => entry.key === boardKey) ?? BOARD_SIZES[0]!;
   const layout = useMemo(
-    () => optimizeBoardLayout(panels, board, 10, 3, allowRotation),
-    [allowRotation, board, panels],
+    () =>
+      optimizeBoardLayout(
+        panels,
+        board,
+        buildOptions.trimAllowance,
+        buildOptions.sawKerf,
+        allowRotation,
+      ),
+    [allowRotation, board, buildOptions.sawKerf, buildOptions.trimAllowance, panels],
   );
   const factoryLabels = useMemo(() => buildFactoryLabels(layout), [layout]);
 
@@ -146,6 +179,72 @@ export function InteriorCutlistWorkspace({
     );
   };
   const totalPanels = panels.reduce((sum, row) => sum + row.quantity, 0);
+  const panelCodes = Array.from(
+    new Set([
+      ...(DEFAULT_PANEL_CODES[itemKey] ?? []),
+      ...panels.filter((row) => row.item === item.label).map((row) => row.code),
+    ]),
+  );
+  const activeSettingsPanelCode = settingsPanelCode || panelCodes[0]!;
+  const activeClearanceKey = `${itemKey}:${activeSettingsPanelCode}`;
+  const activeClearances = buildOptions.panelClearanceRules[activeClearanceKey] ?? [];
+  const addLaminate = () => {
+    const value = newLaminate.trim();
+    if (!value) return;
+    setBuildOptions((current) => ({
+      ...current,
+      laminateLibrary: Array.from(new Set([...current.laminateLibrary, value])),
+    }));
+    setNewLaminate('');
+  };
+  const addClearanceRule = () => {
+    setBuildOptions((current) => ({
+      ...current,
+      panelClearanceRules: {
+        ...current.panelClearanceRules,
+        [activeClearanceKey]: [
+          ...(current.panelClearanceRules[activeClearanceKey] ?? []),
+          {
+            ...clearanceDraft,
+            name: clearanceDraft.name.trim() || 'Custom clearance',
+            L: Math.max(0, clearanceDraft.L),
+            W: Math.max(0, clearanceDraft.W),
+            Lply: Math.max(0, clearanceDraft.Lply),
+            Wply: Math.max(0, clearanceDraft.Wply),
+          },
+        ],
+      },
+    }));
+  };
+  const updateClearanceRule = (
+    index: number,
+    field: keyof PanelClearanceRule,
+    value: string,
+  ) => {
+    setBuildOptions((current) => ({
+      ...current,
+      panelClearanceRules: {
+        ...current.panelClearanceRules,
+        [activeClearanceKey]: activeClearances.map((rule, rowIndex) =>
+          rowIndex === index
+            ? {
+                ...rule,
+                [field]: field === 'name' ? value : Math.max(0, Number(value)),
+              }
+            : rule,
+        ),
+      },
+    }));
+  };
+  const removeClearanceRule = (index: number) => {
+    setBuildOptions((current) => ({
+      ...current,
+      panelClearanceRules: {
+        ...current.panelClearanceRules,
+        [activeClearanceKey]: activeClearances.filter((_, rowIndex) => rowIndex !== index),
+      },
+    }));
+  };
   const manufacturingSummary = useMemo(() => {
     const hardware = new Map<string, HardwareInstruction>();
     const machining = new Map<string, MachiningOperation & { quantity: number }>();
@@ -483,10 +582,9 @@ export function InteriorCutlistWorkspace({
                   }))
                 }
               >
-                <option>White 280 laminate</option>
-                <option>Grey laminate</option>
-                <option>Oak laminate</option>
-                <option>None / paint grade</option>
+                {buildOptions.laminateLibrary.map((laminate) => (
+                  <option key={laminate}>{laminate}</option>
+                ))}
               </select>
             </label>
             <label className="boq-stage-field">
@@ -524,11 +622,9 @@ export function InteriorCutlistWorkspace({
                   }))
                 }
               >
-                <option>White 280 laminate</option>
-                <option>Oak laminate</option>
-                <option>Walnut laminate</option>
-                <option>Acrylic white</option>
-                <option>PU paint</option>
+                {buildOptions.laminateLibrary.map((laminate) => (
+                  <option key={laminate}>{laminate}</option>
+                ))}
               </select>
             </label>
             <label className="boq-stage-field">
@@ -654,6 +750,146 @@ export function InteriorCutlistWorkspace({
                   />
                 </label>
               ))}
+            </div>
+            <div className="interior-cutlist-settings-group">
+              <h3>Project cut settings</h3>
+              <div className="interior-cutlist-settings-grid">
+                <label className="boq-stage-field">
+                  <span>Global grain rules</span>
+                  <select
+                    value={buildOptions.globalGrain ? 'ON' : 'OFF'}
+                    onChange={(event) =>
+                      setBuildOptions((current) => ({
+                        ...current,
+                        globalGrain: event.target.value === 'ON',
+                      }))
+                    }
+                  >
+                    <option value="ON">ON</option>
+                    <option value="OFF">OFF</option>
+                  </select>
+                </label>
+                <label className="boq-stage-field">
+                  <span>Trim allowance (mm)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={buildOptions.trimAllowance}
+                    onChange={(event) =>
+                      setBuildOptions((current) => ({
+                        ...current,
+                        trimAllowance: Math.max(0, Number(event.target.value)),
+                      }))
+                    }
+                  />
+                </label>
+                <label className="boq-stage-field">
+                  <span>Saw kerf (mm)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={buildOptions.sawKerf}
+                    onChange={(event) =>
+                      setBuildOptions((current) => ({
+                        ...current,
+                        sawKerf: Math.max(0, Number(event.target.value)),
+                      }))
+                    }
+                  />
+                </label>
+              </div>
+            </div>
+            <div className="interior-cutlist-settings-group">
+              <h3>Laminate library</h3>
+              <div className="interior-cutlist-settings-inline">
+                <input
+                  value={newLaminate}
+                  placeholder="Add laminate / colour name"
+                  onChange={(event) => setNewLaminate(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') addLaminate();
+                  }}
+                />
+                <button className="boq-stage-outline" type="button" onClick={addLaminate}>
+                  + Add laminate
+                </button>
+              </div>
+              <div className="interior-cutlist-chip-list">
+                {buildOptions.laminateLibrary.map((laminate) => (
+                  <span key={laminate}>{laminate}</span>
+                ))}
+              </div>
+            </div>
+            <div className="interior-cutlist-settings-group">
+              <h3>Panel grain direction</h3>
+              <div className="interior-cutlist-settings-grid">
+                <label className="boq-stage-field">
+                  <span>Panel</span>
+                  <select
+                    value={activeSettingsPanelCode}
+                    onChange={(event) => setSettingsPanelCode(event.target.value)}
+                  >
+                    {panelCodes.map((code) => (
+                      <option key={code}>{code}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="boq-stage-field">
+                  <span>Direction</span>
+                  <select
+                    value={buildOptions.panelGrainRules[activeClearanceKey] ?? 'any'}
+                    onChange={(event) =>
+                      setBuildOptions((current) => ({
+                        ...current,
+                        panelGrainRules: {
+                          ...current.panelGrainRules,
+                          [activeClearanceKey]: event.target.value as CutlistBuildOptions['grain'] | 'any',
+                        },
+                      }))
+                    }
+                  >
+                    <option value="any">Any / use global</option>
+                    <option value="length">Length</option>
+                    <option value="width">Width</option>
+                    <option value="free">Free / optimize</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div className="interior-cutlist-settings-group">
+              <h3>Panel clearances</h3>
+              <div className="interior-cutlist-settings-grid interior-cutlist-clearance-head">
+                <label className="boq-stage-field">
+                  <span>Panel</span>
+                  <select
+                    value={activeSettingsPanelCode}
+                    onChange={(event) => setSettingsPanelCode(event.target.value)}
+                  >
+                    {panelCodes.map((code) => (
+                      <option key={code}>{code}</option>
+                    ))}
+                  </select>
+                </label>
+                <span>L −</span><span>W −</span><span>L × ply</span><span>W × ply</span>
+              </div>
+              <div className="interior-cutlist-clearance-list">
+                {activeClearances.map((rule, index) => (
+                  <div className="interior-cutlist-clearance-row" key={`${rule.name}-${index}`}>
+                    <input value={rule.name} onChange={(event) => updateClearanceRule(index, 'name', event.target.value)} aria-label="Clearance name" />
+                    {(['L', 'W', 'Lply', 'Wply'] as const).map((field) => (
+                      <input key={field} type="number" min="0" value={rule[field]} onChange={(event) => updateClearanceRule(index, field, event.target.value)} aria-label={`${field} clearance`} />
+                    ))}
+                    <button className="boq-stage-outline" type="button" onClick={() => removeClearanceRule(index)}>Remove</button>
+                  </div>
+                ))}
+              </div>
+              <div className="interior-cutlist-clearance-row interior-cutlist-clearance-draft">
+                <input value={clearanceDraft.name} onChange={(event) => setClearanceDraft((current) => ({ ...current, name: event.target.value }))} aria-label="New clearance name" />
+                {(['L', 'W', 'Lply', 'Wply'] as const).map((field) => (
+                  <input key={field} type="number" min="0" value={clearanceDraft[field]} onChange={(event) => setClearanceDraft((current) => ({ ...current, [field]: Math.max(0, Number(event.target.value)) }))} aria-label={`New ${field} clearance`} />
+                ))}
+                <button className="boq-stage-outline" type="button" onClick={addClearanceRule}>+ Add rule</button>
+              </div>
             </div>
           </details>
           <div className="interior-cutlist-single-panel">
