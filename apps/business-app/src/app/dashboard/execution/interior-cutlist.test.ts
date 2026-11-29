@@ -116,6 +116,16 @@ describe('interior cutlist generators', () => {
     expect(instructions.hardwareItems.map((item) => item.type)).toContain('minifix');
     expect(instructions.machining.filter((item) => item.operation === 'Minifix cam hole')).toHaveLength(4);
 
+    const shelf = manufacturingForPanel(
+      'wardrobe',
+      'Shelf',
+      1164,
+      560,
+      DEFAULT_CUTLIST_OPTIONS,
+    );
+    expect(shelf.machining.filter((item) => item.operation === 'Minifix connector hole')).toHaveLength(2);
+    expect(shelf.machining.filter((item) => item.operation === 'Shelf pin hole')).toHaveLength(4);
+
     const shutter = manufacturingForPanel(
       'wardrobe',
       'Shutter',

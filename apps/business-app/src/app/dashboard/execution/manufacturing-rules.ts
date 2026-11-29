@@ -75,13 +75,15 @@ export function manufacturingForPanel(
     panelName.toLowerCase().includes('bottom');
 
   if (isSide || isTopBottom || isShelf) {
-    const camCount = isSide ? 4 : 2;
-    addHardware(
-      'minifix',
-      'Minifix cam + connector set',
-      camCount,
-      'Cam body and connector positions; verify fitting brand before production.',
-    );
+    const camCount = isSide ? 4 : 0;
+    if (camCount) {
+      addHardware(
+        'minifix',
+        'Minifix cam body',
+        camCount,
+        'Default 15 mm cam body; verify fitting brand before production.',
+      );
+    }
     for (let index = 0; index < camCount; index += 1) {
       const x = camCount === 4
         ? index % 2 === 0 ? 80 : Math.max(80, length - 80)
@@ -101,6 +103,34 @@ export function manufacturingForPanel(
         ),
       );
     }
+    if (isTopBottom || isShelf) {
+      addHardware(
+        'minifix',
+        'Minifix connector screw',
+        2,
+        'Mating connector holes for the side-panel cam bodies.',
+      );
+      machining.push(
+        drill(
+          'Minifix connector hole',
+          40,
+          width / 2,
+          5,
+          12,
+          'left',
+          'Default 5 mm connector drilling; set the edge offset from the fitting datasheet.',
+        ),
+        drill(
+          'Minifix connector hole',
+          Math.max(40, length - 40),
+          width / 2,
+          5,
+          12,
+          'right',
+          'Default 5 mm connector drilling; set the edge offset from the fitting datasheet.',
+        ),
+      );
+    }
   }
 
   if (isShelf) {
@@ -110,9 +140,16 @@ export function manufacturingForPanel(
       4,
       'System 32 shelf support pattern; 5 mm drilling.',
     );
-    for (const y of [37, Math.max(37, width - 37)]) {
+    for (const position of [
+      [37, 37],
+      [37, Math.max(37, width - 37)],
+      [Math.max(37, length - 37), 37],
+      [Math.max(37, length - 37), Math.max(37, width - 37)],
+    ]) {
+      const x = position[0] ?? 0;
+      const y = position[1] ?? 0;
       machining.push(
-        drill('Shelf pin hole', length / 2, y, 5, 12, 'front', '32 mm system spacing'),
+        drill('Shelf pin hole', x, y, 5, 12, 'front', 'System 32 shelf support pattern'),
       );
     }
   }
@@ -135,7 +172,7 @@ export function manufacturingForPanel(
           35,
           y,
           35,
-          12.5,
+          11,
           'back',
           '35 mm cup drilling; set hinge offset from the door edge.',
         ),
