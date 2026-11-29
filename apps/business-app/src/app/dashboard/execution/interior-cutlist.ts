@@ -81,6 +81,11 @@ export type CutlistBuildOptions = {
   fillerWidth: number;
   fillerType: 'left' | 'right' | 'top' | 'center';
   fillerQuantity: number;
+  centerVerticalCount: number;
+  tieCount: number;
+  tieHeight: number;
+  drawerDummyCount: number;
+  drawerDummyHeight: number;
   shutterCount: number;
   shutterSide: 'none' | 'both' | 'left' | 'right';
   construction: 'box' | 'frame';
@@ -88,6 +93,8 @@ export type CutlistBuildOptions = {
   edgeBandThickness: number;
   hardware: string;
   finish: string;
+  carcassMaterial: string;
+  backingMaterial: string;
   deductions: CutlistDeductions;
   laminateLibrary: string[];
   globalGrain: boolean;
@@ -165,6 +172,11 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   fillerWidth: 75,
   fillerType: 'left',
   fillerQuantity: 0,
+  centerVerticalCount: 0,
+  tieCount: 0,
+  tieHeight: 100,
+  drawerDummyCount: 0,
+  drawerDummyHeight: 50,
   shutterCount: 0,
   shutterSide: 'none',
   construction: 'box',
@@ -172,6 +184,8 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   edgeBandThickness: 0.8,
   hardware: 'Standard hardware',
   finish: 'Laminate',
+  carcassMaterial: 'plywood',
+  backingMaterial: 'backing panel',
   deductions: DEFAULT_CUTLIST_DEDUCTIONS,
   laminateLibrary: [
     'White 280 laminate',
@@ -369,8 +383,8 @@ export function createCutlistPanel(
     quantity: Math.max(0, Math.round(quantity * Math.max(1, cabinetCount))),
     material:
       name === 'Back panel'
-        ? `${options.backPanelThickness} mm backing panel`
-        : `${options.plyThickness} mm plywood`,
+        ? `${options.backPanelThickness} mm ${options.backingMaterial}`
+        : `${options.plyThickness} mm ${options.carcassMaterial}`,
     thickness:
       name === 'Back panel' ? options.backPanelThickness : options.plyThickness,
     edge:
@@ -493,7 +507,7 @@ export function cutlistDrawerPanels(
       return {
         ...panel,
         thickness,
-        material: `${thickness} mm plywood`,
+        material: `${thickness} mm ${options.carcassMaterial}`,
         innerLaminate: laminateOverride ?? panel.innerLaminate,
         outerLaminate: laminateOverride ?? panel.outerLaminate,
       };
@@ -544,6 +558,20 @@ export function cutlistDrawerPanels(
   }
   for (let index = 1; index <= halfCount; index += 1) {
     addDrawer('DH', index, innerWidth / 2);
+  }
+  for (let index = 1; index <= Math.max(0, Math.round(options.drawerDummyCount)); index += 1) {
+    rows.push(
+      createCutlistPanel(
+        item,
+        'Drawer dummy / false front',
+        `${item.key.toUpperCase()}-DUMMY-${index}`,
+        options.drawerDummyHeight,
+        50,
+        1,
+        count,
+        options,
+      ),
+    );
   }
   return rows;
 }
@@ -674,8 +702,8 @@ export function cutlistPanels(
       quantity: Math.max(0, Math.round(quantity * count)),
       material:
         name === 'Back panel'
-          ? `${options.backPanelThickness} mm backing panel`
-          : `${options.plyThickness} mm plywood`,
+          ? `${options.backPanelThickness} mm ${options.backingMaterial}`
+          : `${options.plyThickness} mm ${options.carcassMaterial}`,
       thickness:
         name === 'Back panel' ? options.backPanelThickness : options.plyThickness,
       edge:
@@ -737,6 +765,22 @@ export function cutlistPanels(
   if (item.key === 'kitchen_platform') {
     add('Platform divider', 'DIV-1', height - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction);
     add('Platform divider', 'DIV-2', height - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction);
+  }
+  for (let index = 1; index <= Math.max(0, Math.round(options.centerVerticalCount)); index += 1) {
+    add(
+      'Centre vertical panel',
+      `CV-${index}`,
+      height - deductions.carcassWidthDeduction,
+      depth - deductions.carcassDepthDeduction,
+    );
+  }
+  for (let index = 1; index <= Math.max(0, Math.round(options.tieCount)); index += 1) {
+    add(
+      'Tie / rail',
+      `TIE-${index}`,
+      width - 2 * options.plyThickness - deductions.carcassWidthDeduction,
+      options.tieHeight,
+    );
   }
 
   const shelfCounts: Partial<Record<CutlistItemKey, number>> = {

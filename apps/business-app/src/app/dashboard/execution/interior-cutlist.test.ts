@@ -41,6 +41,45 @@ describe('interior cutlist generators', () => {
     expect(rows.find((row) => row.code === 'KB-SH-1')?.quantity).toBe(3);
   });
 
+  it('generates configurable centre verticals, tie rails and drawer dummies', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'kitchen_base')!;
+    const panels = cutlistPanels(item, item.defaults, 1, {
+      centerVerticalCount: 1,
+      tieCount: 2,
+      tieHeight: 100,
+    });
+    expect(panels.map((row) => row.code)).toEqual(expect.arrayContaining([
+      'KB-CV-1',
+      'KB-TIE-1',
+      'KB-TIE-2',
+    ]));
+    expect(panels.find((row) => row.code === 'KB-CV-1')).toMatchObject({
+      panel: 'Centre vertical panel',
+      length: 684,
+      width: 520,
+    });
+
+    const drawers = cutlistDrawerPanels(item, item.defaults, 1, {
+      drawerDummyCount: 2,
+      drawerDummyHeight: 200,
+    });
+    expect(drawers.filter((row) => row.panel === 'Drawer dummy / false front')).toHaveLength(2);
+    expect(drawers.find((row) => row.code === 'KITCHEN_BASE-DUMMY-1')).toMatchObject({
+      length: 200,
+      width: 50,
+    });
+  });
+
+  it('keeps named factory materials in board grouping', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
+    const rows = cutlistPanels(item, item.defaults, 1, {
+      carcassMaterial: '16MM - HDHMR - H/W',
+      backingMaterial: '9MM - HDHMR - H/W',
+    });
+    expect(rows.find((row) => row.code === 'WR-LV')?.material).toBe('18 mm 16MM - HDHMR - H/W');
+    expect(rows.find((row) => row.code === 'WR-BP')?.material).toBe('6 mm 9MM - HDHMR - H/W');
+  });
+
   it('packs panels into boards, records placements and rotates when required', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
     const panels = cutlistPanels(
