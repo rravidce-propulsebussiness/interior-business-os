@@ -1399,6 +1399,7 @@ export function InteriorCutlistWorkspace({
             <b>{label.panel}</b>
             <strong>{label.dimensions}</strong>
             <small>{label.material}</small>
+            <small>Edge: {label.edge} · Finish: {label.finish}</small>
             <small>Grain: {label.grain}</small>
             <small>
               In: {label.innerLaminate} {label.innerLaminateThickness} mm · Out:{' '}

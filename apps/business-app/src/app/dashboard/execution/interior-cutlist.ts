@@ -701,6 +701,7 @@ export function cutlistPanels(
       panel('Shutter', 'KB-SHUTTER', height - deductions.shutterClearance, width / 2 - 3, 2),
       panel('Bottom', 'KB-BOTTOM', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 1),
       panel('Shelf', 'KB-SHELF', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 1),
+      panel('Back panel', 'KB-BACK', height, width, 1, 'No edge band', 'none'),
     ];
   }
   if (item.key === 'kitchen_overhead' || item.key === 'overhead') {
@@ -710,6 +711,7 @@ export function cutlistPanels(
       panel('Top / bottom', `${prefix}-TOP`, width, depth, 2),
       panel('Shelf', `${prefix}-SHELF`, width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 1),
       panel('Shutter', `${prefix}-SHUTTER`, height - deductions.shutterClearance, width / 2 - 3, 2),
+      panel('Back panel', `${prefix}-BACK`, height, width, 1, 'No edge band', 'none'),
     ];
   }
   if (item.key === 'kitchen_platform') {
@@ -718,6 +720,7 @@ export function cutlistPanels(
       panel('Platform bottom', 'KP-BOTTOM', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 1),
       panel('Platform divider', 'KP-DIVIDER', height - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 2),
       panel('Service shutter', 'KP-SHUTTER', height - deductions.shutterClearance, width / 3 - 3, 3),
+      panel('Back panel', 'KP-BACK', height, width, 1, 'No edge band', 'none'),
     ];
   }
   if (item.key === 'kitchen_loft' || item.key === 'loft') {
@@ -726,6 +729,7 @@ export function cutlistPanels(
       panel('Side panel', `${prefix}-SIDE`, height, depth, 2),
       panel('Top / bottom', `${prefix}-TOP`, width, depth, 2),
       panel('Shutter', `${prefix}-SHUTTER`, height - deductions.shutterClearance, width / 2 - 3, 2),
+      panel('Back panel', `${prefix}-BACK`, height, width, 1, 'No edge band', 'none'),
     ];
   }
   if (item.key === 'individual') {
@@ -734,6 +738,7 @@ export function cutlistPanels(
       panel('Top / bottom', 'IND-TOP', width, depth, 2),
       panel('Shelf', 'IND-SHELF', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 3),
       panel('Shutter', 'IND-SHUTTER', height - deductions.shutterClearance, width - 6, 1),
+      panel('Back panel', 'IND-BACK', height, width, 1, 'No edge band', 'none'),
     ];
   }
   if (item.key === 'crockery') {
@@ -759,6 +764,7 @@ export function cutlistPanels(
         'Polished edge',
         'none',
       ),
+      panel('Back panel', 'CR-BACK', height, width, 1, 'No edge band', 'none'),
     ];
   }
   if (item.key === 'tall_unit') {
@@ -767,6 +773,7 @@ export function cutlistPanels(
       panel('Top / bottom', 'TU-TOP', width, depth, 2),
       panel('Shelf', 'TU-SHELF', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 5),
       panel('Shutter', 'TU-SHUTTER', height / 2 - 20, width - 6, 2),
+      panel('Back panel', 'TU-BACK', height, width, 1, 'No edge band', 'none'),
     ];
   }
   if (item.key === 'shoe_unit') {
@@ -775,6 +782,7 @@ export function cutlistPanels(
       panel('Top / bottom', 'SH-TOP', width, depth, 2),
       panel('Shelf', 'SH-SHELF', width - 36, depth - 40, 5),
       panel('Shutter', 'SH-SHUTTER', height - deductions.shutterClearance, width / 2 - 3, 2),
+      panel('Back panel', 'SH-BACK', height, width, 1, 'No edge band', 'none'),
     ];
   }
   if (item.key === 'tv_unit') {
@@ -792,6 +800,7 @@ export function cutlistPanels(
       panel('Top / bottom', 'PJ-TOP', width, depth, 2),
       panel('Shelf', 'PJ-SHELF', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 3),
       panel('Shutter', 'PJ-SHUTTER', height / 2 - 20, width / 2 - 3, 2),
+      panel('Back panel', 'PJ-BACK', height, width, 1, 'No edge band', 'none'),
     ];
   }
   if (item.key === 'study_unit') {
@@ -800,6 +809,7 @@ export function cutlistPanels(
       panel('Top / bottom', 'ST-TOP', width, depth, 2),
       panel('Shelf', 'ST-SHELF', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 3),
       panel('Shutter', 'ST-SHUTTER', height / 2 - 20, width / 2 - 3, 2),
+      panel('Back panel', 'ST-BACK', height, width, 1, 'No edge band', 'none'),
     ];
   }
   return [
@@ -807,6 +817,7 @@ export function cutlistPanels(
     panel('Top / bottom', 'WR-TOP', width, depth, 2),
     panel('Shelf', 'WR-SHELF', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 4),
     panel('Shutter', 'WR-SHUTTER', height - deductions.shutterClearance, width / 2 - 3, 2),
+    panel('Back panel', 'WR-BACK', height, width, 1, 'No edge band', 'none'),
   ];
 }
 import {

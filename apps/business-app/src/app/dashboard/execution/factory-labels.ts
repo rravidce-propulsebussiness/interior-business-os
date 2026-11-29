@@ -9,6 +9,7 @@ export type FactoryLabel = {
   board: number;
   material: string;
   thickness: number;
+  edge: string;
   grain: CutlistPanel['grain'];
   innerLaminate: string;
   innerLaminateThickness: number;
@@ -16,6 +17,7 @@ export type FactoryLabel = {
   outerLaminateThickness: number;
   laminateApplication: CutlistPanel['laminateApplication'];
   matchLaminateSides: boolean;
+  finish: string;
 };
 
 export function buildFactoryLabels(
@@ -30,6 +32,7 @@ export function buildFactoryLabels(
       board: layout.board,
       material: placement.material,
       thickness: placement.thickness,
+      edge: placement.edge,
       grain: placement.grain,
       innerLaminate: placement.innerLaminate,
       innerLaminateThickness: placement.innerLaminateThickness,
@@ -37,6 +40,7 @@ export function buildFactoryLabels(
       outerLaminateThickness: placement.outerLaminateThickness,
       laminateApplication: placement.laminateApplication,
       matchLaminateSides: placement.matchLaminateSides,
+      finish: placement.finish,
     })),
   );
 }

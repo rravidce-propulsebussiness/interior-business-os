@@ -26,8 +26,9 @@ describe('interior cutlist generators', () => {
       'WR-TOP',
       'WR-SHELF',
       'WR-SHUTTER',
+      'WR-BACK',
     ]);
-    expect(rows.reduce((sum, row) => sum + row.quantity, 0)).toBe(10);
+    expect(rows.reduce((sum, row) => sum + row.quantity, 0)).toBe(11);
   });
 
   it('scales every panel quantity by cabinet count', () => {
@@ -50,7 +51,7 @@ describe('interior cutlist generators', () => {
     );
     const layouts = optimizeBoardLayout(panels, BOARD_SIZES[0]!);
     expect(layouts.length).toBeGreaterThan(0);
-    expect(layouts.flatMap((layout) => layout.placements)).toHaveLength(10);
+    expect(layouts.flatMap((layout) => layout.placements)).toHaveLength(11);
     expect(
       layouts.every(
         (layout) => layout.wastePercent >= 0 && layout.wastePercent <= 100,
@@ -97,13 +98,15 @@ describe('interior cutlist generators', () => {
       matchLaminateSides: false,
       plyThickness: 12,
       backingThickness: 9,
+      backPanelThickness: 9,
       doorCount: 3,
       construction: 'frame',
       grain: 'width',
       hardware: 'Hettich',
       finish: 'Acrylic',
     });
-    expect(rows.every((row) => row.thickness === 12)).toBe(true);
+    expect(rows.filter((row) => row.panel !== 'Back panel').every((row) => row.thickness === 12)).toBe(true);
+    expect(rows.find((row) => row.panel === 'Back panel')?.thickness).toBe(9);
     expect(rows.every((row) => row.backingThickness === 9)).toBe(true);
     expect(rows.every((row) => row.innerLaminate === 'Grey laminate')).toBe(true);
     expect(rows.every((row) => row.innerLaminateThickness === 0.8)).toBe(true);
@@ -164,6 +167,27 @@ describe('interior cutlist generators', () => {
     ).toBe(true);
   });
 
+  it('generates a factory-ready back panel for every supported carcass unit', () => {
+    for (const item of CUTLIST_ITEMS) {
+      const rows = cutlistPanels(item, item.defaults, 1);
+      expect(rows.length, item.key).toBeGreaterThan(0);
+      const back = rows.find((row) => row.panel === 'Back panel');
+      expect(back, item.key).toBeDefined();
+      expect(back?.thickness, item.key).toBe(6);
+      expect(back?.grain, item.key).toBe('none');
+      expect(back?.edge, item.key).toBe('No edge band');
+    }
+  });
+
+  it('keeps fixed grain panels from being rotated during optimization', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
+    const panel = createCutlistPanel(item, 'Grain test', 'GRAIN-01', 1100, 500, 1, 1, {
+      grain: 'length',
+    });
+    const layouts = optimizeBoardLayout([panel], BOARD_SIZES[0]!);
+    expect(layouts[0]?.placements[0]?.rotated).toBe(false);
+  });
+
   it('creates one small label per optimized cut piece', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
     const panels = cutlistPanels(item, item.defaults, 1, {
@@ -173,7 +197,7 @@ describe('interior cutlist generators', () => {
     const labels = buildFactoryLabels(
       optimizeBoardLayout(panels, BOARD_SIZES[0]!),
     );
-    expect(labels).toHaveLength(10);
+    expect(labels).toHaveLength(11);
     expect(labels.every((label) => label.laminateApplication === 'post-cut')).toBe(true);
     expect(labels.every((label) => label.dimensions.endsWith(' mm'))).toBe(true);
   });
