@@ -721,6 +721,16 @@ export function InteriorCutlistWorkspace({
                   <strong>Board {entry.board}</strong>
                   <span>{entry.wastePercent.toFixed(1)}% waste</span>
                 </div>
+                <div className="interior-cutlist-board-meta">
+                  <strong>{entry.material} · {entry.thickness} mm</strong>
+                  <span>
+                    Inner: {entry.innerLaminate} ({entry.innerLaminateThickness} mm)
+                  </span>
+                  <span>
+                    Outer: {entry.outerLaminate} ({entry.outerLaminateThickness} mm)
+                  </span>
+                  <span>Finish: {entry.finish}</span>
+                </div>
                 <div
                   className="interior-cutlist-board"
                   style={{ aspectRatio: `${board.length} / ${board.width}` }}
