@@ -94,12 +94,17 @@ export function optimizeBoardLayout(
     })),
   );
   pieces.sort((a, b) => b.area - a.area);
-  const orientations = (length: number, width: number) => [
-    { length, width, rotated: false },
-    ...(!allowRotation || length === width
-      ? []
-      : [{ length: width, width: length, rotated: true }]),
-  ];
+  const orientations = (panel: CutlistPanel) => {
+    const { length, width, grain } = panel;
+    const canRotate = allowRotation && grain !== 'length';
+    const canUseOriginal = grain !== 'width';
+    return [
+      ...(canUseOriginal ? [{ length, width, rotated: false }] : []),
+      ...(!canRotate || length === width
+        ? []
+        : [{ length: width, width: length, rotated: true }]),
+    ];
+  };
 
   for (const piece of pieces) {
     let placed = false;
@@ -111,10 +116,7 @@ export function optimizeBoardLayout(
       const target = boards[boardIndex]!;
       if (target.groupKey !== groupKey(piece.panel)) continue;
       for (const shelf of target.shelves) {
-        for (const orientation of orientations(
-          piece.panel.length,
-          piece.panel.width,
-        )) {
+        for (const orientation of orientations(piece.panel)) {
           if (
             orientation.length + shelf.used <= usableLength &&
             orientation.width <= shelf.height
@@ -155,10 +157,7 @@ export function optimizeBoardLayout(
         (max, shelf) => Math.max(max, shelf.y + shelf.height + kerf),
         0,
       );
-      for (const orientation of orientations(
-        piece.panel.length,
-        piece.panel.width,
-      )) {
+      for (const orientation of orientations(piece.panel)) {
         if (
           orientation.length <= usableLength &&
           y + orientation.width <= usableWidth
@@ -198,7 +197,7 @@ export function optimizeBoardLayout(
       }
     }
     if (!placed) {
-      const created = orientations(piece.panel.length, piece.panel.width).find(
+      const created = orientations(piece.panel).find(
         (orientation) =>
           orientation.length <= usableLength &&
           orientation.width <= usableWidth,
