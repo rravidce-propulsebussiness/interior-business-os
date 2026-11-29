@@ -57,6 +57,10 @@ export type CutlistBuildOptions = {
   plyThickness: number;
   backingThickness: number;
   doorCount: number;
+  doorStyle: 'hinged' | 'sliding';
+  slidingDoorCount: 2 | 3;
+  slidingDoorOverlap: number;
+  slidingDoorHeightDeduction: number;
   drawerCount: number;
   fullDrawerCount: number;
   halfDrawerCount: number;
@@ -107,6 +111,7 @@ export type PanelClearanceRule = {
 
 export type CutlistDeductions = {
   shutterClearance: number;
+  shutterWidthDeduction: number;
   carcassWidthDeduction: number;
   carcassDepthDeduction: number;
   drawerChannelDeduction: number;
@@ -117,6 +122,7 @@ export type CutlistDeductions = {
 
 export const DEFAULT_CUTLIST_DEDUCTIONS: CutlistDeductions = {
   shutterClearance: 20,
+  shutterWidthDeduction: 6,
   carcassWidthDeduction: 36,
   carcassDepthDeduction: 40,
   drawerChannelDeduction: 25,
@@ -135,6 +141,10 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   plyThickness: 18,
   backingThickness: 6,
   doorCount: 2,
+  doorStyle: 'hinged',
+  slidingDoorCount: 2,
+  slidingDoorOverlap: 16,
+  slidingDoorHeightDeduction: 41,
   drawerCount: 0,
   fullDrawerCount: 0,
   halfDrawerCount: 0,
@@ -661,14 +671,7 @@ export function cutlistPanels(
       code,
       length: normalizedLength,
       width: normalizedWidth,
-      quantity: Math.max(
-        0,
-        Math.round(
-          (name.toLowerCase().includes('shutter')
-            ? options.doorCount
-            : quantity) * count,
-        ),
-      ),
+      quantity: Math.max(0, Math.round(quantity * count)),
       material:
         name === 'Back panel'
           ? `${options.backPanelThickness} mm backing panel`
@@ -699,130 +702,95 @@ export function cutlistPanels(
       machining: manufacturing.machining,
     };
   };
-  if (item.key === 'kitchen_base') {
-    return [
-      panel('Side panel', 'KB-SIDE', height, depth, 2),
-      panel('Shutter', 'KB-SHUTTER', height - deductions.shutterClearance, width / 2 - 3, 2),
-      panel('Bottom', 'KB-BOTTOM', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 1),
-      panel('Shelf', 'KB-SHELF', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 1),
-      panel('Back panel', 'KB-BACK', height, width, 1, 'No edge band', 'none'),
-    ];
+  const prefix = item.key === 'kitchen_base' ? 'KB'
+    : item.key === 'kitchen_platform' ? 'KP'
+      : item.key === 'kitchen_overhead' ? 'KO'
+        : item.key === 'kitchen_loft' ? 'KL'
+          : item.key === 'loft' ? 'LF'
+            : item.key === 'individual' ? 'IND'
+              : item.key === 'crockery' ? 'CR'
+                : item.key === 'overhead' ? 'OH'
+                  : item.key === 'tall_unit' ? 'TU'
+                    : item.key === 'shoe_unit' ? 'SU'
+                      : item.key === 'tv_unit' ? 'TV'
+                        : item.key === 'pooja_unit' ? 'PJ'
+                          : item.key === 'study_unit' ? 'ST' : 'WR';
+  const rows: CutlistPanel[] = [];
+  const add = (
+    name: string,
+    code: string,
+    length: number,
+    panelWidth: number,
+    quantity = 1,
+    edge = '0.8 mm edge band',
+    grain?: CutlistPanel['grain'],
+  ) => rows.push(panel(name, `${prefix}-${code}`, length, panelWidth, quantity, edge, grain));
+
+  // Factory names are deliberately explicit: the label must identify the
+  // panel's handedness and not force the operator to infer it from quantity.
+  add('Left vertical / side panel', 'LV', height, depth);
+  add('Right vertical / side panel', 'RV', height, depth);
+  if (item.key !== 'kitchen_platform') {
+    add('Top panel', 'TOP', width - 2 * options.plyThickness, depth - deductions.carcassDepthDeduction);
   }
-  if (item.key === 'kitchen_overhead' || item.key === 'overhead') {
-    const prefix = item.key === 'kitchen_overhead' ? 'KO' : 'OH';
-    return [
-      panel('Side panel', `${prefix}-SIDE`, height, depth, 2),
-      panel('Top / bottom', `${prefix}-TOP`, width, depth, 2),
-      panel('Shelf', `${prefix}-SHELF`, width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 1),
-      panel('Shutter', `${prefix}-SHUTTER`, height - deductions.shutterClearance, width / 2 - 3, 2),
-      panel('Back panel', `${prefix}-BACK`, height, width, 1, 'No edge band', 'none'),
-    ];
-  }
+  add('Bottom panel', 'BOT', width - 2 * options.plyThickness, depth - deductions.carcassDepthDeduction);
   if (item.key === 'kitchen_platform') {
-    return [
-      panel('Platform side panel', 'KP-SIDE', height, depth, 2),
-      panel('Platform bottom', 'KP-BOTTOM', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 1),
-      panel('Platform divider', 'KP-DIVIDER', height - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 2),
-      panel('Service shutter', 'KP-SHUTTER', height - deductions.shutterClearance, width / 3 - 3, 3),
-      panel('Back panel', 'KP-BACK', height, width, 1, 'No edge band', 'none'),
-    ];
+    add('Platform divider', 'DIV-1', height - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction);
+    add('Platform divider', 'DIV-2', height - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction);
   }
-  if (item.key === 'kitchen_loft' || item.key === 'loft') {
-    const prefix = item.key === 'kitchen_loft' ? 'KL' : 'LF';
-    return [
-      panel('Side panel', `${prefix}-SIDE`, height, depth, 2),
-      panel('Top / bottom', `${prefix}-TOP`, width, depth, 2),
-      panel('Shutter', `${prefix}-SHUTTER`, height - deductions.shutterClearance, width / 2 - 3, 2),
-      panel('Back panel', `${prefix}-BACK`, height, width, 1, 'No edge band', 'none'),
-    ];
-  }
-  if (item.key === 'individual') {
-    return [
-      panel('Side panel', 'IND-SIDE', height, depth, 2),
-      panel('Top / bottom', 'IND-TOP', width, depth, 2),
-      panel('Shelf', 'IND-SHELF', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 3),
-      panel('Shutter', 'IND-SHUTTER', height - deductions.shutterClearance, width - 6, 1),
-      panel('Back panel', 'IND-BACK', height, width, 1, 'No edge band', 'none'),
-    ];
+
+  const shelfCounts: Partial<Record<CutlistItemKey, number>> = {
+    wardrobe: 4,
+    kitchen_base: 1,
+    kitchen_overhead: 1,
+    overhead: 1,
+    individual: 3,
+    crockery: 4,
+    tall_unit: 5,
+    shoe_unit: 5,
+    tv_unit: 1,
+    pooja_unit: 3,
+    study_unit: 3,
+  };
+  const shelfCount = shelfCounts[item.key] ?? 0;
+  for (let index = 1; index <= shelfCount; index += 1) {
+    add(
+      index === 1 ? 'Shelf' : 'Shelf',
+      `SHELF-${index}`,
+      Math.max(50, width - 2 * options.plyThickness - deductions.carcassWidthDeduction),
+      Math.max(50, depth - deductions.carcassDepthDeduction),
+    );
   }
   if (item.key === 'crockery') {
-    return [
-      panel('Side panel', 'CR-SIDE', height, depth, 2),
-      panel('Top / bottom', 'CR-TOP', width, depth, 2),
-      panel('Shelf', 'CR-SHELF', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 4),
-      panel(
-        'Shutter',
-        'CR-SHUTTER',
-        height / 2 - 20,
-        width / 2 - 3,
-        4,
-        '0.8 mm edge band',
-        'length',
-      ),
-      panel(
-        'Glass shelf',
-        'CR-GLASS',
-        width - 50,
-        depth - 60,
-        3,
-        'Polished edge',
-        'none',
-      ),
-      panel('Back panel', 'CR-BACK', height, width, 1, 'No edge band', 'none'),
-    ];
+    add('Glass shelf', 'GLASS-1', Math.max(50, width - 50), Math.max(50, depth - 60), 1, 'Polished edge', 'none');
+    add('Glass shelf', 'GLASS-2', Math.max(50, width - 50), Math.max(50, depth - 60), 1, 'Polished edge', 'none');
+    add('Glass shelf', 'GLASS-3', Math.max(50, width - 50), Math.max(50, depth - 60), 1, 'Polished edge', 'none');
   }
-  if (item.key === 'tall_unit') {
-    return [
-      panel('Side panel', 'TU-SIDE', height, depth, 2),
-      panel('Top / bottom', 'TU-TOP', width, depth, 2),
-      panel('Shelf', 'TU-SHELF', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 5),
-      panel('Shutter', 'TU-SHUTTER', height / 2 - 20, width - 6, 2),
-      panel('Back panel', 'TU-BACK', height, width, 1, 'No edge band', 'none'),
-    ];
+
+  const backWidth = Math.max(50, width - 2 * options.plyThickness);
+  add('Back panel', 'BP', height, backWidth, 1, 'No edge band', 'none');
+
+  const shutterCount = options.doorStyle === 'sliding'
+    ? options.slidingDoorCount
+    : Math.max(1, Math.round(options.shutterCount || options.doorCount));
+  const shutterHeight = options.doorStyle === 'sliding'
+    ? Math.max(50, height - options.slidingDoorHeightDeduction)
+    : Math.max(50, height - deductions.shutterClearance);
+  const shutterWidth = options.doorStyle === 'sliding'
+    ? Math.max(50, (width + options.slidingDoorOverlap * (shutterCount - 1)) / shutterCount)
+    : Math.max(50, (width - deductions.shutterWidthDeduction) / shutterCount);
+  for (let index = 1; index <= shutterCount; index += 1) {
+    add(
+      options.doorStyle === 'sliding' ? `Sliding shutter ${index}` : `Shutter ${index}`,
+      `SH-${index}`,
+      shutterHeight,
+      shutterWidth,
+      1,
+      '0.8 mm edge band',
+      'length',
+    );
   }
-  if (item.key === 'shoe_unit') {
-    return [
-      panel('Side panel', 'SH-SIDE', height, depth, 2),
-      panel('Top / bottom', 'SH-TOP', width, depth, 2),
-      panel('Shelf', 'SH-SHELF', width - 36, depth - 40, 5),
-      panel('Shutter', 'SH-SHUTTER', height - deductions.shutterClearance, width / 2 - 3, 2),
-      panel('Back panel', 'SH-BACK', height, width, 1, 'No edge band', 'none'),
-    ];
-  }
-  if (item.key === 'tv_unit') {
-    return [
-      panel('Side panel', 'TV-SIDE', height, depth, 2),
-      panel('Top / bottom', 'TV-TOP', width, depth, 2),
-      panel('Shelf', 'TV-SHELF', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 1),
-      panel('Back panel', 'TV-BACK', height, width, 1, 'No edge band', 'none'),
-      panel('Drawer front', 'TV-DRAWER', 180, width / 2 - 3, 2),
-    ];
-  }
-  if (item.key === 'pooja_unit') {
-    return [
-      panel('Side panel', 'PJ-SIDE', height, depth, 2),
-      panel('Top / bottom', 'PJ-TOP', width, depth, 2),
-      panel('Shelf', 'PJ-SHELF', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 3),
-      panel('Shutter', 'PJ-SHUTTER', height / 2 - 20, width / 2 - 3, 2),
-      panel('Back panel', 'PJ-BACK', height, width, 1, 'No edge band', 'none'),
-    ];
-  }
-  if (item.key === 'study_unit') {
-    return [
-      panel('Side panel', 'ST-SIDE', height, depth, 2),
-      panel('Top / bottom', 'ST-TOP', width, depth, 2),
-      panel('Shelf', 'ST-SHELF', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 3),
-      panel('Shutter', 'ST-SHUTTER', height / 2 - 20, width / 2 - 3, 2),
-      panel('Back panel', 'ST-BACK', height, width, 1, 'No edge band', 'none'),
-    ];
-  }
-  return [
-    panel('Side panel', 'WR-SIDE', height, depth, 2),
-    panel('Top / bottom', 'WR-TOP', width, depth, 2),
-    panel('Shelf', 'WR-SHELF', width - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction, 4),
-    panel('Shutter', 'WR-SHUTTER', height - deductions.shutterClearance, width / 2 - 3, 2),
-    panel('Back panel', 'WR-BACK', height, width, 1, 'No edge band', 'none'),
-  ];
+  return rows;
 }
 import {
   manufacturingForPanel,
