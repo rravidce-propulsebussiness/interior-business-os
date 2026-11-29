@@ -387,6 +387,9 @@ export function InteriorCutlistWorkspace({
           <Link className="erp-button" href="/dashboard/execution/boq">
             ← BOQ &amp; Estimating
           </Link>
+          <Link className="erp-button" href="/dashboard/execution/cutlist/settings">
+            Cutlist settings
+          </Link>
           <button
             className="erp-button"
             type="button"
@@ -780,7 +783,7 @@ export function InteriorCutlistWorkspace({
               </select>
             </label>
           </div>
-          <details className="interior-cutlist-settings" id="cutlist-settings" open>
+          <details className="interior-cutlist-settings" id="cutlist-settings" hidden>
             <summary>Cutlist settings · deductions, clearances &amp; production rules</summary>
             <div className="interior-cutlist-deduction-settings">
               {([
