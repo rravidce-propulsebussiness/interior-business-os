@@ -191,6 +191,27 @@ describe('interior cutlist generators', () => {
     expect(shutter.machining.filter((item) => item.operation === 'Hinge cup hole')).toHaveLength(3);
   });
 
+  it('emits configurable edge-band sides, grooves and hole dimensions', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
+    const panel = createCutlistPanel(item, 'Side panel', 'WR-LV', 2100, 600, 1, 1, {
+      edgeBandingPreset: 'lengths',
+      edgeBandingMaterial: 'CARCASS EDGE BAND 0.8',
+      groovePreset: 'groove-2side',
+      grooveDepth: 6,
+      grooveWidth: 4,
+      grooveOffset: 12,
+      minifixCamDiameter: 20,
+      minifixCamDepth: 14,
+    });
+    expect(panel.edge).toContain('L1/L2');
+    expect(panel.edge).not.toContain('W1/W2');
+    expect(panel.machining.filter((operation) => operation.operation === 'Groove')).toHaveLength(2);
+    expect(panel.machining.find((operation) => operation.operation === 'Minifix cam hole')).toMatchObject({
+      diameter: 20,
+      depth: 14,
+    });
+  });
+
   it('keeps backing panels in their own material board group', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'tv_unit')!;
     const panels = cutlistPanels(item, item.defaults, 1);
@@ -290,6 +311,11 @@ describe('interior cutlist generators', () => {
     });
     expect(drawers).toHaveLength(10);
     expect(drawers[0]?.width).toBe(864);
+    expect(drawers.find((row) => row.panel === 'Drawer back')?.width).toBe(788);
+    expect(drawers.find((row) => row.panel === 'Drawer bottom')).toMatchObject({
+      length: 788,
+      width: 490,
+    });
     expect(drawers.every((row) => row.quantity > 0)).toBe(true);
   });
 

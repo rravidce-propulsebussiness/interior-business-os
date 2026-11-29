@@ -91,6 +91,22 @@ export type CutlistBuildOptions = {
   construction: 'box' | 'frame';
   grain: 'length' | 'width' | 'free';
   edgeBandThickness: number;
+  edgeBandingPreset: 'all' | 'lengths' | 'widths' | 'none';
+  edgeBandingMaterial: string;
+  groovePreset: 'none' | 'groove' | 'groove-2side' | 'half-groove' | 'groove-side';
+  grooveDepth: number;
+  grooveWidth: number;
+  grooveOffset: number;
+  minifixCamDiameter: number;
+  minifixCamDepth: number;
+  minifixConnectorDiameter: number;
+  minifixConnectorDepth: number;
+  hingeCupDiameter: number;
+  hingeCupDepth: number;
+  shelfPinDiameter: number;
+  shelfPinDepth: number;
+  holeEdgeOffset: number;
+  system32Pitch: number;
   hardware: string;
   finish: string;
   carcassMaterial: string;
@@ -182,6 +198,22 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   construction: 'box',
   grain: 'length',
   edgeBandThickness: 0.8,
+  edgeBandingPreset: 'all',
+  edgeBandingMaterial: 'edge band',
+  groovePreset: 'none',
+  grooveDepth: 8,
+  grooveWidth: 4,
+  grooveOffset: 9,
+  minifixCamDiameter: 15,
+  minifixCamDepth: 13,
+  minifixConnectorDiameter: 5,
+  minifixConnectorDepth: 12,
+  hingeCupDiameter: 35,
+  hingeCupDepth: 11,
+  shelfPinDiameter: 5,
+  shelfPinDepth: 12,
+  holeEdgeOffset: 37,
+  system32Pitch: 32,
   hardware: 'Standard hardware',
   finish: 'Laminate',
   carcassMaterial: 'plywood',
@@ -344,6 +376,23 @@ function resolvePanelGrain(
   return rule;
 }
 
+function edgeDetail(
+  panelName: string,
+  edge: string,
+  options: CutlistBuildOptions,
+) {
+  if (edge === 'No edge band' || options.edgeBandingPreset === 'none') return edge;
+  if (edge === 'Polished edge') return edge;
+  const isBack = panelName.toLowerCase().includes('back panel');
+  if (isBack) return 'No edge band';
+  const sides = options.edgeBandingPreset === 'all'
+    ? ['L1', 'L2', 'W1', 'W2']
+    : options.edgeBandingPreset === 'lengths'
+      ? ['L1', 'L2']
+      : ['W1', 'W2'];
+  return `${options.edgeBandThickness} mm ${options.edgeBandingMaterial} · ${sides.join('/')}`;
+}
+
 export function createCutlistPanel(
   item: CutlistItem,
   name: string,
@@ -387,10 +436,7 @@ export function createCutlistPanel(
         : `${options.plyThickness} mm ${options.carcassMaterial}`,
     thickness:
       name === 'Back panel' ? options.backPanelThickness : options.plyThickness,
-    edge:
-      edge === '0.8 mm edge band'
-        ? `${options.edgeBandThickness} mm edge band`
-        : edge,
+    edge: edgeDetail(name, edge, options),
     grain:
       name === 'Back panel'
         ? 'none'
@@ -477,13 +523,19 @@ export function cutlistDrawerPanels(
   );
   const halfCount = Math.max(0, Math.round(options.halfDrawerCount));
   const innerWidth = Math.max(50, width - 2 * options.plyThickness);
-  const drawerDepth = Math.max(50, depth - options.drawerRunnerClearance);
+  const drawerDepth = Math.max(
+    50,
+    depth - Math.max(options.drawerRunnerClearance, options.deductions.drawerDepthDeduction),
+  );
   const rows: CutlistPanel[] = [];
   const addDrawer = (prefix: string, number: number, openingWidth: number) => {
     const drawerWidth = Math.max(50, openingWidth);
     const drawerBoxWidth = Math.max(
       50,
-      openingWidth - 2 * options.plyThickness - options.drawerWidthClearance,
+      openingWidth - 2 * options.plyThickness - Math.max(
+        options.drawerWidthClearance,
+        options.deductions.drawerChannelDeduction,
+      ),
     );
     const createDrawerPart = (
       name: string,
@@ -538,7 +590,7 @@ export function cutlistDrawerPanels(
         'Drawer bottom',
         `${item.key.toUpperCase()}-${prefix}${number}-BOTTOM`,
         drawerBoxWidth,
-        drawerDepth,
+        Math.max(50, drawerDepth - options.deductions.drawerBottomDeduction),
         1,
         options.drawerBottomThickness,
       ),
@@ -706,10 +758,7 @@ export function cutlistPanels(
           : `${options.plyThickness} mm ${options.carcassMaterial}`,
       thickness:
         name === 'Back panel' ? options.backPanelThickness : options.plyThickness,
-      edge:
-        edge === '0.8 mm edge band'
-          ? `${options.edgeBandThickness} mm edge band`
-          : edge,
+      edge: edgeDetail(name, edge, options),
       grain:
         name === 'Back panel'
           ? 'none'
