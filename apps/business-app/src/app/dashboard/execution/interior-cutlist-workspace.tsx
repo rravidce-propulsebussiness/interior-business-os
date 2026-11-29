@@ -19,6 +19,7 @@ import type {
   HardwareInstruction,
   MachiningOperation,
 } from './manufacturing-rules';
+import { buildFactoryLabels } from './factory-labels';
 
 const STORAGE_KEY = 'business-os-interior-cutlist-v1';
 
@@ -40,6 +41,7 @@ export function InteriorCutlistWorkspace({
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [boardKey, setBoardKey] = useState('2440x1220');
   const [allowRotation, setAllowRotation] = useState(true);
+  const [labelPrintMode, setLabelPrintMode] = useState(false);
   const item = useMemo(
     () =>
       CUTLIST_ITEMS.find((entry) => entry.key === itemKey) ?? CUTLIST_ITEMS[0]!,
@@ -51,6 +53,7 @@ export function InteriorCutlistWorkspace({
     () => optimizeBoardLayout(panels, board, 10, 3, allowRotation),
     [allowRotation, board, panels],
   );
+  const factoryLabels = useMemo(() => buildFactoryLabels(layout), [layout]);
 
   useEffect(() => {
     try {
@@ -196,7 +199,11 @@ export function InteriorCutlistWorkspace({
   };
 
   return (
-    <main className="erp-page interior-cutlist-page">
+    <main
+      className={`erp-page interior-cutlist-page${
+        labelPrintMode ? ' interior-cutlist-print-labels' : ''
+      }`}
+    >
       <header className="interior-cutlist-hero">
         <div>
           <p className="boq-register-eyebrow">
@@ -225,6 +232,22 @@ export function InteriorCutlistWorkspace({
             onClick={() => window.print()}
           >
             Print factory cutlist
+          </button>
+          <button
+            className="erp-button"
+            type="button"
+            onClick={() => {
+              setLabelPrintMode(true);
+              window.addEventListener(
+                'afterprint',
+                () => setLabelPrintMode(false),
+                { once: true },
+              );
+              window.print();
+            }}
+            disabled={!factoryLabels.length}
+          >
+            Print small labels
           </button>
         </div>
       </header>
@@ -821,6 +844,30 @@ export function InteriorCutlistWorkspace({
           Layout includes a 10 mm trim allowance and 3 mm saw kerf. Confirm the
           final nesting with the workshop saw/CNC operator before cutting.
         </small>
+      </section>
+      <section className="interior-cutlist-label-sheet" aria-label="Factory labels">
+        {factoryLabels.map((label) => (
+          <article className="interior-cutlist-label" key={label.id}>
+            <div className="interior-cutlist-label-heading">
+              <strong>{label.code}</strong>
+              <span>B{label.board}</span>
+            </div>
+            <b>{label.panel}</b>
+            <strong>{label.dimensions}</strong>
+            <small>{label.material}</small>
+            <small>Grain: {label.grain}</small>
+            <small>
+              In: {label.innerLaminate} {label.innerLaminateThickness} mm · Out:{' '}
+              {label.outerLaminate} {label.outerLaminateThickness} mm
+            </small>
+            <em>
+              {label.laminateApplication === 'post-cut'
+                ? 'PASTE AFTER CUTTING'
+                : 'PRE-LAMINATE BEFORE CUTTING'}
+              {label.matchLaminateSides ? ' · MATCH BOTH SIDES' : ''}
+            </em>
+          </article>
+        ))}
       </section>
     </main>
   );

@@ -111,6 +111,36 @@
 .interior-cutlist-actions {
   flex-wrap: wrap;
 }
+.interior-cutlist-label-sheet {
+  display: none;
+}
+.interior-cutlist-label {
+  display: grid;
+  gap: 2px;
+  width: 72mm;
+  min-height: 38mm;
+  padding: 4mm;
+  border: 0.35mm solid #4b1722;
+  border-radius: 2mm;
+  color: #4b1722;
+  font-size: 8pt;
+  line-height: 1.2;
+  break-inside: avoid;
+}
+.interior-cutlist-label-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.interior-cutlist-label b {
+  font-size: 9pt;
+}
+.interior-cutlist-label em {
+  color: #94372e;
+  font-size: 7pt;
+  font-style: normal;
+  font-weight: 800;
+}
 .interior-cutlist-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 260px;
@@ -238,6 +268,9 @@
   margin-top: 2px;
   color: #8a6c70;
 }
+.interior-cutlist-rotation-toggle {
+  align-self: stretch;
+}
 .interior-cutlist-board-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
@@ -345,5 +378,14 @@
   .interior-cutlist-card {
     border: 0;
     box-shadow: none;
+  }
+  .interior-cutlist-print-labels > * {
+    display: none !important;
+  }
+  .interior-cutlist-print-labels > .interior-cutlist-label-sheet {
+    display: grid !important;
+    grid-template-columns: repeat(2, 72mm);
+    gap: 4mm;
+    padding: 0;
   }
 }
