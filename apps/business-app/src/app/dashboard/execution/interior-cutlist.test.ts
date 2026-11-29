@@ -5,6 +5,7 @@ import {
   cutlistDrawerPanels,
   cutlistPanels,
   DEFAULT_CUTLIST_OPTIONS,
+  resolveCutlistOptions,
 } from './interior-cutlist';
 import { BOARD_SIZES, optimizeBoardLayout } from './board-optimizer';
 import { buildFactoryLabels } from './factory-labels';
@@ -199,5 +200,32 @@ describe('interior cutlist generators', () => {
     expect(drawers).toHaveLength(8);
     expect(drawers[0]?.width).toBe(860);
     expect(drawers.every((row) => row.quantity > 0)).toBe(true);
+  });
+
+  it('applies saved laminate, grain and panel clearance settings', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'kitchen_base')!;
+    const options = resolveCutlistOptions({
+      laminateLibrary: ['Ivory Oak'],
+      panelGrainRules: { 'kitchen_base:KB-SIDE': 'width' },
+      panelClearanceRules: {
+        'kitchen_base:KB-SIDE': [
+          { name: 'Side clearance', L: 10, W: 20, Lply: 1, Wply: 0 },
+        ],
+      },
+    });
+    const panel = createCutlistPanel(
+      item,
+      'Side panel',
+      'KB-SIDE',
+      720,
+      560,
+      1,
+      1,
+      options,
+    );
+    expect(panel.length).toBe(692);
+    expect(panel.width).toBe(540);
+    expect(panel.grain).toBe('width');
+    expect(options.laminateLibrary).toContain('Ivory Oak');
   });
 });
