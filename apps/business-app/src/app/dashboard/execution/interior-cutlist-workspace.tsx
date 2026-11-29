@@ -77,6 +77,7 @@ export function InteriorCutlistWorkspace({
   const [boardKey, setBoardKey] = useState('2440x1220');
   const [allowRotation, setAllowRotation] = useState(true);
   const [labelPrintMode, setLabelPrintMode] = useState(false);
+  const [cutlistPrintMode, setCutlistPrintMode] = useState(false);
   const item = useMemo(
     () =>
       CUTLIST_ITEMS.find((entry) => entry.key === itemKey) ?? CUTLIST_ITEMS[0]!,
@@ -352,11 +353,25 @@ export function InteriorCutlistWorkspace({
     URL.revokeObjectURL(url);
   };
 
+  const printCutlist = () => {
+    const reset = () => setCutlistPrintMode(false);
+    window.addEventListener('afterprint', reset, { once: true });
+    setCutlistPrintMode(true);
+    window.setTimeout(() => window.print(), 80);
+  };
+
+  const printLabels = () => {
+    const reset = () => setLabelPrintMode(false);
+    window.addEventListener('afterprint', reset, { once: true });
+    setLabelPrintMode(true);
+    window.setTimeout(() => window.print(), 80);
+  };
+
   return (
     <main
       className={`erp-page interior-cutlist-page${
         labelPrintMode ? ' interior-cutlist-print-labels' : ''
-      }`}
+      }${cutlistPrintMode ? ' interior-cutlist-print-cutlist' : ''}`}
     >
       <header className="interior-cutlist-hero">
         <div className="interior-cutlist-hero-copy">
@@ -383,22 +398,15 @@ export function InteriorCutlistWorkspace({
           <button
             className="erp-button"
             type="button"
-            onClick={() => window.print()}
+            onClick={printCutlist}
+            disabled={!panels.length}
           >
             Print factory cutlist
           </button>
           <button
             className="erp-button"
             type="button"
-            onClick={() => {
-              setLabelPrintMode(true);
-              window.addEventListener(
-                'afterprint',
-                () => setLabelPrintMode(false),
-                { once: true },
-              );
-              window.print();
-            }}
+            onClick={printLabels}
             disabled={!factoryLabels.length}
           >
             Print small labels
@@ -772,8 +780,8 @@ export function InteriorCutlistWorkspace({
               </select>
             </label>
           </div>
-          <details className="interior-cutlist-settings">
-            <summary>Cutlist deductions &amp; drawer channel settings</summary>
+          <details className="interior-cutlist-settings" id="cutlist-settings" open>
+            <summary>Cutlist settings · deductions, clearances &amp; production rules</summary>
             <div className="interior-cutlist-deduction-settings">
               {([
                 ['shutterClearance', 'Shutter clearance'],
