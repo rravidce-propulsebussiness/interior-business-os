@@ -788,6 +788,20 @@ export function InteriorCutlistWorkspace({
                   </label>
                 ))}
                 <label className="boq-stage-field">
+                  <span>Skirting length (mm, 0 = unit width)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={buildOptions.skirtingLength}
+                    onChange={(event) =>
+                      setBuildOptions((current) => ({
+                        ...current,
+                        skirtingLength: Math.max(0, Number(event.target.value)),
+                      }))
+                    }
+                  />
+                </label>
+                <label className="boq-stage-field">
                   <span>Skirting type</span>
                   <select
                     value={buildOptions.skirtingType}
