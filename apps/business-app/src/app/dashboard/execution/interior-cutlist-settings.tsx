@@ -125,6 +125,12 @@ export function InteriorCutlistSettings() {
           <label className="boq-stage-field"><span>Trim allowance (mm)</span><input type="number" min="0" value={options.trimAllowance} onChange={(event) => update('trimAllowance', Math.max(0, Number(event.target.value)))} /></label>
           <label className="boq-stage-field"><span>Saw kerf (mm)</span><input type="number" min="0" value={options.sawKerf} onChange={(event) => update('sawKerf', Math.max(0, Number(event.target.value)))} /></label>
           <label className="boq-stage-field"><span>Edge band thickness (mm)</span><input type="number" min="0" value={options.edgeBandThickness} onChange={(event) => update('edgeBandThickness', Math.max(0, Number(event.target.value)))} /></label>
+          <label className="boq-stage-field"><span>Edge banding sides</span><select value={options.edgeBandingPreset} onChange={(event) => update('edgeBandingPreset', event.target.value as CutlistBuildOptions['edgeBandingPreset'])}><option value="all">L1/L2/W1/W2</option><option value="lengths">L1/L2 only</option><option value="widths">W1/W2 only</option><option value="none">None</option></select></label>
+          <label className="boq-stage-field"><span>Edge band material</span><input value={options.edgeBandingMaterial} onChange={(event) => update('edgeBandingMaterial', event.target.value)} placeholder="CARCASS EDGE BAND 0.8" /></label>
+          <label className="boq-stage-field"><span>Groove preset</span><select value={options.groovePreset} onChange={(event) => update('groovePreset', event.target.value as CutlistBuildOptions['groovePreset'])}><option value="none">None</option><option value="groove">Groove</option><option value="groove-2side">Groove · 2 sides</option><option value="half-groove">Half groove</option><option value="groove-side">Groove · side</option></select></label>
+          <label className="boq-stage-field"><span>Groove depth (mm)</span><input type="number" min="0" value={options.grooveDepth} onChange={(event) => update('grooveDepth', Math.max(0, Number(event.target.value)))} /></label>
+          <label className="boq-stage-field"><span>Groove width (mm)</span><input type="number" min="0" value={options.grooveWidth} onChange={(event) => update('grooveWidth', Math.max(0, Number(event.target.value)))} /></label>
+          <label className="boq-stage-field"><span>Groove offset (mm)</span><input type="number" min="0" value={options.grooveOffset} onChange={(event) => update('grooveOffset', Math.max(0, Number(event.target.value)))} /></label>
         </div>
         <div className="interior-cutlist-settings-inline"><input value={newLaminate} placeholder="Add laminate colour / code" onChange={(event) => setNewLaminate(event.target.value)} /><button className="boq-stage-outline" type="button" onClick={() => { const value = newLaminate.trim(); if (value) { update('laminateLibrary', Array.from(new Set([...options.laminateLibrary, value]))); setNewLaminate(''); } }}>+ Add laminate</button></div>
       </section>
@@ -151,6 +157,16 @@ export function InteriorCutlistSettings() {
           <label className="boq-stage-field"><span>Skirting type</span><select value={options.skirtingType} onChange={(event) => update('skirtingType', event.target.value as CutlistBuildOptions['skirtingType'])}><option value="none">None</option><option value="front">Front</option><option value="front_side">Front + side</option><option value="front_both">Front + both sides</option></select></label>
           <label className="boq-stage-field"><span>Filler type</span><select value={options.fillerType} onChange={(event) => update('fillerType', event.target.value as CutlistBuildOptions['fillerType'])}><option value="left">Left</option><option value="right">Right</option><option value="top">Top</option><option value="center">Center</option></select></label>
           <label className="boq-stage-field"><span>Shelf vertical heights (mm)</span><input value={options.shelfVerticalHeights.join(', ')} onChange={(event) => update('shelfVerticalHeights', event.target.value.split(',').map((value) => Number(value.trim())).filter((value) => value > 0))} placeholder="900, 1200" /></label>
+        </div>
+      </section>
+
+      <section className="interior-cutlist-card interior-cutlist-settings-card">
+        <div className="interior-cutlist-card-heading"><span>06</span><div><h2>Holes &amp; machining</h2><p>Match the drilling and routing schedule to the workshop hardware templates.</p></div></div>
+        <div className="interior-cutlist-settings-grid">
+          {([
+            ['minifixCamDiameter', 'Minifix cam diameter (mm)'], ['minifixCamDepth', 'Minifix cam depth (mm)'], ['minifixConnectorDiameter', 'Minifix connector diameter (mm)'], ['minifixConnectorDepth', 'Minifix connector depth (mm)'],
+            ['hingeCupDiameter', 'Hinge cup diameter (mm)'], ['hingeCupDepth', 'Hinge cup depth (mm)'], ['shelfPinDiameter', 'Shelf pin diameter (mm)'], ['shelfPinDepth', 'Shelf pin depth (mm)'], ['holeEdgeOffset', 'Hole edge offset (mm)'], ['system32Pitch', 'Shelf system pitch (mm)'],
+          ] as const).map(([key, label]) => <label className="boq-stage-field" key={key}><span>{label}</span><input type="number" min="0" value={options[key]} onChange={(event) => update(key, Math.max(0, Number(event.target.value)))}/></label>)}
         </div>
       </section>
     </main>
