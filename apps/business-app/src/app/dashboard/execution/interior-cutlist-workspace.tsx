@@ -131,7 +131,9 @@ export function InteriorCutlistWorkspace({
         'Thickness (mm)',
         'Backing (mm)',
         'Inner laminate',
+        'Inner laminate thickness (mm)',
         'Outer laminate',
+        'Outer laminate thickness (mm)',
         'Edge',
         'Grain',
         'Construction',
@@ -159,7 +161,9 @@ export function InteriorCutlistWorkspace({
             String(row?.thickness ?? placement.thickness),
             String(row?.backingThickness ?? ''),
             row?.innerLaminate ?? '',
+            String(row?.innerLaminateThickness ?? ''),
             row?.outerLaminate ?? '',
+            String(row?.outerLaminateThickness ?? ''),
             row?.edge ?? '',
             placement.grain,
             row?.construction ?? '',
@@ -391,6 +395,24 @@ export function InteriorCutlistWorkspace({
               </select>
             </label>
             <label className="boq-stage-field">
+              <span>Inner laminate thickness</span>
+              <select
+                value={buildOptions.innerLaminateThickness}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    innerLaminateThickness: Number(event.target.value),
+                  }))
+                }
+              >
+                {[0.6, 0.8, 1, 1.5, 2].map((value) => (
+                  <option key={value} value={value}>
+                    {value} mm
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="boq-stage-field">
               <span>Outer laminate</span>
               <select
                 value={buildOptions.outerLaminate}
@@ -406,6 +428,24 @@ export function InteriorCutlistWorkspace({
                 <option>Walnut laminate</option>
                 <option>Acrylic white</option>
                 <option>PU paint</option>
+              </select>
+            </label>
+            <label className="boq-stage-field">
+              <span>Outer laminate thickness</span>
+              <select
+                value={buildOptions.outerLaminateThickness}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    outerLaminateThickness: Number(event.target.value),
+                  }))
+                }
+              >
+                {[0.6, 0.8, 1, 1.5, 2].map((value) => (
+                  <option key={value} value={value}>
+                    {value} mm
+                  </option>
+                ))}
               </select>
             </label>
             <label className="boq-stage-field">
@@ -512,7 +552,11 @@ export function InteriorCutlistWorkspace({
                     </td>
                     <td>
                       {row.edge}
-                      <small>In: {row.innerLaminate} · Out: {row.outerLaminate}</small>
+                      <small>
+                        In: {row.innerLaminate} ({row.innerLaminateThickness} mm)
+                        {' · '}
+                        Out: {row.outerLaminate} ({row.outerLaminateThickness} mm)
+                      </small>
                     </td>
                     <td>
                       <button

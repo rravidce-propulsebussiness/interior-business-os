@@ -33,7 +33,9 @@ export type CutlistPanel = {
   edge: string;
   grain: 'length' | 'width' | 'free' | 'none';
   innerLaminate: string;
+  innerLaminateThickness: number;
   outerLaminate: string;
+  outerLaminateThickness: number;
   backingThickness: number;
   construction: 'box' | 'frame';
   hardware: string;
@@ -45,7 +47,9 @@ export type CutlistPanel = {
 
 export type CutlistBuildOptions = {
   innerLaminate: string;
+  innerLaminateThickness: number;
   outerLaminate: string;
+  outerLaminateThickness: number;
   plyThickness: number;
   backingThickness: number;
   doorCount: number;
@@ -58,7 +62,9 @@ export type CutlistBuildOptions = {
 
 export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   innerLaminate: 'White 280 laminate',
+  innerLaminateThickness: 0.8,
   outerLaminate: 'White 280 laminate',
+  outerLaminateThickness: 1,
   plyThickness: 18,
   backingThickness: 6,
   doorCount: 2,
@@ -194,7 +200,9 @@ export function cutlistPanels(
           : edge,
       grain: name === 'Back panel' ? 'none' : grain,
       innerLaminate: options.innerLaminate,
+      innerLaminateThickness: options.innerLaminateThickness,
       outerLaminate: options.outerLaminate,
+      outerLaminateThickness: options.outerLaminateThickness,
       backingThickness: options.backingThickness,
       construction: options.construction,
       hardware: options.hardware,
