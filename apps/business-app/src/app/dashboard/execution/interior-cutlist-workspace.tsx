@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
   CUTLIST_ITEMS,
   createCutlistPanel,
@@ -927,6 +927,34 @@ export function InteriorCutlistWorkspace({
                     }
                   />
                 </label>
+                <label className="boq-stage-field">
+                  <span>Label width (mm)</span>
+                  <input
+                    type="number"
+                    min="30"
+                    value={buildOptions.labelWidthMm}
+                    onChange={(event) =>
+                      setBuildOptions((current) => ({
+                        ...current,
+                        labelWidthMm: Math.max(30, Number(event.target.value)),
+                      }))
+                    }
+                  />
+                </label>
+                <label className="boq-stage-field">
+                  <span>Label height (mm)</span>
+                  <input
+                    type="number"
+                    min="15"
+                    value={buildOptions.labelHeightMm}
+                    onChange={(event) =>
+                      setBuildOptions((current) => ({
+                        ...current,
+                        labelHeightMm: Math.max(15, Number(event.target.value)),
+                      }))
+                    }
+                  />
+                </label>
               </div>
             </div>
             <div className="interior-cutlist-settings-group">
@@ -1389,7 +1417,16 @@ export function InteriorCutlistWorkspace({
           final nesting with the workshop saw/CNC operator before cutting.
         </small>
       </section>
-      <section className="interior-cutlist-label-sheet" aria-label="Factory labels">
+      <section
+        className="interior-cutlist-label-sheet"
+        aria-label="Factory labels"
+        style={
+          {
+            '--label-width': `${buildOptions.labelWidthMm}mm`,
+            '--label-height': `${buildOptions.labelHeightMm}mm`,
+          } as CSSProperties
+        }
+      >
         {factoryLabels.map((label) => (
           <article className="interior-cutlist-label" key={label.id}>
             <div className="interior-cutlist-label-heading">
