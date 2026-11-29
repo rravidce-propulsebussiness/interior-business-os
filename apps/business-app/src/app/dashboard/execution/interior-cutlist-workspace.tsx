@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import {
   CUTLIST_ITEMS,
+  createCutlistPanel,
+  cutlistDrawerPanels,
   cutlistPanels,
   DEFAULT_CUTLIST_OPTIONS,
   type CutlistItemKey,
@@ -34,6 +36,11 @@ export function InteriorCutlistWorkspace({
   const [height, setHeight] = useState(2100);
   const [depth, setDepth] = useState(600);
   const [cabinetCount, setCabinetCount] = useState(1);
+  const [singlePanelName, setSinglePanelName] = useState('Custom panel');
+  const [singlePanelCode, setSinglePanelCode] = useState('CUSTOM-PANEL');
+  const [singlePanelLength, setSinglePanelLength] = useState(600);
+  const [singlePanelWidth, setSinglePanelWidth] = useState(300);
+  const [singlePanelQuantity, setSinglePanelQuantity] = useState(1);
   const [buildOptions, setBuildOptions] = useState<CutlistBuildOptions>(
     DEFAULT_CUTLIST_OPTIONS,
   );
@@ -60,6 +67,7 @@ export function InteriorCutlistWorkspace({
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as {
         projectName?: string;
         panels?: CutlistPanel[];
+        buildOptions?: Partial<CutlistBuildOptions>;
       } | null;
       if (saved?.projectName) {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrate the browser-only draft after SSR.
@@ -67,6 +75,16 @@ export function InteriorCutlistWorkspace({
       }
       if (Array.isArray(saved?.panels)) {
         setPanels(saved.panels);
+      }
+      if (saved?.buildOptions) {
+        setBuildOptions({
+          ...DEFAULT_CUTLIST_OPTIONS,
+          ...saved.buildOptions,
+          deductions: {
+            ...DEFAULT_CUTLIST_OPTIONS.deductions,
+            ...saved.buildOptions.deductions,
+          },
+        });
       }
     } catch {
       // A corrupt browser draft should not block the cutlist.
@@ -77,8 +95,11 @@ export function InteriorCutlistWorkspace({
 
   useEffect(() => {
     if (!draftLoaded) return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ projectName, panels }));
-  }, [draftLoaded, projectName, panels]);
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ projectName, panels, buildOptions }),
+    );
+  }, [buildOptions, draftLoaded, projectName, panels]);
 
   const chooseItem = (key: CutlistItemKey) => {
     const next = CUTLIST_ITEMS.find((entry) => entry.key === key)!;
@@ -92,7 +113,37 @@ export function InteriorCutlistWorkspace({
     setPanels((current) => [
       ...current,
       ...cutlistPanels(item, { width, height, depth }, cabinetCount, buildOptions),
+      ...cutlistDrawerPanels(item, { width, height, depth }, cabinetCount, buildOptions),
     ]);
+  };
+  const addSinglePanel = () => {
+    if (!canCreate || singlePanelLength <= 0 || singlePanelWidth <= 0) return;
+    setPanels((current) => [
+      ...current,
+      createCutlistPanel(
+        item,
+        singlePanelName.trim() || 'Custom panel',
+        singlePanelCode.trim() || 'CUSTOM-PANEL',
+        singlePanelLength,
+        singlePanelWidth,
+        Math.max(1, Math.round(singlePanelQuantity)),
+        1,
+        buildOptions,
+      ),
+    ]);
+  };
+  const updatePanel = (
+    id: string,
+    field: 'length' | 'width' | 'quantity',
+    value: number,
+  ) => {
+    setPanels((current) =>
+      current.map((panel) =>
+        panel.id === id
+          ? { ...panel, [field]: Math.max(1, Math.round(value)) }
+          : panel,
+      ),
+    );
   };
   const totalPanels = panels.reduce((sum, row) => sum + row.quantity, 0);
   const manufacturingSummary = useMemo(() => {
@@ -353,6 +404,20 @@ export function InteriorCutlistWorkspace({
               />
             </label>
             <label className="boq-stage-field">
+              <span>Number of drawers</span>
+              <input
+                type="number"
+                min="0"
+                value={buildOptions.drawerCount}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    drawerCount: Math.max(0, Number(event.target.value)),
+                  }))
+                }
+              />
+            </label>
+            <label className="boq-stage-field">
               <span>Grain direction</span>
               <select
                 value={buildOptions.grain}
@@ -559,6 +624,69 @@ export function InteriorCutlistWorkspace({
               </select>
             </label>
           </div>
+          <details className="interior-cutlist-settings">
+            <summary>Cutlist deductions &amp; drawer channel settings</summary>
+            <div className="interior-cutlist-deduction-settings">
+              {([
+                ['shutterClearance', 'Shutter clearance'],
+                ['carcassWidthDeduction', 'Carcass width deduction'],
+                ['carcassDepthDeduction', 'Carcass depth deduction'],
+                ['drawerChannelDeduction', 'Drawer channel deduction'],
+                ['drawerDepthDeduction', 'Drawer depth deduction'],
+                ['drawerHeightDeduction', 'Drawer height deduction'],
+                ['drawerBottomDeduction', 'Drawer bottom deduction'],
+              ] as const).map(([key, label]) => (
+                <label className="boq-stage-field" key={key}>
+                  <span>{label} (mm)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={buildOptions.deductions[key]}
+                    onChange={(event) =>
+                      setBuildOptions((current) => ({
+                        ...current,
+                        deductions: {
+                          ...current.deductions,
+                          [key]: Math.max(0, Number(event.target.value)),
+                        },
+                      }))
+                    }
+                  />
+                </label>
+              ))}
+            </div>
+          </details>
+          <div className="interior-cutlist-single-panel">
+            <div>
+              <h3>Add single panel</h3>
+              <p>Use this for fillers, end panels, shelves or replacement parts.</p>
+            </div>
+            <div className="interior-cutlist-single-panel-fields">
+              <label className="boq-stage-field">
+                <span>Panel name</span>
+                <input value={singlePanelName} onChange={(event) => setSinglePanelName(event.target.value)} />
+              </label>
+              <label className="boq-stage-field">
+                <span>Code</span>
+                <input value={singlePanelCode} onChange={(event) => setSinglePanelCode(event.target.value)} />
+              </label>
+              <label className="boq-stage-field">
+                <span>Length (mm)</span>
+                <input type="number" min="1" value={singlePanelLength} onChange={(event) => setSinglePanelLength(Number(event.target.value))} />
+              </label>
+              <label className="boq-stage-field">
+                <span>Width (mm)</span>
+                <input type="number" min="1" value={singlePanelWidth} onChange={(event) => setSinglePanelWidth(Number(event.target.value))} />
+              </label>
+              <label className="boq-stage-field">
+                <span>Quantity</span>
+                <input type="number" min="1" value={singlePanelQuantity} onChange={(event) => setSinglePanelQuantity(Number(event.target.value))} />
+              </label>
+              <button className="boq-stage-outline" type="button" onClick={addSinglePanel} disabled={!canCreate}>
+                ＋ Add single panel
+              </button>
+            </div>
+          </div>
           <button
             className="boq-guided-primary"
             type="button"
@@ -591,11 +719,11 @@ export function InteriorCutlistWorkspace({
                 <tr>
                   <th>Code</th>
                   <th>Item / panel</th>
-                  <th>Length</th>
-                  <th>Width</th>
+                  <th>Length (mm)</th>
+                  <th>Width (mm)</th>
                   <th>Qty</th>
                   <th>Material</th>
-                  <th>Thickness</th>
+                  <th>Thickness (mm)</th>
                   <th>Grain</th>
                   <th>Edge banding</th>
                   <th>Action</th>
@@ -611,16 +739,43 @@ export function InteriorCutlistWorkspace({
                       {row.item}
                       <small>{row.panel}</small>
                     </td>
-                    <td>{row.length} mm</td>
-                    <td>{row.width} mm</td>
-                    <td>{row.quantity}</td>
+                    <td>
+                      <input
+                        className="interior-cutlist-inline-number"
+                        type="number"
+                        min="1"
+                        value={row.length}
+                        onChange={(event) => updatePanel(row.id, 'length', Number(event.target.value))}
+                        aria-label={`${row.code} length in millimetres`}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        className="interior-cutlist-inline-number"
+                        type="number"
+                        min="1"
+                        value={row.width}
+                        onChange={(event) => updatePanel(row.id, 'width', Number(event.target.value))}
+                        aria-label={`${row.code} width in millimetres`}
+                      />
+                    </td>
+                    <td>
+                      <input
+                        className="interior-cutlist-inline-number interior-cutlist-inline-quantity"
+                        type="number"
+                        min="1"
+                        value={row.quantity}
+                        onChange={(event) => updatePanel(row.id, 'quantity', Number(event.target.value))}
+                        aria-label={`${row.code} quantity`}
+                      />
+                    </td>
                     <td>
                       {row.material}
                       <small>{row.construction} work · {row.finish}</small>
                     </td>
                     <td>
-                      {row.thickness} mm
-                      <small>Backing {row.backingThickness} mm</small>
+                      {row.thickness}
+                      <small>Backing {row.backingThickness}</small>
                     </td>
                     <td>
                       {row.grain}

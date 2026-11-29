@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   CUTLIST_ITEMS,
+  createCutlistPanel,
+  cutlistDrawerPanels,
   cutlistPanels,
   DEFAULT_CUTLIST_OPTIONS,
 } from './interior-cutlist';
@@ -171,5 +173,31 @@ describe('interior cutlist generators', () => {
     expect(labels).toHaveLength(10);
     expect(labels.every((label) => label.laminateApplication === 'post-cut')).toBe(true);
     expect(labels.every((label) => label.dimensions.endsWith(' mm'))).toBe(true);
+  });
+
+  it('supports single panels and drawer channel deductions', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'kitchen_base')!;
+    const single = createCutlistPanel(
+      item,
+      'Filler panel',
+      'FILLER-01',
+      725,
+      80,
+      1,
+      1,
+    );
+    expect(single.length).toBe(725);
+    expect(single.width).toBe(80);
+
+    const drawers = cutlistDrawerPanels(item, item.defaults, 1, {
+      drawerCount: 2,
+      deductions: {
+        ...DEFAULT_CUTLIST_OPTIONS.deductions,
+        drawerChannelDeduction: 40,
+      },
+    });
+    expect(drawers).toHaveLength(8);
+    expect(drawers[0]?.width).toBe(860);
+    expect(drawers.every((row) => row.quantity > 0)).toBe(true);
   });
 });
