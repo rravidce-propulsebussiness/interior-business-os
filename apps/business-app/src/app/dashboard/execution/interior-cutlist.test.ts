@@ -5,6 +5,7 @@ import {
   DEFAULT_CUTLIST_OPTIONS,
 } from './interior-cutlist';
 import { BOARD_SIZES, optimizeBoardLayout } from './board-optimizer';
+import { buildFactoryLabels } from './factory-labels';
 import { manufacturingForPanel } from './manufacturing-rules';
 
 describe('interior cutlist generators', () => {
@@ -156,5 +157,19 @@ describe('interior cutlist generators', () => {
         .find((layout) => layout.material === '6 mm backing panel')
         ?.placements.every((placement) => placement.label === 'Back panel'),
     ).toBe(true);
+  });
+
+  it('creates one small label per optimized cut piece', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
+    const panels = cutlistPanels(item, item.defaults, 1, {
+      laminateApplication: 'post-cut',
+      matchLaminateSides: true,
+    });
+    const labels = buildFactoryLabels(
+      optimizeBoardLayout(panels, BOARD_SIZES[0]!),
+    );
+    expect(labels).toHaveLength(10);
+    expect(labels.every((label) => label.laminateApplication === 'post-cut')).toBe(true);
+    expect(labels.every((label) => label.dimensions.endsWith(' mm'))).toBe(true);
   });
 });
