@@ -140,4 +140,18 @@ describe('interior cutlist generators', () => {
     expect(shutter.hardwareItems.map((item) => item.type)).toContain('hinge');
     expect(shutter.machining.filter((item) => item.operation === 'Hinge cup hole')).toHaveLength(3);
   });
+
+  it('keeps backing panels in their own material board group', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'tv_unit')!;
+    const panels = cutlistPanels(item, item.defaults, 1);
+    const layouts = optimizeBoardLayout(panels, BOARD_SIZES[0]!);
+    const materials = new Set(layouts.map((layout) => layout.material));
+    expect(materials).toContain('18 mm plywood');
+    expect(materials).toContain('6 mm backing panel');
+    expect(
+      layouts
+        .find((layout) => layout.material === '6 mm backing panel')
+        ?.placements.every((placement) => placement.label === 'Back panel'),
+    ).toBe(true);
+  });
 });

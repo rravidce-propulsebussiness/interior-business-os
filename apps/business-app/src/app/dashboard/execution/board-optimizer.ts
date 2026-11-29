@@ -21,6 +21,12 @@ export type BoardPlacement = {
   thickness: number;
   edge: string;
   grain: CutlistPanel['grain'];
+  innerLaminate: string;
+  innerLaminateThickness: number;
+  outerLaminate: string;
+  outerLaminateThickness: number;
+  backingThickness: number;
+  finish: string;
 };
 export type BoardLayout = {
   board: number;
@@ -28,6 +34,14 @@ export type BoardLayout = {
   usedArea: number;
   wasteArea: number;
   wastePercent: number;
+  material: string;
+  thickness: number;
+  innerLaminate: string;
+  innerLaminateThickness: number;
+  outerLaminate: string;
+  outerLaminateThickness: number;
+  backingThickness: number;
+  finish: string;
 };
 
 export const BOARD_SIZES: readonly BoardSize[] = [
@@ -37,8 +51,23 @@ export const BOARD_SIZES: readonly BoardSize[] = [
 ];
 
 type Shelf = { y: number; height: number; used: number };
-type WorkingBoard = { shelves: Shelf[]; placements: BoardPlacement[] };
+type WorkingBoard = {
+  shelves: Shelf[];
+  placements: BoardPlacement[];
+  groupKey: string;
+};
 const area = (length: number, width: number) => length * width;
+const groupKey = (panel: CutlistPanel) =>
+  [
+    panel.material,
+    panel.thickness,
+    panel.innerLaminate,
+    panel.innerLaminateThickness,
+    panel.outerLaminate,
+    panel.outerLaminateThickness,
+    panel.backingThickness,
+    panel.finish,
+  ].join('|');
 
 /** Rotation-aware largest-first nesting with trim and saw-kerf allowances. */
 export function optimizeBoardLayout(
@@ -74,6 +103,7 @@ export function optimizeBoardLayout(
       boardIndex += 1
     ) {
       const target = boards[boardIndex]!;
+      if (target.groupKey !== groupKey(piece.panel)) continue;
       for (const shelf of target.shelves) {
         for (const orientation of orientations(
           piece.panel.length,
@@ -98,6 +128,12 @@ export function optimizeBoardLayout(
               thickness: piece.panel.thickness,
               edge: piece.panel.edge,
               grain: piece.panel.grain,
+              innerLaminate: piece.panel.innerLaminate,
+              innerLaminateThickness: piece.panel.innerLaminateThickness,
+              outerLaminate: piece.panel.outerLaminate,
+              outerLaminateThickness: piece.panel.outerLaminateThickness,
+              backingThickness: piece.panel.backingThickness,
+              finish: piece.panel.finish,
             });
             shelf.used += orientation.length + kerf;
             placed = true;
@@ -139,6 +175,12 @@ export function optimizeBoardLayout(
             thickness: piece.panel.thickness,
             edge: piece.panel.edge,
             grain: piece.panel.grain,
+              innerLaminate: piece.panel.innerLaminate,
+              innerLaminateThickness: piece.panel.innerLaminateThickness,
+              outerLaminate: piece.panel.outerLaminate,
+              outerLaminateThickness: piece.panel.outerLaminateThickness,
+              backingThickness: piece.panel.backingThickness,
+              finish: piece.panel.finish,
           });
           placed = true;
           break;
@@ -146,14 +188,18 @@ export function optimizeBoardLayout(
       }
     }
     if (!placed) {
-      const next: WorkingBoard = { shelves: [], placements: [] };
-      boards.push(next);
       const created = orientations(piece.panel.length, piece.panel.width).find(
         (orientation) =>
           orientation.length <= usableLength &&
           orientation.width <= usableWidth,
       );
       if (!created) continue;
+      const next: WorkingBoard = {
+        shelves: [],
+        placements: [],
+        groupKey: groupKey(piece.panel),
+      };
+      boards.push(next);
       next.shelves.push({
         y: 0,
         height: created.width,
@@ -174,6 +220,12 @@ export function optimizeBoardLayout(
         thickness: piece.panel.thickness,
         edge: piece.panel.edge,
         grain: piece.panel.grain,
+        innerLaminate: piece.panel.innerLaminate,
+        innerLaminateThickness: piece.panel.innerLaminateThickness,
+        outerLaminate: piece.panel.outerLaminate,
+        outerLaminateThickness: piece.panel.outerLaminateThickness,
+        backingThickness: piece.panel.backingThickness,
+        finish: piece.panel.finish,
       });
     }
   }
@@ -191,6 +243,14 @@ export function optimizeBoardLayout(
       usedArea,
       wasteArea,
       wastePercent: boardArea ? (wasteArea / boardArea) * 100 : 0,
+      material: entry.placements[0]?.material ?? 'Unassigned',
+      thickness: entry.placements[0]?.thickness ?? 0,
+      innerLaminate: entry.placements[0]?.innerLaminate ?? '',
+      innerLaminateThickness: entry.placements[0]?.innerLaminateThickness ?? 0,
+      outerLaminate: entry.placements[0]?.outerLaminate ?? '',
+      outerLaminateThickness: entry.placements[0]?.outerLaminateThickness ?? 0,
+      backingThickness: entry.placements[0]?.backingThickness ?? 0,
+      finish: entry.placements[0]?.finish ?? '',
     };
   });
 }

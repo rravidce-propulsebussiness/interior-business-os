@@ -255,6 +255,19 @@
   color: #6d4e54;
   font-size: 13px;
 }
+.interior-cutlist-board-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  color: #7d5960;
+  font-size: 11px;
+  line-height: 1.35;
+}
+.interior-cutlist-board-meta strong {
+  width: 100%;
+  color: #94372e;
+  font-size: 12px;
+}
 .interior-cutlist-board {
   position: relative;
   overflow: hidden;

@@ -192,8 +192,12 @@ export function cutlistPanels(
             : quantity) * count,
         ),
       ),
-      material: `${options.plyThickness} mm plywood`,
-      thickness: options.plyThickness,
+      material:
+        name === 'Back panel'
+          ? `${options.backingThickness} mm backing panel`
+          : `${options.plyThickness} mm plywood`,
+      thickness:
+        name === 'Back panel' ? options.backingThickness : options.plyThickness,
       edge:
         edge === '0.8 mm edge band'
           ? `${options.edgeBandThickness} mm edge band`
