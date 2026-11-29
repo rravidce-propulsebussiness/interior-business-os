@@ -85,7 +85,9 @@ describe('interior cutlist generators', () => {
     const rows = cutlistPanels(item, item.defaults, 1, {
       ...DEFAULT_CUTLIST_OPTIONS,
       innerLaminate: 'Grey laminate',
+      innerLaminateThickness: 0.8,
       outerLaminate: 'Walnut laminate',
+      outerLaminateThickness: 1.5,
       plyThickness: 12,
       backingThickness: 9,
       doorCount: 3,
@@ -97,7 +99,9 @@ describe('interior cutlist generators', () => {
     expect(rows.every((row) => row.thickness === 12)).toBe(true);
     expect(rows.every((row) => row.backingThickness === 9)).toBe(true);
     expect(rows.every((row) => row.innerLaminate === 'Grey laminate')).toBe(true);
+    expect(rows.every((row) => row.innerLaminateThickness === 0.8)).toBe(true);
     expect(rows.every((row) => row.outerLaminate === 'Walnut laminate')).toBe(true);
+    expect(rows.every((row) => row.outerLaminateThickness === 1.5)).toBe(true);
     expect(rows.every((row) => row.construction === 'frame')).toBe(true);
     expect(rows.every((row) => row.hardware === 'Hettich')).toBe(true);
     expect(rows.every((row) => row.finish === 'Acrylic')).toBe(true);
