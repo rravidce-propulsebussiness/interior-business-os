@@ -1,0 +1,165 @@
+import type { CutlistBuildOptions } from './interior-cutlist';
+
+export type MachiningOperation = {
+  type: 'drill' | 'groove' | 'routing';
+  operation: string;
+  face: 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
+  x: number;
+  y: number;
+  diameter?: number;
+  depth?: number;
+  length?: number;
+  tool?: string;
+  referenceEdge?: string;
+  notes?: string;
+};
+
+export type HardwareInstruction = {
+  type: 'minifix' | 'dowel' | 'hinge' | 'drawer' | 'screw' | 'shelf_pin' | 'frame';
+  name: string;
+  quantity: number;
+  notes: string;
+};
+
+const drill = (
+  operation: string,
+  x: number,
+  y: number,
+  diameter: number,
+  depth: number,
+  face: MachiningOperation['face'] = 'front',
+  notes?: string,
+): MachiningOperation => {
+  const operationRecord: MachiningOperation = {
+    type: 'drill',
+    operation,
+    face,
+    x: Math.round(x),
+    y: Math.round(y),
+    diameter,
+    depth,
+    tool: `${diameter} mm drill`,
+  };
+  if (notes) operationRecord.notes = notes;
+  return operationRecord;
+};
+
+/**
+ * Generates explicit factory/CNC instructions. The dimensions are defaults,
+ * not vendor-locked values; each rule can be replaced by a hardware catalog
+ * preset when the workshop uses a different fitting.
+ */
+export function manufacturingForPanel(
+  itemKey: string,
+  panelName: string,
+  length: number,
+  width: number,
+  options: CutlistBuildOptions,
+): {
+  hardwareItems: HardwareInstruction[];
+  machining: MachiningOperation[];
+} {
+  const hardwareItems: HardwareInstruction[] = [];
+  const machining: MachiningOperation[] = [];
+  const addHardware = (
+    type: HardwareInstruction['type'],
+    name: string,
+    quantity: number,
+    notes: string,
+  ) => hardwareItems.push({ type, name, quantity, notes });
+
+  const isShutter = panelName.toLowerCase().includes('shutter');
+  const isSide = panelName.toLowerCase().includes('side');
+  const isShelf = panelName.toLowerCase().includes('shelf');
+  const isTopBottom = panelName.toLowerCase().includes('top') ||
+    panelName.toLowerCase().includes('bottom');
+
+  if (isSide || isTopBottom || isShelf) {
+    const camCount = isSide ? 4 : 2;
+    addHardware(
+      'minifix',
+      'Minifix cam + connector set',
+      camCount,
+      'Cam body and connector positions; verify fitting brand before production.',
+    );
+    for (let index = 0; index < camCount; index += 1) {
+      const x = camCount === 4
+        ? index % 2 === 0 ? 80 : Math.max(80, length - 80)
+        : index === 0 ? 80 : Math.max(80, length - 80);
+      const y = camCount === 4
+        ? index < 2 ? 80 : Math.max(80, width - 80)
+        : width / 2;
+      machining.push(
+        drill(
+          'Minifix cam hole',
+          x,
+          y,
+          15,
+          13,
+          'front',
+          'Default 15 mm cam body hole; use the selected fitting datasheet.',
+        ),
+      );
+    }
+  }
+
+  if (isShelf) {
+    addHardware(
+      'shelf_pin',
+      'Shelf pin',
+      4,
+      'System 32 shelf support pattern; 5 mm drilling.',
+    );
+    for (const y of [37, Math.max(37, width - 37)]) {
+      machining.push(
+        drill('Shelf pin hole', length / 2, y, 5, 12, 'front', '32 mm system spacing'),
+      );
+    }
+  }
+
+  if (isShutter) {
+    const hingeCount = length > 1200 ? 3 : 2;
+    addHardware(
+      'hinge',
+      `${options.hardware} soft-close hinge`,
+      hingeCount,
+      '35 mm hinge cup; confirm cup depth and mounting plate before drilling.',
+    );
+    const positions = hingeCount === 3
+      ? [100, length / 2, Math.max(100, length - 100)]
+      : [100, Math.max(100, length - 100)];
+    for (const y of positions) {
+      machining.push(
+        drill(
+          'Hinge cup hole',
+          35,
+          y,
+          35,
+          12.5,
+          'back',
+          '35 mm cup drilling; set hinge offset from the door edge.',
+        ),
+        drill('Hinge fixing pilot', 48, y - 16, 2.5, 10, 'back'),
+        drill('Hinge fixing pilot', 48, y + 16, 2.5, 10, 'back'),
+      );
+    }
+  }
+
+  if (panelName.toLowerCase().includes('drawer')) {
+    addHardware('drawer', `${options.hardware} drawer connector`, 2, 'Use drawer-system drilling template.');
+    machining.push(
+      drill('Drawer front connector', 80, width / 2, 5, 12, 'back'),
+      drill('Drawer front connector', Math.max(80, length - 80), width / 2, 5, 12, 'back'),
+    );
+  }
+
+  if (options.construction === 'frame' && (isSide || isTopBottom)) {
+    addHardware('frame', 'Frame joint screw', 4, 'Frame-work joint; confirm screw specification with workshop.');
+  }
+
+  if (itemKey === 'kitchen_base' && isSide) {
+    addHardware('screw', 'Wall/carcass screw', 2, 'Kitchen base fixing allowance.');
+  }
+
+  return { hardwareItems, machining };
+}

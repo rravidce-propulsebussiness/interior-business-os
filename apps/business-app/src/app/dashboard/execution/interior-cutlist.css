@@ -183,6 +183,16 @@
 .interior-cutlist-table-card {
   min-width: 0;
 }
+.interior-cutlist-manufacturing-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.interior-cutlist-manufacturing-grid h3 {
+  margin: 0 0 10px;
+  color: #4b1722;
+  font-size: 15px;
+}
 .interior-cutlist-optimizer-toolbar {
   display: grid;
   grid-template-columns: minmax(230px, 1fr) repeat(3, minmax(120px, 0.45fr));
@@ -300,6 +310,9 @@
   }
   .interior-cutlist-optimizer-toolbar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .interior-cutlist-manufacturing-grid {
+    grid-template-columns: 1fr;
   }
 }
 @media print {
