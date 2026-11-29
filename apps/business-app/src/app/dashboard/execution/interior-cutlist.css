@@ -117,8 +117,8 @@
 .interior-cutlist-label {
   display: grid;
   gap: 2px;
-  width: 72mm;
-  min-height: 38mm;
+  width: var(--label-width, 62mm);
+  min-height: var(--label-height, 29mm);
   padding: 4mm;
   border: 0.35mm solid #4b1722;
   border-radius: 2mm;
@@ -843,7 +843,7 @@
   }
   .interior-cutlist-print-labels > .interior-cutlist-label-sheet {
     display: grid !important;
-    grid-template-columns: repeat(2, 72mm);
+    grid-template-columns: repeat(2, var(--label-width, 62mm));
     gap: 4mm;
     padding: 0;
   }

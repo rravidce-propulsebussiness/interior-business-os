@@ -188,6 +188,11 @@ describe('interior cutlist generators', () => {
     expect(layouts[0]?.placements[0]?.rotated).toBe(false);
   });
 
+  it('defaults factory labels to a compact thermal size', () => {
+    expect(DEFAULT_CUTLIST_OPTIONS.labelWidthMm).toBe(62);
+    expect(DEFAULT_CUTLIST_OPTIONS.labelHeightMm).toBe(29);
+  });
+
   it('creates one small label per optimized cut piece', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
     const panels = cutlistPanels(item, item.defaults, 1, {

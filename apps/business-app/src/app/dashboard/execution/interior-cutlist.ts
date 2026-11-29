@@ -91,6 +91,8 @@ export type CutlistBuildOptions = {
   panelClearanceRules: Record<string, PanelClearanceRule[]>;
   trimAllowance: number;
   sawKerf: number;
+  labelWidthMm: number;
+  labelHeightMm: number;
 };
 
 export type CutlistGrainRule = 'any' | 'length' | 'width' | 'free';
@@ -175,6 +177,8 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   panelClearanceRules: {},
   trimAllowance: 10,
   sawKerf: 3,
+  labelWidthMm: 62,
+  labelHeightMm: 29,
 };
 
 export const CUTLIST_ITEMS: readonly CutlistItem[] = [
