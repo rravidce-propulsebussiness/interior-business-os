@@ -5,8 +5,10 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   CUTLIST_ITEMS,
   cutlistPanels,
+  DEFAULT_CUTLIST_OPTIONS,
   type CutlistItemKey,
   type CutlistPanel,
+  type CutlistBuildOptions,
 } from './interior-cutlist';
 import {
   BOARD_SIZES,
@@ -27,6 +29,9 @@ export function InteriorCutlistWorkspace({
   const [height, setHeight] = useState(2100);
   const [depth, setDepth] = useState(600);
   const [cabinetCount, setCabinetCount] = useState(1);
+  const [buildOptions, setBuildOptions] = useState<CutlistBuildOptions>(
+    DEFAULT_CUTLIST_OPTIONS,
+  );
   const [panels, setPanels] = useState<CutlistPanel[]>([]);
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [boardKey, setBoardKey] = useState('2440x1220');
@@ -79,7 +84,7 @@ export function InteriorCutlistWorkspace({
     if (!canCreate || width <= 0 || height <= 0 || depth <= 0) return;
     setPanels((current) => [
       ...current,
-      ...cutlistPanels(item, { width, height, depth }, cabinetCount),
+      ...cutlistPanels(item, { width, height, depth }, cabinetCount, buildOptions),
     ]);
   };
   const totalPanels = panels.reduce((sum, row) => sum + row.quantity, 0);
@@ -94,8 +99,15 @@ export function InteriorCutlistWorkspace({
         'Qty',
         'Material',
         'Thickness (mm)',
+        'Backing (mm)',
+        'Inner laminate',
+        'Outer laminate',
         'Edge',
         'Grain',
+        'Construction',
+        'Hardware',
+        'Finish',
+        'Door count',
         'Board',
         'X (mm)',
         'Y (mm)',
@@ -115,8 +127,15 @@ export function InteriorCutlistWorkspace({
             '1',
             row?.material ?? '',
             String(row?.thickness ?? placement.thickness),
+            String(row?.backingThickness ?? ''),
+            row?.innerLaminate ?? '',
+            row?.outerLaminate ?? '',
             row?.edge ?? '',
             placement.grain,
+            row?.construction ?? '',
+            row?.hardware ?? '',
+            row?.finish ?? '',
+            String(row?.doorCount ?? ''),
             String(placement.board),
             String(placement.x),
             String(placement.y),
@@ -242,6 +261,158 @@ export function InteriorCutlistWorkspace({
               />
             </label>
           </div>
+          <div className="interior-cutlist-options">
+            <label className="boq-stage-field">
+              <span>Construction</span>
+              <select
+                value={buildOptions.construction}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    construction: event.target.value as 'box' | 'frame',
+                  }))
+                }
+              >
+                <option value="box">Box work</option>
+                <option value="frame">Frame work</option>
+              </select>
+            </label>
+            <label className="boq-stage-field">
+              <span>Number of doors</span>
+              <input
+                type="number"
+                min="1"
+                value={buildOptions.doorCount}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    doorCount: Math.max(1, Number(event.target.value)),
+                  }))
+                }
+              />
+            </label>
+            <label className="boq-stage-field">
+              <span>Grain direction</span>
+              <select
+                value={buildOptions.grain}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    grain: event.target.value as CutlistBuildOptions['grain'],
+                  }))
+                }
+              >
+                <option value="length">Length</option>
+                <option value="width">Width</option>
+                <option value="free">Free / optimize rotation</option>
+              </select>
+            </label>
+            <label className="boq-stage-field">
+              <span>Plywood thickness</span>
+              <select
+                value={buildOptions.plyThickness}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    plyThickness: Number(event.target.value),
+                  }))
+                }
+              >
+                {[6, 9, 12, 16, 18, 25].map((value) => (
+                  <option key={value} value={value}>
+                    {value} mm
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="boq-stage-field">
+              <span>Backing / ply thickness</span>
+              <select
+                value={buildOptions.backingThickness}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    backingThickness: Number(event.target.value),
+                  }))
+                }
+              >
+                {[3, 6, 9].map((value) => (
+                  <option key={value} value={value}>
+                    {value} mm
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="boq-stage-field">
+              <span>Inner laminate</span>
+              <select
+                value={buildOptions.innerLaminate}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    innerLaminate: event.target.value,
+                  }))
+                }
+              >
+                <option>White 280 laminate</option>
+                <option>Grey laminate</option>
+                <option>Oak laminate</option>
+                <option>None / paint grade</option>
+              </select>
+            </label>
+            <label className="boq-stage-field">
+              <span>Outer laminate</span>
+              <select
+                value={buildOptions.outerLaminate}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    outerLaminate: event.target.value,
+                  }))
+                }
+              >
+                <option>White 280 laminate</option>
+                <option>Oak laminate</option>
+                <option>Walnut laminate</option>
+                <option>Acrylic white</option>
+                <option>PU paint</option>
+              </select>
+            </label>
+            <label className="boq-stage-field">
+              <span>Hardware</span>
+              <select
+                value={buildOptions.hardware}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    hardware: event.target.value,
+                  }))
+                }
+              >
+                <option>Standard hardware</option>
+                <option>Hettich</option>
+                <option>Blum</option>
+                <option>Hafele</option>
+              </select>
+            </label>
+            <label className="boq-stage-field">
+              <span>Finish</span>
+              <select
+                value={buildOptions.finish}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    finish: event.target.value,
+                  }))
+                }
+              >
+                <option>Laminate</option>
+                <option>Acrylic</option>
+                <option>PU</option>
+                <option>Veneer</option>
+              </select>
+            </label>
+          </div>
           <button
             className="boq-guided-primary"
             type="button"
@@ -297,10 +468,22 @@ export function InteriorCutlistWorkspace({
                     <td>{row.length} mm</td>
                     <td>{row.width} mm</td>
                     <td>{row.quantity}</td>
-                    <td>{row.material}</td>
-                    <td>{row.thickness} mm</td>
-                    <td>{row.grain}</td>
-                    <td>{row.edge}</td>
+                    <td>
+                      {row.material}
+                      <small>{row.construction} work · {row.finish}</small>
+                    </td>
+                    <td>
+                      {row.thickness} mm
+                      <small>Backing {row.backingThickness} mm</small>
+                    </td>
+                    <td>
+                      {row.grain}
+                      <small>{row.doorCount} doors</small>
+                    </td>
+                    <td>
+                      {row.edge}
+                      <small>In: {row.innerLaminate} · Out: {row.outerLaminate}</small>
+                    </td>
                     <td>
                       <button
                         className="boq-stage-outline"

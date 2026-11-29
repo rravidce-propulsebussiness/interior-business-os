@@ -148,6 +148,21 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
+.interior-cutlist-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 4px;
+  border-top: 1px solid #f0e1de;
+}
+.interior-cutlist-options .boq-stage-field small,
+.boq-volume-table td small {
+  display: block;
+  margin-top: 4px;
+  color: #8a6c70;
+  font-size: 11px;
+  line-height: 1.35;
+}
 .interior-cutlist-summary {
   align-content: center;
   background: linear-gradient(150deg, #fff8f3, #f6fbfa);
@@ -278,6 +293,9 @@
     flex-direction: column;
   }
   .interior-cutlist-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .interior-cutlist-options {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .interior-cutlist-optimizer-toolbar {
