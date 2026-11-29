@@ -282,4 +282,41 @@ describe('interior cutlist generators', () => {
     expect(customLength).toHaveLength(1);
     expect(customLength[0]!.length).toBe(900);
   });
+
+  it('generates type-specific filler panels with factory finish', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
+    const sideFillers = cutlistAccessoryPanels(
+      item,
+      { width: 1200, height: 2100, depth: 600 },
+      1,
+      {
+        fillerType: 'left',
+        fillerHeight: 2100,
+        fillerWidth: 75,
+        fillerQuantity: 1,
+        outerLaminate: 'Walnut laminate',
+        matchLaminateSides: false,
+      },
+    );
+    expect(sideFillers[0]).toMatchObject({
+      code: 'WARDROBE-FILL-LEFT-1',
+      panel: 'Left filler',
+      length: 2100,
+      width: 75,
+      innerLaminate: 'Walnut laminate',
+      outerLaminate: 'Walnut laminate',
+    });
+
+    const topFillers = cutlistAccessoryPanels(
+      item,
+      { width: 1200, height: 2100, depth: 600 },
+      1,
+      { fillerType: 'top', fillerHeight: 120, fillerQuantity: 1 },
+    );
+    expect(topFillers[0]).toMatchObject({
+      code: 'WARDROBE-FILL-TOP-1',
+      length: 120,
+      width: 1200,
+    });
+  });
 });

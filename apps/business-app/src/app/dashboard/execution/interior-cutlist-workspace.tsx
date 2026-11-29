@@ -819,6 +819,23 @@ export function InteriorCutlistWorkspace({
                   </select>
                 </label>
                 <label className="boq-stage-field">
+                  <span>Filler type</span>
+                  <select
+                    value={buildOptions.fillerType}
+                    onChange={(event) =>
+                      setBuildOptions((current) => ({
+                        ...current,
+                        fillerType: event.target.value as CutlistBuildOptions['fillerType'],
+                      }))
+                    }
+                  >
+                    <option value="left">Left</option>
+                    <option value="right">Right</option>
+                    <option value="top">Top</option>
+                    <option value="center">Center</option>
+                  </select>
+                </label>
+                <label className="boq-stage-field">
                   <span>Shelf vertical heights (mm)</span>
                   <input
                     value={buildOptions.shelfVerticalHeights.join(', ')}

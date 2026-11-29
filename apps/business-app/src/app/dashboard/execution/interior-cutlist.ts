@@ -75,6 +75,7 @@ export type CutlistBuildOptions = {
   skirtingType: 'none' | 'front' | 'front_side' | 'front_both';
   fillerHeight: number;
   fillerWidth: number;
+  fillerType: 'left' | 'right' | 'top' | 'center';
   fillerQuantity: number;
   shutterCount: number;
   shutterSide: 'none' | 'both' | 'left' | 'right';
@@ -150,6 +151,7 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   skirtingType: 'none',
   fillerHeight: 2100,
   fillerWidth: 75,
+  fillerType: 'left',
   fillerQuantity: 0,
   shutterCount: 0,
   shutterSide: 'none',
@@ -572,17 +574,40 @@ export function cutlistAccessoryPanels(
     }
   }
   for (let index = 1; index <= options.fillerQuantity; index += 1) {
+    const fillerType = options.fillerType;
+    const isTop = fillerType === 'top';
+    const isSide = fillerType === 'left' || fillerType === 'right';
+    const fillerLength = isTop
+      ? options.fillerHeight
+      : isSide
+        ? dimensions.height
+        : options.fillerHeight;
+    const fillerWidth = isTop ? dimensions.width : options.fillerWidth;
+    const fillerName = fillerType === 'left'
+      ? 'Left filler'
+      : fillerType === 'right'
+        ? 'Right filler'
+        : fillerType === 'top'
+          ? 'Top filler'
+          : 'Center filler';
     rows.push(
-      createCutlistPanel(
+      (() => {
+        const panel = createCutlistPanel(
         item,
-        'Filler',
-        `${item.key.toUpperCase()}-FILLER-${index}`,
-        options.fillerHeight,
-        options.fillerWidth,
+        fillerName,
+        `${item.key.toUpperCase()}-FILL-${fillerType.toUpperCase()}-${index}`,
+        fillerLength,
+        fillerWidth,
         1,
         count,
         options,
-      ),
+        );
+        return {
+          ...panel,
+          innerLaminate: options.outerLaminate,
+          outerLaminate: options.outerLaminate,
+        };
+      })(),
     );
   }
   return rows;
