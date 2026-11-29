@@ -256,7 +256,7 @@ export function InteriorCutlistWorkspace({
       }`}
     >
       <header className="interior-cutlist-hero">
-        <div>
+        <div className="interior-cutlist-hero-copy">
           <p className="boq-register-eyebrow">
             BOQ &amp; Estimating / Interior
           </p>
@@ -303,7 +303,7 @@ export function InteriorCutlistWorkspace({
         </div>
       </header>
       <section className="interior-cutlist-layout">
-        <div className="interior-cutlist-card">
+        <div className="interior-cutlist-card interior-cutlist-config-card">
           <div className="interior-cutlist-card-heading">
             <span>01</span>
             <div>
@@ -697,9 +697,32 @@ export function InteriorCutlistWorkspace({
           </button>
         </div>
         <aside className="interior-cutlist-card interior-cutlist-summary">
+          <div className="interior-cutlist-summary-kicker">PANEL SUMMARY</div>
           <span className="interior-cutlist-summary-number">{totalPanels}</span>
-          <strong>Panels in cutlist</strong>
+          <strong>Total panels</strong>
           <small>{panels.length} cabinet entries · saved in this browser</small>
+          <div className="interior-cutlist-summary-metrics">
+            <div>
+              <span>Boards required</span>
+              <strong>{layout.length}</strong>
+            </div>
+            <div>
+              <span>Utilization</span>
+              <strong>
+                {layout.length
+                  ? Math.round(
+                      (layout.reduce((sum, entry) => sum + entry.usedArea, 0) /
+                        (layout.length * board.length * board.width)) *
+                        100,
+                    )
+                  : 0}%
+              </strong>
+            </div>
+            <div>
+              <span>Rotation</span>
+              <strong>{allowRotation ? 'Allowed' : 'Fixed grain'}</strong>
+            </div>
+          </div>
         </aside>
       </section>
       <section className="interior-cutlist-card interior-cutlist-table-card">
