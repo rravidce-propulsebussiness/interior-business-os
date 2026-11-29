@@ -39,6 +39,8 @@ export type CutlistPanel = {
   hardware: string;
   finish: string;
   doorCount: number;
+  hardwareItems: HardwareInstruction[];
+  machining: MachiningOperation[];
 };
 
 export type CutlistBuildOptions = {
@@ -159,34 +161,49 @@ export function cutlistPanels(
     quantity: number,
     edge = '0.8 mm edge band',
     grain: CutlistPanel['grain'] = options.grain,
-  ): CutlistPanel => ({
-    id: `${code}-${crypto.randomUUID()}`,
-    item: item.label,
-    panel: name,
-    code,
-    length: Math.round(length),
-    width: Math.round(panelWidth),
-    quantity: Math.max(
-      0,
-      Math.round(
-        (name === 'Shutter' ? options.doorCount : quantity) * count,
+  ): CutlistPanel => {
+    const normalizedLength = Math.round(length);
+    const normalizedWidth = Math.round(panelWidth);
+    const manufacturing = manufacturingForPanel(
+      item.key,
+      name,
+      normalizedLength,
+      normalizedWidth,
+      options,
+    );
+    return {
+      id: `${code}-${crypto.randomUUID()}`,
+      item: item.label,
+      panel: name,
+      code,
+      length: normalizedLength,
+      width: normalizedWidth,
+      quantity: Math.max(
+        0,
+        Math.round(
+          (name.toLowerCase().includes('shutter')
+            ? options.doorCount
+            : quantity) * count,
+        ),
       ),
-    ),
-    material: `${options.plyThickness} mm plywood`,
-    thickness: options.plyThickness,
-    edge:
-      edge === '0.8 mm edge band'
-        ? `${options.edgeBandThickness} mm edge band`
-        : edge,
-    grain: name === 'Back panel' ? 'none' : grain,
-    innerLaminate: options.innerLaminate,
-    outerLaminate: options.outerLaminate,
-    backingThickness: options.backingThickness,
-    construction: options.construction,
-    hardware: options.hardware,
-    finish: options.finish,
-    doorCount: options.doorCount,
-  });
+      material: `${options.plyThickness} mm plywood`,
+      thickness: options.plyThickness,
+      edge:
+        edge === '0.8 mm edge band'
+          ? `${options.edgeBandThickness} mm edge band`
+          : edge,
+      grain: name === 'Back panel' ? 'none' : grain,
+      innerLaminate: options.innerLaminate,
+      outerLaminate: options.outerLaminate,
+      backingThickness: options.backingThickness,
+      construction: options.construction,
+      hardware: options.hardware,
+      finish: options.finish,
+      doorCount: options.doorCount,
+      hardwareItems: manufacturing.hardwareItems,
+      machining: manufacturing.machining,
+    };
+  };
   if (item.key === 'kitchen_base') {
     return [
       panel('Side panel', 'KB-SIDE', height, depth, 2),
@@ -301,3 +318,9 @@ export function cutlistPanels(
     panel('Shutter', 'WR-SHUTTER', height - 20, width / 2 - 3, 2),
   ];
 }
+import {
+  manufacturingForPanel,
+  type HardwareInstruction,
+  type MachiningOperation,
+} from './manufacturing-rules';
+

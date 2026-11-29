@@ -5,6 +5,7 @@ import {
   DEFAULT_CUTLIST_OPTIONS,
 } from './interior-cutlist';
 import { BOARD_SIZES, optimizeBoardLayout } from './board-optimizer';
+import { manufacturingForPanel } from './manufacturing-rules';
 
 describe('interior cutlist generators', () => {
   it('creates wardrobe sides, tops, shelves and shutters', () => {
@@ -102,5 +103,27 @@ describe('interior cutlist generators', () => {
     expect(rows.every((row) => row.finish === 'Acrylic')).toBe(true);
     expect(rows.find((row) => row.code === 'WR-SHUTTER')?.quantity).toBe(3);
     expect(rows.find((row) => row.code === 'WR-SIDE')?.grain).toBe('width');
+  });
+
+  it('creates Minifix, shelf-pin and hinge drilling instructions', () => {
+    const instructions = manufacturingForPanel(
+      'wardrobe',
+      'Side panel',
+      2100,
+      600,
+      DEFAULT_CUTLIST_OPTIONS,
+    );
+    expect(instructions.hardwareItems.map((item) => item.type)).toContain('minifix');
+    expect(instructions.machining.filter((item) => item.operation === 'Minifix cam hole')).toHaveLength(4);
+
+    const shutter = manufacturingForPanel(
+      'wardrobe',
+      'Shutter',
+      2100,
+      598,
+      DEFAULT_CUTLIST_OPTIONS,
+    );
+    expect(shutter.hardwareItems.map((item) => item.type)).toContain('hinge');
+    expect(shutter.machining.filter((item) => item.operation === 'Hinge cup hole')).toHaveLength(3);
   });
 });

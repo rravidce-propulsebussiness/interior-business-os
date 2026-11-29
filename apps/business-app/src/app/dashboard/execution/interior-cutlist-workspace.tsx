@@ -15,6 +15,10 @@ import {
   optimizeBoardLayout,
   type BoardPlacement,
 } from './board-optimizer';
+import type {
+  HardwareInstruction,
+  MachiningOperation,
+} from './manufacturing-rules';
 
 const STORAGE_KEY = 'business-os-interior-cutlist-v1';
 
@@ -88,6 +92,32 @@ export function InteriorCutlistWorkspace({
     ]);
   };
   const totalPanels = panels.reduce((sum, row) => sum + row.quantity, 0);
+  const manufacturingSummary = useMemo(() => {
+    const hardware = new Map<string, HardwareInstruction>();
+    const machining = new Map<string, MachiningOperation & { quantity: number }>();
+    for (const panel of panels) {
+      for (const item of panel.hardwareItems ?? []) {
+        const key = `${item.type}:${item.name}`;
+        const current = hardware.get(key);
+        hardware.set(key, {
+          ...(current ?? item),
+          quantity: (current?.quantity ?? 0) + item.quantity * panel.quantity,
+        });
+      }
+      for (const operation of panel.machining ?? []) {
+        const key = `${operation.operation}:${operation.diameter ?? ''}:${operation.depth ?? ''}`;
+        const current = machining.get(key);
+        machining.set(key, {
+          ...(current ?? operation),
+          quantity: (current?.quantity ?? 0) + panel.quantity,
+        });
+      }
+    }
+    return {
+      hardware: [...hardware.values()],
+      machining: [...machining.values()],
+    };
+  }, [panels]);
   const exportCsv = () => {
     const rows = [
       [
@@ -520,6 +550,63 @@ export function InteriorCutlistWorkspace({
       <section className="interior-cutlist-card interior-cutlist-table-card">
         <div className="interior-cutlist-card-heading">
           <span>03</span>
+          <div>
+            <h2>Hardware &amp; machining schedule</h2>
+            <p>
+              Minifix, hinge, shelf-pin, drawer and frame-work instructions for the workshop.
+            </p>
+          </div>
+        </div>
+        {panels.length ? (
+          <div className="interior-cutlist-manufacturing-grid">
+            <div>
+              <h3>Hardware BOQ</h3>
+              <div className="boq-volume-scroll">
+                <table className="boq-volume-table">
+                  <thead>
+                    <tr><th>Type</th><th>Hardware</th><th>Qty</th><th>Notes</th></tr>
+                  </thead>
+                  <tbody>
+                    {manufacturingSummary.hardware.map((entry) => (
+                      <tr key={`${entry.type}-${entry.name}`}>
+                        <td>{entry.type}</td>
+                        <td>{entry.name}</td>
+                        <td>{entry.quantity}</td>
+                        <td>{entry.notes}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <h3>Drilling / CNC operations</h3>
+              <div className="boq-volume-scroll">
+                <table className="boq-volume-table">
+                  <thead>
+                    <tr><th>Operation</th><th>Tool</th><th>Depth</th><th>Qty</th></tr>
+                  </thead>
+                  <tbody>
+                    {manufacturingSummary.machining.map((entry) => (
+                      <tr key={`${entry.operation}-${entry.diameter}-${entry.depth}`}>
+                        <td>{entry.operation}<small>{entry.face} face</small></td>
+                        <td>{entry.tool ?? 'Routing/drilling tool'}</td>
+                        <td>{entry.depth ? `${entry.depth} mm` : '—'}</td>
+                        <td>{entry.quantity}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="boq-volume-empty">Add panels to generate hardware and drilling details.</div>
+        )}
+      </section>
+      <section className="interior-cutlist-card interior-cutlist-table-card">
+        <div className="interior-cutlist-card-heading">
+          <span>04</span>
           <div>
             <h2>Board layout optimization</h2>
             <p>
