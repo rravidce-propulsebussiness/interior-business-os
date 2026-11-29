@@ -847,4 +847,7 @@
     gap: 4mm;
     padding: 0;
   }
+  .interior-cutlist-print-cutlist > .interior-cutlist-label-sheet {
+    display: none !important;
+  }
 }
