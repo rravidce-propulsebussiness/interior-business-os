@@ -14,7 +14,7 @@ const STORAGE_KEY = 'business-os-interior-cutlist-v1';
 const prefixForItem = (key: string) => key === 'kitchen_base' ? 'KB' : key === 'kitchen_platform' ? 'KP' : key === 'kitchen_overhead' ? 'KO' : key === 'kitchen_loft' ? 'KL' : key === 'loft' ? 'LF' : key === 'individual' ? 'IND' : key === 'crockery' ? 'CR' : key === 'overhead' ? 'OH' : key === 'tall_unit' ? 'TU' : key === 'shoe_unit' ? 'SU' : key === 'tv_unit' ? 'TV' : key === 'pooja_unit' ? 'PJ' : key === 'study_unit' ? 'ST' : 'WR';
 const PANEL_CODES = CUTLIST_ITEMS.flatMap((item) => {
   const prefix = prefixForItem(item.key);
-  return [`${prefix}-LV`, `${prefix}-RV`, `${prefix}-TOP`, `${prefix}-BOT`, `${prefix}-BP`, `${prefix}-SH-1`, `${prefix}-SH-2`, `${prefix}-SH-3`];
+  return [`${prefix}-LV`, `${prefix}-RV`, `${prefix}-TOP`, `${prefix}-BOT`, `${prefix}-CV-1`, `${prefix}-TIE-1`, `${prefix}-BP`, `${prefix}-SH-1`, `${prefix}-SH-2`, `${prefix}-SH-3`, `${prefix}-DUMMY-1`];
 });
 const ITEM_KEY_BY_PREFIX = Object.fromEntries(CUTLIST_ITEMS.map((item) => [prefixForItem(item.key), item.key]));
 
@@ -115,6 +115,8 @@ export function InteriorCutlistSettings() {
         <div className="interior-cutlist-settings-grid">
           <label className="boq-stage-field"><span>Plywood thickness (mm)</span><input type="number" min="1" value={options.plyThickness} onChange={(event) => update('plyThickness', Math.max(1, Number(event.target.value)))} /></label>
           <label className="boq-stage-field"><span>Backing thickness (mm)</span><input type="number" min="1" value={options.backPanelThickness} onChange={(event) => update('backPanelThickness', Math.max(1, Number(event.target.value)))} /></label>
+          <label className="boq-stage-field"><span>Carcass board / material</span><input value={options.carcassMaterial} onChange={(event) => update('carcassMaterial', event.target.value)} placeholder="16MM - HDHMR" /></label>
+          <label className="boq-stage-field"><span>Back panel material</span><input value={options.backingMaterial} onChange={(event) => update('backingMaterial', event.target.value)} placeholder="9MM - HDHMR" /></label>
           <label className="boq-stage-field"><span>Inner laminate</span><select value={options.innerLaminate} onChange={(event) => update('innerLaminate', event.target.value)}>{options.laminateLibrary.map((name) => <option key={name}>{name}</option>)}</select></label>
           <label className="boq-stage-field"><span>Outer laminate</span><select value={options.outerLaminate} onChange={(event) => update('outerLaminate', event.target.value)}>{options.laminateLibrary.map((name) => <option key={name}>{name}</option>)}</select></label>
           <label className="boq-stage-field"><span>Inner laminate thickness (mm)</span><input type="number" min="0" value={options.innerLaminateThickness} onChange={(event) => update('innerLaminateThickness', Math.max(0, Number(event.target.value)))} /></label>
@@ -139,8 +141,9 @@ export function InteriorCutlistSettings() {
         <div className="interior-cutlist-settings-grid">
           {([
             ['fullFixedShelfCount', 'Full fixed shelves'], ['fullLooseShelfCount', 'Full loose shelves'], ['halfFixedShelfCount', 'Half fixed shelves'], ['halfLooseShelfCount', 'Half loose shelves'],
-            ['fullDrawerCount', 'Full drawers'], ['halfDrawerCount', 'Half drawers'], ['drawerHeight', 'Drawer height (mm)'], ['drawerRunnerClearance', 'Runner clearance (mm)'], ['drawerWidthClearance', 'Drawer width clearance (mm)'], ['drawerBottomThickness', 'Drawer bottom thickness (mm)'],
+            ['fullDrawerCount', 'Full drawers'], ['halfDrawerCount', 'Half drawers'], ['drawerDummyCount', 'Drawer dummy / false fronts'], ['drawerDummyHeight', 'Drawer dummy height (mm)'], ['drawerHeight', 'Drawer height (mm)'], ['drawerRunnerClearance', 'Runner clearance (mm)'], ['drawerWidthClearance', 'Drawer width clearance (mm)'], ['drawerBottomThickness', 'Drawer bottom thickness (mm)'],
             ['backPanelThickness', 'Back panel thickness (mm)'], ['skirtingHeight', 'Skirting height (mm)'], ['skirtingLength', 'Skirting length (mm)'], ['fillerHeight', 'Filler height (mm)'], ['fillerWidth', 'Filler width (mm)'], ['fillerQuantity', 'Filler quantity'],
+            ['centerVerticalCount', 'Centre vertical panels (CV)'], ['tieCount', 'Tie / rail panels'], ['tieHeight', 'Tie / rail height (mm)'],
           ] as const).map(([key, label]) => <label className="boq-stage-field" key={key}><span>{label}</span><input type="number" min="0" value={options[key]} onChange={(event) => update(key, Math.max(0, Number(event.target.value)))}/></label>)}
           <label className="boq-stage-field"><span>Construction</span><select value={options.construction} onChange={(event) => update('construction', event.target.value as CutlistBuildOptions['construction'])}><option value="box">Box work</option><option value="frame">Frame work</option></select></label>
           <label className="boq-stage-field"><span>Hardware preset</span><select value={options.hardware} onChange={(event) => update('hardware', event.target.value)}><option>Standard hardware</option><option>Hettich</option><option>Blum</option><option>Hafele</option></select></label>
