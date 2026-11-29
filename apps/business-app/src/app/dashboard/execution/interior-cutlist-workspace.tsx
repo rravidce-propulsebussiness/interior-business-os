@@ -134,6 +134,8 @@ export function InteriorCutlistWorkspace({
         'Inner laminate thickness (mm)',
         'Outer laminate',
         'Outer laminate thickness (mm)',
+        'Laminate application',
+        'Both-side colour match',
         'Edge',
         'Grain',
         'Construction',
@@ -164,6 +166,8 @@ export function InteriorCutlistWorkspace({
             String(row?.innerLaminateThickness ?? ''),
             row?.outerLaminate ?? '',
             String(row?.outerLaminateThickness ?? ''),
+            row?.laminateApplication ?? '',
+            row?.matchLaminateSides ? 'Yes' : 'No',
             row?.edge ?? '',
             placement.grain,
             row?.construction ?? '',
@@ -385,6 +389,9 @@ export function InteriorCutlistWorkspace({
                   setBuildOptions((current) => ({
                     ...current,
                     innerLaminate: event.target.value,
+                    ...(current.matchLaminateSides
+                      ? { outerLaminate: event.target.value }
+                      : {}),
                   }))
                 }
               >
@@ -402,6 +409,9 @@ export function InteriorCutlistWorkspace({
                   setBuildOptions((current) => ({
                     ...current,
                     innerLaminateThickness: Number(event.target.value),
+                    ...(current.matchLaminateSides
+                      ? { outerLaminateThickness: Number(event.target.value) }
+                      : {}),
                   }))
                 }
               >
@@ -420,6 +430,9 @@ export function InteriorCutlistWorkspace({
                   setBuildOptions((current) => ({
                     ...current,
                     outerLaminate: event.target.value,
+                    ...(current.matchLaminateSides
+                      ? { innerLaminate: event.target.value }
+                      : {}),
                   }))
                 }
               >
@@ -438,6 +451,9 @@ export function InteriorCutlistWorkspace({
                   setBuildOptions((current) => ({
                     ...current,
                     outerLaminateThickness: Number(event.target.value),
+                    ...(current.matchLaminateSides
+                      ? { innerLaminateThickness: Number(event.target.value) }
+                      : {}),
                   }))
                 }
               >
@@ -447,6 +463,43 @@ export function InteriorCutlistWorkspace({
                   </option>
                 ))}
               </select>
+            </label>
+            <label className="boq-stage-field">
+              <span>Laminate application</span>
+              <select
+                value={buildOptions.laminateApplication}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    laminateApplication: event.target.value as 'pre-cut' | 'post-cut',
+                  }))
+                }
+              >
+                <option value="pre-cut">Paste full board, then cut</option>
+                <option value="post-cut">Cut panels, then laminate</option>
+              </select>
+            </label>
+            <label className="interior-cutlist-rotation-toggle">
+              <input
+                type="checkbox"
+                checked={buildOptions.matchLaminateSides}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    matchLaminateSides: event.target.checked,
+                    ...(event.target.checked
+                      ? {
+                          outerLaminate: current.innerLaminate,
+                          outerLaminateThickness: current.innerLaminateThickness,
+                        }
+                      : {}),
+                  }))
+                }
+              />
+              <span>
+                <strong>Match both-side colour</strong>
+                <small>Keep laminate colour and thickness identical before cutting.</small>
+              </span>
             </label>
             <label className="boq-stage-field">
               <span>Hardware</span>
@@ -556,6 +609,12 @@ export function InteriorCutlistWorkspace({
                         In: {row.innerLaminate} ({row.innerLaminateThickness} mm)
                         {' · '}
                         Out: {row.outerLaminate} ({row.outerLaminateThickness} mm)
+                      </small>
+                      <small>
+                        {row.laminateApplication === 'pre-cut'
+                          ? 'Pre-laminate before cutting'
+                          : 'Laminate after panel cutting'}
+                        {row.matchLaminateSides ? ' · Both-side colour matched' : ''}
                       </small>
                     </td>
                     <td>
@@ -728,6 +787,12 @@ export function InteriorCutlistWorkspace({
                   </span>
                   <span>
                     Outer: {entry.outerLaminate} ({entry.outerLaminateThickness} mm)
+                  </span>
+                  <span>
+                    {entry.laminateApplication === 'pre-cut'
+                      ? 'Paste board first, then cut'
+                      : 'Cut first, then paste'}
+                    {entry.matchLaminateSides ? ' · Both-side colour matched' : ''}
                   </span>
                   <span>Finish: {entry.finish}</span>
                 </div>

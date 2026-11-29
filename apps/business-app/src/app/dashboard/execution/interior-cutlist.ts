@@ -36,6 +36,8 @@ export type CutlistPanel = {
   innerLaminateThickness: number;
   outerLaminate: string;
   outerLaminateThickness: number;
+  laminateApplication: 'pre-cut' | 'post-cut';
+  matchLaminateSides: boolean;
   backingThickness: number;
   construction: 'box' | 'frame';
   hardware: string;
@@ -50,6 +52,8 @@ export type CutlistBuildOptions = {
   innerLaminateThickness: number;
   outerLaminate: string;
   outerLaminateThickness: number;
+  laminateApplication: 'pre-cut' | 'post-cut';
+  matchLaminateSides: boolean;
   plyThickness: number;
   backingThickness: number;
   doorCount: number;
@@ -64,7 +68,9 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   innerLaminate: 'White 280 laminate',
   innerLaminateThickness: 0.8,
   outerLaminate: 'White 280 laminate',
-  outerLaminateThickness: 1,
+  outerLaminateThickness: 0.8,
+  laminateApplication: 'pre-cut',
+  matchLaminateSides: true,
   plyThickness: 18,
   backingThickness: 6,
   doorCount: 2,
@@ -158,7 +164,14 @@ export function cutlistPanels(
   const height = Math.max(0, dimensions.height);
   const depth = Math.max(0, dimensions.depth);
   const count = Math.max(1, Math.round(cabinetCount));
-  const options = { ...DEFAULT_CUTLIST_OPTIONS, ...buildOptions };
+  const mergedOptions = { ...DEFAULT_CUTLIST_OPTIONS, ...buildOptions };
+  const options = mergedOptions.matchLaminateSides
+    ? {
+        ...mergedOptions,
+        outerLaminate: mergedOptions.innerLaminate,
+        outerLaminateThickness: mergedOptions.innerLaminateThickness,
+      }
+    : mergedOptions;
   const panel = (
     name: string,
     code: string,
@@ -207,6 +220,8 @@ export function cutlistPanels(
       innerLaminateThickness: options.innerLaminateThickness,
       outerLaminate: options.outerLaminate,
       outerLaminateThickness: options.outerLaminateThickness,
+      laminateApplication: options.laminateApplication,
+      matchLaminateSides: options.matchLaminateSides,
       backingThickness: options.backingThickness,
       construction: options.construction,
       hardware: options.hardware,

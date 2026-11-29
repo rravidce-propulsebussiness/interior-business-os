@@ -25,6 +25,8 @@ export type BoardPlacement = {
   innerLaminateThickness: number;
   outerLaminate: string;
   outerLaminateThickness: number;
+  laminateApplication: 'pre-cut' | 'post-cut';
+  matchLaminateSides: boolean;
   backingThickness: number;
   finish: string;
 };
@@ -40,6 +42,8 @@ export type BoardLayout = {
   innerLaminateThickness: number;
   outerLaminate: string;
   outerLaminateThickness: number;
+  laminateApplication: 'pre-cut' | 'post-cut';
+  matchLaminateSides: boolean;
   backingThickness: number;
   finish: string;
 };
@@ -65,6 +69,8 @@ const groupKey = (panel: CutlistPanel) =>
     panel.innerLaminateThickness,
     panel.outerLaminate,
     panel.outerLaminateThickness,
+    panel.laminateApplication,
+    panel.matchLaminateSides,
     panel.backingThickness,
     panel.finish,
   ].join('|');
@@ -132,6 +138,8 @@ export function optimizeBoardLayout(
               innerLaminateThickness: piece.panel.innerLaminateThickness,
               outerLaminate: piece.panel.outerLaminate,
               outerLaminateThickness: piece.panel.outerLaminateThickness,
+              laminateApplication: piece.panel.laminateApplication,
+              matchLaminateSides: piece.panel.matchLaminateSides,
               backingThickness: piece.panel.backingThickness,
               finish: piece.panel.finish,
             });
@@ -179,6 +187,8 @@ export function optimizeBoardLayout(
               innerLaminateThickness: piece.panel.innerLaminateThickness,
               outerLaminate: piece.panel.outerLaminate,
               outerLaminateThickness: piece.panel.outerLaminateThickness,
+              laminateApplication: piece.panel.laminateApplication,
+              matchLaminateSides: piece.panel.matchLaminateSides,
               backingThickness: piece.panel.backingThickness,
               finish: piece.panel.finish,
           });
@@ -224,6 +234,8 @@ export function optimizeBoardLayout(
         innerLaminateThickness: piece.panel.innerLaminateThickness,
         outerLaminate: piece.panel.outerLaminate,
         outerLaminateThickness: piece.panel.outerLaminateThickness,
+        laminateApplication: piece.panel.laminateApplication,
+        matchLaminateSides: piece.panel.matchLaminateSides,
         backingThickness: piece.panel.backingThickness,
         finish: piece.panel.finish,
       });
@@ -249,6 +261,8 @@ export function optimizeBoardLayout(
       innerLaminateThickness: entry.placements[0]?.innerLaminateThickness ?? 0,
       outerLaminate: entry.placements[0]?.outerLaminate ?? '',
       outerLaminateThickness: entry.placements[0]?.outerLaminateThickness ?? 0,
+      laminateApplication: entry.placements[0]?.laminateApplication ?? 'pre-cut',
+      matchLaminateSides: entry.placements[0]?.matchLaminateSides ?? false,
       backingThickness: entry.placements[0]?.backingThickness ?? 0,
       finish: entry.placements[0]?.finish ?? '',
     };
