@@ -88,6 +88,7 @@ describe('interior cutlist generators', () => {
       innerLaminateThickness: 0.8,
       outerLaminate: 'Walnut laminate',
       outerLaminateThickness: 1.5,
+      matchLaminateSides: false,
       plyThickness: 12,
       backingThickness: 9,
       doorCount: 3,
@@ -102,6 +103,8 @@ describe('interior cutlist generators', () => {
     expect(rows.every((row) => row.innerLaminateThickness === 0.8)).toBe(true);
     expect(rows.every((row) => row.outerLaminate === 'Walnut laminate')).toBe(true);
     expect(rows.every((row) => row.outerLaminateThickness === 1.5)).toBe(true);
+    expect(rows.every((row) => row.laminateApplication === 'pre-cut')).toBe(true);
+    expect(rows.every((row) => !row.matchLaminateSides)).toBe(true);
     expect(rows.every((row) => row.construction === 'frame')).toBe(true);
     expect(rows.every((row) => row.hardware === 'Hettich')).toBe(true);
     expect(rows.every((row) => row.finish === 'Acrylic')).toBe(true);
