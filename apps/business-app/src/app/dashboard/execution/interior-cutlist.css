@@ -388,6 +388,64 @@
   line-height: 1.45;
 }
 @media (max-width: 760px) {
+  .interior-cutlist-table-card {
+    overflow: hidden;
+  }
+  .boq-volume-scroll {
+    overflow: visible;
+  }
+  .boq-volume-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .boq-volume-table thead {
+    display: none;
+  }
+  .boq-volume-table tbody {
+    display: grid;
+    gap: 12px;
+  }
+  .boq-volume-table tr {
+    display: grid;
+    gap: 0;
+    padding: 10px 12px;
+    border: 1px solid #f0e1de;
+    border-radius: 12px;
+    background: #fffdfd;
+  }
+  .boq-volume-table td {
+    display: grid;
+    grid-template-columns: minmax(94px, 38%) minmax(0, 1fr);
+    gap: 10px;
+    width: auto;
+    padding: 8px 0;
+    border-bottom: 1px solid #f5e7e0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .boq-volume-table td:last-child {
+    border-bottom: 0;
+  }
+  .boq-volume-table td::before {
+    content: attr(data-label);
+    color: #7d5960;
+    font-size: 11px;
+    font-weight: 800;
+  }
+  .boq-volume-table td:nth-child(2) {
+    text-align: left;
+  }
+  .boq-volume-table td input {
+    width: 100%;
+    max-width: 150px;
+  }
+  .boq-volume-table .interior-cutlist-table-action {
+    grid-template-columns: 1fr;
+  }
+  .boq-volume-table .interior-cutlist-table-action::before {
+    display: none;
+  }
   .boq-register-create-grid,
   .interior-cutlist-layout {
     grid-template-columns: 1fr;
