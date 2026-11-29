@@ -5,7 +5,9 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   CUTLIST_ITEMS,
   createCutlistPanel,
+  cutlistAccessoryPanels,
   cutlistDrawerPanels,
+  cutlistShelfPanels,
   cutlistPanels,
   DEFAULT_CUTLIST_OPTIONS,
   type CutlistItemKey,
@@ -146,7 +148,9 @@ export function InteriorCutlistWorkspace({
     setPanels((current) => [
       ...current,
       ...cutlistPanels(item, { width, height, depth }, cabinetCount, buildOptions),
+      ...cutlistShelfPanels(item, { width, height, depth }, cabinetCount, buildOptions),
       ...cutlistDrawerPanels(item, { width, height, depth }, cabinetCount, buildOptions),
+      ...cutlistAccessoryPanels(item, { width, height, depth }, cabinetCount, buildOptions),
     ]);
   };
   const addSinglePanel = () => {
@@ -750,6 +754,101 @@ export function InteriorCutlistWorkspace({
                   />
                 </label>
               ))}
+            </div>
+            <div className="interior-cutlist-settings-group">
+              <h3>Shelves, drawers &amp; accessories</h3>
+              <div className="interior-cutlist-settings-grid">
+                {([
+                  ['fullFixedShelfCount', 'Full fixed shelves'],
+                  ['fullLooseShelfCount', 'Full loose shelves'],
+                  ['halfFixedShelfCount', 'Half fixed shelves'],
+                  ['halfLooseShelfCount', 'Half loose shelves'],
+                  ['fullDrawerCount', 'Full drawers'],
+                  ['halfDrawerCount', 'Half drawers'],
+                  ['drawerHeight', 'Drawer height (mm)'],
+                  ['drawerRunnerClearance', 'Runner clearance (mm)'],
+                  ['drawerWidthClearance', 'Drawer width clearance (mm)'],
+                  ['backPanelThickness', 'Back panel thickness (mm)'],
+                  ['skirtingHeight', 'Skirting height (mm)'],
+                  ['fillerQuantity', 'Filler quantity'],
+                ] as const).map(([key, label]) => (
+                  <label className="boq-stage-field" key={key}>
+                    <span>{label}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      value={buildOptions[key]}
+                      onChange={(event) =>
+                        setBuildOptions((current) => ({
+                          ...current,
+                          [key]: Math.max(0, Number(event.target.value)),
+                        }))
+                      }
+                    />
+                  </label>
+                ))}
+                <label className="boq-stage-field">
+                  <span>Skirting type</span>
+                  <select
+                    value={buildOptions.skirtingType}
+                    onChange={(event) =>
+                      setBuildOptions((current) => ({
+                        ...current,
+                        skirtingType: event.target.value as CutlistBuildOptions['skirtingType'],
+                      }))
+                    }
+                  >
+                    <option value="none">None</option>
+                    <option value="front">Front</option>
+                    <option value="front_side">Front + side</option>
+                    <option value="front_both">Front + both sides</option>
+                  </select>
+                </label>
+                <label className="boq-stage-field">
+                  <span>Shelf vertical heights (mm)</span>
+                  <input
+                    value={buildOptions.shelfVerticalHeights.join(', ')}
+                    placeholder="Example: 900, 1200"
+                    onChange={(event) =>
+                      setBuildOptions((current) => ({
+                        ...current,
+                        shelfVerticalHeights: event.target.value
+                          .split(',')
+                          .map((value) => Number(value.trim()))
+                          .filter((value) => value > 0),
+                      }))
+                    }
+                  />
+                </label>
+                <label className="boq-stage-field">
+                  <span>Filler height (mm)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={buildOptions.fillerHeight}
+                    onChange={(event) =>
+                      setBuildOptions((current) => ({
+                        ...current,
+                        fillerHeight: Math.max(0, Number(event.target.value)),
+                      }))
+                    }
+                  />
+                </label>
+                <label className="boq-stage-field">
+                  <span>Filler width (mm)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={buildOptions.fillerWidth}
+                    onChange={(event) =>
+                      setBuildOptions((current) => ({
+                        ...current,
+                        fillerWidth: Math.max(0, Number(event.target.value)),
+                      }))
+                    }
+                  />
+                </label>
+              </div>
             </div>
             <div className="interior-cutlist-settings-group">
               <h3>Project cut settings</h3>

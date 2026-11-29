@@ -4,6 +4,7 @@ import {
   createCutlistPanel,
   cutlistDrawerPanels,
   cutlistPanels,
+  cutlistShelfPanels,
   DEFAULT_CUTLIST_OPTIONS,
   resolveCutlistOptions,
 } from './interior-cutlist';
@@ -197,8 +198,8 @@ describe('interior cutlist generators', () => {
         drawerChannelDeduction: 40,
       },
     });
-    expect(drawers).toHaveLength(8);
-    expect(drawers[0]?.width).toBe(860);
+    expect(drawers).toHaveLength(10);
+    expect(drawers[0]?.width).toBe(864);
     expect(drawers.every((row) => row.quantity > 0)).toBe(true);
   });
 
@@ -227,5 +228,28 @@ describe('interior cutlist generators', () => {
     expect(panel.width).toBe(540);
     expect(panel.grain).toBe('width');
     expect(options.laminateLibrary).toContain('Ivory Oak');
+  });
+
+  it('generates configurable shelf, drawer and vertical-support logic', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
+    const options = {
+      fullFixedShelfCount: 2,
+      fullLooseShelfCount: 1,
+      halfFixedShelfCount: 1,
+      shelfVerticalHeights: [900, 1200],
+      fullDrawerCount: 1,
+      drawerHeight: 200,
+      skirtingHeight: 100,
+      skirtingType: 'front' as const,
+      fillerQuantity: 2,
+      fillerHeight: 2100,
+      fillerWidth: 75,
+    };
+    const shelves = cutlistShelfPanels(item, item.defaults, 1, options);
+    const drawers = cutlistDrawerPanels(item, item.defaults, 1, options);
+    expect(shelves.filter((row) => row.panel === 'Full fixed shelf')).toHaveLength(2);
+    expect(shelves.filter((row) => row.panel === 'Half shelf vertical support')).toHaveLength(2);
+    expect(drawers.map((row) => row.panel)).toContain('Drawer fascia');
+    expect(drawers).toHaveLength(5);
   });
 });
