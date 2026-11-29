@@ -28,20 +28,20 @@ import { buildFactoryLabels } from './factory-labels';
 
 const STORAGE_KEY = 'business-os-interior-cutlist-v1';
 const DEFAULT_PANEL_CODES: Record<CutlistItemKey, string[]> = {
-  wardrobe: ['WR-SIDE', 'WR-TOP', 'WR-SHELF', 'WR-SHUTTER'],
-  kitchen_base: ['KB-SIDE', 'KB-SHUTTER', 'KB-BOTTOM', 'KB-SHELF'],
-  kitchen_platform: ['KP-SIDE', 'KP-BOTTOM', 'KP-DIVIDER', 'KP-SHUTTER'],
-  kitchen_overhead: ['KO-SIDE', 'KO-TOP', 'KO-SHELF', 'KO-SHUTTER'],
-  kitchen_loft: ['KL-SIDE', 'KL-TOP', 'KL-SHUTTER'],
-  loft: ['LF-SIDE', 'LF-TOP', 'LF-SHUTTER'],
-  individual: ['IND-SIDE', 'IND-TOP', 'IND-SHELF', 'IND-SHUTTER'],
-  crockery: ['CR-SIDE', 'CR-TOP', 'CR-SHELF', 'CR-SHUTTER', 'CR-GLASS'],
-  overhead: ['OH-SIDE', 'OH-TOP', 'OH-SHELF', 'OH-SHUTTER'],
-  tall_unit: ['TU-SIDE', 'TU-TOP', 'TU-SHELF', 'TU-SHUTTER'],
-  shoe_unit: ['SH-SIDE', 'SH-TOP', 'SH-SHELF', 'SH-SHUTTER'],
-  tv_unit: ['TV-SIDE', 'TV-TOP', 'TV-SHELF', 'TV-BACK', 'TV-DRAWER'],
-  pooja_unit: ['PJ-SIDE', 'PJ-TOP', 'PJ-SHELF', 'PJ-SHUTTER'],
-  study_unit: ['ST-SIDE', 'ST-TOP', 'ST-SHELF', 'ST-SHUTTER'],
+  wardrobe: ['WR-LV', 'WR-RV', 'WR-TOP', 'WR-BOT', 'WR-BP', 'WR-SH-1', 'WR-SH-2', 'WR-SH-3'],
+  kitchen_base: ['KB-LV', 'KB-RV', 'KB-TOP', 'KB-BOT', 'KB-BP', 'KB-SH-1'],
+  kitchen_platform: ['KP-LV', 'KP-RV', 'KP-BOT', 'KP-BP', 'KP-DIV-1', 'KP-SH-1'],
+  kitchen_overhead: ['KO-LV', 'KO-RV', 'KO-TOP', 'KO-BOT', 'KO-BP', 'KO-SH-1'],
+  kitchen_loft: ['KL-LV', 'KL-RV', 'KL-TOP', 'KL-BOT', 'KL-BP'],
+  loft: ['LF-LV', 'LF-RV', 'LF-TOP', 'LF-BOT', 'LF-BP'],
+  individual: ['IND-LV', 'IND-RV', 'IND-TOP', 'IND-BOT', 'IND-BP', 'IND-SH-1'],
+  crockery: ['CR-LV', 'CR-RV', 'CR-TOP', 'CR-BOT', 'CR-BP', 'CR-SH-1', 'CR-GLASS-1'],
+  overhead: ['OH-LV', 'OH-RV', 'OH-TOP', 'OH-BOT', 'OH-BP', 'OH-SH-1'],
+  tall_unit: ['TU-LV', 'TU-RV', 'TU-TOP', 'TU-BOT', 'TU-BP', 'TU-SH-1'],
+  shoe_unit: ['SU-LV', 'SU-RV', 'SU-TOP', 'SU-BOT', 'SU-BP', 'SU-SH-1'],
+  tv_unit: ['TV-LV', 'TV-RV', 'TV-TOP', 'TV-BOT', 'TV-BP', 'TV-SH-1'],
+  pooja_unit: ['PJ-LV', 'PJ-RV', 'PJ-TOP', 'PJ-BOT', 'PJ-BP', 'PJ-SH-1'],
+  study_unit: ['ST-LV', 'ST-RV', 'ST-TOP', 'ST-BOT', 'ST-BP', 'ST-SH-1'],
 };
 
 export function InteriorCutlistWorkspace({
@@ -507,6 +507,54 @@ export function InteriorCutlistWorkspace({
               />
             </label>
             <label className="boq-stage-field">
+              <span>Door system</span>
+              <select
+                value={buildOptions.doorStyle}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    doorStyle: event.target.value as CutlistBuildOptions['doorStyle'],
+                  }))
+                }
+              >
+                <option value="hinged">Hinged shutters</option>
+                <option value="sliding">Sliding shutters</option>
+              </select>
+            </label>
+            {buildOptions.doorStyle === 'sliding' && (
+              <>
+                <label className="boq-stage-field">
+                  <span>Sliding doors</span>
+                  <select
+                    value={buildOptions.slidingDoorCount}
+                    onChange={(event) =>
+                      setBuildOptions((current) => ({
+                        ...current,
+                        slidingDoorCount: Number(event.target.value) as 2 | 3,
+                      }))
+                    }
+                  >
+                    <option value="2">2 doors</option>
+                    <option value="3">3 doors</option>
+                  </select>
+                </label>
+                <label className="boq-stage-field">
+                  <span>Sliding overlap (mm)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={buildOptions.slidingDoorOverlap}
+                    onChange={(event) =>
+                      setBuildOptions((current) => ({
+                        ...current,
+                        slidingDoorOverlap: Math.max(0, Number(event.target.value)),
+                      }))
+                    }
+                  />
+                </label>
+              </>
+            )}
+            <label className="boq-stage-field">
               <span>Number of drawers</span>
               <input
                 type="number"
@@ -729,6 +777,7 @@ export function InteriorCutlistWorkspace({
             <div className="interior-cutlist-deduction-settings">
               {([
                 ['shutterClearance', 'Shutter clearance'],
+                ['shutterWidthDeduction', 'Hinged shutter width deduction'],
                 ['carcassWidthDeduction', 'Carcass width deduction'],
                 ['carcassDepthDeduction', 'Carcass depth deduction'],
                 ['drawerChannelDeduction', 'Drawer channel deduction'],

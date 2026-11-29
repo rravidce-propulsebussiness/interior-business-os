@@ -14,7 +14,7 @@ import { buildFactoryLabels } from './factory-labels';
 import { manufacturingForPanel } from './manufacturing-rules';
 
 describe('interior cutlist generators', () => {
-  it('creates wardrobe sides, tops, shelves and shutters', () => {
+  it('creates explicit wardrobe sides, tops, bottom, back and shutters', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
     const rows = cutlistPanels(
       item,
@@ -22,11 +22,9 @@ describe('interior cutlist generators', () => {
       1,
     );
     expect(rows.map((row) => row.code)).toEqual([
-      'WR-SIDE',
-      'WR-TOP',
-      'WR-SHELF',
-      'WR-SHUTTER',
-      'WR-BACK',
+      'WR-LV', 'WR-RV', 'WR-TOP', 'WR-BOT',
+      'WR-SHELF-1', 'WR-SHELF-2', 'WR-SHELF-3', 'WR-SHELF-4',
+      'WR-BP', 'WR-SH-1', 'WR-SH-2',
     ]);
     expect(rows.reduce((sum, row) => sum + row.quantity, 0)).toBe(11);
   });
@@ -38,8 +36,9 @@ describe('interior cutlist generators', () => {
       { width: 900, height: 720, depth: 560 },
       3,
     );
-    expect(rows.find((row) => row.code === 'KB-SIDE')?.quantity).toBe(6);
-    expect(rows.find((row) => row.code === 'KB-SHUTTER')?.quantity).toBe(6);
+    expect(rows.find((row) => row.code === 'KB-LV')?.quantity).toBe(3);
+    expect(rows.find((row) => row.code === 'KB-RV')?.quantity).toBe(3);
+    expect(rows.find((row) => row.code === 'KB-SH-1')?.quantity).toBe(3);
   });
 
   it('packs panels into boards, records placements and rotates when required', () => {
@@ -117,8 +116,8 @@ describe('interior cutlist generators', () => {
     expect(rows.every((row) => row.construction === 'frame')).toBe(true);
     expect(rows.every((row) => row.hardware === 'Hettich')).toBe(true);
     expect(rows.every((row) => row.finish === 'Acrylic')).toBe(true);
-    expect(rows.find((row) => row.code === 'WR-SHUTTER')?.quantity).toBe(3);
-    expect(rows.find((row) => row.code === 'WR-SIDE')?.grain).toBe('width');
+    expect(rows.filter((row) => row.code.startsWith('WR-SH-'))).toHaveLength(3);
+    expect(rows.find((row) => row.code === 'WR-LV')?.grain).toBe('width');
   });
 
   it('creates Minifix, shelf-pin and hinge drilling instructions', () => {
@@ -191,6 +190,28 @@ describe('interior cutlist generators', () => {
   it('defaults factory labels to a compact thermal size', () => {
     expect(DEFAULT_CUTLIST_OPTIONS.labelWidthMm).toBe(62);
     expect(DEFAULT_CUTLIST_OPTIONS.labelHeightMm).toBe(29);
+  });
+
+  it('generates 2 and 3 explicit sliding shutter panels with overlap sizing', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
+    const two = cutlistPanels(item, item.defaults, 1, {
+      doorStyle: 'sliding',
+      slidingDoorCount: 2,
+      slidingDoorOverlap: 16,
+    });
+    const three = cutlistPanels(item, item.defaults, 1, {
+      doorStyle: 'sliding',
+      slidingDoorCount: 3,
+      slidingDoorOverlap: 16,
+    });
+    expect(two.filter((row) => row.code.startsWith('WR-SH-')).map((row) => row.code)).toEqual([
+      'WR-SH-1', 'WR-SH-2',
+    ]);
+    expect(three.filter((row) => row.code.startsWith('WR-SH-')).map((row) => row.code)).toEqual([
+      'WR-SH-1', 'WR-SH-2', 'WR-SH-3',
+    ]);
+    expect(two.find((row) => row.code === 'WR-SH-1')?.width).toBe(608);
+    expect(three.find((row) => row.code === 'WR-SH-1')?.width).toBe(411);
   });
 
   it('creates one small label per optimized cut piece', () => {
