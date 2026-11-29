@@ -732,14 +732,14 @@ export function InteriorCutlistWorkspace({
               <tbody>
                 {panels.map((row) => (
                   <tr key={row.id}>
-                    <td>
+                    <td data-label="Code">
                       <strong>{row.code}</strong>
                     </td>
-                    <td>
+                    <td data-label="Item / panel">
                       {row.item}
                       <small>{row.panel}</small>
                     </td>
-                    <td>
+                    <td data-label="Length (mm)">
                       <input
                         className="interior-cutlist-inline-number"
                         type="number"
@@ -749,7 +749,7 @@ export function InteriorCutlistWorkspace({
                         aria-label={`${row.code} length in millimetres`}
                       />
                     </td>
-                    <td>
+                    <td data-label="Width (mm)">
                       <input
                         className="interior-cutlist-inline-number"
                         type="number"
@@ -759,7 +759,7 @@ export function InteriorCutlistWorkspace({
                         aria-label={`${row.code} width in millimetres`}
                       />
                     </td>
-                    <td>
+                    <td data-label="Qty">
                       <input
                         className="interior-cutlist-inline-number interior-cutlist-inline-quantity"
                         type="number"
@@ -769,19 +769,19 @@ export function InteriorCutlistWorkspace({
                         aria-label={`${row.code} quantity`}
                       />
                     </td>
-                    <td>
+                    <td data-label="Material">
                       {row.material}
                       <small>{row.construction} work · {row.finish}</small>
                     </td>
-                    <td>
+                    <td data-label="Thickness (mm)">
                       {row.thickness}
                       <small>Backing {row.backingThickness}</small>
                     </td>
-                    <td>
+                    <td data-label="Grain">
                       {row.grain}
                       <small>{row.doorCount} doors</small>
                     </td>
-                    <td>
+                    <td data-label="Edge banding">
                       {row.edge}
                       <small>
                         In: {row.innerLaminate} ({row.innerLaminateThickness} mm)
@@ -795,7 +795,7 @@ export function InteriorCutlistWorkspace({
                         {row.matchLaminateSides ? ' · Both-side colour matched' : ''}
                       </small>
                     </td>
-                    <td>
+                    <td className="interior-cutlist-table-action" data-label="Action">
                       <button
                         className="boq-stage-outline"
                         type="button"
@@ -850,10 +850,10 @@ export function InteriorCutlistWorkspace({
                   <tbody>
                     {manufacturingSummary.hardware.map((entry) => (
                       <tr key={`${entry.type}-${entry.name}`}>
-                        <td>{entry.type}</td>
-                        <td>{entry.name}</td>
-                        <td>{entry.quantity}</td>
-                        <td>{entry.notes}</td>
+                        <td data-label="Type">{entry.type}</td>
+                        <td data-label="Hardware">{entry.name}</td>
+                        <td data-label="Qty">{entry.quantity}</td>
+                        <td data-label="Notes">{entry.notes}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -870,10 +870,10 @@ export function InteriorCutlistWorkspace({
                   <tbody>
                     {manufacturingSummary.machining.map((entry) => (
                       <tr key={`${entry.operation}-${entry.diameter}-${entry.depth}`}>
-                        <td>{entry.operation}<small>{entry.face} face</small></td>
-                        <td>{entry.tool ?? 'Routing/drilling tool'}</td>
-                        <td>{entry.depth ? `${entry.depth} mm` : '—'}</td>
-                        <td>{entry.quantity}</td>
+                        <td data-label="Operation">{entry.operation}<small>{entry.face} face</small></td>
+                        <td data-label="Tool">{entry.tool ?? 'Routing/drilling tool'}</td>
+                        <td data-label="Depth">{entry.depth ? `${entry.depth} mm` : '—'}</td>
+                        <td data-label="Qty">{entry.quantity}</td>
                       </tr>
                     ))}
                   </tbody>
