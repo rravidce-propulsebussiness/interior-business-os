@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CUTLIST_ITEMS,
   createCutlistPanel,
+  cutlistAccessoryPanels,
   cutlistDrawerPanels,
   cutlistPanels,
   cutlistShelfPanels,
@@ -251,5 +252,34 @@ describe('interior cutlist generators', () => {
     expect(shelves.filter((row) => row.panel === 'Half shelf vertical support')).toHaveLength(2);
     expect(drawers.map((row) => row.panel)).toContain('Drawer fascia');
     expect(drawers).toHaveLength(5);
+  });
+
+  it('generates skirting panels for the selected sides and length', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
+    const panels = cutlistAccessoryPanels(
+      item,
+      { width: 1200, height: 2100, depth: 600 },
+      1,
+      { skirtingHeight: 100, skirtingType: 'front_both' },
+    );
+    expect(panels.map((row) => row.code)).toEqual([
+      'WARDROBE-SKIRT-F',
+      'WARDROBE-SKIRT-L',
+      'WARDROBE-SKIRT-R',
+    ]);
+    expect(panels.map((row) => [row.length, row.width])).toEqual([
+      [1200, 100],
+      [600, 100],
+      [600, 100],
+    ]);
+
+    const customLength = cutlistAccessoryPanels(
+      item,
+      { width: 1200, height: 2100, depth: 600 },
+      1,
+      { skirtingHeight: 100, skirtingLength: 900, skirtingType: 'front' },
+    );
+    expect(customLength).toHaveLength(1);
+    expect(customLength[0]!.length).toBe(900);
   });
 });

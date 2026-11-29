@@ -71,6 +71,7 @@ export type CutlistBuildOptions = {
   shelfVerticalHeights: number[];
   backPanelThickness: number;
   skirtingHeight: number;
+  skirtingLength: number;
   skirtingType: 'none' | 'front' | 'front_side' | 'front_both';
   fillerHeight: number;
   fillerWidth: number;
@@ -145,6 +146,7 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   shelfVerticalHeights: [],
   backPanelThickness: 6,
   skirtingHeight: 100,
+  skirtingLength: 0,
   skirtingType: 'none',
   fillerHeight: 2100,
   fillerWidth: 75,
@@ -540,18 +542,34 @@ export function cutlistAccessoryPanels(
   const count = Math.max(1, Math.round(cabinetCount));
   const rows: CutlistPanel[] = [];
   if (options.skirtingHeight > 0 && options.skirtingType !== 'none') {
-    rows.push(
-      createCutlistPanel(
+    const prefix = item.key.toUpperCase();
+    const frontLength = options.skirtingLength > 0
+      ? options.skirtingLength
+      : dimensions.width;
+    const addSkirting = (name: string, code: string, length: number) => {
+      const panel = createCutlistPanel(
         item,
-        'Skirting',
-        `${item.key.toUpperCase()}-SKIRTING`,
-        dimensions.width,
+        name,
+        `${prefix}-${code}`,
+        length,
         options.skirtingHeight,
         1,
         count,
         options,
-      ),
-    );
+      );
+      rows.push({
+        ...panel,
+        innerLaminate: options.outerLaminate,
+        outerLaminate: options.outerLaminate,
+      });
+    };
+    addSkirting('Front skirting', 'SKIRT-F', frontLength);
+    if (options.skirtingType === 'front_side' || options.skirtingType === 'front_both') {
+      addSkirting('Left skirting', 'SKIRT-L', dimensions.depth);
+    }
+    if (options.skirtingType === 'front_both') {
+      addSkirting('Right skirting', 'SKIRT-R', dimensions.depth);
+    }
   }
   for (let index = 1; index <= options.fillerQuantity; index += 1) {
     rows.push(
