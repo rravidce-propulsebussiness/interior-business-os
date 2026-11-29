@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { CUTLIST_ITEMS, cutlistPanels } from './interior-cutlist';
+import {
+  CUTLIST_ITEMS,
+  cutlistPanels,
+  DEFAULT_CUTLIST_OPTIONS,
+} from './interior-cutlist';
 import { BOARD_SIZES, optimizeBoardLayout } from './board-optimizer';
 
 describe('interior cutlist generators', () => {
@@ -73,5 +77,30 @@ describe('interior cutlist generators', () => {
         item.key,
       ).toBe(true);
     }
+  });
+
+  it('applies manufacturing choices to every generated panel', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
+    const rows = cutlistPanels(item, item.defaults, 1, {
+      ...DEFAULT_CUTLIST_OPTIONS,
+      innerLaminate: 'Grey laminate',
+      outerLaminate: 'Walnut laminate',
+      plyThickness: 12,
+      backingThickness: 9,
+      doorCount: 3,
+      construction: 'frame',
+      grain: 'width',
+      hardware: 'Hettich',
+      finish: 'Acrylic',
+    });
+    expect(rows.every((row) => row.thickness === 12)).toBe(true);
+    expect(rows.every((row) => row.backingThickness === 9)).toBe(true);
+    expect(rows.every((row) => row.innerLaminate === 'Grey laminate')).toBe(true);
+    expect(rows.every((row) => row.outerLaminate === 'Walnut laminate')).toBe(true);
+    expect(rows.every((row) => row.construction === 'frame')).toBe(true);
+    expect(rows.every((row) => row.hardware === 'Hettich')).toBe(true);
+    expect(rows.every((row) => row.finish === 'Acrylic')).toBe(true);
+    expect(rows.find((row) => row.code === 'WR-SHUTTER')?.quantity).toBe(3);
+    expect(rows.find((row) => row.code === 'WR-SIDE')?.grain).toBe('width');
   });
 });

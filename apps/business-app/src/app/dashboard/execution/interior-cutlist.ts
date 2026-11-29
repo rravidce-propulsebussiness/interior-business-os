@@ -31,7 +31,40 @@ export type CutlistPanel = {
   material: string;
   thickness: number;
   edge: string;
-  grain: 'length' | 'width' | 'none';
+  grain: 'length' | 'width' | 'free' | 'none';
+  innerLaminate: string;
+  outerLaminate: string;
+  backingThickness: number;
+  construction: 'box' | 'frame';
+  hardware: string;
+  finish: string;
+  doorCount: number;
+};
+
+export type CutlistBuildOptions = {
+  innerLaminate: string;
+  outerLaminate: string;
+  plyThickness: number;
+  backingThickness: number;
+  doorCount: number;
+  construction: 'box' | 'frame';
+  grain: 'length' | 'width' | 'free';
+  edgeBandThickness: number;
+  hardware: string;
+  finish: string;
+};
+
+export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
+  innerLaminate: 'White 280 laminate',
+  outerLaminate: 'White 280 laminate',
+  plyThickness: 18,
+  backingThickness: 6,
+  doorCount: 2,
+  construction: 'box',
+  grain: 'length',
+  edgeBandThickness: 0.8,
+  hardware: 'Standard hardware',
+  finish: 'Laminate',
 };
 
 export const CUTLIST_ITEMS: readonly CutlistItem[] = [
@@ -111,11 +144,13 @@ export function cutlistPanels(
   item: CutlistItem,
   dimensions: { width: number; height: number; depth: number },
   cabinetCount: number,
+  buildOptions: Partial<CutlistBuildOptions> = {},
 ): CutlistPanel[] {
   const width = Math.max(0, dimensions.width);
   const height = Math.max(0, dimensions.height);
   const depth = Math.max(0, dimensions.depth);
   const count = Math.max(1, Math.round(cabinetCount));
+  const options = { ...DEFAULT_CUTLIST_OPTIONS, ...buildOptions };
   const panel = (
     name: string,
     code: string,
@@ -123,7 +158,7 @@ export function cutlistPanels(
     panelWidth: number,
     quantity: number,
     edge = '0.8 mm edge band',
-    grain: CutlistPanel['grain'] = 'length',
+    grain: CutlistPanel['grain'] = options.grain,
   ): CutlistPanel => ({
     id: `${code}-${crypto.randomUUID()}`,
     item: item.label,
@@ -131,11 +166,26 @@ export function cutlistPanels(
     code,
     length: Math.round(length),
     width: Math.round(panelWidth),
-    quantity: Math.max(0, Math.round(quantity * count)),
-    material: '18 mm plywood',
-    thickness: 18,
-    edge,
+    quantity: Math.max(
+      0,
+      Math.round(
+        (name === 'Shutter' ? options.doorCount : quantity) * count,
+      ),
+    ),
+    material: `${options.plyThickness} mm plywood`,
+    thickness: options.plyThickness,
+    edge:
+      edge === '0.8 mm edge band'
+        ? `${options.edgeBandThickness} mm edge band`
+        : edge,
     grain: name === 'Back panel' ? 'none' : grain,
+    innerLaminate: options.innerLaminate,
+    outerLaminate: options.outerLaminate,
+    backingThickness: options.backingThickness,
+    construction: options.construction,
+    hardware: options.hardware,
+    finish: options.finish,
+    doorCount: options.doorCount,
   });
   if (item.key === 'kitchen_base') {
     return [
