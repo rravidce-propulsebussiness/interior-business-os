@@ -27,6 +27,13 @@ import type {
 import { buildFactoryLabels } from './factory-labels';
 
 const STORAGE_KEY = 'business-os-interior-cutlist-v1';
+const INTERIOR_WIZARD_STEPS = [
+  { number: 1, title: 'Project & customer', short: 'Project', target: 'interior-step-cabinet' },
+  { number: 2, title: 'Cabinet schedule', short: 'Cabinets', target: 'interior-step-cabinet' },
+  { number: 3, title: 'Factory cutlist', short: 'Cutlist', target: 'interior-step-cutlist' },
+  { number: 4, title: 'Hardware & CNC', short: 'Machining', target: 'interior-step-machining' },
+  { number: 5, title: 'Board layouts & labels', short: 'Production', target: 'interior-step-layout' },
+] as const;
 export type InteriorProjectChoice = {
   id: string;
   kind: 'project' | 'lead';
@@ -97,6 +104,7 @@ export function InteriorCutlistWorkspace({
   const [allowRotation, setAllowRotation] = useState(true);
   const [labelPrintMode, setLabelPrintMode] = useState(false);
   const [cutlistPrintMode, setCutlistPrintMode] = useState(false);
+  const [activeStep, setActiveStep] = useState(1);
   const item = useMemo(
     () =>
       CUTLIST_ITEMS.find((entry) => entry.key === itemKey) ?? CUTLIST_ITEMS[0]!,
@@ -178,6 +186,18 @@ export function InteriorCutlistWorkspace({
     setProjectCode(choice.code);
     setContactPhone(choice.phone);
     setSiteAddress(choice.address);
+  };
+
+  const goToStep = (step: number) => {
+    const next = INTERIOR_WIZARD_STEPS.find((entry) => entry.number === step);
+    if (!next) return;
+    setActiveStep(next.number);
+    window.setTimeout(() => {
+      document.getElementById(next.target)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start',
+      });
+    }, 0);
   };
 
   const chooseItem = (key: CutlistItemKey) => {
@@ -471,8 +491,23 @@ export function InteriorCutlistWorkspace({
           </button>
         </div>
       </header>
+      <nav className="interior-cutlist-wizard-progress" aria-label="Interior cutlist entry screens">
+        {INTERIOR_WIZARD_STEPS.map((step) => (
+          <button
+            key={step.number}
+            type="button"
+            className={activeStep === step.number ? 'selected' : activeStep > step.number ? 'reviewed' : ''}
+            aria-current={activeStep === step.number ? 'step' : undefined}
+            onClick={() => goToStep(step.number)}
+          >
+            <span>{activeStep > step.number ? '✓' : String(step.number).padStart(2, '0')}</span>
+            <strong>{step.short}</strong>
+            <small>{step.title}</small>
+          </button>
+        ))}
+      </nav>
       <section className="interior-cutlist-layout">
-        <div className="interior-cutlist-card interior-cutlist-config-card">
+        <div className="interior-cutlist-card interior-cutlist-config-card" id="interior-step-cabinet">
           <div className="interior-cutlist-card-heading">
             <span>01</span>
             <div>
@@ -1307,7 +1342,7 @@ export function InteriorCutlistWorkspace({
           </div>
         </aside>
       </section>
-      <section className="interior-cutlist-card interior-cutlist-table-card">
+      <section className="interior-cutlist-card interior-cutlist-table-card" id="interior-step-cutlist">
         <div className="interior-cutlist-card-heading">
           <span>02</span>
           <div>
@@ -1433,7 +1468,7 @@ export function InteriorCutlistWorkspace({
           </button>
         )}
       </section>
-      <section className="interior-cutlist-card interior-cutlist-table-card">
+      <section className="interior-cutlist-card interior-cutlist-table-card" id="interior-step-machining">
         <div className="interior-cutlist-card-heading">
           <span>03</span>
           <div>
@@ -1490,7 +1525,7 @@ export function InteriorCutlistWorkspace({
           <div className="boq-volume-empty">Add panels to generate hardware and drilling details.</div>
         )}
       </section>
-      <section className="interior-cutlist-card interior-cutlist-table-card">
+      <section className="interior-cutlist-card interior-cutlist-table-card" id="interior-step-layout">
         <div className="interior-cutlist-card-heading">
           <span>04</span>
           <div>
