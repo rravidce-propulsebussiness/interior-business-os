@@ -96,8 +96,8 @@ export function manufacturingForPanel(
           'Minifix cam hole',
           x,
           y,
-          15,
-          13,
+          options.minifixCamDiameter,
+          options.minifixCamDepth,
           'front',
           'Default 15 mm cam body hole; use the selected fitting datasheet.',
         ),
@@ -113,19 +113,19 @@ export function manufacturingForPanel(
       machining.push(
         drill(
           'Minifix connector hole',
-          40,
+          options.holeEdgeOffset,
           width / 2,
-          5,
-          12,
+          options.minifixConnectorDiameter,
+          options.minifixConnectorDepth,
           'left',
           'Default 5 mm connector drilling; set the edge offset from the fitting datasheet.',
         ),
         drill(
           'Minifix connector hole',
-          Math.max(40, length - 40),
+          Math.max(options.holeEdgeOffset, length - options.holeEdgeOffset),
           width / 2,
-          5,
-          12,
+          options.minifixConnectorDiameter,
+          options.minifixConnectorDepth,
           'right',
           'Default 5 mm connector drilling; set the edge offset from the fitting datasheet.',
         ),
@@ -141,15 +141,15 @@ export function manufacturingForPanel(
       'System 32 shelf support pattern; 5 mm drilling.',
     );
     for (const position of [
-      [37, 37],
-      [37, Math.max(37, width - 37)],
-      [Math.max(37, length - 37), 37],
-      [Math.max(37, length - 37), Math.max(37, width - 37)],
+      [options.holeEdgeOffset, options.holeEdgeOffset],
+      [options.holeEdgeOffset, Math.max(options.holeEdgeOffset, width - options.holeEdgeOffset)],
+      [Math.max(options.holeEdgeOffset, length - options.holeEdgeOffset), options.holeEdgeOffset],
+      [Math.max(options.holeEdgeOffset, length - options.holeEdgeOffset), Math.max(options.holeEdgeOffset, width - options.holeEdgeOffset)],
     ]) {
       const x = position[0] ?? 0;
       const y = position[1] ?? 0;
       machining.push(
-        drill('Shelf pin hole', x, y, 5, 12, 'front', 'System 32 shelf support pattern'),
+        drill('Shelf pin hole', x, y, options.shelfPinDiameter, options.shelfPinDepth, 'front', `System ${options.system32Pitch} shelf support pattern`),
       );
     }
   }
@@ -171,8 +171,8 @@ export function manufacturingForPanel(
           'Hinge cup hole',
           35,
           y,
-          35,
-          11,
+          options.hingeCupDiameter,
+          options.hingeCupDepth,
           'back',
           '35 mm cup drilling; set hinge offset from the door edge.',
         ),
@@ -196,6 +196,28 @@ export function manufacturingForPanel(
 
   if (itemKey === 'kitchen_base' && isSide) {
     addHardware('screw', 'Wall/carcass screw', 2, 'Kitchen base fixing allowance.');
+  }
+
+  if (options.groovePreset !== 'none') {
+    const grooveLength = Math.max(0, length - 2 * options.grooveOffset);
+    const faces = options.groovePreset === 'groove-2side'
+      ? (['back', 'front'] as const)
+      : options.groovePreset === 'groove-side'
+        ? (['left'] as const)
+        : (['back'] as const);
+    for (const face of faces) {
+      machining.push({
+        type: 'groove',
+        operation: options.groovePreset === 'half-groove' ? 'Half groove' : 'Groove',
+        face,
+        x: Math.round(options.grooveOffset),
+        y: Math.round(width / 2),
+        depth: options.grooveDepth,
+        length: Math.round(grooveLength),
+        tool: `${options.grooveWidth} mm router`,
+        notes: 'Confirm groove side, width and depth against the board and hardware template before production.',
+      });
+    }
   }
 
   return { hardwareItems, machining };

@@ -274,6 +274,34 @@ describe('interior cutlist generators', () => {
     expect(three.find((row) => row.code === 'WR-SH-1')?.width).toBe(411);
   });
 
+  it('generates sliding dummy rails and loft patti rails', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
+    const sliding = cutlistPanels(item, item.defaults, 1, {
+      doorStyle: 'sliding',
+      slidingDoorCount: 2,
+      slidingDummyCount: 2,
+      slidingDummyLength: 1964,
+      slidingDummyWidth: 98,
+    });
+    expect(sliding.filter((row) => row.panel === 'Sliding shutter dummy / track rail')).toHaveLength(2);
+    expect(sliding.find((row) => row.code === 'WR-SL-DUMMY-1')).toMatchObject({
+      length: 1964,
+      width: 98,
+    });
+
+    const patti = cutlistAccessoryPanels(item, item.defaults, 1, {
+      pattiCount: 2,
+      pattiLength: 2376,
+      pattiHeight: 100,
+    });
+    expect(patti.filter((row) => row.panel === 'Patti / loft rail')).toHaveLength(2);
+    expect(patti[0]).toMatchObject({
+      code: 'WARDROBE-PATTI-1',
+      length: 2376,
+      width: 100,
+    });
+  });
+
   it('creates one small label per optimized cut piece', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
     const panels = cutlistPanels(item, item.defaults, 1, {
