@@ -545,6 +545,22 @@ export function InteriorCutlistWorkspace({
                 <option value="manual">Manual exact count</option>
               </select>
             </label>
+            {(['cornerLeftWidth', 'cornerRightWidth', 'cornerReturnDepth', 'cornerPostWidth', 'cornerShutterCount'] as const).map((key) => (
+              <label className="boq-stage-field" key={key}>
+                <span>{{ cornerLeftWidth: 'Corner left width (mm)', cornerRightWidth: 'Corner right width (mm)', cornerReturnDepth: 'Corner return depth (mm)', cornerPostWidth: 'Corner post width (mm)', cornerShutterCount: 'Corner shutters' }[key]}</span>
+                <input
+                  type="number"
+                  min={key === 'cornerPostWidth' ? 25 : 0}
+                  value={buildOptions[key]}
+                  onChange={(event) =>
+                    setBuildOptions((current) => ({
+                      ...current,
+                      [key]: Math.max(key === 'cornerPostWidth' ? 25 : 0, Number(event.target.value)),
+                    }))
+                  }
+                />
+              </label>
+            ))}
             <label className="boq-stage-field">
               <span>Number of doors</span>
               <input
