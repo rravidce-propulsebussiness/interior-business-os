@@ -357,14 +357,14 @@ export function InteriorCutlistWorkspace({
     const reset = () => setCutlistPrintMode(false);
     window.addEventListener('afterprint', reset, { once: true });
     setCutlistPrintMode(true);
-    window.setTimeout(() => window.print(), 80);
+    window.setTimeout(() => window.print(), 180);
   };
 
   const printLabels = () => {
     const reset = () => setLabelPrintMode(false);
     window.addEventListener('afterprint', reset, { once: true });
     setLabelPrintMode(true);
-    window.setTimeout(() => window.print(), 80);
+    window.setTimeout(() => window.print(), 180);
   };
 
   return (
