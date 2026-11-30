@@ -16,15 +16,16 @@ import { manufacturingForPanel } from './manufacturing-rules';
 describe('interior cutlist generators', () => {
   it('creates explicit wardrobe sides, tops, bottom, back and shutters', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
-    const rows = cutlistPanels(
-      item,
-      { width: 1200, height: 2100, depth: 600 },
-      1,
-    );
+    const dimensions = { width: 1200, height: 2100, depth: 600 };
+    expect(cutlistPanels(item, dimensions, 1).some((row) => row.code.includes('SF-'))).toBe(false);
+    const rows = [
+      ...cutlistPanels(item, dimensions, 1),
+      ...cutlistShelfPanels(item, dimensions, 1),
+    ];
     expect(rows.map((row) => row.code)).toEqual([
       'WR-LV', 'WR-RV', 'WR-TOP', 'WR-BOT',
-      'WR-SHELF-1', 'WR-SHELF-2', 'WR-SHELF-3', 'WR-SHELF-4',
       'WR-BP', 'WR-SH-1', 'WR-SH-2',
+      'WR-SF-F-1', 'WR-SF-F-2', 'WR-SF-F-3', 'WR-SF-F-4',
     ]);
     expect(rows.reduce((sum, row) => sum + row.quantity, 0)).toBe(11);
   });
@@ -82,11 +83,11 @@ describe('interior cutlist generators', () => {
 
   it('packs panels into boards, records placements and rotates when required', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
-    const panels = cutlistPanels(
-      item,
-      { width: 1200, height: 2100, depth: 600 },
-      1,
-    );
+    const dimensions = { width: 1200, height: 2100, depth: 600 };
+    const panels = [
+      ...cutlistPanels(item, dimensions, 1),
+      ...cutlistShelfPanels(item, dimensions, 1),
+    ];
     const layouts = optimizeBoardLayout(panels, BOARD_SIZES[0]!);
     expect(layouts.length).toBeGreaterThan(0);
     expect(layouts.flatMap((layout) => layout.placements)).toHaveLength(11);
@@ -347,10 +348,16 @@ describe('interior cutlist generators', () => {
 
   it('creates one small label per optimized cut piece', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
-    const panels = cutlistPanels(item, item.defaults, 1, {
+    const panels = [
+      ...cutlistPanels(item, item.defaults, 1, {
       laminateApplication: 'post-cut',
       matchLaminateSides: true,
-    });
+      }),
+      ...cutlistShelfPanels(item, item.defaults, 1, {
+        laminateApplication: 'post-cut',
+        matchLaminateSides: true,
+      }),
+    ];
     const labels = buildFactoryLabels(
       optimizeBoardLayout(panels, BOARD_SIZES[0]!),
     );
@@ -388,6 +395,24 @@ describe('interior cutlist generators', () => {
       width: 490,
     });
     expect(drawers.every((row) => row.quantity > 0)).toBe(true);
+  });
+
+  it('uses exact manual shelf and platform divider counts without hidden duplicates', () => {
+    const wardrobe = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
+    const shelves = cutlistShelfPanels(wardrobe, wardrobe.defaults, 1, {
+      shelfPlanMode: 'manual',
+      fullFixedShelfCount: 2,
+      fullLooseShelfCount: 1,
+    });
+    expect(shelves.filter((row) => row.panel === 'Full fixed shelf')).toHaveLength(2);
+    expect(shelves.filter((row) => row.panel === 'Full loose shelf')).toHaveLength(1);
+    expect(shelves).toHaveLength(3);
+
+    const platform = CUTLIST_ITEMS.find((entry) => entry.key === 'kitchen_platform')!;
+    const panels = cutlistPanels(platform, platform.defaults, 1, {
+      platformDividerCount: 4,
+    });
+    expect(panels.filter((row) => row.panel === 'Platform divider')).toHaveLength(4);
   });
 
   it('applies saved laminate, grain and panel clearance settings', () => {
