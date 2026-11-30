@@ -98,6 +98,58 @@
   justify-content: space-between;
   gap: 18px;
 }
+.interior-cutlist-wizard-progress {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid #eadbd5;
+  border-radius: 14px;
+  background: #fffdfb;
+  box-shadow: 0 8px 20px rgb(88 29 43 / 5%);
+}
+.interior-cutlist-wizard-progress button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: #806a6e;
+  text-align: left;
+  cursor: pointer;
+}
+.interior-cutlist-wizard-progress button:hover,
+.interior-cutlist-wizard-progress button.selected {
+  border-color: #d9b4a7;
+  background: #fff5ef;
+  color: #5b1e2b;
+}
+.interior-cutlist-wizard-progress button.reviewed {
+  color: #47704e;
+}
+.interior-cutlist-wizard-progress span {
+  grid-row: span 2;
+  color: #aa4937;
+  font-size: 12px;
+  font-weight: 900;
+}
+.interior-cutlist-wizard-progress strong {
+  font-size: 12px;
+}
+.interior-cutlist-wizard-progress small {
+  overflow: hidden;
+  color: inherit;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.interior-cutlist-config-card,
+.interior-cutlist-table-card {
+  scroll-margin-top: 18px;
+}
 .interior-cutlist-hero h1 {
   margin: 0;
   color: #4b1722;
@@ -781,6 +833,13 @@
   .interior-cutlist-hero {
     align-items: flex-start;
     flex-direction: column;
+  }
+  .interior-cutlist-wizard-progress {
+    grid-template-columns: repeat(5, minmax(118px, 1fr));
+    overflow-x: auto;
+  }
+  .interior-cutlist-wizard-progress button {
+    min-width: 118px;
   }
   .interior-cutlist-fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
