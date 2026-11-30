@@ -27,6 +27,17 @@ import type {
 import { buildFactoryLabels } from './factory-labels';
 
 const STORAGE_KEY = 'business-os-interior-cutlist-v1';
+export type InteriorProjectChoice = {
+  id: string;
+  kind: 'project' | 'lead';
+  label: string;
+  projectName: string;
+  customerName: string;
+  leadName: string;
+  code: string;
+  phone: string;
+  address: string;
+};
 const DEFAULT_PANEL_CODES: Record<CutlistItemKey, string[]> = {
   wardrobe: ['WR-LV', 'WR-RV', 'WR-TOP', 'WR-BOT', 'WR-BP', 'WR-SH-1', 'WR-SH-2', 'WR-SH-3'],
   kitchen_base: ['KB-LV', 'KB-RV', 'KB-TOP', 'KB-BOT', 'KB-BP', 'KB-SH-1'],
@@ -46,10 +57,18 @@ const DEFAULT_PANEL_CODES: Record<CutlistItemKey, string[]> = {
 
 export function InteriorCutlistWorkspace({
   canCreate,
+  projectChoices = [],
 }: {
   canCreate: boolean;
+  projectChoices?: readonly InteriorProjectChoice[];
 }) {
   const [projectName, setProjectName] = useState('Interior project');
+  const [selectedProjectId, setSelectedProjectId] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [leadName, setLeadName] = useState('');
+  const [projectCode, setProjectCode] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [siteAddress, setSiteAddress] = useState('');
   const [itemKey, setItemKey] = useState<CutlistItemKey>('wardrobe');
   const [width, setWidth] = useState(1200);
   const [height, setHeight] = useState(2100);
@@ -102,6 +121,12 @@ export function InteriorCutlistWorkspace({
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as {
         projectName?: string;
+        selectedProjectId?: string;
+        customerName?: string;
+        leadName?: string;
+        projectCode?: string;
+        contactPhone?: string;
+        siteAddress?: string;
         panels?: CutlistPanel[];
         buildOptions?: Partial<CutlistBuildOptions>;
       } | null;
@@ -109,6 +134,12 @@ export function InteriorCutlistWorkspace({
         // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrate the browser-only draft after SSR.
         setProjectName(saved.projectName);
       }
+      if (saved?.selectedProjectId) setSelectedProjectId(saved.selectedProjectId);
+      if (saved?.customerName) setCustomerName(saved.customerName);
+      if (saved?.leadName) setLeadName(saved.leadName);
+      if (saved?.projectCode) setProjectCode(saved.projectCode);
+      if (saved?.contactPhone) setContactPhone(saved.contactPhone);
+      if (saved?.siteAddress) setSiteAddress(saved.siteAddress);
       if (Array.isArray(saved?.panels)) {
         setPanels(saved.panels);
       }
@@ -133,9 +164,21 @@ export function InteriorCutlistWorkspace({
     if (!draftLoaded) return;
     localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ projectName, panels, buildOptions }),
+      JSON.stringify({ projectName, selectedProjectId, customerName, leadName, projectCode, contactPhone, siteAddress, panels, buildOptions }),
     );
-  }, [buildOptions, draftLoaded, projectName, panels]);
+  }, [buildOptions, contactPhone, customerName, draftLoaded, leadName, panels, projectCode, projectName, selectedProjectId, siteAddress]);
+
+  const chooseProject = (id: string) => {
+    setSelectedProjectId(id);
+    const choice = projectChoices.find((entry) => entry.id === id);
+    if (!choice) return;
+    setProjectName(choice.projectName || choice.label);
+    setCustomerName(choice.customerName);
+    setLeadName(choice.leadName);
+    setProjectCode(choice.code);
+    setContactPhone(choice.phone);
+    setSiteAddress(choice.address);
+  };
 
   const chooseItem = (key: CutlistItemKey) => {
     const next = CUTLIST_ITEMS.find((entry) => entry.key === key)!;
@@ -367,6 +410,18 @@ export function InteriorCutlistWorkspace({
     window.setTimeout(() => window.print(), 180);
   };
 
+  const operationText = (row: CutlistPanel) =>
+    (row.machining ?? []).map((operation) => {
+      const size = [operation.length, operation.depth]
+        .filter((value) => value != null)
+        .join(' × ');
+      return `${operation.operation} · ${operation.face} face${size ? ` · ${size} mm` : ''}${operation.tool ? ` · ${operation.tool}` : ''}`;
+    }).join(' | ') || 'None';
+  const grooveText = (row: CutlistPanel) =>
+    (row.machining ?? []).filter((operation) => operation.type === 'groove')
+      .map((operation) => `${operation.operation} · ${operation.face} face · ${operation.length ?? 0} × ${operation.depth ?? 0} mm`)
+      .join(' | ') || 'None';
+
   return (
     <main
       className={`erp-page interior-cutlist-page${
@@ -426,12 +481,25 @@ export function InteriorCutlistWorkspace({
             </div>
           </div>
           <label className="boq-stage-field">
-            <span>Project / customer</span>
+            <span>Project / customer / lead</span>
+            <select value={selectedProjectId} onChange={(event) => chooseProject(event.target.value)}>
+              <option value="">Manual workshop entry</option>
+              {projectChoices.map((choice) => (
+                <option key={`${choice.kind}-${choice.id}`} value={choice.id}>{choice.label}</option>
+              ))}
+            </select>
             <input
               value={projectName}
               onChange={(event) => setProjectName(event.target.value)}
             />
           </label>
+          <div className="interior-cutlist-fields interior-cutlist-project-fields">
+            <label className="boq-stage-field"><span>Customer</span><input value={customerName} onChange={(event) => setCustomerName(event.target.value)} /></label>
+            <label className="boq-stage-field"><span>Lead</span><input value={leadName} onChange={(event) => setLeadName(event.target.value)} /></label>
+            <label className="boq-stage-field"><span>Project code</span><input value={projectCode} onChange={(event) => setProjectCode(event.target.value)} /></label>
+            <label className="boq-stage-field"><span>Phone</span><input value={contactPhone} onChange={(event) => setContactPhone(event.target.value)} /></label>
+            <label className="boq-stage-field interior-cutlist-project-address"><span>Site address</span><input value={siteAddress} onChange={(event) => setSiteAddress(event.target.value)} /></label>
+          </div>
           <label className="boq-stage-field">
             <span>Interior unit</span>
             <select
@@ -1559,9 +1627,10 @@ export function InteriorCutlistWorkspace({
             <small>Edge: {label.edge} · Finish: {label.finish}</small>
             <small>Grain: {label.grain}</small>
             <small>
-              In: {label.innerLaminate} {label.innerLaminateThickness} mm · Out:{' '}
-              {label.outerLaminate} {label.outerLaminateThickness} mm
+              In: {label.innerLaminate || 'None'} {label.innerLaminate ? `${label.innerLaminateThickness} mm` : ''} · Out:{' '}
+              {label.outerLaminate || 'None'} {label.outerLaminate ? `${label.outerLaminateThickness} mm` : ''}
             </small>
+            <small>Groove: {label.machining.filter((operation) => operation.type === 'groove').map((operation) => `${operation.operation} · ${operation.face} · ${operation.length ?? 0}×${operation.depth ?? 0} mm`).join(' | ') || 'None'}</small>
             <em>
               {label.laminateApplication === 'post-cut'
                 ? 'PASTE AFTER CUTTING'
@@ -1574,6 +1643,7 @@ export function InteriorCutlistWorkspace({
       <section className="interior-cutlist-print-table" aria-label="Compact factory cutlist print">
         <h1>{projectName.trim() || 'Interior factory cutlist'}</h1>
         <p>Compact production schedule · dimensions in mm · {panels.length} panel lines</p>
+        <div className="interior-cutlist-print-meta"><b>Project:</b> {projectName || '—'} · <b>Code:</b> {projectCode || '—'} · <b>Customer:</b> {customerName || '—'} · <b>Lead:</b> {leadName || '—'} · <b>Phone:</b> {contactPhone || '—'} · <b>Site:</b> {siteAddress || '—'}</div>
         <table>
           <thead>
             <tr>
@@ -1592,8 +1662,8 @@ export function InteriorCutlistWorkspace({
                 <td>{row.length}</td>
                 <td>{row.width}</td>
                 <td>{row.quantity}</td>
-                <td>{row.material}<small>{row.thickness} mm · {row.construction} work</small></td>
-                <td>{row.edge}<small>{row.grain} grain · {row.laminateApplication === 'post-cut' ? 'paste after cut' : 'pre-laminate'}</small></td>
+                <td>{row.material}<small>{row.thickness} mm · {row.construction} work · backing {row.backingThickness} mm</small><small>In: {row.innerLaminate || 'None'} ({row.innerLaminate ? `${row.innerLaminateThickness} mm` : '—'}) · Out: {row.outerLaminate || 'None'} ({row.outerLaminate ? `${row.outerLaminateThickness} mm` : '—'})</small></td>
+                <td>{row.edge}<small>{row.grain} grain · {row.laminateApplication === 'post-cut' ? 'paste after cut' : 'pre-laminate'}{row.matchLaminateSides ? ' · both-side match' : ''}</small><small>Groove: {grooveText(row)}</small><small>Machining: {operationText(row)}</small></td>
               </tr>
             ))}
           </tbody>

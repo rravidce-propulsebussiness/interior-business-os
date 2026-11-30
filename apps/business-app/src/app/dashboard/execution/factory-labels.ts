@@ -18,6 +18,7 @@ export type FactoryLabel = {
   laminateApplication: CutlistPanel['laminateApplication'];
   matchLaminateSides: boolean;
   finish: string;
+  machining: CutlistPanel['machining'];
 };
 
 export function buildFactoryLabels(
@@ -41,6 +42,7 @@ export function buildFactoryLabels(
       laminateApplication: placement.laminateApplication,
       matchLaminateSides: placement.matchLaminateSides,
       finish: placement.finish,
+      machining: placement.machining,
     })),
   );
 }

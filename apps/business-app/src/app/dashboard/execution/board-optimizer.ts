@@ -29,6 +29,7 @@ export type BoardPlacement = {
   matchLaminateSides: boolean;
   backingThickness: number;
   finish: string;
+  machining: CutlistPanel['machining'];
 };
 export type BoardLayout = {
   board: number;
@@ -144,6 +145,7 @@ export function optimizeBoardLayout(
               matchLaminateSides: piece.panel.matchLaminateSides,
               backingThickness: piece.panel.backingThickness,
               finish: piece.panel.finish,
+              machining: piece.panel.machining,
             });
             shelf.used += orientation.length + kerf;
             placed = true;
@@ -190,6 +192,7 @@ export function optimizeBoardLayout(
               matchLaminateSides: piece.panel.matchLaminateSides,
               backingThickness: piece.panel.backingThickness,
               finish: piece.panel.finish,
+              machining: piece.panel.machining,
           });
           placed = true;
           break;
@@ -237,6 +240,7 @@ export function optimizeBoardLayout(
         matchLaminateSides: piece.panel.matchLaminateSides,
         backingThickness: piece.panel.backingThickness,
         finish: piece.panel.finish,
+        machining: piece.panel.machining,
       });
     }
   }
