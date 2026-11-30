@@ -212,6 +212,27 @@ describe('interior cutlist generators', () => {
     });
   });
 
+  it('supports a separate shutter finish for visible panels and side overrides', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
+    const rows = cutlistPanels(item, item.defaults, 1, {
+      shutterFinishSeparate: true,
+      shutterLaminateIn: 'Grey laminate',
+      shutterLaminateOut: 'Walnut laminate',
+      shutterLaminateThickness: 1.5,
+      shutterSide: 'both',
+    });
+    expect(rows.find((row) => row.code === 'WR-SH-1')).toMatchObject({
+      innerLaminate: 'Grey laminate',
+      outerLaminate: 'Walnut laminate',
+      innerLaminateThickness: 1.5,
+      outerLaminateThickness: 1.5,
+    });
+    expect(rows.find((row) => row.code === 'WR-LV')).toMatchObject({
+      innerLaminate: 'Grey laminate',
+      outerLaminate: 'Walnut laminate',
+    });
+  });
+
   it('keeps backing panels in their own material board group', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'tv_unit')!;
     const panels = cutlistPanels(item, item.defaults, 1);
