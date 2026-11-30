@@ -101,7 +101,12 @@ export default async function Dashboard({
     return <NoCompanyWorkspace />;
   }
 
-  const organization = await repository.organization(context.organizationId);
+  // Organization metadata is required for the shell, but a transient/RLS
+  // failure here should resolve to the normal missing-workspace state rather
+  // than throwing the generic application error page.
+  const organization = await optional(
+    repository.organization(context.organizationId),
+  );
   if (!organization) notFound();
   if (
     !scope &&
@@ -519,12 +524,14 @@ export default async function Dashboard({
   const homeProjectRows = (projects?.rows ?? []).slice(0, 3);
   const homeProjectIds = homeProjectRows.map((project) => project.id);
   const homeTasks = homeProjectIds.length
-    ? await client
-        .from('project_tasks')
-        .select('project_id,status,completion_percentage,weight')
-        .eq('organization_id', orgId)
-        .in('project_id', homeProjectIds)
-        .limit(1000)
+    ? await optional(
+        client
+          .from('project_tasks')
+          .select('project_id,status,completion_percentage,weight')
+          .eq('organization_id', orgId)
+          .in('project_id', homeProjectIds)
+          .limit(1000),
+      )
     : null;
   // PostgREST may cap responses at 1000 rows. A capped or failed query
   // cannot safely be shown as an accurate total.
@@ -569,7 +576,15 @@ export default async function Dashboard({
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 4)
     .map(mapDocument);
-  const companyTimeZone = organization.default_timezone || 'Asia/Kolkata';
+  const requestedTimeZone = organization.default_timezone || 'Asia/Kolkata';
+  let companyTimeZone = 'Asia/Kolkata';
+  try {
+    // A malformed tenant preference must not take down the whole dashboard.
+    new Intl.DateTimeFormat('en-IN', { timeZone: requestedTimeZone }).format();
+    companyTimeZone = requestedTimeZone;
+  } catch {
+    // Keep the stable company default when the saved timezone is invalid.
+  }
   const dateLabel = new Intl.DateTimeFormat('en-IN', {
     weekday: 'short',
     day: '2-digit',
