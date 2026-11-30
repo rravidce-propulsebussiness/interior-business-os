@@ -26,18 +26,24 @@ export async function executionServices(permission: string, page = false) {
     executionModules(p).every((module) =>
       context.entitlements.includes(module),
     );
-  const { data: organization, error } = await s.client
+  const { data: organization } = await s.client
     .from('organizations')
     .select('name,default_currency')
     .eq('id', context.organizationId)
     .single();
-  if (error || !organization) throw new DomainError('FORBIDDEN');
+  // Permission and membership have already been verified above. Organization
+  // display metadata is not required to open a cutlist/BOQ workspace, so keep
+  // execution usable during a transient/RLS metadata read failure.
+  const safeOrganization = organization ?? {
+    name: 'Business OS',
+    default_currency: 'INR',
+  };
   return {
     ...s,
     context,
     org: context.organizationId,
     allowed,
-    organization,
+    organization: safeOrganization,
     execution: createExecutionRepository(s.client, context.organizationId),
   };
 }
