@@ -7,7 +7,7 @@ begin
                           'whatsapp_messages','whatsapp_contacts')) <> 6 then
     raise exception 'Expected all six realtime tables in publication';
   end if;
-  if not (select relrowsecurity from pg_class where oid = 'public.project_live_updates'::regclass)
+  if not (select relrowsecurity and relforcerowsecurity from pg_class where oid = 'public.project_live_updates'::regclass)
      or has_table_privilege('anon', 'public.project_live_updates', 'select')
      or has_table_privilege('authenticated', 'public.project_live_updates', 'update')
      or not has_table_privilege('authenticated', 'public.project_live_updates', 'select') then
