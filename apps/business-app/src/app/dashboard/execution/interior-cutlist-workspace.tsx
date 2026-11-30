@@ -1538,6 +1538,34 @@ export function InteriorCutlistWorkspace({
           </article>
         ))}
       </section>
+      <section className="interior-cutlist-print-table" aria-label="Compact factory cutlist print">
+        <h1>{projectName.trim() || 'Interior factory cutlist'}</h1>
+        <p>Compact production schedule · dimensions in mm · {panels.length} panel lines</p>
+        <table>
+          <thead>
+            <tr>
+              <th>Panel / code</th>
+              <th>Length</th>
+              <th>Width</th>
+              <th>Qty</th>
+              <th>Material / thickness</th>
+              <th>Edge / operation</th>
+            </tr>
+          </thead>
+          <tbody>
+            {panels.map((row) => (
+              <tr key={`print-${row.id}`}>
+                <td><strong>{row.code}</strong><small>{row.panel}</small></td>
+                <td>{row.length}</td>
+                <td>{row.width}</td>
+                <td>{row.quantity}</td>
+                <td>{row.material}<small>{row.thickness} mm · {row.construction} work</small></td>
+                <td>{row.edge}<small>{row.grain} grain · {row.laminateApplication === 'post-cut' ? 'paste after cut' : 'pre-laminate'}</small></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
     </main>
   );
 }

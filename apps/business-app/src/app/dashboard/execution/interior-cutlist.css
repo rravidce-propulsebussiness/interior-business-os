@@ -114,6 +114,9 @@
 .interior-cutlist-label-sheet {
   display: none;
 }
+.interior-cutlist-print-table {
+  display: none;
+}
 .interior-cutlist-label {
   display: grid;
   gap: 2px;
@@ -862,11 +865,52 @@
   .interior-cutlist-print-cutlist > .interior-cutlist-label-sheet {
     display: none !important;
   }
-  .interior-cutlist-print-cutlist .interior-cutlist-config-card,
-  .interior-cutlist-print-cutlist .interior-cutlist-summary {
+  .interior-cutlist-print-cutlist > * {
     display: none !important;
   }
-  .interior-cutlist-print-cutlist .interior-cutlist-layout {
-    display: none !important;
+  .interior-cutlist-print-cutlist > .interior-cutlist-print-table {
+    display: block !important;
+    width: 100%;
+  }
+  .interior-cutlist-print-table h1 {
+    margin: 0 0 3mm;
+    color: #111;
+    font-size: 16pt;
+  }
+  .interior-cutlist-print-table p {
+    margin: 0 0 4mm;
+    color: #444;
+    font-size: 8pt;
+  }
+  .interior-cutlist-print-table table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: 8pt;
+  }
+  .interior-cutlist-print-table th,
+  .interior-cutlist-print-table td {
+    padding: 2.2mm 1.5mm;
+    border: 0.25mm solid #999;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .interior-cutlist-print-table th {
+    background: #eee;
+    color: #111;
+    font-weight: 700;
+  }
+  .interior-cutlist-print-table th:nth-child(1) { width: 28%; }
+  .interior-cutlist-print-table th:nth-child(2),
+  .interior-cutlist-print-table th:nth-child(3),
+  .interior-cutlist-print-table th:nth-child(4) { width: 9%; }
+  .interior-cutlist-print-table th:nth-child(5) { width: 25%; }
+  .interior-cutlist-print-table th:nth-child(6) { width: 20%; }
+  .interior-cutlist-print-table small {
+    display: block;
+    margin-top: 0.5mm;
+    color: #555;
+    font-size: 6.5pt;
   }
 }
