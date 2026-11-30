@@ -821,6 +821,18 @@
   }
 }
 @media print {
+  /* execution-premium.css hides the document globally for manual BOQ print.
+     Re-enable the complete cutlist print surface explicitly. */
+  .interior-cutlist-page,
+  .interior-cutlist-page * {
+    visibility: visible !important;
+  }
+  .interior-cutlist-page {
+    position: static;
+    width: 100%;
+    margin: 0;
+    background: #fff;
+  }
   .erp-crumbs,
   .interior-cutlist-actions,
   .interior-cutlist-layout,
@@ -848,6 +860,13 @@
     padding: 0;
   }
   .interior-cutlist-print-cutlist > .interior-cutlist-label-sheet {
+    display: none !important;
+  }
+  .interior-cutlist-print-cutlist .interior-cutlist-config-card,
+  .interior-cutlist-print-cutlist .interior-cutlist-summary {
+    display: none !important;
+  }
+  .interior-cutlist-print-cutlist .interior-cutlist-layout {
     display: none !important;
   }
 }
