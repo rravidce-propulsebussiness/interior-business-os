@@ -23,6 +23,14 @@ BEGIN
     RAISE NOTICE 'PASS: lead activities stay append-only outside the reset';
   END;
 
+  -- Seed a project-scoped refresh signal to prove it is included in the
+  -- guarded reset, rather than allowing the new foreign key to block it.
+  INSERT INTO public.project_live_updates(organization_id,project_id)
+    SELECT org,p.id FROM public.projects p WHERE p.organization_id=org LIMIT 1
+    ON CONFLICT (organization_id,project_id) DO NOTHING;
+  IF NOT EXISTS (SELECT 1 FROM public.project_live_updates WHERE organization_id=org) THEN
+    RAISE EXCEPTION 'FAIL: project refresh signal fixture missing'; END IF;
+
   preview:=public.owner_test_data_reset_preview(org);
   IF (preview->>'total')::bigint<1 THEN
     RAISE EXCEPTION 'FAIL: expected seeded operational test records'; END IF;
@@ -53,6 +61,8 @@ BEGIN
   IF outcome->>'success' IS DISTINCT FROM 'true'
     OR (public.owner_test_data_reset_preview(org)->>'total')::bigint<>0 THEN
     RAISE EXCEPTION 'FAIL: transactional reset left operational data behind'; END IF;
+  IF EXISTS (SELECT 1 FROM public.project_live_updates WHERE organization_id=org) THEN
+    RAISE EXCEPTION 'FAIL: reset left project refresh signals behind'; END IF;
   IF EXISTS (SELECT 1 FROM public.lead_activities WHERE organization_id=org) THEN
     RAISE EXCEPTION 'FAIL: reset left lead activity history behind'; END IF;
   IF (SELECT count(*) FROM public.organizations WHERE id<>org)<>other_count
