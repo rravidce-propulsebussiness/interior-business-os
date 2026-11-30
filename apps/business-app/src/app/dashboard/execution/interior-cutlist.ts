@@ -50,6 +50,11 @@ export type CutlistPanel = {
 export type CutlistBuildOptions = {
   unitVariant: 'standard' | 'open' | 'single' | 'double' | 'top_extended' | 'lift' | 'frame' | 'drawer' | 'glass' | 'sink' | 'bottle_pullout' | 'tandem2' | 'tandem3' | 'corner';
   shelfPlanMode: 'standard' | 'manual';
+  cornerLeftWidth: number;
+  cornerRightWidth: number;
+  cornerReturnDepth: number;
+  cornerPostWidth: number;
+  cornerShutterCount: number;
   shutterRowCount: number;
   topExtensionDepth: number;
   framePattaWidth: number;
@@ -176,6 +181,11 @@ export const DEFAULT_CUTLIST_DEDUCTIONS: CutlistDeductions = {
 export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   unitVariant: 'standard',
   shelfPlanMode: 'standard',
+  cornerLeftWidth: 0,
+  cornerRightWidth: 0,
+  cornerReturnDepth: 0,
+  cornerPostWidth: 75,
+  cornerShutterCount: 2,
   shutterRowCount: 1,
   topExtensionDepth: 120,
   framePattaWidth: 100,
@@ -445,6 +455,28 @@ function shutterOptionsFor(options: CutlistBuildOptions) {
   });
 }
 
+function applyShutterFinish(rows: CutlistPanel[], options: CutlistBuildOptions) {
+  const shutterOptions = shutterOptionsFor(options);
+  return rows.map((row) => {
+    const isShutter = row.panel.toLowerCase().includes('shutter');
+    const isSide = row.code.endsWith('-LV') || row.code.endsWith('-RV') ||
+      row.code.includes('-COR-LV') || row.code.includes('-COR-RV');
+    const useShutterFinish = isShutter ||
+      (isSide && (options.shutterSide === 'both' ||
+        (options.shutterSide === 'left' && (row.code.endsWith('-LV') || row.code.includes('-COR-LV'))) ||
+        (options.shutterSide === 'right' && (row.code.endsWith('-RV') || row.code.includes('-COR-RV')))));
+    if (!useShutterFinish) return row;
+    return {
+      ...row,
+      innerLaminate: shutterOptions.innerLaminate,
+      outerLaminate: shutterOptions.outerLaminate,
+      innerLaminateThickness: shutterOptions.innerLaminateThickness,
+      outerLaminateThickness: shutterOptions.outerLaminateThickness,
+      edge: edgeDetail(row.panel, row.edge, shutterOptions),
+    };
+  });
+}
+
 export function createCutlistPanel(
   item: CutlistItem,
   name: string,
@@ -458,6 +490,7 @@ export function createCutlistPanel(
   grain?: CutlistPanel['grain'],
 ): CutlistPanel {
   const options = resolveCutlistOptions(buildOptions);
+  const isBackPanel = name.toLowerCase().includes('back panel');
   const cleared = applyPanelClearance(
     item.key,
     code,
@@ -483,14 +516,14 @@ export function createCutlistPanel(
     width: normalizedWidth,
     quantity: Math.max(0, Math.round(quantity * Math.max(1, cabinetCount))),
     material:
-      name === 'Back panel'
+      isBackPanel
         ? `${options.backPanelThickness} mm ${options.backingMaterial}`
         : `${options.plyThickness} mm ${options.carcassMaterial}`,
     thickness:
-      name === 'Back panel' ? options.backPanelThickness : options.plyThickness,
+      isBackPanel ? options.backPanelThickness : options.plyThickness,
     edge: edgeDetail(name, edge, options),
     grain:
-      name === 'Back panel'
+      isBackPanel
         ? 'none'
         : grain ?? resolvePanelGrain(item.key, code, options),
     innerLaminate: options.innerLaminate,
@@ -500,7 +533,7 @@ export function createCutlistPanel(
     laminateApplication: options.laminateApplication,
     matchLaminateSides: options.matchLaminateSides,
     backingThickness:
-      name === 'Back panel' ? options.backPanelThickness : options.backingThickness,
+      isBackPanel ? options.backPanelThickness : options.backingThickness,
     construction: options.construction,
     hardware: options.hardware,
     finish: options.finish,
@@ -566,19 +599,33 @@ export function cutlistShelfPanels(
   const manualShelfCount = options.fullFixedShelfCount + options.fullLooseShelfCount +
     options.halfFixedShelfCount + options.halfLooseShelfCount;
   const standardShelfCount = options.shelfPlanMode === 'standard'
-    ? standardShelfCounts[item.key] ?? 0
+    ? (options.unitVariant === 'corner' ? 2 : standardShelfCounts[item.key] ?? 0)
     : 0;
-  addShelves(
-    'SF-F',
-    'Full fixed shelf',
-    manualShelfCount > 0 || options.shelfPlanMode === 'manual'
-      ? options.fullFixedShelfCount
-      : standardShelfCount,
-    width,
-  );
-  addShelves('SF-L', 'Full loose shelf', options.fullLooseShelfCount, width);
-  addShelves('SH-F', 'Half fixed shelf', options.halfFixedShelfCount, width / 2);
-  addShelves('SH-L', 'Half loose shelf', options.halfLooseShelfCount, width / 2);
+  if (options.unitVariant === 'corner') {
+    const cornerShelfCount = manualShelfCount > 0 || options.shelfPlanMode === 'manual'
+      ? manualShelfCount
+      : standardShelfCount;
+    const leftWidth = Math.max(100, options.cornerLeftWidth || Math.round(dimensions.width / 2));
+    const rightWidth = Math.max(100, options.cornerRightWidth || Math.round(dimensions.width / 2));
+    for (let index = 1; index <= cornerShelfCount; index += 1) {
+      rows.push(
+        createCutlistPanel(item, 'Corner left shelf', `${unitPrefix}-COR-SF-L-${index}`, Math.max(50, leftWidth - options.cornerPostWidth - options.plyThickness), depth, 1, count, options),
+        createCutlistPanel(item, 'Corner right shelf', `${unitPrefix}-COR-SF-R-${index}`, Math.max(50, rightWidth - options.cornerPostWidth - options.plyThickness), depth, 1, count, options),
+      );
+    }
+  } else {
+    addShelves(
+      'SF-F',
+      'Full fixed shelf',
+      manualShelfCount > 0 || options.shelfPlanMode === 'manual'
+        ? options.fullFixedShelfCount
+        : standardShelfCount,
+      width,
+    );
+    addShelves('SF-L', 'Full loose shelf', options.fullLooseShelfCount, width);
+    addShelves('SH-F', 'Half fixed shelf', options.halfFixedShelfCount, width / 2);
+    addShelves('SH-L', 'Half loose shelf', options.halfLooseShelfCount, width / 2);
+  }
   if (item.key === 'crockery') {
     for (let index = 1; index <= Math.max(0, Math.round(options.glassShelfCount)); index += 1) {
       rows.push(createCutlistPanel(
@@ -866,6 +913,7 @@ export function cutlistPanels(
     edge = '0.8 mm edge band',
     grain?: CutlistPanel['grain'],
   ): CutlistPanel => {
+    const isBackPanel = name.toLowerCase().includes('back panel');
     const cleared = applyPanelClearance(
       item.key,
       code,
@@ -891,11 +939,11 @@ export function cutlistPanels(
       width: normalizedWidth,
       quantity: Math.max(0, Math.round(quantity * count)),
       material:
-        name === 'Back panel'
+        isBackPanel
           ? `${options.backPanelThickness} mm ${options.backingMaterial}`
           : `${options.plyThickness} mm ${options.carcassMaterial}`,
       thickness:
-        name === 'Back panel' ? options.backPanelThickness : options.plyThickness,
+        isBackPanel ? options.backPanelThickness : options.plyThickness,
       edge: edgeDetail(name, edge, options),
       grain:
         name === 'Back panel'
@@ -908,7 +956,7 @@ export function cutlistPanels(
       laminateApplication: options.laminateApplication,
       matchLaminateSides: options.matchLaminateSides,
       backingThickness:
-        name === 'Back panel' ? options.backPanelThickness : options.backingThickness,
+        isBackPanel ? options.backPanelThickness : options.backingThickness,
       construction: options.construction,
       hardware: options.hardware,
       finish: options.finish,
@@ -940,6 +988,39 @@ export function cutlistPanels(
     edge = '0.8 mm edge band',
     grain?: CutlistPanel['grain'],
   ) => rows.push(panel(name, `${prefix}-${code}`, length, panelWidth, quantity, edge, grain));
+
+  if (options.unitVariant === 'corner') {
+    const leftWidth = Math.max(100, options.cornerLeftWidth || Math.round(width / 2));
+    const rightWidth = Math.max(100, options.cornerRightWidth || Math.round(width / 2));
+    const returnDepth = Math.max(100, options.cornerReturnDepth || depth);
+    const postWidth = Math.max(25, options.cornerPostWidth);
+    const leftWing = Math.max(50, leftWidth - postWidth - options.plyThickness);
+    const rightWing = Math.max(50, rightWidth - postWidth - options.plyThickness);
+    add('Corner left wing / side panel', 'COR-LV', height, returnDepth);
+    add('Corner right wing / side panel', 'COR-RV', height, returnDepth);
+    add('Corner left top panel', 'COR-L-TOP', leftWing, returnDepth - deductions.carcassDepthDeduction);
+    add('Corner right top panel', 'COR-R-TOP', rightWing, returnDepth - deductions.carcassDepthDeduction);
+    add('Corner left bottom panel', 'COR-L-BOT', leftWing, returnDepth - deductions.carcassDepthDeduction);
+    add('Corner right bottom panel', 'COR-R-BOT', rightWing, returnDepth - deductions.carcassDepthDeduction);
+    add('Corner left back panel', 'COR-BP-L', height, Math.max(50, leftWidth - options.plyThickness), 1, 'No edge band', 'none');
+    add('Corner right back panel', 'COR-BP-R', height, Math.max(50, rightWidth - options.plyThickness), 1, 'No edge band', 'none');
+    add('Corner post / filler', 'COR-POST', height, postWidth);
+    const cornerShutterCount = Math.max(0, Math.round(options.cornerShutterCount));
+    for (let index = 1; index <= cornerShutterCount; index += 1) {
+      const left = index % 2 === 1;
+      const shutterWidth = left ? leftWing : rightWing;
+      add(
+        left ? 'Corner left shutter' : 'Corner right shutter',
+        `COR-SH-${index}`,
+        Math.max(50, height - deductions.shutterClearance),
+        Math.max(50, shutterWidth - deductions.shutterWidthDeduction),
+        1,
+        '0.8 mm edge band',
+        'length',
+      );
+    }
+    return applyShutterFinish(rows, options);
+  }
 
   if (options.unitVariant === 'frame') {
     add('Frame patta top', 'FP-TOP', width, options.framePattaWidth);
@@ -986,8 +1067,7 @@ export function cutlistPanels(
     options.unitVariant === 'glass' ||
     options.unitVariant === 'bottle_pullout' ||
     options.unitVariant === 'tandem2' ||
-    options.unitVariant === 'tandem3' ||
-    options.unitVariant === 'corner'
+    options.unitVariant === 'tandem3'
     ? 0
     : options.unitVariant === 'single' || options.unitVariant === 'lift' || options.unitVariant === 'sink'
       ? 1
@@ -1029,24 +1109,7 @@ export function cutlistPanels(
       );
     }
   }
-  const shutterOptions = shutterOptionsFor(options);
-  return rows.map((row) => {
-    const isShutter = row.panel.toLowerCase().includes('shutter');
-    const isSide = row.code.endsWith('-LV') || row.code.endsWith('-RV');
-    const useShutterFinish = isShutter ||
-      (isSide && (options.shutterSide === 'both' ||
-        (options.shutterSide === 'left' && row.code.endsWith('-LV')) ||
-        (options.shutterSide === 'right' && row.code.endsWith('-RV'))));
-    if (!useShutterFinish) return row;
-    return {
-      ...row,
-      innerLaminate: shutterOptions.innerLaminate,
-      outerLaminate: shutterOptions.outerLaminate,
-      innerLaminateThickness: shutterOptions.innerLaminateThickness,
-      outerLaminateThickness: shutterOptions.outerLaminateThickness,
-      edge: edgeDetail(row.panel, row.edge, shutterOptions),
-    };
-  });
+  return applyShutterFinish(rows, options);
 }
 import {
   manufacturingForPanel,

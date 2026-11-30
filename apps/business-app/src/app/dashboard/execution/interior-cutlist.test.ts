@@ -346,6 +346,29 @@ describe('interior cutlist generators', () => {
     expect(top.filter((row) => row.code.startsWith('LF-SH-R')).every((row) => row.length === 193)).toBe(true);
   });
 
+  it('generates a real corner unit instead of a rectangular box', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
+    const options = {
+      unitVariant: 'corner' as const,
+      cornerLeftWidth: 700,
+      cornerRightWidth: 650,
+      cornerReturnDepth: 600,
+      cornerPostWidth: 75,
+      cornerShutterCount: 2,
+      shelfPlanMode: 'manual' as const,
+      fullFixedShelfCount: 1,
+    };
+    const panels = cutlistPanels(item, item.defaults, 1, options);
+    expect(panels.map((row) => row.code)).toEqual(expect.arrayContaining([
+      'WR-COR-LV', 'WR-COR-RV', 'WR-COR-L-TOP', 'WR-COR-R-TOP',
+      'WR-COR-L-BOT', 'WR-COR-R-BOT', 'WR-COR-BP-L', 'WR-COR-BP-R',
+      'WR-COR-POST', 'WR-COR-SH-1', 'WR-COR-SH-2',
+    ]));
+    expect(panels.filter((row) => row.panel.toLowerCase().includes('back panel')).every((row) => row.thickness === 6)).toBe(true);
+    const shelves = cutlistShelfPanels(item, item.defaults, 1, options);
+    expect(shelves.map((row) => row.code)).toEqual(['WR-COR-SF-L-1', 'WR-COR-SF-R-1']);
+  });
+
   it('creates one small label per optimized cut piece', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
     const panels = [
