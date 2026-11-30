@@ -96,6 +96,16 @@ export function InteriorCutlistSettings() {
       </section>
 
       <section className="interior-cutlist-card interior-cutlist-settings-card">
+        <div className="interior-cutlist-card-heading"><span>01A</span><div><h2>Unit variant rules</h2><p>Use the factory pattern that matches the selected wardrobe, kitchen, loft, crockery, TV or shoe unit.</p></div></div>
+        <div className="interior-cutlist-settings-grid">
+          <label className="boq-stage-field"><span>Unit variant</span><select value={options.unitVariant} onChange={(event) => update('unitVariant', event.target.value as CutlistBuildOptions['unitVariant'])}><option value="standard">Standard box</option><option value="open">Open unit</option><option value="single">Single shutter</option><option value="double">Double shutter</option><option value="top_extended">Top extended</option><option value="lift">Lift-up shutter</option><option value="frame">Frame / loft pattas</option><option value="drawer">Drawer unit</option><option value="glass">Glass display</option><option value="sink">Sink unit</option><option value="bottle_pullout">Bottle pullout</option><option value="tandem2">2 tandem basket</option><option value="tandem3">3 tandem basket</option><option value="corner">Corner unit</option></select></label>
+          <label className="boq-stage-field"><span>Shutter rows</span><input type="number" min="1" value={options.shutterRowCount} onChange={(event) => update('shutterRowCount', Math.max(1, Number(event.target.value)))} /></label>
+          <label className="boq-stage-field"><span>Top extension depth (mm)</span><input type="number" min="0" value={options.topExtensionDepth} onChange={(event) => update('topExtensionDepth', Math.max(0, Number(event.target.value)))} /></label>
+          <label className="boq-stage-field"><span>Frame patta width (mm)</span><input type="number" min="1" value={options.framePattaWidth} onChange={(event) => update('framePattaWidth', Math.max(1, Number(event.target.value)))} /></label>
+        </div>
+      </section>
+
+      <section className="interior-cutlist-card interior-cutlist-settings-card">
         <div className="interior-cutlist-card-heading"><span>02</span><div><h2>Door systems &amp; labels</h2><p>Set hinged or sliding shutter production rules and thermal label size.</p></div></div>
         <div className="interior-cutlist-settings-grid">
           <label className="boq-stage-field"><span>Door system</span><select value={options.doorStyle} onChange={(event) => update('doorStyle', event.target.value as CutlistBuildOptions['doorStyle'])}><option value="hinged">Hinged shutters</option><option value="sliding">Sliding shutters</option></select></label>

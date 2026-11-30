@@ -504,6 +504,33 @@ export function InteriorCutlistWorkspace({
               </select>
             </label>
             <label className="boq-stage-field">
+              <span>Unit variant</span>
+              <select
+                value={buildOptions.unitVariant}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    unitVariant: event.target.value as CutlistBuildOptions['unitVariant'],
+                  }))
+                }
+              >
+                <option value="standard">Standard box</option>
+                <option value="open">Open unit</option>
+                <option value="single">Single shutter</option>
+                <option value="double">Double shutter</option>
+                <option value="top_extended">Top extended</option>
+                <option value="lift">Lift-up shutter</option>
+                <option value="frame">Frame / loft pattas</option>
+                <option value="drawer">Drawer unit</option>
+                <option value="glass">Glass display</option>
+                <option value="sink">Sink unit</option>
+                <option value="bottle_pullout">Bottle pullout</option>
+                <option value="tandem2">2 tandem basket</option>
+                <option value="tandem3">3 tandem basket</option>
+                <option value="corner">Corner unit</option>
+              </select>
+            </label>
+            <label className="boq-stage-field">
               <span>Number of doors</span>
               <input
                 type="number"

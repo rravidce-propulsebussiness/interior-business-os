@@ -323,6 +323,28 @@ describe('interior cutlist generators', () => {
     });
   });
 
+  it('supports ZIP unit variants, shutter rows and top extension depth', () => {
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === 'loft')!;
+    const open = cutlistPanels(item, item.defaults, 1, { unitVariant: 'open' });
+    expect(open.some((row) => row.panel.includes('Shutter'))).toBe(false);
+
+    const framePattas = cutlistPanels(item, item.defaults, 1, {
+      unitVariant: 'frame',
+      framePattaWidth: 100,
+    });
+    expect(framePattas.filter((row) => row.panel.startsWith('Frame patta'))).toHaveLength(4);
+
+    const top = cutlistPanels(item, item.defaults, 1, {
+      unitVariant: 'top_extended',
+      topExtensionDepth: 120,
+      shutterRowCount: 3,
+      doorCount: 2,
+    });
+    expect(top.find((row) => row.code === 'LF-TOP')?.width).toBe(680);
+    expect(top.filter((row) => row.code.startsWith('LF-SH-R'))).toHaveLength(6);
+    expect(top.filter((row) => row.code.startsWith('LF-SH-R')).every((row) => row.length === 193)).toBe(true);
+  });
+
   it('creates one small label per optimized cut piece', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
     const panels = cutlistPanels(item, item.defaults, 1, {

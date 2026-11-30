@@ -48,6 +48,10 @@ export type CutlistPanel = {
 };
 
 export type CutlistBuildOptions = {
+  unitVariant: 'standard' | 'open' | 'single' | 'double' | 'top_extended' | 'lift' | 'frame' | 'drawer' | 'glass' | 'sink' | 'bottle_pullout' | 'tandem2' | 'tandem3' | 'corner';
+  shutterRowCount: number;
+  topExtensionDepth: number;
+  framePattaWidth: number;
   innerLaminate: string;
   innerLaminateThickness: number;
   outerLaminate: string;
@@ -167,6 +171,10 @@ export const DEFAULT_CUTLIST_DEDUCTIONS: CutlistDeductions = {
 };
 
 export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
+  unitVariant: 'standard',
+  shutterRowCount: 1,
+  topExtensionDepth: 120,
+  framePattaWidth: 100,
   innerLaminate: 'White 280 laminate',
   innerLaminateThickness: 0.8,
   outerLaminate: 'White 280 laminate',
@@ -705,7 +713,12 @@ export function cutlistAccessoryPanels(
       addSkirting('Right skirting', 'SKIRT-R', dimensions.depth);
     }
   }
-  for (let index = 1; index <= Math.max(0, Math.round(options.pattiCount)); index += 1) {
+  const pattiCount = options.pattiCount > 0
+    ? Math.round(options.pattiCount)
+    : options.unitVariant === 'frame'
+      ? Math.ceil(dimensions.width / 350) + 2
+      : 0;
+  for (let index = 1; index <= Math.max(0, pattiCount); index += 1) {
     rows.push(
       createCutlistPanel(
         item,
@@ -781,6 +794,9 @@ export function cutlistPanels(
   const count = Math.max(1, Math.round(cabinetCount));
   const options = resolveCutlistOptions(buildOptions);
   const deductions = options.deductions;
+  const topDepth = options.unitVariant === 'top_extended'
+    ? depth + options.topExtensionDepth
+    : depth;
   const panel = (
     name: string,
     code: string,
@@ -865,12 +881,19 @@ export function cutlistPanels(
     grain?: CutlistPanel['grain'],
   ) => rows.push(panel(name, `${prefix}-${code}`, length, panelWidth, quantity, edge, grain));
 
+  if (options.unitVariant === 'frame') {
+    add('Frame patta top', 'FP-TOP', width, options.framePattaWidth);
+    add('Frame patta bottom', 'FP-BOT', width, options.framePattaWidth);
+    add('Frame patta left', 'FP-LV', height, options.framePattaWidth);
+    add('Frame patta right', 'FP-RV', height, options.framePattaWidth);
+  }
+
   // Factory names are deliberately explicit: the label must identify the
   // panel's handedness and not force the operator to infer it from quantity.
   add('Left vertical / side panel', 'LV', height, depth);
   add('Right vertical / side panel', 'RV', height, depth);
   if (item.key !== 'kitchen_platform') {
-    add('Top panel', 'TOP', width - 2 * options.plyThickness, depth - deductions.carcassDepthDeduction);
+    add('Top panel', 'TOP', width - 2 * options.plyThickness, topDepth - deductions.carcassDepthDeduction);
   }
   add('Bottom panel', 'BOT', width - 2 * options.plyThickness, depth - deductions.carcassDepthDeduction);
   if (item.key === 'kitchen_platform') {
@@ -925,25 +948,42 @@ export function cutlistPanels(
   const backWidth = Math.max(50, width - 2 * options.plyThickness);
   add('Back panel', 'BP', height, backWidth, 1, 'No edge band', 'none');
 
-  const shutterCount = options.doorStyle === 'sliding'
-    ? options.slidingDoorCount
-    : Math.max(1, Math.round(options.shutterCount || options.doorCount));
+  const variantShutterCount = options.unitVariant === 'open' ||
+    options.unitVariant === 'drawer' ||
+    options.unitVariant === 'glass' ||
+    options.unitVariant === 'bottle_pullout' ||
+    options.unitVariant === 'tandem2' ||
+    options.unitVariant === 'tandem3' ||
+    options.unitVariant === 'corner'
+    ? 0
+    : options.unitVariant === 'single' || options.unitVariant === 'lift' || options.unitVariant === 'sink'
+      ? 1
+      : options.unitVariant === 'double'
+        ? 2
+        : options.doorStyle === 'sliding'
+          ? options.slidingDoorCount
+          : Math.max(1, Math.round(options.shutterCount || options.doorCount));
+  const shutterCount = variantShutterCount;
   const shutterHeight = options.doorStyle === 'sliding'
     ? Math.max(50, height - options.slidingDoorHeightDeduction)
     : Math.max(50, height - deductions.shutterClearance);
   const shutterWidth = options.doorStyle === 'sliding'
-    ? Math.max(50, (width + options.slidingDoorOverlap * (shutterCount - 1)) / shutterCount)
-    : Math.max(50, (width - deductions.shutterWidthDeduction) / shutterCount);
-  for (let index = 1; index <= shutterCount; index += 1) {
-    add(
-      options.doorStyle === 'sliding' ? `Sliding shutter ${index}` : `Shutter ${index}`,
-      `SH-${index}`,
-      shutterHeight,
-      shutterWidth,
-      1,
-      '0.8 mm edge band',
-      'length',
-    );
+    ? Math.max(50, (width + options.slidingDoorOverlap * (shutterCount - 1)) / Math.max(1, shutterCount))
+    : Math.max(50, (width - deductions.shutterWidthDeduction) / Math.max(1, shutterCount));
+  const shutterRows = Math.max(1, Math.round(options.shutterRowCount));
+  for (let row = 1; row <= shutterRows; row += 1) {
+    for (let index = 1; index <= shutterCount; index += 1) {
+      const rowCode = shutterRows === 1 ? `SH-${index}` : `SH-R${row}-${index}`;
+      add(
+        options.doorStyle === 'sliding' ? `Sliding shutter ${row}-${index}` : `Shutter ${row}-${index}`,
+        rowCode,
+        shutterHeight / shutterRows,
+        shutterWidth,
+        1,
+        '0.8 mm edge band',
+        'length',
+      );
+    }
   }
   if (options.doorStyle === 'sliding') {
     for (let index = 1; index <= Math.max(0, Math.round(options.slidingDummyCount)); index += 1) {
