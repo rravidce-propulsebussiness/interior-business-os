@@ -49,6 +49,7 @@ export type CutlistPanel = {
 
 export type CutlistBuildOptions = {
   unitVariant: 'standard' | 'open' | 'single' | 'double' | 'top_extended' | 'lift' | 'frame' | 'drawer' | 'glass' | 'sink' | 'bottle_pullout' | 'tandem2' | 'tandem3' | 'corner';
+  shelfPlanMode: 'standard' | 'manual';
   shutterRowCount: number;
   topExtensionDepth: number;
   framePattaWidth: number;
@@ -86,6 +87,8 @@ export type CutlistBuildOptions = {
   fillerType: 'left' | 'right' | 'top' | 'center';
   fillerQuantity: number;
   centerVerticalCount: number;
+  platformDividerCount: number;
+  glassShelfCount: number;
   tieCount: number;
   tieHeight: number;
   drawerDummyCount: number;
@@ -172,6 +175,7 @@ export const DEFAULT_CUTLIST_DEDUCTIONS: CutlistDeductions = {
 
 export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   unitVariant: 'standard',
+  shelfPlanMode: 'standard',
   shutterRowCount: 1,
   topExtensionDepth: 120,
   framePattaWidth: 100,
@@ -209,6 +213,8 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   fillerType: 'left',
   fillerQuantity: 0,
   centerVerticalCount: 0,
+  platformDividerCount: 2,
+  glassShelfCount: 3,
   tieCount: 0,
   tieHeight: 100,
   drawerDummyCount: 0,
@@ -515,13 +521,26 @@ export function cutlistShelfPanels(
   const width = Math.max(50, dimensions.width - 2 * options.plyThickness);
   const depth = Math.max(50, dimensions.depth);
   const rows: CutlistPanel[] = [];
+  const unitPrefix = item.key === 'kitchen_base' ? 'KB'
+    : item.key === 'kitchen_platform' ? 'KP'
+      : item.key === 'kitchen_overhead' ? 'KO'
+        : item.key === 'kitchen_loft' ? 'KL'
+          : item.key === 'loft' ? 'LF'
+            : item.key === 'individual' ? 'IND'
+              : item.key === 'crockery' ? 'CR'
+                : item.key === 'overhead' ? 'OH'
+                  : item.key === 'tall_unit' ? 'TU'
+                    : item.key === 'shoe_unit' ? 'SU'
+                      : item.key === 'tv_unit' ? 'TV'
+                        : item.key === 'pooja_unit' ? 'PJ'
+                          : item.key === 'study_unit' ? 'ST' : 'WR';
   const addShelves = (prefix: string, name: string, quantity: number, shelfWidth: number) => {
     for (let index = 1; index <= quantity; index += 1) {
       rows.push(
         createCutlistPanel(
           item,
           name,
-          `${item.key.toUpperCase()}-${prefix}-${index}`,
+          `${unitPrefix}-${prefix}-${index}`,
           shelfWidth,
           depth,
           count,
@@ -531,16 +550,57 @@ export function cutlistShelfPanels(
       );
     }
   };
-  addShelves('SF-F', 'Full fixed shelf', options.fullFixedShelfCount, width);
+  const standardShelfCounts: Partial<Record<CutlistItemKey, number>> = {
+    wardrobe: 4,
+    kitchen_base: 1,
+    kitchen_overhead: 1,
+    overhead: 1,
+    individual: 3,
+    crockery: 4,
+    tall_unit: 5,
+    shoe_unit: 5,
+    tv_unit: 1,
+    pooja_unit: 3,
+    study_unit: 3,
+  };
+  const manualShelfCount = options.fullFixedShelfCount + options.fullLooseShelfCount +
+    options.halfFixedShelfCount + options.halfLooseShelfCount;
+  const standardShelfCount = options.shelfPlanMode === 'standard'
+    ? standardShelfCounts[item.key] ?? 0
+    : 0;
+  addShelves(
+    'SF-F',
+    'Full fixed shelf',
+    manualShelfCount > 0 || options.shelfPlanMode === 'manual'
+      ? options.fullFixedShelfCount
+      : standardShelfCount,
+    width,
+  );
   addShelves('SF-L', 'Full loose shelf', options.fullLooseShelfCount, width);
   addShelves('SH-F', 'Half fixed shelf', options.halfFixedShelfCount, width / 2);
   addShelves('SH-L', 'Half loose shelf', options.halfLooseShelfCount, width / 2);
+  if (item.key === 'crockery') {
+    for (let index = 1; index <= Math.max(0, Math.round(options.glassShelfCount)); index += 1) {
+      rows.push(createCutlistPanel(
+        item,
+        'Glass shelf',
+        `${unitPrefix}-GLASS-${index}`,
+        Math.max(50, width - 50),
+        Math.max(50, depth - 60),
+        1,
+        count,
+        options,
+        'Polished edge',
+        'none',
+      ));
+    }
+  }
   options.shelfVerticalHeights.forEach((shelfHeight, index) => {
     rows.push(
       createCutlistPanel(
         item,
         'Half shelf vertical support',
-        `${item.key.toUpperCase()}-V-SH-${index + 1}`,
+        `${unitPrefix}-V-SH-${index + 1}`,
         shelfHeight,
         depth,
         count,
@@ -897,8 +957,9 @@ export function cutlistPanels(
   }
   add('Bottom panel', 'BOT', width - 2 * options.plyThickness, depth - deductions.carcassDepthDeduction);
   if (item.key === 'kitchen_platform') {
-    add('Platform divider', 'DIV-1', height - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction);
-    add('Platform divider', 'DIV-2', height - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction);
+    for (let index = 1; index <= Math.max(0, Math.round(options.platformDividerCount)); index += 1) {
+      add('Platform divider', `DIV-${index}`, height - deductions.carcassWidthDeduction, depth - deductions.carcassDepthDeduction);
+    }
   }
   for (let index = 1; index <= Math.max(0, Math.round(options.centerVerticalCount)); index += 1) {
     add(
@@ -915,34 +976,6 @@ export function cutlistPanels(
       width - 2 * options.plyThickness - deductions.carcassWidthDeduction,
       options.tieHeight,
     );
-  }
-
-  const shelfCounts: Partial<Record<CutlistItemKey, number>> = {
-    wardrobe: 4,
-    kitchen_base: 1,
-    kitchen_overhead: 1,
-    overhead: 1,
-    individual: 3,
-    crockery: 4,
-    tall_unit: 5,
-    shoe_unit: 5,
-    tv_unit: 1,
-    pooja_unit: 3,
-    study_unit: 3,
-  };
-  const shelfCount = shelfCounts[item.key] ?? 0;
-  for (let index = 1; index <= shelfCount; index += 1) {
-    add(
-      index === 1 ? 'Shelf' : 'Shelf',
-      `SHELF-${index}`,
-      Math.max(50, width - 2 * options.plyThickness - deductions.carcassWidthDeduction),
-      Math.max(50, depth - deductions.carcassDepthDeduction),
-    );
-  }
-  if (item.key === 'crockery') {
-    add('Glass shelf', 'GLASS-1', Math.max(50, width - 50), Math.max(50, depth - 60), 1, 'Polished edge', 'none');
-    add('Glass shelf', 'GLASS-2', Math.max(50, width - 50), Math.max(50, depth - 60), 1, 'Polished edge', 'none');
-    add('Glass shelf', 'GLASS-3', Math.max(50, width - 50), Math.max(50, depth - 60), 1, 'Polished edge', 'none');
   }
 
   const backWidth = Math.max(50, width - 2 * options.plyThickness);

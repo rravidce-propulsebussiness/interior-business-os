@@ -531,6 +531,21 @@ export function InteriorCutlistWorkspace({
               </select>
             </label>
             <label className="boq-stage-field">
+              <span>Shelf plan</span>
+              <select
+                value={buildOptions.shelfPlanMode}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    shelfPlanMode: event.target.value as CutlistBuildOptions['shelfPlanMode'],
+                  }))
+                }
+              >
+                <option value="standard">Standard unit plan</option>
+                <option value="manual">Manual exact count</option>
+              </select>
+            </label>
+            <label className="boq-stage-field">
               <span>Number of doors</span>
               <input
                 type="number"
@@ -852,6 +867,8 @@ export function InteriorCutlistWorkspace({
                   ['halfLooseShelfCount', 'Half loose shelves'],
                   ['fullDrawerCount', 'Full drawers'],
                   ['halfDrawerCount', 'Half drawers'],
+                  ['platformDividerCount', 'Platform dividers'],
+                  ['glassShelfCount', 'Glass shelves'],
                   ['drawerHeight', 'Drawer height (mm)'],
                   ['drawerRunnerClearance', 'Runner clearance (mm)'],
                   ['drawerWidthClearance', 'Drawer width clearance (mm)'],
