@@ -24,9 +24,7 @@ export default async function InteriorCutlistPage() {
       .order('updated_at', { ascending: false })
       .limit(300),
   ]);
-  if (projectsResult.error || leadsResult.error)
-    throw new Error('Interior project context could not be loaded.');
-  const projects = (projectsResult.data || []) as {
+  const projects = (projectsResult.error ? [] : projectsResult.data || []) as {
     id: string;
     name: string;
     code: string | null;
@@ -38,16 +36,22 @@ export default async function InteriorCutlistPage() {
   const customersResult = customerIds.length
     ? await db
         .from('customers')
-        .select('id,display_name,phone,billing_address')
+        .select('id,display_name,phone')
         .eq('organization_id', s.org)
         .in('id', [...new Set(customerIds)])
         .limit(500)
     : { data: [], error: null };
-  if (customersResult.error)
-    throw new Error('Interior customer context could not be loaded.');
+  // Project context is helpful metadata, not a prerequisite for generating a
+  // factory cutlist. If RLS or a partially migrated tenant blocks an optional
+  // lookup, keep the workspace usable with manual project fields.
   const customers = new Map(
-    ((customersResult.data || []) as { id: string; display_name: string; phone: string | null; billing_address: unknown }[]).map(
+    ((customersResult.error ? [] : customersResult.data || []) as { id: string; display_name: string; phone: string | null }[]).map(
       (customer) => [customer.id, customer.display_name],
+    ),
+  );
+  const customerPhones = new Map(
+    ((customersResult.error ? [] : customersResult.data || []) as { id: string; phone: string | null }[]).map(
+      (customer) => [customer.id, customer.phone || ''],
     ),
   );
   const projectChoices: InteriorProjectChoice[] = [
@@ -59,7 +63,7 @@ export default async function InteriorCutlistPage() {
       customerName: project.customer_id ? customers.get(project.customer_id) || '' : '',
       leadName: '',
       code: project.code || '',
-      phone: project.customer_id ? String(((customersResult.data || []) as { id: string; phone: string | null }[]).find((customer) => customer.id === project.customer_id)?.phone || '') : '',
+      phone: project.customer_id ? customerPhones.get(project.customer_id) || '' : '',
       address: '',
     })),
     ...((leadsResult.data || []) as {
