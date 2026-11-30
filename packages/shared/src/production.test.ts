@@ -148,6 +148,35 @@ it('production admin CSP rejects inline/eval scripts and framing', () => {
   expect(csp).toContain("frame-ancestors 'none'");
   expect(() => adminContentSecurityPolicy("bad'; script-src *")).toThrow();
 });
+it('allows exactly the configured workspace Supabase HTTPS and WSS origins', () => {
+  const csp = adminContentSecurityPolicy(
+    'validNonce',
+    false,
+    false,
+    'https://example-ref.supabase.co',
+  );
+  expect(csp).toContain(
+    "connect-src 'self' https://example-ref.supabase.co wss://example-ref.supabase.co;",
+  );
+  expect(csp).not.toContain('*.supabase.co');
+  expect(
+    adminContentSecurityPolicy(
+      'validNonce',
+      false,
+      false,
+      'http://insecure.example',
+    ),
+  ).not.toContain('insecure.example');
+  expect(
+    adminContentSecurityPolicy(
+      'validNonce',
+      false,
+      false,
+      'https://user:password@untrusted.example',
+    ),
+  ).not.toContain('untrusted.example');
+  expect(adminContentSecurityPolicy('validNonce')).not.toContain('supabase.co');
+});
 it('logs allowlisted structured metadata and suppresses debug by default', () => {
   const sink = vi.spyOn(console, 'log').mockImplementation(() => {});
   try {

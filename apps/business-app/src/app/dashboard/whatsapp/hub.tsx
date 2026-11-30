@@ -20,7 +20,7 @@ import {
   whatsappMessagePreview,
   whatsappPlaceholderLabel,
 } from '@/lib/whatsapp-message-label';
-import { createBrowserDatabase } from '@business-os/database/browser';
+import { useRealtimeRefresh } from '@/lib/realtime-refresh';
 import { parseContactSheet } from '@/lib/whatsapp-contact-sheet';
 import { metaBillingUrl, whatsappErrorHelp } from '@/lib/whatsapp-error-help';
 import { LeadBrochureAutomationPanel } from './lead-brochure-automation';
@@ -1134,36 +1134,54 @@ function useWorkspaceRows(
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const requests = useRef(createLatestRequest());
+  const queued = useRef(false);
   const load = useCallback(
     async (quiet = false) => {
       if (!connectionId) return;
-      const request = requests.current.start(quiet);
-      if (!request) return;
+      let request = requests.current.start(quiet);
+      if (!request) {
+        // A Realtime event that arrives during a fetch must not be lost now
+        // that healthy sockets no longer poll the inbox every four seconds.
+        queued.current = true;
+        return;
+      }
       if (!quiet) setBusy(true);
-      try {
-        const params = new URLSearchParams({ section, connectionId, search });
-        const response = await fetch(`/api/whatsapp/inbox?${params}`, {
-          cache: 'no-store',
-          signal: request.signal,
-        });
-        const data = (await readApiResponse(response)) as {
-          rows?: Contact[];
-          total?: number;
-          unread?: number;
-          message?: string;
-        };
-        if (!response.ok)
-          throw new Error(data.message ?? 'Could not load contacts.');
-        if (!requests.current.isCurrent(request)) return;
-        setRows(data.rows ?? []);
-        setTotal(data.total ?? 0);
-        setUnread(data.unread ?? 0);
-        setError('');
-      } catch (cause) {
-        if (requests.current.isCurrent(request))
-          setError(friendlyError(cause, 'Could not load WhatsApp data.'));
-      } finally {
-        if (requests.current.finish(request)) setBusy(false);
+      while (request) {
+        queued.current = false;
+        try {
+          const params = new URLSearchParams({ section, connectionId, search });
+          const response = await fetch(`/api/whatsapp/inbox?${params}`, {
+            cache: 'no-store',
+            signal: request.signal,
+          });
+          const data = (await readApiResponse(response)) as {
+            rows?: Contact[];
+            total?: number;
+            unread?: number;
+            message?: string;
+          };
+          if (!response.ok)
+            throw new Error(data.message ?? 'Could not load contacts.');
+          if (!requests.current.isCurrent(request)) return;
+          setRows(data.rows ?? []);
+          setTotal(data.total ?? 0);
+          setUnread(data.unread ?? 0);
+          setError('');
+        } catch (cause) {
+          if (requests.current.isCurrent(request))
+            setError(friendlyError(cause, 'Could not load WhatsApp data.'));
+        } finally {
+          if (requests.current.finish(request)) {
+            if (queued.current) {
+              request = requests.current.start(true);
+            } else {
+              setBusy(false);
+              request = null;
+            }
+          } else {
+            request = null;
+          }
+        }
       }
     },
     [connectionId, search, section],
@@ -1172,7 +1190,10 @@ function useWorkspaceRows(
     const pending = requests.current;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- This effect synchronizes browser, server, or event state with the component.
     void load();
-    return () => pending.cancel();
+    return () => {
+      queued.current = false;
+      pending.cancel();
+    };
   }, [load, refreshKey]);
   return { rows, total, unread, search, setSearch, busy, error, reload: load };
 }
@@ -1322,67 +1343,26 @@ function InboxPanel({
       void loadThread(selected).catch((error: unknown) =>
         setNotice(friendlyError(error, 'Could not open conversation.')),
       );
-  }, [loadThread, selected, state.rows]);
+  }, [loadThread, selected]);
   useEffect(() => {
     // Scroll only the chat box, never the whole page (WhatsApp behaviour).
     const box = historyRef.current;
     if (box) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
   }, [thread, pending]);
 
-  useEffect(() => {
-    if (!connectionId) return;
-    const database = createBrowserDatabase();
-    let refreshTimer: ReturnType<typeof setTimeout> | undefined;
-    const refreshInbox = () => {
-      if (document.visibilityState !== 'visible') return;
-      if (refreshTimer) clearTimeout(refreshTimer);
-      refreshTimer = setTimeout(() => {
-        void state.reload(true);
-        if (selected) void loadThread(selected).catch(() => undefined);
-      }, 80);
-    };
-    const channel = database
-      .channel(`whatsapp-inbox-${connectionId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'whatsapp_messages',
-          filter: `connection_id=eq.${connectionId}`,
-        },
-        refreshInbox,
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'whatsapp_contacts',
-          filter: `connection_id=eq.${connectionId}`,
-        },
-        refreshInbox,
-      )
-      .subscribe();
-    return () => {
-      if (refreshTimer) clearTimeout(refreshTimer);
-      void database.removeChannel(channel);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Dependencies are intentionally scoped to this synchronization lifecycle.
-  }, [connectionId, loadThread, selected, state.reload]);
-
-  // Safety net if a realtime event is missed (network change, sleep, proxy).
-  useEffect(() => {
-    if (!connectionId) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
+  useRealtimeRefresh({
+    scope: connectionId ? `whatsapp-inbox-${connectionId}` : '',
+    tables: ['whatsapp_messages', 'whatsapp_contacts'].map((table) => ({
+      table,
+      filter: `connection_id=eq.${connectionId}`,
+    })),
+    refreshWhenHidden: true,
+    refresh: () => {
       void state.reload(true);
       if (selectedRef.current)
         void loadThread(selectedRef.current).catch(() => undefined);
-    }, 4000);
-    return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Dependencies are intentionally scoped to this synchronization lifecycle.
-  }, [connectionId, loadThread, state.reload]);
+    },
+  });
 
   // New-message alert: sound, tab title and optional desktop notification.
   useEffect(() => {

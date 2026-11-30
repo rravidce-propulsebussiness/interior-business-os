@@ -2,6 +2,7 @@ export function adminContentSecurityPolicy(
   nonce: string,
   development = false,
   allowMetaWhatsAppSignup = false,
+  supabaseUrl?: string,
 ) {
   if (!/^[A-Za-z0-9+/=_-]+$/.test(nonce)) throw new Error('Invalid nonce');
   const metaScriptSources = allowMetaWhatsAppSignup
@@ -13,6 +14,25 @@ export function adminContentSecurityPolicy(
   const metaFrameSources = allowMetaWhatsAppSignup
     ? ' https://www.facebook.com https://staticxx.facebook.com'
     : '';
+  // Allow only the configured Supabase endpoint, never a broad *.supabase.co
+  // or wss: exception in production. HTTPS is needed for session refresh.
+  let realtimeSources = '';
+  if (supabaseUrl) {
+    try {
+      const url = new URL(supabaseUrl);
+      if (
+        (url.protocol === 'https:' ||
+          (development && url.protocol === 'http:')) &&
+        !url.username &&
+        !url.password
+      ) {
+        const websocketProtocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+        realtimeSources = ` ${url.origin} ${websocketProtocol}//${url.host}`;
+      }
+    } catch {
+      // The environment validator handles invalid deployment configuration.
+    }
+  }
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ''}${metaScriptSources}`,
@@ -22,7 +42,8 @@ export function adminContentSecurityPolicy(
     "font-src 'self'",
     "connect-src 'self'" +
       (development ? ' ws: wss:' : '') +
-      metaConnectSources,
+      metaConnectSources +
+      realtimeSources,
     "frame-src 'self' blob:" + metaFrameSources,
     "object-src 'none'",
     "base-uri 'self'",

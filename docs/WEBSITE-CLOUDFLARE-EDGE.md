@@ -129,3 +129,34 @@ Test:
 7. apex, www, login, dashboard, admin and mail hosts still behave normally.
 
 Rollback customer-owned routing by removing the Cloudflare for SaaS custom hostname and the customer CNAME record, then restore the previous Worker route set. Do not disable managed company subdomains or change the Business OS apex DNS while rolling back customer domains.
+
+## 8. Public edge cache and release order
+
+The Worker caches anonymous, canonical public pages and selected public media
+for up to an hour at the edge. It checks the current authorized publication and
+deployment key at the origin before every cache lookup. Hostnames, paths and
+publication versions are isolated. Re-publishing changes the key immediately;
+unpublishing, domain removal or entitlement revocation prevents retrieval of
+the old entry. Immutable Next.js static assets use their content-hashed paths.
+
+The browser receives private/no-store headers for public HTML and media so that
+authorization is rechecked at the edge. Cookies, Authorization, queries,
+range/conditional requests, RSC requests, private routes, error responses and
+responses setting cookies bypass the shared cache. Do not configure a global
+Cache Everything rule.
+
+Release in this order:
+
+1. Apply the workspace realtime performance database migration.
+2. Deploy the Business OS application and confirm its health.
+3. Deploy the public company sites Worker with existing routes and secret
+   bindings preserved.
+4. From an anonymous client, request the same published page twice from the same
+   edge location and inspect `X-Business-OS-Edge-Cache` (MISS then HIT).
+   Re-publish and check MISS, then HIT. Unpublish or use an unknown hostname
+   and confirm no cached content is served. Check authenticated routes remain
+   private, and that form submission and analytics function correctly.
+
+The cache avoids regenerating and transferring public content on a hit, but
+authorization still incurs an origin round trip. Measure actual latency and
+cache-hit rate rather than assuming a fixed performance improvement.

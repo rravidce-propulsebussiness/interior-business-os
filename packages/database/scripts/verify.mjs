@@ -31,6 +31,7 @@ for (const migration of readdirSync(file('supabase/migrations'))
 psql(['-f', file('supabase/seed.sql')]);
 psql(['-f', file('supabase/seed.sql')]);
 console.log('Development catalog seed is repeatable.');
+assertionFile('workspace-realtime');
 assertionFile('isolation');
 assertionFile('company-applications');
 assertionFile('self-service-companies');

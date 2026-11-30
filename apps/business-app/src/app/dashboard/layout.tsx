@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { activeOrganization } from '@business-os/auth/server';
 import { DomainError } from '@business-os/shared';
+import { canAccess } from '@business-os/auth';
+import { LiveWorkspace } from './live-workspace';
 import { redirect } from 'next/navigation';
 import { CompanyNavigationProvider } from './company-navigation-provider';
 import { ownerWorkspaceNavigation } from './owner-workspace-navigation';
@@ -31,6 +33,29 @@ export default async function DashboardLayout({
   }
   return (
     <CompanyNavigationProvider navigation={ownerWorkspaceNavigation(context)}>
+      {context && (
+        <LiveWorkspace
+          key={`${context.organizationId}:${context.userId}`}
+          organizationId={context.organizationId}
+          userId={context.userId}
+          access={{
+            leads: canAccess(context, {
+              organizationId: context.organizationId,
+              permission: 'lead.view',
+              moduleKey: 'crm',
+            }),
+            projects: canAccess(context, {
+              organizationId: context.organizationId,
+              permission: 'project.view',
+              moduleKey: 'projects',
+            }),
+            notifications: canAccess(context, {
+              organizationId: context.organizationId,
+              permission: 'notification.view',
+            }),
+          }}
+        />
+      )}
       <div className="dashboard-visual-root">{children}</div>
     </CompanyNavigationProvider>
   );
