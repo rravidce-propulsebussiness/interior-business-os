@@ -7162,6 +7162,35 @@ export interface Database {
           },
         ];
       };
+      project_live_updates: {
+        Row: {
+          id: string;
+          organization_id: string;
+          project_id: string;
+          changed_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          project_id: string;
+          changed_at?: string;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          project_id?: string;
+          changed_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'project_live_updates_project_fkey';
+            columns: ['organization_id', 'project_id'];
+            isOneToOne: true;
+            referencedRelation: 'projects';
+            referencedColumns: ['organization_id', 'id'];
+          },
+        ];
+      };
       project_milestones: {
         Row: {
           id: string;
@@ -13748,6 +13777,10 @@ export interface Database {
         Returns: undefined;
       };
       website_public: { Args: { p_hostname: string }; Returns: Json };
+      website_public_cache_key: {
+        Args: { p_hostname: string };
+        Returns: string;
+      };
       website_publish: {
         Args: {
           p_organization_id: string;

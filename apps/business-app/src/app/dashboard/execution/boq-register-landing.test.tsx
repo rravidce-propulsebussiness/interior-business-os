@@ -29,9 +29,11 @@ const markup = (overrides: Partial<Props> = {}) =>
   );
 
 describe('BOQ register landing', () => {
-  it('shows exactly the create action and actual completed BOQ cards', () => {
+  it('shows the construction and interior choices and actual completed BOQ cards', () => {
     const html = markup();
-    expect(html).toContain('Create New BOQ');
+    expect(html).toContain('Choose a work type');
+    expect(html).toContain('Construction BOQ');
+    expect(html).toContain('Interior Cutlist');
     expect(html).toContain('Completed BOQs');
     expect(html).toContain('Jashwanth Kumar · G+3 + Penthouse');
     expect(html).toContain('Revision 3');
@@ -57,7 +59,9 @@ describe('BOQ register landing', () => {
 
   it('does not offer an active New BOQ without an eligible quoted project', () => {
     const html = markup({ canStartNew: false });
-    expect(html).toContain('Create New BOQ');
+    expect(html).toContain('Choose a work type');
+    expect(html).toContain('Construction BOQ');
+    expect(html).toContain('Interior Cutlist');
     expect(html).toContain('disabled=""');
     expect(html).not.toContain('href="/dashboard/execution/boq/new"');
   });
@@ -70,7 +74,9 @@ describe('BOQ register landing', () => {
 
   it('does not expose creation to users without estimate-create permission', () => {
     const html = markup({ canCreate: false });
-    expect(html).not.toContain('Create New BOQ');
+    expect(html).not.toContain('Choose a work type');
+    expect(html).not.toContain('href="/dashboard/execution/boq/new"');
+    expect(html).not.toContain('href="/dashboard/execution/cutlist"');
     expect(html).toContain('Completed BOQs');
   });
 });

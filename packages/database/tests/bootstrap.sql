@@ -11,3 +11,6 @@ create function auth.uid() returns uuid language sql stable as $$
 $$;
 grant usage on schema auth to authenticated,anon;
 grant execute on function auth.uid() to authenticated,anon;
+
+-- Supabase creates this publication before app migrations on hosted projects.
+create publication supabase_realtime;
