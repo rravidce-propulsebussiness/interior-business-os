@@ -1,5 +1,5 @@
 'use client';
-import { ErrorState } from '@business-os/ui';
+import Link from 'next/link';
 
 export default function ErrorPage({
   error,
@@ -38,9 +38,36 @@ export default function ErrorPage({
   // The opaque Next.js digest helps support match a server exception to logs;
   // do not expose a production error message or stack trace.
   return (
-    <ErrorState
-      reset={() => window.location.reload()}
-      {...(error.digest ? { reference: error.digest } : {})}
-    />
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="mx-auto min-h-screen max-w-3xl px-6 py-20"
+    >
+      <h1 className="text-3xl font-semibold">Unable to load this page</h1>
+      <p role="alert" className="my-6">
+        Please try again. If your sign-in session expired, sign in again to
+        reopen your business workspace.
+      </p>
+      {error.digest && (
+        <p className="mb-5 break-all text-sm text-muted-foreground">
+          Error reference: <code>{error.digest}</code>
+        </p>
+      )}
+      <div className="flex flex-wrap gap-3">
+        <button
+          type="button"
+          className="rounded-xl bg-sky-500 px-6 py-3 font-semibold text-slate-950"
+          onClick={() => window.location.reload()}
+        >
+          Try again
+        </button>
+        <Link
+          href="/login"
+          className="rounded-xl border border-slate-300 px-6 py-3 font-semibold"
+        >
+          Sign in again
+        </Link>
+      </div>
+    </main>
   );
 }
