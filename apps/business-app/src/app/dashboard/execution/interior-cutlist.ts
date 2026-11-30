@@ -94,6 +94,12 @@ export type CutlistBuildOptions = {
   slidingDummyWidth: number;
   shutterCount: number;
   shutterSide: 'none' | 'both' | 'left' | 'right';
+  shutterLaminateIn: string;
+  shutterLaminateOut: string;
+  shutterLaminateThickness: number;
+  shutterEdgeBandThickness: number;
+  shutterEdgeBandMaterial: string;
+  shutterFinishSeparate: boolean;
   construction: 'box' | 'frame';
   grain: 'length' | 'width' | 'free';
   edgeBandThickness: number;
@@ -207,6 +213,12 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   slidingDummyWidth: 98,
   shutterCount: 0,
   shutterSide: 'none',
+  shutterLaminateIn: 'White 280 laminate',
+  shutterLaminateOut: 'White 280 laminate',
+  shutterLaminateThickness: 0.8,
+  shutterEdgeBandThickness: 2,
+  shutterEdgeBandMaterial: 'shutter edge band',
+  shutterFinishSeparate: false,
   construction: 'box',
   grain: 'length',
   edgeBandThickness: 0.8,
@@ -403,6 +415,20 @@ function edgeDetail(
       ? ['L1', 'L2']
       : ['W1', 'W2'];
   return `${options.edgeBandThickness} mm ${options.edgeBandingMaterial} · ${sides.join('/')}`;
+}
+
+function shutterOptionsFor(options: CutlistBuildOptions) {
+  if (!options.shutterFinishSeparate) return options;
+  return resolveCutlistOptions({
+    ...options,
+    innerLaminate: options.shutterLaminateIn,
+    outerLaminate: options.shutterLaminateOut,
+    innerLaminateThickness: options.shutterLaminateThickness,
+    outerLaminateThickness: options.shutterLaminateThickness,
+    matchLaminateSides: false,
+    edgeBandThickness: options.shutterEdgeBandThickness,
+    edgeBandingMaterial: options.shutterEdgeBandMaterial,
+  });
 }
 
 export function createCutlistPanel(
@@ -613,7 +639,7 @@ export function cutlistDrawerPanels(
         openingWidth,
         1,
         options.plyThickness,
-        options.outerLaminate,
+        options.shutterFinishSeparate ? options.shutterLaminateOut : options.outerLaminate,
       ),
     );
   };
@@ -730,7 +756,17 @@ export function cutlistAccessoryPanels(
       })(),
     );
   }
-  return rows;
+  return rows.map((row) => {
+    const shutterOptions = shutterOptionsFor(options);
+    return {
+      ...row,
+      innerLaminate: shutterOptions.outerLaminate,
+      outerLaminate: shutterOptions.outerLaminate,
+      innerLaminateThickness: shutterOptions.outerLaminateThickness,
+      outerLaminateThickness: shutterOptions.outerLaminateThickness,
+      edge: edgeDetail(row.panel, row.edge, shutterOptions),
+    };
+  });
 }
 
 export function cutlistPanels(
@@ -920,7 +956,24 @@ export function cutlistPanels(
       );
     }
   }
-  return rows;
+  const shutterOptions = shutterOptionsFor(options);
+  return rows.map((row) => {
+    const isShutter = row.panel.toLowerCase().includes('shutter');
+    const isSide = row.code.endsWith('-LV') || row.code.endsWith('-RV');
+    const useShutterFinish = isShutter ||
+      (isSide && (options.shutterSide === 'both' ||
+        (options.shutterSide === 'left' && row.code.endsWith('-LV')) ||
+        (options.shutterSide === 'right' && row.code.endsWith('-RV'))));
+    if (!useShutterFinish) return row;
+    return {
+      ...row,
+      innerLaminate: shutterOptions.innerLaminate,
+      outerLaminate: shutterOptions.outerLaminate,
+      innerLaminateThickness: shutterOptions.innerLaminateThickness,
+      outerLaminateThickness: shutterOptions.outerLaminateThickness,
+      edge: edgeDetail(row.panel, row.edge, shutterOptions),
+    };
+  });
 }
 import {
   manufacturingForPanel,
