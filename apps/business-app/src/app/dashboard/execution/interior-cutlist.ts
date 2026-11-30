@@ -86,6 +86,12 @@ export type CutlistBuildOptions = {
   tieHeight: number;
   drawerDummyCount: number;
   drawerDummyHeight: number;
+  pattiCount: number;
+  pattiLength: number;
+  pattiHeight: number;
+  slidingDummyCount: number;
+  slidingDummyLength: number;
+  slidingDummyWidth: number;
   shutterCount: number;
   shutterSide: 'none' | 'both' | 'left' | 'right';
   construction: 'box' | 'frame';
@@ -193,6 +199,12 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   tieHeight: 100,
   drawerDummyCount: 0,
   drawerDummyHeight: 50,
+  pattiCount: 0,
+  pattiLength: 0,
+  pattiHeight: 100,
+  slidingDummyCount: 0,
+  slidingDummyLength: 0,
+  slidingDummyWidth: 98,
   shutterCount: 0,
   shutterSide: 'none',
   construction: 'box',
@@ -667,6 +679,20 @@ export function cutlistAccessoryPanels(
       addSkirting('Right skirting', 'SKIRT-R', dimensions.depth);
     }
   }
+  for (let index = 1; index <= Math.max(0, Math.round(options.pattiCount)); index += 1) {
+    rows.push(
+      createCutlistPanel(
+        item,
+        'Patti / loft rail',
+        `${item.key.toUpperCase()}-PATTI-${index}`,
+        options.pattiLength > 0 ? options.pattiLength : dimensions.width,
+        options.pattiHeight,
+        1,
+        count,
+        options,
+      ),
+    );
+  }
   for (let index = 1; index <= options.fillerQuantity; index += 1) {
     const fillerType = options.fillerType;
     const isTop = fillerType === 'top';
@@ -882,6 +908,17 @@ export function cutlistPanels(
       '0.8 mm edge band',
       'length',
     );
+  }
+  if (options.doorStyle === 'sliding') {
+    for (let index = 1; index <= Math.max(0, Math.round(options.slidingDummyCount)); index += 1) {
+      add(
+        'Sliding shutter dummy / track rail',
+        `SL-DUMMY-${index}`,
+        options.slidingDummyLength > 0 ? options.slidingDummyLength : width,
+        options.slidingDummyWidth,
+        1,
+      );
+    }
   }
   return rows;
 }
