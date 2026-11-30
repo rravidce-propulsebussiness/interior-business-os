@@ -28,11 +28,36 @@ import { buildFactoryLabels } from './factory-labels';
 
 const STORAGE_KEY = 'business-os-interior-cutlist-v1';
 const INTERIOR_WIZARD_STEPS = [
-  { number: 1, title: 'Project & customer', short: 'Project', target: 'interior-step-cabinet' },
-  { number: 2, title: 'Cabinet schedule', short: 'Cabinets', target: 'interior-step-cabinet' },
-  { number: 3, title: 'Factory cutlist', short: 'Cutlist', target: 'interior-step-cutlist' },
-  { number: 4, title: 'Hardware & CNC', short: 'Machining', target: 'interior-step-machining' },
-  { number: 5, title: 'Board layouts & labels', short: 'Production', target: 'interior-step-layout' },
+  {
+    number: 1,
+    title: 'Project & customer',
+    short: 'Project',
+    target: 'interior-step-cabinet',
+  },
+  {
+    number: 2,
+    title: 'Cabinet schedule',
+    short: 'Cabinets',
+    target: 'interior-step-cabinet',
+  },
+  {
+    number: 3,
+    title: 'Factory cutlist',
+    short: 'Cutlist',
+    target: 'interior-step-cutlist',
+  },
+  {
+    number: 4,
+    title: 'Hardware & CNC',
+    short: 'Machining',
+    target: 'interior-step-machining',
+  },
+  {
+    number: 5,
+    title: 'Board layouts & labels',
+    short: 'Production',
+    target: 'interior-step-layout',
+  },
 ] as const;
 export type InteriorProjectChoice = {
   id: string;
@@ -46,14 +71,38 @@ export type InteriorProjectChoice = {
   address: string;
 };
 const DEFAULT_PANEL_CODES: Record<CutlistItemKey, string[]> = {
-  wardrobe: ['WR-LV', 'WR-RV', 'WR-TOP', 'WR-BOT', 'WR-BP', 'WR-SH-1', 'WR-SH-2', 'WR-SH-3'],
+  wardrobe: [
+    'WR-LV',
+    'WR-RV',
+    'WR-TOP',
+    'WR-BOT',
+    'WR-BP',
+    'WR-SH-1',
+    'WR-SH-2',
+    'WR-SH-3',
+  ],
   kitchen_base: ['KB-LV', 'KB-RV', 'KB-TOP', 'KB-BOT', 'KB-BP', 'KB-SH-1'],
-  kitchen_platform: ['KP-LV', 'KP-RV', 'KP-BOT', 'KP-BP', 'KP-DIV-1', 'KP-SH-1'],
+  kitchen_platform: [
+    'KP-LV',
+    'KP-RV',
+    'KP-BOT',
+    'KP-BP',
+    'KP-DIV-1',
+    'KP-SH-1',
+  ],
   kitchen_overhead: ['KO-LV', 'KO-RV', 'KO-TOP', 'KO-BOT', 'KO-BP', 'KO-SH-1'],
   kitchen_loft: ['KL-LV', 'KL-RV', 'KL-TOP', 'KL-BOT', 'KL-BP'],
   loft: ['LF-LV', 'LF-RV', 'LF-TOP', 'LF-BOT', 'LF-BP'],
   individual: ['IND-LV', 'IND-RV', 'IND-TOP', 'IND-BOT', 'IND-BP', 'IND-SH-1'],
-  crockery: ['CR-LV', 'CR-RV', 'CR-TOP', 'CR-BOT', 'CR-BP', 'CR-SH-1', 'CR-GLASS-1'],
+  crockery: [
+    'CR-LV',
+    'CR-RV',
+    'CR-TOP',
+    'CR-BOT',
+    'CR-BP',
+    'CR-SH-1',
+    'CR-GLASS-1',
+  ],
   overhead: ['OH-LV', 'OH-RV', 'OH-TOP', 'OH-BOT', 'OH-BP', 'OH-SH-1'],
   tall_unit: ['TU-LV', 'TU-RV', 'TU-TOP', 'TU-BOT', 'TU-BP', 'TU-SH-1'],
   shoe_unit: ['SU-LV', 'SU-RV', 'SU-TOP', 'SU-BOT', 'SU-BP', 'SU-SH-1'],
@@ -121,7 +170,13 @@ export function InteriorCutlistWorkspace({
         buildOptions.sawKerf,
         allowRotation,
       ),
-    [allowRotation, board, buildOptions.sawKerf, buildOptions.trimAllowance, panels],
+    [
+      allowRotation,
+      board,
+      buildOptions.sawKerf,
+      buildOptions.trimAllowance,
+      panels,
+    ],
   );
   const factoryLabels = useMemo(() => buildFactoryLabels(layout), [layout]);
 
@@ -142,7 +197,8 @@ export function InteriorCutlistWorkspace({
         // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrate the browser-only draft after SSR.
         setProjectName(saved.projectName);
       }
-      if (saved?.selectedProjectId) setSelectedProjectId(saved.selectedProjectId);
+      if (saved?.selectedProjectId)
+        setSelectedProjectId(saved.selectedProjectId);
       if (saved?.customerName) setCustomerName(saved.customerName);
       if (saved?.leadName) setLeadName(saved.leadName);
       if (saved?.projectCode) setProjectCode(saved.projectCode);
@@ -172,9 +228,30 @@ export function InteriorCutlistWorkspace({
     if (!draftLoaded) return;
     localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ projectName, selectedProjectId, customerName, leadName, projectCode, contactPhone, siteAddress, panels, buildOptions }),
+      JSON.stringify({
+        projectName,
+        selectedProjectId,
+        customerName,
+        leadName,
+        projectCode,
+        contactPhone,
+        siteAddress,
+        panels,
+        buildOptions,
+      }),
     );
-  }, [buildOptions, contactPhone, customerName, draftLoaded, leadName, panels, projectCode, projectName, selectedProjectId, siteAddress]);
+  }, [
+    buildOptions,
+    contactPhone,
+    customerName,
+    draftLoaded,
+    leadName,
+    panels,
+    projectCode,
+    projectName,
+    selectedProjectId,
+    siteAddress,
+  ]);
 
   const chooseProject = (id: string) => {
     setSelectedProjectId(id);
@@ -211,10 +288,30 @@ export function InteriorCutlistWorkspace({
     if (!canCreate || width <= 0 || height <= 0 || depth <= 0) return;
     setPanels((current) => [
       ...current,
-      ...cutlistPanels(item, { width, height, depth }, cabinetCount, buildOptions),
-      ...cutlistShelfPanels(item, { width, height, depth }, cabinetCount, buildOptions),
-      ...cutlistDrawerPanels(item, { width, height, depth }, cabinetCount, buildOptions),
-      ...cutlistAccessoryPanels(item, { width, height, depth }, cabinetCount, buildOptions),
+      ...cutlistPanels(
+        item,
+        { width, height, depth },
+        cabinetCount,
+        buildOptions,
+      ),
+      ...cutlistShelfPanels(
+        item,
+        { width, height, depth },
+        cabinetCount,
+        buildOptions,
+      ),
+      ...cutlistDrawerPanels(
+        item,
+        { width, height, depth },
+        cabinetCount,
+        buildOptions,
+      ),
+      ...cutlistAccessoryPanels(
+        item,
+        { width, height, depth },
+        cabinetCount,
+        buildOptions,
+      ),
     ]);
   };
   const addSinglePanel = () => {
@@ -255,7 +352,8 @@ export function InteriorCutlistWorkspace({
   );
   const activeSettingsPanelCode = settingsPanelCode || panelCodes[0]!;
   const activeClearanceKey = `${itemKey}:${activeSettingsPanelCode}`;
-  const activeClearances = buildOptions.panelClearanceRules[activeClearanceKey] ?? [];
+  const activeClearances =
+    buildOptions.panelClearanceRules[activeClearanceKey] ?? [];
   const addLaminate = () => {
     const value = newLaminate.trim();
     if (!value) return;
@@ -309,13 +407,18 @@ export function InteriorCutlistWorkspace({
       ...current,
       panelClearanceRules: {
         ...current.panelClearanceRules,
-        [activeClearanceKey]: activeClearances.filter((_, rowIndex) => rowIndex !== index),
+        [activeClearanceKey]: activeClearances.filter(
+          (_, rowIndex) => rowIndex !== index,
+        ),
       },
     }));
   };
   const manufacturingSummary = useMemo(() => {
     const hardware = new Map<string, HardwareInstruction>();
-    const machining = new Map<string, MachiningOperation & { quantity: number }>();
+    const machining = new Map<
+      string,
+      MachiningOperation & { quantity: number }
+    >();
     for (const panel of panels) {
       for (const item of panel.hardwareItems ?? []) {
         const key = `${item.type}:${item.name}`;
@@ -431,15 +534,21 @@ export function InteriorCutlistWorkspace({
   };
 
   const operationText = (row: CutlistPanel) =>
-    (row.machining ?? []).map((operation) => {
-      const size = [operation.length, operation.depth]
-        .filter((value) => value != null)
-        .join(' × ');
-      return `${operation.operation} · ${operation.face} face${size ? ` · ${size} mm` : ''}${operation.tool ? ` · ${operation.tool}` : ''}`;
-    }).join(' | ') || 'None';
+    (row.machining ?? [])
+      .map((operation) => {
+        const size = [operation.length, operation.depth]
+          .filter((value) => value != null)
+          .join(' × ');
+        return `${operation.operation} · ${operation.face} face${size ? ` · ${size} mm` : ''}${operation.tool ? ` · ${operation.tool}` : ''}`;
+      })
+      .join(' | ') || 'None';
   const grooveText = (row: CutlistPanel) =>
-    (row.machining ?? []).filter((operation) => operation.type === 'groove')
-      .map((operation) => `${operation.operation} · ${operation.face} face · ${operation.length ?? 0} × ${operation.depth ?? 0} mm`)
+    (row.machining ?? [])
+      .filter((operation) => operation.type === 'groove')
+      .map(
+        (operation) =>
+          `${operation.operation} · ${operation.face} face · ${operation.length ?? 0} × ${operation.depth ?? 0} mm`,
+      )
       .join(' | ') || 'None';
 
   return (
@@ -462,7 +571,10 @@ export function InteriorCutlistWorkspace({
           <Link className="erp-button" href="/dashboard/execution/boq">
             ← BOQ &amp; Estimating
           </Link>
-          <Link className="erp-button" href="/dashboard/execution/cutlist/settings">
+          <Link
+            className="erp-button"
+            href="/dashboard/execution/cutlist/settings"
+          >
             Cutlist settings
           </Link>
           <button
@@ -491,23 +603,39 @@ export function InteriorCutlistWorkspace({
           </button>
         </div>
       </header>
-      <nav className="interior-cutlist-wizard-progress" aria-label="Interior cutlist entry screens">
+      <nav
+        className="interior-cutlist-wizard-progress"
+        aria-label="Interior cutlist entry screens"
+      >
         {INTERIOR_WIZARD_STEPS.map((step) => (
           <button
             key={step.number}
             type="button"
-            className={activeStep === step.number ? 'selected' : activeStep > step.number ? 'reviewed' : ''}
+            className={
+              activeStep === step.number
+                ? 'selected'
+                : activeStep > step.number
+                  ? 'reviewed'
+                  : ''
+            }
             aria-current={activeStep === step.number ? 'step' : undefined}
             onClick={() => goToStep(step.number)}
           >
-            <span>{activeStep > step.number ? '✓' : String(step.number).padStart(2, '0')}</span>
+            <span>
+              {activeStep > step.number
+                ? '✓'
+                : String(step.number).padStart(2, '0')}
+            </span>
             <strong>{step.short}</strong>
             <small>{step.title}</small>
           </button>
         ))}
       </nav>
       <section className="interior-cutlist-layout">
-        <div className="interior-cutlist-card interior-cutlist-config-card" id="interior-step-cabinet">
+        <div
+          className="interior-cutlist-card interior-cutlist-config-card"
+          id="interior-step-cabinet"
+        >
           <div className="interior-cutlist-card-heading">
             <span>01</span>
             <div>
@@ -517,10 +645,15 @@ export function InteriorCutlistWorkspace({
           </div>
           <label className="boq-stage-field">
             <span>Project / customer / lead</span>
-            <select value={selectedProjectId} onChange={(event) => chooseProject(event.target.value)}>
+            <select
+              value={selectedProjectId}
+              onChange={(event) => chooseProject(event.target.value)}
+            >
               <option value="">Manual workshop entry</option>
               {projectChoices.map((choice) => (
-                <option key={`${choice.kind}-${choice.id}`} value={choice.id}>{choice.label}</option>
+                <option key={`${choice.kind}-${choice.id}`} value={choice.id}>
+                  {choice.label}
+                </option>
               ))}
             </select>
             <input
@@ -529,11 +662,41 @@ export function InteriorCutlistWorkspace({
             />
           </label>
           <div className="interior-cutlist-fields interior-cutlist-project-fields">
-            <label className="boq-stage-field"><span>Customer</span><input value={customerName} onChange={(event) => setCustomerName(event.target.value)} /></label>
-            <label className="boq-stage-field"><span>Lead</span><input value={leadName} onChange={(event) => setLeadName(event.target.value)} /></label>
-            <label className="boq-stage-field"><span>Project code</span><input value={projectCode} onChange={(event) => setProjectCode(event.target.value)} /></label>
-            <label className="boq-stage-field"><span>Phone</span><input value={contactPhone} onChange={(event) => setContactPhone(event.target.value)} /></label>
-            <label className="boq-stage-field interior-cutlist-project-address"><span>Site address</span><input value={siteAddress} onChange={(event) => setSiteAddress(event.target.value)} /></label>
+            <label className="boq-stage-field">
+              <span>Customer</span>
+              <input
+                value={customerName}
+                onChange={(event) => setCustomerName(event.target.value)}
+              />
+            </label>
+            <label className="boq-stage-field">
+              <span>Lead</span>
+              <input
+                value={leadName}
+                onChange={(event) => setLeadName(event.target.value)}
+              />
+            </label>
+            <label className="boq-stage-field">
+              <span>Project code</span>
+              <input
+                value={projectCode}
+                onChange={(event) => setProjectCode(event.target.value)}
+              />
+            </label>
+            <label className="boq-stage-field">
+              <span>Phone</span>
+              <input
+                value={contactPhone}
+                onChange={(event) => setContactPhone(event.target.value)}
+              />
+            </label>
+            <label className="boq-stage-field interior-cutlist-project-address">
+              <span>Site address</span>
+              <input
+                value={siteAddress}
+                onChange={(event) => setSiteAddress(event.target.value)}
+              />
+            </label>
           </div>
           <label className="boq-stage-field">
             <span>Interior unit</span>
@@ -613,7 +776,8 @@ export function InteriorCutlistWorkspace({
                 onChange={(event) =>
                   setBuildOptions((current) => ({
                     ...current,
-                    unitVariant: event.target.value as CutlistBuildOptions['unitVariant'],
+                    unitVariant: event.target
+                      .value as CutlistBuildOptions['unitVariant'],
                   }))
                 }
               >
@@ -640,7 +804,8 @@ export function InteriorCutlistWorkspace({
                 onChange={(event) =>
                   setBuildOptions((current) => ({
                     ...current,
-                    shelfPlanMode: event.target.value as CutlistBuildOptions['shelfPlanMode'],
+                    shelfPlanMode: event.target
+                      .value as CutlistBuildOptions['shelfPlanMode'],
                   }))
                 }
               >
@@ -648,9 +813,27 @@ export function InteriorCutlistWorkspace({
                 <option value="manual">Manual exact count</option>
               </select>
             </label>
-            {(['cornerLeftWidth', 'cornerRightWidth', 'cornerReturnDepth', 'cornerPostWidth', 'cornerShutterCount'] as const).map((key) => (
+            {(
+              [
+                'cornerLeftWidth',
+                'cornerRightWidth',
+                'cornerReturnDepth',
+                'cornerPostWidth',
+                'cornerShutterCount',
+              ] as const
+            ).map((key) => (
               <label className="boq-stage-field" key={key}>
-                <span>{{ cornerLeftWidth: 'Corner left width (mm)', cornerRightWidth: 'Corner right width (mm)', cornerReturnDepth: 'Corner return depth (mm)', cornerPostWidth: 'Corner post width (mm)', cornerShutterCount: 'Corner shutters' }[key]}</span>
+                <span>
+                  {
+                    {
+                      cornerLeftWidth: 'Corner left width (mm)',
+                      cornerRightWidth: 'Corner right width (mm)',
+                      cornerReturnDepth: 'Corner return depth (mm)',
+                      cornerPostWidth: 'Corner post width (mm)',
+                      cornerShutterCount: 'Corner shutters',
+                    }[key]
+                  }
+                </span>
                 <input
                   type="number"
                   min={key === 'cornerPostWidth' ? 25 : 0}
@@ -658,7 +841,10 @@ export function InteriorCutlistWorkspace({
                   onChange={(event) =>
                     setBuildOptions((current) => ({
                       ...current,
-                      [key]: Math.max(key === 'cornerPostWidth' ? 25 : 0, Number(event.target.value)),
+                      [key]: Math.max(
+                        key === 'cornerPostWidth' ? 25 : 0,
+                        Number(event.target.value),
+                      ),
                     }))
                   }
                 />
@@ -685,7 +871,8 @@ export function InteriorCutlistWorkspace({
                 onChange={(event) =>
                   setBuildOptions((current) => ({
                     ...current,
-                    doorStyle: event.target.value as CutlistBuildOptions['doorStyle'],
+                    doorStyle: event.target
+                      .value as CutlistBuildOptions['doorStyle'],
                   }))
                 }
               >
@@ -719,7 +906,10 @@ export function InteriorCutlistWorkspace({
                     onChange={(event) =>
                       setBuildOptions((current) => ({
                         ...current,
-                        slidingDoorOverlap: Math.max(0, Number(event.target.value)),
+                        slidingDoorOverlap: Math.max(
+                          0,
+                          Number(event.target.value),
+                        ),
                       }))
                     }
                   />
@@ -879,7 +1069,8 @@ export function InteriorCutlistWorkspace({
                 onChange={(event) =>
                   setBuildOptions((current) => ({
                     ...current,
-                    laminateApplication: event.target.value as 'pre-cut' | 'post-cut',
+                    laminateApplication: event.target.value as
+                      'pre-cut' | 'post-cut',
                   }))
                 }
               >
@@ -898,7 +1089,8 @@ export function InteriorCutlistWorkspace({
                     ...(event.target.checked
                       ? {
                           outerLaminate: current.innerLaminate,
-                          outerLaminateThickness: current.innerLaminateThickness,
+                          outerLaminateThickness:
+                            current.innerLaminateThickness,
                         }
                       : {}),
                   }))
@@ -906,7 +1098,9 @@ export function InteriorCutlistWorkspace({
               />
               <span>
                 <strong>Match both-side colour</strong>
-                <small>Keep laminate colour and thickness identical before cutting.</small>
+                <small>
+                  Keep laminate colour and thickness identical before cutting.
+                </small>
               </span>
             </label>
             <label className="boq-stage-field">
@@ -944,19 +1138,27 @@ export function InteriorCutlistWorkspace({
               </select>
             </label>
           </div>
-          <details className="interior-cutlist-settings" id="cutlist-settings" hidden>
-            <summary>Cutlist settings · deductions, clearances &amp; production rules</summary>
+          <details
+            className="interior-cutlist-settings"
+            id="cutlist-settings"
+            hidden
+          >
+            <summary>
+              Cutlist settings · deductions, clearances &amp; production rules
+            </summary>
             <div className="interior-cutlist-deduction-settings">
-              {([
-                ['shutterClearance', 'Shutter clearance'],
-                ['shutterWidthDeduction', 'Hinged shutter width deduction'],
-                ['carcassWidthDeduction', 'Carcass width deduction'],
-                ['carcassDepthDeduction', 'Carcass depth deduction'],
-                ['drawerChannelDeduction', 'Drawer channel deduction'],
-                ['drawerDepthDeduction', 'Drawer depth deduction'],
-                ['drawerHeightDeduction', 'Drawer height deduction'],
-                ['drawerBottomDeduction', 'Drawer bottom deduction'],
-              ] as const).map(([key, label]) => (
+              {(
+                [
+                  ['shutterClearance', 'Shutter clearance'],
+                  ['shutterWidthDeduction', 'Hinged shutter width deduction'],
+                  ['carcassWidthDeduction', 'Carcass width deduction'],
+                  ['carcassDepthDeduction', 'Carcass depth deduction'],
+                  ['drawerChannelDeduction', 'Drawer channel deduction'],
+                  ['drawerDepthDeduction', 'Drawer depth deduction'],
+                  ['drawerHeightDeduction', 'Drawer height deduction'],
+                  ['drawerBottomDeduction', 'Drawer bottom deduction'],
+                ] as const
+              ).map(([key, label]) => (
                 <label className="boq-stage-field" key={key}>
                   <span>{label} (mm)</span>
                   <input
@@ -979,22 +1181,24 @@ export function InteriorCutlistWorkspace({
             <div className="interior-cutlist-settings-group">
               <h3>Shelves, drawers &amp; accessories</h3>
               <div className="interior-cutlist-settings-grid">
-                {([
-                  ['fullFixedShelfCount', 'Full fixed shelves'],
-                  ['fullLooseShelfCount', 'Full loose shelves'],
-                  ['halfFixedShelfCount', 'Half fixed shelves'],
-                  ['halfLooseShelfCount', 'Half loose shelves'],
-                  ['fullDrawerCount', 'Full drawers'],
-                  ['halfDrawerCount', 'Half drawers'],
-                  ['platformDividerCount', 'Platform dividers'],
-                  ['glassShelfCount', 'Glass shelves'],
-                  ['drawerHeight', 'Drawer height (mm)'],
-                  ['drawerRunnerClearance', 'Runner clearance (mm)'],
-                  ['drawerWidthClearance', 'Drawer width clearance (mm)'],
-                  ['backPanelThickness', 'Back panel thickness (mm)'],
-                  ['skirtingHeight', 'Skirting height (mm)'],
-                  ['fillerQuantity', 'Filler quantity'],
-                ] as const).map(([key, label]) => (
+                {(
+                  [
+                    ['fullFixedShelfCount', 'Full fixed shelves'],
+                    ['fullLooseShelfCount', 'Full loose shelves'],
+                    ['halfFixedShelfCount', 'Half fixed shelves'],
+                    ['halfLooseShelfCount', 'Half loose shelves'],
+                    ['fullDrawerCount', 'Full drawers'],
+                    ['halfDrawerCount', 'Half drawers'],
+                    ['platformDividerCount', 'Platform dividers'],
+                    ['glassShelfCount', 'Glass shelves'],
+                    ['drawerHeight', 'Drawer height (mm)'],
+                    ['drawerRunnerClearance', 'Runner clearance (mm)'],
+                    ['drawerWidthClearance', 'Drawer width clearance (mm)'],
+                    ['backPanelThickness', 'Back panel thickness (mm)'],
+                    ['skirtingHeight', 'Skirting height (mm)'],
+                    ['fillerQuantity', 'Filler quantity'],
+                  ] as const
+                ).map(([key, label]) => (
                   <label className="boq-stage-field" key={key}>
                     <span>{label}</span>
                     <input
@@ -1031,7 +1235,8 @@ export function InteriorCutlistWorkspace({
                     onChange={(event) =>
                       setBuildOptions((current) => ({
                         ...current,
-                        skirtingType: event.target.value as CutlistBuildOptions['skirtingType'],
+                        skirtingType: event.target
+                          .value as CutlistBuildOptions['skirtingType'],
                       }))
                     }
                   >
@@ -1048,7 +1253,8 @@ export function InteriorCutlistWorkspace({
                     onChange={(event) =>
                       setBuildOptions((current) => ({
                         ...current,
-                        fillerType: event.target.value as CutlistBuildOptions['fillerType'],
+                        fillerType: event.target
+                          .value as CutlistBuildOptions['fillerType'],
                       }))
                     }
                   >
@@ -1191,7 +1397,11 @@ export function InteriorCutlistWorkspace({
                     if (event.key === 'Enter') addLaminate();
                   }}
                 />
-                <button className="boq-stage-outline" type="button" onClick={addLaminate}>
+                <button
+                  className="boq-stage-outline"
+                  type="button"
+                  onClick={addLaminate}
+                >
                   + Add laminate
                 </button>
               </div>
@@ -1208,7 +1418,9 @@ export function InteriorCutlistWorkspace({
                   <span>Panel</span>
                   <select
                     value={activeSettingsPanelCode}
-                    onChange={(event) => setSettingsPanelCode(event.target.value)}
+                    onChange={(event) =>
+                      setSettingsPanelCode(event.target.value)
+                    }
                   >
                     {panelCodes.map((code) => (
                       <option key={code}>{code}</option>
@@ -1218,13 +1430,16 @@ export function InteriorCutlistWorkspace({
                 <label className="boq-stage-field">
                   <span>Direction</span>
                   <select
-                    value={buildOptions.panelGrainRules[activeClearanceKey] ?? 'any'}
+                    value={
+                      buildOptions.panelGrainRules[activeClearanceKey] ?? 'any'
+                    }
                     onChange={(event) =>
                       setBuildOptions((current) => ({
                         ...current,
                         panelGrainRules: {
                           ...current.panelGrainRules,
-                          [activeClearanceKey]: event.target.value as CutlistBuildOptions['grain'] | 'any',
+                          [activeClearanceKey]: event.target.value as
+                            CutlistBuildOptions['grain'] | 'any',
                         },
                       }))
                     }
@@ -1244,62 +1459,152 @@ export function InteriorCutlistWorkspace({
                   <span>Panel</span>
                   <select
                     value={activeSettingsPanelCode}
-                    onChange={(event) => setSettingsPanelCode(event.target.value)}
+                    onChange={(event) =>
+                      setSettingsPanelCode(event.target.value)
+                    }
                   >
                     {panelCodes.map((code) => (
                       <option key={code}>{code}</option>
                     ))}
                   </select>
                 </label>
-                <span>L −</span><span>W −</span><span>L × ply</span><span>W × ply</span>
+                <span>L −</span>
+                <span>W −</span>
+                <span>L × ply</span>
+                <span>W × ply</span>
               </div>
               <div className="interior-cutlist-clearance-list">
                 {activeClearances.map((rule, index) => (
-                  <div className="interior-cutlist-clearance-row" key={`${rule.name}-${index}`}>
-                    <input value={rule.name} onChange={(event) => updateClearanceRule(index, 'name', event.target.value)} aria-label="Clearance name" />
+                  <div
+                    className="interior-cutlist-clearance-row"
+                    key={`${rule.name}-${index}`}
+                  >
+                    <input
+                      value={rule.name}
+                      onChange={(event) =>
+                        updateClearanceRule(index, 'name', event.target.value)
+                      }
+                      aria-label="Clearance name"
+                    />
                     {(['L', 'W', 'Lply', 'Wply'] as const).map((field) => (
-                      <input key={field} type="number" min="0" value={rule[field]} onChange={(event) => updateClearanceRule(index, field, event.target.value)} aria-label={`${field} clearance`} />
+                      <input
+                        key={field}
+                        type="number"
+                        min="0"
+                        value={rule[field]}
+                        onChange={(event) =>
+                          updateClearanceRule(index, field, event.target.value)
+                        }
+                        aria-label={`${field} clearance`}
+                      />
                     ))}
-                    <button className="boq-stage-outline" type="button" onClick={() => removeClearanceRule(index)}>Remove</button>
+                    <button
+                      className="boq-stage-outline"
+                      type="button"
+                      onClick={() => removeClearanceRule(index)}
+                    >
+                      Remove
+                    </button>
                   </div>
                 ))}
               </div>
               <div className="interior-cutlist-clearance-row interior-cutlist-clearance-draft">
-                <input value={clearanceDraft.name} onChange={(event) => setClearanceDraft((current) => ({ ...current, name: event.target.value }))} aria-label="New clearance name" />
+                <input
+                  value={clearanceDraft.name}
+                  onChange={(event) =>
+                    setClearanceDraft((current) => ({
+                      ...current,
+                      name: event.target.value,
+                    }))
+                  }
+                  aria-label="New clearance name"
+                />
                 {(['L', 'W', 'Lply', 'Wply'] as const).map((field) => (
-                  <input key={field} type="number" min="0" value={clearanceDraft[field]} onChange={(event) => setClearanceDraft((current) => ({ ...current, [field]: Math.max(0, Number(event.target.value)) }))} aria-label={`New ${field} clearance`} />
+                  <input
+                    key={field}
+                    type="number"
+                    min="0"
+                    value={clearanceDraft[field]}
+                    onChange={(event) =>
+                      setClearanceDraft((current) => ({
+                        ...current,
+                        [field]: Math.max(0, Number(event.target.value)),
+                      }))
+                    }
+                    aria-label={`New ${field} clearance`}
+                  />
                 ))}
-                <button className="boq-stage-outline" type="button" onClick={addClearanceRule}>+ Add rule</button>
+                <button
+                  className="boq-stage-outline"
+                  type="button"
+                  onClick={addClearanceRule}
+                >
+                  + Add rule
+                </button>
               </div>
             </div>
           </details>
           <div className="interior-cutlist-single-panel">
             <div>
               <h3>Add single panel</h3>
-              <p>Use this for fillers, end panels, shelves or replacement parts.</p>
+              <p>
+                Use this for fillers, end panels, shelves or replacement parts.
+              </p>
             </div>
             <div className="interior-cutlist-single-panel-fields">
               <label className="boq-stage-field">
                 <span>Panel name</span>
-                <input value={singlePanelName} onChange={(event) => setSinglePanelName(event.target.value)} />
+                <input
+                  value={singlePanelName}
+                  onChange={(event) => setSinglePanelName(event.target.value)}
+                />
               </label>
               <label className="boq-stage-field">
                 <span>Code</span>
-                <input value={singlePanelCode} onChange={(event) => setSinglePanelCode(event.target.value)} />
+                <input
+                  value={singlePanelCode}
+                  onChange={(event) => setSinglePanelCode(event.target.value)}
+                />
               </label>
               <label className="boq-stage-field">
                 <span>Length (mm)</span>
-                <input type="number" min="1" value={singlePanelLength} onChange={(event) => setSinglePanelLength(Number(event.target.value))} />
+                <input
+                  type="number"
+                  min="1"
+                  value={singlePanelLength}
+                  onChange={(event) =>
+                    setSinglePanelLength(Number(event.target.value))
+                  }
+                />
               </label>
               <label className="boq-stage-field">
                 <span>Width (mm)</span>
-                <input type="number" min="1" value={singlePanelWidth} onChange={(event) => setSinglePanelWidth(Number(event.target.value))} />
+                <input
+                  type="number"
+                  min="1"
+                  value={singlePanelWidth}
+                  onChange={(event) =>
+                    setSinglePanelWidth(Number(event.target.value))
+                  }
+                />
               </label>
               <label className="boq-stage-field">
                 <span>Quantity</span>
-                <input type="number" min="1" value={singlePanelQuantity} onChange={(event) => setSinglePanelQuantity(Number(event.target.value))} />
+                <input
+                  type="number"
+                  min="1"
+                  value={singlePanelQuantity}
+                  onChange={(event) =>
+                    setSinglePanelQuantity(Number(event.target.value))
+                  }
+                />
               </label>
-              <button className="boq-stage-outline" type="button" onClick={addSinglePanel} disabled={!canCreate}>
+              <button
+                className="boq-stage-outline"
+                type="button"
+                onClick={addSinglePanel}
+                disabled={!canCreate}
+              >
                 ＋ Add single panel
               </button>
             </div>
@@ -1332,7 +1637,8 @@ export function InteriorCutlistWorkspace({
                         (layout.length * board.length * board.width)) *
                         100,
                     )
-                  : 0}%
+                  : 0}
+                %
               </strong>
             </div>
             <div>
@@ -1342,7 +1648,10 @@ export function InteriorCutlistWorkspace({
           </div>
         </aside>
       </section>
-      <section className="interior-cutlist-card interior-cutlist-table-card" id="interior-step-cutlist">
+      <section
+        className="interior-cutlist-card interior-cutlist-table-card"
+        id="interior-step-cutlist"
+      >
         <div className="interior-cutlist-card-heading">
           <span>02</span>
           <div>
@@ -1385,7 +1694,13 @@ export function InteriorCutlistWorkspace({
                         type="number"
                         min="1"
                         value={row.length}
-                        onChange={(event) => updatePanel(row.id, 'length', Number(event.target.value))}
+                        onChange={(event) =>
+                          updatePanel(
+                            row.id,
+                            'length',
+                            Number(event.target.value),
+                          )
+                        }
                         aria-label={`${row.code} length in millimetres`}
                       />
                     </td>
@@ -1395,7 +1710,13 @@ export function InteriorCutlistWorkspace({
                         type="number"
                         min="1"
                         value={row.width}
-                        onChange={(event) => updatePanel(row.id, 'width', Number(event.target.value))}
+                        onChange={(event) =>
+                          updatePanel(
+                            row.id,
+                            'width',
+                            Number(event.target.value),
+                          )
+                        }
                         aria-label={`${row.code} width in millimetres`}
                       />
                     </td>
@@ -1405,13 +1726,21 @@ export function InteriorCutlistWorkspace({
                         type="number"
                         min="1"
                         value={row.quantity}
-                        onChange={(event) => updatePanel(row.id, 'quantity', Number(event.target.value))}
+                        onChange={(event) =>
+                          updatePanel(
+                            row.id,
+                            'quantity',
+                            Number(event.target.value),
+                          )
+                        }
                         aria-label={`${row.code} quantity`}
                       />
                     </td>
                     <td data-label="Material">
                       {row.material}
-                      <small>{row.construction} work · {row.finish}</small>
+                      <small>
+                        {row.construction} work · {row.finish}
+                      </small>
                     </td>
                     <td data-label="Thickness (mm)">
                       {row.thickness}
@@ -1424,18 +1753,25 @@ export function InteriorCutlistWorkspace({
                     <td data-label="Edge banding">
                       {row.edge}
                       <small>
-                        In: {row.innerLaminate} ({row.innerLaminateThickness} mm)
+                        In: {row.innerLaminate} ({row.innerLaminateThickness}{' '}
+                        mm)
                         {' · '}
-                        Out: {row.outerLaminate} ({row.outerLaminateThickness} mm)
+                        Out: {row.outerLaminate} ({row.outerLaminateThickness}{' '}
+                        mm)
                       </small>
                       <small>
                         {row.laminateApplication === 'pre-cut'
                           ? 'Pre-laminate before cutting'
                           : 'Laminate after panel cutting'}
-                        {row.matchLaminateSides ? ' · Both-side colour matched' : ''}
+                        {row.matchLaminateSides
+                          ? ' · Both-side colour matched'
+                          : ''}
                       </small>
                     </td>
-                    <td className="interior-cutlist-table-action" data-label="Action">
+                    <td
+                      className="interior-cutlist-table-action"
+                      data-label="Action"
+                    >
                       <button
                         className="boq-stage-outline"
                         type="button"
@@ -1468,13 +1804,17 @@ export function InteriorCutlistWorkspace({
           </button>
         )}
       </section>
-      <section className="interior-cutlist-card interior-cutlist-table-card" id="interior-step-machining">
+      <section
+        className="interior-cutlist-card interior-cutlist-table-card"
+        id="interior-step-machining"
+      >
         <div className="interior-cutlist-card-heading">
           <span>03</span>
           <div>
             <h2>Hardware &amp; machining schedule</h2>
             <p>
-              Minifix, hinge, shelf-pin, drawer and frame-work instructions for the workshop.
+              Minifix, hinge, shelf-pin, drawer and frame-work instructions for
+              the workshop.
             </p>
           </div>
         </div>
@@ -1485,7 +1825,12 @@ export function InteriorCutlistWorkspace({
               <div className="boq-volume-scroll">
                 <table className="boq-volume-table">
                   <thead>
-                    <tr><th>Type</th><th>Hardware</th><th>Qty</th><th>Notes</th></tr>
+                    <tr>
+                      <th>Type</th>
+                      <th>Hardware</th>
+                      <th>Qty</th>
+                      <th>Notes</th>
+                    </tr>
                   </thead>
                   <tbody>
                     {manufacturingSummary.hardware.map((entry) => (
@@ -1505,14 +1850,28 @@ export function InteriorCutlistWorkspace({
               <div className="boq-volume-scroll">
                 <table className="boq-volume-table">
                   <thead>
-                    <tr><th>Operation</th><th>Tool</th><th>Depth</th><th>Qty</th></tr>
+                    <tr>
+                      <th>Operation</th>
+                      <th>Tool</th>
+                      <th>Depth</th>
+                      <th>Qty</th>
+                    </tr>
                   </thead>
                   <tbody>
                     {manufacturingSummary.machining.map((entry) => (
-                      <tr key={`${entry.operation}-${entry.diameter}-${entry.depth}`}>
-                        <td data-label="Operation">{entry.operation}<small>{entry.face} face</small></td>
-                        <td data-label="Tool">{entry.tool ?? 'Routing/drilling tool'}</td>
-                        <td data-label="Depth">{entry.depth ? `${entry.depth} mm` : '—'}</td>
+                      <tr
+                        key={`${entry.operation}-${entry.diameter}-${entry.depth}`}
+                      >
+                        <td data-label="Operation">
+                          {entry.operation}
+                          <small>{entry.face} face</small>
+                        </td>
+                        <td data-label="Tool">
+                          {entry.tool ?? 'Routing/drilling tool'}
+                        </td>
+                        <td data-label="Depth">
+                          {entry.depth ? `${entry.depth} mm` : '—'}
+                        </td>
                         <td data-label="Qty">{entry.quantity}</td>
                       </tr>
                     ))}
@@ -1522,10 +1881,15 @@ export function InteriorCutlistWorkspace({
             </div>
           </div>
         ) : (
-          <div className="boq-volume-empty">Add panels to generate hardware and drilling details.</div>
+          <div className="boq-volume-empty">
+            Add panels to generate hardware and drilling details.
+          </div>
         )}
       </section>
-      <section className="interior-cutlist-card interior-cutlist-table-card" id="interior-step-layout">
+      <section
+        className="interior-cutlist-card interior-cutlist-table-card"
+        id="interior-step-layout"
+      >
         <div className="interior-cutlist-card-heading">
           <span>04</span>
           <div>
@@ -1599,18 +1963,24 @@ export function InteriorCutlistWorkspace({
                   <span>{entry.wastePercent.toFixed(1)}% waste</span>
                 </div>
                 <div className="interior-cutlist-board-meta">
-                  <strong>{entry.material} · {entry.thickness} mm</strong>
+                  <strong>
+                    {entry.material} · {entry.thickness} mm
+                  </strong>
                   <span>
-                    Inner: {entry.innerLaminate} ({entry.innerLaminateThickness} mm)
+                    Inner: {entry.innerLaminate} ({entry.innerLaminateThickness}{' '}
+                    mm)
                   </span>
                   <span>
-                    Outer: {entry.outerLaminate} ({entry.outerLaminateThickness} mm)
+                    Outer: {entry.outerLaminate} ({entry.outerLaminateThickness}{' '}
+                    mm)
                   </span>
                   <span>
                     {entry.laminateApplication === 'pre-cut'
                       ? 'Paste board first, then cut'
                       : 'Cut first, then paste'}
-                    {entry.matchLaminateSides ? ' · Both-side colour matched' : ''}
+                    {entry.matchLaminateSides
+                      ? ' · Both-side colour matched'
+                      : ''}
                   </span>
                   <span>Finish: {entry.finish}</span>
                 </div>
@@ -1659,13 +2029,26 @@ export function InteriorCutlistWorkspace({
             <b>{label.panel}</b>
             <strong>{label.dimensions}</strong>
             <small>{label.material}</small>
-            <small>Edge: {label.edge} · Finish: {label.finish}</small>
+            <small>
+              Edge: {label.edge} · Finish: {label.finish}
+            </small>
             <small>Grain: {label.grain}</small>
             <small>
-              In: {label.innerLaminate || 'None'} {label.innerLaminate ? `${label.innerLaminateThickness} mm` : ''} · Out:{' '}
-              {label.outerLaminate || 'None'} {label.outerLaminate ? `${label.outerLaminateThickness} mm` : ''}
+              In: {label.innerLaminate || 'None'}{' '}
+              {label.innerLaminate ? `${label.innerLaminateThickness} mm` : ''}{' '}
+              · Out: {label.outerLaminate || 'None'}{' '}
+              {label.outerLaminate ? `${label.outerLaminateThickness} mm` : ''}
             </small>
-            <small>Groove: {label.machining.filter((operation) => operation.type === 'groove').map((operation) => `${operation.operation} · ${operation.face} · ${operation.length ?? 0}×${operation.depth ?? 0} mm`).join(' | ') || 'None'}</small>
+            <small>
+              Groove:{' '}
+              {label.machining
+                .filter((operation) => operation.type === 'groove')
+                .map(
+                  (operation) =>
+                    `${operation.operation} · ${operation.face} · ${operation.length ?? 0}×${operation.depth ?? 0} mm`,
+                )
+                .join(' | ') || 'None'}
+            </small>
             <em>
               {label.laminateApplication === 'post-cut'
                 ? 'PASTE AFTER CUTTING'
@@ -1675,10 +2058,21 @@ export function InteriorCutlistWorkspace({
           </article>
         ))}
       </section>
-      <section className="interior-cutlist-print-table" aria-label="Compact factory cutlist print">
+      <section
+        className="interior-cutlist-print-table"
+        aria-label="Compact factory cutlist print"
+      >
         <h1>{projectName.trim() || 'Interior factory cutlist'}</h1>
-        <p>Compact production schedule · dimensions in mm · {panels.length} panel lines</p>
-        <div className="interior-cutlist-print-meta"><b>Project:</b> {projectName || '—'} · <b>Code:</b> {projectCode || '—'} · <b>Customer:</b> {customerName || '—'} · <b>Lead:</b> {leadName || '—'} · <b>Phone:</b> {contactPhone || '—'} · <b>Site:</b> {siteAddress || '—'}</div>
+        <p>
+          Compact production schedule · dimensions in mm · {panels.length} panel
+          lines
+        </p>
+        <div className="interior-cutlist-print-meta">
+          <b>Project:</b> {projectName || '—'} · <b>Code:</b>{' '}
+          {projectCode || '—'} · <b>Customer:</b> {customerName || '—'} ·{' '}
+          <b>Lead:</b> {leadName || '—'} · <b>Phone:</b> {contactPhone || '—'} ·{' '}
+          <b>Site:</b> {siteAddress || '—'}
+        </div>
         <table>
           <thead>
             <tr>
@@ -1693,12 +2087,43 @@ export function InteriorCutlistWorkspace({
           <tbody>
             {panels.map((row) => (
               <tr key={`print-${row.id}`}>
-                <td><strong>{row.code}</strong><small>{row.panel}</small></td>
+                <td>
+                  <strong>{row.code}</strong>
+                  <small>{row.panel}</small>
+                </td>
                 <td>{row.length}</td>
                 <td>{row.width}</td>
                 <td>{row.quantity}</td>
-                <td>{row.material}<small>{row.thickness} mm · {row.construction} work · backing {row.backingThickness} mm</small><small>In: {row.innerLaminate || 'None'} ({row.innerLaminate ? `${row.innerLaminateThickness} mm` : '—'}) · Out: {row.outerLaminate || 'None'} ({row.outerLaminate ? `${row.outerLaminateThickness} mm` : '—'})</small></td>
-                <td>{row.edge}<small>{row.grain} grain · {row.laminateApplication === 'post-cut' ? 'paste after cut' : 'pre-laminate'}{row.matchLaminateSides ? ' · both-side match' : ''}</small><small>Groove: {grooveText(row)}</small><small>Machining: {operationText(row)}</small></td>
+                <td>
+                  {row.material}
+                  <small>
+                    {row.thickness} mm · {row.construction} work · backing{' '}
+                    {row.backingThickness} mm
+                  </small>
+                  <small>
+                    In: {row.innerLaminate || 'None'} (
+                    {row.innerLaminate
+                      ? `${row.innerLaminateThickness} mm`
+                      : '—'}
+                    ) · Out: {row.outerLaminate || 'None'} (
+                    {row.outerLaminate
+                      ? `${row.outerLaminateThickness} mm`
+                      : '—'}
+                    )
+                  </small>
+                </td>
+                <td>
+                  {row.edge}
+                  <small>
+                    {row.grain} grain ·{' '}
+                    {row.laminateApplication === 'post-cut'
+                      ? 'paste after cut'
+                      : 'pre-laminate'}
+                    {row.matchLaminateSides ? ' · both-side match' : ''}
+                  </small>
+                  <small>Groove: {grooveText(row)}</small>
+                  <small>Machining: {operationText(row)}</small>
+                </td>
               </tr>
             ))}
           </tbody>
