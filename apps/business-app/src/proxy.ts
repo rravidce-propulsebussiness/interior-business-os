@@ -104,10 +104,7 @@ export async function proxy(request: NextRequest) {
   // Cloudflare public-site forwarding must never capture authenticated
   // platform routes. A misrouted edge request must fall through to the
   // normal workspace/auth path instead of becoming a public-site rewrite.
-  if (
-    verifiedHost &&
-    platformPath
-  ) {
+  if (verifiedHost && platformPath) {
     return new NextResponse('Not found', {
       status: 404,
       headers: { 'Cache-Control': 'private, no-store' },
