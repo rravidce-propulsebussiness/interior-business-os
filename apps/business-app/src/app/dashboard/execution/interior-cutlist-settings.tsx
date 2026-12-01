@@ -81,8 +81,10 @@ export function InteriorCutlistSettings() {
       const draft = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as {
         buildOptions?: Partial<CutlistBuildOptions>;
       } | null;
-      if (draft?.buildOptions)
+      if (draft?.buildOptions) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrate the browser-only draft after SSR.
         setOptions(resolveCutlistOptions(draft.buildOptions));
+      }
     } catch {
       // Ignore a corrupt browser draft and keep the production defaults.
     }
