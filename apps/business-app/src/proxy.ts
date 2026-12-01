@@ -22,6 +22,12 @@ import {
   workspaceIngress,
 } from './workspace-paths';
 
+function isPlatformPath(pathname: string) {
+  return /^\/(?:api|dashboard|auth|admin|login|register)(?:\/|$)/.test(
+    pathname,
+  );
+}
+
 function centralHosts(): string[] {
   const names = (process.env.BUSINESS_OS_CENTRAL_HOSTNAMES ?? '')
     .split(',')
@@ -94,8 +100,19 @@ export async function proxy(request: NextRequest) {
       headers: { 'Cache-Control': 'private, no-store' },
     });
   }
+  const platformPath = isPlatformPath(request.nextUrl.pathname);
+  // Cloudflare public-site forwarding must never capture authenticated
+  // platform routes. A misrouted edge request must fall through to the
+  // normal workspace/auth path instead of becoming a public-site rewrite.
+  if (verifiedHost && platformPath) {
+    return new NextResponse('Not found', {
+      status: 404,
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
+  }
   if (
     publicWebsiteRouting &&
+    !platformPath &&
     (verifiedHost !== null || isManagedWebsiteHost(host, baseDomain))
   ) {
     // The health probe verifies that this hostname reaches the same Node app.

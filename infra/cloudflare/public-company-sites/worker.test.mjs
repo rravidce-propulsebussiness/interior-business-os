@@ -147,6 +147,8 @@ test('private or noncanonical requests bypass cache and internal endpoints are h
   ])
     assert.equal(cacheKind(request), null);
   assert.equal((await run(nav(host, '/api/edge-cache-key'))).status, 404);
+  assert.equal((await run(nav(host, '/dashboard'))).status, 404);
+  assert.equal((await run(nav(host, '/api/enquiry'))).status, 404);
   assert.equal((await run(nav('www.sghomesinterior.in'))).status, 404);
   assert.equal(
     (await run(nav(host, '/?tracking=1'))).headers.get(

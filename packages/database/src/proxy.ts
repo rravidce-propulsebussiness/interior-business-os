@@ -187,7 +187,11 @@ export async function refreshSessionWithRewrite(
       '[Business OS] Clearing stale Supabase auth cookies after an invalid refresh token.',
     );
     return protect(
-      authRecoveryResponse(request, responseForRequest, authCookieNames(request)),
+      authRecoveryResponse(
+        request,
+        responseForRequest,
+        authCookieNames(request),
+      ),
     );
   } finally {
     if (debugPublicPage)
