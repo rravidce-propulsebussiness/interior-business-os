@@ -71,7 +71,8 @@ describe('manual BOQ presentation', () => {
         company(['estimate.view', 'estimate.view_cost']),
       ).find((item) => item.label === boq)?.children,
     ).toEqual([
-      { label: 'Manual BOQ', href: '/dashboard/execution/boq' },
+      { label: 'Construction BOQ', href: '/dashboard/execution/boq' },
+      { label: 'Interior BOQ', href: '/dashboard/execution/cutlist' },
       { label: 'BOQ Rates', href: '/dashboard/execution/boq/pricing' },
     ]);
   });

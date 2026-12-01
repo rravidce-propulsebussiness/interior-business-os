@@ -20,6 +20,7 @@ const contextSchema = z.object({
     }),
   ),
   entitlements: z.array(z.string()),
+  industryKeys: z.array(z.string()).default([]),
 });
 const platformSchema = z.object({
   roles: z.array(z.string()),

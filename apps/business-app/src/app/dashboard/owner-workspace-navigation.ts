@@ -3,6 +3,18 @@ import { canAccess } from '@business-os/auth';
 import type { TenantAccessContext } from '@business-os/core';
 import type { OwnerNavItem } from './owner-shell';
 
+export function boqWorkflowVisibility(context: TenantAccessContext | null) {
+  const industries = new Set(context?.industryKeys ?? []);
+  const mixedOrUnconfigured = industries.size === 0;
+  return {
+    showConstruction: mixedOrUnconfigured || industries.has('construction'),
+    showInterior:
+      mixedOrUnconfigured ||
+      industries.has('interior') ||
+      industries.has('interior_design'),
+  };
+}
+
 /**
  * Only one menu definition for every Business OS company workspace.
  * The current active membership, granted permissions and entitlements
@@ -21,6 +33,7 @@ export function ownerWorkspaceNavigation(
       permission,
       ...(moduleKey ? { moduleKey } : {}),
     });
+  const { showConstruction, showInterior } = boqWorkflowVisibility(context);
   if (has('lead.view', 'crm'))
     items.push({
       label: 'Leads',
@@ -98,12 +111,18 @@ export function ownerWorkspaceNavigation(
       href: '/dashboard/operations',
     });
   if (has('estimate.view', 'projects')) {
-    boqChildren.push({
-      label: 'Manual BOQ',
-      href: '/dashboard/execution/boq',
-    });
+    if (showConstruction)
+      boqChildren.push({
+        label: 'Construction BOQ',
+        href: '/dashboard/execution/boq',
+      });
+    if (showInterior)
+      boqChildren.push({
+        label: 'Interior BOQ',
+        href: '/dashboard/execution/cutlist',
+      });
   }
-  if (has('estimate.view_cost', 'projects')) {
+  if (showConstruction && has('estimate.view_cost', 'projects')) {
     boqChildren.push({
       label: 'BOQ Rates',
       href: '/dashboard/execution/boq/pricing',
@@ -138,9 +157,10 @@ export function ownerWorkspaceNavigation(
   if (boqChildren.length)
     items.push({
       label: 'BOQ & Estimating',
-      href: has('estimate.view', 'projects')
-        ? '/dashboard/execution/boq'
-        : '/dashboard/execution/boq/pricing',
+      href:
+        showConstruction && has('estimate.view', 'projects')
+          ? '/dashboard/execution/boq'
+          : '/dashboard/execution/cutlist',
       icon: 'calculator',
       children: boqChildren,
     });

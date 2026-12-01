@@ -10,12 +10,14 @@ function company(
   permissions: string[],
   entitlements: string[] = ['projects', 'purchasing'],
   membershipStatus = 'active',
+  industryKeys: string[] = [],
 ): Context {
   return {
     userId: 'owner-1',
     organizationId: 'company-1',
     membershipStatus,
     entitlements,
+    industryKeys,
     grants: permissions.map((permission) => ({
       permission,
       scope: { kind: 'organization' },
@@ -107,8 +109,12 @@ describe('ERP uses the existing owner workspace and access policy', () => {
       icon: 'calculator',
       children: [
         {
-          label: 'Manual BOQ',
+          label: 'Construction BOQ',
           href: '/dashboard/execution/boq',
+        },
+        {
+          label: 'Interior BOQ',
+          href: '/dashboard/execution/cutlist',
         },
         {
           label: 'BOQ Rates',
@@ -117,6 +123,32 @@ describe('ERP uses the existing owner workspace and access policy', () => {
       ],
     });
     expect(projectManagement(context)).toBeUndefined();
+  });
+
+  it('limits BOQ workflows to the company industries', () => {
+    const permissions = ['estimate.view', 'estimate.view_cost'];
+    expect(
+      boq(company(permissions, undefined, 'active', ['interior'])),
+    ).toMatchObject({
+      href: '/dashboard/execution/cutlist',
+      children: [
+        { label: 'Interior BOQ', href: '/dashboard/execution/cutlist' },
+      ],
+    });
+    expect(
+      boq(company(permissions, undefined, 'active', ['construction'])),
+    ).toMatchObject({
+      href: '/dashboard/execution/boq',
+      children: [
+        { label: 'Construction BOQ', href: '/dashboard/execution/boq' },
+        { label: 'BOQ Rates', href: '/dashboard/execution/boq/pricing' },
+      ],
+    });
+    expect(
+      boq(
+        company(permissions, undefined, 'active', ['interior', 'construction']),
+      )?.children,
+    ).toHaveLength(3);
   });
 
   it('hides procurement and stock when purchasing is not entitled', () => {

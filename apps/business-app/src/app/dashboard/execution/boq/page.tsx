@@ -15,6 +15,8 @@ import {
   projectQuoteLabel,
   type ProjectQuoteCandidate,
 } from '../boq-project-quote';
+import { boqWorkflowVisibility } from '../../owner-workspace-navigation';
+import { redirect } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +31,9 @@ export default async function ManualBoqPage({
 }) {
   const query = await searchParams;
   const s = await executionServices('estimate.view', true);
+  const workflow = boqWorkflowVisibility(s.context);
+  if (!workflow.showConstruction && workflow.showInterior)
+    redirect('/dashboard/execution/cutlist');
   const db = s.client as unknown as SupabaseClient;
   const [documentsResult, projectsResult, ratesResult] = await Promise.all([
     db
@@ -354,6 +359,7 @@ export default async function ManualBoqPage({
       canEdit={s.allowed('estimate.edit')}
       canCreate={s.allowed('estimate.create')}
       canViewCost={s.allowed('estimate.view_cost')}
+      {...workflow}
     />
   );
 }

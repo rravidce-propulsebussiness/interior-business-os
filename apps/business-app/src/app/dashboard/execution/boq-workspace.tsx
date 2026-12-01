@@ -209,6 +209,8 @@ export function BoqWorkspace({
   canEdit,
   canCreate,
   canViewCost,
+  showConstruction,
+  showInterior,
   initialMode = 'view',
 }: {
   documents: Document[];
@@ -223,6 +225,8 @@ export function BoqWorkspace({
   canEdit: boolean;
   canCreate: boolean;
   canViewCost: boolean;
+  showConstruction: boolean;
+  showInterior: boolean;
   initialMode?: 'view' | 'edit' | 'new';
 }) {
   const [screen, setScreen] = useState<'view' | 'edit' | 'new'>(
@@ -1924,6 +1928,8 @@ export function BoqWorkspace({
         canCreate={canCreate}
         canEdit={canEdit}
         canStartNew={newProjects.length > 0}
+        showConstruction={showConstruction}
+        showInterior={showInterior}
         onView={(id) => {
           const document = documents.find((item) => item.id === id);
           if (document) openDocument(document, 'view');
