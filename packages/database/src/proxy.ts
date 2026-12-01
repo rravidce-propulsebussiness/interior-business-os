@@ -9,6 +9,69 @@ import {
   PRIVATE_NO_STORE_CACHE_CONTROL,
 } from '@business-os/shared/security';
 import type { Database } from './generated/database.types';
+
+function isRecoverableAuthError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const value = error as {
+    name?: unknown;
+    code?: unknown;
+    message?: unknown;
+  };
+  const name = typeof value.name === 'string' ? value.name : '';
+  const code = typeof value.code === 'string' ? value.code : '';
+  const message = typeof value.message === 'string' ? value.message : '';
+  const normalizedMessage = message.toLowerCase();
+
+  return (
+    name === 'AuthApiError' &&
+    (code === 'refresh_token_not_found' ||
+      normalizedMessage.includes('invalid refresh token') ||
+      normalizedMessage.includes('refresh token not found'))
+  );
+}
+
+function authCookieNames(request: NextRequest): string[] {
+  return request.cookies
+    .getAll()
+    .map(({ name }) => name)
+    .filter((name) => name.startsWith('sb-') && name.includes('-auth-token'));
+}
+
+function clearAuthCookies(response: NextResponse, names: string[]) {
+  for (const name of names) {
+    response.cookies.set(name, '', {
+      expires: new Date(0),
+      maxAge: 0,
+      path: '/',
+      sameSite: 'lax',
+    });
+  }
+  return response;
+}
+
+function authRecoveryResponse(
+  request: NextRequest,
+  responseForRequest: () => NextResponse,
+  cookieNames: string[],
+) {
+  const pathname = request.nextUrl.pathname;
+  if (pathname.startsWith('/api/')) {
+    return clearAuthCookies(
+      NextResponse.json({ error: 'Authentication required' }, { status: 401 }),
+      cookieNames,
+    );
+  }
+
+  if (pathname === '/dashboard' || pathname.startsWith('/dashboard/')) {
+    const login = request.nextUrl.clone();
+    login.pathname = '/login';
+    login.search = '';
+    return clearAuthCookies(NextResponse.redirect(login, 307), cookieNames);
+  }
+
+  return clearAuthCookies(responseForRequest(), cookieNames);
+}
+
 // Next.js calls proxy(request, event): do not mistake the NextFetchEvent
 // for a URL. Only the explicit helper accepts a rewrite target.
 export async function refreshSession(request: NextRequest) {
@@ -118,6 +181,14 @@ export async function refreshSessionWithRewrite(
     );
   try {
     await client.auth.getClaims();
+  } catch (error) {
+    if (!isRecoverableAuthError(error)) throw error;
+    console.warn(
+      '[Business OS] Clearing stale Supabase auth cookies after an invalid refresh token.',
+    );
+    return protect(
+      authRecoveryResponse(request, responseForRequest, authCookieNames(request)),
+    );
   } finally {
     if (debugPublicPage)
       console.log(
