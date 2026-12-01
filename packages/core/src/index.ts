@@ -11,4 +11,6 @@ export interface TenantAccessContext {
   readonly membershipStatus: 'active' | 'suspended';
   readonly grants: readonly PermissionGrant[];
   readonly entitlements: readonly string[];
+  /** Industry keys assigned to the company, used for workflow navigation. */
+  readonly industryKeys?: readonly string[];
 }

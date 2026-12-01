@@ -21,6 +21,8 @@ export function BoqRegisterLanding({
   canCreate,
   canEdit,
   canStartNew,
+  showConstruction,
+  showInterior,
   onView,
   onEdit,
 }: {
@@ -29,6 +31,8 @@ export function BoqRegisterLanding({
   canCreate: boolean;
   canEdit: boolean;
   canStartNew: boolean;
+  showConstruction: boolean;
+  showInterior: boolean;
   onView: (id: string) => void;
   onEdit: (id: string) => void;
 }) {
@@ -51,57 +55,60 @@ export function BoqRegisterLanding({
             </div>
           </div>
           <div className="boq-register-create-grid">
-            {canStartNew ? (
+            {showConstruction &&
+              (canStartNew ? (
+                <Link
+                  href="/dashboard/execution/boq/new"
+                  className="boq-register-mode construction"
+                >
+                  <span className="boq-register-mode-icon" aria-hidden="true">
+                    ⌂
+                  </span>
+                  <span>
+                    <strong>Construction BOQ</strong>
+                    <small>
+                      Floor-wise civil quantities, materials, rates and labour.
+                    </small>
+                  </span>
+                  <b aria-hidden="true">→</b>
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  className="boq-register-mode construction"
+                  disabled
+                  title="A project with a saved quotation and no existing BOQ is required."
+                >
+                  <span className="boq-register-mode-icon" aria-hidden="true">
+                    ⌂
+                  </span>
+                  <span>
+                    <strong>Construction BOQ</strong>
+                    <small>
+                      Create this after a project has a final quotation.
+                    </small>
+                  </span>
+                  <b aria-hidden="true">→</b>
+                </button>
+              ))}
+            {showInterior && (
               <Link
-                href="/dashboard/execution/boq/new"
-                className="boq-register-mode construction"
+                href="/dashboard/execution/cutlist"
+                className="boq-register-mode interior"
               >
                 <span className="boq-register-mode-icon" aria-hidden="true">
-                  ⌂
+                  ▥
                 </span>
                 <span>
-                  <strong>Construction BOQ</strong>
+                  <strong>Interior BOQ</strong>
                   <small>
-                    Floor-wise civil quantities, materials, rates and labour.
+                    Room-wise interior quantities, factory cutlists and cabinet
+                    panel schedules.
                   </small>
                 </span>
                 <b aria-hidden="true">→</b>
               </Link>
-            ) : (
-              <button
-                type="button"
-                className="boq-register-mode construction"
-                disabled
-                title="A project with a saved quotation and no existing BOQ is required."
-              >
-                <span className="boq-register-mode-icon" aria-hidden="true">
-                  ⌂
-                </span>
-                <span>
-                  <strong>Construction BOQ</strong>
-                  <small>
-                    Create this after a project has a final quotation.
-                  </small>
-                </span>
-                <b aria-hidden="true">→</b>
-              </button>
             )}
-            <Link
-              href="/dashboard/execution/cutlist"
-              className="boq-register-mode interior"
-            >
-              <span className="boq-register-mode-icon" aria-hidden="true">
-                ▥
-              </span>
-              <span>
-                <strong>Interior Cutlist</strong>
-                <small>
-                  Wardrobe, kitchen, TV unit and cabinet panel cutting
-                  schedules.
-                </small>
-              </span>
-              <b aria-hidden="true">→</b>
-            </Link>
           </div>
         </section>
       )}

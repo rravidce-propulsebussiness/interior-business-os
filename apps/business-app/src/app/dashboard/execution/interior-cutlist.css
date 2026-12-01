@@ -320,9 +320,7 @@
 .interior-cutlist-clearance-head,
 .interior-cutlist-clearance-row {
   display: grid;
-  grid-template-columns:
-    minmax(150px, 1.5fr) repeat(4, minmax(58px, 0.7fr))
-    auto;
+  grid-template-columns: minmax(150px, 1.5fr) repeat(4, minmax(58px, 0.7fr)) auto;
   gap: 7px;
   align-items: end;
 }
@@ -978,20 +976,12 @@
     color: #111;
     font-weight: 700;
   }
-  .interior-cutlist-print-table th:nth-child(1) {
-    width: 28%;
-  }
+  .interior-cutlist-print-table th:nth-child(1) { width: 28%; }
   .interior-cutlist-print-table th:nth-child(2),
   .interior-cutlist-print-table th:nth-child(3),
-  .interior-cutlist-print-table th:nth-child(4) {
-    width: 9%;
-  }
-  .interior-cutlist-print-table th:nth-child(5) {
-    width: 25%;
-  }
-  .interior-cutlist-print-table th:nth-child(6) {
-    width: 20%;
-  }
+  .interior-cutlist-print-table th:nth-child(4) { width: 9%; }
+  .interior-cutlist-print-table th:nth-child(5) { width: 25%; }
+  .interior-cutlist-print-table th:nth-child(6) { width: 20%; }
   .interior-cutlist-print-table small {
     display: block;
     margin-top: 0.5mm;

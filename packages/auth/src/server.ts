@@ -56,6 +56,9 @@ export async function workspaceScope() {
 const getActiveOrganization = cache(async () => {
   const { authorization, repository, client } = await serverServices();
   const scope = await workspaceScope();
+  let context: Awaited<
+    ReturnType<typeof authorization.requireOrganizationMembership>
+  > | null;
   if (scope?.kind === 'slug') {
     // Organization reads are limited by RLS to the authenticated member.
     const { data, error } = await client
@@ -64,9 +67,8 @@ const getActiveOrganization = cache(async () => {
       .eq('slug', scope.value)
       .maybeSingle();
     if (error || !data) throw new DomainError('FORBIDDEN');
-    return authorization.requireOrganizationMembership(data.id);
-  }
-  if (scope?.kind === 'hostname') {
+    context = await authorization.requireOrganizationMembership(data.id);
+  } else if (scope?.kind === 'hostname') {
     // A user-controlled Host cannot select a company unless a published,
     // verified and active domain claim maps to their active membership.
     const { data, error } = await client.rpc(
@@ -74,18 +76,49 @@ const getActiveOrganization = cache(async () => {
       { p_hostname: scope.value },
     );
     if (error || !data) throw new DomainError('FORBIDDEN');
-    return authorization.requireOrganizationMembership(data);
+    context = await authorization.requireOrganizationMembership(data);
+  } else {
+    const selected = (await cookies()).get('business-os-organization')?.value;
+    if (selected) {
+      context = await authorization.requireOrganizationMembership(selected);
+    } else {
+      const user = await authorization.requireAuthenticatedUser();
+      const memberships = await repository.memberships();
+      const first = memberships.find(
+        (m) => m.user_id === user.id && m.status === 'active',
+      );
+      context = first
+        ? await authorization.requireOrganizationMembership(
+            first.organization_id,
+          )
+        : null;
+    }
   }
-  const selected = (await cookies()).get('business-os-organization')?.value;
-  if (selected) return authorization.requireOrganizationMembership(selected);
-  const user = await authorization.requireAuthenticatedUser();
-  const memberships = await repository.memberships();
-  const first = memberships.find(
-    (m) => m.user_id === user.id && m.status === 'active',
-  );
-  return first
-    ? authorization.requireOrganizationMembership(first.organization_id)
-    : null;
+  if (!context) return null;
+
+  // Keep company workflow visibility compatible with older databases whose
+  // organization_context RPC predates industryKeys. The membership is
+  // already verified, so this tenant-scoped read is safe and authoritative.
+  const links = await client
+    .from('organization_industries')
+    .select('industry_id')
+    .eq('organization_id', context.organizationId);
+  if (links.error || !links.data?.length)
+    return { ...context, industryKeys: [] };
+  const industries = await client
+    .from('industries')
+    .select('key')
+    .in(
+      'id',
+      links.data.map((link) => link.industry_id),
+    )
+    .eq('status', 'active');
+  return {
+    ...context,
+    industryKeys: industries.error
+      ? []
+      : industries.data.map((industry) => industry.key),
+  };
 });
 
 export async function activeOrganization() {

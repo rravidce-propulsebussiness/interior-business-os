@@ -17,27 +17,15 @@ describe('interior cutlist generators', () => {
   it('creates explicit wardrobe sides, tops, bottom, back and shutters', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
     const dimensions = { width: 1200, height: 2100, depth: 600 };
-    expect(
-      cutlistPanels(item, dimensions, 1).some((row) =>
-        row.code.includes('SF-'),
-      ),
-    ).toBe(false);
+    expect(cutlistPanels(item, dimensions, 1).some((row) => row.code.includes('SF-'))).toBe(false);
     const rows = [
       ...cutlistPanels(item, dimensions, 1),
       ...cutlistShelfPanels(item, dimensions, 1),
     ];
     expect(rows.map((row) => row.code)).toEqual([
-      'WR-LV',
-      'WR-RV',
-      'WR-TOP',
-      'WR-BOT',
-      'WR-BP',
-      'WR-SH-1',
-      'WR-SH-2',
-      'WR-SF-F-1',
-      'WR-SF-F-2',
-      'WR-SF-F-3',
-      'WR-SF-F-4',
+      'WR-LV', 'WR-RV', 'WR-TOP', 'WR-BOT',
+      'WR-BP', 'WR-SH-1', 'WR-SH-2',
+      'WR-SF-F-1', 'WR-SF-F-2', 'WR-SF-F-3', 'WR-SF-F-4',
     ]);
     expect(rows.reduce((sum, row) => sum + row.quantity, 0)).toBe(11);
   });
@@ -61,9 +49,11 @@ describe('interior cutlist generators', () => {
       tieCount: 2,
       tieHeight: 100,
     });
-    expect(panels.map((row) => row.code)).toEqual(
-      expect.arrayContaining(['KB-CV-1', 'KB-TIE-1', 'KB-TIE-2']),
-    );
+    expect(panels.map((row) => row.code)).toEqual(expect.arrayContaining([
+      'KB-CV-1',
+      'KB-TIE-1',
+      'KB-TIE-2',
+    ]));
     expect(panels.find((row) => row.code === 'KB-CV-1')).toMatchObject({
       panel: 'Centre vertical panel',
       length: 684,
@@ -74,12 +64,8 @@ describe('interior cutlist generators', () => {
       drawerDummyCount: 2,
       drawerDummyHeight: 200,
     });
-    expect(
-      drawers.filter((row) => row.panel === 'Drawer dummy / false front'),
-    ).toHaveLength(2);
-    expect(
-      drawers.find((row) => row.code === 'KITCHEN_BASE-DUMMY-1'),
-    ).toMatchObject({
+    expect(drawers.filter((row) => row.panel === 'Drawer dummy / false front')).toHaveLength(2);
+    expect(drawers.find((row) => row.code === 'KITCHEN_BASE-DUMMY-1')).toMatchObject({
       length: 200,
       width: 50,
     });
@@ -91,12 +77,8 @@ describe('interior cutlist generators', () => {
       carcassMaterial: '16MM - HDHMR - H/W',
       backingMaterial: '9MM - HDHMR - H/W',
     });
-    expect(rows.find((row) => row.code === 'WR-LV')?.material).toBe(
-      '18 mm 16MM - HDHMR - H/W',
-    );
-    expect(rows.find((row) => row.code === 'WR-BP')?.material).toBe(
-      '6 mm 9MM - HDHMR - H/W',
-    );
+    expect(rows.find((row) => row.code === 'WR-LV')?.material).toBe('18 mm 16MM - HDHMR - H/W');
+    expect(rows.find((row) => row.code === 'WR-BP')?.material).toBe('6 mm 9MM - HDHMR - H/W');
   });
 
   it('packs panels into boards, records placements and rotates when required', () => {
@@ -162,24 +144,14 @@ describe('interior cutlist generators', () => {
       hardware: 'Hettich',
       finish: 'Acrylic',
     });
-    expect(
-      rows
-        .filter((row) => row.panel !== 'Back panel')
-        .every((row) => row.thickness === 12),
-    ).toBe(true);
+    expect(rows.filter((row) => row.panel !== 'Back panel').every((row) => row.thickness === 12)).toBe(true);
     expect(rows.find((row) => row.panel === 'Back panel')?.thickness).toBe(9);
     expect(rows.every((row) => row.backingThickness === 9)).toBe(true);
-    expect(rows.every((row) => row.innerLaminate === 'Grey laminate')).toBe(
-      true,
-    );
+    expect(rows.every((row) => row.innerLaminate === 'Grey laminate')).toBe(true);
     expect(rows.every((row) => row.innerLaminateThickness === 0.8)).toBe(true);
-    expect(rows.every((row) => row.outerLaminate === 'Walnut laminate')).toBe(
-      true,
-    );
+    expect(rows.every((row) => row.outerLaminate === 'Walnut laminate')).toBe(true);
     expect(rows.every((row) => row.outerLaminateThickness === 1.5)).toBe(true);
-    expect(rows.every((row) => row.laminateApplication === 'pre-cut')).toBe(
-      true,
-    );
+    expect(rows.every((row) => row.laminateApplication === 'pre-cut')).toBe(true);
     expect(rows.every((row) => !row.matchLaminateSides)).toBe(true);
     expect(rows.every((row) => row.construction === 'frame')).toBe(true);
     expect(rows.every((row) => row.hardware === 'Hettich')).toBe(true);
@@ -196,14 +168,8 @@ describe('interior cutlist generators', () => {
       600,
       DEFAULT_CUTLIST_OPTIONS,
     );
-    expect(instructions.hardwareItems.map((item) => item.type)).toContain(
-      'minifix',
-    );
-    expect(
-      instructions.machining.filter(
-        (item) => item.operation === 'Minifix cam hole',
-      ),
-    ).toHaveLength(4);
+    expect(instructions.hardwareItems.map((item) => item.type)).toContain('minifix');
+    expect(instructions.machining.filter((item) => item.operation === 'Minifix cam hole')).toHaveLength(4);
 
     const shelf = manufacturingForPanel(
       'wardrobe',
@@ -212,14 +178,8 @@ describe('interior cutlist generators', () => {
       560,
       DEFAULT_CUTLIST_OPTIONS,
     );
-    expect(
-      shelf.machining.filter(
-        (item) => item.operation === 'Minifix connector hole',
-      ),
-    ).toHaveLength(2);
-    expect(
-      shelf.machining.filter((item) => item.operation === 'Shelf pin hole'),
-    ).toHaveLength(4);
+    expect(shelf.machining.filter((item) => item.operation === 'Minifix connector hole')).toHaveLength(2);
+    expect(shelf.machining.filter((item) => item.operation === 'Shelf pin hole')).toHaveLength(4);
 
     const shutter = manufacturingForPanel(
       'wardrobe',
@@ -229,42 +189,25 @@ describe('interior cutlist generators', () => {
       DEFAULT_CUTLIST_OPTIONS,
     );
     expect(shutter.hardwareItems.map((item) => item.type)).toContain('hinge');
-    expect(
-      shutter.machining.filter((item) => item.operation === 'Hinge cup hole'),
-    ).toHaveLength(3);
+    expect(shutter.machining.filter((item) => item.operation === 'Hinge cup hole')).toHaveLength(3);
   });
 
   it('emits configurable edge-band sides, grooves and hole dimensions', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
-    const panel = createCutlistPanel(
-      item,
-      'Side panel',
-      'WR-LV',
-      2100,
-      600,
-      1,
-      1,
-      {
-        edgeBandingPreset: 'lengths',
-        edgeBandingMaterial: 'CARCASS EDGE BAND 0.8',
-        groovePreset: 'groove-2side',
-        grooveDepth: 6,
-        grooveWidth: 4,
-        grooveOffset: 12,
-        minifixCamDiameter: 20,
-        minifixCamDepth: 14,
-      },
-    );
+    const panel = createCutlistPanel(item, 'Side panel', 'WR-LV', 2100, 600, 1, 1, {
+      edgeBandingPreset: 'lengths',
+      edgeBandingMaterial: 'CARCASS EDGE BAND 0.8',
+      groovePreset: 'groove-2side',
+      grooveDepth: 6,
+      grooveWidth: 4,
+      grooveOffset: 12,
+      minifixCamDiameter: 20,
+      minifixCamDepth: 14,
+    });
     expect(panel.edge).toContain('L1/L2');
     expect(panel.edge).not.toContain('W1/W2');
-    expect(
-      panel.machining.filter((operation) => operation.operation === 'Groove'),
-    ).toHaveLength(2);
-    expect(
-      panel.machining.find(
-        (operation) => operation.operation === 'Minifix cam hole',
-      ),
-    ).toMatchObject({
+    expect(panel.machining.filter((operation) => operation.operation === 'Groove')).toHaveLength(2);
+    expect(panel.machining.find((operation) => operation.operation === 'Minifix cam hole')).toMatchObject({
       diameter: 20,
       depth: 14,
     });
@@ -319,18 +262,9 @@ describe('interior cutlist generators', () => {
 
   it('keeps fixed grain panels from being rotated during optimization', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
-    const panel = createCutlistPanel(
-      item,
-      'Grain test',
-      'GRAIN-01',
-      1100,
-      500,
-      1,
-      1,
-      {
-        grain: 'length',
-      },
-    );
+    const panel = createCutlistPanel(item, 'Grain test', 'GRAIN-01', 1100, 500, 1, 1, {
+      grain: 'length',
+    });
     const layouts = optimizeBoardLayout([panel], BOARD_SIZES[0]!);
     expect(layouts[0]?.placements[0]?.rotated).toBe(false);
   });
@@ -352,14 +286,12 @@ describe('interior cutlist generators', () => {
       slidingDoorCount: 3,
       slidingDoorOverlap: 16,
     });
-    expect(
-      two.filter((row) => row.code.startsWith('WR-SH-')).map((row) => row.code),
-    ).toEqual(['WR-SH-1', 'WR-SH-2']);
-    expect(
-      three
-        .filter((row) => row.code.startsWith('WR-SH-'))
-        .map((row) => row.code),
-    ).toEqual(['WR-SH-1', 'WR-SH-2', 'WR-SH-3']);
+    expect(two.filter((row) => row.code.startsWith('WR-SH-')).map((row) => row.code)).toEqual([
+      'WR-SH-1', 'WR-SH-2',
+    ]);
+    expect(three.filter((row) => row.code.startsWith('WR-SH-')).map((row) => row.code)).toEqual([
+      'WR-SH-1', 'WR-SH-2', 'WR-SH-3',
+    ]);
     expect(two.find((row) => row.code === 'WR-SH-1')?.width).toBe(608);
     expect(three.find((row) => row.code === 'WR-SH-1')?.width).toBe(411);
   });
@@ -373,11 +305,7 @@ describe('interior cutlist generators', () => {
       slidingDummyLength: 1964,
       slidingDummyWidth: 98,
     });
-    expect(
-      sliding.filter(
-        (row) => row.panel === 'Sliding shutter dummy / track rail',
-      ),
-    ).toHaveLength(2);
+    expect(sliding.filter((row) => row.panel === 'Sliding shutter dummy / track rail')).toHaveLength(2);
     expect(sliding.find((row) => row.code === 'WR-SL-DUMMY-1')).toMatchObject({
       length: 1964,
       width: 98,
@@ -388,9 +316,7 @@ describe('interior cutlist generators', () => {
       pattiLength: 2376,
       pattiHeight: 100,
     });
-    expect(
-      patti.filter((row) => row.panel === 'Patti / loft rail'),
-    ).toHaveLength(2);
+    expect(patti.filter((row) => row.panel === 'Patti / loft rail')).toHaveLength(2);
     expect(patti[0]).toMatchObject({
       code: 'WARDROBE-PATTI-1',
       length: 2376,
@@ -407,9 +333,7 @@ describe('interior cutlist generators', () => {
       unitVariant: 'frame',
       framePattaWidth: 100,
     });
-    expect(
-      framePattas.filter((row) => row.panel.startsWith('Frame patta')),
-    ).toHaveLength(4);
+    expect(framePattas.filter((row) => row.panel.startsWith('Frame patta'))).toHaveLength(4);
 
     const top = cutlistPanels(item, item.defaults, 1, {
       unitVariant: 'top_extended',
@@ -419,11 +343,7 @@ describe('interior cutlist generators', () => {
     });
     expect(top.find((row) => row.code === 'LF-TOP')?.width).toBe(680);
     expect(top.filter((row) => row.code.startsWith('LF-SH-R'))).toHaveLength(6);
-    expect(
-      top
-        .filter((row) => row.code.startsWith('LF-SH-R'))
-        .every((row) => row.length === 193),
-    ).toBe(true);
+    expect(top.filter((row) => row.code.startsWith('LF-SH-R')).every((row) => row.length === 193)).toBe(true);
   });
 
   it('generates a real corner unit instead of a rectangular box', () => {
@@ -439,39 +359,22 @@ describe('interior cutlist generators', () => {
       fullFixedShelfCount: 1,
     };
     const panels = cutlistPanels(item, item.defaults, 1, options);
-    expect(panels.map((row) => row.code)).toEqual(
-      expect.arrayContaining([
-        'WR-COR-LV',
-        'WR-COR-RV',
-        'WR-COR-L-TOP',
-        'WR-COR-R-TOP',
-        'WR-COR-L-BOT',
-        'WR-COR-R-BOT',
-        'WR-COR-BP-L',
-        'WR-COR-BP-R',
-        'WR-COR-POST',
-        'WR-COR-SH-1',
-        'WR-COR-SH-2',
-      ]),
-    );
-    expect(
-      panels
-        .filter((row) => row.panel.toLowerCase().includes('back panel'))
-        .every((row) => row.thickness === 6),
-    ).toBe(true);
+    expect(panels.map((row) => row.code)).toEqual(expect.arrayContaining([
+      'WR-COR-LV', 'WR-COR-RV', 'WR-COR-L-TOP', 'WR-COR-R-TOP',
+      'WR-COR-L-BOT', 'WR-COR-R-BOT', 'WR-COR-BP-L', 'WR-COR-BP-R',
+      'WR-COR-POST', 'WR-COR-SH-1', 'WR-COR-SH-2',
+    ]));
+    expect(panels.filter((row) => row.panel.toLowerCase().includes('back panel')).every((row) => row.thickness === 6)).toBe(true);
     const shelves = cutlistShelfPanels(item, item.defaults, 1, options);
-    expect(shelves.map((row) => row.code)).toEqual([
-      'WR-COR-SF-L-1',
-      'WR-COR-SF-R-1',
-    ]);
+    expect(shelves.map((row) => row.code)).toEqual(['WR-COR-SF-L-1', 'WR-COR-SF-R-1']);
   });
 
   it('creates one small label per optimized cut piece', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
     const panels = [
       ...cutlistPanels(item, item.defaults, 1, {
-        laminateApplication: 'post-cut',
-        matchLaminateSides: true,
+      laminateApplication: 'post-cut',
+      matchLaminateSides: true,
       }),
       ...cutlistShelfPanels(item, item.defaults, 1, {
         laminateApplication: 'post-cut',
@@ -482,12 +385,8 @@ describe('interior cutlist generators', () => {
       optimizeBoardLayout(panels, BOARD_SIZES[0]!),
     );
     expect(labels).toHaveLength(11);
-    expect(
-      labels.every((label) => label.laminateApplication === 'post-cut'),
-    ).toBe(true);
-    expect(labels.every((label) => label.dimensions.endsWith(' mm'))).toBe(
-      true,
-    );
+    expect(labels.every((label) => label.laminateApplication === 'post-cut')).toBe(true);
+    expect(labels.every((label) => label.dimensions.endsWith(' mm'))).toBe(true);
   });
 
   it('supports single panels and drawer channel deductions', () => {
@@ -528,23 +427,15 @@ describe('interior cutlist generators', () => {
       fullFixedShelfCount: 2,
       fullLooseShelfCount: 1,
     });
-    expect(
-      shelves.filter((row) => row.panel === 'Full fixed shelf'),
-    ).toHaveLength(2);
-    expect(
-      shelves.filter((row) => row.panel === 'Full loose shelf'),
-    ).toHaveLength(1);
+    expect(shelves.filter((row) => row.panel === 'Full fixed shelf')).toHaveLength(2);
+    expect(shelves.filter((row) => row.panel === 'Full loose shelf')).toHaveLength(1);
     expect(shelves).toHaveLength(3);
 
-    const platform = CUTLIST_ITEMS.find(
-      (entry) => entry.key === 'kitchen_platform',
-    )!;
+    const platform = CUTLIST_ITEMS.find((entry) => entry.key === 'kitchen_platform')!;
     const panels = cutlistPanels(platform, platform.defaults, 1, {
       platformDividerCount: 4,
     });
-    expect(
-      panels.filter((row) => row.panel === 'Platform divider'),
-    ).toHaveLength(4);
+    expect(panels.filter((row) => row.panel === 'Platform divider')).toHaveLength(4);
   });
 
   it('applies saved laminate, grain and panel clearance settings', () => {
@@ -591,12 +482,8 @@ describe('interior cutlist generators', () => {
     };
     const shelves = cutlistShelfPanels(item, item.defaults, 1, options);
     const drawers = cutlistDrawerPanels(item, item.defaults, 1, options);
-    expect(
-      shelves.filter((row) => row.panel === 'Full fixed shelf'),
-    ).toHaveLength(2);
-    expect(
-      shelves.filter((row) => row.panel === 'Half shelf vertical support'),
-    ).toHaveLength(2);
+    expect(shelves.filter((row) => row.panel === 'Full fixed shelf')).toHaveLength(2);
+    expect(shelves.filter((row) => row.panel === 'Half shelf vertical support')).toHaveLength(2);
     expect(drawers.map((row) => row.panel)).toContain('Drawer fascia');
     expect(drawers).toHaveLength(5);
   });

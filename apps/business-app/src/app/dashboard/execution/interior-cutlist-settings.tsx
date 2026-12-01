@@ -81,10 +81,8 @@ export function InteriorCutlistSettings() {
       const draft = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as {
         buildOptions?: Partial<CutlistBuildOptions>;
       } | null;
-      if (draft?.buildOptions) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrate the browser-only draft after SSR.
+      if (draft?.buildOptions)
         setOptions(resolveCutlistOptions(draft.buildOptions));
-      }
     } catch {
       // Ignore a corrupt browser draft and keep the production defaults.
     }
@@ -145,9 +143,6 @@ export function InteriorCutlistSettings() {
     <main className="erp-page interior-cutlist-page interior-cutlist-settings-page">
       <header className="interior-cutlist-hero">
         <div className="interior-cutlist-hero-copy">
-          <p className="boq-register-eyebrow">
-            BOQ &amp; Estimating / Interior
-          </p>
           <h1>Cutlist Settings</h1>
           <p>
             Configure factory deductions, materials, door systems, labels and

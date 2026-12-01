@@ -15,8 +15,7 @@ export type MachiningOperation = {
 };
 
 export type HardwareInstruction = {
-  type:
-    'minifix' | 'dowel' | 'hinge' | 'drawer' | 'screw' | 'shelf_pin' | 'frame';
+  type: 'minifix' | 'dowel' | 'hinge' | 'drawer' | 'screw' | 'shelf_pin' | 'frame';
   name: string;
   quantity: number;
   notes: string;
@@ -72,8 +71,7 @@ export function manufacturingForPanel(
   const isShutter = panelName.toLowerCase().includes('shutter');
   const isSide = panelName.toLowerCase().includes('side');
   const isShelf = panelName.toLowerCase().includes('shelf');
-  const isTopBottom =
-    panelName.toLowerCase().includes('top') ||
+  const isTopBottom = panelName.toLowerCase().includes('top') ||
     panelName.toLowerCase().includes('bottom');
 
   if (isSide || isTopBottom || isShelf) {
@@ -87,20 +85,12 @@ export function manufacturingForPanel(
       );
     }
     for (let index = 0; index < camCount; index += 1) {
-      const x =
-        camCount === 4
-          ? index % 2 === 0
-            ? 80
-            : Math.max(80, length - 80)
-          : index === 0
-            ? 80
-            : Math.max(80, length - 80);
-      const y =
-        camCount === 4
-          ? index < 2
-            ? 80
-            : Math.max(80, width - 80)
-          : width / 2;
+      const x = camCount === 4
+        ? index % 2 === 0 ? 80 : Math.max(80, length - 80)
+        : index === 0 ? 80 : Math.max(80, length - 80);
+      const y = camCount === 4
+        ? index < 2 ? 80 : Math.max(80, width - 80)
+        : width / 2;
       machining.push(
         drill(
           'Minifix cam hole',
@@ -152,31 +142,14 @@ export function manufacturingForPanel(
     );
     for (const position of [
       [options.holeEdgeOffset, options.holeEdgeOffset],
-      [
-        options.holeEdgeOffset,
-        Math.max(options.holeEdgeOffset, width - options.holeEdgeOffset),
-      ],
-      [
-        Math.max(options.holeEdgeOffset, length - options.holeEdgeOffset),
-        options.holeEdgeOffset,
-      ],
-      [
-        Math.max(options.holeEdgeOffset, length - options.holeEdgeOffset),
-        Math.max(options.holeEdgeOffset, width - options.holeEdgeOffset),
-      ],
+      [options.holeEdgeOffset, Math.max(options.holeEdgeOffset, width - options.holeEdgeOffset)],
+      [Math.max(options.holeEdgeOffset, length - options.holeEdgeOffset), options.holeEdgeOffset],
+      [Math.max(options.holeEdgeOffset, length - options.holeEdgeOffset), Math.max(options.holeEdgeOffset, width - options.holeEdgeOffset)],
     ]) {
       const x = position[0] ?? 0;
       const y = position[1] ?? 0;
       machining.push(
-        drill(
-          'Shelf pin hole',
-          x,
-          y,
-          options.shelfPinDiameter,
-          options.shelfPinDepth,
-          'front',
-          `System ${options.system32Pitch} shelf support pattern`,
-        ),
+        drill('Shelf pin hole', x, y, options.shelfPinDiameter, options.shelfPinDepth, 'front', `System ${options.system32Pitch} shelf support pattern`),
       );
     }
   }
@@ -189,10 +162,9 @@ export function manufacturingForPanel(
       hingeCount,
       '35 mm hinge cup; confirm cup depth and mounting plate before drilling.',
     );
-    const positions =
-      hingeCount === 3
-        ? [100, length / 2, Math.max(100, length - 100)]
-        : [100, Math.max(100, length - 100)];
+    const positions = hingeCount === 3
+      ? [100, length / 2, Math.max(100, length - 100)]
+      : [100, Math.max(100, length - 100)];
     for (const y of positions) {
       machining.push(
         drill(
@@ -211,64 +183,39 @@ export function manufacturingForPanel(
   }
 
   if (panelName.toLowerCase().includes('drawer')) {
-    addHardware(
-      'drawer',
-      `${options.hardware} drawer connector`,
-      2,
-      'Use drawer-system drilling template.',
-    );
+    addHardware('drawer', `${options.hardware} drawer connector`, 2, 'Use drawer-system drilling template.');
     machining.push(
       drill('Drawer front connector', 80, width / 2, 5, 12, 'back'),
-      drill(
-        'Drawer front connector',
-        Math.max(80, length - 80),
-        width / 2,
-        5,
-        12,
-        'back',
-      ),
+      drill('Drawer front connector', Math.max(80, length - 80), width / 2, 5, 12, 'back'),
     );
   }
 
   if (options.construction === 'frame' && (isSide || isTopBottom)) {
-    addHardware(
-      'frame',
-      'Frame joint screw',
-      4,
-      'Frame-work joint; confirm screw specification with workshop.',
-    );
+    addHardware('frame', 'Frame joint screw', 4, 'Frame-work joint; confirm screw specification with workshop.');
   }
 
   if (itemKey === 'kitchen_base' && isSide) {
-    addHardware(
-      'screw',
-      'Wall/carcass screw',
-      2,
-      'Kitchen base fixing allowance.',
-    );
+    addHardware('screw', 'Wall/carcass screw', 2, 'Kitchen base fixing allowance.');
   }
 
   if (options.groovePreset !== 'none') {
     const grooveLength = Math.max(0, length - 2 * options.grooveOffset);
-    const faces =
-      options.groovePreset === 'groove-2side'
-        ? (['back', 'front'] as const)
-        : options.groovePreset === 'groove-side'
-          ? (['left'] as const)
-          : (['back'] as const);
+    const faces = options.groovePreset === 'groove-2side'
+      ? (['back', 'front'] as const)
+      : options.groovePreset === 'groove-side'
+        ? (['left'] as const)
+        : (['back'] as const);
     for (const face of faces) {
       machining.push({
         type: 'groove',
-        operation:
-          options.groovePreset === 'half-groove' ? 'Half groove' : 'Groove',
+        operation: options.groovePreset === 'half-groove' ? 'Half groove' : 'Groove',
         face,
         x: Math.round(options.grooveOffset),
         y: Math.round(width / 2),
         depth: options.grooveDepth,
         length: Math.round(grooveLength),
         tool: `${options.grooveWidth} mm router`,
-        notes:
-          'Confirm groove side, width and depth against the board and hardware template before production.',
+        notes: 'Confirm groove side, width and depth against the board and hardware template before production.',
       });
     }
   }

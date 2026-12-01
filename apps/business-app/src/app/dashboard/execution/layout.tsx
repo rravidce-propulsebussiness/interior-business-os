@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { activeOrganization, pageServices } from '@business-os/auth/server';
 import { OwnerShell } from '../owner-shell';
@@ -52,19 +51,7 @@ export default async function ExecutionLayout({
         (item) => item.href === '/dashboard/work',
       )}
     >
-      <div className="execution-workspace">
-        <nav
-          aria-label="Construction workspace navigation"
-          className="erp-crumbs"
-        >
-          <Link href="/dashboard">Business OS</Link>
-          <span aria-hidden="true">/</span>
-          <Link href="/dashboard/execution">Construction ERP</Link>
-          <span aria-hidden="true">/</span>
-          <Link href="/dashboard/execution/boq">BOQ &amp; Estimating</Link>
-        </nav>
-        {children}
-      </div>
+      <div className="execution-workspace">{children}</div>
     </OwnerShell>
   );
 }

@@ -2,6 +2,8 @@ import { executionServices } from '../service';
 import { activeOrganization, pageServices } from '@business-os/auth/server';
 import { canAccess } from '@business-os/auth';
 import { executionModules } from '@business-os/core/execution';
+import { redirect } from 'next/navigation';
+import { boqWorkflowVisibility } from '../../owner-workspace-navigation';
 import {
   InteriorCutlistWorkspace,
   type InteriorProjectChoice,
@@ -13,12 +15,18 @@ export default async function InteriorCutlistPage() {
   let s: Awaited<ReturnType<typeof executionServices>>;
   try {
     s = await executionServices('estimate.view', true);
+    const workflow = boqWorkflowVisibility(s.context);
+    if (workflow.showConstruction && !workflow.showInterior)
+      redirect('/dashboard/execution/boq');
   } catch (error) {
     // Cutlist generation is browser-local. If only the shared execution
     // metadata setup is unavailable, reopen the workspace after independently
     // verifying the signed-in user and the same estimate/projects access.
     await pageServices();
     const context = await activeOrganization();
+    const workflow = boqWorkflowVisibility(context);
+    if (workflow.showConstruction && !workflow.showInterior)
+      redirect('/dashboard/execution/boq');
     const canView = Boolean(
       context &&
       canAccess(context, {

@@ -559,9 +559,6 @@ export function InteriorCutlistWorkspace({
     >
       <header className="interior-cutlist-hero">
         <div className="interior-cutlist-hero-copy">
-          <p className="boq-register-eyebrow">
-            BOQ &amp; Estimating / Interior
-          </p>
           <h1>Interior Cutlist</h1>
           <p>
             Prepare cabinet panel schedules from the same Business OS workspace.
@@ -569,7 +566,7 @@ export function InteriorCutlistWorkspace({
         </div>
         <div className="interior-cutlist-actions">
           <Link className="erp-button" href="/dashboard/execution/boq">
-            ← BOQ &amp; Estimating
+            ← BOQ
           </Link>
           <Link
             className="erp-button"
