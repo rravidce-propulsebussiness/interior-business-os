@@ -94,15 +94,12 @@ export async function refreshSessionWithRewrite(
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   // The Meta SDK needs a cross-origin login bridge only on the WhatsApp
   // connection page. Keep those origins out of the rest of the workspace CSP.
-  const pathname = rewriteTarget?.pathname ?? request.nextUrl.pathname;
-  const isWhatsAppSignupPage = pathname === '/dashboard/whatsapp';
-  const isWorkspace =
-    pathname === '/dashboard' || pathname.startsWith('/dashboard/');
+  const isWhatsAppSignupPage =
+    request.nextUrl.pathname === '/dashboard/whatsapp';
   const policy = adminContentSecurityPolicy(
     nonce,
     process.env.NODE_ENV === 'development',
     isWhatsAppSignupPage,
-    isWorkspace ? process.env.NEXT_PUBLIC_SUPABASE_URL : undefined,
   );
   request.headers.set('x-request-id', requestId);
   request.headers.set('x-nonce', nonce);
@@ -180,7 +177,23 @@ export async function refreshSessionWithRewrite(
       `[Business OS] Next proxy requesting authenticated session for ${request.nextUrl.pathname}.`,
     );
   try {
-    await client.auth.getClaims();
+    const { data } = await client.auth.getClaims();
+    // getClaims() returns no claims for a missing session without throwing.
+    // Redirect protected document requests here instead of allowing a nested
+    // server layout to throw UNAUTHENTICATED during rendering.
+    if (
+      !data?.claims &&
+      (request.nextUrl.pathname === '/dashboard' ||
+        request.nextUrl.pathname.startsWith('/dashboard/'))
+    ) {
+      return protect(
+        authRecoveryResponse(
+          request,
+          responseForRequest,
+          authCookieNames(request),
+        ),
+      );
+    }
   } catch (error) {
     if (!isRecoverableAuthError(error)) throw error;
     console.warn(

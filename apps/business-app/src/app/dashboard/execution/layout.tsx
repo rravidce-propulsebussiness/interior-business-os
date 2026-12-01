@@ -24,9 +24,13 @@ export default async function ExecutionLayout({
 }: {
   children: ReactNode;
 }) {
+  // Authenticate before resolving tenant context. An expired session makes
+  // activeOrganization() throw UNAUTHENTICATED; pageServices() owns the
+  // redirect boundary so that this layout never renders the generic error
+  // page for a normal sign-in expiry.
+  const s = await pageServices();
   const context = await activeOrganization();
   if (!context) return <>{children}</>;
-  const s = await pageServices();
   const { data: org } = await s.client
     .from('organizations')
     .select('name')
