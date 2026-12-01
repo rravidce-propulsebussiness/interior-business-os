@@ -1,4 +1,7 @@
 import { executionServices } from '../service';
+import { activeOrganization, pageServices } from '@business-os/auth/server';
+import { canAccess } from '@business-os/auth';
+import { executionModules } from '@business-os/core/execution';
 import {
   InteriorCutlistWorkspace,
   type InteriorProjectChoice,
@@ -7,7 +10,38 @@ import {
 export const dynamic = 'force-dynamic';
 
 export default async function InteriorCutlistPage() {
-  const s = await executionServices('estimate.view', true);
+  let s: Awaited<ReturnType<typeof executionServices>>;
+  try {
+    s = await executionServices('estimate.view', true);
+  } catch (error) {
+    // Cutlist generation is browser-local. If only the shared execution
+    // metadata setup is unavailable, reopen the workspace after independently
+    // verifying the signed-in user and the same estimate/projects access.
+    await pageServices();
+    const context = await activeOrganization();
+    const canView = Boolean(
+      context &&
+        canAccess(context, {
+          organizationId: context.organizationId,
+          permission: 'estimate.view',
+          moduleKey: 'projects',
+        }) &&
+        executionModules('estimate.view').every((module) =>
+          context.entitlements.includes(module),
+        ),
+    );
+    if (!context || !canView) throw error;
+    return (
+      <InteriorCutlistWorkspace
+        canCreate={canAccess(context, {
+          organizationId: context.organizationId,
+          permission: 'estimate.create',
+          moduleKey: 'projects',
+        })}
+        projectChoices={[]}
+      />
+    );
+  }
   const db = s.client;
   const [projectsResult, leadsResult] = await Promise.all([
     db
@@ -45,21 +79,14 @@ export default async function InteriorCutlistPage() {
   // factory cutlist. If RLS or a partially migrated tenant blocks an optional
   // lookup, keep the workspace usable with manual project fields.
   const customers = new Map(
-    (
-      (customersResult.error ? [] : customersResult.data || []) as {
-        id: string;
-        display_name: string;
-        phone: string | null;
-      }[]
-    ).map((customer) => [customer.id, customer.display_name]),
+    ((customersResult.error ? [] : customersResult.data || []) as { id: string; display_name: string; phone: string | null }[]).map(
+      (customer) => [customer.id, customer.display_name],
+    ),
   );
   const customerPhones = new Map(
-    (
-      (customersResult.error ? [] : customersResult.data || []) as {
-        id: string;
-        phone: string | null;
-      }[]
-    ).map((customer) => [customer.id, customer.phone || '']),
+    ((customersResult.error ? [] : customersResult.data || []) as { id: string; phone: string | null }[]).map(
+      (customer) => [customer.id, customer.phone || ''],
+    ),
   );
   const projectChoices: InteriorProjectChoice[] = [
     ...projects.map((project) => ({
@@ -67,26 +94,20 @@ export default async function InteriorCutlistPage() {
       kind: 'project' as const,
       label: `${project.name}${project.code ? ` · ${project.code}` : ''}${project.customer_id && customers.get(project.customer_id) ? ` · ${customers.get(project.customer_id)}` : ''}`,
       projectName: project.name,
-      customerName: project.customer_id
-        ? customers.get(project.customer_id) || ''
-        : '',
+      customerName: project.customer_id ? customers.get(project.customer_id) || '' : '',
       leadName: '',
       code: project.code || '',
-      phone: project.customer_id
-        ? customerPhones.get(project.customer_id) || ''
-        : '',
+      phone: project.customer_id ? customerPhones.get(project.customer_id) || '' : '',
       address: '',
     })),
-    ...(
-      (leadsResult.data || []) as {
-        id: string;
-        name: string;
-        lead_number: string | null;
-        phone: string | null;
-        location: string | null;
-        converted_project_id: string | null;
-      }[]
-    ).map((lead) => ({
+    ...((leadsResult.data || []) as {
+      id: string;
+      name: string;
+      lead_number: string | null;
+      phone: string | null;
+      location: string | null;
+      converted_project_id: string | null;
+    }[]).map((lead) => ({
       id: `lead:${lead.id}`,
       kind: 'lead' as const,
       label: `Lead · ${lead.name}${lead.lead_number ? ` · ${lead.lead_number}` : ''}`,
