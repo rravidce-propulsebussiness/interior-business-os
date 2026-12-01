@@ -23,6 +23,7 @@ const KEY_PATH = '/api/edge-cache-key';
 const encoder = new TextEncoder();
 const PRIVATE = 'private, no-store, no-transform';
 const KEY_PATTERN = /^[a-zA-Z0-9._-]{1,80}:[0-9a-f-]{36}:(true|false)$/;
+const PLATFORM_PATH = /^\/(?:api|dashboard|auth|admin|login|register)(?:\/|$)/;
 
 function validDnsHostname(hostname) {
   if (!hostname || hostname.length > 253 || hostname.includes('..'))
@@ -212,6 +213,15 @@ const worker = {
     const host = input.hostname.toLowerCase();
     if (!routableHostname(host))
       return new Response('Not found', { status: 404 });
+    // This worker is only a public-website gateway. Never forward platform
+    // routes through signedRequest(), which intentionally removes cookies and
+    // Authorization headers. This protects dashboard sessions if a broad
+    // Cloudflare route is accidentally applied to a customer hostname.
+    if (PLATFORM_PATH.test(input.pathname))
+      return new Response('Not found', {
+        status: 404,
+        headers: { 'cache-control': PRIVATE },
+      });
     const secret = env.BUSINESS_OS_PUBLIC_EDGE_SECRET;
     if (!secret || secret.length < 40)
       return new Response('Public website gateway not configured', {
