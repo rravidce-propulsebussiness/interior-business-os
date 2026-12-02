@@ -78,7 +78,8 @@ describe('manual BOQ presentation', () => {
   });
   it('uses shared navigation and scoped styles for execution routes', () => {
     const layout = read('./layout.tsx');
-    expect(layout).toContain('<OwnerShell');
+    expect(layout).toContain('<ExecutionShell');
+    expect(read('./execution-shell.tsx')).toContain('<OwnerShell');
     expect(layout).toContain('ownerWorkspaceNavigation(context)');
     expect(layout).toContain('className="execution-workspace"');
     expect(read('./execution-premium.css')).toContain('.execution-workspace');

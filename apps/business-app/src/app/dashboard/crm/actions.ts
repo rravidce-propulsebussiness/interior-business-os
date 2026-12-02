@@ -76,7 +76,9 @@ export async function runCrmCommand(
 ): Promise<{ message: string; id?: string }> {
   try {
     const { action, ...value } = crmCommandSchema.parse(input);
-    const s = await crmServices();
+    const s = await crmServices(
+      action === 'delete' ? 'lead.manage' : 'lead.view',
+    );
     const id = await s.crm.command(action, value);
     revalidatePath('/dashboard', 'layout');
     return { message: 'Updated.', id };

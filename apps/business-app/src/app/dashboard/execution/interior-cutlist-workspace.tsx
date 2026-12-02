@@ -1,6 +1,13 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import type { InteriorDraft } from './interior-project';
+import { recoverInteriorDraft } from './interior-project-schema';
+import {
+  InteriorNavigation,
+  type InteriorTool,
+} from './interior-workspace-home';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
   CUTLIST_ITEMS,
@@ -27,38 +34,6 @@ import type {
 import { buildFactoryLabels } from './factory-labels';
 
 const STORAGE_KEY = 'business-os-interior-cutlist-v1';
-const INTERIOR_WIZARD_STEPS = [
-  {
-    number: 1,
-    title: 'Project & customer',
-    short: 'Project',
-    target: 'interior-step-cabinet',
-  },
-  {
-    number: 2,
-    title: 'Cabinet schedule',
-    short: 'Cabinets',
-    target: 'interior-step-cabinet',
-  },
-  {
-    number: 3,
-    title: 'Factory cutlist',
-    short: 'Cutlist',
-    target: 'interior-step-cutlist',
-  },
-  {
-    number: 4,
-    title: 'Hardware & CNC',
-    short: 'Machining',
-    target: 'interior-step-machining',
-  },
-  {
-    number: 5,
-    title: 'Board layouts & labels',
-    short: 'Production',
-    target: 'interior-step-layout',
-  },
-] as const;
 export type InteriorProjectChoice = {
   id: string;
   kind: 'project' | 'lead';
@@ -114,10 +89,24 @@ const DEFAULT_PANEL_CODES: Record<CutlistItemKey, string[]> = {
 export function InteriorCutlistWorkspace({
   canCreate,
   projectChoices = [],
+  initialDraft,
+  storageScope,
+  projectId,
+  tool = 'cabinets',
+  onSave,
 }: {
   canCreate: boolean;
   projectChoices?: readonly InteriorProjectChoice[];
+  initialDraft?: InteriorDraft;
+  storageScope?: string;
+  projectId?: string;
+  tool?: InteriorTool;
+  onSave?: (draft: InteriorDraft) => Promise<{ ok: boolean; message: string }>;
 }) {
+  const router = useRouter();
+  const storageKey = storageScope ? `${STORAGE_KEY}:${storageScope}` : null;
+  const [saving, setSaving] = useState(false);
+  const [saveMessage, setSaveMessage] = useState('');
   const [projectName, setProjectName] = useState('Interior project');
   const [selectedProjectId, setSelectedProjectId] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -153,7 +142,6 @@ export function InteriorCutlistWorkspace({
   const [allowRotation, setAllowRotation] = useState(true);
   const [labelPrintMode, setLabelPrintMode] = useState(false);
   const [cutlistPrintMode, setCutlistPrintMode] = useState(false);
-  const [activeStep, setActiveStep] = useState(1);
   const item = useMemo(
     () =>
       CUTLIST_ITEMS.find((entry) => entry.key === itemKey) ?? CUTLIST_ITEMS[0]!,
@@ -182,28 +170,27 @@ export function InteriorCutlistWorkspace({
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') as {
-        projectName?: string;
-        selectedProjectId?: string;
-        customerName?: string;
-        leadName?: string;
-        projectCode?: string;
-        contactPhone?: string;
-        siteAddress?: string;
-        panels?: CutlistPanel[];
-        buildOptions?: Partial<CutlistBuildOptions>;
-      } | null;
+      const saved = recoverInteriorDraft(
+        () => (storageKey ? localStorage.getItem(storageKey) : null),
+        initialDraft,
+      );
       if (saved?.projectName) {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrate the browser-only draft after SSR.
         setProjectName(saved.projectName);
       }
-      if (saved?.selectedProjectId)
+      if (
+        saved?.selectedProjectId &&
+        projectChoices.some((choice) => choice.id === saved.selectedProjectId)
+      )
         setSelectedProjectId(saved.selectedProjectId);
       if (saved?.customerName) setCustomerName(saved.customerName);
       if (saved?.leadName) setLeadName(saved.leadName);
       if (saved?.projectCode) setProjectCode(saved.projectCode);
       if (saved?.contactPhone) setContactPhone(saved.contactPhone);
       if (saved?.siteAddress) setSiteAddress(saved.siteAddress);
+      if (saved?.boardKey) setBoardKey(saved.boardKey);
+      if (typeof saved?.allowRotation === 'boolean')
+        setAllowRotation(saved.allowRotation);
       if (Array.isArray(saved?.panels)) {
         setPanels(saved.panels);
       }
@@ -222,25 +209,34 @@ export function InteriorCutlistWorkspace({
     } finally {
       setDraftLoaded(true);
     }
-  }, []);
+  }, [storageKey, initialDraft, projectChoices]);
 
   useEffect(() => {
-    if (!draftLoaded) return;
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        projectName,
-        selectedProjectId,
-        customerName,
-        leadName,
-        projectCode,
-        contactPhone,
-        siteAddress,
-        panels,
-        buildOptions,
-      }),
-    );
+    if (!draftLoaded || !storageKey) return;
+    try {
+      localStorage.setItem(
+        storageKey,
+        JSON.stringify({
+          projectName,
+          selectedProjectId,
+          customerName,
+          leadName,
+          projectCode,
+          contactPhone,
+          siteAddress,
+          panels,
+          buildOptions,
+          boardKey,
+          allowRotation,
+        }),
+      );
+    } catch {
+      /* Saving to the company database remains available. */
+    }
   }, [
+    storageKey,
+    boardKey,
+    allowRotation,
     buildOptions,
     contactPhone,
     customerName,
@@ -265,18 +261,41 @@ export function InteriorCutlistWorkspace({
     setSiteAddress(choice.address);
   };
 
-  const goToStep = (step: number) => {
-    const next = INTERIOR_WIZARD_STEPS.find((entry) => entry.number === step);
-    if (!next) return;
-    setActiveStep(next.number);
-    window.setTimeout(() => {
-      document.getElementById(next.target)?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start',
-      });
-    }, 0);
+  const currentDraft = (): InteriorDraft => ({
+    projectName,
+    selectedProjectId,
+    customerName,
+    leadName,
+    projectCode,
+    contactPhone,
+    siteAddress,
+    panels,
+    buildOptions,
+    boardKey,
+    allowRotation,
+  });
+  const saveProject = async () => {
+    if (!onSave || !canCreate) return true;
+    setSaving(true);
+    setSaveMessage('');
+    try {
+      const result = await onSave(currentDraft());
+      setSaveMessage(result.message);
+      if (result.ok && storageKey) {
+        try {
+          localStorage.removeItem(storageKey);
+        } catch {
+          /* The project is saved even if browser storage is blocked. */
+        }
+      }
+      return result.ok;
+    } catch {
+      setSaveMessage('Project could not be saved. Please retry.');
+      return false;
+    } finally {
+      setSaving(false);
+    }
   };
-
   const chooseItem = (key: CutlistItemKey) => {
     const next = CUTLIST_ITEMS.find((entry) => entry.key === key)!;
     setItemKey(key);
@@ -553,21 +572,57 @@ export function InteriorCutlistWorkspace({
 
   return (
     <main
-      className={`erp-page interior-cutlist-page${
+      onClickCapture={(event) => {
+        const anchor = (event.target as HTMLElement).closest('a');
+        if (
+          !anchor ||
+          !onSave ||
+          !canCreate ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey ||
+          event.button !== 0
+        )
+          return;
+        const href = anchor.getAttribute('href');
+        if (!href?.startsWith('/dashboard/execution/cutlist')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!saving)
+          void saveProject().then((ok) => {
+            if (ok) router.push(href);
+          });
+      }}
+      className={`erp-page interior-cutlist-page${projectId ? ` interior-tool-page interior-tool-${tool}` : ''}${
         labelPrintMode ? ' interior-cutlist-print-labels' : ''
       }${cutlistPrintMode ? ' interior-cutlist-print-cutlist' : ''}`}
     >
       <header className="interior-cutlist-hero">
         <div className="interior-cutlist-hero-copy">
-          <h1>Interior Cutlist</h1>
+          <h1>
+            {projectId
+              ? `${projectName} · ${tool === 'boards' ? 'Board Layout' : tool === 'hardware' ? 'Hardware' : tool === 'labels' ? 'Labels' : tool === 'cutlist' ? 'Cutlist' : 'Cabinets'}`
+              : 'Interior Cutlist'}
+          </h1>
           <p>
             Prepare cabinet panel schedules from the same Business OS workspace.
           </p>
         </div>
         <div className="interior-cutlist-actions">
-          <Link className="erp-button" href="/dashboard/execution/boq">
-            ← BOQ
+          <Link className="erp-button" href="/dashboard/execution/cutlist">
+            Projects
           </Link>
+          {onSave && (
+            <button
+              type="button"
+              className="erp-button interior-hub-primary"
+              disabled={!canCreate || saving || !draftLoaded}
+              onClick={() => void saveProject()}
+            >
+              {saving ? 'Saving…' : 'Save Project'}
+            </button>
+          )}
           <Link
             className="erp-button"
             href="/dashboard/execution/cutlist/settings"
@@ -600,34 +655,22 @@ export function InteriorCutlistWorkspace({
           </button>
         </div>
       </header>
-      <nav
-        className="interior-cutlist-wizard-progress"
-        aria-label="Interior cutlist entry screens"
-      >
-        {INTERIOR_WIZARD_STEPS.map((step) => (
-          <button
-            key={step.number}
-            type="button"
-            className={
-              activeStep === step.number
-                ? 'selected'
-                : activeStep > step.number
-                  ? 'reviewed'
-                  : ''
-            }
-            aria-current={activeStep === step.number ? 'step' : undefined}
-            onClick={() => goToStep(step.number)}
+      {saveMessage && (
+        <p role="status" className="interior-save-message">
+          {saveMessage}
+        </p>
+      )}
+      {projectId && (
+        <>
+          <InteriorNavigation active={tool} projectId={projectId} />
+          <Link
+            className="interior-cabinets-link"
+            href={`/dashboard/execution/cutlist/${projectId}/cabinets`}
           >
-            <span>
-              {activeStep > step.number
-                ? '✓'
-                : String(step.number).padStart(2, '0')}
-            </span>
-            <strong>{step.short}</strong>
-            <small>{step.title}</small>
-          </button>
-        ))}
-      </nav>
+            Cabinets &amp; project details
+          </Link>
+        </>
+      )}
       <section className="interior-cutlist-layout">
         <div
           className="interior-cutlist-card interior-cutlist-config-card"
@@ -1619,7 +1662,10 @@ export function InteriorCutlistWorkspace({
           <div className="interior-cutlist-summary-kicker">PANEL SUMMARY</div>
           <span className="interior-cutlist-summary-number">{totalPanels}</span>
           <strong>Total panels</strong>
-          <small>{panels.length} cabinet entries · saved in this browser</small>
+          <small>
+            {panels.length} panel entries ·{' '}
+            {onSave ? 'Save Project to keep changes' : 'local draft'}
+          </small>
           <div className="interior-cutlist-summary-metrics">
             <div>
               <span>Boards required</span>
@@ -2009,6 +2055,7 @@ export function InteriorCutlistWorkspace({
       </section>
       <section
         className="interior-cutlist-label-sheet"
+        id="interior-step-labels"
         aria-label="Factory labels"
         style={
           {
@@ -2017,6 +2064,9 @@ export function InteriorCutlistWorkspace({
           } as CSSProperties
         }
       >
+        {tool === 'labels' && !factoryLabels.length && (
+          <p>Add panels on the Cabinets page to generate factory labels.</p>
+        )}
         {factoryLabels.map((label) => (
           <article className="interior-cutlist-label" key={label.id}>
             <div className="interior-cutlist-label-heading">

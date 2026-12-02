@@ -100,6 +100,7 @@ if (!initializeOnly) {
   // ending with ROLLBACK so demo fixtures are retained for later checks.
   assertionFile('test-data-reset');
   assertionFile('crm-history-retention');
+  assertionFile('interior-cutlist-and-lead-delete');
   assertionFile('client-payment-proof-approval');
   assertionFile('deployment');
   assertionFile('whatsapp-read-permissions');

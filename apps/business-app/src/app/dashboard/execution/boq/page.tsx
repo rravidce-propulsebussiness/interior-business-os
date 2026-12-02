@@ -17,6 +17,7 @@ import {
 } from '../boq-project-quote';
 import { boqWorkflowVisibility } from '../../owner-workspace-navigation';
 import { redirect } from 'next/navigation';
+import { belongsToBoqService } from '../boq-service-scope';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,43 +36,60 @@ export default async function ManualBoqPage({
   if (!workflow.showConstruction && workflow.showInterior)
     redirect('/dashboard/execution/cutlist');
   const db = s.client as unknown as SupabaseClient;
-  const [documentsResult, projectsResult, ratesResult] = await Promise.all([
-    db
-      .from('construction_boq_documents')
-      .select(
-        'id,title,status,project_id,quotation_revision_id,currency,version,document,updated_at',
-      )
-      .eq('organization_id', s.org)
-      .order('updated_at', { ascending: false })
-      .limit(100),
-    // Real projects only: quotation containers for leads that are not won
-    // yet (sales prospects) and removed projects are not BOQ projects.
-    db
-      .from('projects')
-      .select('id,name,code,customer_id')
-      .eq('organization_id', s.org)
-      .eq('is_sales_prospect', false)
-      .eq('removed_from_workspace', false)
-      .order('updated_at', { ascending: false })
-      .limit(200),
-    s.allowed('estimate.view_cost')
-      ? db
-          .from('construction_boq_rate_cards')
-          .select('rates')
-          .eq('organization_id', s.org)
-          .maybeSingle()
-      : Promise.resolve({ data: null, error: null }),
-  ]);
-  for (const result of [documentsResult, projectsResult, ratesResult])
+  const [documentsResult, projectsResult, ratesResult, industriesResult] =
+    await Promise.all([
+      db
+        .from('construction_boq_documents')
+        .select(
+          'id,title,status,project_id,quotation_revision_id,currency,version,document,updated_at',
+        )
+        .eq('organization_id', s.org)
+        .order('updated_at', { ascending: false })
+        .limit(100),
+      // Real projects only: quotation containers for leads that are not won
+      // yet (sales prospects) and removed projects are not BOQ projects.
+      db
+        .from('projects')
+        .select('id,name,code,customer_id,industry_id,project_type')
+        .eq('organization_id', s.org)
+        .eq('is_sales_prospect', false)
+        .eq('removed_from_workspace', false)
+        .order('updated_at', { ascending: false })
+        .limit(200),
+      s.allowed('estimate.view_cost')
+        ? db
+            .from('construction_boq_rate_cards')
+            .select('rates')
+            .eq('organization_id', s.org)
+            .maybeSingle()
+        : Promise.resolve({ data: null, error: null }),
+      db.from('industries').select('id,key'),
+    ]);
+  for (const result of [
+    documentsResult,
+    projectsResult,
+    ratesResult,
+    industriesResult,
+  ])
     if (result.error)
       throw new Error('BOQ workspace is temporarily unavailable.');
-  const projects = (projectsResult.data || []) as {
-    id: string;
-    name: string;
-    code: string;
-    customer_id: string | null;
-  }[];
+  const projects = (
+    (projectsResult.data || []) as {
+      id: string;
+      name: string;
+      code: string;
+      customer_id: string | null;
+      industry_id: string | null;
+      project_type: string;
+    }[]
+  ).filter((project) =>
+    belongsToBoqService(project, 'construction', industriesResult.data || []),
+  );
   const projectIds = projects.map((project) => project.id);
+  documentsResult.data = (documentsResult.data || []).filter(
+    (document) =>
+      document.project_id && projectIds.includes(document.project_id),
+  );
   const customerIds = [
     ...new Set(
       projects

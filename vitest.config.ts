@@ -93,6 +93,8 @@ export default defineConfig({
       'apps/business-app/src/app/dashboard/execution/boq-number-field.test.ts',
       'apps/business-app/src/app/dashboard/execution/boq-stage-builder.test.ts',
       'apps/business-app/src/app/dashboard/execution/interior-cutlist.test.ts',
+      'apps/business-app/src/app/dashboard/execution/boq-service-scope.test.ts',
+      'apps/business-app/src/app/dashboard/execution/interior-project-schema.test.ts',
       'apps/business-app/src/app/dashboard/settings/test-reset-actions.test.ts',
       'apps/business-app/src/app/dashboard/project-management/tasks/tasks-board.test.ts',
     ],
