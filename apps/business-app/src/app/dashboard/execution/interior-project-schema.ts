@@ -3,6 +3,7 @@ import type { InteriorDraft } from './interior-project';
 import {
   DEFAULT_CUTLIST_OPTIONS,
   type CutlistBuildOptions,
+  type CutlistPanel,
 } from './interior-cutlist';
 const text = z.string().max(2000);
 const number = z.number().finite().min(0).max(100000);
@@ -101,7 +102,8 @@ export const interiorPanelSchema = z.object({
   doorCount: number,
   hardwareItems: z.array(hardware).max(1000),
   machining: z.array(machining).max(1000),
-});
+}) as unknown as z.ZodType<CutlistPanel>;
+
 export const interiorDraftSchema = z
   .object({
     projectName: z.string().trim().min(1).max(200),
