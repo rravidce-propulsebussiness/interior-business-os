@@ -42,6 +42,13 @@ export function createCrmRepository(
       );
     },
     async command(action: string, input: Json) {
+      if (action === 'delete')
+        return crmResult(
+          await client.rpc('crm_delete_lead', {
+            p_organization_id: org,
+            p_input: input,
+          }),
+        ) as string;
       return crmResult(
         await client.rpc('crm_command', {
           p_organization_id: org,

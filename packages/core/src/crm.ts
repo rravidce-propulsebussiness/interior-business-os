@@ -111,6 +111,13 @@ export type CrmEntity = keyof typeof crmSchemas;
 export const crmCommandSchema = z.discriminatedUnion('action', [
   z
     .object({
+      action: z.literal('delete'),
+      id,
+      version: z.number().int().positive(),
+    })
+    .strict(),
+  z
+    .object({
       action: z.literal('assign'),
       id,
       version: z.number().int().positive(),

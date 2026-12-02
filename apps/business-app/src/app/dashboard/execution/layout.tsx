@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { activeOrganization, pageServices } from '@business-os/auth/server';
-import { OwnerShell } from '../owner-shell';
+import { ExecutionShell } from './execution-shell';
 import { ownerWorkspaceNavigation } from '../owner-workspace-navigation';
 import './execution-premium.css';
 import './boq-stage-builder.css';
@@ -12,6 +12,7 @@ import './boq-structural-concrete-card.css';
 import './boq-wizard-flow.css';
 import './boq-compact-fixes.css';
 import './interior-cutlist.css';
+import './interior-hub.css';
 
 /**
  * Execution pages used to render without the shared business shell.
@@ -38,7 +39,7 @@ export default async function ExecutionLayout({
   const email = s.user.email ?? '';
 
   return (
-    <OwnerShell
+    <ExecutionShell
       companyName={org?.name || 'Business OS'}
       accountLabel={email.split('@')[0] || 'Company member'}
       accountEmail={email}
@@ -46,12 +47,11 @@ export default async function ExecutionLayout({
       navigation={ownerWorkspaceNavigation(context)}
       search=""
       searchPlaceholder="Search your company workspace..."
-      currentHref="/dashboard/execution/boq"
       notificationsEnabled={ownerWorkspaceNavigation(context).some(
         (item) => item.href === '/dashboard/work',
       )}
     >
       <div className="execution-workspace">{children}</div>
-    </OwnerShell>
+    </ExecutionShell>
   );
 }

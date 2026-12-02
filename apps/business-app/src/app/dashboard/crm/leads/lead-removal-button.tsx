@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { runCrmCommand } from '../actions';
 
-/** Permission-gated server command. Archiving never deletes related quotations. */
+/** Permanent lead deletion preserves linked customer and commercial records. */
 export function LeadRemovalButton({
   id,
   name,
@@ -31,14 +31,14 @@ export function LeadRemovalButton({
         type="button"
         className="crm-lead-delete-btn"
         aria-label={'Delete lead ' + name}
-        title="Archive this lead and keep its quotations, client and project history"
+        title="Permanently delete this lead from the company database"
         disabled={pending}
         onClick={async () => {
           if (
             !window.confirm(
               'Delete lead ' +
                 name +
-                '? The lead will move to Archived. Its quotations, customer, project and activity history will be kept.',
+                '? This permanently deletes the lead and its CRM activity. It cannot be restored. Linked quotations, customer, project and financial records will remain.',
             )
           )
             return;
@@ -46,7 +46,7 @@ export function LeadRemovalButton({
           setError('');
           try {
             const result = await runCrmCommand({
-              action: 'archive',
+              action: 'delete',
               id,
               version,
             });

@@ -3303,6 +3303,100 @@ export interface Database {
           },
         ];
       };
+      interior_cutlist_defaults: {
+        Row: {
+          organization_id: string;
+          options: Json;
+          updated_at: string;
+        };
+        Insert: {
+          organization_id: string;
+          options: Json;
+          updated_at?: string;
+        };
+        Update: {
+          organization_id?: string;
+          options?: Json;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            columns: ['organization_id'];
+            isOneToOne: true;
+            foreignKeyName: 'interior_cutlist_defaults_organization_id_fkey';
+            referencedColumns: ['id'];
+            referencedRelation: 'organizations';
+          },
+        ];
+      };
+      interior_cutlist_projects: {
+        Row: {
+          id: string;
+          organization_id: string;
+          title: string;
+          project_id: string | null;
+          lead_id: string | null;
+          document: Json;
+          version: number;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          title: string;
+          project_id?: string | null;
+          lead_id?: string | null;
+          document: Json;
+          version?: number;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          title?: string;
+          project_id?: string | null;
+          lead_id?: string | null;
+          document?: Json;
+          version?: number;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            columns: ['created_by'];
+            isOneToOne: false;
+            foreignKeyName: 'interior_cutlist_projects_created_by_fkey';
+            referencedColumns: ['id'];
+            referencedRelation: 'profiles';
+          },
+          {
+            columns: ['organization_id'];
+            isOneToOne: false;
+            foreignKeyName: 'interior_cutlist_projects_organization_id_fkey';
+            referencedColumns: ['id'];
+            referencedRelation: 'organizations';
+          },
+          {
+            columns: ['organization_id', 'lead_id'];
+            isOneToOne: false;
+            foreignKeyName: 'interior_cutlist_projects_organization_id_lead_id_fkey';
+            referencedColumns: ['organization_id', 'id'];
+            referencedRelation: 'leads';
+          },
+          {
+            columns: ['organization_id', 'project_id'];
+            isOneToOne: false;
+            foreignKeyName: 'interior_cutlist_projects_organization_id_project_id_fkey';
+            referencedColumns: ['organization_id', 'id'];
+            referencedRelation: 'projects';
+          },
+        ];
+      };
       inventory_counts: {
         Row: {
           id: string;
@@ -12218,6 +12312,10 @@ export interface Database {
       crm_convert: {
         Args: { p_organization_id: string; p_input: Json };
         Returns: Json;
+      };
+      crm_delete_lead: {
+        Args: { p_organization_id: string; p_input: Json };
+        Returns: string;
       };
       crm_duplicates: {
         Args: { p_organization_id: string; p_phone: string; p_email: string };

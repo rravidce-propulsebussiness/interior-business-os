@@ -1,0 +1,372 @@
+.interior-hub {
+  max-width: 1600px;
+  margin-inline: auto;
+  color: #332d32;
+  display: grid;
+  gap: 24px;
+  padding: 28px;
+  background: #f7f8fa;
+  min-height: 75vh;
+}
+.interior-hub-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+}
+.interior-hub-eyebrow {
+  font-size: 14px;
+  color: #88352b;
+  margin: 0 0 10px;
+}
+.interior-hub h1 {
+  font-size: clamp(28px, 3vw, 40px);
+  letter-spacing: -0.04em;
+  color: #571c27;
+  line-height: 1.15;
+  margin: 0 0 10px;
+}
+.interior-hub-header p {
+  color: #6b6570;
+}
+.interior-hub-actions {
+  display: flex;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.interior-hub .erp-button,
+.interior-tool-page .erp-button {
+  font-size: 14px;
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.interior-hub-primary.erp-button {
+  background: #a74731;
+  color: white;
+  border-color: #a74731;
+}
+.interior-hub-primary:hover {
+  background: #88352b;
+}
+.interior-hub-nav {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid #e1dfe3;
+  background: #fff;
+  border-radius: 12px;
+  overflow-x: auto;
+}
+.interior-hub-nav a {
+  padding: 14px 20px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: #51434a;
+  font-size: 15px;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.interior-hub-nav a[aria-current='page'] {
+  color: #88352b;
+  background: #f9e8e1;
+  box-shadow: inset 0 -3px #a74731;
+}
+.interior-hub-nav a:hover {
+  background: #faf2ef;
+}
+.interior-hub-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+.interior-hub-metrics article {
+  padding: 20px 24px;
+  border: 1px solid #e1dfe3;
+  border-radius: 12px;
+  background: #fff;
+  display: grid;
+  gap: 10px;
+}
+.interior-hub-metrics span {
+  font-size: 15px;
+  color: #6b6570;
+}
+.interior-hub-metrics strong {
+  font-size: 32px;
+  line-height: 1;
+  color: #682431;
+}
+.interior-hub-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.interior-hub h2 {
+  font-size: 23px;
+  margin: 0;
+  color: #571c27;
+  letter-spacing: -0.025em;
+}
+.interior-hub input,
+.interior-hub select,
+.interior-hub textarea {
+  font: inherit;
+  font-size: 16px;
+  min-height: 46px;
+  border: 1px solid #d9d3d5;
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: white;
+  width: 100%;
+  box-sizing: border-box;
+}
+.interior-hub input[type='search'] {
+  width: min(320px, 100%);
+}
+.interior-project-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+.interior-project-card {
+  min-width: 0;
+  background: #fff;
+  border: 1px solid #dfdde1;
+  border-radius: 14px;
+  padding: 20px;
+  box-shadow: 0 3px 12px rgb(40 18 24 / 3%);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.interior-project-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  background: #fbf7f5;
+  border-radius: 10px;
+  padding: 8px;
+}
+.interior-project-drawing {
+  height: 108px;
+  width: 55%;
+  color: #88352b;
+}
+.interior-project-status {
+  background: #f7ecdd;
+  color: #7e5426;
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-size: 13px;
+  margin: 10px;
+}
+.interior-project-card h3 {
+  font-size: 21px;
+  line-height: 1.25;
+  color: #571c27;
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+.interior-project-card p {
+  margin: 0;
+  color: #65606b;
+  font-size: 15px;
+}
+.interior-project-card small {
+  color: #77707a;
+  font-size: 13px;
+}
+.interior-project-card dl {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-block: 1px solid #eee8e7;
+  padding-block: 16px;
+  gap: 8px;
+  margin: 10px 0;
+}
+.interior-project-card dl div {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 7px;
+}
+.interior-project-card dt {
+  font-size: 13px;
+  color: #77707a;
+}
+.interior-project-card dd {
+  font-size: 18px;
+  font-weight: 650;
+  margin: 0;
+}
+.interior-project-card-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+}
+.interior-project-card-links a {
+  font-size: 14px;
+  color: #88352b;
+  text-decoration: none;
+}
+.interior-production-tools {
+  display: grid;
+  gap: 18px;
+}
+.interior-production-tools > div {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.interior-production-tools a {
+  border: 1px solid #e1dfe3;
+  border-radius: 12px;
+  padding: 20px;
+  text-decoration: none;
+  background: #fff;
+  display: grid;
+  gap: 10px;
+  color: #571c27;
+}
+.interior-production-tools span {
+  color: #6b6570;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.interior-hub-empty {
+  text-align: center;
+  background: #fff;
+  border: 1px dashed #cfb9b3;
+  border-radius: 14px;
+  padding: 48px 24px;
+  display: grid;
+  justify-items: center;
+  gap: 15px;
+}
+.interior-hub-empty p {
+  max-width: 520px;
+  line-height: 1.6;
+  color: #6b6570;
+}
+.interior-new-project-form {
+  background: #fff;
+  border: 1px solid #e1dfe3;
+  border-radius: 14px;
+  padding: 28px;
+  max-width: 760px;
+  display: grid;
+  gap: 24px;
+}
+.interior-new-project-form label {
+  display: grid;
+  gap: 10px;
+}
+.interior-new-project-form textarea {
+  min-height: 100px;
+}
+.interior-cabinets-link {
+  color: #88352b;
+  font-size: 15px;
+}
+.interior-save-message {
+  padding: 12px;
+  background: #fff3eb;
+  border-radius: 8px;
+  color: #682431;
+}
+.interior-tool-page {
+  gap: 20px;
+}
+.interior-tool-page .interior-cutlist-hero h1 {
+  font-size: clamp(25px, 3vw, 36px);
+}
+@media screen {
+  .interior-tool-page:not(.interior-tool-cabinets) > .interior-cutlist-layout,
+  .interior-tool-page:not(.interior-tool-cutlist) > #interior-step-cutlist,
+  .interior-tool-page:not(.interior-tool-hardware) > #interior-step-machining,
+  .interior-tool-page:not(.interior-tool-boards) > #interior-step-layout {
+    display: none;
+  }
+  .interior-tool-labels > .interior-cutlist-label-sheet {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 24px;
+    background: #fff;
+    border: 1px solid #e1dfe3;
+    border-radius: 12px;
+  }
+  .interior-tool-labels .interior-cutlist-label {
+    border: 1px solid #ddd;
+    padding: 12px;
+    width: 250px;
+    min-height: 150px;
+  }
+}
+@media (max-width: 1100px) {
+  .interior-project-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .interior-production-tools > div {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .interior-hub-header {
+    align-items: start;
+    flex-direction: column;
+  }
+}
+@media (max-width: 640px) {
+  .interior-hub {
+    padding: 16px;
+    gap: 20px;
+  }
+  .interior-project-grid {
+    grid-template-columns: 1fr;
+  }
+  .interior-hub-metrics {
+    gap: 8px;
+  }
+  .interior-hub-metrics article {
+    padding: 14px 10px;
+  }
+  .interior-hub-metrics span {
+    font-size: 13px;
+  }
+  .interior-hub-metrics strong {
+    font-size: 26px;
+  }
+  .interior-hub-section-heading {
+    align-items: start;
+    flex-direction: column;
+  }
+  .interior-hub-section-heading label,
+  .interior-hub input[type='search'] {
+    width: 100%;
+  }
+  .interior-production-tools > div {
+    grid-template-columns: 1fr;
+  }
+  .interior-hub-nav a {
+    padding: 12px;
+  }
+  .interior-new-project-form {
+    padding: 20px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .interior-project-card,
+  .interior-production-tools a {
+    transition:
+      box-shadow 0.2s,
+      border-color 0.2s;
+  }
+  .interior-project-card:hover,
+  .interior-production-tools a:hover {
+    border-color: #c99989;
+    box-shadow: 0 6px 18px rgb(87 28 39 / 8%);
+  }
+}

@@ -1,5 +1,6 @@
 'use server';
 
+import { belongsToBoqService } from './boq-service-scope';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import type { SupabaseClient } from '@business-os/database';
@@ -472,7 +473,7 @@ export async function saveManualBoq(input: unknown) {
         };
       const projectResult = await client
         .from('projects')
-        .select('id,customer_id')
+        .select('id,customer_id,industry_id,project_type')
         .eq('organization_id', s.org)
         .eq('id', value.projectId)
         .eq('is_sales_prospect', false)
@@ -481,6 +482,15 @@ export async function saveManualBoq(input: unknown) {
       const project = projectResult.data;
       if (projectResult.error || !project?.customer_id)
         return { ok: false, message: 'Choose a valid active project.' };
+      const industries = await client.from('industries').select('id,key');
+      if (
+        industries.error ||
+        !belongsToBoqService(project, 'construction', industries.data || [])
+      )
+        return {
+          ok: false,
+          message: 'Choose a construction project for Construction BOQ.',
+        };
       const selected = await client.rpc(
         'boq_effective_project_quotes' as never,
         { p_org: s.org, p_project_ids: [value.projectId] } as never,
