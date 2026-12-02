@@ -3321,11 +3321,11 @@ export interface Database {
         };
         Relationships: [
           {
+            foreignKeyName: 'interior_cutlist_defaults_organization_id_fkey';
             columns: ['organization_id'];
             isOneToOne: true;
-            foreignKeyName: 'interior_cutlist_defaults_organization_id_fkey';
-            referencedColumns: ['id'];
             referencedRelation: 'organizations';
+            referencedColumns: ['id'];
           },
         ];
       };
@@ -3368,32 +3368,32 @@ export interface Database {
         };
         Relationships: [
           {
+            foreignKeyName: 'interior_cutlist_projects_created_by_fkey';
             columns: ['created_by'];
             isOneToOne: false;
-            foreignKeyName: 'interior_cutlist_projects_created_by_fkey';
-            referencedColumns: ['id'];
             referencedRelation: 'profiles';
+            referencedColumns: ['id'];
           },
           {
+            foreignKeyName: 'interior_cutlist_projects_organization_id_fkey';
             columns: ['organization_id'];
             isOneToOne: false;
-            foreignKeyName: 'interior_cutlist_projects_organization_id_fkey';
-            referencedColumns: ['id'];
             referencedRelation: 'organizations';
+            referencedColumns: ['id'];
           },
           {
+            foreignKeyName: 'interior_cutlist_projects_organization_id_lead_id_fkey';
             columns: ['organization_id', 'lead_id'];
             isOneToOne: false;
-            foreignKeyName: 'interior_cutlist_projects_organization_id_lead_id_fkey';
-            referencedColumns: ['organization_id', 'id'];
             referencedRelation: 'leads';
+            referencedColumns: ['organization_id', 'id'];
           },
           {
+            foreignKeyName: 'interior_cutlist_projects_organization_id_project_id_fkey';
             columns: ['organization_id', 'project_id'];
             isOneToOne: false;
-            foreignKeyName: 'interior_cutlist_projects_organization_id_project_id_fkey';
-            referencedColumns: ['organization_id', 'id'];
             referencedRelation: 'projects';
+            referencedColumns: ['organization_id', 'id'];
           },
         ];
       };
