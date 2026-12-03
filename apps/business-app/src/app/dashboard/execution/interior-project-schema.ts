@@ -88,6 +88,10 @@ export const interiorPanelSchema = z.object({
   material: text,
   thickness: number,
   edge: text,
+  edgeBanding: z.record(
+    z.enum(['L1', 'L2', 'W1', 'W2']),
+    z.object({ material: text, thickness: number }),
+  ).optional(),
   grain: z.enum(['length', 'width', 'free', 'none']),
   innerLaminate: text,
   innerLaminateThickness: number,
