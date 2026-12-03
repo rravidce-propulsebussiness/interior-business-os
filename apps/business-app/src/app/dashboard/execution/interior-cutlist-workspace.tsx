@@ -2026,7 +2026,7 @@ export function InteriorCutlistWorkspace({
               </div>
             </div>
           </div>
-        )}
+        ) : null}
       </section>}
       {showProduction && <section
         className="interior-cutlist-card interior-cutlist-table-card"

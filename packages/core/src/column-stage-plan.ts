@@ -13,6 +13,10 @@ import {
   type ColumnCut,
 } from './column-bbs';
 import { gradeForMember, type ConcreteMix } from './structural-concrete';
+import {
+  balancedSpliceGroups,
+  solveSpliceLevels,
+} from './column-splice-solver';
 
 export type ColumnStageIssue = {
   code: string;
@@ -76,24 +80,25 @@ export function stageColumnAutomatic(
     column.bbs?.roofProjectionMm ?? auto.defaults.roofProjectionMm;
   return auto;
 }
-function groupsFor(column: DesignColumnType) {
-  const bars = parseColumnBars(column.bars);
-  const total = bars.reduce((n, b) => n + b.count * b.dia * b.dia, 0);
-  const groups: { area: number; bars: typeof bars }[] = [];
-  for (const bar of [...bars].sort((a, b) => b.dia - a.dia))
-    for (let i = 0; i < bar.count; i++) {
-      let group = groups.find((g) => g.area + bar.dia * bar.dia <= total / 2);
-      if (!group) {
-        group = { area: 0, bars: [] };
-        groups.push(group);
-      }
-      group.area += bar.dia * bar.dia;
-      const entry = group.bars.find((b) => b.dia === bar.dia);
-      if (entry) entry.count++;
-      else group.bars.push({ dia: bar.dia, count: 1 });
-    }
-  return { groups, total, bars };
-}
+const groupsFor = (column: DesignColumnType) =>
+  balancedSpliceGroups(parseColumnBars(column.bars));
+type BoundaryPlan = {
+  error?: string;
+  method?: 'overlap' | 'coupler';
+  extra?: number;
+  lap?: number;
+  phase?: number;
+  estimated?: boolean;
+  estimateReason?: string;
+  rangeLow?: number;
+  rangeHigh?: number;
+  gap?: number;
+  laps?: {
+    start: number;
+    end: number;
+    group: ReturnType<typeof groupsFor>['groups'][number];
+  }[];
+};
 /** The same boundary function is used for the lower starters and upper bars.
  * Different columns/batches use opposite ends of the available slack. Never
  * move a lap outside the allowed zone just to make column elevations differ. */
@@ -104,7 +109,8 @@ function boundary(
   floorIndex: number,
   batch: number,
   quantityEstimate = false,
-) {
+  useChain = true,
+): BoundaryPlan {
   const floor = input.floors[floorIndex];
   if (!floor) return { error: 'Floor height is missing from Floor Setup.' };
   if (
@@ -147,6 +153,9 @@ function boundary(
       extra,
       lap: 0,
       phase: 0,
+      rangeLow: level,
+      rangeHigh: level,
+      gap: 0,
       laps: groups.map((group) => ({ start: level, end: level, group })),
     };
   }
@@ -234,7 +243,11 @@ function boundary(
     ([...canonical(lower.label)].reduce((n, c) => n + c.charCodeAt(0), 0) +
       batch) %
     2;
-  const start = phase ? Math.floor(high - envelope) : Math.ceil(low);
+  const chainLevel = useChain
+    ? solveColumnChain(input, lower, batch)?.get(lower)
+    : undefined;
+  const start =
+    chainLevel ?? (phase ? Math.floor(high - envelope) : Math.ceil(low));
   const laps = groups.map((g, index) => ({
     start: start + index * gap,
     end: start + index * gap + lap,
@@ -245,7 +258,125 @@ function boundary(
       error:
         'Rounded splice positions do not fit the permitted zone; approved detailing is required.',
     };
-  return { laps, lap, phase, method: 'overlap' as const, extra: 0 };
+  return {
+    laps,
+    lap,
+    phase,
+    method: 'overlap' as const,
+    extra: 0,
+    rangeLow: Math.ceil(low),
+    rangeHigh: Math.floor(high - envelope),
+    gap,
+  };
+}
+
+/** Solve every entered lift together. Bounds cover all integer splice levels,
+ * stock length, anchorage and each floor's clear zone. Both sides of a shared
+ * connection call this same deterministic solver. No extra floors are created. */
+function solveColumnChain(
+  input: ColumnStageInput,
+  target: DesignColumnType,
+  batch: number,
+) {
+  const stages = ['Foundation', ...input.floors.map((f) => f.name)];
+  const chain: DesignColumnType[] = [];
+  for (const stage of stages) {
+    const matches = input.columns.filter(
+      (c) =>
+        columnStageName(c) === stage &&
+        canonical(c.label) === canonical(target.label),
+    );
+    if (matches.length !== 1) break;
+    const current = matches[0]!;
+    if (
+      signature(current) !== signature(target) ||
+      current.count !== target.count
+    )
+      return undefined;
+    chain.push(current);
+    if (current.terminates) break;
+  }
+  if (!chain.includes(target)) return undefined;
+  const connections: BoundaryPlan[] = [];
+  for (const [index, col] of chain.entries()) {
+    const continues =
+      index === 0 || (index < input.floors.length && !col.terminates);
+    if (!continues) break;
+    const spec = boundary(
+      input,
+      col,
+      chain[index + 1],
+      index,
+      batch,
+      false,
+      false,
+    );
+    if (
+      spec.error ||
+      spec.rangeLow === undefined ||
+      spec.rangeHigh === undefined ||
+      !spec.laps?.length
+    )
+      return undefined;
+    connections.push(spec);
+  }
+  if (!connections.length) return undefined;
+  const available = input.stockMm - input.cutLossMm;
+  const ranges = connections.map((c) => ({
+    low: c.rangeLow!,
+    high: c.rangeHigh!,
+  }));
+  const links: { minDelta: number; maxDelta: number }[] = [];
+  for (const [index, col] of chain.entries()) {
+    const auto = stageColumnAutomatic(input, col).resolved;
+    const incoming = connections[index - 1],
+      outgoing = connections[index];
+    const groups = groupsFor(col).groups;
+    const terminal = !outgoing;
+    const height =
+      index === 0
+        ? (auto.footingBottomDepthMm ?? NaN) +
+          input.settings.plinthHeightFeet * 304.8 -
+          (auto.meshOffsetMm ?? NaN)
+        : (input.floors[index - 1]?.heightFeet ?? NaN) * 304.8;
+    const anchor =
+      index === 0
+        ? auto.baseExtraMm
+        : terminal
+          ? Math.max(auto.roofExtraMm ?? 0, auto.roofProjectionMm ?? 0)
+          : 0;
+    if (!Number.isFinite(height) || anchor === undefined || !(available > 0))
+      return undefined;
+    let minDelta = -Infinity,
+      maxDelta = Infinity;
+    for (let group = 0; group < groups.length; group++) {
+      const offset =
+        height +
+        anchor +
+        (outgoing?.extra ?? 0) +
+        (incoming?.extra ?? 0) +
+        group * (outgoing?.gap ?? 0) +
+        (outgoing?.lap ?? 0) -
+        group * (incoming?.gap ?? 0);
+      minDelta = Math.max(minDelta, Math.ceil(1 - offset));
+      maxDelta = Math.min(maxDelta, Math.floor(available - offset));
+    }
+    if (index === 0) {
+      ranges[0]!.low = Math.max(ranges[0]!.low, minDelta);
+      ranges[0]!.high = Math.min(ranges[0]!.high, maxDelta);
+    } else if (terminal) {
+      ranges[index - 1]!.low = Math.max(ranges[index - 1]!.low, -maxDelta);
+      ranges[index - 1]!.high = Math.min(ranges[index - 1]!.high, -minDelta);
+    } else links.push({ minDelta, maxDelta });
+  }
+  const phase =
+    ([...canonical(target.label)].reduce((n, c) => n + c.charCodeAt(0), 0) +
+      batch) %
+    2;
+  const levels = solveSpliceLevels(ranges, links, Boolean(phase));
+  return levels
+    ? new Map(chain.slice(0, levels.length).map((c, i) => [c, levels[i]!]))
+    : undefined;
 }
 
 export function planColumnStage(
@@ -465,7 +596,7 @@ export function planColumnStage(
       if (connection?.estimateReason)
         issue(
           `${direction}_lap_estimate`,
-          'warning',
+          'info',
           'splice',
           connection.estimateReason,
         );
