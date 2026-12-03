@@ -46,6 +46,7 @@ import { BoqFootingEditor } from './boq-footing-editor';
 import {
   BoqColumnFormulas,
   BoqColumnAutomaticDetails,
+  BoqColumnSpliceMethod,
 } from './boq-column-formulas';
 import {
   BoqSlabScheduleEditor,
@@ -309,7 +310,10 @@ export function isDerivedQuantityReadOnly(kind: string, name: string) {
   );
 }
 
-function categoryFor(line: StageBoqLine, output: StageBoqOutput): string {
+export function categoryFor(
+  line: StageBoqLine,
+  output: StageBoqOutput,
+): string {
   const kind = line.kind.toLowerCase();
   const name = (line.name + ' ' + output.name).toLowerCase();
   // Manual extras belong to one stage-level Miscellaneous area, even if
@@ -319,6 +323,14 @@ function categoryFor(line: StageBoqLine, output: StageBoqOutput): string {
   if (specified) return specified;
   if (kind === 'quote-foundation') {
     if (/excavat|earthwork/i.test(output.name)) return 'excavation';
+    // Legacy Foundation lines contain PCC first, then the footing concrete
+    // and its site-mix materials. Generic "Cement"/"Sand" names occur in
+    // both groups; classify by the member boundary, not material name alone.
+    const footingStart = line.outputs.findIndex((item) =>
+      /^Footing (?:concrete|M\d+ mix)/i.test(item.name),
+    );
+    const outputIndex = line.outputs.indexOf(output);
+    if (footingStart >= 0 && outputIndex >= footingStart) return 'footings';
     if (/pcc|cement|sand|aggregate/i.test(output.name)) return 'pcc';
     return 'footings';
   }
@@ -371,6 +383,28 @@ function categoryFor(line: StageBoqLine, output: StageBoqOutput): string {
   if (/brick|masonry|block/i.test(name)) return 'brickwork';
   return 'extra';
 }
+
+export const incompleteColumnEstimate = (
+  lines: StageBoqLine[],
+  stage: string,
+) =>
+  lines.some(
+    (line) =>
+      line.section === stage &&
+      line.kind === 'quote-columns' &&
+      line.issues?.some((issue) => issue.severity === 'error'),
+  );
+
+export const provisionalColumnEstimate = (
+  lines: StageBoqLine[],
+  stage: string,
+) =>
+  lines.some(
+    (line) =>
+      line.section === stage &&
+      line.kind === 'quote-columns' &&
+      line.columnCuts?.some((cut) => cut.estimated),
+  );
 
 function stageFor(line: StageBoqLine, floors: BoqFloor[]) {
   const found = floors.find((f) => f.name === line.section);
@@ -1809,6 +1843,12 @@ export function BoqStageBuilder(props: Props) {
                         Column terminates at this level
                       </label>
                     )}
+                  {stage !== props.floors.at(-1)?.name && !col.terminates && (
+                    <BoqColumnSpliceMethod
+                      column={col}
+                      onChange={(bbs) => updateCol(ci, { bbs })}
+                    />
+                  )}
                   <BoqAdvanced label="Footing, lap & ring cutting details">
                     <BoqColumnFormulas
                       column={col}
@@ -2658,6 +2698,20 @@ export function BoqStageBuilder(props: Props) {
                 />
               )}
               <h4>Materials & labour</h4>
+              {isColumns && provisionalColumnEstimate(props.lines, stage) && (
+                <p role="status">
+                  BOQ includes estimated main steel, lap/stagger allowances and
+                  cost. Layout notes do not block this estimate. Estimated
+                  lengths are quantity allowances, not fabrication instructions.
+                </p>
+              )}
+              {isColumns && incompleteColumnEstimate(props.lines, stage) && (
+                <p role="status" className="boq-stage-pending">
+                  Incomplete estimate: main reinforcement quantities and cost
+                  are pending the column checks. The subtotal below includes
+                  only calculated items.
+                </p>
+              )}
               {isColumns &&
                 [
                   ...new Map(
@@ -2668,22 +2722,34 @@ export function BoqStageBuilder(props: Props) {
                   .map((line) => (
                     <BoqAdvanced
                       key={line.id}
-                      label={line.name + ' — cutting plan'}
+                      label={
+                        line.name +
+                        (line.columnCuts?.some((cut) => cut.estimated)
+                          ? ' — BOQ steel allowances'
+                          : ' — cutting plan')
+                      }
                     >
                       <div style={{ whiteSpace: 'pre-line' }}>{line.notes}</div>
                       {Boolean(line.columnCuts?.length) && (
                         <div className="boq-volume-scroll">
                           <table
                             className="boq-volume-table"
-                            aria-label={`${line.section} column bar bending schedule`}
+                            aria-label={`${line.section} column ${line.columnCuts?.some((cut) => cut.estimated) ? 'steel quantity allowances' : 'bar bending schedule'}`}
                           >
                             <thead>
                               <tr>
                                 <th>Bar mark</th>
                                 <th>Diameter</th>
                                 <th>Pieces</th>
-                                <th>Cut per piece (mm)</th>
+                                <th>
+                                  {line.columnCuts?.some((cut) => cut.estimated)
+                                    ? 'Length allowance per piece (mm)'
+                                    : 'Cut per piece (mm)'}
+                                </th>
                                 <th>Total cut (m)</th>
+                                {line.columnCuts?.some(
+                                  (cut) => cut.estimated,
+                                ) && <th>Basis</th>}
                               </tr>
                             </thead>
                             <tbody>
@@ -2696,6 +2762,15 @@ export function BoqStageBuilder(props: Props) {
                                   <td>
                                     {number((cut.count * cut.lengthMm) / 1000)}
                                   </td>
+                                  {line.columnCuts?.some(
+                                    (cut) => cut.estimated,
+                                  ) && (
+                                    <td>
+                                      {cut.estimated
+                                        ? 'BOQ estimate — layout unresolved'
+                                        : 'Calculated'}
+                                    </td>
+                                  )}
                                 </tr>
                               ))}
                             </tbody>
@@ -2771,7 +2846,11 @@ export function BoqStageBuilder(props: Props) {
                             {entry.line.kind === 'quote-columns' &&
                               entry.output.installedWeightKg !== undefined && (
                                 <small>
-                                  Installed cut steel:{' '}
+                                  {entry.output.source?.startsWith(
+                                    'BOQ quantity estimate',
+                                  )
+                                    ? 'Estimated steel weight:'
+                                    : 'Installed cut steel:'}{' '}
                                   {entry.output.installedWeightKg} kg ·{' '}
                                   {entry.output.order}
                                 </small>
@@ -2901,7 +2980,11 @@ export function BoqStageBuilder(props: Props) {
               </div>
               {props.canViewCost && (
                 <div className="boq-volume-total">
-                  <strong>Total {category.label}</strong>
+                  <strong>
+                    {isColumns && incompleteColumnEstimate(props.lines, stage)
+                      ? 'Calculated column subtotal — incomplete'
+                      : `Total ${category.label}`}
+                  </strong>
                   <b>{money(visibleCost(stage, category.key))}</b>
                 </div>
               )}
@@ -2934,11 +3017,7 @@ export function BoqStageBuilder(props: Props) {
     const pending = unmeasured(stage, category.key);
     const columnCheck =
       category.key === 'columns' &&
-      props.lines.some(
-        (line) =>
-          line.section === stage &&
-          line.issues?.some((issue) => issue.severity === 'error'),
-      );
+      incompleteColumnEstimate(props.lines, stage);
     const combined =
       category.key === 'beams' &&
       entriesFor(stage, 'slab').some(
@@ -2959,17 +3038,21 @@ export function BoqStageBuilder(props: Props) {
             }
           >
             {columnCheck
-              ? 'Check column details'
-              : combined && !measured
-                ? 'Included with slab'
-                : measured && !pending
-                  ? 'Entered'
-                  : 'Not entered'}
+              ? 'Incomplete — main steel pending'
+              : category.key === 'columns' &&
+                  provisionalColumnEstimate(props.lines, stage)
+                ? 'BOQ calculated — layout notes'
+                : combined && !measured
+                  ? 'Included with slab'
+                  : measured && !pending
+                    ? 'Entered'
+                    : 'Not entered'}
           </small>
         </div>
         {props.canViewCost && (
           <strong className="boq-premium-work-cost">
             {money(visibleCost(stage, category.key))}
+            {columnCheck && <small>Partial subtotal</small>}
           </strong>
         )}
         <button
@@ -3127,8 +3210,12 @@ export function BoqStageBuilder(props: Props) {
     );
   const steelNeedsReview =
     guidedStep === 3 && (!props.steelSpec?.brand || !props.steelSpec?.grade);
+  const estimateNoteCount = columnIssues.filter((issue) =>
+    issue.code.endsWith('_lap_estimate'),
+  ).length;
   const pendingCount =
-    columnIssues.length +
+    columnIssues.length -
+    estimateNoteCount +
     Number(mixNeedsReview) +
     Number(rmcNeedsRate) +
     Number(steelNeedsReview) +
@@ -3184,11 +3271,26 @@ export function BoqStageBuilder(props: Props) {
               : pendingCount
                 ? pendingCount + ' items need review'
                 : 'No outstanding checks for this stage'}
+        {estimateNoteCount > 0 && ` · ${estimateNoteCount} estimate notes`}
         <span aria-hidden="true">›</span>
       </button>
       {props.canViewCost && guidedStep !== 2 && guidedStep !== 3 && (
         <>
           <h4>Cost Summary</h4>
+          {columnIssues.some((issue) =>
+            issue.code.endsWith('_lap_estimate'),
+          ) && (
+            <p role="status">
+              Main-steel quantity and cost include formula allowances.
+              Splice-layout notes are separate from the BOQ estimate.
+            </p>
+          )}
+          {columnIssues.some((issue) => issue.severity === 'error') && (
+            <p role="status">
+              Incomplete estimate — unresolved column main steel is excluded.
+              Resolve the column checks before procurement.
+            </p>
+          )}
           <dl className="boq-premium-cost-list">
             <div>
               <dt>Material Cost</dt>
@@ -3200,7 +3302,11 @@ export function BoqStageBuilder(props: Props) {
             </div>
             <div className="boq-premium-total">
               <dt>
-                {guidedStep >= 12 ? 'Total Project Cost' : 'Total Stage Cost'}
+                {columnIssues.some((issue) => issue.severity === 'error')
+                  ? 'Calculated subtotal — incomplete'
+                  : guidedStep >= 12
+                    ? 'Total Project Cost'
+                    : 'Total Stage Cost'}
               </dt>
               <dd>{money(previewMaterial + previewLabour)}</dd>
             </div>
@@ -4145,7 +4251,11 @@ function ColumnIssuesPanel({
   if (!actionable.length) return null;
   return (
     <section aria-label="Column issues" className="boq-stage-subcard">
-      <h4>Column checks — action needed</h4>
+      <h4>
+        {actionable.some((issue) => issue.severity === 'error')
+          ? 'Column checks — action needed'
+          : 'Column estimate notes'}
+      </h4>
       {actionable.map((issue, i) => (
         <div className="boq-premium-check-row" key={i}>
           <span>

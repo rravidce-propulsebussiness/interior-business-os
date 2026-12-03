@@ -6,6 +6,8 @@ import {
   InputNumber,
   isDerivedQuantityReadOnly,
   withSlabSchedule,
+  categoryFor,
+  incompleteColumnEstimate,
 } from './boq-stage-builder';
 import { editorUnit } from './boq-compact-editor';
 import { BoqFootingEditor } from './boq-footing-editor';
@@ -70,6 +72,80 @@ const base: StageProps = {
 };
 
 describe('compact BOQ entry stages', () => {
+  it('keeps footing site-mix materials out of the PCC bucket in legacy Foundation lines', () => {
+    const line: StageProps['lines'][number] = {
+      id: 'legacy-foundation',
+      name: 'Foundation: 14 footings',
+      section: 'Foundation',
+      kind: 'quote-foundation',
+      inputs: {},
+      outputs: [
+        { name: 'Earthwork excavation', quantity: 93.45, unit: 'm³' },
+        { name: 'PCC 1:4:8 bed (reference only)', quantity: 2.86, unit: 'm³' },
+        { name: 'Cement', quantity: 9.7, unit: 'bag' },
+        { name: 'Sand', quantity: 2.15, unit: 't' },
+        { name: '40 mm aggregate', quantity: 4.03, unit: 't' },
+        {
+          name: 'Footing concrete (M20) · volume only',
+          quantity: 9.4,
+          unit: 'm³',
+        },
+        { name: 'Cement', quantity: 75.8, unit: 'bag' },
+        { name: 'Sand', quantity: 6.32, unit: 't' },
+        { name: '20 mm aggregate', quantity: 11.85, unit: 't' },
+        { name: '12 mm TMT', quantity: 44, unit: 'rod' },
+      ],
+    };
+    expect(line.outputs.map((o) => categoryFor(line, o))).toEqual([
+      'excavation',
+      'pcc',
+      'pcc',
+      'pcc',
+      'pcc',
+      'footings',
+      'footings',
+      'footings',
+      'footings',
+      'footings',
+    ]);
+  });
+  it('labels a column subtotal as incomplete when the main-bar connection is unresolved', () => {
+    const line: StageProps['lines'][number] = {
+      id: 'pending-columns',
+      name: 'Foundation: 14 columns',
+      section: 'Foundation',
+      kind: 'quote-columns',
+      inputs: {},
+      outputs: [
+        {
+          name: '8 mm TMT',
+          material: 'steel',
+          quantity: 48,
+          unit: 'rod',
+          rate: 322,
+        },
+      ],
+      issues: [
+        {
+          code: 'outgoing_lap',
+          severity: 'error',
+          stage: 'Foundation',
+          column: 'C1',
+          field: 'splice',
+          message: 'Overlap does not fit.',
+        },
+      ],
+    };
+    expect(incompleteColumnEstimate([line], 'Foundation')).toBe(true);
+    expect(incompleteColumnEstimate([line], 'Ground Floor')).toBe(false);
+    const html = renderToStaticMarkup(
+      createElement(BoqStageBuilder, { ...base, lines: [line] }),
+    );
+    expect(html).toContain('Incomplete — main steel pending');
+    expect(html).toContain('Partial subtotal');
+    expect(html).toContain('Calculated subtotal — incomplete');
+    expect(html).not.toContain('Total Stage Cost');
+  });
   it('shows only floor setup measurements without redundant save or cost labels', () => {
     const html = renderToStaticMarkup(
       createElement(BoqStageBuilder, {
@@ -732,7 +808,7 @@ describe('independent column stage editors and actionable checks', () => {
         },
       ],
     );
-    expect(html).toContain('Column checks — action needed');
+    expect(html).toContain('Column estimate notes');
     expect(html).toContain('END-OF-DIAGNOSTIC');
     expect(html).toContain('/dashboard/quotations/source-quote');
     expect(html).toContain('Open quotation steel specification');
@@ -776,7 +852,7 @@ describe('independent column stage editors and actionable checks', () => {
       'Staggered laps need 1800 mm; only 1400 mm available.',
     );
     expect(html).toContain('Open column details');
-    expect(html).toContain('Check column details');
+    expect(html).toContain('Incomplete — main steel pending');
   });
 });
 
@@ -813,4 +889,60 @@ it('renders cut pieces separately from stock rods in the stage BBS table', () =>
   expect(html).toContain('<td>6</td>');
   expect(html).toContain('<td>3500</td>');
   expect(html).toContain('Cut per piece (mm)');
+});
+
+it('includes provisional main steel in BOQ totals and distinguishes allowances from a fabrication schedule', () => {
+  const html = renderToStaticMarkup(
+    createElement(BoqStageBuilder, {
+      ...base,
+      initialEditor: { stage: 'Foundation', category: 'columns' },
+      lines: [
+        {
+          id: 'estimated-cols',
+          section: 'Foundation',
+          kind: 'quote-columns',
+          name: 'Foundation columns',
+          inputs: {},
+          outputs: [
+            {
+              name: '16 mm TMT',
+              material: 'steel',
+              quantity: 4,
+              unit: 'rod',
+              rate: 1000,
+            },
+          ],
+          columnCuts: [
+            {
+              stage: 0,
+              diameter: 16,
+              lengthMm: 5000,
+              count: 6,
+              mark: 'C1-ALLOWANCE',
+              estimated: true,
+            },
+          ],
+          issues: [
+            {
+              code: 'outgoing_lap_estimate',
+              severity: 'warning',
+              stage: 'Foundation',
+              column: 'C1',
+              field: 'splice',
+              message:
+                'BOQ includes main steel; splice positions remain unresolved.',
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  expect(html).toContain('BOQ calculated — layout notes');
+  expect(html).toContain('Foundation column steel quantity allowances');
+  expect(html).toContain('Length allowance per piece (mm)');
+  expect(html).toContain('BOQ estimate — layout unresolved');
+  expect(html).toContain('Total Stage Cost');
+  expect(html).not.toContain('main steel pending');
+  expect(html).not.toContain('Calculated subtotal — incomplete');
+  expect(html).not.toContain('Foundation column bar bending schedule');
 });

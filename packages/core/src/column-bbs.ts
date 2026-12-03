@@ -2,6 +2,13 @@
  * All dimensions in mm. A physical bar is bought once, in the stage it is
  * first cut; unconsumed lengths carry forward by diameter. */
 export type ColumnBbsDetails = {
+  /** Method of the connection to the NEXT stage; incoming bars inherit it. */
+  spliceMethod?: 'overlap' | 'coupler';
+  couplerLevelMm?: number;
+  couplerExtraMm?: number;
+  couplerSpecification?: string;
+  lapConditionFactor?: number;
+  effectiveDepthMm?: number;
   footingRef?: string;
   footingBottomDepthMm?: number;
   meshOffsetMm?: number;
@@ -19,9 +26,18 @@ export function normalizeColumnBbs(raw: unknown): ColumnBbsDetails {
   if (!raw || typeof raw !== 'object') return {};
   const row = raw as Record<string, unknown>;
   const result: ColumnBbsDetails = {};
+  if (row.spliceMethod === 'overlap' || row.spliceMethod === 'coupler')
+    result.spliceMethod = row.spliceMethod;
+  if (typeof row.couplerSpecification === 'string')
+    result.couplerSpecification = row.couplerSpecification.trim().slice(0, 120);
+  if ([1, 1.4, 2].includes(Number(row.lapConditionFactor)))
+    result.lapConditionFactor = Number(row.lapConditionFactor);
   if (typeof row.footingRef === 'string')
     result.footingRef = row.footingRef.slice(0, 40);
   for (const key of [
+    'couplerLevelMm',
+    'couplerExtraMm',
+    'effectiveDepthMm',
     'footingBottomDepthMm',
     'meshOffsetMm',
     'jointDepthMm',
@@ -45,7 +61,7 @@ export function normalizeColumnBbs(raw: unknown): ColumnBbsDetails {
 
 /** Tension development length of deformed bars, IS 456:2000 26.2.1.
  * Ld = diameter × 0.87 fy / (4 × bond). No compression reduction. */
-export function columnDevelopmentMm(
+export function columnDevelopmentUnroundedMm(
   diameter: number,
   grade: number,
   fy: number,
@@ -57,8 +73,30 @@ export function columnDevelopmentMm(
           grade
         ];
   return bond && fy > 0 && diameter > 0
-    ? Math.ceil((diameter * 0.87 * fy) / (4 * bond * 1.6))
+    ? (diameter * 0.87 * fy) / (4 * bond * 1.6)
     : undefined;
+}
+
+export function columnDevelopmentMm(
+  diameter: number,
+  grade: number,
+  fy: number,
+) {
+  const length = columnDevelopmentUnroundedMm(diameter, grade, fy);
+  return length === undefined ? undefined : Math.ceil(length);
+}
+
+export function columnLapConditionFactor(
+  diameter: number,
+  minimumMainBarCoverMm?: number,
+  drawingConditionFactor = 1,
+) {
+  return Math.max(
+    minimumMainBarCoverMm !== undefined && minimumMainBarCoverMm < 2 * diameter
+      ? 1.4
+      : 1,
+    [1, 1.4, 2].includes(drawingConditionFactor) ? drawingConditionFactor : 1,
+  );
 }
 
 /** Flexural tension lap: max(Ld, 30 diameters), IS 456:2000 26.2.5.1. */
@@ -66,11 +104,20 @@ export function columnTensionLapMm(
   diameter: number,
   grade: number,
   fy: number,
+  minimumMainBarCoverMm?: number,
+  drawingConditionFactor = 1,
 ) {
-  const development = columnDevelopmentMm(diameter, grade, fy);
+  const development = columnDevelopmentUnroundedMm(diameter, grade, fy);
   return development === undefined
     ? undefined
-    : Math.max(development, 30 * diameter);
+    : Math.ceil(
+        Math.max(development, 30 * diameter, 200) *
+          columnLapConditionFactor(
+            diameter,
+            minimumMainBarCoverMm,
+            drawingConditionFactor,
+          ),
+      );
 }
 
 /** BOQ allowance for additional anchorage beyond embedment already in the
@@ -157,6 +204,8 @@ export type ColumnCut = {
   lengthMm: number;
   count: number;
   mark: string;
+  /** Quantity/cost allowance only; not a resolved fabrication cut. */
+  estimated?: boolean;
 };
 type Bar = { dia: number; count: number };
 type Lap = { floor: number; start: number; end: number };

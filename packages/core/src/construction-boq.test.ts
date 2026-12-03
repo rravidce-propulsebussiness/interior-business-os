@@ -2955,7 +2955,16 @@ describe('Measured column floor-wise bending schedule', () => {
     );
     expect(steel.every((o) => o.installedWeightKg !== undefined)).toBe(true);
     expect(
-      columns.every((line) => !line.outputs.some((o) => o.diameter === 12)),
+      columns.every((line) =>
+        line.outputs.some((o) => o.diameter === 12 && o.quantity > 0),
+      ),
+    ).toBe(true);
+    expect(columns[0]?.columnCuts?.some((cut) => cut.estimated)).toBe(true);
+    expect(
+      columns[0]?.issues?.some((issue) => issue.severity === 'error'),
+    ).toBe(false);
+    expect(
+      steel.some((output) => output.source?.includes('BOQ quantity estimate')),
     ).toBe(true);
     expect(result.warnings.join(' ')).toContain('staggered laps need');
   });

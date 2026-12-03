@@ -50,6 +50,7 @@ const lineSchema = z.object({
         lengthMm: z.number().finite().positive().max(24000),
         count: z.number().int().min(1).max(1000000000),
         mark: z.string().max(200),
+        estimated: z.boolean().optional(),
       }),
     )
     .max(800)

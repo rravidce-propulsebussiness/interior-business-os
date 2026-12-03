@@ -3604,9 +3604,15 @@ export function generateQuotationBoq(
       const entered = design.columns.filter(
         (col) => col.count > 0 || parseBars(col.bars).length > 0,
       );
-      const planned = entered.map((col) => planColumnStage(stageInput, col));
+      const planned = entered.map((col) =>
+        planColumnStage(stageInput, col, { quantityEstimate: true }),
+      );
       const cuts = planned.flatMap((p) => p.cuts);
       const orders = allocateColumnStock(cuts, columnStock, loss);
+      // Later-stage orders may reuse remnants from estimated lengths.
+      const estimatedDiameters = new Set(
+        cuts.filter((cut) => cut.estimated).map((cut) => cut.diameter),
+      );
       const stages = ['Foundation', ...floors.map((floor) => floor.name)];
       for (const [i, section] of stages.entries()) {
         const rows = planned.filter((p) => p.stage === section);
@@ -3641,7 +3647,7 @@ export function generateQuotationBoq(
               diameter: r.diameter,
               weightKg: round(purchased * kgPerM, 2),
               installedWeightKg: round((r.installedMm / 1000) * kgPerM, 2),
-              source: `Stage cutting plan · ${r.stockMm} mm stock · cut ${round(r.installedMm / 1000, 2)} m · opening offcuts ${round(r.openingMm / 1000, 2)} m · closing offcuts ${round(r.closingMm / 1000, 2)} m · cutting loss ${round(r.lossMm / 1000, 2)} m`,
+              source: `${estimatedDiameters.has(r.diameter) ? 'BOQ quantity estimate — lap/stagger allowances; splice layout unresolved' : 'Stage cutting plan'} · ${r.stockMm} mm stock · cut ${round(r.installedMm / 1000, 2)} m · opening offcuts ${round(r.openingMm / 1000, 2)} m · closing offcuts ${round(r.closingMm / 1000, 2)} m · cutting loss ${round(r.lossMm / 1000, 2)} m`,
               order: `${r.rods} new rods · ${round(r.closingMm / 1000, 2)} m carried forward`,
             };
           });
@@ -3670,6 +3676,15 @@ export function generateQuotationBoq(
                 mix,
               ),
               ...steel,
+              ...rows.flatMap((row) =>
+                row.couplers.map((coupler) => ({
+                  name: `${coupler.diameter} mm column coupler`,
+                  material: 'column_coupler',
+                  quantity: coupler.quantity,
+                  unit: 'nos',
+                  source: `IS 16172 · ${coupler.specification} · charged once in the lower stage; no overlap allowance`,
+                })),
+              ),
             ],
             notes: rows
               .flatMap((p) => p.notes)

@@ -43,7 +43,10 @@ import {
   type BoqFloor,
   type StructuralDesign,
 } from '@business-os/core/construction-boq';
-import { withMeasuredBindingWire } from './boq-binding-wire';
+import {
+  withMeasuredBindingWire,
+  withMemberBindingWire,
+} from './boq-binding-wire';
 import { BoqStageBuilder } from './boq-stage-builder';
 import { syncAssumedFloorHeights } from './boq-floor-scopes';
 import { BoqRegisterLanding } from './boq-register-landing';
@@ -106,7 +109,7 @@ type Generator = {
 };
 /** Bump when the quotation generator adds or reprices generated lines, so
  * saved BOQs regenerate once on edit (manual items and edits are kept). */
-const BOQ_ENGINE_VERSION = 9;
+const BOQ_ENGINE_VERSION = 12;
 type SavedLine = {
   id: string;
   name: string;
@@ -933,18 +936,7 @@ export function BoqWorkspace({
       }),
     }));
     setLines([
-      ...generated.map((line) =>
-        measuredOnly
-          ? {
-              ...line,
-              outputs: withMeasuredBindingWire(
-                line.outputs,
-                8,
-                result.settings.stockBarFeet,
-              ),
-            }
-          : line,
-      ),
+      ...withMemberBindingWire(generated, result.settings.stockBarFeet),
       ...kept.map((line) => ({
         ...line,
         outputs: withMeasuredBindingWire(

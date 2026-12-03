@@ -12,6 +12,19 @@ type SteelOutput = {
 
 export const MEASURED_BINDING_SOURCE = 'Binding wire from measured steel';
 
+/** Replace the legacy stage-wide allowance with one allowance per member.
+ * This keeps column/plinth wire out of Footings and avoids billing both. */
+export function withMemberBindingWire<
+  T extends { kind: string; outputs: SteelOutput[] },
+>(lines: T[], stockFeet: number) {
+  return lines
+    .filter((line) => line.kind !== 'quote-binding-wire')
+    .map((line) => ({
+      ...line,
+      outputs: withMeasuredBindingWire(line.outputs, 8, stockFeet),
+    }));
+}
+
 /** Rebuild the derived allowance on the member, never bill it twice. */
 export function withMeasuredBindingWire<T extends SteelOutput>(
   outputs: T[],
