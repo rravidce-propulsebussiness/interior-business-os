@@ -1657,6 +1657,17 @@ export function BoqStageBuilder(props: Props) {
                 </p>
                 <div className="boq-stage-input-grid">
                   <InputNumber
+                    label="Column concrete cover"
+                    unit="mm"
+                    value={
+                      drawing.settings?.coverColumnMm ||
+                      drawing.settings?.coverMm ||
+                      props.structuralSettings.coverColumnMm ||
+                      props.structuralSettings.coverMm
+                    }
+                    onChange={(value) => setSetting('coverColumnMm', value)}
+                  />
+                  <InputNumber
                     label="Supplier stock rod length"
                     unit="mm"
                     min={6000}

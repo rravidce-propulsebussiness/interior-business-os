@@ -158,51 +158,59 @@ describe('independent column entries by concrete stage', () => {
       );
     expect(new Set(cuts.map((c) => c.stage))).toEqual(new Set([0, 1, 2, 3]));
   });
-  it('does not apply a Foundation row to unentered floors or produce review materials', () => {
-    const data = input([row('Foundation')]);
-    const details = calculateSftEstimate({
-      rows: floors.map((f) => ({
-        kind: 'floor',
-        name: f.name,
-        lengthFeet: '25',
-        widthFeet: '40',
-        heightFeet: String(f.heightFeet),
-        ratePerSqft: '1800',
-      })),
-      materialIds: [],
-      sections: [],
-    });
-    const result = generateQuotationBoq({
-      details,
-      settings,
-      concreteMix: data.concreteMix,
-      steelGrade: 'Fe500',
-      splitBeamSlab: true,
-      design: {
-        columns: data.columns,
-        footings: data.footings,
-        beams: [],
-        plinthRunFeet: 0,
-      },
-    });
-    const rows = result.lines.filter((line) => line.kind === 'quote-columns');
-    expect(rows.map((r) => r.section)).toEqual(['Foundation']);
-    expect(
-      rows
-        .flatMap((r) => r.outputs)
-        .some(
-          (o) => o.unit === 'review' || o.material === 'column_bbs_pending',
-        ),
-    ).toBe(false);
-    expect(
-      normalizeDesign({
-        columns: [{ ...row('Foundation'), stage: undefined }],
-        footings: [],
-        beams: [],
-        plinthRunFeet: 0,
-      })!.columns[0]!.stage,
-    ).toBe('Foundation');
-  });
+  it.each([true, false])(
+    'keeps Foundation columns at plinth in split beam/slab mode %s',
+    (splitBeamSlab) => {
+      const data = input([row('Foundation')]);
+      const details = calculateSftEstimate({
+        rows: floors.map((f) => ({
+          kind: 'floor',
+          name: f.name,
+          lengthFeet: '25',
+          widthFeet: '40',
+          heightFeet: String(f.heightFeet),
+          ratePerSqft: '1800',
+        })),
+        materialIds: [],
+        sections: [],
+      });
+      const result = generateQuotationBoq({
+        details,
+        settings,
+        concreteMix: data.concreteMix,
+        steelGrade: 'Fe500',
+        splitBeamSlab,
+        stageColumns: true,
+        design: {
+          columns: data.columns,
+          footings: data.footings,
+          beams: [],
+          plinthRunFeet: 0,
+        },
+      });
+      const rows = result.lines.filter((line) => line.kind === 'quote-columns');
+      expect(rows.map((r) => r.section)).toEqual(['Foundation']);
+      expect(rows[0]!.name).not.toContain('roof');
+      expect(
+        rows[0]!.outputs.find((output) => output.unit === 'm³')?.quantity,
+      ).toBeCloseTo(0.29, 2);
+      expect(
+        rows
+          .flatMap((r) => r.outputs)
+          .some(
+            (o) => o.unit === 'review' || o.material === 'column_bbs_pending',
+          ),
+      ).toBe(false);
+      expect(
+        normalizeDesign({
+          columns: [{ ...row('Foundation'), stage: undefined }],
+          footings: [],
+          beams: [],
+          plinthRunFeet: 0,
+        })!.columns[0]!.stage,
+      ).toBe('Foundation');
+    },
+  );
   it('reports mismatched adjacent quantities instead of silently repeating or dropping columns', () => {
     const data = input();
     data.columns[1] = { ...data.columns[1]!, count: 1 };
