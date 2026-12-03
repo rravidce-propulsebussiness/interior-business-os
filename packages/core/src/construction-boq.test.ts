@@ -2765,7 +2765,7 @@ describe('Measured column floor-wise bending schedule', () => {
       coverFootingMm: 50,
       coverColumnMm: 40,
     });
-    const concreteMix = normalizeConcreteMix({ defaultGrade: 20 });
+    const concreteMix = normalizeConcreteMix({ defaultGrade: 25 });
     const automatic = automaticColumnBbs({
       column,
       bars: parseBars(column.bars),
@@ -2795,9 +2795,11 @@ describe('Measured column floor-wise bending schedule', () => {
       boq.lines
         .filter((l) => l.kind === 'quote-columns')
         .flatMap((l) => l.outputs.filter((o) => o.material === 'steel'));
-    expect(steel(result).some((o) => (o.installedWeightKg ?? 0) > 0)).toBe(
-      true,
-    );
+    expect(
+      steel(result).some(
+        (o) => o.diameter === 12 && (o.installedWeightKg ?? 0) > 0,
+      ),
+    ).toBe(true);
     expect(steel(result)).toEqual(steel(generate(automatic.resolved)));
     expect(result.design?.columns[0]?.bbs).toBeUndefined();
     expect(automatic.resolved.crossTieCount).toBe(2);
@@ -2832,25 +2834,31 @@ describe('Measured column floor-wise bending schedule', () => {
     expect(columnTensionLapMm(12, 20, 0)).toBeUndefined();
     expect(columnTensionLapMm(12, 40, 250)).toBe(360);
   });
-  it('runs one group from mesh to next-storey central lap and the other continuously', () => {
-    const plan = planColumnCuts(planInput);
+  it('procures short starter and one-storey lifts before the floor that needs them', () => {
+    const plan = planColumnCuts({ ...planInput, lapMm: 600 });
     const main = plan.cuts.filter((c) => c.diameter === 12);
     expect(main.filter((c) => c.stage === 0)).toEqual([
-      expect.objectContaining({ lengthMm: 7265, count: 24 }),
-      expect.objectContaining({ lengthMm: 8484, count: 24 }),
+      expect.objectContaining({ lengthMm: 3365, count: 24, mark: 'C1-G1-L1' }),
+      expect.objectContaining({ lengthMm: 3953, count: 24, mark: 'C1-G1-L2' }),
+      expect.objectContaining({ lengthMm: 4145, count: 24, mark: 'C1-G2-L1' }),
+      expect.objectContaining({ lengthMm: 3953, count: 24, mark: 'C1-G2-L2' }),
     ]);
     expect(main.filter((c) => c.stage === 1)).toEqual([
-      expect.objectContaining({ lengthMm: 2133, count: 24 }),
+      expect.objectContaining({ lengthMm: 2366, count: 24 }),
+      expect.objectContaining({ lengthMm: 1586, count: 24 }),
     ]);
     expect(plan.pending).toBe(false);
     expect(plan.cuts.find((c) => c.mark === 'C1-R')?.lengthMm).toBe(1008);
     expect(plan.notes[0]?.join(' ')).toContain('2 hook tails × 75 mm');
+    expect(plan.notes[0]?.join(' ')).toContain('one-storey lift');
   });
   it('rejects impossible splice layouts rather than inventing additional laps', () => {
     const plan = planColumnCuts({ ...planInput, stockMm: 6000, lapMm: 2000 });
     expect(plan.pending).toBe(true);
     expect(plan.cuts.filter((c) => c.diameter === 12)).toEqual([]);
-    expect(plan.warnings.join(' ')).toContain('no non-overlapping');
+    expect(plan.warnings.join(' ')).toContain(
+      'no multi-floor bars substituted',
+    );
   });
   it('does not pool incompatible short remnants and reuses usable lengths once', () => {
     const cuts = [
@@ -2939,15 +2947,18 @@ describe('Measured column floor-wise bending schedule', () => {
       'First Floor',
     ]);
     expect(columns[0]?.notes).toContain('concrete height 16 ft');
-    expect(columns[0]?.notes).toContain('7265 mm');
+    expect(columns[0]?.notes).toContain('Mesh to plinth 1778 mm');
     expect(columns[0]?.notes).toContain('M20 / Fe500D');
     expect(columns[1]?.notes).toContain('concrete height 11 ft');
     const steel = columns.flatMap((l) =>
       l.outputs.filter((o) => o.material === 'steel'),
     );
     expect(steel.every((o) => o.installedWeightKg !== undefined)).toBe(true);
-    expect(columns[1]?.outputs.find((o) => o.diameter === 12)?.quantity).toBe(
-      0,
+    expect(
+      columns.every((line) => !line.outputs.some((o) => o.diameter === 12)),
+    ).toBe(true);
+    expect(result.warnings.join(' ')).toContain(
+      'Floor-wise staggered laps do not fit',
     );
   });
 });

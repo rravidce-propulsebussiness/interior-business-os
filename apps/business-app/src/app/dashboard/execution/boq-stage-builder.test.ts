@@ -609,7 +609,10 @@ describe('floor-wise column cutting editor', () => {
         ],
       }),
     );
-    expect(html).toContain('Floor-wise cutting &amp; procurement');
+    expect(html).toContain('Floor-wise column lifts &amp; procurement');
+    expect(html).toContain('Supplier stock rod length');
+    expect(html).toContain('Floors served (0 = all)');
+    expect(html).toContain('below-ground');
     expect(html).toContain('JSW');
     expect(html).toContain('Fe500D');
     expect(html).toContain('Linked footing type');

@@ -185,6 +185,8 @@ export function planColumnCuts(p: PlanInput) {
     const start = Math.ceil((low + high - p.lapMm) / 2);
     return {
       floor: i,
+      low,
+      high,
       start,
       end: start + p.lapMm,
       valid:
@@ -217,100 +219,123 @@ export function planColumnCuts(p: PlanInput) {
     warnings.push(
       'Footing/roof anchorage inputs unresolved; main steel quantity pending.',
     );
-  const reserved = new Set<number>();
   const available = p.stockMm - p.cutLossMm;
-  for (const [gi, g] of groups.entries()) {
-    if (p.bbs.baseExtraMm === undefined || p.bbs.roofExtraMm === undefined)
-      continue;
-    const mark = p.mark + '-G' + (gi + 1);
-    const chosen: Lap[] = [];
-    let start = 0;
-    let extra = baseExtra;
-    if (roof + baseExtra + roofExtra > available && g.area > barArea / 2) {
-      mainPending = true;
-      warnings.push(
-        mark +
-          ': exceeds 50% of steel area; approved splice schedule or longer stock required.',
-      );
-      continue;
-    }
-    // Prefer upper-storey lap locations, leave ground storey as a fallback
-    // only when an actual stock length cannot otherwise reach a legal zone.
-    while (true) {
-      const eligible = zones.filter(
-        (z) =>
-          z.valid &&
-          !reserved.has(z.floor) &&
-          !chosen.some((c) => c.floor === z.floor) &&
-          z.start > start &&
-          z.end - start + extra <= available,
-      );
-      const preferred =
-        g.area <= barArea / 2
-          ? eligible.find(
-              (z) => z.floor > 0 && (z.floor - 1) % groups.length === gi,
-            )
-          : undefined;
-      const next =
-        preferred ??
-        (roof - start + extra + roofExtra > available
-          ? eligible.at(-1)
-          : undefined);
-      if (!next) break;
-      chosen.push(next);
-      start = next.start;
-      extra = 0;
-    }
-    if (roof - start + extra + roofExtra > available) {
-      mainPending = true;
-      warnings.push(
-        mark +
-          ': no non-overlapping central-half lap layout fits stock; obtain approved longer bars/couplers or revised schedule.',
-      );
-      continue;
-    }
-    for (const z of chosen) {
-      reserved.add(z.floor);
-      laps.push(z);
-    }
-    let from = 0;
-    let stage = 0;
-    for (const [i, z] of [
-      ...chosen,
-      { floor: p.floors.length - 1, start: roof, end: roof },
-    ].entries()) {
-      const terminal = i === chosen.length;
-      const lengthMm = Math.ceil(
-        z.end - from + (i === 0 ? baseExtra : 0) + (terminal ? roofExtra : 0),
-      );
-      for (const bar of g.bars)
-        cuts.push({
-          stage,
-          diameter: bar.dia,
-          lengthMm,
-          count: bar.count * p.count,
-          mark: mark + (terminal ? '-roof' : '-L' + (i + 1)),
-        });
-      notes[stage]!.push(
-        mark +
-          ': ' +
-          lengthMm +
-          ' mm × ' +
-          g.bars.map((b) => b.count * p.count + ' nos Ø' + b.dia).join(' + ') +
-          (terminal
-            ? ' to roof'
-            : ' to lap end in floor ' +
-              (z.floor + 1) +
-              ' (' +
-              (z.start - floorBases[z.floor]!) +
-              '–' +
-              (z.end - floorBases[z.floor]!) +
-              ' mm above slab/plinth)'),
-      );
-      from = z.start;
-      stage = z.floor;
+  // Floor-wise lifts are a handling constraint, not a stock optimization.
+  // Starter: footing mesh to the first storey's lap. Following pieces span
+  // adjacent storey lap zones, with a short terminal roof piece. Procurement
+  // is in the storey where each piece first enters concrete, not its lap end.
+  const plannedCuts: ColumnCut[] = [];
+  const plannedNotes: string[][] = p.floors.map(() => []);
+  const plannedLaps: Lap[] = [];
+  const needsSplices = p.floors.length > 1;
+  const stagger = Math.ceil(1.3 * p.lapMm);
+  const envelope = p.lapMm + Math.max(0, groups.length - 1) * stagger;
+  if (!p.floors.length || !groups.length || p.count <= 0 || available <= 0) {
+    mainPending = true;
+    warnings.push(
+      'Floor heights or supplier stock length missing; floor-wise main steel pending.',
+    );
+  }
+  if (
+    needsSplices &&
+    (p.bars.some((b) => b.dia > 32) || groups.some((g) => g.area > barArea / 2))
+  ) {
+    mainPending = true;
+    warnings.push(
+      'Floor-wise lap groups cannot satisfy bar diameter/50% steel area limits; obtain an approved coupler or splice schedule.',
+    );
+  }
+  if (
+    needsSplices &&
+    zones.some((z) => !z.valid || z.high - z.low < envelope)
+  ) {
+    mainPending = true;
+    warnings.push(
+      'Floor-wise staggered laps do not fit the eligible central-half zones (1.3 × lap centre spacing). Main steel pending an approved splice/coupler arrangement; no multi-floor bars substituted.',
+    );
+  }
+  if (!mainPending) {
+    for (const [gi, g] of groups.entries()) {
+      const mark = p.mark + '-G' + (gi + 1);
+      const chosen: Lap[] = needsSplices
+        ? zones.map((z) => {
+            const start =
+              Math.ceil(z.low + (z.high - z.low - envelope) / 2) + gi * stagger;
+            return { floor: z.floor, start, end: start + p.lapMm };
+          })
+        : [];
+      // Rounding must not move a splice outside its eligible zone.
+      if (
+        chosen.some(
+          (z) => z.start < zones[z.floor]!.low || z.end > zones[z.floor]!.high,
+        )
+      ) {
+        mainPending = true;
+        warnings.push(
+          mark +
+            ': rounded floor-wise lap exceeds the eligible zone; splice arrangement pending.',
+        );
+        break;
+      }
+      let from = 0;
+      for (const [i, z] of [
+        ...chosen,
+        { floor: p.floors.length - 1, start: roof, end: roof },
+      ].entries()) {
+        const terminal = i === chosen.length;
+        const stage = terminal ? p.floors.length - 1 : Math.max(0, z.floor - 1);
+        const lengthMm = Math.ceil(
+          z.end - from + (i === 0 ? baseExtra : 0) + (terminal ? roofExtra : 0),
+        );
+        if (!(lengthMm > 0 && lengthMm <= available)) {
+          mainPending = true;
+          warnings.push(
+            mark +
+              ': floor-wise lift exceeds supplier stock or has invalid length; approved splice/coupler arrangement required.',
+          );
+          break;
+        }
+        for (const bar of g.bars)
+          plannedCuts.push({
+            stage,
+            diameter: bar.dia,
+            lengthMm,
+            count: bar.count * p.count,
+            mark: mark + (terminal ? '-roof' : '-L' + (i + 1)),
+          });
+        plannedNotes[stage]!.push(
+          mark +
+            ': ' +
+            lengthMm +
+            ' mm × ' +
+            g.bars
+              .map((bar) => bar.count * p.count + ' nos Ø' + bar.dia)
+              .join(' + ') +
+            (terminal
+              ? ' — terminal roof lift'
+              : ' — ' +
+                (i === 0 ? 'mesh starter' : 'one-storey lift') +
+                '; lap in floor ' +
+                (z.floor + 1) +
+                ' (' +
+                (z.start - floorBases[z.floor]!) +
+                '–' +
+                (z.end - floorBases[z.floor]!) +
+                ' mm above slab/plinth)'),
+        );
+        from = z.start;
+      }
+      plannedLaps.push(...chosen);
+      if (mainPending) break;
     }
   }
+  // Never publish a partial main-bar schedule after one group fails screening.
+  if (!mainPending) {
+    cuts.push(...plannedCuts);
+    laps.push(...plannedLaps);
+    for (const [i, rows] of plannedNotes.entries()) notes[i]!.push(...rows);
+  }
+
   const {
     centreW,
     centreD,
@@ -431,7 +456,14 @@ export function planColumnCuts(p: PlanInput) {
       );
     }
   }
-  return { cuts, notes, warnings, pending: mainPending || ringPending };
+  return {
+    cuts,
+    notes,
+    warnings,
+    laps,
+    mainPending,
+    pending: mainPending || ringPending,
+  };
 }
 
 export type ColumnStockRow = {
