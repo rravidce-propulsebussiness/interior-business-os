@@ -46,6 +46,7 @@ import { BoqFootingEditor } from './boq-footing-editor';
 import {
   BoqColumnFormulas,
   BoqColumnAutomaticDetails,
+  BoqColumnSpliceMethod,
 } from './boq-column-formulas';
 import {
   BoqSlabScheduleEditor,
@@ -1809,6 +1810,12 @@ export function BoqStageBuilder(props: Props) {
                         Column terminates at this level
                       </label>
                     )}
+                  {stage !== props.floors.at(-1)?.name && !col.terminates && (
+                    <BoqColumnSpliceMethod
+                      column={col}
+                      onChange={(bbs) => updateCol(ci, { bbs })}
+                    />
+                  )}
                   <BoqAdvanced label="Footing, lap & ring cutting details">
                     <BoqColumnFormulas
                       column={col}

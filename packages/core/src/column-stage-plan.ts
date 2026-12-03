@@ -119,7 +119,36 @@ function boundary(
       error:
         'The lower-stage column is marked as terminated but this stage continues it.',
     };
+  const joint =
+    upper?.bbs?.jointDepthMm ??
+    columnJointDepthMm(input.beams, input.settings, floorIndex);
+  const clear = floor.heightFeet * 304.8 - joint;
   const { groups, total, bars } = groupsFor(lower);
+  if (lower.bbs?.spliceMethod === 'coupler') {
+    const level = lower.bbs.couplerLevelMm;
+    const extra = lower.bbs.couplerExtraMm;
+    if (
+      !lower.bbs.couplerSpecification?.trim() ||
+      level === undefined ||
+      extra === undefined
+    )
+      return {
+        error:
+          'Coupler selected: enter the IS 16172 coupler specification, approved connection level above the next-stage base, and manufacturer cut allowance per end (enter 0 if none).',
+      };
+    if (!(level > 0 && level < clear) || !(extra >= 0))
+      return {
+        error:
+          'Coupler connection level must lie within the next storey clear height. Confirm any joint or yielding-zone connection with the structural detail.',
+      };
+    return {
+      method: 'coupler' as const,
+      extra,
+      lap: 0,
+      phase: 0,
+      laps: groups.map((group) => ({ start: level, end: level, group })),
+    };
+  }
   const fy = Number(input.steelGrade?.match(/\d+/)?.[0] ?? 0);
   const maxDia = Math.max(0, ...bars.map((b) => b.dia));
   const lap = Math.max(
@@ -127,14 +156,16 @@ function boundary(
       maxDia,
       gradeForMember(input.concreteMix, 'Column'),
       fy,
+      (input.settings.coverColumnMm || input.settings.coverMm) +
+        Math.min(lower.tieDia, upper?.tieDia ?? lower.tieDia),
+      Math.max(
+        lower.bbs?.lapConditionFactor ?? 1,
+        upper?.bbs?.lapConditionFactor ?? 1,
+      ),
     ) ?? input.settings.lapDiameters * maxDia,
     lower.bbs?.lapMm ?? 0,
     upper?.bbs?.lapMm ?? 0,
   );
-  const joint =
-    upper?.bbs?.jointDepthMm ??
-    columnJointDepthMm(input.beams, input.settings, floorIndex);
-  const clear = floor.heightFeet * 304.8 - joint;
   const maxDim =
     Math.max(
       lower.widthIn,
@@ -154,11 +185,11 @@ function boundary(
   )
     return {
       error:
-        'Main-bar size or splice grouping needs an approved coupler/splice arrangement; no more than 50% of steel area may lap at one section.',
+        'Overlap selected: check bar diameter and grouping. No more than 50% of steel area may lap at one section; automatic overlap is limited to bars up to 32 mm. Enter revised structural detailing.',
     };
   if (!(lap > 0 && clear > 0 && high - low >= envelope))
     return {
-      error: `${floor.name}: staggered laps need ${Math.ceil(envelope)} mm but only ${Math.max(0, Math.floor(high - low))} mm is available in the permitted zone. An engineer-approved splice/coupler arrangement is required.`,
+      error: `${floor.name}: overlap selected; staggered laps need ${Math.ceil(envelope)} mm but only ${Math.max(0, Math.floor(high - low))} mm is available in the permitted zone. Revise the engineer-approved overlap schedule; no couplers are included.`,
     };
   const phase =
     ([...canonical(lower.label)].reduce((n, c) => n + c.charCodeAt(0), 0) +
@@ -175,7 +206,7 @@ function boundary(
       error:
         'Rounded splice positions do not fit the permitted zone; approved detailing is required.',
     };
-  return { laps, lap, phase };
+  return { laps, lap, phase, method: 'overlap' as const, extra: 0 };
 }
 
 export function planColumnStage(
@@ -336,7 +367,7 @@ export function planColumnStage(
       );
   }
   notes.push(
-    `M${gradeForMember(input.concreteMix, 'Column')} / ${input.steelGrade ?? 'steel grade missing'}; minimum lap ${auto.resolved.lapMm ?? 'pending'} mm.`,
+    `M${gradeForMember(input.concreteMix, 'Column')} / ${input.steelGrade ?? 'steel grade missing'}; ${column.bbs?.spliceMethod === 'coupler' && continues ? 'outgoing mechanical coupler; no overlap steel at this connection' : `overlap selected; minimum lap ${auto.resolved.lapMm ?? 'pending'} mm`}.`,
   );
   if (isFoundation && meshToPlinth !== undefined)
     notes.push(`Mesh to plinth ${Math.round(meshToPlinth)} mm.`);
@@ -354,6 +385,7 @@ export function planColumnStage(
     startMm: number;
     endMm: number;
     areaPercent: number;
+    method: 'overlap' | 'coupler';
   }[] = [];
   const available = input.stockMm - input.cutLossMm;
   const batches =
@@ -385,6 +417,7 @@ export function planColumnStage(
         areaPercent: groupData.total
           ? (lap.group.area / groupData.total) * 100
           : 0,
+        method: outgoing.method!,
       }),
     );
     if (!issues.some((i) => i.severity === 'error')) {
@@ -414,7 +447,12 @@ export function planColumnStage(
           break;
         }
         const lengthMm = Math.ceil(
-          (isFoundation ? meshToPlinth! : heightMm) - start + end + anchorage,
+          (isFoundation ? meshToPlinth! : heightMm) -
+            start +
+            end +
+            anchorage +
+            (incoming?.extra ?? 0) +
+            (outgoing?.extra ?? 0),
         );
         if (!(lengthMm > 0 && lengthMm <= available)) {
           issue(
@@ -434,7 +472,7 @@ export function planColumnStage(
             mark: `${stage}:${column.label}-B${batch + 1}-G${gi + 1}`,
           });
         mainNotes.push(
-          `${column.label} batch ${batch + 1}, group ${gi + 1}: ${group.bars.map((b) => `${b.count * count} pcs Ø${b.dia}`).join(' + ')} × ${lengthMm} mm${outgoing?.laps ? `; project to ${nextStage} lap ${Math.round(outgoing.laps[gi]!.start)}–${Math.round(outgoing.laps[gi]!.end)} mm above its base` : ''}${incoming?.laps ? `; starts at ${Math.round(incoming.laps[gi]!.start)} mm above ${stage} base` : ''}.`,
+          `${column.label} batch ${batch + 1}, group ${gi + 1}: ${group.bars.map((b) => `${b.count * count} pcs Ø${b.dia}`).join(' + ')} × ${lengthMm} mm${outgoing?.laps ? `; project to ${nextStage} ${outgoing.method === 'coupler' ? 'coupler level' : 'overlap'} ${Math.round(outgoing.laps[gi]!.start)}–${Math.round(outgoing.laps[gi]!.end)} mm above its base` : ''}${incoming?.laps ? `; starts at ${Math.round(incoming.laps[gi]!.start)} mm above ${stage} base; incoming ${incoming.method}` : ''}.`,
         );
       }
       if (!issues.some((i) => i.severity === 'error')) cuts.push(...planned);
@@ -469,11 +507,13 @@ export function planColumnStage(
           cutLossMm: input.cutLossMm,
           bbs: auto.resolved,
         },
-        incoming?.laps?.map((l) => ({
-          floor: 0,
-          start: l.start,
-          end: l.end,
-        })) ?? [],
+        (incoming?.method === 'overlap' ? incoming.laps : undefined)?.map(
+          (l) => ({
+            floor: 0,
+            start: l.start,
+            end: l.end,
+          }),
+        ) ?? [],
       );
       cuts.push(...rings.cuts.map((c) => ({ ...c, stage: stageIndex })));
       notes.push(...rings.notes.flat());
@@ -514,6 +554,16 @@ export function planColumnStage(
           (heightMm / 304.8)
         : 0,
     cuts: finalCuts,
+    couplers:
+      !issues.some((i) => i.severity === 'error') &&
+      continues &&
+      column.bbs?.spliceMethod === 'coupler'
+        ? bars.map((bar) => ({
+            diameter: bar.dia,
+            quantity: bar.count * column.count,
+            specification: column.bbs!.couplerSpecification!,
+          }))
+        : [],
     notes: issues.some((i) => i.severity === 'error')
       ? [...notes, 'Main steel quantities pending — see the column checks.']
       : [...notes, ...mainNotes],

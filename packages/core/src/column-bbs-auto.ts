@@ -91,6 +91,8 @@ export function automaticColumnBbs(input: {
     maxDia,
     gradeForMember(mix, 'Column'),
     fy,
+    columnCover + col.tieDia,
+    override.lapConditionFactor,
   );
   const lap =
     maxDia > 0

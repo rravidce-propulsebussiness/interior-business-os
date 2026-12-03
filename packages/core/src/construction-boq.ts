@@ -3670,6 +3670,15 @@ export function generateQuotationBoq(
                 mix,
               ),
               ...steel,
+              ...rows.flatMap((row) =>
+                row.couplers.map((coupler) => ({
+                  name: `${coupler.diameter} mm column coupler`,
+                  material: 'column_coupler',
+                  quantity: coupler.quantity,
+                  unit: 'nos',
+                  source: `IS 16172 · ${coupler.specification} · charged once in the lower stage; no overlap allowance`,
+                })),
+              ),
             ],
             notes: rows
               .flatMap((p) => p.notes)

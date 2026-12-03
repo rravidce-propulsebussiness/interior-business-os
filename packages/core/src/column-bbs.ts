@@ -2,6 +2,12 @@
  * All dimensions in mm. A physical bar is bought once, in the stage it is
  * first cut; unconsumed lengths carry forward by diameter. */
 export type ColumnBbsDetails = {
+  /** Method of the connection to the NEXT stage; incoming bars inherit it. */
+  spliceMethod?: 'overlap' | 'coupler';
+  couplerLevelMm?: number;
+  couplerExtraMm?: number;
+  couplerSpecification?: string;
+  lapConditionFactor?: number;
   footingRef?: string;
   footingBottomDepthMm?: number;
   meshOffsetMm?: number;
@@ -19,9 +25,17 @@ export function normalizeColumnBbs(raw: unknown): ColumnBbsDetails {
   if (!raw || typeof raw !== 'object') return {};
   const row = raw as Record<string, unknown>;
   const result: ColumnBbsDetails = {};
+  if (row.spliceMethod === 'overlap' || row.spliceMethod === 'coupler')
+    result.spliceMethod = row.spliceMethod;
+  if (typeof row.couplerSpecification === 'string')
+    result.couplerSpecification = row.couplerSpecification.trim().slice(0, 120);
+  if ([1, 1.4, 2].includes(Number(row.lapConditionFactor)))
+    result.lapConditionFactor = Number(row.lapConditionFactor);
   if (typeof row.footingRef === 'string')
     result.footingRef = row.footingRef.slice(0, 40);
   for (const key of [
+    'couplerLevelMm',
+    'couplerExtraMm',
     'footingBottomDepthMm',
     'meshOffsetMm',
     'jointDepthMm',
@@ -66,11 +80,24 @@ export function columnTensionLapMm(
   diameter: number,
   grade: number,
   fy: number,
+  minimumMainBarCoverMm?: number,
+  drawingConditionFactor = 1,
 ) {
   const development = columnDevelopmentMm(diameter, grade, fy);
   return development === undefined
     ? undefined
-    : Math.max(development, 30 * diameter);
+    : Math.ceil(
+        Math.max(development, 30 * diameter, 200) *
+          Math.max(
+            minimumMainBarCoverMm !== undefined &&
+              minimumMainBarCoverMm < 2 * diameter
+              ? 1.4
+              : 1,
+            [1, 1.4, 2].includes(drawingConditionFactor)
+              ? drawingConditionFactor
+              : 1,
+          ),
+      );
 }
 
 /** BOQ allowance for additional anchorage beyond embedment already in the
