@@ -63,7 +63,7 @@ export function InteriorNewProject({
               setError(result.message);
               return;
             }
-            router.push(`/dashboard/execution/cutlist/${result.id}/cabinets`);
+            router.push(`/dashboard/execution/cutlist/${result.id}/cutlist`);
           } catch {
             setError('Project could not be created. Please retry.');
           } finally {
