@@ -38,7 +38,9 @@ const data = (canCreate: boolean) => ({
 describe('cutlist workspace entry', () => {
   it('opens saved projects with separate cabinet and production pages', async () => {
     vi.mocked(interiorWorkspaceData).mockResolvedValue(data(true));
-    const html = renderToStaticMarkup(await InteriorCutlistPage());
+    const html = renderToStaticMarkup(
+      await InteriorCutlistPage({ searchParams: Promise.resolve({}) }),
+    );
     expect(html).toContain('Interior workspace');
     expect(html).toContain('Kitchen production');
     expect(html).toContain('/cutlist/saved-project/cabinets');
@@ -49,7 +51,9 @@ describe('cutlist workspace entry', () => {
   });
   it('keeps saved projects visible without offering creation to viewers', async () => {
     vi.mocked(interiorWorkspaceData).mockResolvedValue(data(false));
-    const html = renderToStaticMarkup(await InteriorCutlistPage());
+    const html = renderToStaticMarkup(
+      await InteriorCutlistPage({ searchParams: Promise.resolve({}) }),
+    );
     expect(html).toContain('Kitchen production');
     expect(html).not.toContain('/cutlist/new');
   });
@@ -57,8 +61,8 @@ describe('cutlist workspace entry', () => {
     vi.mocked(interiorWorkspaceData).mockRejectedValue(
       new Error('Workspace unavailable'),
     );
-    await expect(InteriorCutlistPage()).rejects.toThrow(
-      'Workspace unavailable',
-    );
+    await expect(
+      InteriorCutlistPage({ searchParams: Promise.resolve({}) }),
+    ).rejects.toThrow('Workspace unavailable');
   });
 });
