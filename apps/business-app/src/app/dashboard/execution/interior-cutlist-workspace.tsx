@@ -138,6 +138,7 @@ export function InteriorCutlistWorkspace({
     DEFAULT_CUTLIST_OPTIONS,
   );
   const [panels, setPanels] = useState<CutlistPanel[]>([]);
+  const showProduction = !linkedCutlist || panels.length > 0;
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [boardKey, setBoardKey] = useState('2440x1220');
   const [allowRotation, setAllowRotation] = useState(true);
@@ -609,14 +610,14 @@ export function InteriorCutlistWorkspace({
           )}
           <h1>
             {linkedCutlist
-              ? 'Prepare Cutlist'
+              ? 'Add Units'
               : projectId
                 ? `${projectName} · ${tool === 'boards' ? 'Board Layout' : tool === 'hardware' ? 'Hardware' : tool === 'labels' ? 'Labels' : tool === 'cutlist' ? 'Cutlist' : 'Cabinets'}`
                 : 'Interior Cutlist'}
           </h1>
           <p>
             {linkedCutlist
-              ? 'Add cabinet units and prepare the factory production schedule for this linked project.'
+              ? 'Add cabinet units to this linked project.'
               : 'Prepare cabinet panel schedules from the same Business OS workspace.'}
           </p>
           {linkedCutlist && (
@@ -1695,10 +1696,10 @@ export function InteriorCutlistWorkspace({
             onClick={addItem}
             disabled={!canCreate}
           >
-            ＋ Add to cutlist
+            {linkedCutlist ? '＋ Add Unit' : '＋ Add to cutlist'}
           </button>
         </div>
-        <aside className="interior-cutlist-card interior-cutlist-summary">
+        {showProduction && <aside className="interior-cutlist-card interior-cutlist-summary">
           <div className="interior-cutlist-summary-kicker">PANEL SUMMARY</div>
           <span className="interior-cutlist-summary-number">{totalPanels}</span>
           <strong>Total panels</strong>
@@ -1729,9 +1730,9 @@ export function InteriorCutlistWorkspace({
               <strong>{allowRotation ? 'Allowed' : 'Fixed grain'}</strong>
             </div>
           </div>
-        </aside>
+        </aside>}
       </section>
-      <section
+      {showProduction && <section
         className="interior-cutlist-card interior-cutlist-table-card"
         id="interior-step-cutlist"
       >
@@ -1886,8 +1887,8 @@ export function InteriorCutlistWorkspace({
             Clear cutlist
           </button>
         )}
-      </section>
-      <section
+      </section>}
+      {showProduction && <section
         className="interior-cutlist-card interior-cutlist-table-card"
         id="interior-step-machining"
       >
@@ -1968,8 +1969,8 @@ export function InteriorCutlistWorkspace({
             Add panels to generate hardware and drilling details.
           </div>
         )}
-      </section>
-      <section
+      </section>}
+      {showProduction && <section
         className="interior-cutlist-card interior-cutlist-table-card"
         id="interior-step-layout"
       >
@@ -2092,8 +2093,8 @@ export function InteriorCutlistWorkspace({
           Layout includes a 10 mm trim allowance and 3 mm saw kerf. Confirm the
           final nesting with the workshop saw/CNC operator before cutting.
         </small>
-      </section>
-      <section
+      </section>}
+      {showProduction && <section
         className="interior-cutlist-label-sheet"
         id="interior-step-labels"
         aria-label="Factory labels"
@@ -2144,7 +2145,7 @@ export function InteriorCutlistWorkspace({
             </em>
           </article>
         ))}
-      </section>
+      </section>}
       <section
         className="interior-cutlist-print-table"
         aria-label="Compact factory cutlist print"
