@@ -466,6 +466,19 @@ export function InteriorCutlistWorkspace({
       machining: [...machining.values()],
     };
   }, [panels]);
+  const machiningDetails = useMemo(
+    () =>
+      panels.flatMap((panel) =>
+        (panel.machining ?? []).map((operation, index) => ({
+          ...operation,
+          panelCode: panel.code,
+          panelName: panel.panel,
+          quantity: panel.quantity,
+          key: panel.id + '-' + index,
+        })),
+      ),
+    [panels],
+  );
   const exportCsv = () => {
     const rows = [
       [
@@ -1908,7 +1921,7 @@ export function InteriorCutlistWorkspace({
           <div>
             <h2>Hardware &amp; machining schedule</h2>
             <p>
-              Minifix, hinge, shelf-pin, drawer and frame-work instructions for
+              Minifix, connector, shelf-pin/support, hinge, drawer and frame-work instructions for
               the workshop.
             </p>
           </div>
@@ -1916,7 +1929,7 @@ export function InteriorCutlistWorkspace({
         {panels.length ? (
           <div className="interior-cutlist-manufacturing-grid">
             <div>
-              <h3>Hardware BOQ</h3>
+              <h3>Hardware &amp; support BOQ</h3>
               <div className="boq-volume-scroll">
                 <table className="boq-volume-table">
                   <thead>
@@ -1941,43 +1954,27 @@ export function InteriorCutlistWorkspace({
               </div>
             </div>
             <div>
-              <h3>Drilling / CNC operations</h3>
+              <h3>Drilling / CNC operations &amp; grooves</h3>
               <div className="boq-volume-scroll">
                 <table className="boq-volume-table">
-                  <thead>
-                    <tr>
-                      <th>Operation</th>
-                      <th>Tool</th>
-                      <th>Depth</th>
-                      <th>Qty</th>
-                    </tr>
-                  </thead>
+                  <thead><tr><th>Panel</th><th>Operation</th><th>Face</th><th>Position</th><th>Size</th><th>Tool</th><th>Qty</th><th>Notes</th></tr></thead>
                   <tbody>
-                    {manufacturingSummary.machining.map((entry) => (
-                      <tr
-                        key={`${entry.operation}-${entry.diameter}-${entry.depth}`}
-                      >
-                        <td data-label="Operation">
-                          {entry.operation}
-                          <small>{entry.face} face</small>
-                        </td>
-                        <td data-label="Tool">
-                          {entry.tool ?? 'Routing/drilling tool'}
-                        </td>
-                        <td data-label="Depth">
-                          {entry.depth ? `${entry.depth} mm` : '—'}
-                        </td>
+                    {machiningDetails.map((entry) => (
+                      <tr key={entry.key}>
+                        <td data-label="Panel"><strong>{entry.panelCode}</strong><small>{entry.panelName}</small></td>
+                        <td data-label="Operation">{entry.operation}</td>
+                        <td data-label="Face">{entry.face ?? '—'}</td>
+                        <td data-label="Position">{entry.x != null ? 'X ' + entry.x : 'X —'} · {entry.y != null ? 'Y ' + entry.y : 'Y —'} mm</td>
+                        <td data-label="Size">{entry.diameter ? 'Ø' + entry.diameter + ' mm' : ''}{entry.length ? 'L ' + entry.length + ' mm' : ''}{entry.depth ? ' · D ' + entry.depth + ' mm' : ''}{!entry.diameter && !entry.length && !entry.depth ? '—' : ''}</td>
+                        <td data-label="Tool">{entry.tool ?? '—'}</td>
                         <td data-label="Qty">{entry.quantity}</td>
+                        <td data-label="Notes">{entry.notes ?? '—'}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             </div>
-          </div>
-        ) : (
-          <div className="boq-volume-empty">
-            Add panels to generate hardware and drilling details.
           </div>
         )}
       </section>}
