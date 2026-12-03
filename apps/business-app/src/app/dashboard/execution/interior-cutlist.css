@@ -996,6 +996,25 @@
 .interior-cutlist-hero-copy {
   min-width: 0;
 }
+.interior-cutlist-linked-context {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 14px;
+  padding: 9px 12px;
+  border: 1px solid #ead1c7;
+  border-radius: 10px;
+  background: #fff7f2;
+  color: #6c2830;
+  font-size: 12px;
+}
+.interior-cutlist-linked-context strong {
+  font-size: 13px;
+}
+.interior-cutlist-linked-context span {
+  color: #81666a;
+}
 .interior-cutlist-hero h1 {
   color: #581d2b;
   font-size: clamp(32px, 4vw, 48px);
@@ -1288,6 +1307,9 @@
   .interior-cutlist-hero {
     align-items: flex-start;
     flex-direction: column;
+  }
+  .interior-cutlist-linked-context {
+    width: 100%;
   }
   .interior-cutlist-wizard-progress {
     grid-template-columns: repeat(5, minmax(118px, 1fr));
