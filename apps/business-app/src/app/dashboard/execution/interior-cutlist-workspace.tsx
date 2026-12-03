@@ -598,7 +598,7 @@ export function InteriorCutlistWorkspace({
             if (ok) router.push(href);
           });
       }}
-      className={`erp-page interior-cutlist-page${projectId ? ` interior-tool-page interior-tool-${tool}` : ''}${
+      className={`erp-page interior-cutlist-page${projectId && !linkedCutlist ? ` interior-tool-page interior-tool-${tool}` : ''}${
         labelPrintMode ? ' interior-cutlist-print-labels' : ''
       }${cutlistPrintMode ? ' interior-cutlist-print-cutlist' : ''}`}
     >
