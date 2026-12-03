@@ -890,11 +890,21 @@ export function InteriorCutlistWorkspace({
                   }))
                 }
               >
-                <option value="standard">Standard unit plan</option>
+                <option value="standard">Automatic shelf count</option>
                 <option value="manual">Manual exact count</option>
               </select>
+              <small>
+                Automatic uses the standard shelf quantity for the selected unit;
+                Manual lets you enter the exact shelf count.
+              </small>
             </label>
-            {(
+            {buildOptions.unitVariant === 'corner' && <>
+              <p className="interior-cutlist-field-help">
+                Corner measurements apply only to an L-shaped corner unit. Use
+                the diagram for the left run, right run, return, post and
+                corner shutters.
+              </p>
+              {(
               [
                 'cornerLeftWidth',
                 'cornerRightWidth',
@@ -930,7 +940,8 @@ export function InteriorCutlistWorkspace({
                   }
                 />
               </label>
-            ))}
+              ))}
+            </>}
             <label className="boq-stage-field">
               <span>Number of doors</span>
               <input
