@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { InteriorNavigation } from './interior-workspace-home';
 import { saveInteriorDefaults } from './cutlist/actions';
 import {
   CUTLIST_ITEMS,
@@ -166,7 +165,6 @@ export function InteriorCutlistSettings({
           )}
         </div>
       </header>
-      <InteriorNavigation active="settings" />
       {message && <p role="status">{message}</p>}
       <fieldset
         disabled={!canEdit || pending}
