@@ -156,6 +156,24 @@ export function barsAcross(acrossFeet: number, spacingFeet: number): number {
   return Math.ceil(acrossFeet / spacingFeet - 1e-9) + 1;
 }
 
+/** Top of the two crossing bottom mesh directions, where column bars start.
+ * Different sizes in one direction occupy the same course, not extra layers. */
+export function footingMeshStartMm(f: DesignFootingType, coverMm: number) {
+  if (!Array.isArray(f.reinforcement)) return coverMm + 2 * f.bottomBarDia;
+  const bottom = f.reinforcement.filter(
+    (r) => r.layer === 'bottom' && r.dia > 0 && r.spacingIn > 0,
+  );
+  const length = Math.max(
+    0,
+    ...bottom.filter((r) => r.direction !== 'width').map((r) => r.dia),
+  );
+  const width = Math.max(
+    0,
+    ...bottom.filter((r) => r.direction !== 'length').map((r) => r.dia),
+  );
+  return length && width ? coverMm + length + width : undefined;
+}
+
 export function footingBendFeet(
   f: DesignFootingType,
   layer: 'bottom' | 'top',

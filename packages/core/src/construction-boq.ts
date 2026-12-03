@@ -38,6 +38,12 @@ import {
   type ColumnCut,
 } from './column-bbs';
 export * from './column-bbs';
+import {
+  automaticColumnBbs,
+  columnJointDepthMm,
+  columnReferenceMatches,
+} from './column-bbs-auto';
+export * from './column-bbs-auto';
 import { parseSftEstimate, type SftEstimateDetails } from './sft-quotation';
 import type { DesignFootingType } from './footing-takeoff';
 import {
@@ -2437,8 +2443,8 @@ export function normalizeDesign(raw: unknown): StructuralDesign | null {
                       : set.direction === 'width'
                         ? ('width' as const)
                         : ('length' as const),
-                  dia: num(set.dia, 12, 6, 40),
-                  spacingIn: num(set.spacingIn, 6, 2, 24),
+                  dia: num(set.dia, 0, 0, 40),
+                  spacingIn: num(set.spacingIn, 0, 0, 24),
                 })),
             }
           : {}),
@@ -3415,7 +3421,11 @@ export function generateQuotationBoq(
             `${footing.label}: select supporting column references for cross-checking; footing quantity is independently measured.`,
           );
         for (const ref of refs) {
-          if (!columnsByLabel.has(ref.toLowerCase()))
+          if (
+            ![...columnsByLabel].some((label) =>
+              columnReferenceMatches(ref, label),
+            )
+          )
             warnings.push(
               `${footing.label}: supporting column "${ref}" is not entered in the Columns schedule.`,
             );
@@ -3591,41 +3601,28 @@ export function generateQuotationBoq(
         quotedSteelSpecification(input.details.sections)?.grade;
       const fy = Number(steelGrade?.match(/\d+/)?.[0] ?? 0);
       for (const col of enteredColumns) {
-        const bbs = col.bbs ?? {};
         const bars = parseBars(col.bars);
         const selectedFloors = floors.slice(0, col.floors || floors.length);
-        const linked =
-          design?.footings.filter(
-            (f) =>
-              f.count > 0 &&
-              (bbs.footingRef
-                ? f.label === bbs.footingRef
-                : f.columnRefs
-                    .split(/[,;]+/)
-                    .some(
-                      (ref) =>
-                        ref.trim().toLowerCase() ===
-                        col.label.trim().toLowerCase(),
-                    )),
-          ) ?? [];
-        const footing = linked.length === 1 ? linked[0] : undefined;
+        const automatic = automaticColumnBbs({
+          column: col,
+          bars,
+          footings: design?.footings ?? [],
+          beams: design?.beams ?? [],
+          settings: s,
+          concreteMix: mix,
+          steelGrade,
+          floorCount: selectedFloors.length,
+        });
+        const bbs = automatic.resolved;
+        const footing = automatic.footing;
         const footingHeight = footing
           ? (footing.thicknessIn +
               (footing.geometry === 'stepped' ? footing.stepThicknessIn : 0)) *
               25.4 +
             (footing.pedestal ? footing.pedestalHeightFeet * 304.8 : 0)
           : col.footingThicknessIn * 25.4;
-        const depth = bbs.footingBottomDepthMm || s.foundationDepthFeet * 304.8;
-        const bottomMesh =
-          footing?.reinforcement?.filter((r) => r.layer === 'bottom') ?? [];
-        const meshOffset =
-          bbs.meshOffsetMm ??
-          Math.round(
-            footingCover / FT_PER_MM +
-              (bottomMesh.length
-                ? bottomMesh.reduce((n, r) => n + r.dia, 0)
-                : 2 * (footing?.bottomBarDia ?? col.footingBarDia)),
-          );
+        const depth = bbs.footingBottomDepthMm ?? s.foundationDepthFeet * 304.8;
+        const meshOffset = bbs.meshOffsetMm ?? NaN;
         const plinthMm = s.plinthHeightFeet * 304.8;
         const concreteToPlinth = depth + plinthMm - footingHeight;
         const meshToPlinth = depth + plinthMm - meshOffset;
@@ -3636,22 +3633,7 @@ export function generateQuotationBoq(
           bbs.lapMm ?? 0,
         );
         const setupWarnings = [
-          ...(!footing
-            ? [
-                'Link exactly one footing type; using legacy thickness provisionally.',
-              ]
-            : []),
-          ...(bbs.meshOffsetMm === undefined
-            ? ['Mesh level estimated from bottom cover and mesh bars.']
-            : []),
-          ...(!codeLap
-            ? [
-                'Steel grade missing from package; provisional company lap multiplier.',
-              ]
-            : []),
-          ...(bbs.jointDepthMm === undefined
-            ? ['Joint depth estimated from beam schedule/company setting.']
-            : []),
+          ...automatic.notes,
           ...(s.topStarters
             ? [
                 'Future roof starters require separate approved continuation schedule.',
@@ -3659,6 +3641,7 @@ export function generateQuotationBoq(
             : []),
         ];
         const valid =
+          !automatic.invalid &&
           concreteToPlinth >= 0 &&
           meshToPlinth >= concreteToPlinth &&
           meshOffset >= 0;
@@ -3674,15 +3657,8 @@ export function generateQuotationBoq(
               floors: selectedFloors.map((f, i) => ({
                 heightMm: Math.round(f.heightFeet * 304.8),
                 jointDepthMm:
-                  bbs.jointDepthMm ??
-                  Math.round(
-                    Math.max(
-                      s.beamDepthIn,
-                      ...(design?.beams
-                        .filter((b) => (b.runFeet[i] ?? 0) > 0)
-                        .map((b) => b.depthIn) ?? []),
-                    ) * 25.4,
-                  ),
+                  col.bbs?.jointDepthMm ??
+                  columnJointDepthMm(design?.beams ?? [], s, i),
               })),
               meshToPlinthMm: Math.round(meshToPlinth),
               concreteToPlinthMm: Math.round(concreteToPlinth),
@@ -3726,7 +3702,9 @@ export function generateQuotationBoq(
               ').' +
               (i === 0
                 ? ' Mesh to plinth ' +
-                  Math.round(meshToPlinth) +
+                  (Number.isFinite(meshToPlinth)
+                    ? Math.round(meshToPlinth)
+                    : 'pending') +
                   ' mm; footing/pedestal height ' +
                   Math.round(footingHeight) +
                   ' mm.'

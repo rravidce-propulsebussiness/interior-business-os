@@ -614,7 +614,8 @@ describe('floor-wise column cutting editor', () => {
     expect(html).toContain('Fe500D');
     expect(html).toContain('Linked footing type');
     expect(html).toContain('Mesh start above footing bottom');
-    expect(html).toContain('Drawing ring cut override');
+    expect(html).toContain('Ring cutting length');
+    expect(html).toContain('Use automatic formulas');
     expect(html).toContain('Calculated lap &amp; ring lengths');
     expect(html).toContain('7265 mm');
     expect(html).toContain('0 new rods');

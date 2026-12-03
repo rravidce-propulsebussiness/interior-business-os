@@ -1,8 +1,16 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { BoqColumnFormulas } from './boq-column-formulas';
 import {
+  BoqColumnFormulas,
+  BoqColumnAutomaticDetails,
+} from './boq-column-formulas';
+import {
+  automaticColumnBbs,
+  DEFAULT_STRUCTURAL_SETTINGS,
+  normalizeConcreteMix,
+  newFootingType,
+  parseBars,
   columnRingFormula,
   type DesignColumnType,
 } from '@business-os/core/construction-boq';
@@ -66,5 +74,73 @@ describe('column formula preview', () => {
     expect(render({ coverMm: 50 })).toContain('938 mm');
     expect(columnRingFormula(304.8, 304.8, 40, 10).hookMm).toBe(80);
     expect(columnRingFormula(100, 100, 50, 8).valid).toBe(false);
+  });
+});
+
+describe('automatic BBS fields', () => {
+  it('shows actual formula values by default, including six-foot site depth', () => {
+    const automatic = automaticColumnBbs({
+      column,
+      bars: parseBars(column.bars),
+      footings: [
+        {
+          ...newFootingType(0),
+          label: 'F1',
+          count: 12,
+          columnRefs: 'C1',
+          lengthFeet: 5,
+          widthFeet: 5,
+          thicknessIn: 24,
+        },
+      ],
+      beams: [],
+      settings: {
+        ...DEFAULT_STRUCTURAL_SETTINGS,
+        foundationDepthFeet: 6,
+        coverFootingMm: 50,
+        coverColumnMm: 40,
+      },
+      concreteMix: normalizeConcreteMix({}),
+      steelGrade: 'Fe500',
+      floorCount: 2,
+    });
+    const html = renderToStaticMarkup(
+      createElement(BoqColumnAutomaticDetails, {
+        automatic,
+        overrides: {},
+        footings: [],
+        onChange: () => {},
+      }),
+    );
+    expect(html).toContain('Depth to footing bottom (ft)');
+    expect(html).toContain('value="6"');
+    expect(html).toContain('value="74"');
+    expect(html).toContain('value="680"');
+    expect(html).toContain('Use automatic formulas');
+    expect(html).not.toContain('Drawing required');
+    expect(html).toContain('Automatic');
+  });
+  it('labels saved overrides and provides a reset without hiding invalid saved units', () => {
+    const automatic = automaticColumnBbs({
+      column: { ...column, bbs: { footingBottomDepthMm: 6 } },
+      bars: parseBars(column.bars),
+      footings: [],
+      beams: [],
+      settings: DEFAULT_STRUCTURAL_SETTINGS,
+      concreteMix: normalizeConcreteMix({}),
+      steelGrade: 'Fe500',
+      floorCount: 2,
+    });
+    const html = renderToStaticMarkup(
+      createElement(BoqColumnAutomaticDetails, {
+        automatic,
+        overrides: { footingBottomDepthMm: 6 },
+        footings: [],
+        onChange: () => {},
+      }),
+    );
+    expect(html).toContain('value="0.02"');
+    expect(html).toContain('Drawing override');
+    expect(html).toContain('Reset to automatic');
   });
 });
