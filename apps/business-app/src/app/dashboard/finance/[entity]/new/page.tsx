@@ -6,6 +6,12 @@ import { financeServices } from '../../service';
 import { FinanceForm } from '../../form';
 import type { FinanceField } from '../../form';
 import { titles, text } from '../../presentation';
+import {
+  PageHeader,
+  Panel,
+  PremiumIcon,
+  humanize,
+} from '../../../premium-page';
 const options = (values: string[]) =>
   values.map((value) => ({ value, label: value.replaceAll('_', ' ') }));
 export default async function NewFinance({
@@ -28,6 +34,7 @@ export default async function NewFinance({
     tax_codes: 'billing.manage',
   };
   if (!permissions[entity]) notFound();
+  const sectionTitle = titles[entity] ?? humanize(entity);
   const s = await financeServices(permissions[entity]!, true);
   // This is a compatibility URL, not another client payment workspace.
   // Keep fallback for restricted finance-only roles without main Finance access.
@@ -200,35 +207,57 @@ export default async function NewFinance({
       <main
         id="main-content"
         tabIndex={-1}
-        className="bos-scope mx-auto max-w-5xl p-6"
+        className="bos-page bos-page-narrow bos-scope"
       >
-        <h1 className="text-3xl">Choose contract</h1>
-        <form className="my-4">
-          <label>
-            Contract number
-            <input
-              name="lookup"
-              className="rounded border p-2"
-              defaultValue={q.lookup}
-            />
-          </label>
-          <button className="border p-2">Search</button>
-        </form>
-        {choices.rows.map((r) => (
-          <p key={text(r, 'id')}>
-            <Link className="underline" href={`?contract_id=${text(r, 'id')}`}>
-              {text(r, 'contract_number')} / {text(r, 'customer_name')}
-            </Link>
-          </p>
-        ))}
-        {lookupPage * 25 < choices.total && (
-          <Link
-            href={`?lookup=${encodeURIComponent(q.lookup ?? '')}&lookup_page=${lookupPage + 1}`}
-          >
-            Next contracts
-          </Link>
-        )}
-        <p>Open a contract to start this workflow.</p>
+        <PageHeader
+          crumbs={[
+            { label: 'Finance', href: '/dashboard/finance' },
+            { label: sectionTitle, href: `/dashboard/finance/${entity}` },
+            { label: 'Choose contract' },
+          ]}
+          icon="file"
+          eyebrow={sectionTitle}
+          title="Choose contract"
+          description="Open a contract to start this workflow."
+        />
+        <Panel title="Find a contract">
+          <div className="bos-stack-sm">
+            <form className="bos-toolbar">
+              <label className="bos-field">
+                Contract number
+                <input name="lookup" defaultValue={q.lookup} />
+              </label>
+              <button className="bos-btn bos-btn-secondary">
+                <PremiumIcon name="search" size={16} />
+                Search
+              </button>
+            </form>
+            {choices.rows.length ? (
+              <ul className="bos-link-list">
+                {choices.rows.map((r) => (
+                  <li key={text(r, 'id')}>
+                    <Link
+                      className="bos-link-chip"
+                      href={`?contract_id=${text(r, 'id')}`}
+                    >
+                      {text(r, 'contract_number')} / {text(r, 'customer_name')}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="bos-help">No contracts to show.</p>
+            )}
+            {lookupPage * 25 < choices.total && (
+              <Link
+                className="bos-btn bos-btn-secondary bos-btn-sm"
+                href={`?lookup=${encodeURIComponent(q.lookup ?? '')}&lookup_page=${lookupPage + 1}`}
+              >
+                Next contracts
+              </Link>
+            )}
+          </div>
+        </Panel>
       </main>
     );
   } else if (entity === 'payment_schedules') {
@@ -556,19 +585,39 @@ export default async function NewFinance({
       )
     ) {
       return (
-        <main id="main-content" className="bos-scope mx-auto max-w-5xl p-6">
-          <h1 className="text-3xl">Catalog-priced change</h1>
-          <p className="my-4">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className="bos-page bos-page-narrow bos-scope"
+        >
+          <PageHeader
+            crumbs={[
+              { label: 'Finance', href: '/dashboard/finance' },
+              {
+                label: 'Change orders',
+                href: '/dashboard/finance/change_orders',
+              },
+              { label: 'Catalog-priced change' },
+            ]}
+            icon="layers"
+            eyebrow="Change orders"
+            title="Catalog-priced change"
+          />
+          <p className="bos-note">
+            <PremiumIcon name="info" size={16} />
             To revise catalog specifications, cancel this draft and create a
             replacement using current catalog configuration. The replacement is
             priced again before issue.
           </p>
-          <Link
-            className="underline"
-            href={`/dashboard/finance/change_orders/${q.edit}`}
-          >
-            Return to change order
-          </Link>
+          <div className="bos-inline-actions">
+            <Link
+              className="bos-btn bos-btn-secondary"
+              href={`/dashboard/finance/change_orders/${q.edit}`}
+            >
+              <PremiumIcon name="back" size={16} />
+              Return to change order
+            </Link>
+          </div>
         </main>
       );
     }
@@ -626,78 +675,80 @@ export default async function NewFinance({
     <main
       id="main-content"
       tabIndex={-1}
-      className="bos-scope mx-auto max-w-5xl p-6"
+      className="bos-page bos-page-narrow bos-scope"
     >
-      <h1 className="text-3xl">
-        {q.edit ? 'Edit' : 'Create'} {titles[entity]?.toLowerCase()}
-      </h1>
-      {contract && (
-        <p className="my-3">
-          {text(contract, 'contract_number')} / {text(contract, 'currency')}{' '}
-          {text(contract, 'current_contract_value')}
-        </p>
-      )}
+      <PageHeader
+        crumbs={[
+          { label: 'Finance', href: '/dashboard/finance' },
+          { label: sectionTitle, href: `/dashboard/finance/${entity}` },
+          { label: q.edit ? 'Edit' : 'Create' },
+        ]}
+        icon={q.edit ? 'settings' : 'plus'}
+        eyebrow={sectionTitle}
+        title={`${q.edit ? 'Edit' : 'Create'} ${titles[entity]?.toLowerCase() ?? ''}`}
+        description={
+          contract ? (
+            <span className="bos-header-meta">
+              {text(contract, 'contract_number')} / {text(contract, 'currency')}{' '}
+              {text(contract, 'current_contract_value')}
+            </span>
+          ) : undefined
+        }
+      />
       {entity === 'payments' && (
-        <p className="my-3">
+        <p className="bos-note">
+          <PremiumIcon name="info" size={16} />
           Leave allocations empty to retain the receipt as an unallocated
           advance.
         </p>
       )}
       {entity === 'tax_codes' && (
-        <p className="my-3">
+        <p className="bos-note">
+          <PremiumIcon name="info" size={16} />
           Tax codes configure arithmetic only. Confirm the applicable treatment
           before issuing a tax invoice.
         </p>
       )}
       {contractId && (
-        <form className="my-4 flex flex-wrap gap-2">
+        <form className="bos-toolbar">
           <input type="hidden" name="contract_id" value={contractId} />
-          <label>
+          <label className="bos-field">
             Find source / invoice
-            <input
-              className="block rounded border p-2"
-              name="lookup"
-              defaultValue={q.lookup}
-            />
+            <input name="lookup" defaultValue={q.lookup} />
           </label>
-          <label>
+          <label className="bos-field">
             Source page
             <input
-              className="block rounded border p-2"
               name="lookup_page"
               type="number"
               min="1"
               defaultValue={lookupPage}
             />
           </label>
-          <label>
+          <label className="bos-field">
             Tax code
-            <input
-              className="block rounded border p-2"
-              name="tax_q"
-              defaultValue={q.tax_q}
-            />
+            <input name="tax_q" defaultValue={q.tax_q} />
           </label>
-          <label>
+          <label className="bos-field">
             Method
-            <input
-              className="block rounded border p-2"
-              name="method_q"
-              defaultValue={q.method_q}
-            />
+            <input name="method_q" defaultValue={q.method_q} />
           </label>
-          <button className="rounded border p-2">Find</button>
+          <button className="bos-btn bos-btn-secondary">
+            <PremiumIcon name="search" size={16} />
+            Find
+          </button>
         </form>
       )}
       {entity === 'change_orders' && contractId && (
-        <p className="my-4">
+        <div className="bos-inline-actions">
           <Link
-            className="underline"
+            className="bos-btn bos-btn-secondary"
             href={`/dashboard/finance/change_orders/catalog?contract_id=${contractId}`}
           >
+            <PremiumIcon name="layers" size={16} />
             Price added or modified scope from catalog
           </Link>
-        </p>
+        </div>
       )}
       <FinanceForm
         initial={initial}

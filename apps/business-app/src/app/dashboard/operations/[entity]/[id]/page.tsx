@@ -11,6 +11,15 @@ import {
   operationDefinitions,
   operationSourceEntity,
 } from '@business-os/core/operations-command';
+import {
+  EmptyState,
+  PageHeader,
+  Panel,
+  PremiumIcon,
+  StatusPill,
+  humanize,
+  statusTone,
+} from '../../../premium-page';
 export default async function OperationDetail({
   params,
 }: {
@@ -60,90 +69,133 @@ export default async function OperationDetail({
           : entity === 'subcontractor_work_orders' && row.status !== 'draft'
             ? 'work_order'
             : undefined;
+  const projectQuery = row.project_id ? `?project=${text(row.project_id)}` : '';
+  const heading =
+    text(
+      row.title ||
+        row.name ||
+        row.number ||
+        row.plan_number ||
+        row.request_number,
+    ) || 'Execution record';
+  const facts = fields.filter((k) => text(row[k]));
   return (
-    <section className="space-y-4">
-      <Link
-        className="text-sm underline"
-        href={`/dashboard/operations/${entity}${row.project_id ? `?project=${text(row.project_id)}` : ''}`}
-      >
-        Back to records
-      </Link>
-      <h1 className="text-xl font-semibold">
-        {text(
-          row.title ||
-            row.name ||
-            row.number ||
-            row.plan_number ||
-            row.request_number,
-        ) || 'Execution record'}
-      </h1>
-      {documentKind && (
-        <div className="flex gap-4 text-sm">
+    <section className="bos-stack">
+      <PageHeader
+        crumbs={[
+          { label: 'Dashboard', href: '/dashboard' },
+          {
+            label: 'Project execution',
+            href: `/dashboard/operations${projectQuery}`,
+          },
+          {
+            label: humanize(entity),
+            href: `/dashboard/operations/${entity}${projectQuery}`,
+          },
+          { label: heading },
+        ]}
+        icon="file"
+        eyebrow={humanize(entity)}
+        title={heading}
+        description={
+          text(row.status) ? (
+            <StatusPill tone={statusTone(row.status)}>
+              {humanize(row.status)}
+            </StatusPill>
+          ) : undefined
+        }
+        actions={
           <Link
-            className="underline"
-            href={`/dashboard/operations/documents/${documentKind}/${id}/preview`}
+            className="bos-btn bos-btn-secondary"
+            href={`/dashboard/operations/${entity}${projectQuery}`}
           >
-            Preview document
+            <PremiumIcon name="back" size={16} />
+            Back to records
           </Link>
-          <Link
-            className="underline"
-            href={`/dashboard/operations/documents/${documentKind}/${id}/pdf`}
-          >
-            Download PDF
-          </Link>
+        }
+      />
+      {(documentKind ||
+        actionLinks.length > 0 ||
+        entity === 'execution_plans' ||
+        (entity === 'project_inspections' &&
+          ['failed', 'requires_rework'].includes(text(row.status)) &&
+          s.allowed('inspection.create'))) && (
+        <div className="bos-inline-actions">
+          {documentKind && (
+            <>
+              <Link
+                className="bos-btn bos-btn-secondary"
+                href={`/dashboard/operations/documents/${documentKind}/${id}/preview`}
+              >
+                <PremiumIcon name="file" size={16} />
+                Preview document
+              </Link>
+              <Link
+                className="bos-btn bos-btn-secondary"
+                href={`/dashboard/operations/documents/${documentKind}/${id}/pdf`}
+              >
+                <PremiumIcon name="download" size={16} />
+                Download PDF
+              </Link>
+            </>
+          )}
+          <nav className="bos-inline-actions" aria-label="Record actions">
+            {actionLinks.map(([action, d]) => (
+              <Link
+                className="bos-btn bos-btn-secondary capitalize"
+                key={action}
+                href={`/dashboard/operations/command/${action}?id=${id}${row.project_id ? `&project=${text(row.project_id)}` : ''}`}
+              >
+                {d.label}
+              </Link>
+            ))}
+            {entity === 'execution_plans' && (
+              <Link
+                className="bos-btn bos-btn-secondary"
+                href={`/dashboard/operations/execution_plan_revisions?project=${text(row.project_id)}`}
+              >
+                Plan revisions
+              </Link>
+            )}
+            {entity === 'project_inspections' &&
+              ['failed', 'requires_rework'].includes(text(row.status)) &&
+              s.allowed('inspection.create') && (
+                <Link
+                  className="bos-btn bos-btn-secondary"
+                  href={`/dashboard/operations/command/inspection_create?project=${text(row.project_id)}&predecessor=${id}`}
+                >
+                  Reinspect
+                </Link>
+              )}
+          </nav>
         </div>
       )}
-      <nav className="flex flex-wrap gap-2 text-sm" aria-label="Record actions">
-        {actionLinks.map(([action, d]) => (
-          <Link
-            className="rounded border px-3 py-2 capitalize"
-            key={action}
-            href={`/dashboard/operations/command/${action}?id=${id}${row.project_id ? `&project=${text(row.project_id)}` : ''}`}
-          >
-            {d.label}
-          </Link>
-        ))}
-        {entity === 'execution_plans' && (
-          <Link
-            className="rounded border px-3 py-2"
-            href={`/dashboard/operations/execution_plan_revisions?project=${text(row.project_id)}`}
-          >
-            Plan revisions
-          </Link>
+      <Panel title="Details" flush>
+        {facts.length ? (
+          <dl className="bos-facts">
+            {facts.map((k) => (
+              <div key={k}>
+                <dt>{humanize(k)}</dt>
+                <dd>{text(row[k])}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <EmptyState icon="file" title="No details recorded yet." />
         )}
-        {entity === 'project_inspections' &&
-          ['failed', 'requires_rework'].includes(text(row.status)) &&
-          s.allowed('inspection.create') && (
-            <Link
-              className="rounded border px-3 py-2"
-              href={`/dashboard/operations/command/inspection_create?project=${text(row.project_id)}&predecessor=${id}`}
-            >
-              Reinspect
-            </Link>
-          )}
-      </nav>
-      <dl className="grid gap-3 sm:grid-cols-2">
-        {fields
-          .filter((k) => text(row[k]))
-          .map((k) => (
-            <div key={k}>
-              <dt className="text-xs capitalize text-muted-foreground">
-                {k.replaceAll('_', ' ')}
-              </dt>
-              <dd className="whitespace-pre-wrap text-sm">{text(row[k])}</dd>
-            </div>
-          ))}
-      </dl>
+      </Panel>
       {entity === 'project_tasks' &&
         s.allowed('task.manage') &&
         !['done', 'cancelled'].includes(text(row.status)) && (
-          <SiteForm
-            kind="task"
-            id={id}
-            version={Number(row.version)}
-            status={text(row.status)}
-            progress={text(row.completion_percentage)}
-          />
+          <Panel title="Update progress">
+            <SiteForm
+              kind="task"
+              id={id}
+              version={Number(row.version)}
+              status={text(row.status)}
+              progress={text(row.completion_percentage)}
+            />
+          </Panel>
         )}
     </section>
   );

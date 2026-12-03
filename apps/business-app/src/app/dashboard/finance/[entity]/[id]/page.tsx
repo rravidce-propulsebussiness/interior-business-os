@@ -9,6 +9,15 @@ import { financeServices } from '../../service';
 import { FinanceForm } from '../../form';
 import { canAccess } from '@business-os/auth';
 import { titles, text, RecordList, Metrics } from '../../presentation';
+import {
+  PageHeader,
+  Pager,
+  PremiumIcon,
+  SegmentedNav,
+  StatusPill,
+  humanize,
+  statusTone,
+} from '../../../premium-page';
 function redirectLegacyInvoiceDetail(entity: string, invoiceNumber: string) {
   // Keep Finance invoice routes backward compatible without rendering
   // a second invoice screen. Caller has already checked invoice permission.
@@ -97,31 +106,54 @@ export default async function FinanceDetail({
     text(r, 'name') ||
     text(r, 'code') ||
     titles[entity];
+  const statusLabel = text(r, 'effective_status') || status;
+  const amount =
+    text(r, 'current_contract_value') ||
+    text(r, 'total') ||
+    text(r, 'amount') ||
+    text(r, 'net_adjustment');
+  const sectionTitle = titles[entity] ?? humanize(entity);
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="bos-scope mx-auto max-w-6xl p-6"
-    >
-      <Link className="underline" href={`/dashboard/finance/${entity}`}>
-        {titles[entity]}
-      </Link>
-      <h1 className="my-4 text-3xl">{heading}</h1>
-      <p>
-        {text(r, 'effective_status') || status} / {text(r, 'currency')}{' '}
-        {text(r, 'current_contract_value') ||
-          text(r, 'total') ||
-          text(r, 'amount') ||
-          text(r, 'net_adjustment')}
-      </p>
-      {contractId && entity !== 'contracts' && s.allowed('contract.view') && (
-        <Link
-          className="my-3 inline-block underline"
-          href={`/dashboard/finance/contracts/${contractId}`}
-        >
-          Open contract
-        </Link>
-      )}
+    <main id="main-content" tabIndex={-1} className="bos-page bos-scope">
+      <PageHeader
+        crumbs={[
+          { label: 'Finance', href: '/dashboard/finance' },
+          { label: sectionTitle, href: `/dashboard/finance/${entity}` },
+          { label: heading || sectionTitle },
+        ]}
+        icon="rupee"
+        eyebrow={sectionTitle}
+        title={heading || sectionTitle}
+        description={
+          statusLabel || amount ? (
+            <span className="bos-header-meta">
+              {statusLabel && (
+                <StatusPill tone={statusTone(statusLabel)}>
+                  {humanize(statusLabel)}
+                </StatusPill>
+              )}
+              {amount && (
+                <span>
+                  {text(r, 'currency')} {amount}
+                </span>
+              )}
+            </span>
+          ) : undefined
+        }
+        actions={
+          contractId &&
+          entity !== 'contracts' &&
+          s.allowed('contract.view') && (
+            <Link
+              className="bos-btn bos-btn-secondary"
+              href={`/dashboard/finance/contracts/${contractId}`}
+            >
+              <PremiumIcon name="file" size={16} />
+              Open contract
+            </Link>
+          )
+        }
+      />
       {text(r, 'balance') && (
         <p>Outstanding invoice balance: {text(r, 'balance')}</p>
       )}
@@ -129,19 +161,21 @@ export default async function FinanceDetail({
         <p>Unallocated advance: {text(r, 'unallocated_amount')}</p>
       )}
       {docs && (status !== 'draft' || entity === 'invoices') && (
-        <nav className="my-4 flex gap-4" aria-label="Documents">
+        <nav className="bos-inline-actions" aria-label="Documents">
           <a
-            className="underline"
+            className="bos-btn bos-btn-secondary"
             href={`/dashboard/finance/${entity}/${id}/preview`}
             target="_blank"
             rel="noreferrer"
           >
+            <PremiumIcon name="file" size={16} />
             Print preview
           </a>
           <a
-            className="underline"
+            className="bos-btn bos-btn-secondary"
             href={`/dashboard/finance/${entity}/${id}/pdf`}
           >
+            <PremiumIcon name="download" size={16} />
             Download PDF
           </a>
         </nav>
@@ -152,16 +186,16 @@ export default async function FinanceDetail({
             Original accepted value: {text(r, 'currency')}{' '}
             {text(r, 'original_contract_value')}
           </p>
-          <div className="my-3 flex flex-wrap gap-4">
+          <div className="bos-inline-actions">
             <Link
-              className="underline"
+              className="bos-btn bos-btn-secondary"
               href={`/dashboard/quotations/${text(r, 'revision_id')}`}
             >
               Accepted quotation
             </Link>
             {text(r, 'project_id') && (
               <Link
-                className="font-semibold text-blue-700 underline"
+                className="bos-btn bos-btn-secondary"
                 href={`/dashboard/projects/${text(r, 'project_id')}/site#construction-timeline`}
               >
                 View quote-derived construction timeline →
@@ -201,19 +235,21 @@ export default async function FinanceDetail({
                 ]}
               />
             )}
-          <nav
-            className="my-6 flex flex-wrap gap-4"
-            aria-label="Contract sections"
-          >
-            {tabs.map((t) => (
-              <Link className="underline" href={`?tab=${t}`} key={t}>
-                {titles[t]}
-              </Link>
-            ))}
-            <Link href="?tab=timeline" className="underline">
-              Timeline
-            </Link>
-          </nav>
+          <SegmentedNav
+            label="Contract sections"
+            items={[
+              ...tabs.map((t) => ({
+                href: `?tab=${t}`,
+                label: titles[t] ?? humanize(t),
+                current: q.tab !== 'timeline' && t === tab,
+              })),
+              {
+                href: '?tab=timeline',
+                label: 'Timeline',
+                current: q.tab === 'timeline',
+              },
+            ]}
+          />
           {q.tab === 'timeline' ? (
             <ul>
               {(
@@ -251,9 +287,10 @@ export default async function FinanceDetail({
                     )[tab]!,
                   ) && (
                     <Link
-                      className="my-3 inline-block underline"
+                      className="bos-btn bos-btn-primary"
                       href={`/dashboard/finance/${tab}/new?contract_id=${id}`}
                     >
+                      <PremiumIcon name="plus" size={16} />
                       Create {titles[tab]?.toLowerCase()}
                     </Link>
                   )}
@@ -262,17 +299,17 @@ export default async function FinanceDetail({
               </>
             )
           )}
-          <nav className="flex gap-4" aria-label="Section pagination">
-            {page > 1 && (
-              <Link href={`?tab=${q.tab ?? tab}&page=${page - 1}`}>
-                Previous
-              </Link>
-            )}
-            {(q.tab === 'timeline' ||
-              (related && page * 25 < related.total)) && (
-              <Link href={`?tab=${q.tab ?? tab}&page=${page + 1}`}>Next</Link>
-            )}
-          </nav>
+          <Pager
+            label="Section pagination"
+            previousHref={
+              page > 1 ? `?tab=${q.tab ?? tab}&page=${page - 1}` : undefined
+            }
+            nextHref={
+              q.tab === 'timeline' || (related && page * 25 < related.total)
+                ? `?tab=${q.tab ?? tab}&page=${page + 1}`
+                : undefined
+            }
+          />
           <details className="my-6">
             <summary>Accepted scope</summary>
             <p>
@@ -292,7 +329,7 @@ export default async function FinanceDetail({
           {status === 'draft' && s.allowed('payment_schedule.manage') && (
             <>
               <Link
-                className="underline"
+                className="bos-btn bos-btn-secondary"
                 href={`/dashboard/finance/payment_schedules/new?contract_id=${contractId}&edit=${id}`}
               >
                 Edit draft / reorder milestones
@@ -305,7 +342,7 @@ export default async function FinanceDetail({
           )}
           {status === 'active' && s.allowed('payment_schedule.manage') && (
             <Link
-              className="underline"
+              className="bos-btn bos-btn-secondary"
               href={`/dashboard/finance/payment_schedules/new?contract_id=${contractId}&supersedes_id=${id}`}
             >
               Replace unreferenced future schedule
@@ -357,7 +394,7 @@ export default async function FinanceDetail({
             <>
               {s.allowed('invoice.manage') && (
                 <Link
-                  className="underline"
+                  className="bos-btn bos-btn-secondary"
                   href={`/dashboard/finance/invoices/new?contract_id=${contractId}&edit=${id}`}
                 >
                   Edit draft
@@ -389,7 +426,7 @@ export default async function FinanceDetail({
         <>
           {s.allowed('receipt.view') && text(r, 'receipt_id') && (
             <Link
-              className="underline"
+              className="bos-btn bos-btn-secondary"
               href={`/dashboard/finance/receipts/${text(r, 'receipt_id')}`}
             >
               Open receipt
@@ -470,7 +507,7 @@ export default async function FinanceDetail({
           </p>
           {status === 'draft' && s.allowed('change_order.manage') && (
             <Link
-              className="underline"
+              className="bos-btn bos-btn-secondary"
               href={`/dashboard/finance/change_orders/new?contract_id=${contractId}&edit=${id}`}
             >
               Edit draft
@@ -551,12 +588,15 @@ export default async function FinanceDetail({
         'tax_codes',
       ].includes(entity) &&
         s.allowed('billing.manage') && (
-          <Link
-            className="my-4 inline-block underline"
-            href={`/dashboard/finance/${entity}/new?edit=${id}`}
-          >
-            Edit configuration
-          </Link>
+          <div className="bos-inline-actions">
+            <Link
+              className="bos-btn bos-btn-primary"
+              href={`/dashboard/finance/${entity}/new?edit=${id}`}
+            >
+              <PremiumIcon name="settings" size={16} />
+              Edit configuration
+            </Link>
+          </div>
         )}
     </main>
   );

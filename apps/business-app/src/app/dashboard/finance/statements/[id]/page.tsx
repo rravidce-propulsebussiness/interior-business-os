@@ -1,8 +1,14 @@
-import Link from 'next/link';
 import { z } from 'zod';
 import { notFound } from 'next/navigation';
 import { financeServices } from '../../service';
 import { Metrics, RecordList, titles } from '../../presentation';
+import {
+  PageHeader,
+  Pager,
+  Panel,
+  SegmentedNav,
+  humanize,
+} from '../../../premium-page';
 
 export default async function CustomerStatement({
   params,
@@ -31,41 +37,47 @@ export default async function CustomerStatement({
     ? await s.finance.search(tab, { customer_id: id }, page)
     : { rows: [], total: 0 };
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="bos-scope mx-auto max-w-6xl p-6"
-    >
-      <h1 className="text-3xl">Customer account statement</h1>
-      <p className="my-3">
-        Current commercial position, grouped by currency. Invoices and
-        allocations determine outstanding balances; receipts preserve the
-        original payment acknowledgment.
-      </p>
+    <main id="main-content" tabIndex={-1} className="bos-page bos-scope">
+      <PageHeader
+        crumbs={[
+          { label: 'Finance', href: '/dashboard/finance' },
+          { label: 'Customer account statement' },
+        ]}
+        icon="file"
+        eyebrow="Finance"
+        title="Customer account statement"
+        description="Current commercial position, grouped by currency. Invoices and allocations determine outstanding balances; receipts preserve the original payment acknowledgment."
+      />
       <Metrics data={summary} />
-      <nav
-        aria-label="Statement sections"
-        className="my-5 flex flex-wrap gap-4"
-      >
-        {sections.map(([entity]) => (
-          <Link className="underline" key={entity} href={`?tab=${entity}`}>
-            {titles[entity!]}
-          </Link>
-        ))}
-      </nav>
+      {sections.length > 0 && (
+        <SegmentedNav
+          label="Statement sections"
+          items={sections.map(([entity]) => ({
+            href: `?tab=${entity}`,
+            label: titles[entity!] ?? humanize(entity),
+            current: entity === tab,
+          }))}
+        />
+      )}
       {tab && (
-        <>
-          <h2 className="text-2xl">{titles[tab]}</h2>
+        <Panel
+          title={titles[tab] ?? humanize(tab)}
+          description={`${result.total} records`}
+          flush
+        >
           <RecordList entity={tab} rows={result.rows} />
-          <nav className="flex gap-4">
-            {page > 1 && (
-              <Link href={`?tab=${tab}&page=${page - 1}`}>Previous</Link>
-            )}
-            {page * 25 < result.total && (
-              <Link href={`?tab=${tab}&page=${page + 1}`}>Next</Link>
-            )}
-          </nav>
-        </>
+        </Panel>
+      )}
+      {tab && (
+        <Pager
+          label="Statement pages"
+          previousHref={page > 1 ? `?tab=${tab}&page=${page - 1}` : undefined}
+          nextHref={
+            page * 25 < result.total
+              ? `?tab=${tab}&page=${page + 1}`
+              : undefined
+          }
+        />
       )}
     </main>
   );

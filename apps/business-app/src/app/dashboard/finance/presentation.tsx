@@ -27,10 +27,14 @@ export function RecordList({
   rows: Record<string, unknown>[];
 }) {
   if (!rows.length)
-    return <p className="my-4 text-muted-foreground">No matching records.</p>;
+    return (
+      <p className="bos-table-empty my-4 text-muted-foreground">
+        No matching records.
+      </p>
+    );
   return (
-    <div className="my-4 overflow-x-auto">
-      <table className="w-full text-left">
+    <div className="bos-table-wrap my-4 overflow-x-auto">
+      <table className="bos-table w-full text-left">
         <thead>
           <tr>
             <th className="p-3">Reference</th>
@@ -104,19 +108,19 @@ export function Metrics({ data }: { data: unknown }) {
   return (
     <>
       {data.map((item: Record<string, unknown>, index: number) => (
-        <section className="my-6" key={index}>
+        <section className="bos-metric-section my-6" key={index}>
           <h2 className="text-xl">
             Financial summary / {text(item, 'currency')}
           </h2>
-          <dl className="my-3 grid gap-3 sm:grid-cols-3">
+          <dl className="bos-metrics my-3 grid gap-3 sm:grid-cols-3">
             {Object.entries(labels).map(([key, label]) => (
-              <div className="rounded border p-3" key={key}>
+              <div key={key}>
                 <dt className="text-sm text-muted-foreground">{label}</dt>
                 <dd className="mt-1 text-xl">{text(item, key)}</dd>
               </div>
             ))}
           </dl>
-          <p className="text-sm">
+          <p className="bos-help text-sm">
             Negative unbilled or schedule balances indicate a deduction that
             needs commercial reconciliation. Refunds and credit notes are
             separate workflows.

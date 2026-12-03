@@ -7,6 +7,8 @@ import {
 import { operationsServices } from '../../service';
 import { OperationForm } from '../../command-form';
 import { record, records, text } from '../../../execution/presentation';
+import { OperationsHeader } from '../../view-header';
+import { Panel, PremiumIcon } from '../../../premium-page';
 export default async function CommandPage({
   params,
   searchParams,
@@ -69,23 +71,45 @@ export default async function CommandPage({
   if (definition.fields.some((f) => f.key === 'id') && !q.id) notFound();
   const project = text(initial.project_id) || q.project;
   return (
-    <section className="space-y-4">
-      <Link
-        className="text-sm underline"
-        href={`/dashboard/operations${project ? `?project=${project}` : ''}`}
-      >
-        Project execution
-      </Link>
-      <h1 className="text-xl font-semibold capitalize">{definition.label}</h1>
+    <section className="bos-stack">
+      <OperationsHeader
+        project={project}
+        icon={
+          definition.fields.some((f) => f.key === 'id') ? 'settings' : 'plus'
+        }
+        title={definition.label}
+        description="Fields marked * are required."
+        actions={
+          <Link
+            className="bos-btn bos-btn-secondary"
+            href={`/dashboard/operations${project ? `?project=${project}` : ''}`}
+          >
+            <PremiumIcon name="back" size={16} />
+            Project execution
+          </Link>
+        }
+      />
       {Array.isArray(initial.checklist) && (
-        <div className="text-sm">
-          {records(initial.checklist).map((item) => (
-            <p key={text(item.key)}>
-              {text(item.key)}: {text(item.label)}
-              {item.required ? ' (required)' : ''}
-            </p>
-          ))}
-        </div>
+        <Panel
+          title="Checklist"
+          description="Items recorded on this checklist."
+        >
+          <ul className="bos-gates">
+            {records(initial.checklist).map((item) => (
+              <li key={text(item.key)}>
+                <span className="bos-icon-tile bos-icon-sm bos-tone-neutral">
+                  <PremiumIcon name="check" size={16} />
+                </span>
+                <strong>
+                  {text(item.key)}: {text(item.label)}
+                </strong>
+                {item.required ? (
+                  <span className="bos-pill bos-pill-warning">Required</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </Panel>
       )}
       <OperationForm
         action={action}

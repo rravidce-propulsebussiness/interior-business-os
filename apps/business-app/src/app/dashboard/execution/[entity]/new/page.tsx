@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { randomUUID } from 'node:crypto';
 import { notFound, redirect } from 'next/navigation';
 import { executionEntitySchema } from '@business-os/core/execution';
@@ -10,8 +11,21 @@ import {
   configurationFields,
   configurationPermission,
 } from '../../forms';
-import { label, text, titles, records, RecordTable } from '../../presentation';
+import {
+  label,
+  procurementCrumbs,
+  text,
+  titles,
+  records,
+  RecordTable,
+} from '../../presentation';
 import { legacyBoqDestination } from '../../legacy-boq-routes';
+import {
+  PageHeader,
+  Panel,
+  PremiumIcon,
+  humanize,
+} from '../../../premium-page';
 export default async function ExecutionNew({
   params,
   searchParams,
@@ -422,60 +436,99 @@ export default async function ExecutionNew({
       },
     };
   }
+  const title = titles[entity] ?? humanize(entity);
+  const listHref = `/dashboard/execution/${entity}`;
+  const heading = `${q.edit ? 'Update' : 'Create'} ${titles[entity]?.toLowerCase() ?? ''}`;
   return (
-    <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl p-6">
-      <h1 className="text-3xl">
-        {q.edit ? 'Update' : 'Create'} {titles[entity]?.toLowerCase()}
-      </h1>
-      <p className="my-3">
-        All quantities and amounts are checked when saved. Issued records retain
-        their source data.
-      </p>
-      {entity === 'purchase_requisitions' && q.revision && (
-        <RecordTable
-          rows={progress}
-          entity="execution_estimate_lines"
-          columns={[
-            'required',
-            'requisitioned',
-            'ordered',
-            'remaining',
-            'unit',
-          ]}
-        />
-      )}
-      {entity === 'goods_receipts' && q.po && (
-        <RecordTable
-          rows={progress}
-          entity="purchase_order_items"
-          columns={[
-            'ordered',
-            'received',
-            'accepted',
-            'rejected',
-            'remaining',
-            'unit',
-          ]}
-        />
-      )}
-      <ExecutionForm
-        title="Save"
-        initial={initial}
-        fields={fields}
-        {...(itemFields ? { itemFields } : {})}
-        itemsKey={itemsKey}
-        itemDefaults={
-          entity === 'vendor_quotes'
-            ? {
-                discount: '0',
-                tax_mode: 'exclusive',
-                tax_components: [{ name: 'Tax', rate: '0' }],
-                minimum_order: '0',
-                lead_time_days: 0,
-              }
-            : {}
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="erp-page bos-page bos-page-narrow bos-scope"
+    >
+      <PageHeader
+        crumbs={
+          entity.startsWith('material')
+            ? [
+                { label: 'Dashboard', href: '/dashboard' },
+                { label: 'BOQ & Estimating', href: '/dashboard/execution/boq' },
+                { label: title, href: listHref },
+                { label: q.edit ? 'Update' : 'Create' },
+              ]
+            : procurementCrumbs(
+                { label: title, href: listHref },
+                { label: q.edit ? 'Update' : 'Create' },
+              )
+        }
+        icon={q.edit ? 'settings' : 'plus'}
+        eyebrow={title}
+        title={heading}
+        description="All quantities and amounts are checked when saved. Issued records retain their source data."
+        actions={
+          <Link className="bos-btn bos-btn-secondary" href={listHref}>
+            <PremiumIcon name="back" size={16} />
+            {title}
+          </Link>
         }
       />
+      {entity === 'purchase_requisitions' && q.revision && (
+        <Panel
+          title="Estimate progress"
+          description="Required, requisitioned and ordered quantities for this estimate."
+          flush
+        >
+          <RecordTable
+            rows={progress}
+            entity="execution_estimate_lines"
+            columns={[
+              'required',
+              'requisitioned',
+              'ordered',
+              'remaining',
+              'unit',
+            ]}
+          />
+        </Panel>
+      )}
+      {entity === 'goods_receipts' && q.po && (
+        <Panel
+          title="Order progress"
+          description="Ordered, received and remaining quantities for this purchase order."
+          flush
+        >
+          <RecordTable
+            rows={progress}
+            entity="purchase_order_items"
+            columns={[
+              'ordered',
+              'received',
+              'accepted',
+              'rejected',
+              'remaining',
+              'unit',
+            ]}
+          />
+        </Panel>
+      )}
+      <Panel>
+        <ExecutionForm
+          title="Save"
+          initial={initial}
+          fields={fields}
+          {...(itemFields ? { itemFields } : {})}
+          itemsKey={itemsKey}
+          itemDefaults={
+            entity === 'vendor_quotes'
+              ? {
+                  discount: '0',
+                  tax_mode: 'exclusive',
+                  tax_components: [{ name: 'Tax', rate: '0' }],
+                  minimum_order: '0',
+                  lead_time_days: 0,
+                }
+              : {}
+          }
+        />
+      </Panel>
     </main>
   );
 }

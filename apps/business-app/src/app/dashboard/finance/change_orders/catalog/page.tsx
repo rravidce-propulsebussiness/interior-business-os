@@ -4,6 +4,12 @@ import { createQuotationRepository } from '@business-os/database/quotations';
 import { financeServices } from '../../service';
 import { text } from '../../presentation';
 import { CatalogChangeForm } from '../../catalog-change-form';
+import {
+  EmptyState,
+  PageHeader,
+  Panel,
+  PremiumIcon,
+} from '../../../premium-page';
 export default async function CatalogChange({
   searchParams,
 }: {
@@ -15,10 +21,36 @@ export default async function CatalogChange({
     moduleKey: 'catalog',
   });
   await s.authorization.requireEntitlement(s.org, 'pricing');
+  const crumbs = [
+    { label: 'Finance', href: '/dashboard/finance' },
+    { label: 'Change orders', href: '/dashboard/finance/change_orders' },
+    { label: 'Catalog-backed change order' },
+  ];
   if (!q.contract_id)
     return (
-      <main id="main-content" className="bos-scope p-6">
-        <Link href="/dashboard/finance/contracts">Choose a contract first</Link>
+      <main id="main-content" tabIndex={-1} className="bos-page bos-scope">
+        <PageHeader
+          crumbs={crumbs}
+          icon="layers"
+          eyebrow="Change orders"
+          title="Catalog-backed change order"
+        />
+        <div className="bos-panel">
+          <EmptyState
+            icon="file"
+            title="No contract selected"
+            description="A catalog-backed change order is added to one accepted contract."
+            action={
+              <Link
+                className="bos-btn bos-btn-primary"
+                href="/dashboard/finance/contracts"
+              >
+                <PremiumIcon name="arrow" size={16} />
+                Choose a contract first
+              </Link>
+            }
+          />
+        </div>
       </main>
     );
   const contract = await s.finance.detail('contracts', q.contract_id),
@@ -37,47 +69,58 @@ export default async function CatalogChange({
     ? await s.finance.configuration(q.contract_id, q.item)
     : null;
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="bos-scope mx-auto max-w-5xl p-6"
-    >
-      <h1 className="text-3xl">Catalog-backed change order</h1>
-      <p className="my-3">
-        {text(contract, 'contract_number')} / Original accepted prices remain
-        unchanged.
-      </p>
-      <form className="my-4 flex gap-3">
-        <input type="hidden" name="contract_id" value={q.contract_id} />
-        <label>
-          Catalog item
-          <input
-            className="block rounded border p-2"
-            name="q"
-            defaultValue={q.q}
-          />
-        </label>
-        <button className="rounded border p-2">Search</button>
-      </form>
-      <ul>
-        {items.rows.map((i) => (
-          <li key={i.id}>
+    <main id="main-content" tabIndex={-1} className="bos-page bos-scope">
+      <PageHeader
+        crumbs={crumbs}
+        icon="layers"
+        eyebrow="Change orders"
+        title="Catalog-backed change order"
+        description={`${text(contract, 'contract_number')} / Original accepted prices remain unchanged.`}
+      />
+      <Panel
+        title="Catalog items"
+        description="Search active catalog items, then choose one to configure."
+      >
+        <div className="bos-stack-sm">
+          <form className="bos-toolbar">
+            <input type="hidden" name="contract_id" value={q.contract_id} />
+            <label className="bos-field">
+              Catalog item
+              <input name="q" defaultValue={q.q} />
+            </label>
+            <button className="bos-btn bos-btn-secondary">
+              <PremiumIcon name="search" size={16} />
+              Search
+            </button>
+          </form>
+          {items.rows.length ? (
+            <ul className="bos-link-list">
+              {items.rows.map((i) => (
+                <li key={i.id}>
+                  <Link
+                    className="bos-link-chip"
+                    aria-current={q.item === i.id ? 'true' : undefined}
+                    href={`?contract_id=${q.contract_id}&item=${i.id}`}
+                  >
+                    <PremiumIcon name="box" size={15} />
+                    {i.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="bos-help">No active catalog items match.</p>
+          )}
+          {page * 25 < items.total && (
             <Link
-              className="underline"
-              href={`?contract_id=${q.contract_id}&item=${i.id}`}
+              className="bos-btn bos-btn-secondary bos-btn-sm"
+              href={`?contract_id=${q.contract_id}&q=${encodeURIComponent(q.q ?? '')}&page=${page + 1}`}
             >
-              {i.name}
+              Next items
             </Link>
-          </li>
-        ))}
-      </ul>
-      {page * 25 < items.total && (
-        <Link
-          href={`?contract_id=${q.contract_id}&q=${encodeURIComponent(q.q ?? '')}&page=${page + 1}`}
-        >
-          Next items
-        </Link>
-      )}
+          )}
+        </div>
+      </Panel>
       {catalog && (
         <CatalogChangeForm
           org={s.org}

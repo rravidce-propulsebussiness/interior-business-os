@@ -396,6 +396,12 @@
 :is(.bos-page, .bos-scope) .bos-panel-flush {
   padding: 0;
 }
+:is(.bos-page, .bos-scope) .bos-panel-flush > :is(.bos-table-wrap, .bos-facts) {
+  margin: 0;
+}
+:is(.bos-page, .bos-scope) .bos-panel-flush > .bos-table-empty {
+  margin: 16px;
+}
 
 /* ---------- Toolbar and fields ---------- */
 :is(.bos-page, .bos-scope) .bos-toolbar {
@@ -444,6 +450,83 @@
 :is(.bos-page, .bos-scope)
   :where(label > input[type='checkbox'], label > input[type='radio']) {
   justify-self: start;
+}
+
+:is(.bos-page, .bos-scope) .bos-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  margin: 0;
+}
+:is(.bos-page, .bos-scope) .bos-facts > div {
+  min-width: 0;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--bos-line);
+}
+:is(.bos-page, .bos-scope) .bos-facts dt {
+  color: var(--bos-muted);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+:is(.bos-page, .bos-scope) .bos-facts dd {
+  margin: 4px 0 0;
+  color: var(--bos-ink);
+  font-size: 13px;
+  font-weight: 650;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+:is(.bos-page, .bos-scope) .bos-metric-section {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+:is(.bos-page, .bos-scope) .bos-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+:is(.bos-page, .bos-scope) .bos-metrics > div {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 15px 16px;
+  border: 1px solid #f1ece8;
+  border-radius: 15px;
+  background: #fff;
+  box-shadow: var(--bos-shadow);
+}
+:is(.bos-page, .bos-scope) .bos-metrics dt {
+  color: #46587b;
+  font-size: 11px;
+  font-weight: 750;
+}
+:is(.bos-page, .bos-scope) .bos-metrics dd {
+  margin: 0;
+  color: var(--bos-ink);
+  font-size: 20px;
+  font-weight: 850;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+:is(.bos-page, .bos-scope) .bos-header-meta {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  color: var(--bos-ink);
+  font-weight: 750;
+}
+:is(.bos-page, .bos-scope) .bos-link-chip[aria-current='true'] {
+  border-color: #f4b08e;
+  color: #b8460d;
+  background: #fff3eb;
 }
 
 /* ---------- Lists ---------- */
@@ -1509,6 +1592,7 @@
   --bos-text: #2f3a55;
   --bos-muted: #6f7a91;
   --bos-line: #efe8e4;
+  --bos-line-strong: #e5dbd5;
   --bos-soft: #fffaf7;
   --bos-tint: #fff3ec;
   --bos-shadow: 0 7px 24px rgba(83, 69, 45, 0.05);
@@ -1522,4 +1606,105 @@
 .bos-scope :where(h2) {
   color: var(--bos-ink);
   font-weight: 800;
+}
+
+/* ---------- Procurement and project execution screens ---------- */
+/* Purchasing pages render inside the execution workspace, whose generic
+   screen rules target `main:not(.erp-page)`; .erp-page opts them out and
+   this keeps the kit's page width and padding. */
+.execution-workspace > main.bos-page.erp-page {
+  max-width: 1320px;
+  padding: 26px 24px 48px;
+}
+.execution-workspace > main.bos-page.bos-page-narrow.erp-page {
+  max-width: 980px;
+}
+@media (max-width: 640px) {
+  .execution-workspace > main.bos-page.erp-page {
+    padding: 18px 14px 40px;
+  }
+}
+/* Workflow steps: link buttons and one-button command forms in one row. */
+:is(.bos-page, .bos-scope) .bos-workflow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+:is(.bos-page, .bos-scope) .bos-workflow > form {
+  margin: 0;
+  gap: 10px;
+}
+:is(.bos-page, .bos-scope) .bos-workflow > form > p[role='status']:empty,
+:is(.bos-page, .bos-scope) .bos-panel-body > form > p[role='status']:empty {
+  display: none;
+}
+:is(.bos-page, .bos-scope) .bos-panel-body > form:only-child {
+  max-width: none;
+  margin-block: 0;
+}
+/* Line helpers such as "Add line" and "Remove line" are secondary; the
+   form's submit button stays its single primary action. */
+:is(.bos-page, .bos-scope) form button.bg-primary[type='button'] {
+  justify-self: start;
+  border: 1px solid #e6e1e6;
+  color: #293454;
+  background: #fff;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+:is(.bos-page, .bos-scope)
+  form
+  button.bg-primary[type='button']:hover:not(:disabled) {
+  border-color: #e0c5bc;
+  color: var(--bos-burgundy);
+}
+:is(.bos-page, .bos-scope) .bos-form-grid > .bos-btn {
+  align-self: end;
+  justify-self: start;
+}
+/* Vendor comparison cards. */
+:is(.bos-page, .bos-scope) .bos-compare {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--bos-line);
+  border-radius: 14px;
+  background: var(--bos-soft);
+}
+:is(.bos-page, .bos-scope) .bos-compare > h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--bos-ink);
+  font-size: 14px;
+  font-weight: 850;
+}
+/* Readiness and checklist rows. */
+:is(.bos-page, .bos-scope) .bos-gates {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:is(.bos-page, .bos-scope) .bos-gates > li {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  padding: 11px 13px;
+  border: 1px solid var(--bos-line);
+  border-radius: 13px;
+  background: #fff;
+}
+:is(.bos-page, .bos-scope) .bos-gates > li > strong {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--bos-ink);
+  font-size: 13px;
+  font-weight: 750;
+  overflow-wrap: anywhere;
 }

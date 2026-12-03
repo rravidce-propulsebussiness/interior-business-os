@@ -9,11 +9,7 @@ import '../premium-page.css';
 export function OperationsRouteShell({ children }: { children: ReactNode }) {
   return (
     <UnifiedWorkspaceShell currentHref="/dashboard/operations">
-      <main
-        id="main-content"
-        tabIndex={-1}
-        className="bos-scope mx-auto max-w-6xl p-4 md:p-6"
-      >
+      <main id="main-content" tabIndex={-1} className="bos-page bos-scope">
         {children}
       </main>
     </UnifiedWorkspaceShell>
