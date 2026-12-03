@@ -8,6 +8,7 @@ import {
   newFootingType,
   allocateColumnStock,
   columnTensionLapMm,
+  columnDevelopmentUnroundedMm,
   generateQuotationBoq,
   type ColumnStageInput,
   type DesignColumnType,
@@ -93,6 +94,8 @@ describe('explicit overlap and coupler connections', () => {
     ).toBe(true);
   });
   it('applies IS 456 cover and specified adverse lap factors without permitting a smaller lap', () => {
+    expect(columnDevelopmentUnroundedMm(16, 20, 550)).toBeCloseTo(996.875);
+    expect(columnTensionLapMm(16, 20, 415, 28)).toBe(1054);
     expect(columnTensionLapMm(16, 20, 550)).toBe(997);
     expect(columnTensionLapMm(16, 20, 550, 28)).toBe(1396);
     expect(columnTensionLapMm(16, 20, 550, 40, 2)).toBe(1994);
@@ -119,6 +122,28 @@ describe('explicit overlap and coupler connections', () => {
       couplerExtraMm: 0,
       lapConditionFactor: 2,
     });
+  });
+  it('uses effective depth and distinguishes one overlap from the full staggered envelope', () => {
+    const data = input([row('Foundation')]);
+    Object.assign(data.columns[0]!, { widthIn: 9, depthIn: 15, bars: '6-16' });
+    data.floors = [{ ...floors[0]!, heightFeet: 10 }];
+    data.settings = normalizeStructuralSettings({
+      ...settings,
+      coverColumnMm: 20,
+      beamDepthIn: 15,
+    });
+    data.steelGrade = 'Fe550';
+    data.concreteMix = normalizeConcreteMix({ defaultGrade: 20 });
+    expect(
+      stageColumnAutomatic(data, data.columns[0]!).resolved.effectiveDepthMm,
+    ).toBe(345);
+    const message = planColumnStage(data, data.columns[0]!)
+      .issues.map((i) => i.message)
+      .join(' ');
+    expect(message).toContain('1396 mm per bar');
+    expect(message).toContain('combined zone of 3211 mm for 2 groups');
+    expect(message).toContain('1287 mm is available');
+    expect(message).toContain('effective d = 345 mm');
   });
   it('requires the coupler detail, then counts one coupler per connected bar only in the lower stage', () => {
     const data = input([row('Foundation'), row('Ground Floor')]);

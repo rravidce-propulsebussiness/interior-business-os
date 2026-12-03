@@ -310,7 +310,10 @@ export function isDerivedQuantityReadOnly(kind: string, name: string) {
   );
 }
 
-function categoryFor(line: StageBoqLine, output: StageBoqOutput): string {
+export function categoryFor(
+  line: StageBoqLine,
+  output: StageBoqOutput,
+): string {
   const kind = line.kind.toLowerCase();
   const name = (line.name + ' ' + output.name).toLowerCase();
   // Manual extras belong to one stage-level Miscellaneous area, even if
@@ -320,6 +323,14 @@ function categoryFor(line: StageBoqLine, output: StageBoqOutput): string {
   if (specified) return specified;
   if (kind === 'quote-foundation') {
     if (/excavat|earthwork/i.test(output.name)) return 'excavation';
+    // Legacy Foundation lines contain PCC first, then the footing concrete
+    // and its site-mix materials. Generic "Cement"/"Sand" names occur in
+    // both groups; classify by the member boundary, not material name alone.
+    const footingStart = line.outputs.findIndex((item) =>
+      /^Footing (?:concrete|M\d+ mix)/i.test(item.name),
+    );
+    const outputIndex = line.outputs.indexOf(output);
+    if (footingStart >= 0 && outputIndex >= footingStart) return 'footings';
     if (/pcc|cement|sand|aggregate/i.test(output.name)) return 'pcc';
     return 'footings';
   }
@@ -372,6 +383,17 @@ function categoryFor(line: StageBoqLine, output: StageBoqOutput): string {
   if (/brick|masonry|block/i.test(name)) return 'brickwork';
   return 'extra';
 }
+
+export const incompleteColumnEstimate = (
+  lines: StageBoqLine[],
+  stage: string,
+) =>
+  lines.some(
+    (line) =>
+      line.section === stage &&
+      line.kind === 'quote-columns' &&
+      line.issues?.some((issue) => issue.severity === 'error'),
+  );
 
 function stageFor(line: StageBoqLine, floors: BoqFloor[]) {
   const found = floors.find((f) => f.name === line.section);
@@ -2665,6 +2687,13 @@ export function BoqStageBuilder(props: Props) {
                 />
               )}
               <h4>Materials & labour</h4>
+              {isColumns && incompleteColumnEstimate(props.lines, stage) && (
+                <p role="status" className="boq-stage-pending">
+                  Incomplete estimate: main reinforcement quantities and cost
+                  are pending the column checks. The subtotal below includes
+                  only calculated items.
+                </p>
+              )}
               {isColumns &&
                 [
                   ...new Map(
@@ -2908,7 +2937,11 @@ export function BoqStageBuilder(props: Props) {
               </div>
               {props.canViewCost && (
                 <div className="boq-volume-total">
-                  <strong>Total {category.label}</strong>
+                  <strong>
+                    {isColumns && incompleteColumnEstimate(props.lines, stage)
+                      ? 'Calculated column subtotal — incomplete'
+                      : `Total ${category.label}`}
+                  </strong>
                   <b>{money(visibleCost(stage, category.key))}</b>
                 </div>
               )}
@@ -2941,11 +2974,7 @@ export function BoqStageBuilder(props: Props) {
     const pending = unmeasured(stage, category.key);
     const columnCheck =
       category.key === 'columns' &&
-      props.lines.some(
-        (line) =>
-          line.section === stage &&
-          line.issues?.some((issue) => issue.severity === 'error'),
-      );
+      incompleteColumnEstimate(props.lines, stage);
     const combined =
       category.key === 'beams' &&
       entriesFor(stage, 'slab').some(
@@ -2966,7 +2995,7 @@ export function BoqStageBuilder(props: Props) {
             }
           >
             {columnCheck
-              ? 'Check column details'
+              ? 'Incomplete — main steel pending'
               : combined && !measured
                 ? 'Included with slab'
                 : measured && !pending
@@ -2977,6 +3006,7 @@ export function BoqStageBuilder(props: Props) {
         {props.canViewCost && (
           <strong className="boq-premium-work-cost">
             {money(visibleCost(stage, category.key))}
+            {columnCheck && <small>Partial subtotal</small>}
           </strong>
         )}
         <button
@@ -3196,6 +3226,12 @@ export function BoqStageBuilder(props: Props) {
       {props.canViewCost && guidedStep !== 2 && guidedStep !== 3 && (
         <>
           <h4>Cost Summary</h4>
+          {columnIssues.some((issue) => issue.severity === 'error') && (
+            <p role="status">
+              Incomplete estimate — unresolved column main steel is excluded.
+              Resolve the column checks before procurement.
+            </p>
+          )}
           <dl className="boq-premium-cost-list">
             <div>
               <dt>Material Cost</dt>
@@ -3207,7 +3243,11 @@ export function BoqStageBuilder(props: Props) {
             </div>
             <div className="boq-premium-total">
               <dt>
-                {guidedStep >= 12 ? 'Total Project Cost' : 'Total Stage Cost'}
+                {columnIssues.some((issue) => issue.severity === 'error')
+                  ? 'Calculated subtotal — incomplete'
+                  : guidedStep >= 12
+                    ? 'Total Project Cost'
+                    : 'Total Stage Cost'}
               </dt>
               <dd>{money(previewMaterial + previewLabour)}</dd>
             </div>

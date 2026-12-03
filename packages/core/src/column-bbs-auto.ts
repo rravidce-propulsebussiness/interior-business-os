@@ -112,6 +112,13 @@ export function automaticColumnBbs(input: {
       'Link exactly one footing type to calculate mesh and footing anchorage.',
     );
   const defaults: ColumnBbsDetails = {
+    effectiveDepthMm: Math.max(
+      0,
+      Math.max(col.widthIn, col.depthIn) * 25.4 -
+        columnCover -
+        col.tieDia -
+        maxDia / 2,
+    ),
     footingBottomDepthMm: s.foundationDepthFeet * 304.8,
     jointDepthMm: columnJointDepthMm(
       beams,

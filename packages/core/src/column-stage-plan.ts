@@ -166,14 +166,25 @@ function boundary(
     lower.bbs?.lapMm ?? 0,
     upper?.bbs?.lapMm ?? 0,
   );
-  const maxDim =
+  const effectiveDepth = Math.max(
+    stageColumnAutomatic(input, lower).resolved.effectiveDepthMm ?? 0,
+    upper
+      ? (stageColumnAutomatic(input, upper).resolved.effectiveDepthMm ?? 0)
+      : 0,
+  );
+  const overallDepth =
     Math.max(
       lower.widthIn,
       lower.depthIn,
       upper?.widthIn ?? 0,
       upper?.depthIn ?? 0,
     ) * 25.4;
-  const margin = Math.max(clear / 4, 2 * maxDim);
+  if (!(effectiveDepth > 0 && effectiveDepth < overallDepth))
+    return {
+      error:
+        'Confirm the column effective depth d (overall depth minus cover to the longitudinal bar centre). The 2d exclusion uses effective depth, not overall depth.',
+    };
+  const margin = Math.max(clear / 4, 2 * effectiveDepth);
   const low = margin,
     high = clear - margin;
   const gap = Math.ceil(1.3 * lap);
@@ -189,7 +200,7 @@ function boundary(
     };
   if (!(lap > 0 && clear > 0 && high - low >= envelope))
     return {
-      error: `${floor.name}: overlap selected; staggered laps need ${Math.ceil(envelope)} mm but only ${Math.max(0, Math.floor(high - low))} mm is available in the permitted zone. Revise the engineer-approved overlap schedule; no couplers are included.`,
+      error: `${floor.name}: overlap selected: ${lap} mm per bar; staggered laps need a combined zone of ${Math.ceil(envelope)} mm for ${groups.length} groups (centre separation ${gap} mm), but only ${Math.max(0, Math.floor(high - low))} mm is available after central-half and 2d checks (effective d = ${Math.round(effectiveDepth)} mm). Revise the overlap schedule; no couplers are included.`,
     };
   const phase =
     ([...canonical(lower.label)].reduce((n, c) => n + c.charCodeAt(0), 0) +
