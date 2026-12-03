@@ -206,6 +206,10 @@ export function InteriorCutlistWorkspace({
             ...DEFAULT_CUTLIST_OPTIONS.deductions,
             ...saved.buildOptions.deductions,
           },
+          edgeBandingSideMaterials: {
+            ...DEFAULT_CUTLIST_OPTIONS.edgeBandingSideMaterials,
+            ...saved.buildOptions.edgeBandingSideMaterials,
+          },
         });
       }
     } catch {
