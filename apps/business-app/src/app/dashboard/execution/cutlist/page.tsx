@@ -1,5 +1,5 @@
 import { interiorWorkspaceData } from './data';
-import { InteriorWorkspaceHome } from '../interior-workspace-home';
+import { InteriorBoqHome } from '../interior-boq-home';
 import { redirect } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
@@ -16,10 +16,5 @@ export default async function InteriorCutlistPage({
     );
   }
   const data = await interiorWorkspaceData();
-  return (
-    <InteriorWorkspaceHome
-      projects={data.projects}
-      canCreate={data.canCreate}
-    />
-  );
+  return <InteriorBoqHome projects={data.projects} canCreate={data.canCreate} />;
 }
