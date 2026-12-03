@@ -247,9 +247,15 @@ export function InteriorWorkspaceHome({
           ].map(([key, label, description]) => (
             <Link
               key={key}
-              href={key === 'cutlist' ? `${base}/new` : `${base}/${key}`}
+              href={
+                key === 'cutlist' && canCreate
+                  ? `${base}/new`
+                  : `${base}/${key}`
+              }
             >
-              <strong>{label}</strong>
+              <strong>
+                {key === 'cutlist' && !canCreate ? 'Cutlist' : label}
+              </strong>
               <span>{description}</span>
             </Link>
           ))}

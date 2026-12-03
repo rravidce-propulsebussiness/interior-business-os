@@ -130,7 +130,7 @@ describe('ERP uses the existing owner workspace and access policy', () => {
     expect(
       boq(company(permissions, undefined, 'active', ['interior'])),
     ).toMatchObject({
-      href: '/dashboard/execution/interior',
+      href: '/dashboard/execution/cutlist',
       children: [
         { label: 'Interior BOQ', href: '/dashboard/execution/interior' },
       ],

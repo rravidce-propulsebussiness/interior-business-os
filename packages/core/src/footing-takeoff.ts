@@ -13,7 +13,7 @@ export type FootingMesh = 'single' | 'double';
 
 export type FootingRebarSet = {
   layer: 'bottom' | 'top';
-  direction: 'length' | 'width';
+  direction: 'length' | 'width' | 'both';
   dia: number;
   spacingIn: number;
 };

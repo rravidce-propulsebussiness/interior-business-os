@@ -2432,9 +2432,11 @@ export function normalizeDesign(raw: unknown): StructuralDesign | null {
                       ? ('top' as const)
                       : ('bottom' as const),
                   direction:
-                    set.direction === 'width'
-                      ? ('width' as const)
-                      : ('length' as const),
+                    set.direction === 'both'
+                      ? ('both' as const)
+                      : set.direction === 'width'
+                        ? ('width' as const)
+                        : ('length' as const),
                   dia: num(set.dia, 12, 6, 40),
                   spacingIn: num(set.spacingIn, 6, 2, 24),
                 })),
@@ -3448,19 +3450,24 @@ export function generateQuotationBoq(
               if (!(set.dia > 0 && set.spacingIn > 0)) return [];
               const length = Math.max(0, footing.lengthFeet - 2 * footingCover);
               const width = Math.max(0, footing.widthFeet - 2 * footingCover);
-              const span = set.direction === 'length' ? length : width;
-              const across = set.direction === 'length' ? width : length;
-              if (!(span > 0 && across > 0)) return [];
+              if (!(length > 0 && width > 0)) return [];
               const bendUp = footingBendFeet(footing, set.layer, footingCover);
-              return [
-                {
-                  diameter: set.dia,
-                  pieces:
-                    padCount(footing) * barsAcross(across, set.spacingIn / 12),
-                  lengthFeet: span + 2 * bendUp,
-                  layer: set.layer,
-                },
-              ];
+              const directions: readonly (readonly [number, number])[] =
+                set.direction === 'both'
+                  ? [
+                      [length, width],
+                      [width, length],
+                    ]
+                  : set.direction === 'length'
+                    ? [[length, width]]
+                    : [[width, length]];
+              return directions.map(([span, across]) => ({
+                diameter: set.dia,
+                pieces:
+                  padCount(footing) * barsAcross(across, set.spacingIn / 12),
+                lengthFeet: span + 2 * bendUp,
+                layer: set.layer,
+              }));
             })
           : footingMeshPieces(footing, footingCover);
         // Pool identical cuts across directions/layers of this footing type.

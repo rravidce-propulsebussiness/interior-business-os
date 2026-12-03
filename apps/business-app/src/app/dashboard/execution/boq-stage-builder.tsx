@@ -43,6 +43,7 @@ import {
   readMeasuredSteelSets,
 } from './boq-stage-measurements';
 import { BoqFootingEditor } from './boq-footing-editor';
+import { BoqColumnFormulas } from './boq-column-formulas';
 import {
   BoqSlabScheduleEditor,
   BoqStaircaseScheduleEditor,
@@ -1723,6 +1724,21 @@ export function BoqStageBuilder(props: Props) {
                     />
                   </div>
                   <BoqAdvanced label="Footing, lap & ring cutting details">
+                    <BoqColumnFormulas
+                      column={col}
+                      concreteGrade={gradeForMember(
+                        props.concreteMix,
+                        'Column',
+                      )}
+                      steelGrade={props.steelSpec?.grade ?? undefined}
+                      coverMm={
+                        (drawing.settings?.coverColumnMm ??
+                          props.structuralSettings.coverColumnMm) ||
+                        (drawing.settings?.coverMm ??
+                          props.structuralSettings.coverMm)
+                      }
+                      lapDiameters={props.structuralSettings.lapDiameters}
+                    />
                     <div className="boq-stage-input-grid">
                       <label className="boq-stage-field">
                         <span>Linked footing type</span>
@@ -1771,13 +1787,13 @@ export function BoqStageBuilder(props: Props) {
                           ],
                           [
                             'lapMm',
-                            'Minimum drawing lap length (mm)',
-                            'Calculated by grade',
+                            'Drawing minimum lap override (mm)',
+                            'Auto — see calculated lap above',
                           ],
                           [
                             'ringCutLengthMm',
-                            'Drawing ring cutting length (mm)',
-                            'Auto, verify bends',
+                            'Drawing ring cut override (mm)',
+                            'Auto — see calculated ring above',
                           ],
                           [
                             'crossTieCount',
