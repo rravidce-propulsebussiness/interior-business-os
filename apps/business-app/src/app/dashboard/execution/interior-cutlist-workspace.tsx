@@ -104,6 +104,7 @@ export function InteriorCutlistWorkspace({
   onSave?: (draft: InteriorDraft) => Promise<{ ok: boolean; message: string }>;
 }) {
   const router = useRouter();
+  const linkedCutlist = Boolean(projectId && tool === 'cutlist');
   const storageKey = storageScope ? `${STORAGE_KEY}:${storageScope}` : null;
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
@@ -603,14 +604,31 @@ export function InteriorCutlistWorkspace({
     >
       <header className="interior-cutlist-hero">
         <div className="interior-cutlist-hero-copy">
+          {linkedCutlist && (
+            <p className="boq-register-eyebrow">Interior workspace</p>
+          )}
           <h1>
-            {projectId
-              ? `${projectName} · ${tool === 'boards' ? 'Board Layout' : tool === 'hardware' ? 'Hardware' : tool === 'labels' ? 'Labels' : tool === 'cutlist' ? 'Cutlist' : 'Cabinets'}`
-              : 'Interior Cutlist'}
+            {linkedCutlist
+              ? 'Prepare Cutlist'
+              : projectId
+                ? `${projectName} · ${tool === 'boards' ? 'Board Layout' : tool === 'hardware' ? 'Hardware' : tool === 'labels' ? 'Labels' : tool === 'cutlist' ? 'Cutlist' : 'Cabinets'}`
+                : 'Interior Cutlist'}
           </h1>
           <p>
-            Prepare cabinet panel schedules from the same Business OS workspace.
+            {linkedCutlist
+              ? 'Add cabinet units and prepare the factory production schedule for this linked project.'
+              : 'Prepare cabinet panel schedules from the same Business OS workspace.'}
           </p>
+          {linkedCutlist && (
+            <div className="interior-cutlist-linked-context" aria-live="polite">
+              <strong>{projectName}</strong>
+              <span>
+                {[customerName || leadName, projectCode]
+                  .filter(Boolean)
+                  .join(' · ') || 'Linked interior project'}
+              </span>
+            </div>
+          )}
         </div>
         <div className="interior-cutlist-actions">
           <button
@@ -671,7 +689,7 @@ export function InteriorCutlistWorkspace({
           {saveMessage}
         </p>
       )}
-      {projectId && (
+      {projectId && !linkedCutlist && (
         <>
           <InteriorNavigation active={tool} projectId={projectId} />
           <Link
@@ -690,65 +708,76 @@ export function InteriorCutlistWorkspace({
           <div className="interior-cutlist-card-heading">
             <span>01</span>
             <div>
-              <h2>Cabinet details</h2>
-              <p>Choose a unit and enter finished dimensions in millimetres.</p>
+              <h2>{linkedCutlist ? 'Add units' : 'Cabinet details'}</h2>
+              <p>
+                {linkedCutlist
+                  ? 'Choose a cabinet unit, enter finished dimensions, and add it to this cutlist.'
+                  : 'Choose a unit and enter finished dimensions in millimetres.'}
+              </p>
             </div>
           </div>
-          <label className="boq-stage-field">
-            <span>Project / customer / lead</span>
-            <select
-              value={selectedProjectId}
-              onChange={(event) => chooseProject(event.target.value)}
-            >
-              <option value="">Manual workshop entry</option>
-              {projectChoices.map((choice) => (
-                <option key={`${choice.kind}-${choice.id}`} value={choice.id}>
-                  {choice.label}
-                </option>
-              ))}
-            </select>
-            <input
-              value={projectName}
-              onChange={(event) => setProjectName(event.target.value)}
-            />
-          </label>
-          <div className="interior-cutlist-fields interior-cutlist-project-fields">
-            <label className="boq-stage-field">
-              <span>Customer</span>
-              <input
-                value={customerName}
-                onChange={(event) => setCustomerName(event.target.value)}
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Lead</span>
-              <input
-                value={leadName}
-                onChange={(event) => setLeadName(event.target.value)}
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Project code</span>
-              <input
-                value={projectCode}
-                onChange={(event) => setProjectCode(event.target.value)}
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Phone</span>
-              <input
-                value={contactPhone}
-                onChange={(event) => setContactPhone(event.target.value)}
-              />
-            </label>
-            <label className="boq-stage-field interior-cutlist-project-address">
-              <span>Site address</span>
-              <input
-                value={siteAddress}
-                onChange={(event) => setSiteAddress(event.target.value)}
-              />
-            </label>
-          </div>
+          {!linkedCutlist && (
+            <>
+              <label className="boq-stage-field">
+                <span>Project / customer / lead</span>
+                <select
+                  value={selectedProjectId}
+                  onChange={(event) => chooseProject(event.target.value)}
+                >
+                  <option value="">Manual workshop entry</option>
+                  {projectChoices.map((choice) => (
+                    <option
+                      key={`${choice.kind}-${choice.id}`}
+                      value={choice.id}
+                    >
+                      {choice.label}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  value={projectName}
+                  onChange={(event) => setProjectName(event.target.value)}
+                />
+              </label>
+              <div className="interior-cutlist-fields interior-cutlist-project-fields">
+                <label className="boq-stage-field">
+                  <span>Customer</span>
+                  <input
+                    value={customerName}
+                    onChange={(event) => setCustomerName(event.target.value)}
+                  />
+                </label>
+                <label className="boq-stage-field">
+                  <span>Lead</span>
+                  <input
+                    value={leadName}
+                    onChange={(event) => setLeadName(event.target.value)}
+                  />
+                </label>
+                <label className="boq-stage-field">
+                  <span>Project code</span>
+                  <input
+                    value={projectCode}
+                    onChange={(event) => setProjectCode(event.target.value)}
+                  />
+                </label>
+                <label className="boq-stage-field">
+                  <span>Phone</span>
+                  <input
+                    value={contactPhone}
+                    onChange={(event) => setContactPhone(event.target.value)}
+                  />
+                </label>
+                <label className="boq-stage-field interior-cutlist-project-address">
+                  <span>Site address</span>
+                  <input
+                    value={siteAddress}
+                    onChange={(event) => setSiteAddress(event.target.value)}
+                  />
+                </label>
+              </div>
+            </>
+          )}
           <label className="boq-stage-field">
             <span>Interior unit</span>
             <select
