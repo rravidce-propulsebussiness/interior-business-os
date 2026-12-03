@@ -1780,39 +1780,22 @@ export function InteriorCutlistWorkspace({
           >
             {linkedCutlist ? '＋ Add Unit' : '＋ Add to cutlist'}
           </button>
-        </div>
-        {showProduction && <aside className="interior-cutlist-card interior-cutlist-summary">
-          <div className="interior-cutlist-summary-kicker">PANEL SUMMARY</div>
-          <span className="interior-cutlist-summary-number">{totalPanels}</span>
-          <strong>Total panels</strong>
-          <small>
-            {panels.length} panel entries ·{' '}
-            {onSave ? 'Save Project to keep changes' : 'local draft'}
-          </small>
-          <div className="interior-cutlist-summary-metrics">
+        {showProduction && (
+          <div className="interior-cutlist-inline-summary">
             <div>
-              <span>Boards required</span>
-              <strong>{layout.length}</strong>
+              <span className="interior-cutlist-summary-kicker">PANEL SUMMARY</span>
+              <strong className="interior-cutlist-summary-number">{totalPanels}</strong>
+              <span className="interior-cutlist-inline-summary-label">Total panels</span>
             </div>
-            <div>
-              <span>Utilization</span>
-              <strong>
-                {layout.length
-                  ? Math.round(
-                      (layout.reduce((sum, entry) => sum + entry.usedArea, 0) /
-                        (layout.length * board.length * board.width)) *
-                        100,
-                    )
-                  : 0}
-                %
-              </strong>
-            </div>
-            <div>
-              <span>Rotation</span>
-              <strong>{allowRotation ? 'Allowed' : 'Fixed grain'}</strong>
+            <div className="interior-cutlist-summary-metrics">
+              <div><span>Panel entries</span><strong>{panels.length}</strong></div>
+              <div><span>Boards required</span><strong>{layout.length}</strong></div>
+              <div><span>Utilization</span><strong>{layout.length ? Math.round((layout.reduce((sum, entry) => sum + entry.usedArea, 0) / (layout.length * board.length * board.width)) * 100) : 0}%</strong></div>
+              <div><span>Rotation</span><strong>{allowRotation ? 'Allowed' : 'Fixed grain'}</strong></div>
             </div>
           </div>
-        </aside>}
+        )}
+        </div>
       </section>
       {showProduction && <section
         className="interior-cutlist-card interior-cutlist-table-card"
