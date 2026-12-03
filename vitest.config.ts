@@ -18,6 +18,7 @@ export default defineConfig({
       'apps/business-app/src/app/dashboard/layout-auth.test.ts',
       'apps/business-app/src/app/dashboard/live-workspace.test.ts',
       'apps/business-app/src/app/dashboard/quotations/quotation-editor-regressions.test.ts',
+      'apps/business-app/src/app/dashboard/quotations/package-spec-refresh.test.ts',
       'apps/business-app/src/app/dashboard/quotations/customer-match.test.ts',
       'apps/business-app/src/app/dashboard/quotations/sharing-filter.test.ts',
       'apps/business-app/src/app/dashboard/quotations/construction-package-selection.test.ts',
