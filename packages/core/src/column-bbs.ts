@@ -33,15 +33,17 @@ export function normalizeColumnBbs(raw: unknown): ColumnBbsDetails {
   ] as const) {
     const n = row[key];
     if (typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 30000)
-      result[key] = Math.round(n);
+      result[key] =
+        key === 'footingBottomDepthMm'
+          ? Math.round(n * 1000) / 1000
+          : Math.round(n);
   }
   return result;
 }
 
-/** Flexural tension lap of deformed bars, IS 456:2000 26.2.1/26.2.5.1:
- * max(Ld, 30 diameters), with Ld = diameter × 0.87 fy / (4 × bond).
- * A longer engineer-specified lap always wins. No compression reduction. */
-export function columnTensionLapMm(
+/** Tension development length of deformed bars, IS 456:2000 26.2.1.
+ * Ld = diameter × 0.87 fy / (4 × bond). No compression reduction. */
+export function columnDevelopmentMm(
   diameter: number,
   grade: number,
   fy: number,
@@ -52,11 +54,65 @@ export function columnTensionLapMm(
       : ({ 20: 1.2, 25: 1.4, 30: 1.5, 35: 1.7 } as Record<number, number>)[
           grade
         ];
-  return bond && fy > 0
-    ? Math.ceil(
-        Math.max((diameter * 0.87 * fy) / (4 * bond * 1.6), 30 * diameter),
-      )
+  return bond && fy > 0 && diameter > 0
+    ? Math.ceil((diameter * 0.87 * fy) / (4 * bond * 1.6))
     : undefined;
+}
+
+/** Flexural tension lap: max(Ld, 30 diameters), IS 456:2000 26.2.5.1. */
+export function columnTensionLapMm(
+  diameter: number,
+  grade: number,
+  fy: number,
+) {
+  const development = columnDevelopmentMm(diameter, grade, fy);
+  return development === undefined
+    ? undefined
+    : Math.max(development, 30 * diameter);
+}
+
+/** BOQ allowance for additional anchorage beyond embedment already in the
+ * vertical cut. No bond credit for bends, no full-Ld double counting. This is
+ * an estimate of additional steel, not a resolved bend shape or fit approval. */
+export function columnAnchorageExtraMm(
+  developmentMm: number,
+  availableMm: number,
+) {
+  return Math.ceil(Math.max(0, developmentMm - Math.max(0, availableMm)));
+}
+
+/** Preliminary symmetric rectangular perimeter layout. Extra pairs are placed
+ * on the faces with the largest remaining spacing. Each interior pair receives
+ * one cross-tie; a drawing count/shape always overrides this estimate. */
+export function columnCrossTieFormula(
+  widthMm: number,
+  depthMm: number,
+  coverMm: number,
+  ringDia: number,
+  bars: { dia: number; count: number }[],
+) {
+  const total = bars.reduce((n, b) => n + b.count, 0);
+  const maxDia = Math.max(0, ...bars.map((b) => b.dia));
+  const w = widthMm - 2 * (coverMm + ringDia) - maxDia;
+  const d = depthMm - 2 * (coverMm + ringDia) - maxDia;
+  if (total < 4 || total % 2 || w <= 0 || d <= 0) return undefined;
+  let widthBars = 2,
+    depthBars = 2;
+  for (let remaining = total - 4; remaining > 0; remaining -= 2) {
+    if (w / (widthBars - 1) >= d / (depthBars - 1)) widthBars++;
+    else depthBars++;
+  }
+  const count = widthBars + depthBars - 4;
+  const hook = Math.max(8 * ringDia, 75);
+  // A single override field represents one standard cut; use the longest
+  // required cross-tie as a conservative purchasing allowance for all ties.
+  const span = Math.max(widthBars > 2 ? d : 0, depthBars > 2 ? w : 0);
+  return {
+    count,
+    cutLengthMm: count ? Math.ceil(span + 2 * hook) : 0,
+    widthBars,
+    depthBars,
+  };
 }
 
 /** Preliminary rectangular ring centreline length; exact mandrel/bend shape
@@ -156,12 +212,16 @@ export function planColumnCuts(p: PlanInput) {
   const baseExtra = p.bbs.baseExtraMm ?? 0;
   const roofExtra = p.bbs.roofExtraMm ?? 0;
   if (p.bbs.baseExtraMm === undefined || p.bbs.roofExtraMm === undefined)
+    mainPending = true;
+  if (mainPending)
     warnings.push(
-      'Footing/roof anchorage extra lengths not entered; straight length only, pending drawing.',
+      'Footing/roof anchorage inputs unresolved; main steel quantity pending.',
     );
   const reserved = new Set<number>();
   const available = p.stockMm - p.cutLossMm;
   for (const [gi, g] of groups.entries()) {
+    if (p.bbs.baseExtraMm === undefined || p.bbs.roofExtraMm === undefined)
+      continue;
     const mark = p.mark + '-G' + (gi + 1);
     const chosen: Lap[] = [];
     let start = 0;
@@ -272,6 +332,7 @@ export function planColumnCuts(p: PlanInput) {
     warnings.push('Cross-ties and ring arrangement not confirmed.');
   let ringPending = false;
   if (
+    p.bbs.crossTieCount === undefined ||
     centreW <= 0 ||
     centreD <= 0 ||
     ringLength <= 0 ||

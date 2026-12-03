@@ -43,7 +43,10 @@ import {
   readMeasuredSteelSets,
 } from './boq-stage-measurements';
 import { BoqFootingEditor } from './boq-footing-editor';
-import { BoqColumnFormulas } from './boq-column-formulas';
+import {
+  BoqColumnFormulas,
+  BoqColumnAutomaticDetails,
+} from './boq-column-formulas';
 import {
   BoqSlabScheduleEditor,
   BoqStaircaseScheduleEditor,
@@ -59,7 +62,8 @@ import {
   rmcGradeForMaterial,
   type ConcreteMix,
   type ConcreteGrade,
-  type ColumnBbsDetails,
+  automaticColumnBbs,
+  normalizeStructuralSettings,
   gradeForMember,
   type SteelSpecification,
 } from '@business-os/core/construction-boq';
@@ -1739,109 +1743,27 @@ export function BoqStageBuilder(props: Props) {
                       }
                       lapDiameters={props.structuralSettings.lapDiameters}
                     />
-                    <div className="boq-stage-input-grid">
-                      <label className="boq-stage-field">
-                        <span>Linked footing type</span>
-                        <select
-                          value={col.bbs?.footingRef ?? ''}
-                          onChange={(e) =>
-                            updateCol(ci, {
-                              bbs: { ...col.bbs, footingRef: e.target.value },
-                            })
-                          }
-                        >
-                          <option value="">Auto from column references</option>
-                          {(drawing.footings ?? []).map((f, i) => (
-                            <option key={i} value={f.label}>
-                              {f.label} — {f.columnRefs}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      {(
-                        [
-                          [
-                            'footingBottomDepthMm',
-                            'Depth to footing bottom (mm)',
-                            'Site depth',
-                          ],
-                          [
-                            'meshOffsetMm',
-                            'Mesh start above footing bottom (mm)',
-                            'Auto from mesh',
-                          ],
-                          [
-                            'jointDepthMm',
-                            'Beam / joint depth (mm)',
-                            'Auto from beams',
-                          ],
-                          [
-                            'baseExtraMm',
-                            'Footing anchorage extra cut length (mm)',
-                            'Drawing required',
-                          ],
-                          [
-                            'roofExtraMm',
-                            'Roof anchorage extra cut length (mm)',
-                            'Drawing required',
-                          ],
-                          [
-                            'lapMm',
-                            'Drawing minimum lap override (mm)',
-                            'Auto — see calculated lap above',
-                          ],
-                          [
-                            'ringCutLengthMm',
-                            'Drawing ring cut override (mm)',
-                            'Auto — see calculated ring above',
-                          ],
-                          [
-                            'crossTieCount',
-                            'Cross-ties per ring (nos)',
-                            'Confirm arrangement',
-                          ],
-                          [
-                            'crossTieCutLengthMm',
-                            'Cross-tie cutting length (mm)',
-                            'Drawing required',
-                          ],
-                        ] as const
-                      ).map(([key, label, placeholder]) => (
-                        <label className="boq-stage-field" key={key}>
-                          <span>{label}</span>
-                          <input
-                            type="number"
-                            min={0}
-                            max={30000}
-                            step={1}
-                            placeholder={placeholder}
-                            value={col.bbs?.[key] ?? ''}
-                            onChange={(e) => {
-                              const next: ColumnBbsDetails = { ...col.bbs };
-                              if (e.target.value === '') delete next[key];
-                              else
-                                next[key] = Math.min(
-                                  30000,
-                                  Math.max(
-                                    0,
-                                    Math.round(Number(e.target.value)),
-                                  ),
-                                );
-                              updateCol(ci, { bbs: next });
-                            }}
-                          />
-                        </label>
-                      ))}
-                    </div>
-                    <small>
-                      Use actual mesh centreline level and approved anchorage
-                      extra lengths; 0 means explicitly straight. Lap length
-                      will not be reduced below the calculated tension
-                      development requirement. Ring auto length uses 135° hook
-                      tails max(8 × diameter, 75 mm); enter the verified BBS
-                      cutting length including bends. Check joints, confinement
-                      and cross-ties with the structural engineer.
-                    </small>
+                    <BoqColumnAutomaticDetails
+                      automatic={automaticColumnBbs({
+                        column: col,
+                        bars: parseBars(col.bars),
+                        footings: drawing.footings ?? [],
+                        beams: drawing.beams ?? [],
+                        settings: normalizeStructuralSettings({
+                          ...props.structuralSettings,
+                          ...drawing.settings,
+                        }),
+                        concreteMix: props.concreteMix,
+                        steelGrade: props.steelSpec?.grade,
+                        floorCount: props.floors.slice(
+                          0,
+                          col.floors || props.floors.length,
+                        ).length,
+                      })}
+                      overrides={col.bbs ?? {}}
+                      footings={drawing.footings ?? []}
+                      onChange={(bbs) => updateCol(ci, { bbs })}
+                    />
                   </BoqAdvanced>
                 </div>
               ))}

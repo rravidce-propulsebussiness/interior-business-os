@@ -4,6 +4,7 @@ import {
   planColumnCuts,
   allocateColumnStock,
   columnTensionLapMm,
+  automaticColumnBbs,
   DEFAULT_STRUCTURAL_SETTINGS,
   floorsFromQuote,
   generateQuotationBoq,
@@ -2734,6 +2735,77 @@ describe('structural concrete grade selection', () => {
 });
 
 describe('Measured column floor-wise bending schedule', () => {
+  it('uses the same automatic field values in actual procurement without saving them as overrides', () => {
+    const footing = {
+      ...newFootingType(0),
+      label: 'F1',
+      count: 12,
+      columnRefs: 'C1-C12',
+      lengthFeet: 5,
+      widthFeet: 5,
+      thicknessIn: 24,
+    };
+    const column = {
+      label: 'C1-12',
+      count: 12,
+      floors: 0,
+      widthIn: 12,
+      depthIn: 15,
+      bars: '8-12',
+      tieDia: 8,
+      tieSpacingIn: 6,
+      footingLengthFeet: 5,
+      footingWidthFeet: 5,
+      footingThicknessIn: 24,
+      footingBarDia: 12,
+      footingBarSpacingIn: 6,
+    };
+    const settings = normalizeStructuralSettings({
+      foundationDepthFeet: 6,
+      coverFootingMm: 50,
+      coverColumnMm: 40,
+    });
+    const concreteMix = normalizeConcreteMix({ defaultGrade: 20 });
+    const automatic = automaticColumnBbs({
+      column,
+      bars: parseBars(column.bars),
+      footings: [footing],
+      beams: [],
+      settings,
+      concreteMix,
+      steelGrade: 'Fe500',
+      floorCount: 2,
+    });
+    const generate = (bbs?: typeof automatic.resolved) =>
+      generateQuotationBoq({
+        details: quote(['11', '11']),
+        settings,
+        concreteMix,
+        steelGrade: 'Fe500',
+        splitBeamSlab: true,
+        design: {
+          footings: [footing],
+          columns: [{ ...column, ...(bbs ? { bbs } : {}) }],
+          beams: [],
+          plinthRunFeet: 0,
+        },
+      });
+    const result = generate();
+    const steel = (boq: ReturnType<typeof generate>) =>
+      boq.lines
+        .filter((l) => l.kind === 'quote-columns')
+        .flatMap((l) => l.outputs.filter((o) => o.material === 'steel'));
+    expect(steel(result).some((o) => (o.installedWeightKg ?? 0) > 0)).toBe(
+      true,
+    );
+    expect(steel(result)).toEqual(steel(generate(automatic.resolved)));
+    expect(result.design?.columns[0]?.bbs).toBeUndefined();
+    expect(automatic.resolved.crossTieCount).toBe(2);
+    expect(automatic.resolved.baseExtraMm).toBeGreaterThan(0);
+    expect(result.warnings.join(' ')).not.toContain(
+      'anchorage inputs unresolved',
+    );
+  });
   const planInput = {
     mark: 'C1',
     count: 12,
