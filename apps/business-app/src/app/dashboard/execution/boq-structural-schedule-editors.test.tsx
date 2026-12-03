@@ -101,6 +101,9 @@ describe('single source structural drawing entry', () => {
     );
     expect(html).toContain('Add mesh rod size');
     expect(html).toContain('Restore previous mesh method');
+    expect(html).toContain('Along length');
+    expect(html).toContain('Along width');
+    expect(html).toContain('Both ways');
     expect(html).not.toContain('Bottom bar diameter');
     expect(html).toContain('Bottom');
     expect(html).toContain('Top');

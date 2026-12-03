@@ -419,14 +419,17 @@ export function BoqFootingEditor({
                             onChange={(event) =>
                               changeBar({
                                 direction:
-                                  event.target.value === 'width'
-                                    ? 'width'
-                                    : 'length',
+                                  event.target.value === 'both'
+                                    ? 'both'
+                                    : event.target.value === 'width'
+                                      ? 'width'
+                                      : 'length',
                               })
                             }
                           >
                             <option value="length">Along length</option>
                             <option value="width">Along width</option>
+                            <option value="both">Both ways</option>
                           </select>
                         </label>
                         <label>
@@ -477,7 +480,7 @@ export function BoqFootingEditor({
                           ...f.reinforcement!,
                           {
                             layer: 'bottom',
-                            direction: 'length',
+                            direction: 'both',
                             dia: 0,
                             spacingIn: 0,
                           },

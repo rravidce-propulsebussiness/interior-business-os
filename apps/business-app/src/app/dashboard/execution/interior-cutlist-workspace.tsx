@@ -8,7 +8,7 @@ import {
   InteriorNavigation,
   type InteriorTool,
 } from './interior-workspace-home';
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
   CUTLIST_ITEMS,
   createCutlistPanel,
@@ -34,7 +34,6 @@ import type {
 import { buildFactoryLabels } from './factory-labels';
 
 const STORAGE_KEY = 'business-os-interior-cutlist-v1';
-const SAVED_CUTLISTS_KEY = 'business-os-interior-cutlist-projects-v1';
 export type InteriorProjectChoice = {
   id: string;
   kind: 'project' | 'lead';
@@ -169,24 +168,15 @@ export function InteriorCutlistWorkspace({
   );
   const factoryLabels = useMemo(() => buildFactoryLabels(layout), [layout]);
 
+  // Hydrate the validated project-scoped browser draft after SSR; localStorage
+  // is unavailable during server rendering. React batches these initial updates.
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     try {
       const saved = recoverInteriorDraft(
         () => (storageKey ? localStorage.getItem(storageKey) : null),
         initialDraft,
       );
-      const choice = projectChoices.find(
-        (entry) => entry.id === (initialProjectId || initialSavedKey),
-      );
-      if (choice) {
-        setSelectedProjectId(choice.id);
-        setProjectName(choice.projectName || choice.label);
-        setCustomerName(choice.customerName);
-        setLeadName(choice.leadName);
-        setProjectCode(choice.code);
-        setContactPhone(choice.phone);
-        setSiteAddress(choice.address);
-      }
       if (saved?.projectName) {
         setProjectName(saved.projectName);
       }
@@ -222,6 +212,7 @@ export function InteriorCutlistWorkspace({
       setDraftLoaded(true);
     }
   }, [storageKey, initialDraft, projectChoices]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   useEffect(() => {
     if (!draftLoaded || !storageKey) return;
@@ -257,7 +248,6 @@ export function InteriorCutlistWorkspace({
     panels,
     projectCode,
     projectName,
-    initialSavedKey,
     selectedProjectId,
     siteAddress,
   ]);

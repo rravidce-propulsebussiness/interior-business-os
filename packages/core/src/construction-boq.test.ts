@@ -2583,6 +2583,71 @@ describe('drawing-specific footing bends and stock cuts', () => {
       footingMeshPieces({ ...footing, thicknessIn: 36 }, 50 / 304.8),
     );
   });
+  it.each([
+    ['length', 132, 27],
+    ['width', 132, 27],
+    ['both', 264, 53],
+  ] as const)(
+    'counts explicit %s mesh without losing saved direction',
+    (direction, pieces, rods) => {
+      const result = generateQuotationBoq({
+        details: quote(),
+        settings: { coverFootingMm: 50, stockBarFeet: 40 },
+        design: {
+          footings: [
+            {
+              ...footing,
+              reinforcement: [
+                { layer: 'bottom', direction, dia: 12, spacingIn: 6 },
+              ],
+            },
+          ],
+          columns: [],
+          beams: [],
+          plinthRunFeet: 0,
+        },
+        splitBeamSlab: true,
+      });
+      const steel = result.lines
+        .find((line) => line.kind === 'quote-footings')
+        ?.outputs.find((output) => output.diameter === 12);
+      expect(steel?.quantity).toBe(rods);
+      expect(JSON.stringify(steel)).toContain(`mesh ${pieces} pcs`);
+      expect(result.design?.footings[0]?.reinforcement?.[0]?.direction).toBe(
+        direction,
+      );
+    },
+  );
+  it.each(['bottom', 'top'] as const)(
+    'matches separate directions for rectangular %s mesh',
+    (layer) => {
+      const outputs = (directions: ('length' | 'width' | 'both')[]) =>
+        generateQuotationBoq({
+          details: quote(),
+          settings: { coverFootingMm: 50, stockBarFeet: 40 },
+          design: {
+            footings: [
+              {
+                ...footing,
+                widthFeet: 4,
+                topBendIn: 6,
+                reinforcement: directions.map((direction) => ({
+                  layer,
+                  direction,
+                  dia: 12,
+                  spacingIn: 6,
+                })),
+              },
+            ],
+            columns: [],
+            beams: [],
+            plinthRunFeet: 0,
+          },
+          splitBeamSlab: true,
+        }).lines.find((line) => line.kind === 'quote-footings')?.outputs;
+      expect(outputs(['both'])).toEqual(outputs(['length', 'width']));
+    },
+  );
 });
 
 describe('structural concrete grade selection', () => {
@@ -2693,6 +2758,7 @@ describe('Measured column floor-wise bending schedule', () => {
     expect(columnTensionLapMm(12, 20, 500)).toBe(680);
     expect(columnTensionLapMm(12, 25, 500)).toBe(583);
     expect(columnTensionLapMm(12, 20, 0)).toBeUndefined();
+    expect(columnTensionLapMm(12, 40, 250)).toBe(360);
   });
   it('runs one group from mesh to next-storey central lap and the other continuously', () => {
     const plan = planColumnCuts(planInput);

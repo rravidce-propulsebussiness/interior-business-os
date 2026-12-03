@@ -38,7 +38,8 @@ export function normalizeColumnBbs(raw: unknown): ColumnBbsDetails {
   return result;
 }
 
-/** Full tension development length of deformed bars, IS 456:2000 26.2.1.
+/** Flexural tension lap of deformed bars, IS 456:2000 26.2.1/26.2.5.1:
+ * max(Ld, 30 diameters), with Ld = diameter × 0.87 fy / (4 × bond).
  * A longer engineer-specified lap always wins. No compression reduction. */
 export function columnTensionLapMm(
   diameter: number,
@@ -52,8 +53,30 @@ export function columnTensionLapMm(
           grade
         ];
   return bond && fy > 0
-    ? Math.ceil((diameter * 0.87 * fy) / (4 * bond * 1.6))
+    ? Math.ceil(
+        Math.max((diameter * 0.87 * fy) / (4 * bond * 1.6), 30 * diameter),
+      )
     : undefined;
+}
+
+/** Preliminary rectangular ring centreline length; exact mandrel/bend shape
+ * remains a drawing override. Shared by procurement and the formula preview. */
+export function columnRingFormula(
+  widthMm: number,
+  depthMm: number,
+  coverMm: number,
+  ringDia: number,
+) {
+  const centreW = widthMm - 2 * coverMm - ringDia;
+  const centreD = depthMm - 2 * coverMm - ringDia;
+  const hookMm = Math.max(8 * ringDia, 75);
+  return {
+    centreW,
+    centreD,
+    hookMm,
+    cutLengthMm: Math.ceil(2 * (centreW + centreD) + 2 * hookMm),
+    valid: centreW > 0 && centreD > 0 && ringDia > 0 && coverMm >= 0,
+  };
 }
 
 export type ColumnCut = {
@@ -228,13 +251,15 @@ export function planColumnCuts(p: PlanInput) {
       stage = z.floor;
     }
   }
-  const centreW = p.widthMm - 2 * p.coverMm - p.ringDia;
-  const centreD = p.depthMm - 2 * p.coverMm - p.ringDia;
-  const hook = Math.max(8 * p.ringDia, 75);
+  const {
+    centreW,
+    centreD,
+    hookMm: hook,
+    cutLengthMm,
+  } = columnRingFormula(p.widthMm, p.depthMm, p.coverMm, p.ringDia);
   // Preliminary straight-centreline perimeter + two 135-degree hook tails.
   // Actual bend radius/mandrel and shape allowance must be supplied by BBS.
-  const ringLength =
-    p.bbs.ringCutLengthMm || Math.ceil(2 * (centreW + centreD) + 2 * hook);
+  const ringLength = p.bbs.ringCutLengthMm || cutLengthMm;
   if (!p.bbs.ringCutLengthMm)
     warnings.push(
       'Ring cut uses centreline perimeter + two 135° hook tails; verify bend allowance/mandrel against drawing.',
