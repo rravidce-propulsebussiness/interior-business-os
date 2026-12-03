@@ -1,5 +1,8 @@
 'use client';
 
+import { refreshQuotationPackageSections } from './package-spec-refresh';
+import { quotedSteelSpecification } from '@business-os/core/construction-boq';
+
 import { STEEL_GRADES } from '@business-os/core/construction-boq';
 
 import { useEffect, useState, useTransition } from 'react';
@@ -608,6 +611,34 @@ export function PremiumSftBuilder({
     setRows([...rows, work(name, preset?.unit ?? 'sqft')]);
     touch();
   };
+  const refreshPackageSpecifications = () => {
+    if (!selectedPackage) return;
+    try {
+      setSections(
+        refreshQuotationPackageSections(
+          sections,
+          selectedPackage.specSections.map((s) => ({
+            ...s,
+            unit: s.unit ?? 'none',
+            pricingTreatment: s.pricingTreatment ?? 'included',
+            allowanceValue: s.allowanceValue ?? '',
+          })),
+        ),
+      );
+      setMaterialIds([]);
+      touch();
+      setMessage(
+        'Latest package specifications loaded. Review the brands, grades and allowances, then save this quotation. Floor dimensions and agreed rates are unchanged.',
+      );
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : 'Unable to load package specifications.',
+      );
+    }
+  };
+  const steelSpecification = quotedSteelSpecification(sections);
   const updateMaterial = (index: number, patch: Partial<Material>) => {
     setDraftSections((curr) =>
       curr.map((m, i) => (i === index ? { ...m, ...patch } : m)),
@@ -1077,6 +1108,20 @@ export function PremiumSftBuilder({
             ✎ Edit all materials
           </button>
         </div>
+        {selectedPackage && (
+          <button
+            type="button"
+            className="qs-work-edit"
+            onClick={refreshPackageSpecifications}
+          >
+            Load latest package specifications
+          </button>
+        )}
+        <p className="qs-work-alert">
+          Steel: {steelSpecification?.brand || 'Select brand'} ·{' '}
+          {steelSpecification?.grade || 'Select grade'}. Steel brand and grade
+          carry into the BOQ automatically after saving.
+        </p>
         <div className="qs-work-material-grid">
           {sections
             .map((s, index) => ({ s, index }))
@@ -1096,7 +1141,9 @@ export function PremiumSftBuilder({
                 <span>
                   <strong>{s.title}</strong>
                   <small>
-                    {s.brand || s.grade || s.description || 'As per package'}
+                    {[s.brand, s.grade].filter(Boolean).join(' · ') ||
+                      s.description ||
+                      'As per package'}
                   </small>
                   <em>Quote-only editable</em>
                 </span>
