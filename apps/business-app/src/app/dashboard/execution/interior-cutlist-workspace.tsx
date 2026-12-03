@@ -206,6 +206,10 @@ export function InteriorCutlistWorkspace({
             ...DEFAULT_CUTLIST_OPTIONS.deductions,
             ...saved.buildOptions.deductions,
           },
+          edgeBandingSideMaterials: {
+            ...DEFAULT_CUTLIST_OPTIONS.edgeBandingSideMaterials,
+            ...saved.buildOptions.edgeBandingSideMaterials,
+          },
         });
       }
     } catch {
@@ -623,14 +627,14 @@ export function InteriorCutlistWorkspace({
           )}
           <h1>
             {linkedCutlist
-              ? 'Add Units'
+              ? 'Prepare cutlist'
               : projectId
                 ? `${projectName} · ${tool === 'boards' ? 'Board Layout' : tool === 'hardware' ? 'Hardware' : tool === 'labels' ? 'Labels' : tool === 'cutlist' ? 'Cutlist' : 'Cabinets'}`
                 : 'Interior Cutlist'}
           </h1>
           <p>
             {linkedCutlist
-              ? 'Add cabinet units to this linked project.'
+              ? 'Add cabinet units and generate factory panels for this linked project.'
               : 'Prepare cabinet panel schedules from the same Business OS workspace.'}
           </p>
           {linkedCutlist && (
@@ -1243,6 +1247,25 @@ export function InteriorCutlistWorkspace({
               </select>
             </label>
           </div>
+          <section className="interior-cutlist-finish-summary" aria-label="Finish and machining summary">
+            <div className="interior-cutlist-summary-header">
+              <div>
+                <span className="interior-cutlist-section-number">02</span>
+                <strong>Finish, edge banding &amp; machining</strong>
+              </div>
+              <Link href="/dashboard/execution/cutlist/settings">Edit settings</Link>
+            </div>
+            <div className="interior-cutlist-summary-chips">
+              <span><b>Inner</b>{buildOptions.innerLaminate} · {buildOptions.innerLaminateThickness} mm</span>
+              <span><b>Outer</b>{buildOptions.outerLaminate} · {buildOptions.outerLaminateThickness} mm</span>
+              <span><b>Application</b>{buildOptions.laminateApplication === 'pre-cut' ? 'Paste laminate, then cut' : 'Cut, then laminate'}</span>
+              {(['L1', 'L2', 'W1', 'W2'] as const).map((side) => (
+                <span key={side}><b>{side}</b>{buildOptions.edgeBandingSideMaterials[side]} · {buildOptions.edgeBandThickness} mm</span>
+              ))}
+              <span><b>Groove</b>{buildOptions.groovePreset === 'none' ? 'None' : buildOptions.grooveWidth + ' × ' + buildOptions.grooveDepth + ' mm'}</span>
+              <span><b>Minifix</b>{buildOptions.minifixCamDiameter}/{buildOptions.minifixConnectorDiameter} mm</span>
+            </div>
+          </section>
           <details
             className="interior-cutlist-settings"
             id="cutlist-settings"
