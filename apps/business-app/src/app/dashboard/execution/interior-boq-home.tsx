@@ -2,24 +2,10 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-
-type RecentProject = {
-  id: string;
-  name: string;
-  customer: string;
-  updatedAt: string;
-};
-
-type SavedCutlist = {
-  key: string;
-  projectId: string;
-  projectName: string;
-  customerName: string;
-  panelCount: number;
-  updatedAt: string;
-};
-
-const SAVED_CUTLISTS_KEY = 'business-os-interior-cutlist-projects-v1';
+import {
+  SAVED_CUTLISTS_KEY,
+  type SavedCutlistRecord,
+} from './interior-cutlist-storage';
 
 const actions = [
   {
@@ -30,7 +16,7 @@ const actions = [
       'Start a new interior project, add modules, quantities and generate BOQ & factory cutlist.',
   },
   {
-    href: '/dashboard/execution/interior#prepared-cutlists',
+    href: '/dashboard/execution/interior/saved',
     icon: '▱',
     title: 'Saved Projects',
     description:
@@ -43,14 +29,14 @@ const actions = [
     description: 'Manage customers, leads and project pipeline in one place.',
   },
   {
-    href: '/dashboard/execution/interior#prepared-cutlists',
+    href: '/dashboard/execution/interior/saved?view=1',
     icon: '↓',
     title: 'View / Download',
     description:
       'View or download project BOQ, cutlist and panel lists for site, factory or client sharing.',
   },
   {
-    href: '/dashboard/projects',
+    href: '/dashboard/execution/interior/recycle-bin',
     icon: '♲',
     title: 'Recycle Bin',
     description:
@@ -65,12 +51,8 @@ const actions = [
   },
 ] as const;
 
-export function InteriorBoqHome({
-  recentProjects,
-}: {
-  recentProjects: RecentProject[];
-}) {
-  const [savedCutlists, setSavedCutlists] = useState<SavedCutlist[]>([]);
+export function InteriorBoqHome() {
+  const [savedCutlists, setSavedCutlists] = useState<SavedCutlistRecord[]>([]);
 
   useEffect(() => {
     try {
@@ -86,16 +68,7 @@ export function InteriorBoqHome({
     }
   }, []);
 
-  const preparedProjects = savedCutlists.length
-    ? savedCutlists
-    : recentProjects.map((project) => ({
-        key: project.id,
-        projectId: project.id,
-        projectName: project.name,
-        customerName: project.customer,
-        panelCount: 0,
-        updatedAt: project.updatedAt,
-      }));
+  const preparedProjects = savedCutlists;
 
   return (
     <main className="erp-page interior-boq-home">
