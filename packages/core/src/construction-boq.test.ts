@@ -4,7 +4,7 @@ import {
   planColumnCuts,
   allocateColumnStock,
   columnTensionLapMm,
-  automaticColumnBbs,
+  stageColumnAutomatic,
   DEFAULT_STRUCTURAL_SETTINGS,
   floorsFromQuote,
   generateQuotationBoq,
@@ -2766,16 +2766,20 @@ describe('Measured column floor-wise bending schedule', () => {
       coverColumnMm: 40,
     });
     const concreteMix = normalizeConcreteMix({ defaultGrade: 25 });
-    const automatic = automaticColumnBbs({
+    const automatic = stageColumnAutomatic(
+      {
+        columns: [column],
+        floors: floorsFromQuote(quote(['11', '11']), 11),
+        footings: [footing],
+        beams: [],
+        settings,
+        concreteMix,
+        steelGrade: 'Fe500',
+        stockMm: 12000,
+        cutLossMm: 0,
+      },
       column,
-      bars: parseBars(column.bars),
-      footings: [footing],
-      beams: [],
-      settings,
-      concreteMix,
-      steelGrade: 'Fe500',
-      floorCount: 2,
-    });
+    );
     const generate = (bbs?: typeof automatic.resolved) =>
       generateQuotationBoq({
         details: quote(['11', '11']),
@@ -2881,7 +2885,7 @@ describe('Measured column floor-wise bending schedule', () => {
         r.closingMm + r.installedMm + r.lossMm,
       );
   });
-  it('keeps footing-specific concrete height, quotation floor height, grade and mesh datum independent', () => {
+  it('keeps Foundation at plinth and does not create unentered floor columns', () => {
     const base = {
       label: 'C1',
       count: 12,
@@ -2942,14 +2946,10 @@ describe('Measured column floor-wise bending schedule', () => {
       },
     });
     const columns = result.lines.filter((l) => l.kind === 'quote-columns');
-    expect(columns.map((l) => l.section)).toEqual([
-      'Foundation',
-      'First Floor',
-    ]);
-    expect(columns[0]?.notes).toContain('concrete height 16 ft');
+    expect(columns.map((l) => l.section)).toEqual(['Foundation']);
+    expect(columns[0]?.notes).toContain('concrete height 5.000 ft');
     expect(columns[0]?.notes).toContain('Mesh to plinth 1778 mm');
     expect(columns[0]?.notes).toContain('M20 / Fe500D');
-    expect(columns[1]?.notes).toContain('concrete height 11 ft');
     const steel = columns.flatMap((l) =>
       l.outputs.filter((o) => o.material === 'steel'),
     );
@@ -2957,8 +2957,6 @@ describe('Measured column floor-wise bending schedule', () => {
     expect(
       columns.every((line) => !line.outputs.some((o) => o.diameter === 12)),
     ).toBe(true);
-    expect(result.warnings.join(' ')).toContain(
-      'Floor-wise staggered laps do not fit',
-    );
+    expect(result.warnings.join(' ')).toContain('staggered laps need');
   });
 });

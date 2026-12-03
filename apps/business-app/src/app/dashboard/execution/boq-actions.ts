@@ -42,6 +42,31 @@ const lineSchema = z.object({
     .max(100),
   quotedPrice: z.number().finite().nonnegative().optional(),
   quoteLineId: z.string().uuid().optional(),
+  columnCuts: z
+    .array(
+      z.object({
+        stage: z.number().int().min(0).max(20),
+        diameter: z.number().finite().positive().max(40),
+        lengthMm: z.number().finite().positive().max(24000),
+        count: z.number().int().min(1).max(1000000000),
+        mark: z.string().max(200),
+      }),
+    )
+    .max(800)
+    .optional(),
+  issues: z
+    .array(
+      z.object({
+        code: z.string().max(80),
+        severity: z.enum(['error', 'warning', 'info']),
+        stage: z.string().max(90),
+        column: z.string().max(40),
+        field: z.string().max(40),
+        message: z.string().max(1000),
+      }),
+    )
+    .max(200)
+    .optional(),
   notes: z.string().max(2000).default(''),
   origin: z
     .enum([

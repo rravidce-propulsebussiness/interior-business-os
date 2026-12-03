@@ -126,6 +126,11 @@ const automaticFields = [
     'Development demand − existing footing embedment',
   ],
   [
+    'roofProjectionMm',
+    'Projection above final roof slab',
+    'Default 1067 mm (3.5 ft); adjustable to the drawing, not an outgoing lap',
+  ],
+  [
     'roofExtraMm',
     'Roof anchorage extra cut length',
     'Development demand − available roof embedment',
@@ -157,7 +162,11 @@ export function BoqColumnAutomaticDetails({
   overrides,
   footings,
   onChange,
+  stage = 'Foundation',
+  terminal = false,
 }: {
+  stage?: string;
+  terminal?: boolean;
   automatic: ReturnType<typeof automaticColumnBbs>;
   overrides: ColumnBbsDetails;
   footings: DesignFootingType[];
@@ -181,88 +190,105 @@ export function BoqColumnAutomaticDetails({
         </button>
       </div>
       <div className="boq-stage-input-grid">
-        <label className="boq-stage-field">
-          <span>Linked footing type</span>
-          <select
-            value={overrides.footingRef ?? ''}
-            onChange={(e) =>
-              onChange({ ...overrides, footingRef: e.target.value })
-            }
-          >
-            <option value="">
-              {automatic.footing
-                ? `Auto: ${automatic.footing.label}`
-                : 'Auto from column references'}
-            </option>
-            {footings.map((f, i) => (
-              <option key={i} value={f.label}>
-                {f.label} — {f.columnRefs}
+        {stage === 'Foundation' && (
+          <label className="boq-stage-field">
+            <span>Linked footing type</span>
+            <select
+              value={overrides.footingRef ?? ''}
+              onChange={(e) =>
+                onChange({ ...overrides, footingRef: e.target.value })
+              }
+            >
+              <option value="">
+                {automatic.footing
+                  ? `Auto: ${automatic.footing.label}`
+                  : 'Auto from column references'}
               </option>
-            ))}
-          </select>
-        </label>
-        {automaticFields.map(([key, label, source]) => {
-          const factor =
-            key === 'footingBottomDepthMm' && unit === 'ft' ? 1 / 304.8 : 1;
-          const suffix =
-            key === 'crossTieCount' ? 'nos' : factor === 1 ? 'mm' : 'ft';
-          const value = automatic.resolved[key];
-          const isOverride = overrides[key] !== undefined;
-          return (
-            <label className="boq-stage-field" key={key}>
-              <span>
-                {label} ({suffix})
-              </span>
-              <input
-                type="number"
-                min={0}
-                step={factor === 1 ? 1 : 0.001}
-                aria-label={`${label} (${suffix})`}
-                value={
-                  value === undefined
-                    ? ''
-                    : Number((value * factor).toFixed(factor === 1 ? 0 : 3))
-                }
-                placeholder="Complete linked geometry"
-                onChange={(e) => {
-                  const next = { ...overrides };
-                  if (e.target.value === '') delete next[key];
-                  else
-                    next[key] = Math.min(
-                      30000,
-                      Math.max(
-                        0,
-                        key === 'footingBottomDepthMm'
-                          ? Math.round(
-                              (Number(e.target.value) / factor) * 1000,
-                            ) / 1000
-                          : Math.round(Number(e.target.value) / factor),
-                      ),
-                    );
-                  onChange(next);
-                }}
-              />
-              <small>
-                {isOverride ? 'Drawing override' : 'Automatic'} · {source}
-              </small>
-              {isOverride && (
-                <button
-                  type="button"
-                  className="boq-stage-outline"
-                  onClick={() => {
+              {footings.map((f, i) => (
+                <option key={i} value={f.label}>
+                  {f.label} — {f.columnRefs}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {automaticFields
+          .filter(
+            ([key]) =>
+              !(
+                [
+                  'footingBottomDepthMm',
+                  'meshOffsetMm',
+                  'baseExtraMm',
+                ] as string[]
+              ).includes(key) || stage === 'Foundation',
+          )
+          .filter(
+            ([key]) =>
+              !['roofExtraMm', 'roofProjectionMm'].includes(key) || terminal,
+          )
+          .map(([key, label, source]) => {
+            const factor =
+              key === 'footingBottomDepthMm' && unit === 'ft' ? 1 / 304.8 : 1;
+            const suffix =
+              key === 'crossTieCount' ? 'nos' : factor === 1 ? 'mm' : 'ft';
+            const value = automatic.resolved[key];
+            const isOverride = overrides[key] !== undefined;
+            return (
+              <label className="boq-stage-field" key={key}>
+                <span>
+                  {label} ({suffix})
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  step={factor === 1 ? 1 : 0.001}
+                  aria-label={`${label} (${suffix})`}
+                  value={
+                    value === undefined
+                      ? ''
+                      : Number((value * factor).toFixed(factor === 1 ? 0 : 3))
+                  }
+                  placeholder="Complete linked geometry"
+                  onChange={(e) => {
                     const next = { ...overrides };
-                    delete next[key];
+                    if (e.target.value === '') delete next[key];
+                    else
+                      next[key] = Math.min(
+                        30000,
+                        Math.max(
+                          0,
+                          key === 'footingBottomDepthMm'
+                            ? Math.round(
+                                (Number(e.target.value) / factor) * 1000,
+                              ) / 1000
+                            : Math.round(Number(e.target.value) / factor),
+                        ),
+                      );
                     onChange(next);
                   }}
-                >
-                  Reset to automatic
-                </button>
-              )}
-            </label>
-          );
-        })}
+                />
+                <small>
+                  {isOverride ? 'Drawing override' : 'Automatic'} · {source}
+                </small>
+                {isOverride && (
+                  <button
+                    type="button"
+                    className="boq-stage-outline"
+                    onClick={() => {
+                      const next = { ...overrides };
+                      delete next[key];
+                      onChange(next);
+                    }}
+                  >
+                    Reset to automatic
+                  </button>
+                )}
+              </label>
+            );
+          })}
       </div>
-      {automatic.invalid && (
+      {stage === 'Foundation' && automatic.invalid && (
         <p role="alert">
           Saved depth or mesh levels are inconsistent. Check the units or use
           automatic formulas.

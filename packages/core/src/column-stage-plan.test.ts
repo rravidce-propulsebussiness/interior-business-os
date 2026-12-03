@@ -1,0 +1,336 @@
+import { describe, expect, it } from 'vitest';
+import {
+  planColumnStage,
+  stageColumnAutomatic,
+  normalizeStructuralSettings,
+  normalizeConcreteMix,
+  normalizeDesign,
+  newFootingType,
+  allocateColumnStock,
+  generateQuotationBoq,
+  type ColumnStageInput,
+  type DesignColumnType,
+} from './construction-boq';
+import { calculateSftEstimate } from './sft-quotation';
+
+const floors = ['Ground Floor', 'First Floor', 'Second Floor'].map(
+  (name, i) => ({
+    name,
+    heightFeet: [11, 12.5, 11.5][i]!,
+    areaSqft: 1000,
+    lengthFeet: 25,
+    widthFeet: 40,
+  }),
+);
+const row = (stage: string, label = 'C1', count = 2): DesignColumnType => ({
+  stage,
+  label,
+  count,
+  floors: 0,
+  widthIn: 12,
+  depthIn: 12,
+  bars: '4-12',
+  tieDia: 8,
+  tieSpacingIn: 6,
+  footingLengthFeet: 5,
+  footingWidthFeet: 5,
+  footingThicknessIn: 24,
+  footingBarDia: 12,
+  footingBarSpacingIn: 6,
+});
+const settings = normalizeStructuralSettings({
+  foundationDepthFeet: 6,
+  plinthHeightFeet: 1,
+  beamDepthIn: 12,
+  coverFootingMm: 50,
+  coverColumnMm: 40,
+  topStarters: 0,
+});
+const input = (
+  columns: DesignColumnType[] = [
+    'Foundation',
+    ...floors.map((f) => f.name),
+  ].map((stage) => row(stage)),
+): ColumnStageInput => ({
+  columns,
+  floors,
+  footings: [
+    {
+      ...newFootingType(0),
+      label: 'F1',
+      count: 2,
+      columnRefs: 'C1',
+      lengthFeet: 5,
+      widthFeet: 5,
+      thicknessIn: 24,
+    },
+  ],
+  beams: [],
+  settings,
+  concreteMix: normalizeConcreteMix({ defaultGrade: 25 }),
+  steelGrade: 'Fe500',
+  stockMm: 12000,
+  cutLossMm: 0,
+});
+const main = (p: ReturnType<typeof planColumnStage>) =>
+  p.cuts.filter((c) => !c.mark.endsWith('-R') && !c.mark.endsWith('-X'));
+
+describe('independent column entries by concrete stage', () => {
+  it('ends Foundation concrete at plinth and only projects starter steel into Ground Floor', () => {
+    const data = input([row('Foundation')]);
+    const plan = planColumnStage(data, data.columns[0]!);
+    expect(plan.heightMm / 304.8).toBeCloseTo(5);
+    expect(plan.concreteCft).toBeCloseTo(10);
+    expect(main(plan).reduce((n, c) => n + c.count, 0)).toBe(8);
+    expect(plan.splices.every((s) => s.stage === 'Ground Floor')).toBe(true);
+    expect(plan.notes.join(' ')).toContain(
+      'steel, not additional foundation concrete',
+    );
+    expect(plan.issues.filter((i) => i.severity !== 'info')).toEqual([]);
+  });
+  it('takes each separate floor height from Floor Setup', () => {
+    const data = input();
+    for (const [i, column] of data.columns.slice(1).entries())
+      expect(planColumnStage(data, column).heightMm / 304.8).toBeCloseTo(
+        floors[i]!.heightFeet,
+      );
+    const changed = {
+      ...data,
+      columns: data.columns.map((c) =>
+        c.stage === 'First Floor' ? { ...c, widthIn: 13 } : c,
+      ),
+    };
+    expect(
+      planColumnStage(changed, changed.columns[2]!).concreteCft,
+    ).toBeGreaterThan(planColumnStage(data, data.columns[2]!).concreteCft);
+    expect(planColumnStage(changed, changed.columns[0]!).concreteCft).toBe(
+      planColumnStage(data, data.columns[0]!).concreteCft,
+    );
+  });
+  it('keeps each column splice group at or below 50% area and alternates column batches within the permitted zone', () => {
+    const data = input();
+    const foundation = planColumnStage(data, data.columns[0]!);
+    expect(foundation.splices).toHaveLength(4);
+    for (const batch of [1, 2]) {
+      const laps = foundation.splices
+        .filter((s) => s.batch === batch)
+        .sort((a, b) => a.startMm - b.startMm);
+      expect(laps.every((l) => l.areaPercent <= 50)).toBe(true);
+      expect(laps[1]!.startMm - laps[0]!.startMm).toBeGreaterThanOrEqual(
+        1.3 * (laps[0]!.endMm - laps[0]!.startMm),
+      );
+      const clear = floors[0]!.heightFeet * 304.8 - 305,
+        margin = Math.max(clear / 4, 2 * 12 * 25.4);
+      expect(laps[0]!.startMm).toBeGreaterThanOrEqual(margin);
+      expect(laps[1]!.endMm).toBeLessThanOrEqual(clear - margin);
+    }
+    expect(foundation.splices.find((s) => s.batch === 1)!.startMm).not.toBe(
+      foundation.splices.find((s) => s.batch === 2)!.startMm,
+    );
+  });
+  it('counts every actual lap and both anchorage extras once, with stock/offcut conservation across stages', () => {
+    const data = input(),
+      plans = data.columns.map((c) => planColumnStage(data, c));
+    expect(
+      plans.flatMap((p) => p.issues).filter((i) => i.severity === 'error'),
+    ).toEqual([]);
+    const foundationAuto = stageColumnAutomatic(data, data.columns[0]!);
+    const topAuto = stageColumnAutomatic(data, data.columns.at(-1)!);
+    const vertical =
+      (settings.foundationDepthFeet + settings.plinthHeightFeet) * 304.8 -
+      foundationAuto.resolved.meshOffsetMm! +
+      floors.reduce((n, f) => n + f.heightFeet * 304.8, 0);
+    const perBar =
+      vertical +
+      3 * 583 +
+      foundationAuto.resolved.baseExtraMm! +
+      Math.max(
+        topAuto.resolved.roofExtraMm!,
+        topAuto.resolved.roofProjectionMm!,
+      );
+    const cuts = plans.flatMap(main),
+      actual = cuts.reduce((n, c) => n + c.lengthMm * c.count, 0);
+    expect(actual).toBeGreaterThanOrEqual(perBar * 8);
+    expect(actual - perBar * 8).toBeLessThanOrEqual(8 * 4);
+    for (const stock of allocateColumnStock(cuts, 12000, 0))
+      expect(stock.openingMm + stock.rods * stock.stockMm).toBe(
+        stock.installedMm + stock.closingMm + stock.lossMm,
+      );
+    expect(new Set(cuts.map((c) => c.stage))).toEqual(new Set([0, 1, 2, 3]));
+  });
+  it('does not apply a Foundation row to unentered floors or produce review materials', () => {
+    const data = input([row('Foundation')]);
+    const details = calculateSftEstimate({
+      rows: floors.map((f) => ({
+        kind: 'floor',
+        name: f.name,
+        lengthFeet: '25',
+        widthFeet: '40',
+        heightFeet: String(f.heightFeet),
+        ratePerSqft: '1800',
+      })),
+      materialIds: [],
+      sections: [],
+    });
+    const result = generateQuotationBoq({
+      details,
+      settings,
+      concreteMix: data.concreteMix,
+      steelGrade: 'Fe500',
+      splitBeamSlab: true,
+      design: {
+        columns: data.columns,
+        footings: data.footings,
+        beams: [],
+        plinthRunFeet: 0,
+      },
+    });
+    const rows = result.lines.filter((line) => line.kind === 'quote-columns');
+    expect(rows.map((r) => r.section)).toEqual(['Foundation']);
+    expect(
+      rows
+        .flatMap((r) => r.outputs)
+        .some(
+          (o) => o.unit === 'review' || o.material === 'column_bbs_pending',
+        ),
+    ).toBe(false);
+    expect(
+      normalizeDesign({
+        columns: [{ ...row('Foundation'), stage: undefined }],
+        footings: [],
+        beams: [],
+        plinthRunFeet: 0,
+      })!.columns[0]!.stage,
+    ).toBe('Foundation');
+  });
+  it('reports mismatched adjacent quantities instead of silently repeating or dropping columns', () => {
+    const data = input();
+    data.columns[1] = { ...data.columns[1]!, count: 1 };
+    const plan = planColumnStage(data, data.columns[0]!);
+    expect(main(plan)).toEqual([]);
+    expect(
+      plan.issues.some(
+        (i) => i.code === 'outgoing_lap' && i.severity === 'error',
+      ),
+    ).toBe(true);
+    expect(plan.notes.join(' ')).not.toContain('pcs Ø');
+  });
+  it('gives the actual missing steel grade rather than claiming entered main bars are missing', () => {
+    const data = { ...input(), steelGrade: undefined };
+    const plan = planColumnStage(data, data.columns[0]!);
+    expect(
+      plan.issues.some((i) => i.code === 'steel_grade' && i.field === 'steel'),
+    ).toBe(true);
+    expect(plan.issues.some((i) => i.code === 'main_bars')).toBe(false);
+  });
+  it('shows needed versus available lap zone when a short-storey splice cannot fit', () => {
+    const data = input();
+    data.columns = data.columns.map((c) => ({
+      ...c,
+      bars: '6-16',
+      widthIn: 9,
+      depthIn: 12,
+    }));
+    data.concreteMix = normalizeConcreteMix({ defaultGrade: 20 });
+    const plan = planColumnStage(data, data.columns[0]!);
+    expect(main(plan)).toEqual([]);
+    expect(
+      plan.issues.some(
+        (i) =>
+          i.code === 'outgoing_lap' &&
+          i.message.includes('need') &&
+          i.message.includes('available'),
+      ),
+    ).toBe(true);
+    expect(plan.splices).toEqual([]);
+  });
+});
+
+it('retains a full stage cut schedule even when the short notes reach their display limit', () => {
+  const columns = Array.from({ length: 20 }, (_, i) =>
+    row('Foundation', `C${i + 1}`, 1),
+  );
+  const data = input(columns);
+  data.footings[0] = {
+    ...data.footings[0]!,
+    count: 20,
+    columnRefs: columns.map((c) => c.label).join(','),
+  };
+  const details = calculateSftEstimate({
+    rows: floors.map((f) => ({
+      kind: 'floor',
+      name: f.name,
+      lengthFeet: '25',
+      widthFeet: '40',
+      heightFeet: String(f.heightFeet),
+      ratePerSqft: '1800',
+    })),
+    materialIds: [],
+    sections: [],
+  });
+  const result = generateQuotationBoq({
+    details,
+    settings,
+    concreteMix: data.concreteMix,
+    steelGrade: 'Fe500',
+    splitBeamSlab: true,
+    design: { columns, footings: data.footings, beams: [], plinthRunFeet: 0 },
+  });
+  const line = result.lines.find((line) => line.kind === 'quote-columns')!;
+  expect(line.notes.length).toBeLessThanOrEqual(2000);
+  expect(line.columnCuts?.some((cut) => cut.mark.includes(':C20-'))).toBe(true);
+  expect(
+    line.columnCuts
+      ?.filter((cut) => !cut.mark.endsWith('-R') && !cut.mark.endsWith('-X'))
+      .reduce((n, cut) => n + cut.count, 0),
+  ).toBe(80);
+  expect(line.outputs.some((output) => output.unit === 'review')).toBe(false);
+});
+
+it('uses equivalent main-bar rows across adjacent stages without inventing a transition error', () => {
+  const data = input();
+  data.columns[1] = { ...data.columns[1]!, bars: '2-12+2-12' };
+  const plan = planColumnStage(data, data.columns[0]!);
+  expect(plan.issues.some((issue) => issue.code === 'outgoing_lap')).toBe(
+    false,
+  );
+  expect(main(plan).length).toBeGreaterThan(0);
+});
+
+it('ends a G+4 quote at the fourth-floor roof with adjustable projection and no outgoing lap', () => {
+  const names = [
+    'Ground Floor',
+    'First Floor',
+    'Second Floor',
+    'Third Floor',
+    'Fourth Floor',
+  ];
+  const data = input(['Foundation', ...names].map((stage) => row(stage)));
+  data.floors = names.map((name) => ({ ...floors[0]!, name }));
+  const top = data.columns.at(-1)!;
+  const plan = planColumnStage(data, top);
+  expect(plan.splices).toEqual([]);
+  expect(plan.issues.filter((i) => i.severity === 'error')).toEqual([]);
+  expect(plan.automatic.resolved.roofProjectionMm).toBe(1067);
+  expect(plan.notes.join(' ')).toContain('no outgoing lap');
+  expect(plan.notes.join(' ')).toContain('Incoming laps');
+  const adjusted = planColumnStage(data, {
+    ...top,
+    bbs: { roofProjectionMm: 1219 },
+  });
+  expect(
+    main(adjusted).map(
+      (c) => c.lengthMm - main(plan).find((p) => p.mark === c.mark)!.lengthMm,
+    ),
+  ).toEqual([152, 152, 152, 152]);
+  expect(adjusted.heightMm).toBe(plan.heightMm);
+  expect(adjusted.concreteCft).toBe(plan.concreteCft);
+  expect(
+    normalizeDesign({
+      columns: [{ ...top, bbs: { roofProjectionMm: 1219 } }],
+      footings: [],
+      beams: [],
+      plinthRunFeet: 0,
+    })!.columns[0]!.bbs?.roofProjectionMm,
+  ).toBe(1219);
+});

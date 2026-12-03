@@ -1,0 +1,524 @@
+import type {
+  BoqFloor,
+  DesignColumnType,
+  DesignFootingType,
+  DesignBeamType,
+  StructuralSettings,
+} from './construction-boq';
+import { automaticColumnBbs, columnJointDepthMm } from './column-bbs-auto';
+import {
+  columnTensionLapMm,
+  parseColumnBars,
+  planColumnRings,
+  type ColumnCut,
+} from './column-bbs';
+import { gradeForMember, type ConcreteMix } from './structural-concrete';
+
+export type ColumnStageIssue = {
+  code: string;
+  severity: 'error' | 'warning' | 'info';
+  stage: string;
+  column: string;
+  field: string;
+  message: string;
+};
+export const columnStageName = (column: DesignColumnType) =>
+  column.stage || 'Foundation';
+const canonical = (label: string) =>
+  label
+    .toLowerCase()
+    .replace(/\s/g, '')
+    .replace(/^([a-z]+)(\d+)-\1(\d+)$/, '$1$2-$3');
+const signature = (column: DesignColumnType) => {
+  const counts = new Map<number, number>();
+  for (const bar of parseColumnBars(column.bars))
+    counts.set(bar.dia, (counts.get(bar.dia) ?? 0) + bar.count);
+  return [...counts]
+    .sort(([a], [b]) => a - b)
+    .map(([dia, count]) => `${dia}:${count}`)
+    .join(',');
+};
+
+export type ColumnStageInput = {
+  columns: DesignColumnType[];
+  floors: BoqFloor[];
+  footings: DesignFootingType[];
+  beams: DesignBeamType[];
+  settings: StructuralSettings;
+  concreteMix: ConcreteMix;
+  steelGrade?: string | null | undefined;
+  stockMm: number;
+  cutLossMm: number;
+};
+export function stageColumnAutomatic(
+  input: ColumnStageInput,
+  column: DesignColumnType,
+) {
+  const index = input.floors.findIndex(
+    (f) => f.name === columnStageName(column),
+  );
+  const auto = automaticColumnBbs({
+    ...input,
+    column,
+    bars: parseColumnBars(column.bars),
+    floorCount: Math.max(1, index + 1),
+  });
+  if (columnStageName(column) === 'Foundation') {
+    auto.defaults.jointDepthMm = Math.round(
+      input.settings.plinthBeamDepthIn * 25.4,
+    );
+    auto.resolved.jointDepthMm =
+      column.bbs?.jointDepthMm ?? auto.defaults.jointDepthMm;
+  }
+  auto.defaults.roofProjectionMm =
+    index >= 0 && index === input.floors.length - 1 ? 1067 : 0;
+  auto.resolved.roofProjectionMm =
+    column.bbs?.roofProjectionMm ?? auto.defaults.roofProjectionMm;
+  return auto;
+}
+function groupsFor(column: DesignColumnType) {
+  const bars = parseColumnBars(column.bars);
+  const total = bars.reduce((n, b) => n + b.count * b.dia * b.dia, 0);
+  const groups: { area: number; bars: typeof bars }[] = [];
+  for (const bar of [...bars].sort((a, b) => b.dia - a.dia))
+    for (let i = 0; i < bar.count; i++) {
+      let group = groups.find((g) => g.area + bar.dia * bar.dia <= total / 2);
+      if (!group) {
+        group = { area: 0, bars: [] };
+        groups.push(group);
+      }
+      group.area += bar.dia * bar.dia;
+      const entry = group.bars.find((b) => b.dia === bar.dia);
+      if (entry) entry.count++;
+      else group.bars.push({ dia: bar.dia, count: 1 });
+    }
+  return { groups, total, bars };
+}
+/** The same boundary function is used for the lower starters and upper bars.
+ * Different columns/batches use opposite ends of the available slack. Never
+ * move a lap outside the allowed zone just to make column elevations differ. */
+function boundary(
+  input: ColumnStageInput,
+  lower: DesignColumnType,
+  upper: DesignColumnType | undefined,
+  floorIndex: number,
+  batch: number,
+) {
+  const floor = input.floors[floorIndex];
+  if (!floor) return { error: 'Floor height is missing from Floor Setup.' };
+  if (
+    upper &&
+    (lower.count !== upper.count || signature(lower) !== signature(upper))
+  )
+    return {
+      error:
+        'Adjacent stages have different column counts or main bars. Enter the engineer-approved transition/coupler BBS before calculating this connection.',
+    };
+  if (lower.terminates && upper)
+    return {
+      error:
+        'The lower-stage column is marked as terminated but this stage continues it.',
+    };
+  const { groups, total, bars } = groupsFor(lower);
+  const fy = Number(input.steelGrade?.match(/\d+/)?.[0] ?? 0);
+  const maxDia = Math.max(0, ...bars.map((b) => b.dia));
+  const lap = Math.max(
+    columnTensionLapMm(
+      maxDia,
+      gradeForMember(input.concreteMix, 'Column'),
+      fy,
+    ) ?? input.settings.lapDiameters * maxDia,
+    lower.bbs?.lapMm ?? 0,
+    upper?.bbs?.lapMm ?? 0,
+  );
+  const joint =
+    upper?.bbs?.jointDepthMm ??
+    columnJointDepthMm(input.beams, input.settings, floorIndex);
+  const clear = floor.heightFeet * 304.8 - joint;
+  const maxDim =
+    Math.max(
+      lower.widthIn,
+      lower.depthIn,
+      upper?.widthIn ?? 0,
+      upper?.depthIn ?? 0,
+    ) * 25.4;
+  const margin = Math.max(clear / 4, 2 * maxDim);
+  const low = margin,
+    high = clear - margin;
+  const gap = Math.ceil(1.3 * lap);
+  const envelope = lap + Math.max(0, groups.length - 1) * gap;
+  if (
+    !bars.length ||
+    bars.some((b) => b.dia > 32) ||
+    groups.some((g) => g.area > total / 2)
+  )
+    return {
+      error:
+        'Main-bar size or splice grouping needs an approved coupler/splice arrangement; no more than 50% of steel area may lap at one section.',
+    };
+  if (!(lap > 0 && clear > 0 && high - low >= envelope))
+    return {
+      error: `${floor.name}: staggered laps need ${Math.ceil(envelope)} mm but only ${Math.max(0, Math.floor(high - low))} mm is available in the permitted zone. An engineer-approved splice/coupler arrangement is required.`,
+    };
+  const phase =
+    ([...canonical(lower.label)].reduce((n, c) => n + c.charCodeAt(0), 0) +
+      batch) %
+    2;
+  const start = phase ? Math.floor(high - envelope) : Math.ceil(low);
+  const laps = groups.map((g, index) => ({
+    start: start + index * gap,
+    end: start + index * gap + lap,
+    group: g,
+  }));
+  if (laps.some((l) => l.start < low || l.end > high))
+    return {
+      error:
+        'Rounded splice positions do not fit the permitted zone; approved detailing is required.',
+    };
+  return { laps, lap, phase };
+}
+
+export function planColumnStage(
+  input: ColumnStageInput,
+  column: DesignColumnType,
+) {
+  const stage = columnStageName(column),
+    isFoundation = stage === 'Foundation';
+  const floorIndex = input.floors.findIndex((f) => f.name === stage);
+  const stageIndex = isFoundation ? 0 : floorIndex + 1;
+  const issues: ColumnStageIssue[] = [];
+  const issue = (
+    code: string,
+    severity: ColumnStageIssue['severity'],
+    field: string,
+    message: string,
+    target = stage,
+  ) =>
+    issues.push({
+      code,
+      severity,
+      field,
+      message,
+      stage: target,
+      column: column.label,
+    });
+  const auto = stageColumnAutomatic(input, column);
+  const bars = parseColumnBars(column.bars);
+  if (!column.count)
+    issue(
+      'column_count',
+      'error',
+      'quantity',
+      'Enter the number of columns for this stage.',
+    );
+  if (!bars.length)
+    issue('main_bars', 'error', 'bars', 'Enter the main bars for this stage.');
+  if (!input.steelGrade)
+    issue(
+      'steel_grade',
+      'warning',
+      'steel',
+      'Steel grade is missing from the quotation/package. The current calculation uses a provisional multiplier.',
+    );
+  const find = (name: string) =>
+    input.columns.filter(
+      (c) =>
+        columnStageName(c) === name &&
+        canonical(c.label) === canonical(column.label),
+    );
+  if (find(stage).length > 1)
+    issue(
+      'duplicate_column',
+      'error',
+      'label',
+      'This column reference occurs more than once in the same stage. Use unique references.',
+    );
+  const previousStage =
+    floorIndex === 0 ? 'Foundation' : input.floors[floorIndex - 1]?.name;
+  const previous = previousStage ? find(previousStage) : [];
+  const nextIndex = isFoundation ? 0 : floorIndex + 1;
+  const nextStage = input.floors[nextIndex]?.name;
+  const next = nextStage ? find(nextStage) : [];
+  const continues = isFoundation || (Boolean(nextStage) && !column.terminates);
+  if (!isFoundation && floorIndex < 0)
+    issue(
+      'floor_missing',
+      'error',
+      'stage',
+      'This floor is no longer present in Floor Setup. Reassign this column entry.',
+    );
+  if (!isFoundation && previous.length !== 1)
+    issue(
+      'previous_stage',
+      'error',
+      'previous',
+      'Enter or uniquely identify the matching column in the previous stage.',
+      previousStage ?? 'Foundation',
+    );
+  if (column.terminates && next.length)
+    issue(
+      'continuation_conflict',
+      'error',
+      'drawing',
+      'This column is marked as terminated, but a matching entry continues in the next stage.',
+    );
+  if (next.length > 1)
+    issue(
+      'next_stage',
+      'error',
+      'next',
+      'More than one matching column exists in the next stage.',
+      nextStage,
+    );
+  if (continues && !next.length)
+    issue(
+      'future_entry',
+      'info',
+      'next',
+      `Starter projection uses the current bar profile until ${nextStage ?? 'the next floor'} is entered. No concrete or column quantity is created for that floor.`,
+    );
+  const depth = auto.resolved.footingBottomDepthMm ?? 0;
+  const mesh = auto.resolved.meshOffsetMm;
+  const footing = auto.footing;
+  const footingHeight = footing
+    ? (footing.thicknessIn +
+        (footing.geometry === 'stepped' ? footing.stepThicknessIn : 0)) *
+        25.4 +
+      (footing.pedestal ? footing.pedestalHeightFeet * 304.8 : 0)
+    : 0;
+  const heightMm = isFoundation
+    ? depth + input.settings.plinthHeightFeet * 304.8 - footingHeight
+    : (input.floors[floorIndex]?.heightFeet ?? 0) * 304.8;
+  const meshToPlinth =
+    mesh === undefined
+      ? undefined
+      : depth + input.settings.plinthHeightFeet * 304.8 - mesh;
+  if (
+    isFoundation &&
+    (!footing ||
+      auto.invalid ||
+      !(heightMm > 0) ||
+      meshToPlinth === undefined ||
+      !(meshToPlinth > 0))
+  )
+    issue(
+      'foundation_levels',
+      'error',
+      'footing',
+      'Link one footing and confirm its depth, mesh level and plinth height. Foundation concrete ends at plinth.',
+    );
+  const notes = [
+    `${column.label}: ${stage}; ${column.count} columns; concrete height ${(heightMm / 304.8).toFixed(3)} ft.`,
+    ...(isFoundation
+      ? [
+          'Concrete: top of footing/pedestal to plinth only. Starter projections above plinth are steel, not additional foundation concrete.',
+        ]
+      : ['Height inherited from this floor in Floor Setup.']),
+  ];
+  for (const note of auto.notes) {
+    if (!isFoundation && /footing|mesh|anchorage/i.test(note)) continue;
+    issue('assumption', 'info', 'drawing', note);
+  }
+  if (isFoundation && footing?.type === 'isolated') {
+    const linkedCount = input.columns
+      .filter(
+        (c) =>
+          columnStageName(c) === 'Foundation' &&
+          stageColumnAutomatic(input, c).footing?.label === footing.label,
+      )
+      .reduce((n, c) => n + c.count, 0);
+    if (linkedCount !== footing.count)
+      issue(
+        'footing_column_count',
+        'warning',
+        'quantity',
+        `${footing.label} contains ${footing.count} isolated pads, but ${linkedCount} Foundation columns are linked. Confirm the quantity or enter the remaining column types.`,
+      );
+  }
+  notes.push(
+    `M${gradeForMember(input.concreteMix, 'Column')} / ${input.steelGrade ?? 'steel grade missing'}; minimum lap ${auto.resolved.lapMm ?? 'pending'} mm.`,
+  );
+  if (isFoundation && meshToPlinth !== undefined)
+    notes.push(`Mesh to plinth ${Math.round(meshToPlinth)} mm.`);
+  if (!continues)
+    notes.push(
+      `Final roof: no outgoing lap or extra storey. End allowance ${Math.max(auto.resolved.roofExtraMm ?? 0, auto.resolved.roofProjectionMm ?? 0)} mm above slab = max(roof projection, anchorage allowance); projection alone does not approve anchorage detailing. Incoming laps from the previous stage still apply.`,
+    );
+  const cuts: ColumnCut[] = [];
+  const mainNotes: string[] = [];
+  const splices: {
+    stage: string;
+    column: string;
+    batch: number;
+    group: number;
+    startMm: number;
+    endMm: number;
+    areaPercent: number;
+  }[] = [];
+  const available = input.stockMm - input.cutLossMm;
+  const batches =
+    column.count > 1
+      ? [Math.ceil(column.count / 2), Math.floor(column.count / 2)]
+      : [column.count];
+  for (const [batch, count] of batches.entries()) {
+    const incoming =
+      !isFoundation && previous.length === 1
+        ? boundary(input, previous[0]!, column, floorIndex, batch)
+        : undefined;
+    const outgoing = continues
+      ? boundary(input, column, next[0], nextIndex, batch)
+      : undefined;
+    if (incoming?.error)
+      issue('incoming_lap', 'error', 'splice', incoming.error);
+    if (outgoing?.error)
+      issue('outgoing_lap', 'error', 'splice', outgoing.error);
+    const groupData = groupsFor(column);
+    const groups = groupData.groups;
+    outgoing?.laps?.forEach((lap, gi) =>
+      splices.push({
+        stage: nextStage!,
+        column: column.label,
+        batch: batch + 1,
+        group: gi + 1,
+        startMm: lap.start,
+        endMm: lap.end,
+        areaPercent: groupData.total
+          ? (lap.group.area / groupData.total) * 100
+          : 0,
+      }),
+    );
+    if (!issues.some((i) => i.severity === 'error')) {
+      const planned: ColumnCut[] = [];
+      for (const [gi, group] of groups.entries()) {
+        const start = isFoundation ? 0 : incoming?.laps?.[gi]?.start;
+        const end = continues ? outgoing?.laps?.[gi]?.end : 0;
+        const anchorage = isFoundation
+          ? auto.resolved.baseExtraMm
+          : continues
+            ? 0
+            : Math.max(
+                auto.resolved.roofExtraMm ?? 0,
+                auto.resolved.roofProjectionMm ?? 0,
+              );
+        if (
+          start === undefined ||
+          end === undefined ||
+          anchorage === undefined
+        ) {
+          issue(
+            'anchorage',
+            'error',
+            'drawing',
+            'Required anchorage or starter/lap level is unresolved.',
+          );
+          break;
+        }
+        const lengthMm = Math.ceil(
+          (isFoundation ? meshToPlinth! : heightMm) - start + end + anchorage,
+        );
+        if (!(lengthMm > 0 && lengthMm <= available)) {
+          issue(
+            'stock_length',
+            'error',
+            'stock',
+            'The required piece exceeds supplier stock. An approved splice/coupler detail is required.',
+          );
+          break;
+        }
+        for (const bar of group.bars)
+          planned.push({
+            stage: stageIndex,
+            diameter: bar.dia,
+            lengthMm,
+            count: bar.count * count,
+            mark: `${stage}:${column.label}-B${batch + 1}-G${gi + 1}`,
+          });
+        mainNotes.push(
+          `${column.label} batch ${batch + 1}, group ${gi + 1}: ${group.bars.map((b) => `${b.count * count} pcs Ø${b.dia}`).join(' + ')} × ${lengthMm} mm${outgoing?.laps ? `; project to ${nextStage} lap ${Math.round(outgoing.laps[gi]!.start)}–${Math.round(outgoing.laps[gi]!.end)} mm above its base` : ''}${incoming?.laps ? `; starts at ${Math.round(incoming.laps[gi]!.start)} mm above ${stage} base` : ''}.`,
+        );
+      }
+      if (!issues.some((i) => i.severity === 'error')) cuts.push(...planned);
+    }
+    if (
+      bars.length &&
+      heightMm > 0 &&
+      count > 0 &&
+      !issues.some((issue) => issue.code === 'foundation_levels') &&
+      (isFoundation || Boolean(incoming?.laps))
+    ) {
+      const rings = planColumnRings(
+        {
+          mark: `${stage}:${column.label}-B${batch + 1}`,
+          count,
+          bars,
+          floors: [
+            {
+              heightMm: Math.round(heightMm),
+              jointDepthMm: auto.resolved.jointDepthMm ?? 0,
+            },
+          ],
+          meshToPlinthMm: 0,
+          concreteToPlinthMm: 0,
+          widthMm: column.widthIn * 25.4,
+          depthMm: column.depthIn * 25.4,
+          coverMm: input.settings.coverColumnMm || input.settings.coverMm,
+          ringDia: column.tieDia,
+          ringSpacingMm: column.tieSpacingIn * 25.4,
+          lapMm: auto.resolved.lapMm ?? 0,
+          stockMm: input.stockMm,
+          cutLossMm: input.cutLossMm,
+          bbs: auto.resolved,
+        },
+        incoming?.laps?.map((l) => ({
+          floor: 0,
+          start: l.start,
+          end: l.end,
+        })) ?? [],
+      );
+      cuts.push(...rings.cuts.map((c) => ({ ...c, stage: stageIndex })));
+      notes.push(...rings.notes.flat());
+      if (rings.pending)
+        issue(
+          'rings',
+          'error',
+          'rings',
+          'Ring or cross-tie dimensions/cutting lengths are incomplete.',
+        );
+    }
+  }
+  // A failed connection may never leave a partially counted main-bar batch.
+  const mainDias = new Set(bars.map((b) => b.dia));
+  const finalCuts = issues.some((i) => i.severity === 'error')
+    ? cuts.filter(
+        (c) =>
+          !mainDias.has(c.diameter) ||
+          c.mark.endsWith('-R') ||
+          c.mark.endsWith('-X'),
+      )
+    : cuts;
+  const unique = [
+    ...new Map(
+      issues.map((i) => [`${i.code}:${i.stage}:${i.message}`, i]),
+    ).values(),
+  ];
+  return {
+    stage,
+    columns: column.count,
+    heightMm,
+    concreteCft:
+      heightMm > 0 &&
+      !issues.some((issue) => issue.code === 'foundation_levels')
+        ? column.count *
+          (column.widthIn / 12) *
+          (column.depthIn / 12) *
+          (heightMm / 304.8)
+        : 0,
+    cuts: finalCuts,
+    notes: issues.some((i) => i.severity === 'error')
+      ? [...notes, 'Main steel quantities pending — see the column checks.']
+      : [...notes, ...mainNotes],
+    splices: issues.some((i) => i.severity === 'error') ? [] : splices,
+    issues: unique,
+    automatic: auto,
+  };
+}
