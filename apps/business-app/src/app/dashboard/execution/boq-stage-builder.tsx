@@ -2730,6 +2730,24 @@ export function BoqStageBuilder(props: Props) {
                       }
                     >
                       <div style={{ whiteSpace: 'pre-line' }}>{line.notes}</div>
+                      {line.issues?.some((issue) =>
+                        issue.code.endsWith('_lap_estimate'),
+                      ) && (
+                        <details>
+                          <summary>
+                            Layout calculation details — informational
+                          </summary>
+                          {line.issues
+                            .filter((issue) =>
+                              issue.code.endsWith('_lap_estimate'),
+                            )
+                            .map((issue, index) => (
+                              <p key={index}>
+                                <strong>{issue.column}</strong>: {issue.message}
+                              </p>
+                            ))}
+                        </details>
+                      )}
                       {Boolean(line.columnCuts?.length) && (
                         <div className="boq-volume-scroll">
                           <table
@@ -3277,8 +3295,10 @@ export function BoqStageBuilder(props: Props) {
       {props.canViewCost && guidedStep !== 2 && guidedStep !== 3 && (
         <>
           <h4>Cost Summary</h4>
-          {columnIssues.some((issue) =>
-            issue.code.endsWith('_lap_estimate'),
+          {props.lines.some(
+            (line) =>
+              (guidedStep >= 12 || line.section === activeTab) &&
+              line.columnCuts?.some((cut) => cut.estimated),
           ) && (
             <p role="status">
               Main-steel quantity and cost include formula allowances.

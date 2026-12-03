@@ -582,3 +582,31 @@ describe('BOQ quantity allowances separate from splice validation', () => {
     ).toEqual([]);
   });
 });
+
+it('automatically resolves a mixed-diameter layout that first-fit packing could not fit', () => {
+  const data = input([row('Foundation')]);
+  data.columns[0]!.bars = '4-16,2-20';
+  data.floors = [{ ...floors[0]!, heightFeet: 16 }];
+  data.concreteMix = normalizeConcreteMix({ defaultGrade: 30 });
+  const plan = planColumnStage(data, data.columns[0]!);
+  expect(plan.issues.filter((i) => i.severity === 'error')).toEqual([]);
+  expect(plan.splices).toHaveLength(4);
+  expect(plan.splices.every((s) => s.areaPercent === 50)).toBe(true);
+  expect(main(plan).some((c) => c.estimated)).toBe(false);
+  expect(main(plan).reduce((n, c) => n + c.count, 0)).toBe(12);
+});
+
+it('searches splice levels to fit short stock instead of rejecting the higher column batch', () => {
+  const data = input([row('Foundation')]);
+  data.floors = [{ ...floors[0]!, heightFeet: 16 }];
+  data.stockMm = 5000;
+  const plan = planColumnStage(data, data.columns[0]!);
+  expect(plan.issues.filter((i) => i.severity === 'error')).toEqual([]);
+  expect(main(plan).reduce((n, c) => n + c.count, 0)).toBe(8);
+  expect(
+    main(plan).every(
+      (c) => !c.estimated && c.lengthMm <= 5000 && c.lengthMm > 0,
+    ),
+  ).toBe(true);
+  expect(plan.splices).toHaveLength(4);
+});
