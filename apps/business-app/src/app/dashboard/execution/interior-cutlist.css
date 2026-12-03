@@ -1196,6 +1196,34 @@
   gap: 16px;
 }
 .interior-cutlist-table-card .boq-volume-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.interior-cutlist-table-card .boq-volume-table {
+  min-width: 1180px;
+  table-layout: fixed;
+}
+.interior-cutlist-table-card .boq-volume-table th,
+.interior-cutlist-table-card .boq-volume-table td {
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.interior-cutlist-table-card .boq-volume-table td small {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.25;
+}
+.interior-cutlist-table-card .boq-volume-table th:nth-child(1) { width: 12%; }
+.interior-cutlist-table-card .boq-volume-table th:nth-child(2) { width: 17%; }
+.interior-cutlist-table-card .boq-volume-table th:nth-child(3),
+.interior-cutlist-table-card .boq-volume-table th:nth-child(4),
+.interior-cutlist-table-card .boq-volume-table th:nth-child(5) { width: 9%; }
+.interior-cutlist-table-card .boq-volume-table th:nth-child(6) { width: 14%; }
+.interior-cutlist-table-card .boq-volume-table th:nth-child(7) { width: 7%; }
+.interior-cutlist-table-card .boq-volume-table th:nth-child(8) { width: 23%; }
+.interior-cutlist-table-card .boq-volume-scroll {
   border: 1px solid #eee0da;
   border-radius: 10px;
   background: #fffefa;
@@ -1241,6 +1269,7 @@
 .interior-cutlist-board {
   border-color: #9e765b;
 }
+.interior-cutlist-table-card .boq-volume-table { min-width: 0; table-layout: auto; }
 @media (max-width: 760px) {
   .interior-cutlist-table-card {
     overflow: hidden;
