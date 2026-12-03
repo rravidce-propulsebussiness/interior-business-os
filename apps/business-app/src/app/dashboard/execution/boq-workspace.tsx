@@ -1,5 +1,7 @@
 'use client';
 
+import { structuralMeasurementWarnings } from './boq-structural-checks';
+
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -104,7 +106,7 @@ type Generator = {
 };
 /** Bump when the quotation generator adds or reprices generated lines, so
  * saved BOQs regenerate once on edit (manual items and edits are kept). */
-const BOQ_ENGINE_VERSION = 7;
+const BOQ_ENGINE_VERSION = 8;
 type SavedLine = {
   id: string;
   name: string;
@@ -971,7 +973,15 @@ export function BoqWorkspace({
       floors: result.floors,
       design: result.design,
       overrides: cleanEdits,
-      warnings: result.warnings.slice(0, 50),
+      warnings: [
+        ...(measuredOnly
+          ? structuralMeasurementWarnings(result.floors, [
+              ...sourceLines,
+              ...kept,
+            ])
+          : []),
+        ...result.warnings,
+      ].slice(0, 50),
       measuredOnly,
       legacyCountsNeedReview,
       repeatFrom,
@@ -2037,7 +2047,13 @@ export function BoqWorkspace({
                   </div>
                   {canViewCost && quotedValue > 0 && (
                     <div>
-                      <span>Estimated margin</span>
+                      <span>
+                        {generator?.warnings.some((w) =>
+                          w.includes('Measurement pending'),
+                        )
+                          ? 'Provisional margin — measurements incomplete'
+                          : 'Estimated margin'}
+                      </span>
                       <strong>{money(margin)}</strong>
                     </div>
                   )}

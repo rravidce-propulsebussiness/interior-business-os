@@ -32,3 +32,12 @@ export function initialConstructionPackageSelection(
     (activePackages.length ? '' : 'custom')
   );
 }
+
+/** Only the package already captured by this quotation may be reused after
+ * retirement. The server independently verifies the saved revision snapshot. */
+export function isSavedConstructionPackage(
+  saved: SavedSchedule,
+  selectedId: string | undefined,
+): boolean {
+  return Boolean(selectedId && saved?.package?.id === selectedId);
+}
