@@ -5,19 +5,23 @@ import { useState } from 'react';
 import { saveInteriorProject } from './cutlist/actions';
 import type { InteriorProjectChoice } from './interior-cutlist-workspace';
 import type { CutlistBuildOptions } from './interior-cutlist';
-import { InteriorNavigation } from './interior-workspace-home';
 export function InteriorNewProject({
   choices,
   defaults,
+  initialChoice = '',
 }: {
   choices: InteriorProjectChoice[];
   defaults: CutlistBuildOptions;
+  initialChoice?: string;
 }) {
   const router = useRouter();
-  const [choice, setChoice] = useState('');
-  const [name, setName] = useState('');
-  const [customer, setCustomer] = useState('');
-  const [address, setAddress] = useState('');
+  const initial = choices.find((c) => c.id === initialChoice);
+  const [choice, setChoice] = useState(initialChoice);
+  const [name, setName] = useState(initial?.projectName || '');
+  const [customer, setCustomer] = useState(
+    initial?.customerName || initial?.leadName || '',
+  );
+  const [address, setAddress] = useState(initial?.address || '');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const source = choices.find((c) => c.id === choice);
@@ -26,7 +30,7 @@ export function InteriorNewProject({
       <header className="interior-hub-header">
         <div>
           <p className="interior-hub-eyebrow">Interior workspace</p>
-          <h1>New interior project</h1>
+          <h1>Create interior project</h1>
           <p>
             Create a separate project for your cabinets, cutlists and production
             schedules.
@@ -36,7 +40,6 @@ export function InteriorNewProject({
           Projects
         </Link>
       </header>
-      <InteriorNavigation />
       <form
         className="interior-new-project-form"
         onSubmit={async (e) => {
