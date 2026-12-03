@@ -7,7 +7,120 @@ import {
   columnTensionLapMm,
   parseBars,
   type DesignColumnType,
+  normalizeColumnBbs,
 } from '@business-os/core/construction-boq';
+
+export function BoqColumnSpliceMethod({
+  column,
+  onChange,
+}: {
+  column: DesignColumnType;
+  onChange: (bbs: ColumnBbsDetails) => void;
+}) {
+  const bbs = column.bbs ?? {};
+  const coupler = bbs.spliceMethod === 'coupler';
+  return (
+    <div className="boq-stage-subcard">
+      <label className="boq-stage-field">
+        <span>Connection to next stage</span>
+        <select
+          aria-label={`${column.label} splice method`}
+          value={bbs.spliceMethod ?? 'overlap'}
+          onChange={(e) =>
+            onChange(
+              normalizeColumnBbs({
+                ...bbs,
+                spliceMethod:
+                  e.target.value === 'coupler' ? 'coupler' : 'overlap',
+              }),
+            )
+          }
+        >
+          <option value="overlap">Overlap / lap splice (default)</option>
+          <option value="coupler">Mechanical coupler</option>
+        </select>
+      </label>
+      {coupler ? (
+        <>
+          <p>
+            No lap allowance is added at this connection. Use the approved IS
+            16172 coupler detail.
+          </p>
+          <label className="boq-stage-field">
+            <span>Coupler specification</span>
+            <input
+              aria-label={`${column.label} coupler specification`}
+              value={bbs.couplerSpecification ?? ''}
+              placeholder="Type, class and bar grade from approved detail"
+              maxLength={120}
+              onChange={(e) =>
+                onChange({ ...bbs, couplerSpecification: e.target.value })
+              }
+            />
+          </label>
+          <div className="boq-stage-input-grid">
+            {(['couplerLevelMm', 'couplerExtraMm'] as const).map((key) => (
+              <label className="boq-stage-field" key={key}>
+                <span>
+                  {key === 'couplerLevelMm'
+                    ? 'Coupler level above next-stage base (mm)'
+                    : 'Manufacturer extra cut per connected end (mm)'}
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={30000}
+                  aria-label={`${column.label} ${key}`}
+                  value={bbs[key] ?? ''}
+                  onChange={(e) => {
+                    const next = { ...bbs };
+                    if (e.target.value === '') delete next[key];
+                    else
+                      next[key] = Math.min(
+                        30000,
+                        Math.max(0, Math.round(Number(e.target.value))),
+                      );
+                    onChange(next);
+                  }}
+                />
+              </label>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <p>
+            IS 456 tension lap formula; IS 13920 column placement checks:
+            maximum 50% steel area per section, staggered within the permitted
+            zone, and closed links at no more than 100 mm through the overlap.
+          </p>
+          <label className="boq-stage-field">
+            <span>Lap conditions from structural detail</span>
+            <select
+              aria-label={`${column.label} lap condition factor`}
+              value={bbs.lapConditionFactor ?? 1}
+              onChange={(e) =>
+                onChange({ ...bbs, lapConditionFactor: Number(e.target.value) })
+              }
+            >
+              <option value={1}>Automatic corner-cover check</option>
+              <option value={1.4}>
+                Top-bar poor bond or close laps — minimum 1.4×
+              </option>
+              <option value={2}>Both adverse conditions — 2.0×</option>
+            </select>
+          </label>
+          <small>
+            Corner cover is checked automatically using cover to links + link
+            diameter. Confirm actual lap spacing and casting conditions from the
+            structural detail. An overlap fit warning does not switch this
+            method to couplers.
+          </small>
+        </>
+      )}
+    </div>
+  );
+}
 
 export function BoqColumnFormulas({
   column,
@@ -26,7 +139,13 @@ export function BoqColumnFormulas({
   const fy = Number(steelGrade?.match(/\d+/)?.[0] ?? 0);
   const laps = diameters.map((dia) => ({
     dia,
-    mm: columnTensionLapMm(dia, concreteGrade, fy),
+    mm: columnTensionLapMm(
+      dia,
+      concreteGrade,
+      fy,
+      coverMm + column.tieDia,
+      column.bbs?.lapConditionFactor,
+    ),
   }));
   const usedLap = diameters.length
     ? Math.max(
@@ -48,10 +167,17 @@ export function BoqColumnFormulas({
         Cover {coverMm} mm
       </p>
       <small>
-        Lap = max(Ø × 0.87 × fy ÷ (4 × 1.6 × bond stress), 30Ø). Flexural
-        tension basis; drawing minimum can increase it.
+        Ld = Ø × 0.87 × fy ÷ (4 × 1.6 × bond stress). Overlap = max(Ld, 30Ø, 200
+        mm) × applicable lap-condition factor. IS 456:2000 clauses 26.2.1 and
+        26.2.5.1; tension basis for ductile columns. Drawing minimum can
+        increase it.
       </small>
-      {laps.length ? (
+      {column.bbs?.spliceMethod === 'coupler' ? (
+        <p>
+          Outgoing connection: mechanical coupler; overlap is not added to the
+          cut length. Incoming connection follows the previous stage.
+        </p>
+      ) : laps.length ? (
         <table className="boq-stage-table">
           <thead>
             <tr>
@@ -75,7 +201,7 @@ export function BoqColumnFormulas({
       ) : (
         <p>Enter main reinforcement to calculate lap length.</p>
       )}
-      {usedLap !== undefined && (
+      {column.bbs?.spliceMethod !== 'coupler' && usedLap !== undefined && (
         <p>
           Lap used for this column: <strong>{usedLap} mm</strong>
           {laps.some(({ mm }) => mm === undefined)
@@ -182,7 +308,14 @@ export function BoqColumnAutomaticDetails({
           className="boq-stage-outline"
           onClick={() =>
             onChange(
-              overrides.footingRef ? { footingRef: overrides.footingRef } : {},
+              normalizeColumnBbs({
+                footingRef: overrides.footingRef,
+                spliceMethod: overrides.spliceMethod,
+                couplerSpecification: overrides.couplerSpecification,
+                couplerLevelMm: overrides.couplerLevelMm,
+                couplerExtraMm: overrides.couplerExtraMm,
+                lapConditionFactor: overrides.lapConditionFactor,
+              }),
             )
           }
         >
@@ -213,6 +346,9 @@ export function BoqColumnAutomaticDetails({
           </label>
         )}
         {automaticFields
+          .filter(
+            ([key]) => key !== 'lapMm' || overrides.spliceMethod !== 'coupler',
+          )
           .filter(
             ([key]) =>
               !(

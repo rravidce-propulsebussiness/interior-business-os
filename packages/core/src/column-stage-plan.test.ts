@@ -7,6 +7,7 @@ import {
   normalizeDesign,
   newFootingType,
   allocateColumnStock,
+  columnTensionLapMm,
   generateQuotationBoq,
   type ColumnStageInput,
   type DesignColumnType,
@@ -74,6 +75,97 @@ const input = (
 });
 const main = (p: ReturnType<typeof planColumnStage>) =>
   p.cuts.filter((c) => !c.mark.endsWith('-R') && !c.mark.endsWith('-X'));
+
+describe('explicit overlap and coupler connections', () => {
+  it('defaults to overlap and never silently substitutes couplers when overlap does not fit', () => {
+    const data = input([row('Foundation')]);
+    data.columns[0]!.bars = '6-16';
+    data.steelGrade = 'Fe550';
+    data.concreteMix = normalizeConcreteMix({ defaultGrade: 20 });
+    const plan = planColumnStage(data, data.columns[0]!);
+    expect(plan.couplers).toEqual([]);
+    expect(main(plan)).toEqual([]);
+    expect(
+      plan.issues.some((i) => i.message.includes('overlap selected')),
+    ).toBe(true);
+    expect(
+      plan.issues.some((i) => i.message.includes('no couplers are included')),
+    ).toBe(true);
+  });
+  it('applies IS 456 cover and specified adverse lap factors without permitting a smaller lap', () => {
+    expect(columnTensionLapMm(16, 20, 550)).toBe(997);
+    expect(columnTensionLapMm(16, 20, 550, 28)).toBe(1396);
+    expect(columnTensionLapMm(16, 20, 550, 40, 2)).toBe(1994);
+    expect(
+      normalizeDesign({
+        columns: [
+          {
+            ...row('Foundation'),
+            bbs: {
+              spliceMethod: 'coupler',
+              couplerLevelMm: 1000,
+              couplerExtraMm: 0,
+              couplerSpecification: 'IS16172 Type H Fe550',
+              lapConditionFactor: 2,
+            },
+          },
+        ],
+        footings: [],
+        beams: [],
+        plinthRunFeet: 0,
+      })!.columns[0]!.bbs,
+    ).toMatchObject({
+      spliceMethod: 'coupler',
+      couplerExtraMm: 0,
+      lapConditionFactor: 2,
+    });
+  });
+  it('requires the coupler detail, then counts one coupler per connected bar only in the lower stage', () => {
+    const data = input([row('Foundation'), row('Ground Floor')]);
+    data.floors = [floors[0]!];
+    data.columns[0]!.bbs = { spliceMethod: 'coupler' };
+    expect(main(planColumnStage(data, data.columns[0]!))).toEqual([]);
+    data.columns[0]!.bbs = {
+      spliceMethod: 'coupler',
+      couplerLevelMm: 1000,
+      couplerExtraMm: 0,
+      couplerSpecification: 'IS16172 Type H Fe500',
+    };
+    const lower = planColumnStage(data, data.columns[0]!);
+    const upper = planColumnStage(data, data.columns[1]!);
+    expect(lower.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(upper.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(lower.couplers).toEqual([
+      { diameter: 12, quantity: 8, specification: 'IS16172 Type H Fe500' },
+    ]);
+    expect(upper.couplers).toEqual([]);
+    expect(
+      lower.splices.every(
+        (s) => s.method === 'coupler' && s.startMm === s.endMm,
+      ),
+    ).toBe(true);
+    expect(
+      main(lower).every((c) => c.lengthMm === main(lower)[0]!.lengthMm),
+    ).toBe(true);
+    const extra = planColumnStage(
+      {
+        ...data,
+        columns: [
+          {
+            ...data.columns[0]!,
+            bbs: { ...data.columns[0]!.bbs, couplerExtraMm: 20 },
+          },
+          data.columns[1]!,
+        ],
+      },
+      {
+        ...data.columns[0]!,
+        bbs: { ...data.columns[0]!.bbs, couplerExtraMm: 20 },
+      },
+    );
+    expect(main(extra)[0]!.lengthMm - main(lower)[0]!.lengthMm).toBe(20);
+  });
+});
 
 describe('independent column entries by concrete stage', () => {
   it('ends Foundation concrete at plinth and only projects starter steel into Ground Floor', () => {

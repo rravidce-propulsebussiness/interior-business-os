@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BoqColumnFormulas,
   BoqColumnAutomaticDetails,
+  BoqColumnSpliceMethod,
 } from './boq-column-formulas';
 import {
   automaticColumnBbs,
@@ -42,6 +43,30 @@ const render = (props: Partial<Parameters<typeof BoqColumnFormulas>[0]> = {}) =>
     }),
   );
 describe('column formula preview', () => {
+  it('shows overlap by default and only requests coupler data for the explicit coupler selection', () => {
+    const renderMethod = (bbs: DesignColumnType['bbs']) =>
+      renderToStaticMarkup(
+        createElement(BoqColumnSpliceMethod, {
+          column: { ...column, ...(bbs ? { bbs } : {}) },
+          onChange: () => {},
+        }),
+      );
+    expect(renderMethod(undefined)).toContain('value="overlap" selected');
+    expect(renderMethod(undefined)).not.toContain('Coupler specification');
+    expect(renderMethod({ spliceMethod: 'coupler' })).toContain(
+      'Coupler specification',
+    );
+    expect(
+      render({ column: { ...column, bbs: { spliceMethod: 'coupler' } } }),
+    ).not.toContain('Lap used for this column');
+    expect(
+      render({
+        column: { ...column, bars: '6-16' },
+        steelGrade: 'Fe550',
+        coverMm: 20,
+      }),
+    ).toContain('1396 mm');
+  });
   it('recalculates displayed laps when concrete or steel grade changes', () => {
     expect(render()).toContain('680 mm');
     expect(render({ concreteGrade: 25 })).toContain('583 mm');
