@@ -1284,6 +1284,41 @@ export function InteriorCutlistWorkspace({
               ))}
             </div>
             <div className="interior-cutlist-settings-group">
+              <h3>Edge banding by edge</h3>
+              <p className="interior-cutlist-settings-help">
+                Set a different colour/material for each cut edge. The factory
+                schedule and labels will show L1, L2, W1 and W2 separately.
+              </p>
+              <div className="interior-cutlist-settings-grid">
+                {(['L1', 'L2', 'W1', 'W2'] as const).map((side) => (
+                  <label className="boq-stage-field" key={side}>
+                    <span>{side} edge colour/material</span>
+                    <select
+                      value={buildOptions.edgeBandingSideMaterials[side]}
+                      onChange={(event) =>
+                        setBuildOptions((current) => ({
+                          ...current,
+                          edgeBandingSideMaterials: {
+                            ...current.edgeBandingSideMaterials,
+                            [side]: event.target.value,
+                          },
+                        }))
+                      }
+                    >
+                      <option value={buildOptions.edgeBandingMaterial}>
+                        {buildOptions.edgeBandingMaterial}
+                      </option>
+                      {buildOptions.laminateLibrary
+                        .filter((material) => material !== buildOptions.edgeBandingMaterial)
+                        .map((material) => (
+                          <option key={material} value={material}>{material}</option>
+                        ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="interior-cutlist-settings-group">
               <h3>Shelves, drawers &amp; accessories</h3>
               <div className="interior-cutlist-settings-grid">
                 {(
@@ -1859,7 +1894,22 @@ export function InteriorCutlistWorkspace({
                       <small>{row.doorCount} doors</small>
                     </td>
                     <td data-label="Edge banding">
-                      {row.edge}
+                      <strong>{row.edge}</strong>
+                      {row.edgeBanding && (
+                        <small className="interior-cutlist-edge-detail">
+                          {(['L1', 'L2', 'W1', 'W2'] as const).map((side) => {
+                            const detail = row.edgeBanding?.[side];
+                            return (
+                              <span key={side}>
+                                {side}: {detail?.material ?? '—'}
+                                {detail && detail.thickness > 0
+                                  ? ` (${detail.thickness} mm)`
+                                  : ''}
+                              </span>
+                            );
+                          })}
+                        </small>
+                      )}
                       <small>
                         In: {row.innerLaminate} ({row.innerLaminateThickness}{' '}
                         mm)

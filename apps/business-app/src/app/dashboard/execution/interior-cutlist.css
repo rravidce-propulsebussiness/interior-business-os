@@ -733,6 +733,18 @@
   padding-top: 16px;
   border-top: 1px solid #f0e1de;
 }
+.interior-cutlist-settings-help {
+  margin: 0;
+  color: #866f72;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.interior-cutlist-edge-detail {
+  display: grid !important;
+  gap: 2px;
+  color: #6f5559 !important;
+  font-size: 11px;
+}
 .interior-cutlist-settings-group h3 {
   margin: 0;
   color: #5b1e2b;
