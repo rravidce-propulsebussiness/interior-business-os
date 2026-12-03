@@ -459,3 +459,126 @@ it('ends a G+4 quote at the fourth-floor roof with adjustable projection and no 
     })!.columns[0]!.bbs?.roofProjectionMm,
   ).toBe(1219);
 });
+
+describe('BOQ quantity allowances separate from splice validation', () => {
+  const estimateInput = () => {
+    const data = input(
+      ['Foundation', 'Ground Floor', 'First Floor'].map((stage) => ({
+        ...row(stage),
+        widthIn: 9,
+        depthIn: 15,
+        bars: '6-16',
+      })),
+    );
+    data.floors = floors.slice(0, 2).map((f) => ({ ...f, heightFeet: 10 }));
+    data.settings = normalizeStructuralSettings({
+      ...settings,
+      coverColumnMm: 20,
+      beamDepthIn: 15,
+    });
+    data.concreteMix = normalizeConcreteMix({ defaultGrade: 20 });
+    data.steelGrade = 'Fe550';
+    return data;
+  };
+  it('retains all 68 x 16 mm and 12 x 12 mm bar positions for the entered 14 foundation columns', () => {
+    const data = estimateInput();
+    data.columns = [
+      { ...row('Foundation', 'C1', 4), widthIn: 9, depthIn: 15, bars: '6-16' },
+      { ...row('Foundation', 'C2', 6), widthIn: 9, depthIn: 15, bars: '6-16' },
+      {
+        ...row('Foundation', 'C3', 2),
+        widthIn: 9,
+        depthIn: 12,
+        bars: '4-16,2-12',
+      },
+      { ...row('Foundation', 'C4', 2), widthIn: 9, depthIn: 9, bars: '4-12' },
+    ];
+    data.footings = data.columns.map((column, i) => ({
+      ...data.footings[0]!,
+      label: 'F' + i,
+      columnRefs: column.label,
+      count: column.count,
+    }));
+    const plans = data.columns.map((c) =>
+      planColumnStage(data, c, { quantityEstimate: true }),
+    );
+    const cuts = plans.flatMap(main);
+    expect(
+      cuts.filter((c) => c.diameter === 16).reduce((n, c) => n + c.count, 0),
+    ).toBe(68);
+    expect(
+      cuts.filter((c) => c.diameter === 12).reduce((n, c) => n + c.count, 0),
+    ).toBe(12);
+    expect(
+      cuts.every(
+        (c) => c.estimated && c.lengthMm > 0 && c.lengthMm <= data.stockMm,
+      ),
+    ).toBe(true);
+    expect(plans.flatMap((p) => p.splices)).toEqual([]);
+    expect(
+      plans.flatMap((p) => p.issues).filter((i) => i.severity === 'error'),
+    ).toEqual([]);
+    expect(
+      plans.every((p) =>
+        p.issues.some((i) => i.code === 'outgoing_lap_estimate'),
+      ),
+    ).toBe(true);
+    expect(plans.flatMap((p) => p.couplers)).toEqual([]);
+    expect(main(planColumnStage(data, data.columns[0]!))).toEqual([]);
+  });
+  it('counts every lap once across entered stages and conserves purchased stock and offcuts', () => {
+    const data = estimateInput();
+    const plans = data.columns.map((c) =>
+      planColumnStage(data, c, { quantityEstimate: true }),
+    );
+    expect(
+      plans.flatMap((p) => p.issues).filter((i) => i.severity === 'error'),
+    ).toEqual([]);
+    const foundation = plans[0]!.automatic.resolved;
+    const roof = plans.at(-1)!.automatic.resolved;
+    const perBar =
+      (data.settings.foundationDepthFeet + data.settings.plinthHeightFeet) *
+        304.8 -
+      foundation.meshOffsetMm! +
+      data.floors.reduce((n, f) => n + f.heightFeet * 304.8, 0) +
+      foundation.baseExtraMm! +
+      2 * 1396 +
+      Math.max(roof.roofExtraMm!, roof.roofProjectionMm!);
+    const cuts = plans.flatMap(main);
+    const total = cuts.reduce((n, c) => n + c.count * c.lengthMm, 0);
+    expect(total).toBeGreaterThanOrEqual(perBar * 12);
+    expect(total - perBar * 12).toBeLessThanOrEqual(12 * 3);
+    for (const stock of allocateColumnStock(
+      plans.flatMap((p) => p.cuts),
+      12000,
+      0,
+    ))
+      expect(stock.openingMm + stock.rods * stock.stockMm).toBe(
+        stock.installedMm + stock.closingMm + stock.lossMm,
+      );
+  });
+  it('keeps a fitting schedule identical and never converts missing dimensions or unspecified couplers into estimates', () => {
+    const valid = input();
+    expect(
+      planColumnStage(valid, valid.columns[0]!, { quantityEstimate: true }),
+    ).toEqual(planColumnStage(valid, valid.columns[0]!));
+    const missing = estimateInput();
+    missing.footings = [];
+    expect(
+      main(
+        planColumnStage(missing, missing.columns[0]!, {
+          quantityEstimate: true,
+        }),
+      ),
+    ).toEqual([]);
+    const coupler = estimateInput();
+    coupler.columns[0]!.bbs = { spliceMethod: 'coupler' };
+    expect(
+      main(
+        planColumnStage(coupler, coupler.columns[0]!, {
+          quantityEstimate: true,
+        }),
+      ),
+    ).toEqual([]);
+  });
+});

@@ -204,6 +204,8 @@ export type ColumnCut = {
   lengthMm: number;
   count: number;
   mark: string;
+  /** Quantity/cost allowance only; not a resolved fabrication cut. */
+  estimated?: boolean;
 };
 type Bar = { dia: number; count: number };
 type Lap = { floor: number; start: number; end: number };
