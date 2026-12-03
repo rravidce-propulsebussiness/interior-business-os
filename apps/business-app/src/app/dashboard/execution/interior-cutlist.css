@@ -366,6 +366,95 @@
 .interior-cutlist-print-table { display: none; }
 .interior-cutlist-print-meta { display: none; }
 
+.interior-cutlist-inline-summary {
+  display: grid;
+  grid-template-columns: minmax(150px, .55fr) minmax(0, 1.45fr);
+  gap: 18px;
+  align-items: center;
+  padding: 14px 16px;
+  border-top: 1px solid var(--cutlist-line);
+  background: #fffaf7;
+}
+.interior-cutlist-inline-summary > div:first-child {
+  display: grid;
+  gap: 5px;
+}
+.interior-cutlist-inline-summary-label {
+  color: var(--cutlist-muted);
+  font-size: 12px;
+  font-weight: 750;
+}
+.interior-cutlist-inline-summary .interior-cutlist-summary-number {
+  font-size: 38px;
+}
+.interior-cutlist-inline-summary .interior-cutlist-summary-metrics {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.interior-cutlist-inline-summary .interior-cutlist-summary-metrics > div {
+  display: grid;
+  gap: 4px;
+  padding: 9px 10px;
+  border: 1px solid var(--cutlist-line);
+  border-radius: 8px;
+  background: #fff;
+}
+.interior-cutlist-detail-grid {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  gap: 10px;
+}
+.interior-cutlist-detail-card {
+  display: grid;
+  gap: 9px;
+  padding: 11px 12px;
+  border: 1px solid #eadbd5;
+  border-radius: 9px;
+  background: #fffaf6;
+}
+.interior-cutlist-detail-card > strong {
+  color: var(--cutlist-burgundy);
+  font-size: 12px;
+}
+.interior-cutlist-edge-list,
+.interior-cutlist-detail-values {
+  display: grid;
+  gap: 5px;
+}
+.interior-cutlist-edge-row {
+  display: grid;
+  grid-template-columns: 27px 10px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  color: #5f474c;
+  font-size: 11px;
+}
+.interior-cutlist-edge-row b {
+  color: var(--cutlist-burgundy);
+}
+.interior-cutlist-edge-row small {
+  color: var(--cutlist-muted);
+  white-space: nowrap;
+}
+.interior-cutlist-colour-swatch {
+  width: 10px;
+  height: 10px;
+  border: 1px solid #b8aaa4;
+  border-radius: 2px;
+  background: #f4f1ed;
+}
+.interior-cutlist-detail-values span {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: #5f474c;
+  font-size: 11px;
+}
+.interior-cutlist-detail-values b {
+  color: var(--cutlist-muted);
+  font-weight: 700;
+}
 @media (max-width: 1050px) {
   .interior-cutlist-page { padding: 22px 16px 48px; }
   .interior-cutlist-layout { grid-template-columns: 1fr; }
@@ -375,6 +464,9 @@
   .interior-cutlist-fields,
   .interior-cutlist-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .interior-cutlist-manufacturing-grid { grid-template-columns: 1fr; }
+}
+.interior-cutlist-inline-summary .interior-cutlist-summary-metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 @media (max-width: 680px) {
   .interior-cutlist-page { padding: 18px 10px 38px; }
