@@ -35,19 +35,18 @@ const data = (canCreate: boolean) => ({
   canEdit: canCreate,
 });
 
-describe('cutlist workspace entry', () => {
-  it('opens saved projects with separate cabinet and production pages', async () => {
+describe('cutlist homepage entry', () => {
+  it('renders the Drive-style interior BOQ actions and prepared cutlists', async () => {
     vi.mocked(interiorWorkspaceData).mockResolvedValue(data(true));
     const html = renderToStaticMarkup(
       await InteriorCutlistPage({ searchParams: Promise.resolve({}) }),
     );
-    expect(html).toContain('Interior workspace');
-    expect(html).toContain('Kitchen production');
-    expect(html).toContain('/cutlist/saved-project/cabinets');
-    expect(html).toContain('/cutlist/saved-project/cutlist');
-    expect(html).toContain('/cutlist/saved-project/hardware');
-    expect(html).toContain('/cutlist/saved-project/boards');
-    expect(html).toContain('/cutlist/new');
+    expect(html).toContain('Interior BOQ &amp; Factory Cutlist');
+    expect(html).toContain('Create New Project');
+    expect(html).toContain('Saved Projects');
+    expect(html).toContain('Recycle Bin');
+    expect(html).toContain('Prepared Cutlists');
+    expect(html).toContain('/dashboard/execution/cutlist/saved-project/cutlist');
   });
   it('keeps saved projects visible without offering creation to viewers', async () => {
     vi.mocked(interiorWorkspaceData).mockResolvedValue(data(false));
@@ -55,12 +54,10 @@ describe('cutlist workspace entry', () => {
       await InteriorCutlistPage({ searchParams: Promise.resolve({}) }),
     );
     expect(html).toContain('Kitchen production');
-    expect(html).not.toContain('/cutlist/new');
+    expect(html).not.toContain('/dashboard/execution/cutlist/new');
   });
   it('propagates access and load failures instead of opening an unscoped editor', async () => {
-    vi.mocked(interiorWorkspaceData).mockRejectedValue(
-      new Error('Workspace unavailable'),
-    );
+    vi.mocked(interiorWorkspaceData).mockRejectedValue(new Error('Workspace unavailable'));
     await expect(
       InteriorCutlistPage({ searchParams: Promise.resolve({}) }),
     ).rejects.toThrow('Workspace unavailable');
