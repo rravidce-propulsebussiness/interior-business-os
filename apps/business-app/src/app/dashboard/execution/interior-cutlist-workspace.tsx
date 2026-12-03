@@ -8,7 +8,7 @@ import {
   InteriorNavigation,
   type InteriorTool,
 } from './interior-workspace-home';
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   CUTLIST_ITEMS,
   createCutlistPanel,
@@ -34,6 +34,7 @@ import type {
 import { buildFactoryLabels } from './factory-labels';
 
 const STORAGE_KEY = 'business-os-interior-cutlist-v1';
+const SAVED_CUTLISTS_KEY = 'business-os-interior-cutlist-projects-v1';
 export type InteriorProjectChoice = {
   id: string;
   kind: 'project' | 'lead';
@@ -174,8 +175,19 @@ export function InteriorCutlistWorkspace({
         () => (storageKey ? localStorage.getItem(storageKey) : null),
         initialDraft,
       );
+      const choice = projectChoices.find(
+        (entry) => entry.id === (initialProjectId || initialSavedKey),
+      );
+      if (choice) {
+        setSelectedProjectId(choice.id);
+        setProjectName(choice.projectName || choice.label);
+        setCustomerName(choice.customerName);
+        setLeadName(choice.leadName);
+        setProjectCode(choice.code);
+        setContactPhone(choice.phone);
+        setSiteAddress(choice.address);
+      }
       if (saved?.projectName) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrate the browser-only draft after SSR.
         setProjectName(saved.projectName);
       }
       if (
@@ -245,6 +257,7 @@ export function InteriorCutlistWorkspace({
     panels,
     projectCode,
     projectName,
+    initialSavedKey,
     selectedProjectId,
     siteAddress,
   ]);
@@ -610,6 +623,14 @@ export function InteriorCutlistWorkspace({
           </p>
         </div>
         <div className="interior-cutlist-actions">
+          <button
+            className="erp-button"
+            type="button"
+            onClick={saveProject}
+            disabled={!canCreate || !projectName.trim()}
+          >
+            Save prepared cutlist
+          </button>
           <Link className="erp-button" href="/dashboard/execution/cutlist">
             Projects
           </Link>

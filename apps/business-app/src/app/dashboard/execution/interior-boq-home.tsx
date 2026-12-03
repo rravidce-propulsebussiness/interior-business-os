@@ -1,4 +1,7 @@
+'use client';
+
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 
 type RecentProject = {
   id: string;
@@ -7,16 +10,27 @@ type RecentProject = {
   updatedAt: string;
 };
 
+type SavedCutlist = {
+  key: string;
+  projectId: string;
+  projectName: string;
+  customerName: string;
+  panelCount: number;
+  updatedAt: string;
+};
+
+const SAVED_CUTLISTS_KEY = 'business-os-interior-cutlist-projects-v1';
+
 const actions = [
   {
-    href: '/dashboard/execution/cutlist',
+    href: '/dashboard/execution/interior/new',
     icon: '＋',
     title: 'Create New Project',
     description:
       'Start a new interior project, add modules, quantities and generate BOQ & factory cutlist.',
   },
   {
-    href: '/dashboard/projects',
+    href: '/dashboard/execution/interior#prepared-cutlists',
     icon: '▱',
     title: 'Saved Projects',
     description:
@@ -29,7 +43,7 @@ const actions = [
     description: 'Manage customers, leads and project pipeline in one place.',
   },
   {
-    href: '/dashboard/execution/cutlist',
+    href: '/dashboard/execution/interior#prepared-cutlists',
     icon: '↓',
     title: 'View / Download',
     description:
@@ -56,6 +70,33 @@ export function InteriorBoqHome({
 }: {
   recentProjects: RecentProject[];
 }) {
+  const [savedCutlists, setSavedCutlists] = useState<SavedCutlist[]>([]);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(
+        window.localStorage.getItem(SAVED_CUTLISTS_KEY) || '[]',
+      );
+      if (Array.isArray(saved)) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrate browser-local prepared cutlists after SSR.
+        setSavedCutlists(saved);
+      }
+    } catch {
+      setSavedCutlists([]);
+    }
+  }, []);
+
+  const preparedProjects = savedCutlists.length
+    ? savedCutlists
+    : recentProjects.map((project) => ({
+        key: project.id,
+        projectId: project.id,
+        projectName: project.name,
+        customerName: project.customer,
+        panelCount: 0,
+        updatedAt: project.updatedAt,
+      }));
+
   return (
     <main className="erp-page interior-boq-home">
       <section
@@ -95,13 +136,16 @@ export function InteriorBoqHome({
 
       <section
         className="interior-boq-home-recent"
+        id="prepared-cutlists"
         aria-labelledby="recent-interior-projects"
       >
         <div className="interior-boq-home-section-heading">
-          <h2 id="recent-interior-projects">Recent Projects</h2>
-          <Link href="/dashboard/projects">View All Projects →</Link>
+          <h2 id="recent-interior-projects">Prepared Cutlists</h2>
+          <Link href="/dashboard/execution/interior/new">
+            New Interior Project →
+          </Link>
         </div>
-        {recentProjects.length ? (
+        {preparedProjects.length ? (
           <div
             className="interior-boq-home-projects"
             role="table"
@@ -113,22 +157,20 @@ export function InteriorBoqHome({
             >
               <span>Project Name</span>
               <span>Customer</span>
-              <span>Last Updated</span>
+              <span>Panels</span>
               <span>Action</span>
             </div>
-            {recentProjects.map((project) => (
+            {preparedProjects.map((project) => (
               <div
                 className="interior-boq-home-project-row"
                 role="row"
-                key={project.id}
+                key={project.key}
               >
-                <strong>{project.name}</strong>
-                <span>{project.customer || 'Customer not linked'}</span>
-                <span>
-                  {new Date(project.updatedAt).toLocaleDateString('en-IN')}
-                </span>
+                <strong>{project.projectName}</strong>
+                <span>{project.customerName || 'Customer not linked'}</span>
+                <span>{project.panelCount || '—'}</span>
                 <Link
-                  href={`/dashboard/execution/cutlist?project=${encodeURIComponent(project.id)}`}
+                  href={`/dashboard/execution/cutlist?project=${encodeURIComponent(project.projectId)}&saved=${encodeURIComponent(project.key)}`}
                 >
                   Open →
                 </Link>
@@ -137,7 +179,8 @@ export function InteriorBoqHome({
           </div>
         ) : (
           <div className="interior-boq-home-empty">
-            No interior projects saved yet.
+            No prepared cutlists yet. Start a new interior project and add its
+            units to create the factory cutlist.
           </div>
         )}
       </section>

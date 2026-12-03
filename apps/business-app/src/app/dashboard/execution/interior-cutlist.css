@@ -1255,3 +1255,16 @@
     display: none;
   }
 }
+
+
+/* Interior project picker */
+.interior-project-picker{display:grid;gap:22px;width:100%;max-width:960px;padding-top:24px}
+.interior-project-picker-heading,.interior-project-picker-actions{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.interior-project-picker-heading h1{margin:4px 0 7px;color:#4b1722;font-family:Georgia,'Times New Roman',serif;font-size:clamp(30px,5vw,44px);letter-spacing:-.04em}
+.interior-project-picker-heading p:last-child{max-width:620px;margin:0;color:#755c5b}
+.interior-project-picker-actions{align-items:center;justify-content:flex-start}
+.interior-project-picker-search{display:grid;gap:7px}
+.interior-project-picker-list{display:grid;gap:12px}
+.interior-project-picker-card{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:18px 20px;border:1px solid #ead7ce;border-radius:16px;background:#fffdf9;box-shadow:0 8px 20px rgb(98 28 29 / 6%)}
+.interior-project-picker-card>div{min-width:0}.interior-project-picker-card span{color:#a04a35;font-size:10px;font-weight:900;letter-spacing:.12em}.interior-project-picker-card h2{margin:5px 0 4px;color:#4b1722;font-family:Georgia,'Times New Roman',serif;font-size:19px}.interior-project-picker-card p,.interior-project-picker-card small{display:block;margin:0;color:#755c5b}.interior-project-picker-card small{margin-top:5px;font-size:12px}.interior-project-picker-empty{padding:34px 20px;border:1px dashed #d9b9ac;border-radius:14px;color:#755c5b;text-align:center}
+@media (max-width:640px){.interior-project-picker{padding-top:10px}.interior-project-picker-heading{align-items:flex-start}.interior-project-picker-heading h1{font-size:31px}.interior-project-picker-card{display:grid;gap:14px}.interior-project-picker-card .boq-guided-primary{justify-self:stretch;text-align:center}}
