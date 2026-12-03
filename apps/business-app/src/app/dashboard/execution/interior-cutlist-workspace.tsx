@@ -1255,15 +1255,36 @@ export function InteriorCutlistWorkspace({
               </div>
               <Link href="/dashboard/execution/cutlist/settings">Edit settings</Link>
             </div>
-            <div className="interior-cutlist-summary-chips">
-              <span><b>Inner</b>{buildOptions.innerLaminate} · {buildOptions.innerLaminateThickness} mm</span>
-              <span><b>Outer</b>{buildOptions.outerLaminate} · {buildOptions.outerLaminateThickness} mm</span>
-              <span><b>Application</b>{buildOptions.laminateApplication === 'pre-cut' ? 'Paste laminate, then cut' : 'Cut, then laminate'}</span>
-              {(['L1', 'L2', 'W1', 'W2'] as const).map((side) => (
-                <span key={side}><b>{side}</b>{buildOptions.edgeBandingSideMaterials[side]} · {buildOptions.edgeBandThickness} mm</span>
-              ))}
-              <span><b>Groove</b>{buildOptions.groovePreset === 'none' ? 'None' : buildOptions.grooveWidth + ' × ' + buildOptions.grooveDepth + ' mm'}</span>
-              <span><b>Minifix</b>{buildOptions.minifixCamDiameter}/{buildOptions.minifixConnectorDiameter} mm</span>
+            <div className="interior-cutlist-detail-grid">
+              <div className="interior-cutlist-detail-card">
+                <strong>Edge banding</strong>
+                <div className="interior-cutlist-edge-list">
+                  {(['L1', 'L2', 'W1', 'W2'] as const).map((side) => (
+                    <div className="interior-cutlist-edge-row" key={side}>
+                      <b>{side}</b>
+                      <span className="interior-cutlist-colour-swatch" aria-hidden="true" />
+                      <span>{buildOptions.edgeBandingSideMaterials[side]}</span>
+                      <small>{buildOptions.edgeBandThickness} mm</small>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="interior-cutlist-detail-card">
+                <strong>Groove / CNC</strong>
+                <div className="interior-cutlist-detail-values">
+                  <span><b>Preset</b>{buildOptions.groovePreset === 'none' ? 'None' : buildOptions.groovePreset}</span>
+                  <span><b>Size</b>{buildOptions.grooveWidth} W × {buildOptions.grooveDepth} D mm</span>
+                  <span><b>Offset</b>{buildOptions.grooveOffset} mm</span>
+                </div>
+              </div>
+              <div className="interior-cutlist-detail-card">
+                <strong>Minifix</strong>
+                <div className="interior-cutlist-detail-values">
+                  <span><b>Cam</b>Ø{buildOptions.minifixCamDiameter} × {buildOptions.minifixCamDepth} mm</span>
+                  <span><b>Connector</b>Ø{buildOptions.minifixConnectorDiameter} × {buildOptions.minifixConnectorDepth} mm</span>
+                  <span><b>Edge offset</b>{buildOptions.holeEdgeOffset} mm</span>
+                </div>
+              </div>
             </div>
           </section>
           <details
