@@ -119,7 +119,7 @@ export function ownerWorkspaceNavigation(
     if (showInterior)
       boqChildren.push({
         label: 'Interior BOQ',
-        href: '/dashboard/execution/cutlist',
+        href: '/dashboard/execution/interior',
       });
   }
   if (showConstruction && has('estimate.view_cost', 'projects')) {
