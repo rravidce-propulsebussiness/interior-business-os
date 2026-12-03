@@ -72,7 +72,7 @@ describe('manual BOQ presentation', () => {
       ).find((item) => item.label === boq)?.children,
     ).toEqual([
       { label: 'Construction BOQ', href: '/dashboard/execution/boq' },
-      { label: 'Interior BOQ', href: '/dashboard/execution/cutlist' },
+      { label: 'Interior BOQ', href: '/dashboard/execution/interior' },
       { label: 'BOQ Rates', href: '/dashboard/execution/boq/pricing' },
     ]);
   });
