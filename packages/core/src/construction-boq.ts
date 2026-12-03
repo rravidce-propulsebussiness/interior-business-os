@@ -3030,6 +3030,8 @@ export type QuotationBoqInput = {
   design?: unknown;
   /** New stage-card BOQs account for roof beam and slab quantities independently. */
   splitBeamSlab?: boolean;
+  /** Use independent column stages even when retaining legacy beam/slab pricing. */
+  stageColumns?: boolean;
   measuredFinishes?: boolean;
   requireConfirmedCounts?: boolean;
 };
@@ -3578,11 +3580,12 @@ export function generateQuotationBoq(
       }
     }
 
-    // --- Drawing-based floor-wise column BBS; retain legacy engine for
-    // historical non-measured documents. Concrete and bar lengths use
+    // Drawing-based column BBS is independent of the beam/slab layout mode.
+    // Re-editing an older BOQ must use the same stage calculation as its UI.
+    // Concrete and bar lengths use
     // different datums: concrete begins at top of footing/pedestal,
     // longitudinal reinforcement starts at the actual bottom mesh.
-    if (splitBeamSlab && design?.columns.length) {
+    if ((splitBeamSlab || input.stageColumns) && design?.columns.length) {
       const columnStock = design.columnStockLengthMm ?? 12000;
       const loss = design.columnCutLossMm ?? 0;
       const stageInput = {
