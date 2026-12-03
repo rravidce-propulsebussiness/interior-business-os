@@ -1,0 +1,126 @@
+.status-screen {
+  display: flex;
+  min-height: 100vh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 32px 18px;
+  color: #2a2024;
+  background:
+    radial-gradient(ellipse at 80% 0%, #ffe3d1, transparent 46%),
+    radial-gradient(ellipse at 10% 100%, #f8e4dc, transparent 42%), #fbf7f4;
+}
+.status-card {
+  display: grid;
+  justify-items: center;
+  width: min(100%, 520px);
+  padding: 38px 32px 32px;
+  border: 1px solid #efe2da;
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: 0 24px 60px rgba(83, 40, 30, 0.1);
+  text-align: center;
+}
+.status-mark {
+  display: grid;
+  width: 60px;
+  height: 60px;
+  place-items: center;
+  margin-bottom: 18px;
+  border-radius: 18px;
+  color: #fff;
+  background: linear-gradient(140deg, #bd5c3f, #88352b);
+  box-shadow: 0 12px 26px rgba(136, 53, 43, 0.26);
+}
+.status-spinner {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 18px;
+  border: 4px solid #f3e4dc;
+  border-top-color: #bd5c3f;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .status-spinner {
+    animation: status-spin 0.9s linear infinite;
+  }
+  @keyframes status-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+.status-eyebrow {
+  margin: 0 0 6px;
+  color: #a44b37;
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.status-card h1 {
+  margin: 0;
+  color: #2a1a1e;
+  font-size: clamp(24px, 4vw, 30px);
+  font-weight: 850;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.status-message {
+  max-width: 420px;
+  margin: 10px 0 0;
+  color: #6f6670;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.status-reference {
+  margin: 16px 0 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  color: #6f6670;
+  background: #faf5f2;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.status-reference code {
+  color: #88352b;
+  font-weight: 700;
+}
+.status-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 24px;
+}
+.status-actions :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 20px;
+  border-radius: 0.8rem;
+  font-size: 14px;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+}
+.status-actions .status-primary {
+  border: 1px solid transparent;
+  color: #fff;
+  background: linear-gradient(120deg, #ff771b, #fe5105);
+  box-shadow: 0 8px 18px rgba(238, 89, 11, 0.22);
+}
+.status-actions .status-primary:hover {
+  color: #fff;
+}
+.status-actions .status-secondary {
+  border: 1px solid #e9dcd5;
+  color: #3b2a2e;
+  background: #fff;
+}
+.status-actions .status-secondary:hover {
+  border-color: #e0c5bc;
+  color: #88352b;
+}

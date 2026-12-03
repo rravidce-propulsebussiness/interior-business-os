@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { AuthBrand } from '../auth-brand';
 import { RecoveryForm } from '@business-os/ui/recovery-form';
 import { requestPasswordReset } from '@business-os/auth/recovery-actions';
 
@@ -9,8 +10,13 @@ export default async function ForgotPassword({
 }) {
   const { invited } = await searchParams;
   return (
-    <main id="main-content" tabIndex={-1} className="auth-shell">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="auth-shell auth-shell-warm"
+    >
       <section className="auth-story" aria-labelledby="recovery-story-title">
+        <AuthBrand />
         <p className="eyebrow">Account recovery</p>
         <h2 id="recovery-story-title">
           Get back into your workspace securely.

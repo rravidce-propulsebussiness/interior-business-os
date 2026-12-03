@@ -46,23 +46,23 @@ export default async function CompanyApplicationPage() {
       <main
         id="main-content"
         tabIndex={-1}
-        className="company-registration-page min-h-screen bg-slate-50 px-5 py-10 text-slate-900 sm:px-8"
+        className="company-registration-page min-h-screen px-5 py-10 sm:px-8"
       >
         <div className="mx-auto max-w-4xl space-y-8">
-          <header className="rounded-3xl bg-slate-950 p-8 text-white sm:p-10">
-            <p className="text-xs font-bold tracking-[0.2em] text-sky-300 uppercase">
+          <header className="company-registration-hero rounded-3xl p-8 sm:p-10">
+            <p className="company-registration-eyebrow text-xs font-bold tracking-[0.2em] uppercase">
               Company onboarding
             </p>
             <h1 className="mt-3 text-3xl font-semibold">
               Register your business
             </h1>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">
+            <p className="mt-3 max-w-2xl text-sm leading-6">
               Create your company directly with your verified account. You
               become its Owner, with 90 days of testing access to available
               modules. Your company data stays private to your workspace.
             </p>
           </header>
-          <section className="rounded-2xl border border-blue-200 bg-blue-50 p-5 sm:p-6">
+          <section className="company-registration-import rounded-2xl p-5 sm:p-6">
             <h2 className="text-lg font-semibold text-slate-950">
               Already registered as a professional on ProPulse?
             </h2>
@@ -73,7 +73,7 @@ export default async function CompanyApplicationPage() {
             </p>
             <Link
               href="/auth/propulse"
-              className="mt-4 inline-flex rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white"
+              className="company-registration-primary mt-4 inline-flex rounded-xl px-5 py-3 text-sm font-semibold"
             >
               Import company from ProPulse →
             </Link>

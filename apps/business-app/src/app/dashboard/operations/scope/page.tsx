@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { operationsServices } from '../service';
 import { text } from '../../execution/presentation';
+import { ProjectRequired } from '../project-required';
 export default async function Scope({
   searchParams,
 }: {
@@ -8,7 +9,7 @@ export default async function Scope({
 }) {
   const { project, page } = await searchParams,
     s = await operationsServices('execution.view', true);
-  if (!project) return <p>Select a project first.</p>;
+  if (!project) return <ProjectRequired view="Project scope" />;
   const report = await s.operations.scope(project, Number(page) || 1);
   return (
     <section className="space-y-4">

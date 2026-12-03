@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { operationsServices } from '../service';
+import { ProjectRequired } from '../project-required';
 export default async function Documents({
   searchParams,
 }: {
@@ -7,7 +8,7 @@ export default async function Documents({
 }) {
   const { project } = await searchParams,
     s = await operationsServices('execution.view', true);
-  if (!project) return <p>Select a project first.</p>;
+  if (!project) return <ProjectRequired view="Project documents" />;
   const reports = [
     ['consumption', 'Material consumption', 'inventory.view'],
     ['snag', 'Snag / punch list', 'snag.view'],

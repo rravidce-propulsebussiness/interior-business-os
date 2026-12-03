@@ -1,7 +1,13 @@
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { automationServices } from '../service';
 import { RuleBuilder, TestRule } from '../builder';
+import {
+  PageHeader,
+  PremiumPage,
+  StatusPill,
+  humanize,
+  statusTone,
+} from '../../premium-page';
 export default async function AutomationPage({
   params,
 }: {
@@ -16,15 +22,24 @@ export default async function AutomationPage({
   const row = rules.rows[0];
   if (!row) notFound();
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="mx-auto max-w-4xl space-y-5 p-6"
-    >
-      <Link className="underline" href="/dashboard/automations">
-        Automations
-      </Link>
-      <h1 className="text-2xl font-semibold">{String(row.name)}</h1>
+    <PremiumPage narrow>
+      <PageHeader
+        crumbs={[
+          { label: 'Dashboard', href: '/dashboard' },
+          { label: 'Automations', href: '/dashboard/automations' },
+          { label: String(row.name) },
+        ]}
+        icon="zap"
+        eyebrow="Automation rule"
+        title={String(row.name)}
+        actions={
+          row.status !== undefined && row.status !== null ? (
+            <StatusPill tone={statusTone(row.status)}>
+              {humanize(row.status)}
+            </StatusPill>
+          ) : undefined
+        }
+      />
       <RuleBuilder
         initial={row.configuration}
         id={id}
@@ -37,6 +52,6 @@ export default async function AutomationPage({
           label: `${e.event_type} · ${e.occurred_at}`,
         }))}
       />
-    </main>
+    </PremiumPage>
   );
 }

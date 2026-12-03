@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { operationsServices } from '../service';
 import { record, records, text } from '../../execution/presentation';
+import { ProjectRequired } from '../project-required';
 export default async function Closure({
   searchParams,
 }: {
@@ -8,7 +9,7 @@ export default async function Closure({
 }) {
   const { project } = await searchParams,
     s = await operationsServices('execution.view', true);
-  if (!project) return <p>Select a project first.</p>;
+  if (!project) return <ProjectRequired view="Project completion review" />;
   const report = await s.operations.closure(project),
     gates = record(report.readiness);
   return (

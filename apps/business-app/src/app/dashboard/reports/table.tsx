@@ -1,3 +1,5 @@
+import { StatusPill, humanize, statusTone } from '../premium-page';
+
 export function displayValue(value: unknown): string {
   return value === null || value === undefined
     ? '—'
@@ -5,30 +7,41 @@ export function displayValue(value: unknown): string {
       ? JSON.stringify(value)
       : String(value);
 }
+export const reportKindLabels: Record<string, string> = {
+  crm: 'CRM',
+  sales: 'Sales',
+  billing: 'Billing',
+  receivables: 'Receivables',
+  projects: 'Projects',
+  procurement: 'Procurement',
+  inventory: 'Inventory',
+  execution: 'Execution',
+  snags: 'Snags',
+  handover: 'Handover',
+  cost: 'Cost',
+  subcontractors: 'Subcontractors',
+};
+export function reportKindLabel(kind: string) {
+  return reportKindLabels[kind] ?? humanize(kind);
+}
 export function ReportBreakdown({ rows }: { rows: Record<string, unknown>[] }) {
   const stages = rows.filter((row) => row.dimension === 'Lead stage');
   const maximum = Math.max(1, ...stages.map((row) => Number(row.count)));
   return (
     <>
       {stages.length > 0 && (
-        <figure className="my-4 space-y-2 rounded border p-4">
-          <figcaption className="font-semibold">
-            Lead pipeline by current stage
-          </figcaption>
+        <figure className="bos-meter-card">
+          <figcaption>Lead pipeline by current stage</figcaption>
           {stages.map((row) => (
-            <div
-              key={String(row.label)}
-              className="grid grid-cols-[minmax(100px,1fr)_2fr_50px] items-center gap-3"
-            >
+            <div key={String(row.label)} className="bos-meter-row">
               <span>{String(row.label)}</span>
               <meter
-                className="h-5 w-full"
                 min={0}
                 max={maximum}
                 value={Number(row.count)}
                 aria-label={`${row.label}: ${row.count} leads`}
               />
-              <span>{String(row.count)}</span>
+              <strong>{String(row.count)}</strong>
             </div>
           ))}
         </figure>
@@ -36,6 +49,16 @@ export function ReportBreakdown({ rows }: { rows: Record<string, unknown>[] }) {
       <ReportTable rows={rows} />
     </>
   );
+}
+function cellValue(column: string, value: unknown) {
+  if (
+    column === 'status' &&
+    value !== null &&
+    value !== undefined &&
+    value !== ''
+  )
+    return <StatusPill tone={statusTone(value)}>{humanize(value)}</StatusPill>;
+  return displayValue(value);
 }
 export function ReportTable({ rows }: { rows: Record<string, unknown>[] }) {
   const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))].filter(
@@ -52,36 +75,36 @@ export function ReportTable({ rows }: { rows: Record<string, unknown>[] }) {
       ),
   );
   if (!rows.length)
-    return (
-      <p className="rounded border p-6">No records match these filters.</p>
-    );
+    return <p className="bos-table-empty">No records match these filters.</p>;
   return (
-    <div className="overflow-auto rounded border">
-      <table className="w-full text-left text-sm">
-        <thead className="bg-slate-100">
-          <tr>
-            {columns.map((column) => (
-              <th className="whitespace-nowrap p-3 capitalize" key={column}>
-                {column.replaceAll('_', ' ')}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <tr className="border-t" key={String(row.id ?? index)}>
+    <div className="bos-table-card">
+      <div className="bos-table-wrap">
+        <table className="bos-table">
+          <thead>
+            <tr>
               {columns.map((column) => (
-                <td
-                  className="min-w-28 max-w-md break-words p-3 align-top"
-                  key={column}
-                >
-                  {displayValue(row[column])}
-                </td>
+                <th key={column}>{column.replaceAll('_', ' ')}</th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr key={String(row.id ?? index)}>
+                {columns.map((column) => (
+                  <td
+                    key={column}
+                    className={
+                      typeof row[column] === 'number' ? 'bos-num' : undefined
+                    }
+                  >
+                    {cellValue(column, row[column])}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

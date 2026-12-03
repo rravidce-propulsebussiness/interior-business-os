@@ -215,7 +215,11 @@ export function MasterForm({
             />
           ) : (
             <input
-              className="rounded border bg-background p-2"
+              className={
+                field.type === 'checkbox'
+                  ? 'h-[18px] w-[18px] self-center justify-self-start p-0 accent-[#fe5105]'
+                  : 'rounded border bg-background p-2'
+              }
               type={field.type ?? 'text'}
               {...register(field.key, {
                 required: field.required ?? false,

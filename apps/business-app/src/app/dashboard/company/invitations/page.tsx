@@ -152,13 +152,13 @@ export default async function MyEmployeeInvitations() {
               </p>
               <Link
                 href="/dashboard/company/apply"
-                className="mt-5 inline-flex rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white"
+                className="invite-entry-primary mt-5 inline-flex rounded-xl px-5 py-3 text-sm font-semibold"
               >
                 Create my company →
               </Link>
               <Link
                 href="/auth/propulse"
-                className="mt-3 ml-3 inline-flex rounded-xl border border-blue-200 px-5 py-3 text-sm font-semibold text-blue-700"
+                className="invite-entry-secondary mt-3 ml-3 inline-flex rounded-xl px-5 py-3 text-sm font-semibold"
               >
                 Import existing ProPulse business →
               </Link>

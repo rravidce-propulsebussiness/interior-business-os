@@ -98,7 +98,11 @@ export default async function FinanceDetail({
     text(r, 'code') ||
     titles[entity];
   return (
-    <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl p-6">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="bos-scope mx-auto max-w-6xl p-6"
+    >
       <Link className="underline" href={`/dashboard/finance/${entity}`}>
         {titles[entity]}
       </Link>

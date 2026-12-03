@@ -31,7 +31,11 @@ export default async function CustomerStatement({
     ? await s.finance.search(tab, { customer_id: id }, page)
     : { rows: [], total: 0 };
   return (
-    <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl p-6">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="bos-scope mx-auto max-w-6xl p-6"
+    >
       <h1 className="text-3xl">Customer account statement</h1>
       <p className="my-3">
         Current commercial position, grouped by currency. Invoices and

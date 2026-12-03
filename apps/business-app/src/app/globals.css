@@ -52,18 +52,33 @@ body {
   color: #342e30;
 }
 
-:where(body:not(:has(.public-website-root))) a {
-  color: inherit;
-  text-decoration-color: rgba(254, 81, 5, 0.35);
-  text-underline-offset: 0.22em;
-  transition:
-    color 160ms ease,
-    opacity 160ms ease,
-    transform 160ms ease;
-}
+/* Base-layer defaults: Tailwind utilities and component classes win over
+   these. Tailwind v4 draws a bare `border` in currentColor, which turned
+   every legacy card and table outline black, so the default border colour
+   is the warm hairline instead. Link colour is set here (not unlayered) so
+   a link's own text colour, such as white text on a dark button, is kept. */
+@layer base {
+  :where(body:not(:has(.public-website-root))) *,
+  :where(body:not(:has(.public-website-root))) ::before,
+  :where(body:not(:has(.public-website-root))) ::after,
+  :where(body:not(:has(.public-website-root))) ::backdrop,
+  :where(body:not(:has(.public-website-root))) ::file-selector-button {
+    border-color: var(--border, #eee4dd);
+  }
 
-:where(body:not(:has(.public-website-root))) a:hover {
-  color: #ee5f1b;
+  :where(body:not(:has(.public-website-root))) a {
+    color: inherit;
+    text-decoration-color: rgba(189, 92, 63, 0.38);
+    text-underline-offset: 0.22em;
+    transition:
+      color 160ms ease,
+      opacity 160ms ease,
+      transform 160ms ease;
+  }
+
+  :where(body:not(:has(.public-website-root))) a:hover {
+    color: #bd5c3f;
+  }
 }
 
 :where(body:not(:has(.public-website-root))) button,
@@ -97,7 +112,10 @@ body {
   opacity: 0.52;
 }
 
-:where(body:not(:has(.public-website-root))) input,
+/* Checkboxes and radios keep their native size: a full-width checkbox was
+   drawn as an oversized box. :where() keeps the selector's specificity. */
+:where(body:not(:has(.public-website-root)))
+  input:where(:not([type='checkbox'], [type='radio'])),
 :where(body:not(:has(.public-website-root))) select,
 :where(body:not(:has(.public-website-root))) textarea {
   width: 100%;
@@ -132,6 +150,11 @@ body {
   border-radius: 0 !important;
   background: transparent;
   box-shadow: none;
+}
+
+:where(body:not(:has(.public-website-root)))
+  input:where([type='checkbox'], [type='radio']) {
+  accent-color: #fe5105;
 }
 
 :where(body:not(:has(.public-website-root))) input::placeholder,

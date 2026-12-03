@@ -118,3 +118,14 @@
     letter-spacing: 0;
   }
 }
+
+.invite-entry .invite-entry-primary {
+  color: #fff;
+  background: linear-gradient(120deg, #ff771b, #fe5105);
+  box-shadow: 0 6px 14px rgba(238, 89, 11, 0.22);
+}
+.invite-entry .invite-entry-secondary {
+  border: 1px solid #efd6c8;
+  color: #b8460d;
+  background: #fff;
+}

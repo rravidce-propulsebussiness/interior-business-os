@@ -197,7 +197,11 @@ export default async function NewFinance({
       ? await s.finance.search('contracts', { q: q.lookup ?? '' }, lookupPage)
       : { rows: [], total: 0 };
     return (
-      <main id="main-content" tabIndex={-1} className="mx-auto max-w-5xl p-6">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="bos-scope mx-auto max-w-5xl p-6"
+      >
         <h1 className="text-3xl">Choose contract</h1>
         <form className="my-4">
           <label>
@@ -552,7 +556,7 @@ export default async function NewFinance({
       )
     ) {
       return (
-        <main id="main-content" className="mx-auto max-w-5xl p-6">
+        <main id="main-content" className="bos-scope mx-auto max-w-5xl p-6">
           <h1 className="text-3xl">Catalog-priced change</h1>
           <p className="my-4">
             To revise catalog specifications, cancel this draft and create a
@@ -619,7 +623,11 @@ export default async function NewFinance({
     initial = { ...initial, input: restored };
   }
   return (
-    <main id="main-content" tabIndex={-1} className="mx-auto max-w-5xl p-6">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="bos-scope mx-auto max-w-5xl p-6"
+    >
       <h1 className="text-3xl">
         {q.edit ? 'Edit' : 'Create'} {titles[entity]?.toLowerCase()}
       </h1>

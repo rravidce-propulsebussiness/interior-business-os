@@ -3,7 +3,30 @@ import { activeOrganization, pageServices } from '@business-os/auth/server';
 import { createReportingRepository } from '@business-os/database/reporting';
 import { reportFilterSchema } from '@business-os/core/automation';
 import { DomainError } from '@business-os/shared';
-import { ReportTable } from '../table';
+import { ReportTable, reportKindLabel } from '../table';
+import {
+  EmptyState,
+  PageHeader,
+  Panel,
+  PremiumIcon,
+  PremiumPage,
+  StatCard,
+  StatGrid,
+  formatDay,
+  humanize,
+  type PremiumIconName,
+  type PremiumTone,
+} from '../../premium-page';
+
+const workCards: Record<string, { icon: PremiumIconName; tone: PremiumTone }> =
+  {
+    today: { icon: 'calendar', tone: 'orange' },
+    overdue: { icon: 'alert', tone: 'red' },
+    assigned: { icon: 'user', tone: 'violet' },
+    approvals: { icon: 'checkCircle', tone: 'green' },
+    upcoming: { icon: 'clock', tone: 'blue' },
+    escalated: { icon: 'alert', tone: 'amber' },
+  };
 export default async function OverviewPage({
   searchParams,
 }: {
@@ -41,93 +64,92 @@ export default async function OverviewPage({
     context.organizationId,
   ).dashboard(filters);
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="mx-auto max-w-7xl space-y-6 p-6"
-    >
-      <Link className="underline" href="/dashboard">
-        Dashboard
-      </Link>
-      <h1 className="text-3xl font-semibold">Management overview</h1>
-      <form className="flex flex-wrap items-end gap-3">
-        <label className="grid">
+    <PremiumPage>
+      <PageHeader
+        crumbs={[
+          { label: 'Dashboard', href: '/dashboard' },
+          { label: 'Reports', href: '/dashboard/reports' },
+          { label: 'Management overview' },
+        ]}
+        icon="reports"
+        title="Management overview"
+        description={`${formatDay(filters.from)} to ${formatDay(filters.to)} · ${zone}`}
+      />
+      <form className="bos-toolbar" aria-label="Report period">
+        <label className="bos-field">
           Period
-          <select
-            name="period"
-            defaultValue={query.period ?? 'month'}
-            className="rounded border p-2"
-          >
+          <select name="period" defaultValue={query.period ?? 'month'}>
             {['today', 'week', 'month', 'quarter', 'custom'].map((period) => (
               <option key={period} value={period}>
-                {period}
+                {humanize(period)}
               </option>
             ))}
           </select>
         </label>
-        <label className="grid">
+        <label className="bos-field">
           Custom start
-          <input
-            className="rounded border p-2"
-            name="from"
-            type="date"
-            defaultValue={filters.from}
-          />
+          <input name="from" type="date" defaultValue={filters.from} />
         </label>
-        <label className="grid">
+        <label className="bos-field">
           Custom end
-          <input
-            className="rounded border p-2"
-            name="to"
-            type="date"
-            defaultValue={filters.to}
-          />
+          <input name="to" type="date" defaultValue={filters.to} />
         </label>
-        <button className="rounded border px-4 py-2">Apply</button>
+        <button className="bos-btn bos-btn-primary">
+          <PremiumIcon name="filter" size={15} />
+          Apply
+        </button>
       </form>
-      <p>
-        {filters.from} to {filters.to} · {zone}
-      </p>
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Current work</h2>
-        <p className="text-sm">
-          Live open work across all dates. Today and overdue use the
-          organization timezone.
-        </p>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <section className="bos-section" aria-labelledby="current-work">
+        <div>
+          <h2 id="current-work">Current work</h2>
+          <p className="bos-help">
+            Live open work across all dates. Today and overdue use the
+            organization timezone.
+          </p>
+        </div>
+        <StatGrid>
           {Object.entries(dashboard.work).map(([group, count]) => (
-            <Link
-              className="rounded border p-4"
+            <StatCard
               key={group}
               href={`/dashboard/work?group=${group}`}
-            >
-              <span className="block text-2xl font-semibold">{count}</span>
-              <span className="capitalize">
-                {group === 'assigned' ? 'Assigned to me' : group}
-              </span>
-            </Link>
+              icon={workCards[group]?.icon ?? 'work'}
+              tone={workCards[group]?.tone ?? 'orange'}
+              label={group === 'assigned' ? 'Assigned to me' : humanize(group)}
+              value={count}
+            />
           ))}
-        </div>
+        </StatGrid>
       </section>
       {Object.entries(dashboard.reports).map(([kind, report]) => (
-        <section className="space-y-3 rounded border p-4" key={kind}>
-          <div className="flex justify-between gap-4">
-            <h2 className="text-xl font-semibold capitalize">{kind}</h2>
+        <Panel
+          key={kind}
+          title={reportKindLabel(kind)}
+          description={report.basis}
+          actions={
             <Link
-              className="underline"
+              className="bos-btn bos-btn-secondary bos-btn-sm"
               href={`/dashboard/reports/${kind}?from=${filters.from}&to=${filters.to}`}
             >
               View {report.total} records
+              <PremiumIcon name="arrow" size={15} />
             </Link>
+          }
+        >
+          <div className="bos-stack">
+            <ReportTable rows={report.summary} />
+            {report.aging.length > 0 && <ReportTable rows={report.aging} />}
           </div>
-          <p className="text-sm text-slate-600">{report.basis}</p>
-          <ReportTable rows={report.summary} />
-          {report.aging.length > 0 && <ReportTable rows={report.aging} />}
-        </section>
+        </Panel>
       ))}
       {!Object.keys(dashboard.reports).length && (
-        <p>No reporting permissions are enabled for your role.</p>
+        <Panel>
+          <EmptyState
+            icon="shield"
+            title="No reports available"
+            description="No reporting permissions are enabled for your role."
+          />
+        </Panel>
       )}
-    </main>
+    </PremiumPage>
   );
 }

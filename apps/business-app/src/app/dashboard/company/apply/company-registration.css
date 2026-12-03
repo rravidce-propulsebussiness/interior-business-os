@@ -2,6 +2,52 @@
    white cards: scope its text, controls, and mobile checkboxes to that page. */
 .company-registration-page {
   color-scheme: light;
+  color: #2f2a2c;
+  background:
+    radial-gradient(ellipse at 83% 0%, #ffe7d8, transparent 43%), #fbf8f5;
+}
+
+.company-registration-hero {
+  position: relative;
+  overflow: hidden;
+  color: #fff;
+  background:
+    radial-gradient(
+      circle at 88% -20%,
+      rgba(255, 190, 150, 0.34),
+      transparent 44%
+    ),
+    linear-gradient(130deg, #4f1d23 0%, #7a2f2a 52%, #b0533a 100%);
+  box-shadow: 0 16px 38px rgba(83, 31, 30, 0.2);
+}
+
+/* The dashboard visual root colours every main h1 burgundy; on this dark
+   hero the title must stay white. */
+.company-registration-page .company-registration-hero h1 {
+  color: #fff;
+}
+
+.company-registration-hero p {
+  color: rgba(255, 244, 238, 0.86);
+}
+
+.company-registration-hero .company-registration-eyebrow {
+  color: #ffcdb5;
+}
+
+.company-registration-import {
+  border: 1px solid #f3dccf;
+  background: linear-gradient(120deg, #fff6f0, #fff);
+}
+
+.company-registration-primary {
+  color: #fff !important;
+  background: linear-gradient(120deg, #ff771b, #fe5105);
+  box-shadow: 0 6px 14px rgba(238, 89, 11, 0.22);
+}
+
+.company-registration-page section {
+  border-color: #efe4dd;
 }
 
 .company-registration-page label,
@@ -29,8 +75,8 @@
 .company-registration-page select:focus,
 .company-registration-page textarea:focus {
   background: #fff;
-  border-color: #2563eb !important;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+  border-color: #e0906b !important;
+  box-shadow: 0 0 0 3px rgba(189, 92, 63, 0.16);
 }
 
 .company-registration-page input[type='checkbox'] {
@@ -40,7 +86,7 @@
   margin: 0;
   background: #fff;
   border-color: #94a3b8 !important;
-  accent-color: #2563eb;
+  accent-color: #fe5105;
   color-scheme: light;
 }
 

@@ -4,6 +4,15 @@ import { pageServices } from '@business-os/auth/server';
 import { catalogPage } from '../access';
 import { ConfigForm } from '../forms';
 import { PricePreview } from '../preview';
+import {
+  PageHeader,
+  Panel,
+  PremiumIcon,
+  PremiumPage,
+  StatusPill,
+  humanize,
+  statusTone,
+} from '../../premium-page';
 export default async function ItemPage({
   params,
 }: {
@@ -17,18 +26,36 @@ export default async function ItemPage({
   const { repository } = await pageServices(),
     industries = await repository.industries();
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="mx-auto max-w-6xl px-6 py-10"
-    >
-      <nav className="flex gap-5">
-        <Link href="/dashboard/catalog">Catalog</Link>
-        {canPrice && (
-          <Link href="/dashboard/pricing">Price books and rate revisions</Link>
-        )}
-      </nav>
-      <h1 className="my-6 text-3xl font-semibold">{item.name}</h1>
+    <PremiumPage>
+      <PageHeader
+        crumbs={[
+          { label: 'Dashboard', href: '/dashboard' },
+          { label: 'Catalog', href: '/dashboard/catalog' },
+          { label: item.name },
+        ]}
+        icon="box"
+        eyebrow="Catalog item"
+        title={item.name}
+        description={[item.key, item.unit_key, item.method_key]
+          .filter(Boolean)
+          .join(' · ')}
+        actions={
+          <>
+            <StatusPill tone={statusTone(item.status)}>
+              {humanize(item.status)}
+            </StatusPill>
+            {canPrice && (
+              <Link
+                className="bos-btn bos-btn-secondary"
+                href="/dashboard/pricing"
+              >
+                <PremiumIcon name="tag" size={16} />
+                Price books and rate revisions
+              </Link>
+            )}
+          </>
+        }
+      />
       <details>
         <summary>Item settings</summary>
         {canManage ? (
@@ -46,152 +73,200 @@ export default async function ItemPage({
           </p>
         )}
       </details>
-      <section className="my-8">
-        <h2 className="text-2xl">Questions and options</h2>
-        {!catalog.attributes.some((a) => a.item_id === id) && (
-          <p>No questions configured.</p>
-        )}
-        {catalog.attributes
-          .filter((a) => a.item_id === id)
-          .sort((a, b) => a.sort_order - b.sort_order)
-          .map((a) => (
-            <details key={a.id} className="my-3 rounded border bg-card p-4">
-              <summary>
-                {a.label} · {a.input_type} · {a.status}
-              </summary>
-              {canManage && (
-                <ConfigForm
-                  entity="catalog_item_attributes"
-                  catalog={catalog}
-                  org={org}
-                  itemId={id}
-                  record={a}
-                  title="Save question"
-                />
-              )}
-              {catalog.options
-                .filter((o) => o.attribute_id === a.id)
-                .map((o) => (
-                  <details key={o.id} className="my-3">
-                    <summary>
-                      {o.label} · {o.status}
-                    </summary>
-                    {canManage && (
+      <Panel
+        title="Questions and options"
+        description="Questions, options and display conditions for this item."
+      >
+        <div className="bos-stack-sm">
+          {!catalog.attributes.some((a) => a.item_id === id) && (
+            <p className="bos-help">No questions configured.</p>
+          )}
+          {catalog.attributes
+            .filter((a) => a.item_id === id)
+            .sort((a, b) => a.sort_order - b.sort_order)
+            .map((a) => (
+              <details key={a.id}>
+                <summary>
+                  <span className="bos-summary-line">
+                    <span>{a.label}</span>
+                    <span className="bos-muted">{humanize(a.input_type)}</span>
+                    <StatusPill tone={statusTone(a.status)}>
+                      {humanize(a.status)}
+                    </StatusPill>
+                  </span>
+                </summary>
+                {canManage && (
+                  <ConfigForm
+                    entity="catalog_item_attributes"
+                    catalog={catalog}
+                    org={org}
+                    itemId={id}
+                    record={a}
+                    title="Save question"
+                  />
+                )}
+                {catalog.options
+                  .filter((o) => o.attribute_id === a.id)
+                  .map((o) => (
+                    <details key={o.id}>
+                      <summary>
+                        <span className="bos-summary-line">
+                          <span>{o.label}</span>
+                          <StatusPill tone={statusTone(o.status)}>
+                            {humanize(o.status)}
+                          </StatusPill>
+                        </span>
+                      </summary>
+                      {canManage && (
+                        <ConfigForm
+                          entity="catalog_attribute_options"
+                          catalog={catalog}
+                          org={org}
+                          itemId={id}
+                          record={o}
+                          title="Save option"
+                        />
+                      )}
+                    </details>
+                  ))}
+                {canManage &&
+                  ['select', 'multi_select'].includes(a.input_type) && (
+                    <details className="bos-add">
+                      <summary>
+                        <PremiumIcon name="plus" size={16} />
+                        Add option
+                      </summary>
                       <ConfigForm
                         entity="catalog_attribute_options"
                         catalog={catalog}
                         org={org}
                         itemId={id}
-                        record={o}
-                        title="Save option"
+                        record={{ attribute_id: a.id }}
+                        title="Create option"
                       />
-                    )}
-                  </details>
+                    </details>
+                  )}
+              </details>
+            ))}
+          {canManage && (
+            <details className="bos-add">
+              <summary>
+                <PremiumIcon name="plus" size={16} />
+                Add question
+              </summary>
+              <ConfigForm
+                entity="catalog_item_attributes"
+                catalog={catalog}
+                org={org}
+                itemId={id}
+                title="Create question"
+              />
+            </details>
+          )}
+        </div>
+      </Panel>
+      {canPrice && (
+        <Panel
+          title="Selling rates and modifiers"
+          description="Rates, internal costs and modifiers for this item."
+        >
+          <div className="bos-stack-sm">
+            <ul className="bos-ref-list">
+              {catalog.rates
+                .filter((r) => r.item_id === id)
+                .map((r) => (
+                  <li key={r.id}>
+                    <span>
+                      <strong>
+                        {r.base_rate} {r.currency}
+                      </strong>{' '}
+                      / {item.unit_key} · minimum {r.minimum_rate ?? 'none'} ·{' '}
+                      {r.valid_from} → {r.valid_until ?? 'open'}
+                    </span>
+                    <StatusPill tone={statusTone(r.status)}>
+                      {humanize(r.status)}
+                    </StatusPill>
+                  </li>
                 ))}
-              {canManage &&
-                ['select', 'multi_select'].includes(a.input_type) && (
-                  <details>
-                    <summary>Add option</summary>
+            </ul>
+            {canManagePrice && (
+              <details className="bos-add">
+                <summary>
+                  <PremiumIcon name="plus" size={16} />
+                  Add rate
+                </summary>
+                <ConfigForm
+                  entity="price_book_items"
+                  catalog={catalog}
+                  org={org}
+                  itemId={id}
+                  title="Create rate"
+                />
+              </details>
+            )}
+            {canManagePrice && canCost && (
+              <details className="bos-add">
+                <summary>
+                  <PremiumIcon name="plus" size={16} />
+                  Add internal estimated cost
+                </summary>
+                <ConfigForm
+                  entity="pricing_costs"
+                  catalog={{
+                    ...catalog,
+                    rates: catalog.rates.filter((r) => r.item_id === id),
+                  }}
+                  org={org}
+                  canCost
+                  title="Save internal cost"
+                />
+              </details>
+            )}
+            {catalog.modifiers
+              .filter((m) => m.item_id === id)
+              .map((m) => (
+                <details key={m.id}>
+                  <summary>
+                    <span className="bos-summary-line">
+                      <span>
+                        {m.label}: {m.value} ({m.kind})
+                      </span>
+                      <StatusPill tone={statusTone(m.status)}>
+                        {humanize(m.status)}
+                      </StatusPill>
+                    </span>
+                  </summary>
+                  {canManagePrice && (
                     <ConfigForm
-                      entity="catalog_attribute_options"
+                      entity="pricing_modifiers"
                       catalog={catalog}
                       org={org}
                       itemId={id}
-                      record={{ attribute_id: a.id }}
-                      title="Create option"
+                      record={m}
+                      title="Save modifier"
                     />
-                  </details>
-                )}
-            </details>
-          ))}
-        {canManage && (
-          <details>
-            <summary>Add question</summary>
-            <ConfigForm
-              entity="catalog_item_attributes"
-              catalog={catalog}
-              org={org}
-              itemId={id}
-              title="Create question"
-            />
-          </details>
-        )}
-      </section>
-      {canPrice && (
-        <section className="my-8">
-          <h2 className="text-2xl">Selling rates and modifiers</h2>
-          <ul>
-            {catalog.rates
-              .filter((r) => r.item_id === id)
-              .map((r) => (
-                <li key={r.id}>
-                  {r.base_rate} {r.currency} / {item.unit_key} · minimum{' '}
-                  {r.minimum_rate ?? 'none'} · {r.valid_from} →{' '}
-                  {r.valid_until ?? 'open'} ({r.status})
-                </li>
+                  )}
+                </details>
               ))}
-          </ul>
-          {canManagePrice && (
-            <details>
-              <summary>Add rate</summary>
-              <ConfigForm
-                entity="price_book_items"
-                catalog={catalog}
-                org={org}
-                itemId={id}
-                title="Create rate"
-              />
-            </details>
-          )}
-          {canManagePrice && canCost && (
-            <details>
-              <summary>Add internal estimated cost</summary>
-              <ConfigForm
-                entity="pricing_costs"
-                catalog={{
-                  ...catalog,
-                  rates: catalog.rates.filter((r) => r.item_id === id),
-                }}
-                org={org}
-                canCost
-                title="Save internal cost"
-              />
-            </details>
-          )}
-          {catalog.modifiers
-            .filter((m) => m.item_id === id)
-            .map((m) => (
-              <details key={m.id} className="my-3">
+            {canManagePrice && (
+              <details className="bos-add">
                 <summary>
-                  {m.label}: {m.value} ({m.kind}) · {m.status}
+                  <PremiumIcon name="plus" size={16} />
+                  Add modifier
                 </summary>
-                {canManagePrice && (
-                  <ConfigForm
-                    entity="pricing_modifiers"
-                    catalog={catalog}
-                    org={org}
-                    itemId={id}
-                    record={m}
-                    title="Save modifier"
-                  />
-                )}
+                <ConfigForm
+                  entity="pricing_modifiers"
+                  catalog={catalog}
+                  org={org}
+                  itemId={id}
+                  title="Create modifier"
+                />
               </details>
-            ))}
-          {canManagePrice && (
-            <details>
-              <summary>Add modifier</summary>
-              <ConfigForm
-                entity="pricing_modifiers"
-                catalog={catalog}
-                org={org}
-                itemId={id}
-                title="Create modifier"
-              />
-            </details>
-          )}
-        </section>
+            )}
+          </div>
+        </Panel>
       )}
       {canPrice && <PricePreview catalog={catalog} org={org} itemId={id} />}
-    </main>
+    </PremiumPage>
   );
 }

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { AuthBrand } from '../auth-brand';
 import { RecoveryForm } from '@business-os/ui/recovery-form';
 import { setRecoveryPassword } from '@business-os/auth/recovery-actions';
 import { pendingRecovery } from '@business-os/auth/recovery-server';
@@ -7,8 +8,13 @@ export default async function ResetPassword() {
   const pending = await pendingRecovery();
 
   return (
-    <main id="main-content" tabIndex={-1} className="auth-shell">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="auth-shell auth-shell-warm"
+    >
       <section className="auth-story" aria-labelledby="reset-story-title">
+        <AuthBrand />
         <p className="eyebrow">Account recovery</p>
         <h2 id="reset-story-title">Choose a new secure password.</h2>
         <p>

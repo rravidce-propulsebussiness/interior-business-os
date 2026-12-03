@@ -1,20 +1,23 @@
-import Link from 'next/link';
 import { automationServices } from '../../automations/service';
 import { Preferences } from '../panels';
+import { PageHeader, PremiumPage } from '../../premium-page';
 export default async function PreferencesPage() {
   const s = await automationServices('notification.manage_preferences', true),
     value = await s.automation.preferences();
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="mx-auto max-w-4xl space-y-5 p-6"
-    >
-      <Link className="underline" href="/dashboard/notifications">
-        Notifications
-      </Link>
-      <h1 className="text-2xl font-semibold">Your preferences</h1>
+    <PremiumPage narrow>
+      <PageHeader
+        crumbs={[
+          { label: 'Dashboard', href: '/dashboard' },
+          { label: 'Notifications', href: '/dashboard/notifications' },
+          { label: 'Preferences' },
+        ]}
+        icon="settings"
+        eyebrow="Notifications"
+        title="Your preferences"
+        description="These settings apply to your own account in this company workspace."
+      />
       <Preferences initial={value.configuration} version={value.version} />
-    </main>
+    </PremiumPage>
   );
 }

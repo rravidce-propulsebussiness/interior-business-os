@@ -3,7 +3,17 @@ import { notFound } from 'next/navigation';
 import { reportFilterSchema, reportKinds } from '@business-os/core/automation';
 import { canAccess } from '@business-os/auth';
 import { reportingServices } from '../service';
-import { ReportTable, ReportBreakdown } from '../table';
+import { ReportTable, ReportBreakdown, reportKindLabel } from '../table';
+import {
+  EmptyState,
+  PageHeader,
+  Pager,
+  Panel,
+  PremiumIcon,
+  PremiumPage,
+  formatStamp,
+  humanize,
+} from '../../premium-page';
 import { saveReport } from '../actions';
 export default async function ReportPage({
   params,
@@ -96,188 +106,219 @@ export default async function ReportPage({
     q.set('page', String(page));
     return `?${q}`;
   }
+  const label = reportKindLabel(kind);
+  const zone = organization?.default_timezone ?? 'UTC';
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="mx-auto max-w-7xl space-y-5 p-6"
-    >
-      <Link href="/dashboard/reports" className="underline">
-        All reports
-      </Link>
-      <h1 className="text-3xl font-semibold capitalize">{kind} report</h1>
-      <form className="flex flex-wrap items-end gap-3 rounded border p-4">
-        <label className="grid gap-1">
-          Find project options
-          <input
-            className="rounded border p-2"
-            name="projectSearch"
-            defaultValue={projectSearch}
-            maxLength={80}
-          />
-        </label>
-        {!cumulative && (
-          <label className="grid gap-1">
-            Find customer options
-            <input
-              className="rounded border p-2"
-              name="customerSearch"
-              defaultValue={customerSearch}
-              maxLength={80}
-            />
-          </label>
-        )}
-        {['from', 'to'].map((key) => (
-          <label key={key} className="grid gap-1 capitalize">
-            {key}
-            <input
-              className="rounded border p-2"
-              type="date"
-              name={key}
-              defaultValue={String(input[key])}
-              required
-            />
-          </label>
-        ))}
-        {(cumulative
-          ? ['projectId']
-          : [
-              'projectId',
-              'customerId',
-              'assigneeId',
-              'industryId',
-              'location',
-              'status',
-            ]
-        ).map((key) => (
-          <label key={key} className="grid gap-1">
-            {key.replace('Id', '')}
-            {choices[key] ? (
-              <select
-                className="rounded border p-2"
-                name={key}
-                defaultValue={String(input[key] ?? '')}
-                required={cumulative && key === 'projectId'}
-              >
-                <option value="">All / select</option>
-                {choices[key].map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.name}
-                  </option>
-                ))}
-              </select>
-            ) : (
+    <PremiumPage>
+      <PageHeader
+        crumbs={[
+          { label: 'Dashboard', href: '/dashboard' },
+          { label: 'Reports', href: '/dashboard/reports' },
+          { label: `${label} report` },
+        ]}
+        icon="reports"
+        eyebrow="Reports"
+        title={`${label} report`}
+        description={
+          data
+            ? `${data.total} records · Generated ${new Date(
+                data.generated_at,
+              ).toLocaleString('en-IN', { timeZone: zone })}`
+            : undefined
+        }
+        actions={
+          <Link className="bos-btn bos-btn-secondary" href="/dashboard/reports">
+            <PremiumIcon name="back" size={16} />
+            All reports
+          </Link>
+        }
+      />
+      <Panel
+        title="Filters"
+        description="Narrow the report by date, record and owner."
+      >
+        <form>
+          <div className="bos-filter-grid">
+            <label className="bos-field-block">
+              Find project options
               <input
-                className="rounded border p-2"
-                name={key}
-                defaultValue={String(input[key] ?? '')}
-                required={cumulative && key === 'projectId'}
+                name="projectSearch"
+                defaultValue={projectSearch}
+                maxLength={80}
               />
+            </label>
+            {!cumulative && (
+              <label className="bos-field-block">
+                Find customer options
+                <input
+                  name="customerSearch"
+                  defaultValue={customerSearch}
+                  maxLength={80}
+                />
+              </label>
             )}
-          </label>
-        ))}
-        {kind === 'receivables' && (
-          <label className="grid gap-1">
-            Aging boundaries (days)
-            <input
-              className="rounded border p-2"
-              name="agingBuckets"
-              defaultValue={String(query.agingBuckets ?? '30,60,90')}
-            />
-          </label>
-        )}
-        <button className="rounded bg-slate-900 px-4 py-2 text-white">
-          Apply filters
-        </button>
-      </form>
+            {['from', 'to'].map((key) => (
+              <label key={key} className="bos-field-block">
+                {humanize(key)}
+                <input
+                  type="date"
+                  name={key}
+                  defaultValue={String(input[key])}
+                  required
+                />
+              </label>
+            ))}
+            {(cumulative
+              ? ['projectId']
+              : [
+                  'projectId',
+                  'customerId',
+                  'assigneeId',
+                  'industryId',
+                  'location',
+                  'status',
+                ]
+            ).map((key) => (
+              <label key={key} className="bos-field-block">
+                {humanize(key.replace('Id', ''))}
+                {choices[key] ? (
+                  <select
+                    name={key}
+                    defaultValue={String(input[key] ?? '')}
+                    required={cumulative && key === 'projectId'}
+                  >
+                    <option value="">All / select</option>
+                    {choices[key].map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    name={key}
+                    defaultValue={String(input[key] ?? '')}
+                    required={cumulative && key === 'projectId'}
+                  />
+                )}
+              </label>
+            ))}
+            {kind === 'receivables' && (
+              <label className="bos-field-block">
+                Aging boundaries (days)
+                <input
+                  name="agingBuckets"
+                  defaultValue={String(query.agingBuckets ?? '30,60,90')}
+                />
+              </label>
+            )}
+          </div>
+          <div className="bos-filter-actions">
+            <button className="bos-btn bos-btn-primary">
+              <PremiumIcon name="filter" size={15} />
+              Apply filters
+            </button>
+          </div>
+        </form>
+      </Panel>
       {!parsed.success && (
-        <p role="alert">Check the dates, IDs and aging boundaries.</p>
+        <p role="alert" className="bos-alert">
+          Check the dates, IDs and aging boundaries.
+        </p>
       )}
       {needsProject && (
-        <p>Select a project for cumulative material or cost balances.</p>
+        <Panel>
+          <EmptyState
+            icon="building"
+            title="Choose a project"
+            description="Select a project for cumulative material or cost balances."
+          />
+        </Panel>
       )}
       {data && (
         <>
-          <p className="rounded bg-slate-50 p-4 text-sm">
+          <p className="bos-note">
+            <PremiumIcon name="info" size={16} />
             {data.basis ??
               'Cumulative canonical project material balances at generation time; dates do not truncate ledger balances.'}
           </p>
-          <p>
-            {data.total} records · Generated{' '}
-            {new Date(data.generated_at).toLocaleString('en-IN', {
-              timeZone: organization?.default_timezone ?? 'UTC',
-            })}
-          </p>
           {data.summary && (
-            <section className="space-y-2">
-              <h2 className="font-semibold">
-                Summary by source, status and currency
-              </h2>
+            <section className="bos-section">
+              <h2>Summary by source, status and currency</h2>
               <ReportTable rows={data.summary} />
             </section>
           )}
           {!!data.dimensions?.length && (
-            <section className="space-y-2">
-              <h2 className="font-semibold">
-                Pipeline and operational breakdowns
-              </h2>
+            <section className="bos-section">
+              <h2>Pipeline and operational breakdowns</h2>
               <ReportBreakdown rows={data.dimensions} />
             </section>
           )}
           {!!data.aging?.length && (
-            <section className="space-y-2">
-              <h2 className="font-semibold">Receivables aging</h2>
+            <section className="bos-section">
+              <h2>Receivables aging</h2>
               <ReportTable rows={data.aging} />
             </section>
           )}
           {data.commercial && <ReportTable rows={[data.commercial]} />}
-          <ReportTable rows={data.rows} />
-          <nav className="flex gap-5" aria-label="Report pages">
-            {data.page > 1 && (
-              <Link className="underline" href={pageLink(data.page - 1)}>
-                Previous
-              </Link>
-            )}
-            {data.page * 25 < data.total && (
-              <Link className="underline" href={pageLink(data.page + 1)}>
-                Next
-              </Link>
-            )}
-          </nav>
+          <section className="bos-section">
+            <h2>Records</h2>
+            <ReportTable rows={data.rows} />
+          </section>
+          <Pager
+            label="Report pages"
+            summary={data.total > 25 ? `Page ${data.page}` : undefined}
+            previousHref={data.page > 1 ? pageLink(data.page - 1) : undefined}
+            nextHref={
+              data.page * 25 < data.total ? pageLink(data.page + 1) : undefined
+            }
+          />
           {history && (
-            <form action={saveReport}>
+            <form action={saveReport} className="bos-panel bos-export">
               <input type="hidden" name="kind" value={kind} />
               <input
                 type="hidden"
                 name="filters"
                 value={JSON.stringify(parsed.data)}
               />
-              <button className="rounded border px-4 py-2">
-                Save export snapshot
-              </button>
-              <p className="mt-2 text-sm">
+              <span className="bos-icon-tile bos-tone-burgundy">
+                <PremiumIcon name="download" size={19} />
+              </span>
+              <p>
+                <strong>Export snapshot</strong>
                 Captures all matching rows, up to 5,000, with its filters and
                 calculation basis.
               </p>
+              <button className="bos-btn bos-btn-secondary">
+                Save export snapshot
+              </button>
             </form>
           )}
         </>
       )}
       {history && (
-        <section className="space-y-2">
-          <h2 className="font-semibold">Saved exports</h2>
-          {history.rows.map((row) => (
-            <p key={String(row.id)}>
-              <Link
-                className="underline"
-                href={`/dashboard/reports/snapshots/${row.id}`}
-              >
-                {String(row.created_at)}
-              </Link>
-            </p>
-          ))}
-        </section>
+        <Panel
+          title="Saved exports"
+          description="Snapshots saved from this report."
+        >
+          {history.rows.length ? (
+            <div className="bos-link-list">
+              {history.rows.map((row) => (
+                <Link
+                  key={String(row.id)}
+                  className="bos-link-chip"
+                  href={`/dashboard/reports/snapshots/${row.id}`}
+                >
+                  <PremiumIcon name="file" size={15} />
+                  {formatStamp(row.created_at, zone)}
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <p className="bos-help">No saved exports yet.</p>
+          )}
+        </Panel>
       )}
-    </main>
+    </PremiumPage>
   );
 }

@@ -17,7 +17,7 @@ export default async function CatalogChange({
   await s.authorization.requireEntitlement(s.org, 'pricing');
   if (!q.contract_id)
     return (
-      <main id="main-content" className="p-6">
+      <main id="main-content" className="bos-scope p-6">
         <Link href="/dashboard/finance/contracts">Choose a contract first</Link>
       </main>
     );
@@ -37,7 +37,11 @@ export default async function CatalogChange({
     ? await s.finance.configuration(q.contract_id, q.item)
     : null;
   return (
-    <main id="main-content" tabIndex={-1} className="mx-auto max-w-5xl p-6">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="bos-scope mx-auto max-w-5xl p-6"
+    >
       <h1 className="text-3xl">Catalog-backed change order</h1>
       <p className="my-3">
         {text(contract, 'contract_number')} / Original accepted prices remain
