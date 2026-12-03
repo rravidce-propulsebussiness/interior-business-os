@@ -62,7 +62,10 @@ import {
   rmcGradeForMaterial,
   type ConcreteMix,
   type ConcreteGrade,
-  automaticColumnBbs,
+  columnStageName,
+  stageColumnAutomatic,
+  type ColumnStageIssue,
+  type ColumnCut,
   normalizeStructuralSettings,
   gradeForMember,
   type SteelSpecification,
@@ -94,6 +97,8 @@ export type StageBoqLine = {
   origin?: string;
   inputs: Record<string, string | number | boolean>;
   outputs: StageBoqOutput[];
+  issues?: ColumnStageIssue[];
+  columnCuts?: ColumnCut[];
   notes?: string;
 };
 type Category = { key: string; label: string; icon: string };
@@ -112,6 +117,7 @@ type Props = {
   title: string;
   onTitleChange: (value: string) => void;
   quoteLabel: string;
+  steelSpecificationHref?: string;
   design: StructuralDesign | null;
   onDesignChange: (next: StructuralDesign) => void;
   counts: BoqCounts;
@@ -233,7 +239,8 @@ const blankDesign = (): StructuralDesign => ({
   plinthRunFeet: 0,
   settings: {},
 });
-const newColumn = (n: number): DesignColumnType => ({
+const newColumn = (n: number, stage = 'Foundation'): DesignColumnType => ({
+  stage,
   label: 'C' + (n + 1),
   count: 0,
   floors: 0,
@@ -267,10 +274,13 @@ const isMeasuredFooting = (design: StructuralDesign | null) =>
         row.thicknessIn > 0,
     ),
   );
-const isMeasuredColumn = (design: StructuralDesign | null) =>
+const isMeasuredColumn = (design: StructuralDesign | null, stage: string) =>
   Boolean(
     design?.columns.some(
-      (col) => col.count > 0 && /[0-9]+\s*[-×x*#]\s*[0-9]+/.test(col.bars),
+      (col) =>
+        columnStageName(col) === stage &&
+        col.count > 0 &&
+        /[0-9]+\s*[-×x*#]\s*[0-9]+/.test(col.bars),
     ),
   );
 const isMeasuredBeam = (design: StructuralDesign | null, floorIndex: number) =>
@@ -458,9 +468,10 @@ function InputText({
 
 export function BoqStageBuilder(props: Props) {
   const [activeTab, setActiveTab] = useState(
-    (props.initialStep ?? 2) >= 7 && (props.initialStep ?? 2) <= 11
-      ? (props.floors[0]?.name ?? 'Foundation')
-      : 'Foundation',
+    props.initialEditor?.stage ??
+      ((props.initialStep ?? 2) >= 7 && (props.initialStep ?? 2) <= 11
+        ? (props.floors[0]?.name ?? 'Foundation')
+        : 'Foundation'),
   );
   const [guidedStep, setGuidedStep] = useState(props.initialStep ?? 2);
   const [reviewedSteps, setReviewedSteps] = useState<number[]>([]);
@@ -594,7 +605,7 @@ export function BoqStageBuilder(props: Props) {
     );
     if (enteredManual) return false;
     if (key === 'footings') return !isMeasuredFooting(props.design);
-    if (key === 'columns') return !isMeasuredColumn(props.design);
+    if (key === 'columns') return !isMeasuredColumn(props.design, stage);
     if (key === 'plinth')
       return !(props.design?.plinthBeams?.length
         ? props.design.plinthBeams.some(
@@ -638,6 +649,7 @@ export function BoqStageBuilder(props: Props) {
   const mapped: Entry[] = [];
   props.lines.forEach((line, lineIndex) =>
     line.outputs.forEach((output, outputIndex) => {
+      if (output.material === 'column_bbs_pending') return;
       mapped.push({ line, lineIndex, output, outputIndex });
     }),
   );
@@ -959,6 +971,33 @@ export function BoqStageBuilder(props: Props) {
         ),
       );
     const isColumns = category.key === 'columns';
+    const columnRows = drawing.columns
+      .map((col, ci) => ({ col, ci }))
+      .filter(({ col }) => columnStageName(col) === stage);
+    const previousColumnStage =
+      stage === props.floors[0]?.name
+        ? 'Foundation'
+        : props.floors[
+            Math.max(0, props.floors.findIndex((f) => f.name === stage) - 1)
+          ]?.name;
+    const previousColumnRows = drawing.columns.filter(
+      (col) => columnStageName(col) === previousColumnStage,
+    );
+    const stageColumnInput = {
+      columns: drawing.columns,
+      floors: props.floors,
+      footings: drawing.footings ?? [],
+      beams: drawing.beams ?? [],
+      settings: normalizeStructuralSettings({
+        ...props.structuralSettings,
+        ...drawing.settings,
+      }),
+      concreteMix: props.concreteMix,
+      steelGrade: props.steelSpec?.grade,
+      stockMm: drawing.columnStockLengthMm ?? 12000,
+      cutLossMm: drawing.columnCutLossMm ?? 0,
+    };
+
     const isFootings = category.key === 'footings';
     const isBeams = category.key === 'beams';
     const unitControl = (
@@ -1593,10 +1632,11 @@ export function BoqStageBuilder(props: Props) {
                 <button
                   type="button"
                   className="boq-volume-add"
+                  disabled={columnRows.length >= 20}
                   onClick={() =>
                     setColumns([
                       ...drawing.columns,
-                      newColumn(drawing.columns.length),
+                      newColumn(columnRows.length, stage),
                     ])
                   }
                 >
@@ -1604,13 +1644,11 @@ export function BoqStageBuilder(props: Props) {
                 </button>
               </div>
               <div className="boq-stage-subcard">
-                <strong>Floor-wise column lifts &amp; procurement</strong>
+                <strong>{stage} columns &amp; procurement</strong>
                 <p>
-                  Floor heights follow Floor Setup / quotation. Use shorter
-                  one-storey bar lifts, with steel procured for the floor where
-                  it is installed. Foundation columns include the below-ground
-                  rise and plinth height; steel starts at the footing mesh.
-                  Required staggered laps and usable offcuts are included.
+                  {stage === 'Foundation'
+                    ? 'Concrete: top of footing/pedestal to plinth only. Starter bars project into the Ground Floor lap zones.'
+                    : `Only ${stage} columns are entered here. Height comes from Floor Setup; the previous stage supplies the incoming starters.`}
                 </p>
                 <p>
                   Concrete: M{gradeForMember(props.concreteMix, 'Column')} ·
@@ -1655,13 +1693,40 @@ export function BoqStageBuilder(props: Props) {
                   </small>
                 ) : null}
                 <small>
-                  {props.floors
-                    .map((f) => f.name + ': ' + f.heightFeet + ' ft')
-                    .join(' · ')}
+                  {stage === 'Foundation'
+                    ? `Foundation depth: ${stageColumnInput.settings.foundationDepthFeet} ft · Plinth height: ${stageColumnInput.settings.plinthHeightFeet} ft`
+                    : `Floor height: ${props.floors.find((f) => f.name === stage)?.heightFeet ?? '—'} ft · From Floor Setup`}
                 </small>
               </div>
-              {drawing.columns.map((col, ci) => (
-                <div className="boq-stage-subcard" key={ci}>
+              {stage !== 'Foundation' &&
+                !columnRows.length &&
+                previousColumnRows.length > 0 && (
+                  <button
+                    type="button"
+                    className="boq-stage-outline"
+                    onClick={() =>
+                      setColumns([
+                        ...drawing.columns,
+                        ...previousColumnRows.map((col) => ({
+                          ...col,
+                          stage,
+                          terminates: false,
+                          bbs: col.bbs?.footingRef
+                            ? { footingRef: col.bbs.footingRef }
+                            : {},
+                        })),
+                      ])
+                    }
+                  >
+                    Copy column details from {previousColumnStage}
+                  </button>
+                )}
+              {columnRows.map(({ col, ci }) => (
+                <div
+                  className="boq-stage-subcard"
+                  key={ci}
+                  id={`column-${encodeURIComponent(stage)}-${encodeURIComponent(col.label)}`}
+                >
                   <div className="boq-stage-subhead">
                     <strong>{col.label || 'Column ' + (ci + 1)}</strong>
                     <BoqRemove
@@ -1682,13 +1747,6 @@ export function BoqStageBuilder(props: Props) {
                       value={col.count}
                       onChange={(value) =>
                         updateCol(ci, { count: Math.round(value) })
-                      }
-                    />
-                    <InputNumber
-                      label="Floors served (0 = all)"
-                      value={col.floors}
-                      onChange={(value) =>
-                        updateCol(ci, { floors: Math.round(value) })
                       }
                     />
                     <InputNumber
@@ -1727,6 +1785,19 @@ export function BoqStageBuilder(props: Props) {
                       }
                     />
                   </div>
+                  {stage !== 'Foundation' &&
+                    stage !== props.floors.at(-1)?.name && (
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={col.terminates ?? false}
+                          onChange={(e) =>
+                            updateCol(ci, { terminates: e.target.checked })
+                          }
+                        />{' '}
+                        Column terminates at this level
+                      </label>
+                    )}
                   <BoqAdvanced label="Footing, lap & ring cutting details">
                     <BoqColumnFormulas
                       column={col}
@@ -1744,22 +1815,12 @@ export function BoqStageBuilder(props: Props) {
                       lapDiameters={props.structuralSettings.lapDiameters}
                     />
                     <BoqColumnAutomaticDetails
-                      automatic={automaticColumnBbs({
-                        column: col,
-                        bars: parseBars(col.bars),
-                        footings: drawing.footings ?? [],
-                        beams: drawing.beams ?? [],
-                        settings: normalizeStructuralSettings({
-                          ...props.structuralSettings,
-                          ...drawing.settings,
-                        }),
-                        concreteMix: props.concreteMix,
-                        steelGrade: props.steelSpec?.grade,
-                        floorCount: props.floors.slice(
-                          0,
-                          col.floors || props.floors.length,
-                        ).length,
-                      })}
+                      automatic={stageColumnAutomatic(stageColumnInput, col)}
+                      stage={stage}
+                      terminal={
+                        stage === props.floors.at(-1)?.name ||
+                        col.terminates === true
+                      }
                       overrides={col.bbs ?? {}}
                       footings={drawing.footings ?? []}
                       onChange={(bbs) => updateCol(ci, { bbs })}
@@ -2574,6 +2635,17 @@ export function BoqStageBuilder(props: Props) {
           )}
           {!isGeometry(category.key) && (
             <div className="boq-compact-results">
+              {isColumns && (
+                <ColumnIssuesPanel
+                  issues={props.lines
+                    .filter((line) => line.section === stage)
+                    .flatMap((line) => line.issues ?? [])}
+                  onOpen={openColumnIssue}
+                  steelHref={
+                    props.steelSpecificationHref ?? '/dashboard/quotations'
+                  }
+                />
+              )}
               <h4>Materials & labour</h4>
               {isColumns &&
                 [
@@ -2581,13 +2653,44 @@ export function BoqStageBuilder(props: Props) {
                     foundEntries.map((entry) => [entry.line.id, entry.line]),
                   ).values(),
                 ]
-                  .filter((line) => line.notes)
+                  .filter((line) => line.notes || line.columnCuts?.length)
                   .map((line) => (
                     <BoqAdvanced
                       key={line.id}
                       label={line.name + ' — cutting plan'}
                     >
                       <div style={{ whiteSpace: 'pre-line' }}>{line.notes}</div>
+                      {Boolean(line.columnCuts?.length) && (
+                        <div className="boq-volume-scroll">
+                          <table
+                            className="boq-volume-table"
+                            aria-label={`${line.section} column bar bending schedule`}
+                          >
+                            <thead>
+                              <tr>
+                                <th>Bar mark</th>
+                                <th>Diameter</th>
+                                <th>Pieces</th>
+                                <th>Cut per piece (mm)</th>
+                                <th>Total cut (m)</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {line.columnCuts?.map((cut, i) => (
+                                <tr key={i}>
+                                  <td>{cut.mark}</td>
+                                  <td>{cut.diameter} mm</td>
+                                  <td>{cut.count}</td>
+                                  <td>{cut.lengthMm}</td>
+                                  <td>
+                                    {number((cut.count * cut.lengthMm) / 1000)}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
                     </BoqAdvanced>
                   ))}
               <div className="boq-volume-scroll">
@@ -2805,7 +2908,7 @@ export function BoqStageBuilder(props: Props) {
       (category.key === 'penthouse' &&
         Boolean(props.floors.at(-1)?.penthouseSqft)) ||
       (category.key === 'footings' && isMeasuredFooting(props.design)) ||
-      (category.key === 'columns' && isMeasuredColumn(props.design)) ||
+      (category.key === 'columns' && isMeasuredColumn(props.design, stage)) ||
       (category.key === 'plinth' &&
         Boolean(
           props.design?.plinthBeams?.length
@@ -2818,6 +2921,13 @@ export function BoqStageBuilder(props: Props) {
             : props.design?.plinthRunFeet,
         ));
     const pending = unmeasured(stage, category.key);
+    const columnCheck =
+      category.key === 'columns' &&
+      props.lines.some(
+        (line) =>
+          line.section === stage &&
+          line.issues?.some((issue) => issue.severity === 'error'),
+      );
     const combined =
       category.key === 'beams' &&
       entriesFor(stage, 'slab').some(
@@ -2831,13 +2941,19 @@ export function BoqStageBuilder(props: Props) {
         <div className="boq-stage-tile-body">
           <strong>{category.label}</strong>
           <small
-            className={measured && !pending ? 'boq-stage-entered' : 'pending'}
+            className={
+              measured && !pending && !columnCheck
+                ? 'boq-stage-entered'
+                : 'pending'
+            }
           >
-            {combined && !measured
-              ? 'Included with slab'
-              : measured && !pending
-                ? 'Entered'
-                : 'Not entered'}
+            {columnCheck
+              ? 'Check column details'
+              : combined && !measured
+                ? 'Included with slab'
+                : measured && !pending
+                  ? 'Entered'
+                  : 'Not entered'}
           </small>
         </div>
         {props.canViewCost && (
@@ -2937,6 +3053,53 @@ export function BoqStageBuilder(props: Props) {
             props.rateFor(output) <= 0),
       )
     : [];
+  const columnIssues =
+    selectedWizard.categories.includes('columns') || guidedStep >= 12
+      ? [
+          ...new Map(
+            props.lines
+              .filter((line) => guidedStep >= 12 || line.section === activeTab)
+              .flatMap((line) => line.issues ?? [])
+              .filter((issue) => issue.severity !== 'info')
+              .map((issue) => [
+                `${issue.code}:${issue.stage}:${issue.column}:${issue.message}`,
+                issue,
+              ]),
+          ).values(),
+        ]
+      : [];
+  const openColumnIssue = (issue: ColumnStageIssue) => {
+    const step = BOQ_WIZARD_STEPS.find(
+      (step) =>
+        step.scope ===
+          (issue.stage === 'Foundation' ? 'foundation' : 'floors') &&
+        step.categories.includes('columns'),
+    );
+    if (step) setGuidedStep(step.number);
+    setActiveTab(issue.stage);
+    setEditing({ stage: issue.stage, category: 'columns' });
+    syncFocusUrl({ stage: issue.stage, category: 'columns' });
+    window.setTimeout(() => {
+      const card = document.getElementById(
+        `column-${encodeURIComponent(issue.stage)}-${encodeURIComponent(issue.column)}`,
+      );
+      if (card) {
+        for (const details of card.querySelectorAll('details')) {
+          const title = details.querySelector('summary')?.textContent ?? '';
+          if (
+            (issue.field === 'bars' && title.includes('Main reinforcement')) ||
+            (['splice', 'rings', 'drawing', 'footing'].includes(issue.field) &&
+              title.includes('Footing, lap'))
+          )
+            details.open = true;
+        }
+      }
+      (card ?? document.querySelector('.boq-stage-edit'))?.scrollIntoView({
+        block: 'center',
+        behavior: 'smooth',
+      });
+    }, 0);
+  };
   const pendingGroups = previewGroups.filter((group) => group.pending);
   const mixNeedsReview =
     guidedStep === 3 &&
@@ -2954,6 +3117,7 @@ export function BoqStageBuilder(props: Props) {
   const steelNeedsReview =
     guidedStep === 3 && (!props.steelSpec?.brand || !props.steelSpec?.grade);
   const pendingCount =
+    columnIssues.length +
     Number(mixNeedsReview) +
     Number(rmcNeedsRate) +
     Number(steelNeedsReview) +
@@ -3111,6 +3275,11 @@ export function BoqStageBuilder(props: Props) {
       {showReview && (
         <div className="boq-premium-details">
           <h4>Measurement & Rate Review</h4>
+          <ColumnIssuesPanel
+            issues={columnIssues}
+            onOpen={openColumnIssue}
+            steelHref={props.steelSpecificationHref ?? '/dashboard/quotations'}
+          />
           {mixNeedsReview &&
             usedConcreteGrades(props.concreteMix)
               .filter(
@@ -3939,6 +4108,50 @@ export function BoqStageBuilder(props: Props) {
         </div>
         {renderPreview()}
       </div>
+    </section>
+  );
+}
+
+function ColumnIssuesPanel({
+  issues,
+  onOpen,
+  steelHref,
+}: {
+  issues: ColumnStageIssue[];
+  onOpen: (issue: ColumnStageIssue) => void;
+  steelHref: string;
+}) {
+  const actionable = [
+    ...new Map(
+      issues
+        .filter((issue) => issue.severity !== 'info')
+        .map((issue) => [
+          `${issue.code}:${issue.stage}:${issue.column}:${issue.message}`,
+          issue,
+        ]),
+    ).values(),
+  ];
+  if (!actionable.length) return null;
+  return (
+    <section aria-label="Column issues" className="boq-stage-subcard">
+      <h4>Column checks — action needed</h4>
+      {actionable.map((issue, i) => (
+        <div className="boq-premium-check-row" key={i}>
+          <span>
+            <strong>
+              {issue.stage} · {issue.column}
+            </strong>
+            <small>{issue.message}</small>
+          </span>
+          {issue.field === 'steel' ? (
+            <Link href={steelHref}>Open quotation steel specification</Link>
+          ) : (
+            <button type="button" onClick={() => onOpen(issue)}>
+              Open column details
+            </button>
+          )}
+        </div>
+      ))}
     </section>
   );
 }

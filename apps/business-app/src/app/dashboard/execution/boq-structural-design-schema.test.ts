@@ -133,3 +133,35 @@ describe('saved BOQ structural drawing persistence', () => {
     ).toBe(false);
   });
 });
+
+it('persists separate stage column entries beyond the old global twenty-row limit', () => {
+  const columns = ['Foundation', 'Ground Floor', 'First Floor'].flatMap(
+    (stage) =>
+      Array.from({ length: 10 }, (_, i) => ({
+        stage,
+        label: `C${i + 1}`,
+        count: 1,
+        bars: '4-12',
+        terminates: stage === 'First Floor',
+      })),
+  );
+  const saved = structuralDesignSchema.parse({
+    columns,
+    footings: [],
+    beams: [],
+    plinthRunFeet: 0,
+  });
+  const normalized = normalizeDesign(JSON.parse(JSON.stringify(saved)))!;
+  expect(normalized.columns).toHaveLength(30);
+  expect(
+    normalized.columns.filter((c) => c.stage === 'Ground Floor'),
+  ).toHaveLength(10);
+  expect(normalized.columns.at(-1)?.terminates).toBe(true);
+  expect(
+    structuralDesignSchema.safeParse({
+      columns: Array.from({ length: 21 }, () => columns[0]!),
+      beams: [],
+      plinthRunFeet: 0,
+    }).success,
+  ).toBe(false);
+});

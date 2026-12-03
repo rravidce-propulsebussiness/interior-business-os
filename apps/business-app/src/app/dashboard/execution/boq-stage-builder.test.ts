@@ -609,10 +609,10 @@ describe('floor-wise column cutting editor', () => {
         ],
       }),
     );
-    expect(html).toContain('Floor-wise column lifts &amp; procurement');
+    expect(html).toContain('Foundation columns &amp; procurement');
     expect(html).toContain('Supplier stock rod length');
-    expect(html).toContain('Floors served (0 = all)');
-    expect(html).toContain('below-ground');
+    expect(html).not.toContain('Floors served');
+    expect(html).toContain('to plinth only');
     expect(html).toContain('JSW');
     expect(html).toContain('Fe500D');
     expect(html).toContain('Linked footing type');
@@ -623,4 +623,194 @@ describe('floor-wise column cutting editor', () => {
     expect(html).toContain('7265 mm');
     expect(html).toContain('0 new rods');
   });
+});
+
+describe('independent column stage editors and actionable checks', () => {
+  const column = (stage: string, label: string) => ({
+    stage,
+    label,
+    count: 2,
+    floors: 0,
+    widthIn: 12,
+    depthIn: 12,
+    bars: '4-12',
+    tieDia: 8,
+    tieSpacingIn: 6,
+    footingLengthFeet: 5,
+    footingWidthFeet: 5,
+    footingThicknessIn: 24,
+    footingBarDia: 12,
+    footingBarSpacingIn: 6,
+  });
+  const floors = [
+    {
+      name: 'Ground Floor',
+      heightFeet: 11,
+      areaSqft: 1000,
+      lengthFeet: 25,
+      widthFeet: 40,
+    },
+    {
+      name: 'First Floor',
+      heightFeet: 12.5,
+      areaSqft: 1000,
+      lengthFeet: 25,
+      widthFeet: 40,
+    },
+  ];
+  const render = (
+    stage: string,
+    columns: ReturnType<typeof column>[],
+    lines: StageProps['lines'] = [],
+  ) =>
+    renderToStaticMarkup(
+      createElement(BoqStageBuilder, {
+        ...base,
+        floors,
+        lines,
+        steelSpecificationHref: '/dashboard/quotations/source-quote',
+        initialStep: stage === 'Foundation' ? 4 : 7,
+        initialEditor: { stage, category: 'columns' },
+        design: { footings: [], columns, beams: [], plinthRunFeet: 0 },
+      }),
+    );
+  it('shows only the selected floor entries without asking for a total number of floors', () => {
+    const columns = [
+      column('Foundation', 'ONLY-FOUNDATION'),
+      column('Ground Floor', 'ONLY-GROUND'),
+      column('First Floor', 'ONLY-FIRST'),
+    ];
+    const html = render('Ground Floor', columns);
+    expect(html).toContain('value="ONLY-GROUND"');
+    expect(html).not.toContain('value="ONLY-FOUNDATION"');
+    expect(html).not.toContain('value="ONLY-FIRST"');
+    expect(html).not.toContain('Floors served');
+    expect(html).toContain('Floor height: 11 ft');
+    expect(html).not.toContain('Depth to footing bottom (ft)');
+    expect(render('First Floor', columns)).toContain('Floor height: 12.5 ft');
+  });
+  it('offers explicit copy instead of silently populating unentered floor quantities', () => {
+    const html = render('Ground Floor', [
+      column('Foundation', 'FOUNDATION-TYPE'),
+    ]);
+    expect(html).toContain('Copy column details from Foundation');
+    expect(html).not.toContain('value="FOUNDATION-TYPE"');
+  });
+  it('shows full issue reasons and a source quotation link without creating a review material', () => {
+    const message =
+      'Missing steel grade. ' +
+      'This is the exact saved diagnostic. '.repeat(12) +
+      'END-OF-DIAGNOSTIC';
+    const html = render(
+      'Foundation',
+      [column('Foundation', 'C1')],
+      [
+        {
+          id: 'columns',
+          kind: 'quote-columns',
+          name: 'Foundation columns',
+          section: 'Foundation',
+          inputs: {},
+          outputs: [
+            {
+              name: 'Column BBS — review required',
+              material: 'column_bbs_pending',
+              quantity: 1,
+              unit: 'review',
+            },
+          ],
+          issues: [
+            {
+              code: 'steel_grade',
+              severity: 'warning',
+              stage: 'Foundation',
+              column: 'C1',
+              field: 'steel',
+              message,
+            },
+          ],
+        },
+      ],
+    );
+    expect(html).toContain('Column checks — action needed');
+    expect(html).toContain('END-OF-DIAGNOSTIC');
+    expect(html).toContain('/dashboard/quotations/source-quote');
+    expect(html).toContain('Open quotation steel specification');
+    expect(html).not.toContain('Column BBS — review required');
+  });
+  it('keeps assumptions out of actionable review and provides a column-details action for real errors', () => {
+    const html = render(
+      'Foundation',
+      [column('Foundation', 'C1')],
+      [
+        {
+          id: 'columns',
+          kind: 'quote-columns',
+          name: 'Foundation columns',
+          section: 'Foundation',
+          inputs: {},
+          outputs: [],
+          issues: [
+            {
+              code: 'assumption',
+              severity: 'info',
+              stage: 'Foundation',
+              column: 'C1',
+              field: 'drawing',
+              message: 'INFORMATION-ONLY-MARKER',
+            },
+            {
+              code: 'outgoing_lap',
+              severity: 'error',
+              stage: 'Foundation',
+              column: 'C1',
+              field: 'splice',
+              message: 'Staggered laps need 1800 mm; only 1400 mm available.',
+            },
+          ],
+        },
+      ],
+    );
+    expect(html).not.toContain('INFORMATION-ONLY-MARKER');
+    expect(html).toContain(
+      'Staggered laps need 1800 mm; only 1400 mm available.',
+    );
+    expect(html).toContain('Open column details');
+    expect(html).toContain('Check column details');
+  });
+});
+
+it('renders cut pieces separately from stock rods in the stage BBS table', () => {
+  const html = renderToStaticMarkup(
+    createElement(BoqStageBuilder, {
+      ...base,
+      initialEditor: { stage: 'Foundation', category: 'columns' },
+      lines: [
+        {
+          id: 'cols',
+          section: 'Foundation',
+          kind: 'quote-columns',
+          name: 'Foundation columns',
+          inputs: {},
+          outputs: [
+            { name: '12 mm TMT', material: 'steel', quantity: 2, unit: 'rod' },
+          ],
+          columnCuts: [
+            {
+              stage: 0,
+              diameter: 12,
+              lengthMm: 3500,
+              count: 6,
+              mark: 'C1-CUT-PIECES',
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  expect(html).toContain('Foundation column bar bending schedule');
+  expect(html).toContain('C1-CUT-PIECES');
+  expect(html).toContain('<td>6</td>');
+  expect(html).toContain('<td>3500</td>');
+  expect(html).toContain('Cut per piece (mm)');
 });

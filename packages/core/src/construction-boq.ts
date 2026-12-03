@@ -31,19 +31,16 @@ import {
 export * from './structural-concrete';
 import {
   allocateColumnStock,
-  columnTensionLapMm,
+  parseColumnBars,
   normalizeColumnBbs,
-  planColumnCuts,
   type ColumnBbsDetails,
   type ColumnCut,
 } from './column-bbs';
 export * from './column-bbs';
-import {
-  automaticColumnBbs,
-  columnJointDepthMm,
-  columnReferenceMatches,
-} from './column-bbs-auto';
+import { columnReferenceMatches } from './column-bbs-auto';
 export * from './column-bbs-auto';
+import { planColumnStage, type ColumnStageIssue } from './column-stage-plan';
+export * from './column-stage-plan';
 import { parseSftEstimate, type SftEstimateDetails } from './sft-quotation';
 import type { DesignFootingType } from './footing-takeoff';
 import {
@@ -99,6 +96,8 @@ export type GeneratedLine = {
   quotedPrice?: number;
   notes: string;
   origin: BoqOrigin;
+  issues?: ColumnStageIssue[];
+  columnCuts?: ColumnCut[];
 };
 
 export type BoqFloor = {
@@ -2198,24 +2197,19 @@ export function normalizeCounts(
 
 /** Bars written as on the drawing: "6-16", "4-16+2-12", "4 × 20 + 2 × 16". */
 export function parseBars(text: string): { dia: number; count: number }[] {
-  return String(text ?? '')
-    .split(/[+,]/)
-    .map((part) => /(\d+)\s*(?:no\.?s?)?\s*[-×x*#]\s*(\d+)/i.exec(part.trim()))
-    .filter((match): match is RegExpExecArray => Boolean(match))
-    .map((match) => ({ count: Number(match[1]), dia: Number(match[2]) }))
-    .filter(
-      (bar) =>
-        bar.count > 0 && bar.count <= 40 && bar.dia >= 6 && bar.dia <= 40,
-    );
+  return parseColumnBars(text);
 }
 
 /** A column belongs to its own schedule. Legacy footing fields remain
  * readable to migrate older saved BOQs without changing their estimates. */
 
 export type DesignColumnType = {
+  /** A single concrete stage. Missing legacy scope means Foundation only. */
+  stage?: string;
+  terminates?: boolean;
   label: string;
   count: number;
-  /** Floors it rises through from the ground floor (0 = every floor). */
+  /** Legacy whole-building count, retained for non-stage estimates only. */
   floors: number;
   widthIn: number;
   depthIn: number;
@@ -2355,8 +2349,12 @@ export function normalizeDesign(raw: unknown): StructuralDesign | null {
   if (!raw || typeof raw !== 'object') return null;
   const value = raw as Record<string, unknown>;
   const columns = (Array.isArray(value.columns) ? value.columns : [])
-    .slice(0, 20)
+    .slice(0, 400)
     .map((item: Record<string, unknown>, index): DesignColumnType => ({
+      stage: String(item?.stage || 'Foundation').slice(0, 90),
+      ...(typeof item?.terminates === 'boolean'
+        ? { terminates: item.terminates }
+        : {}),
       label: String(item?.label ?? `C${index + 1}`).slice(0, 40),
       count: Math.round(num(item?.count, 0, 0, 200)),
       floors: Math.round(num(item?.floors, 0, 0, 20)),
@@ -3584,180 +3582,53 @@ export function generateQuotationBoq(
     // historical non-measured documents. Concrete and bar lengths use
     // different datums: concrete begins at top of footing/pedestal,
     // longitudinal reinforcement starts at the actual bottom mesh.
-    if (splitBeamSlab && enteredColumns.length) {
-      const columnStock = design?.columnStockLengthMm ?? 12000;
-      const loss = design?.columnCutLossMm ?? 0;
-      const cuts: ColumnCut[] = [];
-      const stageRows = floors.map(() => ({
-        concrete: 0,
-        columns: 0,
-        notes: [] as string[],
-        pending: [] as string[],
-        heights: [] as string[],
-      }));
-      const grade = gradeForMember(mix, 'Column');
-      const steelGrade =
-        input.steelGrade ??
-        quotedSteelSpecification(input.details.sections)?.grade;
-      const fy = Number(steelGrade?.match(/\d+/)?.[0] ?? 0);
-      for (const col of enteredColumns) {
-        const bars = parseBars(col.bars);
-        const selectedFloors = floors.slice(0, col.floors || floors.length);
-        const automatic = automaticColumnBbs({
-          column: col,
-          bars,
-          footings: design?.footings ?? [],
-          beams: design?.beams ?? [],
-          settings: s,
-          concreteMix: mix,
-          steelGrade,
-          floorCount: selectedFloors.length,
-        });
-        const bbs = automatic.resolved;
-        const footing = automatic.footing;
-        const footingHeight = footing
-          ? (footing.thicknessIn +
-              (footing.geometry === 'stepped' ? footing.stepThicknessIn : 0)) *
-              25.4 +
-            (footing.pedestal ? footing.pedestalHeightFeet * 304.8 : 0)
-          : col.footingThicknessIn * 25.4;
-        const depth = bbs.footingBottomDepthMm ?? s.foundationDepthFeet * 304.8;
-        const meshOffset = bbs.meshOffsetMm ?? NaN;
-        const plinthMm = s.plinthHeightFeet * 304.8;
-        const concreteToPlinth = depth + plinthMm - footingHeight;
-        const meshToPlinth = depth + plinthMm - meshOffset;
-        const maxDia = Math.max(...bars.map((b) => b.dia));
-        const codeLap = columnTensionLapMm(maxDia, grade, fy);
-        const lap = Math.max(
-          codeLap ?? Math.ceil(s.lapDiameters * maxDia),
-          bbs.lapMm ?? 0,
-        );
-        const setupWarnings = [
-          ...automatic.notes,
-          ...(s.topStarters
-            ? [
-                'Future roof starters require separate approved continuation schedule.',
-              ]
-            : []),
-        ];
-        const valid =
-          !automatic.invalid &&
-          concreteToPlinth >= 0 &&
-          meshToPlinth >= concreteToPlinth &&
-          meshOffset >= 0;
-        if (!valid)
-          setupWarnings.push(
-            'Footing/mesh levels conflict with plinth level; verify dimensions.',
-          );
-        const plan = valid
-          ? planColumnCuts({
-              mark: col.label,
-              count: col.count,
-              bars,
-              floors: selectedFloors.map((f, i) => ({
-                heightMm: Math.round(f.heightFeet * 304.8),
-                jointDepthMm:
-                  col.bbs?.jointDepthMm ??
-                  columnJointDepthMm(design?.beams ?? [], s, i),
-              })),
-              meshToPlinthMm: Math.round(meshToPlinth),
-              concreteToPlinthMm: Math.round(concreteToPlinth),
-              widthMm: col.widthIn * 25.4,
-              depthMm: col.depthIn * 25.4,
-              coverMm: columnCover / FT_PER_MM,
-              ringDia: col.tieDia,
-              ringSpacingMm: col.tieSpacingIn * 25.4,
-              lapMm: lap,
-              stockMm: columnStock,
-              cutLossMm: loss,
-              bbs,
-            })
-          : null;
-        const allWarnings = [...setupWarnings, ...(plan?.warnings ?? [])];
-        warnings.push(...allWarnings.map((w) => col.label + ': ' + w));
-        if (plan) cuts.push(...plan.cuts);
-        for (const [i, f] of selectedFloors.entries()) {
-          const stage = stageRows[i]!;
-          const heightMm =
-            f.heightFeet * 304.8 +
-            (i === 0 ? Math.max(0, concreteToPlinth) : 0);
-          stage.columns += col.count;
-          stage.concrete +=
-            col.count *
-            (heightMm / 304.8) *
-            (col.widthIn / 12) *
-            (col.depthIn / 12) *
-            CUM_PER_CFT;
-          stage.heights.push(col.label + ' ' + ft(heightMm / 304.8));
-          stage.notes.push(
-            col.label +
-              ': ' +
-              col.count +
-              ' columns; concrete height ' +
-              ft(heightMm / 304.8) +
-              '; lap ' +
-              lap +
-              ' mm (' +
-              (codeLap ? 'M' + grade + ' / ' + steelGrade : 'provisional') +
-              ').' +
-              (i === 0
-                ? ' Mesh to plinth ' +
-                  (Number.isFinite(meshToPlinth)
-                    ? Math.round(meshToPlinth)
-                    : 'pending') +
-                  ' mm; footing/pedestal height ' +
-                  Math.round(footingHeight) +
-                  ' mm.'
-                : ''),
-            ...(plan?.notes[i] ?? []),
-          );
-          if (
-            !plan ||
-            plan.pending ||
-            setupWarnings.length ||
-            plan.warnings.length
-          )
-            stage.pending.push(col.label + ': ' + allWarnings.join(' '));
-        }
-      }
+    if (splitBeamSlab && design?.columns.length) {
+      const columnStock = design.columnStockLengthMm ?? 12000;
+      const loss = design.columnCutLossMm ?? 0;
+      const stageInput = {
+        columns: design.columns,
+        floors,
+        footings: design.footings,
+        beams: design.beams,
+        settings: s,
+        concreteMix: mix,
+        steelGrade:
+          input.steelGrade ??
+          quotedSteelSpecification(input.details.sections)?.grade,
+        stockMm: columnStock,
+        cutLossMm: loss,
+      };
+      const entered = design.columns.filter(
+        (col) => col.count > 0 || parseBars(col.bars).length > 0,
+      );
+      const planned = entered.map((col) => planColumnStage(stageInput, col));
+      const cuts = planned.flatMap((p) => p.cuts);
       const orders = allocateColumnStock(cuts, columnStock, loss);
-      if (columnStock !== 12000)
+      const stages = ['Foundation', ...floors.map((floor) => floor.name)];
+      for (const [i, section] of stages.entries()) {
+        const rows = planned.filter((p) => p.stage === section);
+        if (!rows.length) continue;
+        const issues = rows.flatMap((p) => p.issues);
         warnings.push(
-          'Column stock is not 12 m; confirm supplier per-rod rate.',
+          ...issues
+            .filter((issue) => issue.severity !== 'info')
+            .map(
+              (issue) => `${issue.stage} · ${issue.column}: ${issue.message}`,
+            ),
         );
-      for (const [i, stage] of stageRows.entries()) {
-        if (!stage.columns) continue;
-        const section = i === 0 ? 'Foundation' : floors[i]!.name;
         const steel: GeneratedOutput[] = orders
           .filter((r) => r.stage === i)
           .map((r) => {
-            stage.notes.push(
-              'Ø' +
-                r.diameter +
-                ' cutting sequence: ' +
-                r.moves
-                  .map(
-                    (m) =>
-                      m.count +
-                      ' × [' +
-                      m.fromMm +
-                      ' → ' +
-                      m.cutMm +
-                      ' + ' +
-                      m.remainderMm +
-                      ' mm remainder]',
-                  )
-                  .join('; ') +
-                '. Remaining individual offcuts: ' +
-                (r.remnants
-                  .map((m) => m.count + ' × ' + m.lengthMm + ' mm')
-                  .join(', ') || 'none') +
-                '.',
-            );
             const kgPerM = steelKgPerMetre(r.diameter);
             const purchased = (r.rods * r.stockMm) / 1000;
             if (r.rods)
-              addSteel(totalSteel, r.diameter, purchased, r.rods, 'Column BBS');
+              addSteel(
+                totalSteel,
+                r.diameter,
+                purchased,
+                r.rods,
+                'Stage column BBS',
+              );
             return {
               name: r.diameter + ' mm TMT',
               material: 'steel',
@@ -3767,58 +3638,42 @@ export function generateQuotationBoq(
               diameter: r.diameter,
               weightKg: round(purchased * kgPerM, 2),
               installedWeightKg: round((r.installedMm / 1000) * kgPerM, 2),
-              source:
-                'Column cutting plan · ' +
-                r.stockMm +
-                ' mm stock · cut ' +
-                round(r.installedMm / 1000, 2) +
-                ' m · opening offcuts ' +
-                round(r.openingMm / 1000, 2) +
-                ' m · closing offcuts ' +
-                round(r.closingMm / 1000, 2) +
-                ' m · cutting loss ' +
-                round(r.lossMm / 1000, 2) +
-                ' m',
-              order:
-                r.rods +
-                ' new rods · ' +
-                round(r.closingMm / 1000, 2) +
-                ' m carried forward',
+              source: `Stage cutting plan · ${r.stockMm} mm stock · cut ${round(r.installedMm / 1000, 2)} m · opening offcuts ${round(r.openingMm / 1000, 2)} m · closing offcuts ${round(r.closingMm / 1000, 2)} m · cutting loss ${round(r.lossMm / 1000, 2)} m`,
+              order: `${r.rods} new rods · ${round(r.closingMm / 1000, 2)} m carried forward`,
             };
           });
         drafts.push({
           origin: 'quotation-structure',
           draft: {
-            name:
-              (i === 0 ? 'Foundation → ' + ground.name + ' roof' : section) +
-              ': ' +
-              stage.columns +
-              ' columns',
+            name: `${section}: ${rows.reduce((n, p) => n + p.columns, 0)} columns`,
             section,
             kind: 'quote-columns',
             unit: 'm³',
             inputs: {
-              columns: stage.columns,
-              liftHeightFeet: stage.heights.join(' · ').slice(0, 200),
+              columns: rows.reduce((n, p) => n + p.columns, 0),
+              liftHeightFeet: rows
+                .map((p) => (p.heightMm / 304.8).toFixed(3) + ' ft')
+                .join(' · ')
+                .slice(0, 200),
               stockLengthMm: columnStock,
-              cuttingPlan: 'Floor-wise; provisional until approved BBS',
+              cuttingPlan:
+                'Independent stage entry; staggered continuation laps',
             },
             outputs: [
-              ...concreteOutputs(stage.concrete, 'Column', s, mix),
+              ...concreteOutputs(
+                rows.reduce((n, p) => n + p.concreteCft, 0) * CUM_PER_CFT,
+                'Column',
+                s,
+                mix,
+              ),
               ...steel,
-              ...(stage.pending.length
-                ? [
-                    {
-                      name: 'Column BBS — review required',
-                      quantity: 1,
-                      unit: 'review',
-                      material: 'column_bbs_pending',
-                      source: stage.pending.join(' · ').slice(0, 300),
-                    },
-                  ]
-                : []),
             ],
-            notes: [...stage.notes, ...stage.pending].join('\n').slice(0, 2000),
+            notes: rows
+              .flatMap((p) => p.notes)
+              .join('\n')
+              .slice(0, 2000),
+            issues,
+            columnCuts: rows.flatMap((row) => row.cuts),
           },
         });
       }

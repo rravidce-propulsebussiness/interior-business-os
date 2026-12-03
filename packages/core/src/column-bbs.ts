@@ -8,6 +8,7 @@ export type ColumnBbsDetails = {
   jointDepthMm?: number;
   baseExtraMm?: number;
   roofExtraMm?: number;
+  roofProjectionMm?: number;
   lapMm?: number;
   ringCutLengthMm?: number;
   crossTieCount?: number;
@@ -26,6 +27,7 @@ export function normalizeColumnBbs(raw: unknown): ColumnBbsDetails {
     'jointDepthMm',
     'baseExtraMm',
     'roofExtraMm',
+    'roofProjectionMm',
     'lapMm',
     'ringCutLengthMm',
     'crossTieCount',
@@ -133,6 +135,20 @@ export function columnRingFormula(
     cutLengthMm: Math.ceil(2 * (centreW + centreD) + 2 * hookMm),
     valid: centreW > 0 && centreD > 0 && ringDia > 0 && coverMm >= 0,
   };
+}
+
+export function parseColumnBars(
+  text: string,
+): { dia: number; count: number }[] {
+  return String(text ?? '')
+    .split(/[+,]/)
+    .map((part) => /(\d+)\s*(?:no\.?s?)?\s*[-×x*#]\s*(\d+)/i.exec(part.trim()))
+    .filter((match): match is RegExpExecArray => Boolean(match))
+    .map((match) => ({ count: Number(match[1]), dia: Number(match[2]) }))
+    .filter(
+      (bar) =>
+        bar.count > 0 && bar.count <= 40 && bar.dia >= 6 && bar.dia <= 40,
+    );
 }
 
 export type ColumnCut = {
@@ -336,6 +352,31 @@ export function planColumnCuts(p: PlanInput) {
     for (const [i, rows] of plannedNotes.entries()) notes[i]!.push(...rows);
   }
 
+  const rings = planColumnRings(p, laps);
+  cuts.push(...rings.cuts);
+  warnings.push(...rings.warnings);
+  rings.notes.forEach((rows, i) => notes[i]!.push(...rows));
+  return {
+    cuts,
+    notes,
+    warnings,
+    laps,
+    mainPending,
+    pending: mainPending || rings.pending,
+  };
+}
+
+export function planColumnRings(p: PlanInput, laps: Lap[] = []) {
+  const cuts: ColumnCut[] = [];
+  const notes: string[][] = p.floors.map(() => []);
+  const warnings: string[] = [];
+  const available = p.stockMm - p.cutLossMm;
+  const maxDim = Math.max(p.widthMm, p.depthMm);
+  const floorBases = p.floors.map(
+    (_, i) =>
+      p.meshToPlinthMm +
+      p.floors.slice(0, i).reduce((n, f) => n + f.heightMm, 0),
+  );
   const {
     centreW,
     centreD,
@@ -456,14 +497,7 @@ export function planColumnCuts(p: PlanInput) {
       );
     }
   }
-  return {
-    cuts,
-    notes,
-    warnings,
-    laps,
-    mainPending,
-    pending: mainPending || ringPending,
-  };
+  return { cuts, notes, warnings, pending: ringPending };
 }
 
 export type ColumnStockRow = {

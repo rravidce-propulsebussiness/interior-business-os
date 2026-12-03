@@ -32,6 +32,8 @@ import {
   quotedSteelSpecification,
   rmcMaterialKey,
   rmcGradeForMaterial,
+  type ColumnStageIssue,
+  type ColumnCut,
   type ConcreteMix,
   type ConcreteGrade,
   parseBars,
@@ -102,7 +104,7 @@ type Generator = {
 };
 /** Bump when the quotation generator adds or reprices generated lines, so
  * saved BOQs regenerate once on edit (manual items and edits are kept). */
-const BOQ_ENGINE_VERSION = 6;
+const BOQ_ENGINE_VERSION = 7;
 type SavedLine = {
   id: string;
   name: string;
@@ -126,6 +128,8 @@ type SavedLine = {
   }[];
   quotedPrice?: number;
   quoteLineId?: string;
+  issues?: ColumnStageIssue[];
+  columnCuts?: ColumnCut[];
   notes?: string;
   origin?:
     'quotation-structure' | 'quotation-allowance' | 'quotation-additional';
@@ -159,6 +163,7 @@ type QuoteLine = {
 };
 type Quote = {
   id: string;
+  quotationId?: string;
   projectId: string;
   label: string;
   isFinal: boolean;
@@ -509,14 +514,16 @@ export function BoqWorkspace({
   const diameters = [...steelSummary.keys()].sort((a, b) => a - b);
   const activeProject = projects.find((project) => project.id === projectId);
   const allOutputs = lines.flatMap((line) =>
-    line.outputs.map((output) => ({
-      ...output,
-      lineId: line.id,
-      lineName: line.name,
-      kind: line.kind,
-      rate: priceOf(output),
-      section: line.section,
-    })),
+    line.outputs
+      .filter((output) => output.material !== 'column_bbs_pending')
+      .map((output) => ({
+        ...output,
+        lineId: line.id,
+        lineName: line.name,
+        kind: line.kind,
+        rate: priceOf(output),
+        section: line.section,
+      })),
   );
 
   const materialOnlyCost = allOutputs.reduce(
@@ -964,7 +971,7 @@ export function BoqWorkspace({
       floors: result.floors,
       design: result.design,
       overrides: cleanEdits,
-      warnings: result.warnings,
+      warnings: result.warnings.slice(0, 50),
       measuredOnly,
       legacyCountsNeedReview,
       repeatFrom,
@@ -2448,6 +2455,11 @@ export function BoqWorkspace({
             onProjectChange={selectProject}
             title={title}
             onTitleChange={setTitle}
+            steelSpecificationHref={
+              quotes.find((quote) => quote.id === quoteId)?.quotationId
+                ? `/dashboard/quotations/${quotes.find((quote) => quote.id === quoteId)!.quotationId}`
+                : '/dashboard/quotations'
+            }
             quoteLabel={currentQuote?.label ?? ''}
             design={genDesign}
             onDesignChange={setGenDesign}

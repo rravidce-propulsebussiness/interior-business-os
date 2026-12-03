@@ -323,6 +323,7 @@ export default async function ManualBoqPage({
         : null;
       return {
         id: quote.revisionId!,
+        quotationId: quote.quotationId,
         projectId: project.id,
         isFinal,
         label: projectQuoteLabel({
