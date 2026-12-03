@@ -925,7 +925,7 @@ it('includes provisional main steel in BOQ totals and distinguishes allowances f
           issues: [
             {
               code: 'outgoing_lap_estimate',
-              severity: 'warning',
+              severity: 'info',
               stage: 'Foundation',
               column: 'C1',
               field: 'splice',
@@ -941,6 +941,8 @@ it('includes provisional main steel in BOQ totals and distinguishes allowances f
   expect(html).toContain('Foundation column steel quantity allowances');
   expect(html).toContain('Length allowance per piece (mm)');
   expect(html).toContain('BOQ estimate — layout unresolved');
+  expect(html).toContain('Layout calculation details — informational');
+  expect(html).not.toContain('Column checks — action needed');
   expect(html).toContain('Total Stage Cost');
   expect(html).not.toContain('main steel pending');
   expect(html).not.toContain('Calculated subtotal — incomplete');

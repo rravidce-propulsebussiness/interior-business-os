@@ -2966,6 +2966,13 @@ describe('Measured column floor-wise bending schedule', () => {
     expect(
       steel.some((output) => output.source?.includes('BOQ quantity estimate')),
     ).toBe(true);
-    expect(result.warnings.join(' ')).toContain('staggered laps need');
+    expect(
+      columns[0]?.issues?.some(
+        (issue) =>
+          issue.message.includes('staggered laps need') &&
+          issue.severity === 'info',
+      ),
+    ).toBe(true);
+    expect(result.warnings.join(' ')).not.toContain('staggered laps need');
   });
 });
