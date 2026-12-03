@@ -630,7 +630,7 @@ export function InteriorCutlistWorkspace({
             </div>
           )}
         </div>
-        <div className="interior-cutlist-actions">
+        {!linkedCutlist && <div className="interior-cutlist-actions">
           <button
             className="erp-button"
             type="button"
@@ -682,7 +682,7 @@ export function InteriorCutlistWorkspace({
           >
             Print small labels
           </button>
-        </div>
+        </div>}
       </header>
       {saveMessage && (
         <p role="status" className="interior-save-message">
