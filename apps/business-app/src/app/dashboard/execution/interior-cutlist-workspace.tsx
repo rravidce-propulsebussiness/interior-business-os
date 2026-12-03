@@ -1696,7 +1696,7 @@ export function InteriorCutlistWorkspace({
             onClick={addItem}
             disabled={!canCreate}
           >
-            ＋ Add to cutlist
+            {linkedCutlist ? '＋ Add Unit' : '＋ Add to cutlist'}
           </button>
         </div>
         {showProduction && <aside className="interior-cutlist-card interior-cutlist-summary">
