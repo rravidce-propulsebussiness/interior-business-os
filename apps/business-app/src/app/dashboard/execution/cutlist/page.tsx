@@ -5,10 +5,10 @@ import { redirect } from 'next/navigation';
 export const dynamic = 'force-dynamic';
 
 export default async function InteriorCutlistPage({
-  searchParams = Promise.resolve({}),
+  searchParams,
 }: {
-  searchParams?: Promise<{ project?: string }>;
-} = {}) {
+  searchParams: Promise<{ project?: string }>;
+}) {
   const query = await searchParams;
   if (query.project) {
     redirect(
