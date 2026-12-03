@@ -1604,13 +1604,13 @@ export function BoqStageBuilder(props: Props) {
                 </button>
               </div>
               <div className="boq-stage-subcard">
-                <strong>Floor-wise cutting &amp; procurement</strong>
+                <strong>Floor-wise column lifts &amp; procurement</strong>
                 <p>
-                  Floor heights follow Site Setup / quotation. Column steel
-                  starts at the footing mesh. Lap groups are staggered in
-                  eligible central-half storey zones; usable offcuts carry
-                  forward by diameter. All automatic quantities are preliminary
-                  until the engineer approves the BBS.
+                  Floor heights follow Floor Setup / quotation. Use shorter
+                  one-storey bar lifts, with steel procured for the floor where
+                  it is installed. Foundation columns include the below-ground
+                  rise and plinth height; steel starts at the footing mesh.
+                  Required staggered laps and usable offcuts are included.
                 </p>
                 <p>
                   Concrete: M{gradeForMember(props.concreteMix, 'Column')} ·
@@ -1619,7 +1619,7 @@ export function BoqStageBuilder(props: Props) {
                 </p>
                 <div className="boq-stage-input-grid">
                   <InputNumber
-                    label="Column stock length"
+                    label="Supplier stock rod length"
                     unit="mm"
                     min={6000}
                     value={drawing.columnStockLengthMm ?? 12000}
@@ -1685,7 +1685,7 @@ export function BoqStageBuilder(props: Props) {
                       }
                     />
                     <InputNumber
-                      label="Rises to floor (0 = all)"
+                      label="Floors served (0 = all)"
                       value={col.floors}
                       onChange={(value) =>
                         updateCol(ci, { floors: Math.round(value) })
