@@ -11,6 +11,8 @@
 }
 
 .interior-cutlist-page {
+  width: 100%;
+  box-sizing: border-box;
   max-width: 1440px;
   margin: 0 auto;
   padding: 30px 28px 64px;
@@ -107,12 +109,12 @@
 
 .interior-cutlist-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   align-items: start;
 }
 .interior-cutlist-config-card {
-  grid-column: 1;
+  grid-column: 1 / -1;
 }
 .interior-cutlist-summary {
   grid-column: 2;
