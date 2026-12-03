@@ -1,5 +1,6 @@
 'use client';
 
+import { isSavedConstructionPackage } from './construction-package-selection';
 import { refreshQuotationPackageSections } from './package-spec-refresh';
 import { quotedSteelSpecification } from '@business-os/core/construction-boq';
 
@@ -500,7 +501,11 @@ export function PremiumSftBuilder({
       );
     if (stale.length)
       return 'A previously selected material is unavailable. Update it before saving.';
-    if (activePackages.length && !selectedPackage)
+    if (
+      activePackages.length &&
+      !selectedPackage &&
+      !isSavedConstructionPackage(initialSchedule, selectedPackageId)
+    )
       return 'Choose a construction package before saving.';
     if (!estimate)
       return 'Enter valid areas and a positive construction amount before saving.';

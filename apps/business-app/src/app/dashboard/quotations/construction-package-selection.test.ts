@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   initialConstructionPackageSelection,
+  isSavedConstructionPackage,
   SAVED_PACKAGE_OPTION,
 } from './construction-package-selection';
 
@@ -73,4 +74,14 @@ describe('quotation studio saved-package recovery', () => {
       initialConstructionPackageSelection(packages, null, false, 'custom'),
     ).toBe('custom');
   });
+});
+
+it('allows saving only the exact historical package captured by the current quotation', () => {
+  const saved = { package: { id: 'archived-id', code: 'BASIC' } };
+  expect(isSavedConstructionPackage(saved, 'archived-id')).toBe(true);
+  expect(isSavedConstructionPackage(saved, 'unrelated-id')).toBe(false);
+  expect(isSavedConstructionPackage(null, 'archived-id')).toBe(false);
+  expect(
+    isSavedConstructionPackage({ package: { code: 'BASIC' } }, undefined),
+  ).toBe(false);
 });
