@@ -8,6 +8,7 @@ export type ColumnBbsDetails = {
   couplerExtraMm?: number;
   couplerSpecification?: string;
   lapConditionFactor?: number;
+  effectiveDepthMm?: number;
   footingRef?: string;
   footingBottomDepthMm?: number;
   meshOffsetMm?: number;
@@ -36,6 +37,7 @@ export function normalizeColumnBbs(raw: unknown): ColumnBbsDetails {
   for (const key of [
     'couplerLevelMm',
     'couplerExtraMm',
+    'effectiveDepthMm',
     'footingBottomDepthMm',
     'meshOffsetMm',
     'jointDepthMm',
@@ -59,7 +61,7 @@ export function normalizeColumnBbs(raw: unknown): ColumnBbsDetails {
 
 /** Tension development length of deformed bars, IS 456:2000 26.2.1.
  * Ld = diameter × 0.87 fy / (4 × bond). No compression reduction. */
-export function columnDevelopmentMm(
+export function columnDevelopmentUnroundedMm(
   diameter: number,
   grade: number,
   fy: number,
@@ -71,8 +73,30 @@ export function columnDevelopmentMm(
           grade
         ];
   return bond && fy > 0 && diameter > 0
-    ? Math.ceil((diameter * 0.87 * fy) / (4 * bond * 1.6))
+    ? (diameter * 0.87 * fy) / (4 * bond * 1.6)
     : undefined;
+}
+
+export function columnDevelopmentMm(
+  diameter: number,
+  grade: number,
+  fy: number,
+) {
+  const length = columnDevelopmentUnroundedMm(diameter, grade, fy);
+  return length === undefined ? undefined : Math.ceil(length);
+}
+
+export function columnLapConditionFactor(
+  diameter: number,
+  minimumMainBarCoverMm?: number,
+  drawingConditionFactor = 1,
+) {
+  return Math.max(
+    minimumMainBarCoverMm !== undefined && minimumMainBarCoverMm < 2 * diameter
+      ? 1.4
+      : 1,
+    [1, 1.4, 2].includes(drawingConditionFactor) ? drawingConditionFactor : 1,
+  );
 }
 
 /** Flexural tension lap: max(Ld, 30 diameters), IS 456:2000 26.2.5.1. */
@@ -83,19 +107,15 @@ export function columnTensionLapMm(
   minimumMainBarCoverMm?: number,
   drawingConditionFactor = 1,
 ) {
-  const development = columnDevelopmentMm(diameter, grade, fy);
+  const development = columnDevelopmentUnroundedMm(diameter, grade, fy);
   return development === undefined
     ? undefined
     : Math.ceil(
         Math.max(development, 30 * diameter, 200) *
-          Math.max(
-            minimumMainBarCoverMm !== undefined &&
-              minimumMainBarCoverMm < 2 * diameter
-              ? 1.4
-              : 1,
-            [1, 1.4, 2].includes(drawingConditionFactor)
-              ? drawingConditionFactor
-              : 1,
+          columnLapConditionFactor(
+            diameter,
+            minimumMainBarCoverMm,
+            drawingConditionFactor,
           ),
       );
 }

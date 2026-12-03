@@ -6,6 +6,8 @@ import {
   InputNumber,
   isDerivedQuantityReadOnly,
   withSlabSchedule,
+  categoryFor,
+  incompleteColumnEstimate,
 } from './boq-stage-builder';
 import { editorUnit } from './boq-compact-editor';
 import { BoqFootingEditor } from './boq-footing-editor';
@@ -70,6 +72,80 @@ const base: StageProps = {
 };
 
 describe('compact BOQ entry stages', () => {
+  it('keeps footing site-mix materials out of the PCC bucket in legacy Foundation lines', () => {
+    const line: StageProps['lines'][number] = {
+      id: 'legacy-foundation',
+      name: 'Foundation: 14 footings',
+      section: 'Foundation',
+      kind: 'quote-foundation',
+      inputs: {},
+      outputs: [
+        { name: 'Earthwork excavation', quantity: 93.45, unit: 'm³' },
+        { name: 'PCC 1:4:8 bed (reference only)', quantity: 2.86, unit: 'm³' },
+        { name: 'Cement', quantity: 9.7, unit: 'bag' },
+        { name: 'Sand', quantity: 2.15, unit: 't' },
+        { name: '40 mm aggregate', quantity: 4.03, unit: 't' },
+        {
+          name: 'Footing concrete (M20) · volume only',
+          quantity: 9.4,
+          unit: 'm³',
+        },
+        { name: 'Cement', quantity: 75.8, unit: 'bag' },
+        { name: 'Sand', quantity: 6.32, unit: 't' },
+        { name: '20 mm aggregate', quantity: 11.85, unit: 't' },
+        { name: '12 mm TMT', quantity: 44, unit: 'rod' },
+      ],
+    };
+    expect(line.outputs.map((o) => categoryFor(line, o))).toEqual([
+      'excavation',
+      'pcc',
+      'pcc',
+      'pcc',
+      'pcc',
+      'footings',
+      'footings',
+      'footings',
+      'footings',
+      'footings',
+    ]);
+  });
+  it('labels a column subtotal as incomplete when the main-bar connection is unresolved', () => {
+    const line: StageProps['lines'][number] = {
+      id: 'pending-columns',
+      name: 'Foundation: 14 columns',
+      section: 'Foundation',
+      kind: 'quote-columns',
+      inputs: {},
+      outputs: [
+        {
+          name: '8 mm TMT',
+          material: 'steel',
+          quantity: 48,
+          unit: 'rod',
+          rate: 322,
+        },
+      ],
+      issues: [
+        {
+          code: 'outgoing_lap',
+          severity: 'error',
+          stage: 'Foundation',
+          column: 'C1',
+          field: 'splice',
+          message: 'Overlap does not fit.',
+        },
+      ],
+    };
+    expect(incompleteColumnEstimate([line], 'Foundation')).toBe(true);
+    expect(incompleteColumnEstimate([line], 'Ground Floor')).toBe(false);
+    const html = renderToStaticMarkup(
+      createElement(BoqStageBuilder, { ...base, lines: [line] }),
+    );
+    expect(html).toContain('Incomplete — main steel pending');
+    expect(html).toContain('Partial subtotal');
+    expect(html).toContain('Calculated subtotal — incomplete');
+    expect(html).not.toContain('Total Stage Cost');
+  });
   it('shows only floor setup measurements without redundant save or cost labels', () => {
     const html = renderToStaticMarkup(
       createElement(BoqStageBuilder, {
@@ -776,7 +852,7 @@ describe('independent column stage editors and actionable checks', () => {
       'Staggered laps need 1800 mm; only 1400 mm available.',
     );
     expect(html).toContain('Open column details');
-    expect(html).toContain('Check column details');
+    expect(html).toContain('Incomplete — main steel pending');
   });
 });
 

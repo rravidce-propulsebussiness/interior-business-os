@@ -8,10 +8,81 @@ import {
   rateForOutput,
 } from './boq-pricing';
 import { editorUnit } from './boq-compact-editor';
-import { withMeasuredBindingWire } from './boq-binding-wire';
+import {
+  withMeasuredBindingWire,
+  withMemberBindingWire,
+} from './boq-binding-wire';
 import { fillingOutput } from './boq-stage-measurements';
 
 describe('material-wise BOQ cost', () => {
+  it('assigns wire to each structural member and removes the old combined allowance', () => {
+    const lines = [
+      {
+        kind: 'quote-foundation',
+        outputs: [
+          {
+            name: '12 mm TMT',
+            material: 'steel',
+            quantity: 44,
+            unit: 'rod',
+            weightKg: 537,
+            rods: 44,
+          },
+        ],
+      },
+      {
+        kind: 'quote-columns',
+        outputs: [
+          {
+            name: '8 mm TMT',
+            material: 'steel',
+            quantity: 48,
+            unit: 'rod',
+            weightKg: 228,
+            installedWeightKg: 220.66,
+            rods: 48,
+          },
+        ],
+      },
+      {
+        kind: 'quote-plinth-beam',
+        outputs: [
+          {
+            name: '12 mm TMT',
+            material: 'steel',
+            quantity: 40,
+            unit: 'rod',
+            weightKg: 650,
+            rods: 40,
+          },
+        ],
+      },
+      {
+        kind: 'quote-binding-wire',
+        outputs: [
+          {
+            name: 'Binding wire',
+            material: 'binding_wire',
+            quantity: 11.3,
+            unit: 'kg',
+          },
+        ],
+      },
+    ];
+    const result = withMemberBindingWire(lines, 40);
+    expect(result.map((line) => line.kind)).toEqual([
+      'quote-foundation',
+      'quote-columns',
+      'quote-plinth-beam',
+    ]);
+    expect(
+      result.map(
+        (line) =>
+          line.outputs.find((o) => o.material === 'binding_wire')?.quantity,
+      ),
+    ).toEqual([4.3, 1.8, 5.2]);
+    expect(withMemberBindingWire(result, 40)).toEqual(result);
+  });
   it('totals each material with its purchase quantity, steel in kg', () => {
     const rows = costSummaryByHead([
       {
@@ -99,7 +170,9 @@ describe('material-wise BOQ cost', () => {
     const read = (path: string) =>
       readFileSync(new URL(path, import.meta.url), 'utf8');
     const workspace = read('./boq-workspace.tsx');
-    expect(workspace).toContain('const BOQ_ENGINE_VERSION = 8;');
+    expect(
+      Number(workspace.match(/const BOQ_ENGINE_VERSION = (\d+);/)?.[1]),
+    ).toBeGreaterThanOrEqual(10);
     expect(workspace).toContain('engineVersion: BOQ_ENGINE_VERSION,');
     expect(workspace).toContain(
       '(generator.engineVersion ?? 1) >= BOQ_ENGINE_VERSION',

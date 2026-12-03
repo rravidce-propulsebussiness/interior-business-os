@@ -8,6 +8,8 @@ import {
   parseBars,
   type DesignColumnType,
   normalizeColumnBbs,
+  columnDevelopmentUnroundedMm,
+  columnLapConditionFactor,
 } from '@business-os/core/construction-boq';
 
 export function BoqColumnSpliceMethod({
@@ -139,6 +141,12 @@ export function BoqColumnFormulas({
   const fy = Number(steelGrade?.match(/\d+/)?.[0] ?? 0);
   const laps = diameters.map((dia) => ({
     dia,
+    development: columnDevelopmentUnroundedMm(dia, concreteGrade, fy),
+    factor: columnLapConditionFactor(
+      dia,
+      coverMm + column.tieDia,
+      column.bbs?.lapConditionFactor,
+    ),
     mm: columnTensionLapMm(
       dia,
       concreteGrade,
@@ -182,13 +190,21 @@ export function BoqColumnFormulas({
           <thead>
             <tr>
               <th>Bar diameter</th>
+              <th>Development Ld (mm)</th>
+              <th>Lap condition factor</th>
               <th>Calculated minimum lap</th>
             </tr>
           </thead>
           <tbody>
-            {laps.map(({ dia, mm }) => (
+            {laps.map(({ dia, mm, development, factor }) => (
               <tr key={dia}>
                 <td>Ø{dia} mm</td>
+                <td>
+                  {development === undefined
+                    ? 'Pending grades'
+                    : Number(development.toFixed(3))}
+                </td>
+                <td>{factor}×</td>
                 <td>
                   {mm === undefined
                     ? 'Needs concrete and steel grades'
@@ -235,6 +251,11 @@ export function BoqColumnFormulas({
 }
 
 const automaticFields = [
+  [
+    'effectiveDepthMm',
+    'Column effective depth d',
+    'Overall column depth − cover to longitudinal bar centre; used for the 2d exclusion',
+  ],
   ['footingBottomDepthMm', 'Depth to footing bottom', 'Site foundation depth'],
   [
     'meshOffsetMm',
