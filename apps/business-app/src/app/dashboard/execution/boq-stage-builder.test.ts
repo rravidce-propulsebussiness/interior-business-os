@@ -808,7 +808,7 @@ describe('independent column stage editors and actionable checks', () => {
         },
       ],
     );
-    expect(html).toContain('Column checks — action needed');
+    expect(html).toContain('Column estimate notes');
     expect(html).toContain('END-OF-DIAGNOSTIC');
     expect(html).toContain('/dashboard/quotations/source-quote');
     expect(html).toContain('Open quotation steel specification');
@@ -889,4 +889,60 @@ it('renders cut pieces separately from stock rods in the stage BBS table', () =>
   expect(html).toContain('<td>6</td>');
   expect(html).toContain('<td>3500</td>');
   expect(html).toContain('Cut per piece (mm)');
+});
+
+it('includes provisional main steel in BOQ totals and distinguishes allowances from a fabrication schedule', () => {
+  const html = renderToStaticMarkup(
+    createElement(BoqStageBuilder, {
+      ...base,
+      initialEditor: { stage: 'Foundation', category: 'columns' },
+      lines: [
+        {
+          id: 'estimated-cols',
+          section: 'Foundation',
+          kind: 'quote-columns',
+          name: 'Foundation columns',
+          inputs: {},
+          outputs: [
+            {
+              name: '16 mm TMT',
+              material: 'steel',
+              quantity: 4,
+              unit: 'rod',
+              rate: 1000,
+            },
+          ],
+          columnCuts: [
+            {
+              stage: 0,
+              diameter: 16,
+              lengthMm: 5000,
+              count: 6,
+              mark: 'C1-ALLOWANCE',
+              estimated: true,
+            },
+          ],
+          issues: [
+            {
+              code: 'outgoing_lap_estimate',
+              severity: 'warning',
+              stage: 'Foundation',
+              column: 'C1',
+              field: 'splice',
+              message:
+                'BOQ includes main steel; splice positions remain unresolved.',
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  expect(html).toContain('BOQ calculated — layout notes');
+  expect(html).toContain('Foundation column steel quantity allowances');
+  expect(html).toContain('Length allowance per piece (mm)');
+  expect(html).toContain('BOQ estimate — layout unresolved');
+  expect(html).toContain('Total Stage Cost');
+  expect(html).not.toContain('main steel pending');
+  expect(html).not.toContain('Calculated subtotal — incomplete');
+  expect(html).not.toContain('Foundation column bar bending schedule');
 });
