@@ -31,6 +31,7 @@ export type CutlistPanel = {
   material: string;
   thickness: number;
   edge: string;
+  edgeBanding: EdgeBandingDetails;
   grain: 'length' | 'width' | 'free' | 'none';
   innerLaminate: string;
   innerLaminateThickness: number;
@@ -46,6 +47,12 @@ export type CutlistPanel = {
   hardwareItems: HardwareInstruction[];
   machining: MachiningOperation[];
 };
+
+export type EdgeBandSide = 'L1' | 'L2' | 'W1' | 'W2';
+export type EdgeBandingDetails = Record<
+  EdgeBandSide,
+  { material: string; thickness: number }
+>;
 
 export type CutlistBuildOptions = {
   unitVariant:
@@ -131,6 +138,7 @@ export type CutlistBuildOptions = {
   edgeBandThickness: number;
   edgeBandingPreset: 'all' | 'lengths' | 'widths' | 'none';
   edgeBandingMaterial: string;
+  edgeBandingSideMaterials: Record<EdgeBandSide, string>;
   groovePreset:
     'none' | 'groove' | 'groove-2side' | 'half-groove' | 'groove-side';
   grooveDepth: number;
@@ -263,6 +271,9 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   edgeBandThickness: 0.8,
   edgeBandingPreset: 'all',
   edgeBandingMaterial: 'edge band',
+  edgeBandingSideMaterials: {
+    L1: 'edge band', L2: 'edge band', W1: 'edge band', W2: 'edge band',
+  },
   groovePreset: 'none',
   grooveDepth: 8,
   grooveWidth: 4,
@@ -397,6 +408,10 @@ export function resolveCutlistOptions(
       ...DEFAULT_CUTLIST_OPTIONS.panelClearanceRules,
       ...buildOptions.panelClearanceRules,
     },
+    edgeBandingSideMaterials: {
+      ...DEFAULT_CUTLIST_OPTIONS.edgeBandingSideMaterials,
+      ...buildOptions.edgeBandingSideMaterials,
+    },
   };
   return options.matchLaminateSides
     ? {
@@ -445,25 +460,46 @@ function resolvePanelGrain(
   return rule;
 }
 
-function edgeDetail(
-  panelName: string,
-  edge: string,
-  options: CutlistBuildOptions,
-) {
-  if (edge === 'No edge band' || options.edgeBandingPreset === 'none')
-    return edge;
-  if (edge === 'Polished edge') return edge;
-  const isBack = panelName.toLowerCase().includes('back panel');
-  if (isBack) return 'No edge band';
-  const sides =
-    options.edgeBandingPreset === 'all'
-      ? ['L1', 'L2', 'W1', 'W2']
-      : options.edgeBandingPreset === 'lengths'
-        ? ['L1', 'L2']
-        : ['W1', 'W2'];
-  return `${options.edgeBandThickness} mm ${options.edgeBandingMaterial} · ${sides.join('/')}`;
+function edgeDetail(panelName: string, edge: string, options: CutlistBuildOptions) {
+  const details = edgeBandingDetails(panelName, edge, options);
+  const groups = new Map<string, { sides: EdgeBandSide[]; material: string; thickness: number }>();
+  (Object.entries(details) as [EdgeBandSide, EdgeBandingDetails[EdgeBandSide]][]).forEach(
+    ([side, value]) => {
+      if (value.material === 'No edge band') return;
+      const key = value.material + '|' + value.thickness;
+      const group = groups.get(key) ?? { sides: [], material: value.material, thickness: value.thickness };
+      group.sides.push(side);
+      groups.set(key, group);
+    },
+  );
+  const entries = [...groups.values()].map((group) =>
+    group.sides.join('/') + ' ' + group.material + ' (' + group.thickness + ' mm)',
+  );
+  return entries.length ? entries.join(' · ') : 'No edge band';
 }
 
+function edgeBandingDetails(
+  panelName: string, edge: string, options: CutlistBuildOptions,
+): EdgeBandingDetails {
+  const noBand = { material: 'No edge band', thickness: 0 };
+  if (edge === 'No edge band' || options.edgeBandingPreset === 'none')
+    return { L1: noBand, L2: noBand, W1: noBand, W2: noBand };
+  if (edge === 'Polished edge') {
+    const polished = { material: edge, thickness: 0 };
+    return { L1: polished, L2: polished, W1: polished, W2: polished };
+  }
+  const isBack = panelName.toLowerCase().includes('back panel');
+  const sides: EdgeBandSide[] = options.edgeBandingPreset === 'all'
+    ? ['L1', 'L2', 'W1', 'W2']
+    : options.edgeBandingPreset === 'lengths' ? ['L1', 'L2'] : ['W1', 'W2'];
+  return (['L1', 'L2', 'W1', 'W2'] as EdgeBandSide[]).reduce((result, side) => {
+    result[side] = isBack || !sides.includes(side) ? noBand : {
+      material: options.edgeBandingSideMaterials[side] || options.edgeBandingMaterial,
+      thickness: options.edgeBandThickness,
+    };
+    return result;
+  }, {} as EdgeBandingDetails);
+}
 function shutterOptionsFor(options: CutlistBuildOptions) {
   if (!options.shutterFinishSeparate) return options;
   return resolveCutlistOptions({
@@ -506,6 +542,7 @@ function applyShutterFinish(
       innerLaminateThickness: shutterOptions.innerLaminateThickness,
       outerLaminateThickness: shutterOptions.outerLaminateThickness,
       edge: edgeDetail(row.panel, row.edge, shutterOptions),
+      edgeBanding: edgeBandingDetails(row.panel, row.edge, shutterOptions),
     };
   });
 }
@@ -553,6 +590,7 @@ export function createCutlistPanel(
       : `${options.plyThickness} mm ${options.carcassMaterial}`,
     thickness: isBackPanel ? options.backPanelThickness : options.plyThickness,
     edge: edgeDetail(name, edge, options),
+    edgeBanding: edgeBandingDetails(name, edge, options),
     grain: isBackPanel
       ? 'none'
       : (grain ?? resolvePanelGrain(item.key, code, options)),
@@ -1066,6 +1104,7 @@ export function cutlistPanels(
         ? options.backPanelThickness
         : options.plyThickness,
       edge: edgeDetail(name, edge, options),
+      edgeBanding: edgeBandingDetails(name, edge, options),
       grain:
         name === 'Back panel'
           ? 'none'
