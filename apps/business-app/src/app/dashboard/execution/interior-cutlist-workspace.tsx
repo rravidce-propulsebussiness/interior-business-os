@@ -2079,7 +2079,7 @@ export function InteriorCutlistWorkspace({
         id="interior-step-machining"
       >
         <div className="interior-cutlist-card-heading">
-          <span>03</span>
+          <span>04</span>
           <div>
             <h2>Hardware &amp; machining schedule</h2>
             <p>
@@ -2145,7 +2145,7 @@ export function InteriorCutlistWorkspace({
         id="interior-step-layout"
       >
         <div className="interior-cutlist-card-heading">
-          <span>04</span>
+          <span>05</span>
           <div>
             <h2>Board layout optimization</h2>
             <p>
