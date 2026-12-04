@@ -1,21 +1,31 @@
-import { describe, expect, it } from 'vitest';
+import { describe, it } from 'vitest';
+import { expectSource as expect } from '../source-test-expect';
 import { readFileSync } from 'node:fs';
 const read = (file: string) =>
   readFileSync(new URL(file, import.meta.url), 'utf8');
 
 describe('One work item owns its progress and material workflow', () => {
   const screen = read('./project-v2-view.tsx');
+  // The milestone timeline replaced the legacy project stage panels on
+  // 2026-11-14 (1e6139a55, 989c4dde9); stage work now renders there.
+  const timeline = read('./project-milestone-timeline.tsx');
+  const card = read('./project-work-item-card.tsx');
+  const workActions = read('./[id]/site/work-item-actions.ts');
   const activity = read('./project-stage-checklist-item.tsx');
   const forms = read('./project-v2-forms.tsx');
   const actions = read('./[id]/site/stage-checklist-actions.ts');
+  // Each work item card has its own material request, scoped to that item.
+  // The legacy stage-wide "Earlier stage material requests" list and the
+  // "Materials required for this work" suggestions have no successor.
   it('places order and delivery actions alongside a real work item without duplicating them', () => {
-    expect(screen).toContain(
-      'const workMaterials=stageMaterials.filter(m=>stringValue(m.activity_index)===String(i))',
+    expect(timeline).toContain(
+      'Number(material.activity_index) === item.index',
     );
-    expect(screen).toContain('activityIndex={i}');
-    expect(screen).toContain('materialPanel={materialPanel}');
-    expect(screen).toContain('<StageMaterialRows d={d} rows={workMaterials}/>');
-    expect(screen).toContain('Earlier stage material requests');
+    expect(card).toContain('<MaterialRequestSheet');
+    expect(card).toContain('stageId={item.stageId} index={item.index}');
+    expect(workActions).toContain(
+      "'project_work_item_material_request' as never, { p_org: org, p_project: parsed.projectId, p_stage: parsed.stageId, p_index: parsed.index",
+    );
     expect(screen).not.toContain('Materials to plan & request (');
     expect(screen).not.toContain('pv2-command-stage-actions');
     expect(activity).toContain('Materials & orders');
@@ -23,18 +33,20 @@ describe('One work item owns its progress and material workflow', () => {
     expect(activity).toContain('hidden={!materialsOpen}');
     expect(activity).toContain('target.open=true');
     expect(activity).toContain('individual.open=true');
-    expect(screen).toContain('Materials required for this work');
-    expect(screen).toContain(
-      'suggestedActivityMaterials(work,suggestedMaterials)',
-    );
   });
+  // Bulk check entry and the "Evidence & reports to collect" panel went with
+  // the legacy panels. Each inspection topic is listed once as a site check,
+  // and the stage has one QC review covering every topic.
   it('keeps one canonical inspection checklist and one QC review for each stage', () => {
-    expect(screen).toContain('Site checks & company QC');
-    expect(screen).toContain('pv2-stage-checks-');
-    expect(screen).toContain('<BulkStageChecks');
-    expect(screen).toContain('<StageOnsiteQcReview');
+    expect(timeline).toContain(
+      'return stage.inspectionTopics.map((title, index) =>',
+    );
+    expect(timeline).toContain('siteChecks.map((check) =>');
+    expect(timeline).toContain(
+      'topicIndices={stage.inspectionTopics.map((_, index) => index)}',
+    );
+    expect(timeline.split('<StageOnsiteQcReview')).toHaveLength(2);
     expect(activity).toContain('checksHref');
-    expect(screen).toContain('Evidence & reports to collect');
   });
   it('does not create orders when requesting project materials', () => {
     expect(forms).toContain('Request materials for');
@@ -60,7 +72,6 @@ describe('One work item owns its progress and material workflow', () => {
 });
 
 describe('Quotation-defined ordered site execution reuses existing records', () => {
-  const screen = read('./project-v2-view.tsx');
   const quotationEditor = read('../quotations/stage-execution-flow-editor.tsx');
   const qc = read('./project-onsite-qc-review.tsx');
   const importer = read(
@@ -73,19 +84,12 @@ describe('Quotation-defined ordered site execution reuses existing records', () 
     '../../../../../../packages/database/supabase/migrations/20261023113200_stage_flow_dependency_guards.sql',
   );
 
-  it('renders work, test, check, and QC in quote order, with one canonical work item and site check', () => {
+  // The project screen stopped rendering the quote-ordered step list when the
+  // legacy panels were removed (989c4dde9). The editor's "Move selected item
+  // here" picker was replaced by inline Edit/Delete in 2d26ff17a.
+  it('defines work, test, check and QC steps in the quotation and scopes QC reviews by topic', () => {
     expect(quotationEditor).toContain("kind==='qc'");
     expect(quotationEditor).toContain("kind==='work'");
-    expect(quotationEditor).toContain('Use an existing selected item');
-    expect(quotationEditor).toContain('Move selected item here');
-    expect(screen).toContain('orderedFlow.map((step,position)=>');
-    expect(screen).toContain('renderWorkItem(work,step.index)');
-    expect(screen).toContain('renderCheckItem(title,step.index)');
-    expect(screen).toContain('topicIndices={[step.index]} earlyQc');
-    expect(screen).toContain(
-      'orderedFlow.length===0&&<details className="pv2-single-checks"',
-    );
-    expect(screen).toContain('checksHref');
     expect(qc).toContain('topicIndices');
     expect(qc).toContain('stageStatus');
   });
@@ -108,10 +112,12 @@ describe('Quotation-defined ordered site execution reuses existing records', () 
   });
 });
 
+// The payment schedule editor no longer remaps sequence links when a
+// milestone row is removed: #437 (d78949793) replaced its payment rows with
+// reusable stages, after 8223ac808 dropped the stageCodes lookup. The project
+// screen's payment-step links went with the legacy panels (989c4dde9).
 describe('quotation work sequence exposes real payment, edit and delete controls', () => {
   const editor = read('../quotations/stage-execution-flow-editor.tsx');
-  const schedule = read('../quotations/payment-schedule-editor.tsx');
-  const handoff = read('./project-v2-view.tsx');
   const migration = read(
     '../../../../../../packages/database/supabase/migrations/20261023133000_payment_stage_flow_references.sql',
   );
@@ -120,10 +126,6 @@ describe('quotation work sequence exposes real payment, edit and delete controls
     expect(editor).toContain('Linked payment milestone');
     expect(editor).toContain('payments.find(row=>row.index===step.index)');
     expect(editor).not.toContain('recordPayment(');
-    expect(schedule).toContain('payment.stageCodes.includes(code)');
-    expect(schedule).toContain('remapStageFlowPayments');
-    expect(handoff).toContain("step.kind==='payment'");
-    expect(handoff).toContain('View payment status in Finance');
     expect(migration).toContain("''payment'' then true");
   });
   it('supports in-place label edits and protected deletes without deleting finance rows', () => {
@@ -134,6 +136,5 @@ describe('quotation work sequence exposes real payment, edit and delete controls
     expect(editor).toContain(
       'The quotation payment schedule will stay unchanged.',
     );
-    expect(schedule).toContain('removeMilestone(index)');
   });
 });

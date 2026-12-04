@@ -29,7 +29,9 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node --test scripts/automation-email.test.mjs scripts/hostinger-deployment.test.mjs scripts/client-asset-integrity.test.mjs scripts/crm-unified-workspace.test.mjs scripts/lead-date-range.test.mjs
+      - run: node --test scripts/automation-email.test.mjs scripts/hostinger-deployment.test.mjs scripts/client-asset-integrity.test.mjs scripts/crm-unified-workspace.test.mjs scripts/lead-date-range.test.mjs scripts/check-vitest-collection.test.mjs
+      - name: Check that every test file named in a vitest run step is collected
+        run: node scripts/check-vitest-collection.mjs
       - run: node --test infra/cloudflare/public-company-sites/worker.test.mjs
       - run: pnpm test:acceptance
       - run: pnpm security:dependency

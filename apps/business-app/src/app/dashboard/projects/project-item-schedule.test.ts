@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it } from 'vitest';
+import { expectSource as expect } from '../source-test-expect';
 import { readFileSync } from 'node:fs';
 import { forecastWork } from './project-work-forecast';
 import { offsetPlanDate } from './project-schedule-dates';
@@ -7,6 +8,9 @@ const read = (name: string) =>
   readFileSync(new URL(name, import.meta.url), 'utf8');
 const component = read('./project-item-schedule.tsx');
 const view = read('./project-v2-view.tsx');
+// The milestone timeline replaced the legacy project stage panels on
+// 2026-11-14 (1e6139a55, 989c4dde9) and now renders the stage item editors.
+const timeline = read('./project-milestone-timeline.tsx');
 const data = read('./project-v2-data.ts');
 const action = read('./[id]/site/stage-schedule-actions.ts');
 const migration = read(
@@ -19,7 +23,9 @@ describe('Fast planned-date shortcuts for every stage item', () => {
       expect(component).toContain(label);
     expect(component).toContain('setStart(today);setFinish(today)');
     expect(component).toContain('setFinish(offsetPlanDate(today,6))');
-    expect(view).toContain('planningMode={planningMode}');
+    expect(timeline).toContain(
+      "planningMode={role === 'engineer' ? 'site' : 'full'}",
+    );
     expect(component).not.toContain('complete this work automatically');
   });
   it('preserves calendar dates across month and year boundaries', () => {
@@ -33,28 +39,30 @@ describe('Fast planned-date shortcuts for every stage item', () => {
   });
 });
 describe('Existing project stage item dates, no second execution system', () => {
-  it('keeps one date editor on work/check, tests, materials and company QC across every stage', () => {
-    expect(view).toContain('const planFor=(stageId:string');
-    expect(view).toContain(
-      'stage.activities.map((work,i)=>renderWorkItem(work,i)',
+  // The timeline plans work items and site checks. Planned dates for
+  // materials, tests and QC, and the "Upcoming planned work" list, belonged to
+  // the removed legacy panels and have no successor.
+  it('keeps one date editor on work items and site checks across every stage', () => {
+    expect(timeline).toContain(
+      'itemPlanKey(plan.stageId, plan.kind, plan.index)',
     );
-    expect(view).toContain('schedule={planFor(stage.id,');
-    expect(view).toContain('kind="material"');
-    expect(view).toContain('orderedFlow.length===0&&plannedMaterials.length>0');
-    expect(view).toContain('pv2-legacy-material-planning');
-    expect(view).toContain('Plan material delivery dates');
-    expect(view).toContain('kind="material" index={i} title={material}');
-    expect(view).toContain('Procurement, delivery updates');
-    expect(view).toContain('kind="qc"');
-    expect(view).toContain("step.kind==='test'?'test':'check'");
-    expect(view).toContain('scheduleKind={kind}');
+    expect(timeline).toContain(
+      "itemPlanKey(item.stage.id, 'work', item.index)",
+    );
+    expect(timeline).toContain('kind="work" index={item.index}');
+    expect(timeline).toContain("itemPlanKey(stage.id, 'check', check.index)");
+    expect(timeline).toContain('scheduleKind="check"');
     expect(read('./project-stage-checklist-item.tsx')).toContain(
       'kind={scheduleKind??kind}',
     );
-    expect(view).toContain('Upcoming planned work');
-    expect(view).toContain('canPlan={canPlan&&!complete}');
     expect(component).toContain('Planned start');
     expect(component).toContain('Planned finish');
+  });
+  it('keeps the planned dates of a finished stage unchanged', () => {
+    expect(timeline).toContain('canPlan && !isComplete(stageStatusFor(stage))');
+    expect(timeline).toContain('canPlan={canPlanStage(item.stage)}');
+    expect(timeline).toContain('canPlan={canPlanStage(stage)}');
+    expect(timeline).not.toContain('canPlan={canPlan}');
   });
   it('saves planned date ranges without performing work completion, QC approval or finance commands', () => {
     expect(action).toContain("rpc('project_stage_item_schedule_save'");
@@ -106,8 +114,14 @@ describe('Automatic project work forecast and owner/engineer schedule boundaries
     expect(limits).not.toContain('p_start<v_today or p_finish>v_today+1');
     expect(component).toContain("planningMode==='site'");
     expect(component).not.toContain('max={maximum}');
-    expect(view).toContain('planningMode={planningMode} today={todayInIndia}');
-    expect(view).toContain('Today, tomorrow and delayed items appear');
+    expect(timeline).toContain(
+      "planningMode={role === 'engineer' ? 'site' : 'full'} today={today}",
+    );
+    expect(timeline).toContain("const zone = 'Asia/Kolkata'");
+    expect(timeline).toContain('const today = dayKey(new Date())');
+    expect(timeline).toContain('No work scheduled for today.');
+    expect(timeline).toContain('No work scheduled for tomorrow.');
+    expect(timeline).toContain('behind the original baseline');
   });
   it('calculates actual physical work completion and detects late items without approving QC', () => {
     const stages = [
@@ -161,8 +175,9 @@ describe('Automatic project work forecast and owner/engineer schedule boundaries
       originalFinish: '2026-10-26',
     });
     expect(result.forecastFinish).toBe('2026-11-03');
+    // The header still reports recorded physical work. The "Indicative finish
+    // at current recorded pace" line went with the legacy panels (989c4dde9).
     expect(view).toContain('Recorded physical work');
-    expect(view).toContain('Indicative finish at current recorded pace');
   });
   it('shows ahead of plan for work completed before its planned finish', () => {
     const stages = [{ id: 'a', activities: ['Site marking', 'Excavation'] }];
@@ -295,15 +310,16 @@ describe('Visible schedules in every collapsed project stage', () => {
       hasWorkToday: false,
     });
   });
-  it('shows planned range in existing stage summary, including future-stage overlap', () => {
-    expect(view).toContain(
-      'const stagePlan=stagePlanPreview(d.itemPlans,stage.id,todayInIndia)',
+  // Each collapsed timeline stage shows its saved plan next to the automatic
+  // baseline. The legacy "Scheduled today", "Overlaps another stage" and
+  // "Work dates not planned" chips were removed with the legacy panels.
+  it('shows the saved planned range in each collapsed stage summary', () => {
+    expect(timeline).toContain('const range = windowFor(stage)');
+    expect(timeline).toContain(
+      'plan.stageId === stage.id && plan.plannedStart && plan.plannedFinish',
     );
-    expect(view).toContain("className={'pv2-stage-schedule-summary '");
-    expect(view).toContain('Scheduled today');
-    expect(view).toContain('Overlaps another stage');
-    expect(view).toContain('Work dates not planned');
-    const css = read('./project-v2.css');
-    expect(css).toContain('.pv2-stage-schedule-summary');
+    expect(timeline).toContain('Current plan: {displayDay(range.start)}');
+    const css = read('./project-milestone-timeline.css');
+    expect(css).toContain('.pmt-current-date');
   });
 });

@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it } from 'vitest';
+import { expectSource as expect } from '../../source-test-expect';
 import { readFileSync } from 'node:fs';
 import {
   mapRequirementField,
@@ -87,12 +88,14 @@ describe('Removed lead field settings preserve existing Leads functionality', ()
         service: null,
       },
     ];
+    // Questions are listed by display order, then by name (as in
+    // applicableFields). Every fixture shares sortOrder 0, so names decide.
     expect(
       quickRequirementFields(fields, 'construction').map((item) => item.key),
-    ).toEqual(['site_road_width', 'common_note']);
+    ).toEqual(['common_note', 'site_road_width']);
     expect(
       quickRequirementFields(fields, 'interior').map((item) => item.key),
-    ).toEqual(['interior_material_choice', 'common_note']);
+    ).toEqual(['common_note', 'interior_material_choice']);
   });
   it('keeps stable names and dropdown data intact for existing fields', () => {
     const mapped = mapRequirementField({

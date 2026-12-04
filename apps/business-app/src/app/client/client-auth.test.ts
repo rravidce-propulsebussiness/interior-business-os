@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, it } from 'vitest';
+import { expectSource as expect } from '../dashboard/source-test-expect';
 import { readFileSync, existsSync } from 'node:fs';
 const load = (path: string) =>
   readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -53,7 +54,16 @@ describe('Client auth uses one readable, mobile friendly design', () => {
     expect(proxy).toContain(
       'new URL(routing.redirect, publicAuthOrigin(request.url))',
     );
-    expect(proxy).not.toContain('request.nextUrl.clone()');
+    // Browser redirects must not be built from request.nextUrl, which is the
+    // internal listener behind Hostinger. The public-site rewrite may clone
+    // it: rewrites stay server-side. Keep the guarded redirect the only one.
+    const redirect = proxy.slice(
+      proxy.indexOf('if (routing.redirect)'),
+      proxy.indexOf('if (routing.scope)'),
+    );
+    expect(redirect).toContain('NextResponse.redirect(url, 307)');
+    expect(redirect).not.toContain('request.nextUrl.clone()');
+    expect(proxy.split('NextResponse.redirect(')).toHaveLength(2);
     expect(callback).toContain('const origin = publicAuthOrigin(request.url)');
   });
   it('returns client Google sign in and email verification to /client only', () => {

@@ -478,7 +478,7 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
           index={item.index}
           title={item.title}
           item={p}
-          canPlan={canPlan}
+          canPlan={canPlanStage(item.stage)}
           baselineStart={baseline}
           baselineFinish={baseline}
           planningMode={role === 'engineer' ? 'site' : 'full'}
@@ -697,6 +697,10 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
         checks.length > 0 && checks.every((check) => isComplete(check.status)),
     });
   };
+  // A finished stage keeps the dates it was planned with; only open stages
+  // can be re-planned.
+  const canPlanStage = (stage: Stage) =>
+    canPlan && !isComplete(stageStatusFor(stage));
   const stageDisplayStatusFor = (stage: Stage) =>
     displayStageQcStatus(
       stageStatusFor(stage),
@@ -812,7 +816,7 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
                     photos={stagePhotos}
                     canEdit={canWork}
                     schedule={plan}
-                    canPlan={canPlan}
+                    canPlan={canPlanStage(stage)}
                     scheduleKind="check"
                     baselineStart={checkBaselineDate(
                       stage,
