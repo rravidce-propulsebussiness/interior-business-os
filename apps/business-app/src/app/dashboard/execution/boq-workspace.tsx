@@ -109,7 +109,7 @@ type Generator = {
 };
 /** Bump when the quotation generator adds or reprices generated lines, so
  * saved BOQs regenerate once on edit (manual items and edits are kept). */
-const BOQ_ENGINE_VERSION = 13;
+const BOQ_ENGINE_VERSION = 14;
 type SavedLine = {
   id: string;
   name: string;
@@ -795,6 +795,7 @@ export function BoqWorkspace({
       counts: countsForGeneration,
       design: genDesign,
       splitBeamSlab: measuredOnly,
+      stageRoofMembers: true,
       stageColumns: true,
       measuredFinishes: true,
       requireConfirmedCounts: legacyCountsNeedReview,

@@ -1396,6 +1396,11 @@ describe('entering the drawings by hand', () => {
       },
     };
     const legacy = generateQuotationBoq({ details: quote(), design });
+    const roofOnly = generateQuotationBoq({
+      details: quote(),
+      design,
+      stageRoofMembers: true,
+    });
     const separated = generateQuotationBoq({
       details: quote(),
       design,
@@ -1433,7 +1438,52 @@ describe('entering the drawings by hand', () => {
       expect(rods([...beams, ...slabs])).toBe(rods(original));
       expect(slabs[0]!.name).not.toContain('beams');
       expect(beams[0]!.name).toContain('beams');
+      const withoutIds = (items: typeof legacy.lines) =>
+        items.map((item) => ({ ...item, id: '' }));
+      expect(
+        withoutIds(
+          roofOnly.lines.filter(
+            (item) => item.section === section && item.kind === 'quote-beams',
+          ),
+        ),
+      ).toEqual(withoutIds(beams));
     }
+    // Updating old stage cards must not migrate foundation, masonry or stairs.
+    const outsideRoof = (items: typeof legacy.lines) =>
+      items
+        .filter((item) => !['quote-beams', 'quote-slab'].includes(item.kind))
+        .map((item) => ({ ...item, id: '' }));
+    expect(outsideRoof(roofOnly.lines)).toEqual(outsideRoof(legacy.lines));
+    const withFloorColumns = generateQuotationBoq({
+      details: quote(),
+      design: {
+        ...design,
+        columns: [
+          ...design.columns,
+          ...design.columns.map((column) => ({
+            ...column,
+            stage: 'Ground Floor',
+          })),
+          ...design.columns.map((column) => ({
+            ...column,
+            stage: 'First Floor',
+          })),
+        ],
+      },
+      stageColumns: true,
+      stageRoofMembers: true,
+    });
+    const foundation = (items: typeof legacy.lines) =>
+      items
+        .filter(
+          (item) =>
+          item.section === 'Foundation' &&
+          !['quote-columns', 'quote-binding-wire'].includes(item.kind),
+        )
+        .map((item) => ({ ...item, id: '' }));
+    expect(foundation(withFloorColumns.lines)).toEqual(
+      foundation(roofOnly.lines),
+    );
     // The measured column engine now purchases actual cuts instead of legacy
     // half/third rods. Beam/slab equality above remains the invariant.
     const stockByDia = new Map<number, number>();
