@@ -1968,6 +1968,9 @@ export function InteriorCutlistWorkspace({
                           ? ' · Both-side colour matched'
                           : ''}
                       </small>
+                      <small>Fit: {row.fitMode ?? 'inner-to-inner'}</small>
+                      <small>Groove: {grooveText(row)}</small>
+                      <small>Machining: {operationText(row)}</small>
                     </td>
                     <td
                       className="interior-cutlist-table-action"
