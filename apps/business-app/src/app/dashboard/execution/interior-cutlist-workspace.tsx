@@ -2217,9 +2217,9 @@ export function InteriorCutlistWorkspace({
             </div>
             <b>{label.panel}</b>
             <strong>{label.dimensions}</strong>
-            <small>{label.material}</small>
+            <small>{label.material} · {label.thickness} mm</small>
             <small>
-              Fit: {label.fitMode ?? 'inner-to-inner'} · Finish: {label.finish}
+              {label.construction ?? 'box'} work · Fit: {label.fitMode ?? 'inner-to-inner'} · Finish: {label.finish}
             </small>
             <small className="interior-cutlist-label-edge-list">
               Edge bands:{' '}
