@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest';
+import { optimizeBoardLayout } from './board-optimizer';
+import { buildFactoryLabels } from './factory-labels';
+import { CUTLIST_ITEMS, cutlistPanels } from './interior-cutlist';
+import { interiorPanelSchema } from './interior-project-schema';
+import {
+  machiningNeedsReview,
+  panelOperations,
+  positionText,
+  prepareMachiningDraft,
+  resizeCutlistPanel,
+  validPosition,
+} from './panel-machining';
+
+const wardrobe = CUTLIST_ITEMS.find(({ key }) => key === 'wardrobe')!;
+const size = { width: 1200, height: 2100, depth: 450 };
+
+describe('factory machining review', () => {
+  it('proposes white-side drilling for both wardrobe verticals and flags it for review', () => {
+    const rows = cutlistPanels(wardrobe, size, 1, {
+      panelFitMode: 'outer-to-outer',
+    });
+    for (const code of ['WR-LV', 'WR-RV']) {
+      const panel = prepareMachiningDraft(
+        rows.find((row) => row.code === code)!,
+      );
+      const holes = panelOperations(panel);
+      expect(holes.map(({ code }) => code)).toEqual(['M1', 'M2', 'M3', 'M4']);
+      expect(
+        holes.every(({ op }) => op.surface === 'A' && validPosition(panel, op)),
+      ).toBe(true);
+      expect(machiningNeedsReview(panel)).toBe(true);
+    }
+  });
+
+  it('distinguishes top-panel thickness-edge holes and underside holes', () => {
+    const top = (fitMode: 'inner-to-inner' | 'outer-to-outer') =>
+      prepareMachiningDraft(
+        cutlistPanels(wardrobe, size, 1, { panelFitMode: fitMode }).find(
+          (row) => row.code === 'WR-TOP',
+        )!,
+      );
+    expect(
+      panelOperations(top('inner-to-inner')).map(({ op }) => op.surface),
+    ).toEqual(['W1', 'W2']);
+    expect(
+      panelOperations(top('outer-to-outer')).map(({ op }) => op.surface),
+    ).toEqual(['A', 'A']);
+  });
+
+  it('round-trips the reviewed position and preserves its axes on a rotated board label', () => {
+    const panel = prepareMachiningDraft(
+      cutlistPanels(wardrobe, size, 1).find(({ code }) => code === 'WR-LV')!,
+    );
+    const reviewed = interiorPanelSchema.parse({
+      ...panel,
+      grain: 'free',
+      machiningReviewed: true,
+    });
+    const board = { key: 'test', label: 'Test', length: 500, width: 2200 };
+    const layouts = optimizeBoardLayout([reviewed], board);
+    expect(layouts[0]?.placements[0]?.rotated).toBe(true);
+    const [label] = buildFactoryLabels(layouts);
+    expect(label?.dimensions).toBe('2100 × 450 × 18 mm');
+    expect(machiningNeedsReview(label!)).toBe(false);
+    expect(positionText(label!, label!.machining[0]!)).toContain(
+      'A · X 80 Y 80',
+    );
+    expect(positionText(label!, label!.machining[0]!)).toContain('0: W1 × L1');
+    const resized = resizeCutlistPanel(reviewed, 'length', 2050);
+    expect(machiningNeedsReview(resized)).toBe(true);
+    expect(resized.edgeBanding.L1.dimension).toBe(2050);
+  });
+});

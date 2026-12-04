@@ -9,6 +9,9 @@ export type BoardSize = {
 export type BoardPlacement = {
   id: string;
   sourcePanelId: string;
+  panelLength: number;
+  panelWidth: number;
+  machiningReviewed: boolean;
   board: number;
   x: number;
   y: number;
@@ -129,6 +132,9 @@ export function optimizeBoardLayout(
             target.placements.push({
               id: `${piece.panel.id}-${piece.copy}`,
               sourcePanelId: piece.panel.id,
+              panelLength: piece.panel.length,
+              panelWidth: piece.panel.width,
+              machiningReviewed: piece.panel.machiningReviewed ?? false,
               board: boardIndex + 1,
               x: trim + shelf.used,
               y: trim + shelf.y,
@@ -180,6 +186,9 @@ export function optimizeBoardLayout(
           target.placements.push({
             id: `${piece.panel.id}-${piece.copy}`,
             sourcePanelId: piece.panel.id,
+            panelLength: piece.panel.length,
+            panelWidth: piece.panel.width,
+            machiningReviewed: piece.panel.machiningReviewed ?? false,
             board: boardIndex + 1,
             x: trim,
             y: trim + y,
@@ -232,6 +241,9 @@ export function optimizeBoardLayout(
       next.placements.push({
         id: `${piece.panel.id}-${piece.copy}`,
         sourcePanelId: piece.panel.id,
+        panelLength: piece.panel.length,
+        panelWidth: piece.panel.width,
+        machiningReviewed: piece.panel.machiningReviewed ?? false,
         board: boards.length,
         x: trim,
         y: trim,

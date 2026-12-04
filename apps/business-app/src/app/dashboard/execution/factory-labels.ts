@@ -7,6 +7,9 @@ export type FactoryLabel = {
   code: string;
   panel: string;
   dimensions: string;
+  length: number;
+  width: number;
+  machiningReviewed: boolean;
   board: number;
   material: string;
   thickness: number;
@@ -34,7 +37,10 @@ export function buildFactoryLabels(
       id: placement.id,
       code: placement.code,
       panel: placement.label,
-      dimensions: `${placement.length} × ${placement.width} × ${placement.thickness} mm`,
+      dimensions: `${placement.panelLength} × ${placement.panelWidth} × ${placement.thickness} mm`,
+      length: placement.panelLength,
+      width: placement.panelWidth,
+      machiningReviewed: placement.machiningReviewed,
       board: layout.board,
       material: placement.material,
       thickness: placement.thickness,

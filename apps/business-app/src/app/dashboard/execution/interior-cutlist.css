@@ -638,3 +638,67 @@
 .interior-cutlist-print-cutlist .interior-cutlist-actions,
 .interior-cutlist-print-cutlist .interior-cutlist-config-card,
 .interior-cutlist-print-cutlist .interior-cutlist-summary { display: none !important; }
+
+.interior-unit-review,
+.interior-machining-review {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--cutlist-line);
+  border-radius: 8px;
+}
+.interior-unit-review h2,
+.interior-unit-review h3 { margin: 0 0 8px; color: var(--cutlist-burgundy); }
+.interior-unit-review-grid {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(0, 3fr);
+  gap: 12px;
+}
+.interior-unit-draft-list,
+.interior-machining-operations { display: grid; align-content: start; gap: 8px; }
+.interior-unit-draft-list button { text-align: left; }
+.interior-unit-draft-list small { display: block; }
+.interior-machining-surface-bar { display: flex; flex-wrap: wrap; gap: 6px; }
+.interior-machining-review button[aria-pressed="true"],
+.interior-unit-review button[aria-pressed="true"] {
+  border-color: var(--cutlist-burgundy);
+  background: var(--cutlist-burgundy);
+  color: #fff;
+}
+.interior-machining-map {
+  display: grid;
+  gap: 5px;
+  color: var(--cutlist-burgundy);
+}
+.interior-machining-map svg { display: block; width: 100%; max-width: 660px; }
+.interior-machining-edges,
+.interior-machining-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr));
+  gap: 8px;
+}
+.interior-machining-operations > div { border-top: 1px solid var(--cutlist-line); padding-top: 8px; }
+.interior-machining-confirm { display: flex; align-items: center; gap: 8px; }
+.interior-machining-callouts { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.interior-machining-callouts svg { display: block; width: 100%; max-width: 320px; color: #241820; }
+.interior-machining-edge-editor summary { margin-bottom: 6px; }
+@media (max-width: 760px) {
+  .interior-unit-review-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media print {
+  .interior-cutlist-print-labels > .interior-cutlist-print-table,
+  .interior-cutlist-print-cutlist > .interior-cutlist-label-sheet,
+  .interior-cutlist-print-cutlist > .interior-cutlist-card { display: none !important; }
+  .interior-cutlist-print-labels > .interior-cutlist-label-sheet { display: block; }
+  .interior-cutlist-print-labels .interior-cutlist-label {
+    width: min(100%, var(--label-width, 62mm));
+    min-height: var(--label-height, 29mm);
+    box-sizing: border-box;
+    break-after: page;
+    padding: 2mm;
+    color: #111;
+    background: #fff;
+  }
+  .interior-cutlist-print-labels .interior-cutlist-label:last-child { break-after: auto; }
+}
