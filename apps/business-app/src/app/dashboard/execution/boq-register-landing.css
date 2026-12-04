@@ -245,3 +245,87 @@
     font-size: 13px;
   }
 }
+
+/* Create options (construction or interior BOQ). Moved from
+   interior-cutlist.css, which no longer carries register styles. */
+.boq-register-create-options {
+  display: grid;
+  gap: 18px;
+}
+.boq-register-create-heading {
+  display: grid;
+  gap: 4px;
+}
+.boq-register-create-heading h1 {
+  margin: 0;
+  color: #4b1722;
+  font-size: clamp(28px, 4vw, 42px);
+  letter-spacing: -0.04em;
+}
+.boq-register-create-heading span {
+  color: #7d5960;
+}
+.boq-register-create-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.boq-register-mode {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 15px;
+  min-height: 112px;
+  padding: 20px;
+  border: 1px solid #ecdeda;
+  border-radius: 18px;
+  background: #fffdfd;
+  color: #4e1e26;
+  box-shadow: 0 10px 24px rgb(98 28 29 / 7%);
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+}
+.boq-register-mode:hover {
+  border-color: #c65432;
+  transform: translateY(-1px);
+}
+.boq-register-mode:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.boq-register-mode-icon {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  border-radius: 13px;
+  background: #f8eae6;
+  color: #8d302b;
+  font-size: 25px;
+}
+.boq-register-mode strong,
+.boq-register-mode small {
+  display: block;
+}
+.boq-register-mode strong {
+  font-size: 17px;
+}
+.boq-register-mode small {
+  margin-top: 5px;
+  color: #7d5960;
+  line-height: 1.4;
+}
+.boq-register-mode b {
+  color: #aa4637;
+  font-size: 22px;
+}
+.boq-register-mode.interior {
+  border-color: #d7e7e5;
+  background: linear-gradient(120deg, #f7fcfb, #fffdfd);
+}
+@media (max-width: 760px) {
+  .boq-register-create-grid {
+    grid-template-columns: 1fr;
+  }
+}

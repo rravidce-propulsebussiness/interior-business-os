@@ -116,6 +116,12 @@
 .interior-cutlist-config-card {
   grid-column: 1 / -1;
 }
+/* Grid items default to min-width: auto; a long select option otherwise
+   widened the settings card past a phone screen. */
+.interior-cutlist-layout > *,
+.interior-cutlist-card > * {
+  min-width: 0;
+}
 .interior-cutlist-summary {
   grid-column: 2;
   grid-row: 1;
@@ -459,7 +465,7 @@
 }
 @media (max-width: 1050px) {
   .interior-cutlist-page { padding: 22px 16px 48px; }
-  .interior-cutlist-layout { grid-template-columns: 1fr; }
+  .interior-cutlist-layout { grid-template-columns: minmax(0, 1fr); }
   .interior-cutlist-config-card,
   .interior-cutlist-summary { grid-column: 1; grid-row: auto; }
   .interior-cutlist-summary { position: static; }

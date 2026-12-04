@@ -50,6 +50,18 @@
 .interior-hub-primary:hover {
   background: #88352b;
 }
+/* Inside the execution workspace, .execution-workspace button.erp-button
+   (execution-premium.css) outranks the rule above and drew these primary
+   actions as outline buttons. The cutlist palette sets the fill. */
+.execution-workspace .interior-hub-primary.erp-button {
+  border-color: var(--cutlist-burgundy, #a74731);
+  background: var(--cutlist-burgundy, #a74731);
+  color: #fff;
+}
+.execution-workspace .interior-hub-primary.erp-button:hover {
+  background: var(--cutlist-burgundy-dark, #88352b);
+  color: #fff;
+}
 .interior-hub-nav {
   display: flex;
   gap: 6px;

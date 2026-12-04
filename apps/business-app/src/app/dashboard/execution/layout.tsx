@@ -12,6 +12,7 @@ import './boq-structural-concrete-card.css';
 import './boq-wizard-flow.css';
 import './boq-compact-fixes.css';
 import './interior-cutlist.css';
+import './interior-boq-home.css';
 import './interior-hub.css';
 
 /**
