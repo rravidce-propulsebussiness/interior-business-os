@@ -40,9 +40,15 @@ const optionFields = Object.fromEntries(
                         )
                         .max(100),
                     )
-                  : z.object(
+                  : // Per-side maps hold numbers (clearances) or material
+                    // names (edgeBandingSideMaterials); each field keeps
+                    // the type of its default.
+                    z.object(
                       Object.fromEntries(
-                        Object.keys(value).map((field) => [field, number]),
+                        Object.entries(value).map(([field, fieldValue]) => [
+                          field,
+                          typeof fieldValue === 'string' ? text : number,
+                        ]),
                       ),
                     ),
   ]),
