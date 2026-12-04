@@ -2008,12 +2008,78 @@ export function InteriorCutlistWorkspace({
           </button>
         )}
       </section>}
+      {showProduction && panels.length > 0 && (
+        <section className="interior-cutlist-card interior-cutlist-panel-details" id="interior-step-panel-details">
+          <div className="interior-cutlist-card-heading">
+            <span>03</span>
+            <div>
+              <h2>Panel manufacturing details</h2>
+              <p>Every generated panel with its fit, four edge bands, groove/CNC operations, minifix drilling and hardware.</p>
+            </div>
+          </div>
+          <div className="interior-cutlist-panel-detail-list">
+            {panels.map((row) => (
+              <details className="interior-cutlist-panel-detail" key={row.id} open>
+                <summary>
+                  <strong>{row.code}</strong>
+                  <span>{row.panel}</span>
+                  <span>{row.length} × {row.width} mm · Qty {row.quantity}</span>
+                  <b>{row.fitMode ?? 'inner-to-inner'}</b>
+                </summary>
+                <div className="interior-cutlist-panel-detail-grid">
+                  <div>
+                    <h3>Edge bands</h3>
+                    <div className="interior-cutlist-panel-edge-list">
+                      {(['L1', 'L2', 'W1', 'W2'] as const).map((side) => {
+                        const edge = row.edgeBanding?.[side];
+                        return (
+                          <div key={side}>
+                            <b>{side}</b>
+                            <span>{edge?.dimension ?? 0} mm</span>
+                            <span>{edge?.material ?? 'No edge band'}</span>
+                            <small>{edge?.thickness ?? 0} mm · {edge?.code ?? '—'}</small>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div>
+                    <h3>Groove / CNC</h3>
+                    {row.machining.filter((operation) => operation.type === 'groove').map((operation, index) => (
+                      <p key={index}>
+                        <strong>{operation.operation}</strong> · {operation.face} face · X {operation.x} · Y {operation.y} mm · {operation.length ?? 0} L × {operation.depth ?? 0} D mm · {operation.tool ?? 'Router'} · Ref {operation.referenceEdge ?? '—'}
+                      </p>
+                    ))}
+                    {!row.machining.some((operation) => operation.type === 'groove') && <p>None</p>}
+                  </div>
+                  <div>
+                    <h3>Minifix / drilling</h3>
+                    {row.machining.filter((operation) => operation.operation.toLowerCase().includes('minifix')).map((operation, index) => (
+                      <p key={index}>
+                        <strong>{operation.operation}</strong> · {operation.face} face · X {operation.x} · Y {operation.y} mm · {operation.diameter ?? 0} mm · D {operation.depth ?? 0} mm · {operation.tool ?? 'Drill'}
+                      </p>
+                    ))}
+                    {!row.machining.some((operation) => operation.operation.toLowerCase().includes('minifix')) && <p>None</p>}
+                  </div>
+                  <div>
+                    <h3>Hardware / box</h3>
+                    <p><strong>{row.construction === 'frame' ? 'Frame work' : 'Box work'}</strong> · {row.hardware || 'Standard hardware'}</p>
+                    {(row.hardwareItems ?? []).map((item, index) => (
+                      <p key={index}>{item.name} × {item.quantity}<small>{item.notes}</small></p>
+                    ))}
+                  </div>
+                </div>
+              </details>
+            ))}
+          </div>
+        </section>
+      )}
       {showProduction && <section
         className="interior-cutlist-card interior-cutlist-table-card"
         id="interior-step-machining"
       >
         <div className="interior-cutlist-card-heading">
-          <span>03</span>
+          <span>04</span>
           <div>
             <h2>Hardware &amp; machining schedule</h2>
             <p>
@@ -2079,7 +2145,7 @@ export function InteriorCutlistWorkspace({
         id="interior-step-layout"
       >
         <div className="interior-cutlist-card-heading">
-          <span>04</span>
+          <span>05</span>
           <div>
             <h2>Board layout optimization</h2>
             <p>
