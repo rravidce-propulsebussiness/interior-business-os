@@ -1328,9 +1328,10 @@ body:has(.crm-leads-root) .crm-shared-navigation {
 .crm-integration-message {
   padding: 12px 15px;
   margin: 10px 0;
-  background: #edf5ff;
+  border: 1px solid #f6e0cf;
+  background: #fff8f1;
   border-radius: 9px;
-  color: #235eaa;
+  color: #6b4a3a;
 }
 .crm-integration-caption {
   font-size: 11px;

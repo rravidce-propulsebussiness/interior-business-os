@@ -471,10 +471,10 @@ export default async function OperationsPage({
                   style={{
                     background:
                       progress === null
-                        ? '#e4ecf7'
-                        : 'conic-gradient(#1768ed ' +
+                        ? '#f3e8e2'
+                        : 'conic-gradient(#fe5105 ' +
                           progress +
-                          '%, #e4ecf7 0)',
+                          '%, #f3e8e2 0)',
                   }}
                 >
                   <div>

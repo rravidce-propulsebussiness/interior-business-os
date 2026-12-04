@@ -19,6 +19,32 @@ export const text = (row: Record<string, unknown>, key: string) =>
     : typeof row[key] === 'number'
       ? String(row[key])
       : '';
+type Row = Record<string, unknown>;
+
+/** Field fallbacks shared by every finance record list. */
+export const recordFields = {
+  reference: (r: Row) =>
+    text(r, 'contract_number') ||
+    text(r, 'invoice_number') ||
+    text(r, 'payment_number') ||
+    text(r, 'receipt_number') ||
+    text(r, 'change_order_number') ||
+    text(r, 'request_number') ||
+    text(r, 'label') ||
+    text(r, 'name') ||
+    text(r, 'code') ||
+    'Draft / details',
+  party: (r: Row) =>
+    text(r, 'customer_name') || text(r, 'description') || text(r, 'reason'),
+  status: (r: Row) => text(r, 'effective_status') || text(r, 'status'),
+  amount: (r: Row) =>
+    text(r, 'current_contract_value') ||
+    text(r, 'total') ||
+    text(r, 'amount') ||
+    text(r, 'net_adjustment') ||
+    text(r, 'expected_amount'),
+  balance: (r: Row) => text(r, 'balance') || text(r, 'unallocated_amount'),
+};
 export function RecordList({
   entity,
   rows,
@@ -52,37 +78,15 @@ export function RecordList({
                   className="underline"
                   href={`/dashboard/finance/${entity}/${text(r, 'id')}`}
                 >
-                  {text(r, 'contract_number') ||
-                    text(r, 'invoice_number') ||
-                    text(r, 'payment_number') ||
-                    text(r, 'receipt_number') ||
-                    text(r, 'change_order_number') ||
-                    text(r, 'request_number') ||
-                    text(r, 'label') ||
-                    text(r, 'name') ||
-                    text(r, 'code') ||
-                    'Draft / details'}
+                  {recordFields.reference(r)}
                 </Link>
               </td>
+              <td className="p-3">{recordFields.party(r)}</td>
+              <td className="p-3">{recordFields.status(r)}</td>
               <td className="p-3">
-                {text(r, 'customer_name') ||
-                  text(r, 'description') ||
-                  text(r, 'reason')}
+                {text(r, 'currency')} {recordFields.amount(r)}
               </td>
-              <td className="p-3">
-                {text(r, 'effective_status') || text(r, 'status')}
-              </td>
-              <td className="p-3">
-                {text(r, 'currency')}{' '}
-                {text(r, 'current_contract_value') ||
-                  text(r, 'total') ||
-                  text(r, 'amount') ||
-                  text(r, 'net_adjustment') ||
-                  text(r, 'expected_amount')}
-              </td>
-              <td className="p-3">
-                {text(r, 'balance') || text(r, 'unallocated_amount')}
-              </td>
+              <td className="p-3">{recordFields.balance(r)}</td>
             </tr>
           ))}
         </tbody>

@@ -143,7 +143,9 @@ body {
     .team-search,
     .emp-search,
     .ush-search,
-    .rp-select-wrap
+    .rp-select-wrap,
+    .fw-input-wrap,
+    .qpl-search
   )
   :is(input, select) {
   border: 0 !important;
