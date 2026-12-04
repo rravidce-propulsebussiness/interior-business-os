@@ -985,12 +985,14 @@ export function BoqStageBuilder(props: Props) {
                 12,
               bars: `${drawing.settings?.plinthBeamBarCount ?? props.structuralSettings.plinthBeamBarCount ?? 6}-${drawing.settings?.plinthBeamBarDia ?? props.structuralSettings.plinthBeamBarDia ?? 12}`,
               stirrupDia:
-                drawing.settings?.plinthBeamStirrupDia ??
-                props.structuralSettings.plinthBeamStirrupDia ??
+                drawing.settings?.plinthBeamStirrupDia ||
+                props.structuralSettings.plinthBeamStirrupDia ||
+                props.structuralSettings.beamStirrupDia ||
                 8,
               stirrupSpacingIn:
-                drawing.settings?.plinthBeamStirrupSpacingIn ??
-                props.structuralSettings.plinthBeamStirrupSpacingIn ??
+                drawing.settings?.plinthBeamStirrupSpacingIn ||
+                props.structuralSettings.plinthBeamStirrupSpacingIn ||
+                props.structuralSettings.beamStirrupSpacingIn ||
                 6,
             },
           ]

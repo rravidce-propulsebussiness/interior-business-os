@@ -39,7 +39,11 @@ import {
 export * from './column-bbs';
 import { columnReferenceMatches } from './column-bbs-auto';
 export * from './column-bbs-auto';
-import { planColumnStage, type ColumnStageIssue } from './column-stage-plan';
+import {
+  columnStageName,
+  planColumnStage,
+  type ColumnStageIssue,
+} from './column-stage-plan';
 export * from './column-stage-plan';
 import { parseSftEstimate, type SftEstimateDetails } from './sft-quotation';
 import type { DesignFootingType } from './footing-takeoff';
@@ -3030,6 +3034,8 @@ export type QuotationBoqInput = {
   design?: unknown;
   /** New stage-card BOQs account for roof beam and slab quantities independently. */
   splitBeamSlab?: boolean;
+  /** Separate roof member takeoffs without changing legacy foundation quantities. */
+  stageRoofMembers?: boolean;
   /** Use independent column stages even when retaining legacy beam/slab pricing. */
   stageColumns?: boolean;
   measuredFinishes?: boolean;
@@ -3042,6 +3048,7 @@ export function generateQuotationBoq(
   const design = normalizeDesign(input.design);
   const mix = normalizeConcreteMix(input.concreteMix);
   const splitBeamSlab = input.splitBeamSlab === true;
+  const splitRoofMembers = splitBeamSlab || input.stageRoofMembers === true;
   const strict = input.measuredFinishes === true;
   // The drawing's own slab / staircase / cover values win over the company's.
   const quotedSlabThickness = Number(input.details.slabThicknessIn);
@@ -3126,7 +3133,10 @@ export function generateQuotationBoq(
     };
     const enteredColumns =
       design?.columns.filter(
-        (column) => column.count > 0 && parseBars(column.bars).length > 0,
+        (column) =>
+          columnStageName(column) === 'Foundation' &&
+          column.count > 0 &&
+          parseBars(column.bars).length > 0,
       ) ?? [];
     const columnTypes: ColumnType[] = enteredColumns.length
       ? enteredColumns.map((type) => ({
@@ -3884,9 +3894,9 @@ export function generateQuotationBoq(
       const grid = columnGrid(level.floor, s, ground);
       const tally: SteelTally = new Map();
       const beamTally: SteelTally =
-        splitBeamSlab && level.slab ? new Map() : tally;
+        splitRoofMembers && level.slab ? new Map() : tally;
       const slabTally: SteelTally =
-        splitBeamSlab && level.slab ? new Map() : tally;
+        splitRoofMembers && level.slab ? new Map() : tally;
       const outputs: GeneratedOutput[] = [];
       // Beam types at this level: the drawing's schedule (running feet per
       // floor roof), or one type from the rules along every column line.
@@ -4176,7 +4186,7 @@ export function generateQuotationBoq(
           }
         }
       }
-      if (splitBeamSlab && level.slab) {
+      if (splitRoofMembers && level.slab) {
         // Each shared roof line used to include beam + slab concrete, steel
         // and shuttering together. Split those measured quantities at source
         // so each stage card owns its own materials without double counting.
