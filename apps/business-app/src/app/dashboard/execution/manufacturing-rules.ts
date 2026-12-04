@@ -11,6 +11,8 @@ export type MachiningOperation = {
   length?: number;
   tool?: string;
   referenceEdge?: string;
+  surface?: 'A' | 'B' | 'L1' | 'L2' | 'W1' | 'W2';
+  grooveWidth?: number;
   notes?: string;
 };
 
@@ -269,6 +271,7 @@ export function manufacturingForPanel(
         x: Math.round(options.grooveOffset),
         y: Math.round(width / 2),
         depth: options.grooveDepth,
+        grooveWidth: options.grooveWidth,
         length: Math.round(grooveLength),
         tool: `${options.grooveWidth} mm router`,
         notes:

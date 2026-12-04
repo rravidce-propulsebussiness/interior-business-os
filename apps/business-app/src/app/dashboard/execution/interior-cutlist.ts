@@ -47,6 +47,7 @@ export type CutlistPanel = {
   doorCount: number;
   hardwareItems: HardwareInstruction[];
   machining: MachiningOperation[];
+  machiningReviewed?: boolean;
 };
 
 export type PanelFitMode = 'inner-to-inner' | 'outer-to-outer';

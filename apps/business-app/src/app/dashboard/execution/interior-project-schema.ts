@@ -81,6 +81,8 @@ const machining = z.object({
   length: number.optional(),
   tool: text.optional(),
   referenceEdge: text.optional(),
+  surface: z.enum(['A', 'B', 'L1', 'L2', 'W1', 'W2']).optional(),
+  grooveWidth: number.optional(),
   notes: text.optional(),
 });
 export const interiorPanelSchema = z.object({
@@ -113,6 +115,7 @@ export const interiorPanelSchema = z.object({
   doorCount: number,
   hardwareItems: z.array(hardware).max(1000),
   machining: z.array(machining).max(1000),
+  machiningReviewed: z.boolean().optional(),
 }) as unknown as z.ZodType<CutlistPanel>;
 
 export const interiorDraftSchema = z

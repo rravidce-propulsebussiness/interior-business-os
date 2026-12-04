@@ -1,0 +1,396 @@
+import { useState } from 'react';
+import type { CutlistPanel } from './interior-cutlist';
+import type { MachiningOperation } from './manufacturing-rules';
+import {
+  machiningNeedsReview,
+  machiningSurfaces,
+  panelOperations,
+  positionText,
+  surfaceFrame,
+  surfaceName,
+  validPosition,
+  type MachiningPanel,
+} from './panel-machining';
+
+const edges = ['L1', 'L2', 'W1', 'W2'] as const;
+type Surface = (typeof machiningSurfaces)[number];
+
+function SurfaceDiagram({
+  panel,
+  surface,
+}: {
+  panel: MachiningPanel;
+  surface: Surface;
+}) {
+  const frame = surfaceFrame(panel, surface);
+  const onSurface = panelOperations(panel).filter(
+    ({ op }) => op.surface === surface,
+  );
+  const viewWidth = 288;
+  const viewHeight = Math.max(
+    38,
+    Math.min(112, (frame.y / frame.x) * viewWidth),
+  );
+  return (
+    <svg
+      role="img"
+      aria-label={`${panel.code}, ${surfaceName(panel, surface)}. Origin ${frame.origin}. X points right and Y points up.`}
+      viewBox={`0 0 320 ${viewHeight + 48}`}
+    >
+      <rect
+        x="16"
+        y="16"
+        width={viewWidth}
+        height={viewHeight}
+        rx="2"
+        fill="white"
+        stroke="currentColor"
+      />
+      {(surface === 'A' || surface === 'B') && (
+        <g fill="currentColor" fontSize="8">
+          <text x="2" y={viewHeight / 2 + 16}>
+            W1
+          </text>
+          <text x="318" y={viewHeight / 2 + 16} textAnchor="end">
+            W2
+          </text>
+        </g>
+      )}
+      <circle cx="16" cy={16 + viewHeight} r="3" fill="currentColor" />
+      <text x="16" y={viewHeight + 35} fontSize="10" fill="currentColor">
+        0 · {frame.origin}
+      </text>
+      {(surface === 'A' || surface === 'B') && (
+        <text
+          x="304"
+          y={surface === 'A' ? viewHeight + 35 : 12}
+          textAnchor="end"
+          fontSize="10"
+          fill="currentColor"
+        >
+          {surface === 'A' ? '↓ FRONT · L1' : '↑ FRONT · L1'}
+        </text>
+      )}
+      {onSurface
+        .filter(({ op }) => validPosition(panel, op))
+        .map(({ op, code }) => {
+          const x = 16 + (op.x / frame.x) * viewWidth;
+          const y = 16 + viewHeight - (op.y / frame.y) * viewHeight;
+          return (
+            <g key={code}>
+              {op.type === 'groove' ? (
+                <line
+                  x1={x}
+                  y1={y}
+                  x2={x + ((op.length ?? 0) / frame.x) * viewWidth}
+                  y2={y}
+                  stroke="currentColor"
+                  strokeDasharray="4 3"
+                />
+              ) : (
+                <circle
+                  cx={x}
+                  cy={y}
+                  r="3"
+                  fill="white"
+                  stroke="currentColor"
+                />
+              )}
+              <text
+                x={Math.min(x + 5, 289)}
+                y={Math.max(y - 5, 12)}
+                fill="currentColor"
+                fontSize="9"
+              >
+                {code}
+              </text>
+            </g>
+          );
+        })}
+    </svg>
+  );
+}
+
+export function MachiningCallouts({
+  panel,
+  preview = false,
+  diagram = false,
+}: {
+  panel: MachiningPanel;
+  preview?: boolean;
+  diagram?: boolean;
+}) {
+  const operations = panelOperations(panel);
+  if (!operations.length) return null;
+  if (!preview && machiningNeedsReview(panel)) {
+    return <strong>Machining pending review</strong>;
+  }
+  const surfaces = [
+    ...new Set(
+      operations.flatMap(({ op }) => (op.surface ? [op.surface] : [])),
+    ),
+  ];
+  return (
+    <div className="interior-machining-callouts">
+      {preview && machiningNeedsReview(panel) && (
+        <strong>Draft · verify positions</strong>
+      )}
+      <strong>FRONT · L1</strong>
+      {surfaces.map((surface) => (
+        <div key={surface}>
+          <strong>
+            {surfaceName(panel, surface)}
+            {surface === 'A' || surface === 'B' ? ' up' : ''}
+          </strong>
+          {diagram && <SurfaceDiagram panel={panel} surface={surface} />}
+          {operations
+            .filter(({ op }) => op.surface === surface)
+            .map(({ op, code }) => (
+              <div key={code}>
+                {code} {op.operation} · {positionText(panel, op)}
+              </div>
+            ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function PanelMachiningReview({
+  panel,
+  onChange,
+}: {
+  panel: CutlistPanel;
+  onChange?: ((panel: CutlistPanel) => void) | undefined;
+}) {
+  const [surface, setSurface] = useState<Surface>('A');
+  const operations = panelOperations(panel);
+  const canConfirm = operations.every(({ op }) => validPosition(panel, op));
+  const updateOperation = (
+    index: number,
+    change: Partial<MachiningOperation>,
+  ) => {
+    onChange?.({
+      ...panel,
+      machiningReviewed: false,
+      machining: panel.machining.map((op, current) =>
+        current === index ? { ...op, ...change } : op,
+      ),
+    });
+  };
+  return (
+    <div className="interior-machining-review">
+      <div className="interior-machining-surface-bar">
+        {machiningSurfaces
+          .filter(
+            (side) =>
+              side === 'A' ||
+              side === 'B' ||
+              side === surface ||
+              operations.some(({ op }) => op.surface === side),
+          )
+          .map((side) => (
+            <button
+              key={side}
+              type="button"
+              className="boq-stage-outline"
+              aria-pressed={side === surface}
+              onClick={() => setSurface(side)}
+            >
+              {surfaceName(panel, side)}
+            </button>
+          ))}
+      </div>
+      <div className="interior-machining-map">
+        <strong>
+          {surfaceName(panel, surface)}
+          {surface === 'A' || surface === 'B' ? ' up' : ''}
+        </strong>
+        <SurfaceDiagram panel={panel} surface={surface} />
+        <small>X → · Y ↑ · millimetres from the marked corner</small>
+      </div>
+      <div className="interior-machining-edges">
+        {edges.map((edge) => (
+          <span key={edge}>
+            <strong>
+              {edge}
+              {edge === 'L1' ? ' FRONT' : edge === 'L2' ? ' REAR' : ''}
+            </strong>{' '}
+            · {panel.edgeBanding?.[edge]?.material ?? 'See panel edging'}{' '}
+            {panel.edgeBanding?.[edge]?.code}
+          </span>
+        ))}
+      </div>
+      {onChange && panel.edgeBanding && (
+        <details className="interior-machining-edge-editor">
+          <summary>Edit edge banding</summary>
+          {edges.map((side) => {
+            const edge = panel.edgeBanding[side];
+            if (!edge) return null;
+            const editEdge = (patch: Partial<typeof edge>) => {
+              const edgeBanding = {
+                ...panel.edgeBanding,
+                [side]: { ...edge, ...patch },
+              };
+              const summary = edges
+                .map(
+                  (key) =>
+                    `${key}: ${edgeBanding[key]?.material || 'Unbanded'}`,
+                )
+                .join(' · ');
+              onChange({
+                ...panel,
+                edgeBanding,
+                edge: summary,
+                machiningReviewed: false,
+              });
+            };
+            return (
+              <div key={side} className="interior-machining-fields">
+                <label className="boq-stage-field">
+                  {side} material
+                  <input
+                    maxLength={200}
+                    value={edge.material}
+                    onChange={(event) =>
+                      editEdge({ material: event.target.value })
+                    }
+                  />
+                </label>
+                <label className="boq-stage-field">
+                  {side} code
+                  <input
+                    maxLength={100}
+                    value={edge.code ?? ''}
+                    onChange={(event) => editEdge({ code: event.target.value })}
+                  />
+                </label>
+                <label className="boq-stage-field">
+                  {side} thickness (mm)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    value={edge.thickness}
+                    onChange={(event) =>
+                      editEdge({
+                        thickness: Math.max(0, Number(event.target.value)),
+                      })
+                    }
+                  />
+                </label>
+              </div>
+            );
+          })}
+        </details>
+      )}
+      {operations.length > 0 && (
+        <div className="interior-machining-operations">
+          {operations.map(({ op, index, code }) => (
+            <div key={code}>
+              <strong>
+                {code} · {op.operation}
+              </strong>
+              <div>{positionText(panel, op)}</div>
+              {onChange && (
+                <div className="interior-machining-fields">
+                  <label className="boq-stage-field">
+                    Entry surface
+                    <select
+                      value={op.surface ?? ''}
+                      onChange={(event) => {
+                        const next = event.target.value as Surface | '';
+                        if (!next) return;
+                        setSurface(next);
+                        updateOperation(index, {
+                          surface: next,
+                          face:
+                            next === 'A'
+                              ? 'inside'
+                              : next === 'B'
+                                ? 'outside'
+                                : 'edge',
+                        });
+                      }}
+                    >
+                      <option value="" disabled>
+                        Select surface
+                      </option>
+                      {machiningSurfaces.map((side) => (
+                        <option key={side} value={side}>
+                          {surfaceName(panel, side)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {(op.type === 'groove'
+                    ? [
+                        ['x', 'X start'],
+                        ['y', 'Y centre'],
+                        ['length', 'Length'],
+                        ['grooveWidth', 'Width'],
+                        ['depth', 'Depth'],
+                      ]
+                    : [
+                        ['x', 'X centre'],
+                        ['y', 'Y centre'],
+                        ['diameter', 'Diameter'],
+                        ['depth', 'Depth'],
+                      ]
+                  ).map(([field, title]) => {
+                    const key = field as
+                      | 'x'
+                      | 'y'
+                      | 'length'
+                      | 'grooveWidth'
+                      | 'diameter'
+                      | 'depth';
+                    return (
+                      <label key={key} className="boq-stage-field">
+                        {title} (mm)
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.1"
+                          value={op[key] ?? ''}
+                          onChange={(event) =>
+                            updateOperation(index, {
+                              [key]:
+                                event.target.value === ''
+                                  ? 0
+                                  : Number(event.target.value),
+                            })
+                          }
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+              {onChange && !validPosition(panel, op) && (
+                <small>Set a surface and dimensions that fit this panel.</small>
+              )}
+            </div>
+          ))}
+          {onChange && (
+            <label className="interior-machining-confirm">
+              <input
+                type="checkbox"
+                checked={!machiningNeedsReview(panel)}
+                disabled={!canConfirm}
+                onChange={(event) =>
+                  onChange({
+                    ...panel,
+                    machiningReviewed: event.target.checked,
+                  })
+                }
+              />
+              Confirm face, front edge and positions against the workshop
+              drawing
+            </label>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

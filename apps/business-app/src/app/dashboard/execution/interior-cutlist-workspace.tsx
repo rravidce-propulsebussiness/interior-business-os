@@ -32,6 +32,8 @@ import type {
   MachiningOperation,
 } from './manufacturing-rules';
 import { buildFactoryLabels } from './factory-labels';
+import { MachiningCallouts, PanelMachiningReview } from './panel-machining-review';
+import { machiningNeedsReview, panelOperations, positionText, prepareMachiningDraft, resizeCutlistPanel, surfaceName } from './panel-machining';
 
 const STORAGE_KEY = 'business-os-interior-cutlist-v1';
 export type InteriorProjectChoice = {
@@ -138,12 +140,21 @@ export function InteriorCutlistWorkspace({
     DEFAULT_CUTLIST_OPTIONS,
   );
   const [panels, setPanels] = useState<CutlistPanel[]>([]);
+  const [unitDraft, setUnitDraft] = useState<CutlistPanel[]>([]);
+  const [selectedDraftId, setSelectedDraftId] = useState('');
+  const [draftSource, setDraftSource] = useState('');
+  const unitSource = JSON.stringify([itemKey, width, height, depth, cabinetCount, buildOptions]);
+  const draftOutdated = unitDraft.length > 0 && draftSource !== unitSource;
+  const selectedDraft = unitDraft.find((panel) => panel.id === selectedDraftId);
+  const pendingReview = unitDraft.some(machiningNeedsReview);
   const showProduction = !linkedCutlist || panels.length > 0;
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [boardKey, setBoardKey] = useState('2440x1220');
   const [allowRotation, setAllowRotation] = useState(true);
   const [labelPrintMode, setLabelPrintMode] = useState(false);
   const [cutlistPrintMode, setCutlistPrintMode] = useState(false);
+  const [showBoardLayouts, setShowBoardLayouts] = useState(false);
+  const [showFactoryLabels, setShowFactoryLabels] = useState(false);
   const item = useMemo(
     () =>
       CUTLIST_ITEMS.find((entry) => entry.key === itemKey) ?? CUTLIST_ITEMS[0]!,
@@ -312,10 +323,9 @@ export function InteriorCutlistWorkspace({
     setHeight(next.defaults.height);
     setDepth(next.defaults.depth);
   };
-  const addItem = () => {
+  const generatePanels = () => {
     if (!canCreate || width <= 0 || height <= 0 || depth <= 0) return;
-    setPanels((current) => [
-      ...current,
+    const generated = [
       ...cutlistPanels(
         item,
         { width, height, depth },
@@ -340,7 +350,16 @@ export function InteriorCutlistWorkspace({
         cabinetCount,
         buildOptions,
       ),
-    ]);
+    ].map(prepareMachiningDraft);
+    setUnitDraft(generated);
+    setDraftSource(unitSource);
+    setSelectedDraftId(generated[0]?.id ?? '');
+  };
+  const addItem = () => {
+    if (!canCreate || !unitDraft.length || pendingReview || draftOutdated) return;
+    setPanels((current) => [...current, ...unitDraft]);
+    setUnitDraft([]);
+    setSelectedDraftId('');
   };
   const addSinglePanel = () => {
     if (!canCreate || singlePanelLength <= 0 || singlePanelWidth <= 0) return;
@@ -366,7 +385,7 @@ export function InteriorCutlistWorkspace({
     setPanels((current) =>
       current.map((panel) =>
         panel.id === id
-          ? { ...panel, [field]: Math.max(1, Math.round(value)) }
+          ? resizeCutlistPanel(panel, field, value)
           : panel,
       ),
     );
@@ -472,15 +491,20 @@ export function InteriorCutlistWorkspace({
   }, [panels]);
   const machiningDetails = useMemo(
     () =>
-      panels.flatMap((panel) =>
-        (panel.machining ?? []).map((operation, index) => ({
+      panels.flatMap((panel) => {
+        const reviewedEntries = new Map(panelOperations(panel).map(({ index, code }) => [index, code]));
+        return (panel.machining ?? []).map((operation, index) => ({
           ...operation,
+          operationCode: reviewedEntries.get(index),
+          pending: reviewedEntries.has(index) && machiningNeedsReview(panel),
+          surfaceLabel: operation.surface ? surfaceName(panel, operation.surface) : operation.face,
+          position: operation.surface ? positionText(panel, operation) : `X ${operation.x} · Y ${operation.y} mm`,
           panelCode: panel.code,
           panelName: panel.panel,
           quantity: panel.quantity,
           key: panel.id + '-' + index,
-        })),
-      ),
+        }));
+      }),
     [panels],
   );
   const exportCsv = () => {
@@ -573,24 +597,6 @@ export function InteriorCutlistWorkspace({
     setLabelPrintMode(true);
     window.setTimeout(() => window.print(), 180);
   };
-
-  const operationText = (row: CutlistPanel) =>
-    (row.machining ?? [])
-      .map((operation) => {
-        const size = [operation.length, operation.depth]
-          .filter((value) => value != null)
-          .join(' × ');
-        return `${operation.operation} · ${operation.face} face${size ? ` · ${size} mm` : ''}${operation.tool ? ` · ${operation.tool}` : ''}`;
-      })
-      .join(' | ') || 'None';
-  const grooveText = (row: CutlistPanel) =>
-    (row.machining ?? [])
-      .filter((operation) => operation.type === 'groove')
-      .map(
-        (operation) =>
-          `${operation.operation} · ${operation.face} face · ${operation.length ?? 0} × ${operation.depth ?? 0} mm`,
-      )
-      .join(' | ') || 'None';
 
   return (
     <main
@@ -878,10 +884,10 @@ export function InteriorCutlistWorkspace({
                   }))
                 }
               >
-                <option value="inner-to-inner">Inner-to-inner · connectors on top face</option>
-                <option value="outer-to-outer">Outer-to-outer · connectors on bottom face</option>
+                <option value="inner-to-inner">Inner-to-inner · top panel thickness edge</option>
+                <option value="outer-to-outer">Outer-to-outer · top panel underside</option>
               </select>
-              <small>Controls panel edge finish and minifix drilling face.</small>
+              <small>Verify the entry surface and positions for each joint in the panel draft.</small>
             </label>
             <label className="boq-stage-field">
               <span>Unit variant</span>
@@ -1812,11 +1818,49 @@ export function InteriorCutlistWorkspace({
           <button
             className="boq-guided-primary"
             type="button"
-            onClick={addItem}
+            onClick={generatePanels}
             disabled={!canCreate}
           >
-            {linkedCutlist ? '＋ Add Unit' : '＋ Add to cutlist'}
+            {unitDraft.length ? 'Regenerate Panels' : 'Generate Panels'}
           </button>
+          {selectedDraft && (
+            <section className="interior-unit-review" aria-label="Review draft panels">
+              <h2>Review draft panels</h2>
+              <div className="interior-unit-review-grid">
+                <div className="interior-unit-draft-list">
+                  {unitDraft.map((row) => (
+                    <button key={row.id} className="boq-stage-outline" type="button" aria-pressed={row.id === selectedDraft.id} onClick={() => setSelectedDraftId(row.id)}>
+                      <strong>{row.code}</strong> · {row.panel}
+                      <small>{row.length} × {row.width} · Qty {row.quantity}{machiningNeedsReview(row) ? ' · Review machining' : ''}</small>
+                    </button>
+                  ))}
+                </div>
+                <div>
+                  <h3>{selectedDraft.code} · {selectedDraft.panel}</h3>
+                  <div className="interior-machining-fields">
+                    {([['length', 'Length (mm)'], ['width', 'Width (mm)'], ['quantity', 'Quantity']] as const).map(([field, title]) => (
+                      <label key={field} className="boq-stage-field">{title}
+                        <input type="number" min="1" value={selectedDraft[field]} onChange={(event) => setUnitDraft((current) => current.map((row) => row.id === selectedDraft.id ? resizeCutlistPanel(row, field, Number(event.target.value)) : row))} />
+                      </label>
+                    ))}
+                  </div>
+                  <PanelMachiningReview key={selectedDraft.id} panel={selectedDraft} onChange={(edited) => setUnitDraft((current) => current.map((row) => row.id === edited.id ? edited : row))} />
+                  <details className="interior-cutlist-label">
+                    <summary>Factory label preview</summary>
+                    <strong>{selectedDraft.code} · {selectedDraft.length} × {selectedDraft.width} × {selectedDraft.thickness} mm</strong>
+                    <div>Inside: {selectedDraft.innerLaminate} · Outside: {selectedDraft.outerLaminate}</div>
+                    <div>{selectedDraft.edge}</div>
+                    <MachiningCallouts panel={selectedDraft} preview diagram />
+                  </details>
+                </div>
+              </div>
+              <div className="interior-cutlist-actions">
+                {draftOutdated && <small role="status">Unit settings changed. Regenerate the draft to use them.</small>}
+                {!draftOutdated && pendingReview && <small role="status">Confirm the marked machining panels to add this unit.</small>}
+                <button className="boq-guided-primary" type="button" onClick={addItem} disabled={!canCreate || pendingReview || draftOutdated}>＋ Add Unit</button>
+              </div>
+            </section>
+          )}
         {showProduction && (
           <div className="interior-cutlist-inline-summary">
             <div>
@@ -1847,6 +1891,15 @@ export function InteriorCutlistWorkspace({
             </p>
           </div>
         </div>
+        {linkedCutlist && panels.length > 0 && (
+          <div className="interior-cutlist-actions">
+            {onSave && <button className="erp-button" type="button" disabled={!canCreate || saving || !draftLoaded} onClick={() => void saveProject()}>Save cutlist</button>}
+            <button className="erp-button" type="button" aria-expanded={showBoardLayouts} onClick={() => setShowBoardLayouts(!showBoardLayouts)}>{showBoardLayouts ? 'Hide board layouts' : 'Generate board layouts'}</button>
+            <button className="erp-button" type="button" aria-expanded={showFactoryLabels} disabled={!factoryLabels.length} onClick={() => setShowFactoryLabels(!showFactoryLabels)}>{showFactoryLabels ? 'Hide labels' : 'Generate labels'}</button>
+            <button className="erp-button" type="button" onClick={printCutlist}>Print factory cutlist</button>
+            <button className="erp-button" type="button" disabled={!factoryLabels.length} onClick={printLabels}>Print labels</button>
+          </div>
+        )}
         {panels.length ? (
           <div className="boq-volume-scroll">
             <table className="boq-volume-table">
@@ -1969,8 +2022,7 @@ export function InteriorCutlistWorkspace({
                           : ''}
                       </small>
                       <small>Fit: {row.fitMode ?? 'inner-to-inner'}</small>
-                      <small>Groove: {grooveText(row)}</small>
-                      <small>Machining: {operationText(row)}</small>
+                      <MachiningCallouts panel={row} />
                     </td>
                     <td
                       className="interior-cutlist-table-action"
@@ -2044,24 +2096,6 @@ export function InteriorCutlistWorkspace({
                     </div>
                   </div>
                   <div>
-                    <h3>Groove / CNC</h3>
-                    {row.machining.filter((operation) => operation.type === 'groove').map((operation, index) => (
-                      <p key={index}>
-                        <strong>{operation.operation}</strong> · {operation.face} face · X {operation.x} · Y {operation.y} mm · {operation.length ?? 0} L × {operation.depth ?? 0} D mm · {operation.tool ?? 'Router'} · Ref {operation.referenceEdge ?? '—'}
-                      </p>
-                    ))}
-                    {!row.machining.some((operation) => operation.type === 'groove') && <p>None</p>}
-                  </div>
-                  <div>
-                    <h3>Minifix / drilling</h3>
-                    {row.machining.filter((operation) => operation.operation.toLowerCase().includes('minifix')).map((operation, index) => (
-                      <p key={index}>
-                        <strong>{operation.operation}</strong> · {operation.face} face · X {operation.x} · Y {operation.y} mm · {operation.diameter ?? 0} mm · D {operation.depth ?? 0} mm · {operation.tool ?? 'Drill'}
-                      </p>
-                    ))}
-                    {!row.machining.some((operation) => operation.operation.toLowerCase().includes('minifix')) && <p>None</p>}
-                  </div>
-                  <div>
                     <h3>Hardware / box</h3>
                     <p><strong>{row.construction === 'frame' ? 'Frame work' : 'Box work'}</strong> · {row.hardware || 'Standard hardware'}</p>
                     {(row.hardwareItems ?? []).map((item, index) => (
@@ -2069,6 +2103,9 @@ export function InteriorCutlistWorkspace({
                     ))}
                   </div>
                 </div>
+                {panelOperations(row).length > 0 && (
+                  <PanelMachiningReview panel={row} onChange={canCreate ? (edited) => setPanels((current) => current.map((panel) => panel.id === edited.id ? edited : panel)) : undefined} />
+                )}
               </details>
             ))}
           </div>
@@ -2124,11 +2161,11 @@ export function InteriorCutlistWorkspace({
                     {machiningDetails.map((entry) => (
                       <tr key={entry.key}>
                         <td data-label="Panel"><strong>{entry.panelCode}</strong><small>{entry.panelName}</small></td>
-                        <td data-label="Operation">{entry.operation}</td>
-                        <td data-label="Face">{entry.face ?? '—'}</td>
-                        <td data-label="Position">{entry.x != null ? 'X ' + entry.x : 'X —'} · {entry.y != null ? 'Y ' + entry.y : 'Y —'} mm</td>
-                        <td data-label="Size">{entry.diameter ? 'Ø' + entry.diameter + ' mm' : ''}{entry.length ? 'L ' + entry.length + ' mm' : ''}{entry.depth ? ' · D ' + entry.depth + ' mm' : ''}{!entry.diameter && !entry.length && !entry.depth ? '—' : ''}</td>
-                        <td data-label="Tool">{entry.tool ?? '—'}</td>
+                        <td data-label="Operation">{entry.operationCode ? `${entry.operationCode} · ` : ''}{entry.operation}</td>
+                        <td data-label="Face">{entry.pending ? '—' : entry.surfaceLabel}</td>
+                        <td data-label="Position">{entry.pending ? 'Pending review' : entry.position}</td>
+                        <td data-label="Size">{entry.pending ? '—' : [entry.diameter && `Ø ${entry.diameter}`, entry.grooveWidth && `W ${entry.grooveWidth}`, entry.length && `L ${entry.length}`, entry.depth && `D ${entry.depth}`].filter(Boolean).join(' · ')}</td>
+                        <td data-label="Tool">{entry.pending ? '—' : entry.tool ?? '—'}</td>
                         <td data-label="Qty">{entry.quantity}</td>
                         <td data-label="Notes">{entry.notes ?? '—'}</td>
                       </tr>
@@ -2140,7 +2177,7 @@ export function InteriorCutlistWorkspace({
           </div>
         ) : null}
       </section>}
-      {showProduction && <section
+      {showProduction && (!linkedCutlist || showBoardLayouts) && <section
         className="interior-cutlist-card interior-cutlist-table-card"
         id="interior-step-layout"
       >
@@ -2264,7 +2301,7 @@ export function InteriorCutlistWorkspace({
           final nesting with the workshop saw/CNC operator before cutting.
         </small>
       </section>}
-      {showProduction && <section
+      {showProduction && (!linkedCutlist || showFactoryLabels || labelPrintMode) && <section
         className="interior-cutlist-label-sheet"
         id="interior-step-labels"
         aria-label="Factory labels"
@@ -2312,16 +2349,7 @@ export function InteriorCutlistWorkspace({
               Minifix / hardware:{' '}
               {label.hardwareItems?.map((item) => item.name + ' × ' + item.quantity).join(' · ') || 'None'}
             </small>
-            <small>
-              Groove:{' '}
-              {label.machining
-                .filter((operation) => operation.type === 'groove')
-                .map(
-                  (operation) =>
-                    `${operation.operation} · ${operation.face} · ${operation.length ?? 0}×${operation.depth ?? 0} mm`,
-                )
-                .join(' | ') || 'None'}
-            </small>
+            <MachiningCallouts panel={label} diagram />
             <em>
               {label.laminateApplication === 'post-cut'
                 ? 'PASTE AFTER CUTTING'
@@ -2394,8 +2422,10 @@ export function InteriorCutlistWorkspace({
                       : 'pre-laminate'}
                     {row.matchLaminateSides ? ' · both-side match' : ''}
                   </small>
-                  <small>Groove: {grooveText(row)}</small>
-                  <small>Machining: {operationText(row)}</small>
+                  <MachiningCallouts panel={row} />
+                  {row.machining.filter((operation) => operation.type !== 'groove' && !/minifix/i.test(operation.operation)).map((operation, index) => (
+                    <small key={index}>{operation.operation} · {operation.face} · X {operation.x} Y {operation.y}</small>
+                  ))}
                 </td>
               </tr>
             ))}
