@@ -463,6 +463,11 @@
   color: var(--cutlist-muted);
   font-weight: 700;
 }
+.interior-cutlist-label-edge-list {
+  display: block;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 1050px) {
   .interior-cutlist-page { padding: 22px 16px 48px; }
   .interior-cutlist-layout { grid-template-columns: minmax(0, 1fr); }
