@@ -3,7 +3,7 @@ import type { CutlistBuildOptions } from './interior-cutlist';
 export type MachiningOperation = {
   type: 'drill' | 'groove' | 'routing';
   operation: string;
-  face: 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
+  face: 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom' | 'inside' | 'outside' | 'edge';
   x: number;
   y: number;
   diameter?: number;
@@ -77,6 +77,10 @@ export function manufacturingForPanel(
     panelName.toLowerCase().includes('bottom');
 
   if (isSide || isTopBottom || isShelf) {
+    const camFace: MachiningOperation['face'] =
+      options.panelFitMode === 'outer-to-outer' ? 'outside' : 'inside';
+    const connectorFace: MachiningOperation['face'] =
+      options.panelFitMode === 'outer-to-outer' ? 'bottom' : 'top';
     const camCount = isSide ? 4 : 0;
     if (camCount) {
       addHardware(
@@ -108,7 +112,7 @@ export function manufacturingForPanel(
           y,
           options.minifixCamDiameter,
           options.minifixCamDepth,
-          'front',
+          camFace,
           'Default 15 mm cam body hole; use the selected fitting datasheet.',
         ),
       );
@@ -127,7 +131,7 @@ export function manufacturingForPanel(
           width / 2,
           options.minifixConnectorDiameter,
           options.minifixConnectorDepth,
-          'left',
+          connectorFace,
           'Default 5 mm connector drilling; set the edge offset from the fitting datasheet.',
         ),
         drill(
@@ -136,7 +140,7 @@ export function manufacturingForPanel(
           width / 2,
           options.minifixConnectorDiameter,
           options.minifixConnectorDepth,
-          'right',
+          connectorFace,
           'Default 5 mm connector drilling; set the edge offset from the fitting datasheet.',
         ),
       );
