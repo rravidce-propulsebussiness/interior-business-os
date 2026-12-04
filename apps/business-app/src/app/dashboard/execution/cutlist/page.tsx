@@ -16,5 +16,7 @@ export default async function InteriorCutlistPage({
     );
   }
   const data = await interiorWorkspaceData();
-  return <InteriorBoqHome projects={data.projects} canCreate={data.canCreate} />;
+  return (
+    <InteriorBoqHome projects={data.projects} canCreate={data.canCreate} />
+  );
 }

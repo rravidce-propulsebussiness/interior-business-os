@@ -46,7 +46,9 @@ describe('cutlist homepage entry', () => {
     expect(html).toContain('Saved Projects');
     expect(html).toContain('Recycle Bin');
     expect(html).toContain('Prepared Cutlists');
-    expect(html).toContain('/dashboard/execution/cutlist/saved-project/cutlist');
+    expect(html).toContain(
+      '/dashboard/execution/cutlist/saved-project/cutlist',
+    );
   });
   it('keeps saved projects visible without offering creation to viewers', async () => {
     vi.mocked(interiorWorkspaceData).mockResolvedValue(data(false));
@@ -57,7 +59,9 @@ describe('cutlist homepage entry', () => {
     expect(html).not.toContain('/dashboard/execution/cutlist/new');
   });
   it('propagates access and load failures instead of opening an unscoped editor', async () => {
-    vi.mocked(interiorWorkspaceData).mockRejectedValue(new Error('Workspace unavailable'));
+    vi.mocked(interiorWorkspaceData).mockRejectedValue(
+      new Error('Workspace unavailable'),
+    );
     await expect(
       InteriorCutlistPage({ searchParams: Promise.resolve({}) }),
     ).rejects.toThrow('Workspace unavailable');

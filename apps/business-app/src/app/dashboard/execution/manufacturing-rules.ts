@@ -3,7 +3,16 @@ import type { CutlistBuildOptions } from './interior-cutlist';
 export type MachiningOperation = {
   type: 'drill' | 'groove' | 'routing';
   operation: string;
-  face: 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom' | 'inside' | 'outside' | 'edge';
+  face:
+    | 'front'
+    | 'back'
+    | 'left'
+    | 'right'
+    | 'top'
+    | 'bottom'
+    | 'inside'
+    | 'outside'
+    | 'edge';
   x: number;
   y: number;
   diameter?: number;
