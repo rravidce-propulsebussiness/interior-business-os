@@ -206,6 +206,10 @@ export function InteriorCutlistWorkspace({
             ...DEFAULT_CUTLIST_OPTIONS.deductions,
             ...saved.buildOptions.deductions,
           },
+          edgeBandingSideMaterials: {
+            ...DEFAULT_CUTLIST_OPTIONS.edgeBandingSideMaterials,
+            ...saved.buildOptions.edgeBandingSideMaterials,
+          },
         });
       }
     } catch {
@@ -623,14 +627,14 @@ export function InteriorCutlistWorkspace({
           )}
           <h1>
             {linkedCutlist
-              ? 'Add Units'
+              ? 'Prepare cutlist'
               : projectId
                 ? `${projectName} · ${tool === 'boards' ? 'Board Layout' : tool === 'hardware' ? 'Hardware' : tool === 'labels' ? 'Labels' : tool === 'cutlist' ? 'Cutlist' : 'Cabinets'}`
                 : 'Interior Cutlist'}
           </h1>
           <p>
             {linkedCutlist
-              ? 'Add cabinet units to this linked project.'
+              ? 'Add cabinet units and generate factory panels for this linked project.'
               : 'Prepare cabinet panel schedules from the same Business OS workspace.'}
           </p>
           {linkedCutlist && (
@@ -1243,6 +1247,46 @@ export function InteriorCutlistWorkspace({
               </select>
             </label>
           </div>
+          <section className="interior-cutlist-finish-summary" aria-label="Finish and machining summary">
+            <div className="interior-cutlist-summary-header">
+              <div>
+                <span className="interior-cutlist-section-number">02</span>
+                <strong>Finish, edge banding &amp; machining</strong>
+              </div>
+              <Link href="/dashboard/execution/cutlist/settings">Edit settings</Link>
+            </div>
+            <div className="interior-cutlist-detail-grid">
+              <div className="interior-cutlist-detail-card">
+                <strong>Edge banding</strong>
+                <div className="interior-cutlist-edge-list">
+                  {(['L1', 'L2', 'W1', 'W2'] as const).map((side) => (
+                    <div className="interior-cutlist-edge-row" key={side}>
+                      <b>{side}</b>
+                      <span className="interior-cutlist-colour-swatch" aria-hidden="true" />
+                      <span>{buildOptions.edgeBandingSideMaterials[side]}</span>
+                      <small>{buildOptions.edgeBandThickness} mm</small>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="interior-cutlist-detail-card">
+                <strong>Groove / CNC</strong>
+                <div className="interior-cutlist-detail-values">
+                  <span><b>Preset</b>{buildOptions.groovePreset === 'none' ? 'None' : buildOptions.groovePreset}</span>
+                  <span><b>Size</b>{buildOptions.grooveWidth} W × {buildOptions.grooveDepth} D mm</span>
+                  <span><b>Offset</b>{buildOptions.grooveOffset} mm</span>
+                </div>
+              </div>
+              <div className="interior-cutlist-detail-card">
+                <strong>Minifix</strong>
+                <div className="interior-cutlist-detail-values">
+                  <span><b>Cam</b>Ø{buildOptions.minifixCamDiameter} × {buildOptions.minifixCamDepth} mm</span>
+                  <span><b>Connector</b>Ø{buildOptions.minifixConnectorDiameter} × {buildOptions.minifixConnectorDepth} mm</span>
+                  <span><b>Edge offset</b>{buildOptions.holeEdgeOffset} mm</span>
+                </div>
+              </div>
+            </div>
+          </section>
           <details
             className="interior-cutlist-settings"
             id="cutlist-settings"
@@ -1757,39 +1801,22 @@ export function InteriorCutlistWorkspace({
           >
             {linkedCutlist ? '＋ Add Unit' : '＋ Add to cutlist'}
           </button>
-        </div>
-        {showProduction && <aside className="interior-cutlist-card interior-cutlist-summary">
-          <div className="interior-cutlist-summary-kicker">PANEL SUMMARY</div>
-          <span className="interior-cutlist-summary-number">{totalPanels}</span>
-          <strong>Total panels</strong>
-          <small>
-            {panels.length} panel entries ·{' '}
-            {onSave ? 'Save Project to keep changes' : 'local draft'}
-          </small>
-          <div className="interior-cutlist-summary-metrics">
+        {showProduction && (
+          <div className="interior-cutlist-inline-summary">
             <div>
-              <span>Boards required</span>
-              <strong>{layout.length}</strong>
+              <span className="interior-cutlist-summary-kicker">PANEL SUMMARY</span>
+              <strong className="interior-cutlist-summary-number">{totalPanels}</strong>
+              <span className="interior-cutlist-inline-summary-label">Total panels</span>
             </div>
-            <div>
-              <span>Utilization</span>
-              <strong>
-                {layout.length
-                  ? Math.round(
-                      (layout.reduce((sum, entry) => sum + entry.usedArea, 0) /
-                        (layout.length * board.length * board.width)) *
-                        100,
-                    )
-                  : 0}
-                %
-              </strong>
-            </div>
-            <div>
-              <span>Rotation</span>
-              <strong>{allowRotation ? 'Allowed' : 'Fixed grain'}</strong>
+            <div className="interior-cutlist-summary-metrics">
+              <div><span>Panel entries</span><strong>{panels.length}</strong></div>
+              <div><span>Boards required</span><strong>{layout.length}</strong></div>
+              <div><span>Utilization</span><strong>{layout.length ? Math.round((layout.reduce((sum, entry) => sum + entry.usedArea, 0) / (layout.length * board.length * board.width)) * 100) : 0}%</strong></div>
+              <div><span>Rotation</span><strong>{allowRotation ? 'Allowed' : 'Fixed grain'}</strong></div>
             </div>
           </div>
-        </aside>}
+        )}
+        </div>
       </section>
       {showProduction && <section
         className="interior-cutlist-card interior-cutlist-table-card"
