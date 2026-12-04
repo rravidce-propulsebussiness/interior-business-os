@@ -304,7 +304,15 @@ export function isDerivedQuantityReadOnly(kind: string, name: string) {
     kind === 'quote-window-sajjas' ||
     isAutoPlasterQuantity(kind, name) ||
     name === 'Binding wire' ||
-    ((kind === 'quote-footings' || kind === 'quote-columns') &&
+    ([
+      'quote-footings',
+      'quote-columns',
+      'quote-beams',
+      'quote-slab',
+      'quote-plinth-beam',
+      'quote-staircase',
+      'quote-pedestals',
+    ].includes(kind) &&
       /\bTMT\b/.test(name)) ||
     (kind === 'quote-columns' && name === 'Column BBS — review required')
   );
@@ -2856,25 +2864,27 @@ export function BoqStageBuilder(props: Props) {
                             {entry.output.name}
                             <small>{entry.line.name}</small>
                             {(entry.line.kind === 'quote-footings' ||
-                              entry.line.kind === 'quote-columns') &&
+                              entry.line.kind === 'quote-columns' ||
+                              entry.output.source?.includes(
+                                'Shared steel cutting',
+                              )) &&
                               (entry.output.material === 'steel' ||
                                 entry.output.material ===
                                   'column_bbs_pending') &&
                               entry.output.source && (
                                 <small>{entry.output.source}</small>
                               )}
-                            {entry.line.kind === 'quote-columns' &&
-                              entry.output.installedWeightKg !== undefined && (
-                                <small>
-                                  {entry.output.source?.startsWith(
-                                    'BOQ quantity estimate',
-                                  )
-                                    ? 'Estimated steel weight:'
-                                    : 'Installed cut steel:'}{' '}
-                                  {entry.output.installedWeightKg} kg ·{' '}
-                                  {entry.output.order}
-                                </small>
-                              )}
+                            {entry.output.installedWeightKg !== undefined && (
+                              <small>
+                                {entry.output.source?.startsWith(
+                                  'BOQ quantity estimate',
+                                )
+                                  ? 'Estimated steel weight:'
+                                  : 'Installed cut steel:'}{' '}
+                                {entry.output.installedWeightKg} kg ·{' '}
+                                {entry.output.order}
+                              </small>
+                            )}
                           </td>
                           <td>
                             {derived ? (
@@ -3297,6 +3307,16 @@ export function BoqStageBuilder(props: Props) {
       {props.canViewCost && guidedStep !== 2 && guidedStep !== 3 && (
         <>
           <h4>Cost Summary</h4>
+          {props.lines.some((line) =>
+            line.outputs.some((output) =>
+              output.source?.includes('Shared steel cutting'),
+            ),
+          ) && (
+            <p role="status">
+              Steel orders reuse compatible offcuts across members and later
+              floors. Lap and anchorage allowances remain included.
+            </p>
+          )}
           {props.lines.some(
             (line) =>
               (guidedStep >= 12 || line.section === activeTab) &&
