@@ -1129,8 +1129,9 @@ export function cutlistPanels(
       thickness: isBackPanel
         ? options.backPanelThickness
         : options.plyThickness,
-      edge: edgeDetail(name, edge, options),
-      edgeBanding: edgeBandingDetails(name, edge, options),
+      edge: edgeDetail(name, edge, options, normalizedLength, normalizedWidth),
+      edgeBanding: edgeBandingDetails(name, edge, options, normalizedLength, normalizedWidth),
+      fitMode: options.panelFitMode,
       grain:
         name === 'Back panel'
           ? 'none'
