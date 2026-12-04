@@ -23,6 +23,7 @@ export type BoardPlacement = {
   edgeBanding: CutlistPanel['edgeBanding'];
   fitMode: CutlistPanel['fitMode'];
   hardwareItems: CutlistPanel['hardwareItems'];
+  construction: CutlistPanel['construction'];
   grain: CutlistPanel['grain'];
   innerLaminate: string;
   innerLaminateThickness: number;
@@ -142,6 +143,7 @@ export function optimizeBoardLayout(
               edgeBanding: piece.panel.edgeBanding,
               fitMode: piece.panel.fitMode,
               hardwareItems: piece.panel.hardwareItems,
+              construction: piece.panel.construction,
               grain: piece.panel.grain,
               innerLaminate: piece.panel.innerLaminate,
               innerLaminateThickness: piece.panel.innerLaminateThickness,
@@ -192,6 +194,7 @@ export function optimizeBoardLayout(
             edgeBanding: piece.panel.edgeBanding,
             fitMode: piece.panel.fitMode,
             hardwareItems: piece.panel.hardwareItems,
+            construction: piece.panel.construction,
             grain: piece.panel.grain,
             innerLaminate: piece.panel.innerLaminate,
             innerLaminateThickness: piece.panel.innerLaminateThickness,
