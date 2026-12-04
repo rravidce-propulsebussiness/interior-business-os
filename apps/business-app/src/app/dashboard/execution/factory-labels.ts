@@ -1,5 +1,6 @@
 import type { BoardLayout } from './board-optimizer';
 import type { CutlistPanel } from './interior-cutlist';
+import type { HardwareInstruction } from './manufacturing-rules';
 
 export type FactoryLabel = {
   id: string;
@@ -10,6 +11,8 @@ export type FactoryLabel = {
   material: string;
   thickness: number;
   edge: string;
+  edgeBanding?: CutlistPanel['edgeBanding'];
+  fitMode?: CutlistPanel['fitMode'];
   grain: CutlistPanel['grain'];
   innerLaminate: string;
   innerLaminateThickness: number;
@@ -19,6 +22,7 @@ export type FactoryLabel = {
   matchLaminateSides: boolean;
   finish: string;
   machining: CutlistPanel['machining'];
+  hardwareItems?: HardwareInstruction[];
 };
 
 export function buildFactoryLabels(
@@ -34,6 +38,8 @@ export function buildFactoryLabels(
       material: placement.material,
       thickness: placement.thickness,
       edge: placement.edge,
+      edgeBanding: placement.edgeBanding,
+      fitMode: placement.fitMode,
       grain: placement.grain,
       innerLaminate: placement.innerLaminate,
       innerLaminateThickness: placement.innerLaminateThickness,
@@ -43,6 +49,7 @@ export function buildFactoryLabels(
       matchLaminateSides: placement.matchLaminateSides,
       finish: placement.finish,
       machining: placement.machining,
+      hardwareItems: undefined,
     })),
   );
 }
