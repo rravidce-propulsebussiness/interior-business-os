@@ -1691,7 +1691,7 @@ export function BoqStageBuilder(props: Props) {
                 <strong>{stage} columns &amp; procurement</strong>
                 <p>
                   {stage === 'Foundation'
-                    ? 'Concrete: top of footing/pedestal to plinth only. Starter bars project into the Ground Floor lap zones.'
+                    ? 'Concrete: top of footing/pedestal to plinth only. Starter bars project into the Ground Floor lap zones. Rings use the entered spacing over concrete height only; overlap projections do not add another ring run.'
                     : `Only ${stage} columns are entered here. Height comes from Floor Setup; the previous stage supplies the incoming starters.`}
                 </p>
                 <p>

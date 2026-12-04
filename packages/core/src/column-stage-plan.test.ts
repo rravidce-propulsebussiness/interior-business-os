@@ -610,3 +610,50 @@ it('searches splice levels to fit short stock instead of rejecting the higher co
   ).toBe(true);
   expect(plan.splices).toHaveLength(4);
 });
+
+describe('entered column ring spacing for BOQ takeoff', () => {
+  it('counts 13 rings over six feet without extending them along starter projections', () => {
+    const data = input();
+    data.settings.foundationDepthFeet = 5;
+    data.settings.plinthHeightFeet = 2;
+    data.footings[0]!.thicknessIn = 12;
+    const column = data.columns[0]!;
+    for (const entry of data.columns) {
+      entry.bars = '6-16';
+      entry.widthIn = 9;
+      entry.depthIn = 15;
+    }
+    data.steelGrade = 'Fe550';
+    data.concreteMix = normalizeConcreteMix({ defaultGrade: 20 });
+    const plan = planColumnStage(data, column, { quantityEstimate: true });
+    const rings = plan.cuts.filter((c) => c.mark.endsWith('-R'));
+    expect(rings.reduce((n, c) => n + c.count, 0)).toBe(13 * column.count);
+    expect(main(plan).length).toBeGreaterThan(0);
+    expect(main(plan).some((c) => c.lengthMm > 6 * 304.8)).toBe(true);
+    column.bbs = { lapMm: 1800, jointDepthMm: 500 };
+    const longerLap = planColumnStage(data, column, { quantityEstimate: true });
+    expect(longerLap.cuts.filter((c) => c.mark.endsWith('-R'))).toEqual(rings);
+    expect(
+      longerLap.cuts
+        .filter((c) => c.mark.endsWith('-X'))
+        .reduce((n, c) => n + c.count, 0),
+    ).toBe(13 * column.count);
+  });
+  it.each([
+    [10, 21],
+    [20, 41],
+  ])(
+    'uses %s feet at six inches as %s rings per column',
+    (height, expected) => {
+      const data = input();
+      data.floors[0] = { ...data.floors[0]!, heightFeet: height };
+      const column = data.columns[1]!;
+      const plan = planColumnStage(data, column, { quantityEstimate: true });
+      expect(
+        plan.cuts
+          .filter((c) => c.mark.endsWith('-R'))
+          .reduce((n, c) => n + c.count, 0),
+      ).toBe(expected * column.count);
+    },
+  );
+});
