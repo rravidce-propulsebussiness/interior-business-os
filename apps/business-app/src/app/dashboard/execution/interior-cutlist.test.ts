@@ -12,6 +12,129 @@ import {
 import { BOARD_SIZES, optimizeBoardLayout } from './board-optimizer';
 import { buildFactoryLabels } from './factory-labels';
 import { manufacturingForPanel } from './manufacturing-rules';
+import { generateWardrobePanels, wardrobeDefaults } from './wardrobe-cutlist';
+
+describe('wardrobe unit entry', () => {
+  const wardrobe = CUTLIST_ITEMS.find((item) => item.key === 'wardrobe')!;
+  const defaults = DEFAULT_CUTLIST_OPTIONS;
+
+  it('generates only the carcass and shutters when optional pieces are off', () => {
+    const entry = wardrobeDefaults(wardrobe, defaults);
+    const panels = generateWardrobePanels(wardrobe, entry, {
+      ...defaults,
+      unitVariant: 'tandem2',
+      fullDrawerCount: 3,
+    });
+    expect(panels.map(({ code }) => code)).toEqual([
+      'WR-LV',
+      'WR-RV',
+      'WR-TOP',
+      'WR-BOT',
+      'WR-BP',
+      'WR-SH-1',
+      'WR-SH-2',
+    ]);
+  });
+
+  it('generates explicit shelf, drawer, skirting and filler pieces with their own finishes', () => {
+    const entry = {
+      ...wardrobeDefaults(wardrobe, defaults),
+      quantity: 2,
+      inner: 'White',
+      outer: 'Oak',
+      shutterInner: 'White',
+      shutterOuter: 'Green',
+      shutterEdge: 2,
+      shelves: [
+        { kind: 'loose', bay: 'Left', height: 900, width: 560, depth: 540 },
+        { kind: 'fixed', bay: 'Right', height: 1200, width: 570, depth: 550 },
+      ],
+      drawerType: 'half',
+      drawers: 1,
+      skirting: 'both-sides',
+      skirtingHeight: 100,
+      skirtingLength: 1195,
+      fillers: [
+        { position: 'Left', height: 2100, width: 75, quantity: 2 },
+        { position: 'Top', height: 45, width: 1200, quantity: 1 },
+      ],
+    } as const;
+    const panels = generateWardrobePanels(
+      wardrobe,
+      {
+        ...entry,
+        shelves: [...entry.shelves],
+        fillers: [...entry.fillers],
+      },
+      defaults,
+    );
+    const find = (code: string) => panels.find((panel) => panel.code === code);
+    expect(find('WR-SF-L-1')).toMatchObject({
+      panel: 'Loose shelf · Left · 900 mm from bottom',
+      length: 560,
+      width: 540,
+      quantity: 2,
+      hardwareItems: [
+        expect.objectContaining({ type: 'shelf_pin', quantity: 4 }),
+      ],
+      machining: [],
+    });
+    expect(
+      find('WR-SF-F-2')?.machining.map(({ operation }) => operation),
+    ).toEqual(['Minifix connector hole', 'Minifix connector hole']);
+    expect(find('WARDROBE-DH1-FRONT')?.quantity).toBe(2);
+    expect(find('WARDROBE-DH1-BOTTOM')?.machining).toEqual([]);
+    expect(find('WR-SH-1')).toMatchObject({
+      innerLaminate: 'White',
+      outerLaminate: 'Green',
+      edgeBanding: { L1: { material: 'Green', thickness: 2 } },
+    });
+    expect(find('WR-SKIRT-F')).toMatchObject({
+      length: 1195,
+      width: 100,
+      quantity: 2,
+    });
+    expect(find('WR-SKIRT-L')).toMatchObject({ length: 600, width: 100 });
+    expect(find('WR-SKIRT-R')).toMatchObject({ length: 600, width: 100 });
+    expect(find('WR-FILL-LEFT-1')).toMatchObject({
+      length: 2100,
+      width: 75,
+      quantity: 4,
+      machining: [],
+      outerLaminate: 'Green',
+    });
+    expect(find('WR-FILL-TOP-2')).toMatchObject({
+      length: 1200,
+      width: 45,
+      machining: [],
+    });
+  });
+
+  it('makes three sliding glass shutters with polished edges and without hinge drilling', () => {
+    const panels = generateWardrobePanels(
+      wardrobe,
+      {
+        ...wardrobeDefaults(wardrobe, defaults),
+        opening: 'sliding',
+        doors: 3,
+        doorType: 'Glass',
+        glassThickness: 8,
+      },
+      defaults,
+    );
+    const shutters = panels.filter((panel) => panel.code.startsWith('WR-SH-'));
+    expect(shutters).toHaveLength(3);
+    for (const panel of shutters) {
+      expect(panel).toMatchObject({
+        material: '8 mm glass',
+        innerLaminate: '',
+        outerLaminate: '',
+        machining: [],
+        edgeBanding: { L1: { code: 'POLISHED' } },
+      });
+    }
+  });
+});
 
 describe('interior cutlist generators', () => {
   it('creates explicit wardrobe sides, tops, bottom, back and shutters', () => {
