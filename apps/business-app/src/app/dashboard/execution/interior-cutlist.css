@@ -682,6 +682,45 @@
 .interior-machining-confirm { display: flex; align-items: center; gap: 8px; }
 .interior-machining-callouts { display: grid; gap: 4px; overflow-wrap: anywhere; }
 .interior-machining-callouts svg { display: block; width: 100%; max-width: 320px; color: #241820; }
+.interior-minifix-review-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  align-items: start;
+  gap: 14px;
+}
+.interior-minifix-positions {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.86em;
+}
+.interior-minifix-positions caption { text-align: left; font-weight: 700; }
+.interior-minifix-positions small { display: block; font-weight: 400; }
+.interior-minifix-positions th,
+.interior-minifix-positions td {
+  padding: 4px;
+  border-bottom: 1px solid var(--cutlist-line, #ddd);
+  text-align: right;
+}
+.interior-minifix-positions th:first-child { text-align: left; }
+.interior-minifix-positions tr[data-selected="true"] { background: #faeae7; }
+.interior-minifix-positions button {
+  padding: 3px 6px;
+  border: 1px solid var(--cutlist-line, #ddd);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 750;
+}
+.interior-machining-callouts .interior-minifix-positions {
+  font-size: max(8pt, 0.86em);
+  margin-bottom: 4px;
+}
+.interior-unit-review .interior-cutlist-label {
+  max-width: 460px;
+  margin-block-start: 10px;
+}
 .interior-machining-edge-editor summary { margin-bottom: 6px; }
 @media (max-width: 760px) {
   .interior-unit-review-grid { grid-template-columns: minmax(0, 1fr); }
