@@ -13,6 +13,7 @@ export type FactoryLabel = {
   edge: string;
   edgeBanding?: CutlistPanel['edgeBanding'];
   fitMode?: CutlistPanel['fitMode'];
+  construction?: CutlistPanel['construction'];
   grain: CutlistPanel['grain'];
   innerLaminate: string;
   innerLaminateThickness: number;
@@ -40,6 +41,7 @@ export function buildFactoryLabels(
       edge: placement.edge,
       edgeBanding: placement.edgeBanding,
       fitMode: placement.fitMode,
+      construction: placement.construction,
       grain: placement.grain,
       innerLaminate: placement.innerLaminate,
       innerLaminateThickness: placement.innerLaminateThickness,
