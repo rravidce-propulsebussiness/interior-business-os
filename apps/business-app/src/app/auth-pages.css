@@ -1,0 +1,147 @@
+/*
+ * Account pages (create account, forgot and reset password) in the warm
+ * ProPulse look of the sign-in page. Opt-in with .auth-shell-warm; the old
+ * dark tokens for .auth-shell stay in globals.css for anything else.
+ */
+html body:has(.auth-shell-warm):not(:has(.owner-layout)) {
+  color: #2f2a2c;
+  background:
+    radial-gradient(ellipse at 85% 0%, #ffe3d1, transparent 46%),
+    radial-gradient(ellipse at 0% 100%, #f8e4dc, transparent 40%), #fbf7f4;
+  color-scheme: light;
+}
+.auth-shell.auth-shell-warm {
+  --background: #fbf7f4;
+  --foreground: #2a2024;
+  --card: #ffffff;
+  --muted-foreground: #6f6670;
+  --border: #eee1da;
+  --primary: #fe5105;
+  --primary-foreground: #ffffff;
+  --surface: #ffffff;
+  --surface-soft: #fff7f2;
+  --ring: rgba(189, 92, 63, 0.2);
+  --shadow-premium: 0 24px 60px rgba(83, 40, 30, 0.1);
+  color: #2a2024;
+  color-scheme: light;
+}
+.auth-shell.auth-shell-warm :is(input, select, textarea) {
+  color: #2a2024;
+  background: #fff;
+  color-scheme: light;
+}
+.auth-shell.auth-shell-warm label {
+  color: #4a3f45;
+}
+.auth-shell.auth-shell-warm .eyebrow {
+  color: #a44b37;
+}
+
+.auth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 2.2rem;
+  color: #2a2024;
+  text-decoration: none;
+}
+.auth-brand-mark {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  border-radius: 14px;
+  color: #fff;
+  background: linear-gradient(140deg, #bd5c3f, #88352b);
+  box-shadow: 0 10px 22px rgba(136, 53, 43, 0.26);
+}
+.auth-brand strong,
+.auth-brand small {
+  display: block;
+}
+.auth-brand strong {
+  font-size: 1.15rem;
+  font-weight: 850;
+  letter-spacing: -0.02em;
+}
+.auth-brand small {
+  color: #8a6f6a;
+  font-size: 0.7rem;
+  font-weight: 750;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.auth-shell-warm .auth-story h2 {
+  color: #3b1a1e;
+}
+.auth-shell-warm .auth-story p:not(.eyebrow) {
+  color: #6f6670;
+}
+.auth-shell-warm .feature-list li {
+  border: 1px solid #f0e2da;
+  color: #4a3f45;
+  background: rgba(255, 255, 255, 0.7);
+}
+.auth-shell-warm .feature-dot {
+  background: linear-gradient(135deg, #ff8a3d, #fe5105);
+  box-shadow: 0 0 0 5px rgba(254, 81, 5, 0.1);
+}
+.auth-shell-warm .auth-card {
+  border: 1px solid #efe2da;
+  background: #fff;
+  box-shadow: 0 24px 60px rgba(83, 40, 30, 0.1);
+  backdrop-filter: none;
+}
+.auth-shell-warm .auth-card::before {
+  height: 3px;
+  background: linear-gradient(90deg, #bd5c3f, #fe5105, #ffb27d);
+}
+.auth-shell-warm .auth-card h1 {
+  color: #2a1a1e;
+}
+.auth-shell-warm .auth-card form button {
+  border: 0;
+  color: #fff;
+  background: linear-gradient(120deg, #ff771b, #fe5105);
+  box-shadow: 0 8px 18px rgba(238, 89, 11, 0.22);
+  font-weight: 800;
+}
+.auth-shell-warm .auth-card form p[role='status']:not(:empty),
+.auth-shell-warm .auth-card form p[role='alert']:not(:empty) {
+  border-color: #f3dccf;
+  color: #7a3b22;
+  background: #fff6f0;
+}
+.auth-shell-warm .auth-links a {
+  color: #a44b37;
+  font-weight: 700;
+}
+.auth-shell-warm .auth-links a:hover {
+  color: #88352b;
+}
+.auth-shell-warm .notice {
+  border-color: #efe2da;
+  color: #4a3f45 !important;
+  background: #fffaf7;
+}
+.auth-shell-warm .notice-success {
+  border-color: #bfe6cf;
+  color: #17744c !important;
+  background: #effaf3;
+}
+.auth-shell-warm .notice-warning {
+  border-color: #f3dcb5;
+  color: #7a5310 !important;
+  background: #fffaf0;
+}
+.auth-shell-warm .notice a {
+  color: inherit;
+  font-weight: 750;
+  text-decoration: underline;
+}
+@media (max-width: 860px) {
+  .auth-brand {
+    margin-bottom: 1.4rem;
+  }
+}

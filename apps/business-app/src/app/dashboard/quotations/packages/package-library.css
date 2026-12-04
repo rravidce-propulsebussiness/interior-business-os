@@ -120,7 +120,7 @@
 .qpl-tabs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  border: 1px solid #e5e9f0;
+  border: 1px solid #eeeae7;
   border-radius: 15px;
   overflow: hidden;
   background: white;
@@ -147,10 +147,10 @@
     color 0.18s;
 }
 .qpl-tabs button + button {
-  border-left: 1px solid #e6eaf0;
+  border-left: 1px solid #eeeae8;
 }
 .qpl-tabs button:hover:not(.is-active) {
-  background: #fafbfd;
+  background: #fdfbfa;
 }
 .qpl-tabs button.is-active {
   color: #ed5e17;
@@ -167,7 +167,7 @@
   border-radius: 50px;
   font-size: 11px;
   line-height: 1;
-  background: #f0f3f7;
+  background: #f5f3f2;
   color: #59697c;
   font-weight: 800;
 }
@@ -203,7 +203,7 @@
   display: flex;
   gap: 10px;
   align-items: center;
-  border: 1px solid #e0e8f1;
+  border: 1px solid #ede7e4;
   border-radius: 12px;
   background: white;
   padding: 0 14px;
@@ -237,7 +237,7 @@
   min-width: 140px;
   min-height: 49px;
   background: white;
-  border: 1px solid #e0e8f1;
+  border: 1px solid #ede7e4;
   border-radius: 12px;
   padding: 12px;
   color: #2a3f5c;
@@ -257,7 +257,7 @@
   border-radius: 16px;
   overflow: hidden;
   background: #fff;
-  border: 1px solid #e5eaf2;
+  border: 1px solid #efebe8;
   box-shadow: 0 7px 22px #2036500b;
   transition:
     box-shadow 0.2s,
@@ -279,7 +279,7 @@
   padding: 0;
   border: 0;
   cursor: pointer;
-  background-color: #dfebef;
+  background-color: #ebe6e3;
   background-position: center;
   background-size: cover;
   overflow: hidden;
@@ -444,7 +444,7 @@
   white-space: nowrap;
 }
 .qpl-manage {
-  border-top: 1px solid #e8edf3;
+  border-top: 1px solid #f1edea;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: center;
@@ -468,7 +468,7 @@
   padding: 8px 4px;
 }
 .qpl-manage button + button {
-  border-left: 1px solid #e8edf3;
+  border-left: 1px solid #f1edea;
 }
 .qpl-manage button:hover {
   background: #fff7f1;
@@ -512,11 +512,11 @@
 .qpl-btn-secondary {
   background: #fff;
   color: #2d4769;
-  border: 1px solid #d3deea;
+  border: 1px solid #e5ddd8;
   cursor: pointer;
 }
 .qpl-btn-disabled {
-  background: #f0f2f5;
+  background: #f4f2f1;
   color: #8490a0;
 }
 .qpl-message,
@@ -542,8 +542,8 @@
 .qpl-empty {
   text-align: center;
   color: #667a91;
-  background: #f7f9fc;
-  border: 1px dashed #d3dce8;
+  background: #fcf9f7;
+  border: 1px dashed #e3dcd8;
 }
 .qpl-starter {
   display: flex;
@@ -696,7 +696,7 @@
   width: 100%;
   min-height: 45px;
   background: white;
-  border: 1px solid #d8e0eb;
+  border: 1px solid #e7e0dc;
   border-radius: 10px;
   padding: 9px 12px;
 }

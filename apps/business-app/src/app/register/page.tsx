@@ -1,11 +1,17 @@
 import Link from 'next/link';
+import { AuthBrand } from '../auth-brand';
 import { AuthForm } from '@business-os/ui/auth-form';
 import { signUp } from '@business-os/auth/actions';
 
 export default function Register() {
   return (
-    <main id="main-content" tabIndex={-1} className="auth-shell">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="auth-shell auth-shell-warm"
+    >
       <section className="auth-story" aria-labelledby="register-story-title">
+        <AuthBrand />
         <p className="eyebrow">Business OS · account onboarding</p>
         <h2 id="register-story-title">Create your secure account.</h2>
         <p>

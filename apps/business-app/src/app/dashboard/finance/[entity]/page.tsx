@@ -8,7 +8,7 @@ import {
 import { OwnerMobileNav } from '../../owner-mobile-nav';
 import { OwnerIcon, OwnerShell, type OwnerNavItem } from '../../owner-shell';
 import { financeServices } from '../service';
-import { RecordList, text, titles } from '../presentation';
+import { recordFields, text, titles } from '../presentation';
 
 const financeLinks = [
   {
@@ -200,6 +200,162 @@ function ContractResults({ rows }: { rows: Record<string, unknown>[] }) {
                     '—'}
                 </strong>
                 <small>{status.replaceAll('_', ' ')}</small>
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function RecordResults({
+  entity,
+  title,
+  rows,
+}: {
+  entity: string;
+  title: string;
+  rows: Record<string, unknown>[];
+}) {
+  if (!rows.length) {
+    return (
+      <div className="fw-empty fw-record-empty">
+        <span className="fw-empty-icon">
+          <OwnerIcon name="billing" size={25} />
+        </span>
+        <strong>No matching records.</strong>
+        <p>Try a different reference, or remove a filter.</p>
+        <Link className="fw-empty-link" href={`/dashboard/finance/${entity}`}>
+          Clear filters
+        </Link>
+      </div>
+    );
+  }
+
+  // Columns with no value in any row (a tax code has no customer or
+  // balance) are left out rather than drawn as empty columns.
+  const show = {
+    party: rows.some((row) => recordFields.party(row)),
+    status: rows.some((row) => recordFields.status(row)),
+    amount: rows.some((row) => recordFields.amount(row)),
+    balance: rows.some((row) => recordFields.balance(row)),
+  };
+  const amount = (row: Record<string, unknown>) =>
+    recordFields.amount(row)
+      ? `${text(row, 'currency')} ${recordFields.amount(row)}`.trim()
+      : '—';
+  const created = (row: Record<string, unknown>) =>
+    text(row, 'created_at') ? displayDate(text(row, 'created_at')) : '';
+
+  return (
+    <>
+      <div className="fw-table-wrap fw-contract-table">
+        <table aria-label={title}>
+          <thead>
+            <tr>
+              <th>Reference</th>
+              {show.party && <th>Customer / description</th>}
+              {show.status && <th>Status</th>}
+              {show.amount && <th>Amount</th>}
+              {show.balance && <th>Balance / unallocated</th>}
+              <th className="fw-action-cell">
+                <span className="fw-visually-hidden">Open record</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const id = text(row, 'id');
+              const href = `/dashboard/finance/${entity}/${id}`;
+              const reference = recordFields.reference(row);
+              const status = recordFields.status(row);
+              return (
+                <tr key={id}>
+                  <td>
+                    <Link className="fw-contract-reference" href={href}>
+                      <span className="fw-contract-mark">
+                        <OwnerIcon name="billing" size={17} />
+                      </span>
+                      <span>
+                        <strong>{reference}</strong>
+                        {created(row) && <small>{created(row)}</small>}
+                      </span>
+                    </Link>
+                  </td>
+                  {show.party && (
+                    <td>
+                      <span className="fw-cell-stack">
+                        <strong>{recordFields.party(row) || '—'}</strong>
+                      </span>
+                    </td>
+                  )}
+                  {show.status && (
+                    <td>
+                      {status ? (
+                        <span
+                          className={`fw-status fw-status-${status
+                            .toLowerCase()
+                            .replace(/[^a-z0-9_-]/g, '-')}`}
+                        >
+                          {status.replaceAll('_', ' ')}
+                        </span>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                  )}
+                  {show.amount && (
+                    <td>
+                      <span className="fw-cell-stack fw-value-stack">
+                        <strong>{amount(row)}</strong>
+                      </span>
+                    </td>
+                  )}
+                  {show.balance && (
+                    <td>
+                      <span className="fw-cell-stack fw-value-stack">
+                        <strong>{recordFields.balance(row) || '—'}</strong>
+                      </span>
+                    </td>
+                  )}
+                  <td className="fw-action-cell">
+                    <Link
+                      className="fw-row-action"
+                      href={href}
+                      aria-label={`Open ${reference}`}
+                    >
+                      <OwnerIcon name="arrow" size={17} />
+                    </Link>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="fw-mobile-rows fw-contract-mobile">
+        {rows.map((row) => {
+          const id = text(row, 'id');
+          const status = recordFields.status(row);
+          const balance = recordFields.balance(row);
+          return (
+            <Link
+              key={id}
+              className="fw-mobile-row"
+              href={`/dashboard/finance/${entity}/${id}`}
+            >
+              <span>
+                <strong>{recordFields.reference(row)}</strong>
+                {recordFields.party(row) && (
+                  <small>{recordFields.party(row)}</small>
+                )}
+                {created(row) && <small>{created(row)}</small>}
+              </span>
+              <span>
+                {show.amount && <strong>{amount(row)}</strong>}
+                {status && <small>{status.replaceAll('_', ' ')}</small>}
+                {balance && <small>Balance {balance}</small>}
               </span>
             </Link>
           );
@@ -630,7 +786,7 @@ export default async function FinanceList({
           {isContracts ? (
             <ContractResults rows={result.rows} />
           ) : (
-            <RecordList entity={entity} rows={result.rows} />
+            <RecordResults entity={entity} title={title} rows={result.rows} />
           )}
           {result.total > 25 && (
             <nav className="fw-pagination" aria-label="Pagination">

@@ -5,9 +5,22 @@ import {
   executionPermissions,
 } from '@business-os/core/execution';
 import { executionServices } from '../service';
-import { RecordTable, titles } from '../presentation';
+import {
+  procurementCrumbs,
+  procurementTabs,
+  RecordTable,
+  titles,
+} from '../presentation';
 import { configurationEntities, configurationPermission } from '../forms';
 import { legacyBoqDestination } from '../legacy-boq-routes';
+import {
+  PageHeader,
+  Pager,
+  Panel,
+  PremiumIcon,
+  SegmentedNav,
+  humanize,
+} from '../../premium-page';
 export default async function ExecutionList({
   params,
   searchParams,
@@ -47,48 +60,98 @@ export default async function ExecutionList({
   const configure =
     (configurationEntities as readonly string[]).includes(entity) &&
     s.allowed(configurationPermission(entity));
+  const recordCost =
+    entity === 'material_cost_revisions' && s.allowed('material_cost.manage');
+  const title = titles[entity] ?? humanize(entity);
+  const materialsArea = entity.startsWith('material');
+  const tabs = (procurementTabs as readonly string[]).includes(entity)
+    ? procurementTabs.filter((e) => s.allowed(executionPermissions[e]))
+    : [];
+  const projectQuery = q.project ? `?project=${q.project}` : '';
+  const pageHref = (target: number) =>
+    `?${new URLSearchParams({ ...q, page: String(target) } as Record<string, string>)}`;
   return (
-    <main id="main-content" tabIndex={-1} className="mx-auto max-w-6xl p-6">
-      <h1 className="text-3xl">{titles[entity]}</h1>
-      <form className="my-4 flex flex-wrap gap-3">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="erp-page bos-page bos-scope"
+    >
+      <PageHeader
+        crumbs={
+          materialsArea
+            ? [
+                { label: 'Dashboard', href: '/dashboard' },
+                { label: 'BOQ & Estimating', href: '/dashboard/execution/boq' },
+                { label: title },
+              ]
+            : procurementCrumbs({ label: title })
+        }
+        icon={materialsArea ? 'box' : entity === 'vendors' ? 'store' : 'cart'}
+        eyebrow={materialsArea ? 'Materials' : 'Procurement'}
+        title={title}
+        description={
+          q.project && projectScoped
+            ? 'Records for the selected project.'
+            : 'Records across your company projects.'
+        }
+        actions={
+          (configure || recordCost) && (
+            <nav className="bos-inline-actions" aria-label="Create actions">
+              {configure && (
+                <Link
+                  className="bos-btn bos-btn-primary"
+                  href={`/dashboard/execution/${entity}/new`}
+                >
+                  <PremiumIcon name="plus" size={16} />
+                  Create {titles[entity]?.toLowerCase()}
+                </Link>
+              )}
+              {recordCost && (
+                <Link
+                  className="bos-btn bos-btn-primary"
+                  href={`/dashboard/execution/${entity}/new`}
+                >
+                  <PremiumIcon name="plus" size={16} />
+                  Record cost revision
+                </Link>
+              )}
+            </nav>
+          )
+        }
+      />
+      {tabs.length > 1 && (
+        <SegmentedNav
+          label="Procurement records"
+          fit={false}
+          items={tabs.map((e) => ({
+            href: `/dashboard/execution/${e}${
+              q.project && e !== 'vendors' ? projectQuery : ''
+            }`,
+            label: titles[e] ?? humanize(e),
+            current: e === entity,
+          }))}
+        />
+      )}
+      <form className="bos-toolbar" role="search">
         {q.variant_id && (
           <input type="hidden" name="variant_id" value={q.variant_id} />
         )}
-        <label>
-          Search{' '}
-          <input
-            className="rounded border p-2"
-            name="query"
-            defaultValue={q.query}
-          />
+        <label className="bos-field">
+          Search
+          <input name="query" defaultValue={q.query} />
         </label>
-        <label>
-          Status{' '}
-          <input
-            className="rounded border p-2"
-            name="status"
-            defaultValue={q.status}
-          />
+        <label className="bos-field">
+          Status
+          <input name="status" defaultValue={q.status} />
         </label>
         {q.project && <input type="hidden" name="project" value={q.project} />}
-        <button className="rounded border p-2">Filter</button>
+        <button className="bos-btn bos-btn-secondary" type="submit">
+          <PremiumIcon name="filter" size={16} />
+          Filter
+        </button>
       </form>
-      {configure && (
-        <Link className="underline" href={`/dashboard/execution/${entity}/new`}>
-          Create {titles[entity]?.toLowerCase()}
-        </Link>
-      )}
-      {entity === 'material_cost_revisions' &&
-        s.allowed('material_cost.manage') && (
-          <Link
-            className="underline"
-            href={`/dashboard/execution/${entity}/new`}
-          >
-            Record cost revision
-          </Link>
-        )}
       {entity === 'materials' && (
-        <nav className="my-4 flex flex-wrap gap-4">
+        <nav className="bos-link-list" aria-label="Material settings">
           {(
             [
               'material_categories',
@@ -100,7 +163,7 @@ export default async function ExecutionList({
             .filter((e) => s.allowed(executionPermissions[e]))
             .map((e) => (
               <Link
-                className="underline"
+                className="bos-link-chip"
                 key={e}
                 href={`/dashboard/execution/${e}`}
               >
@@ -109,42 +172,31 @@ export default async function ExecutionList({
             ))}
         </nav>
       )}
-      <RecordTable
-        rows={data.rows}
-        entity={entity}
-        columns={[
-          'status',
-          'code',
-          'revision_number',
-          'quantity',
-          'unit',
-          'unit_cost',
-          'currency',
-          'valid_from',
-          'valid_until',
-          'source_reference',
-          'total',
-        ]}
+      <Panel title="Records" description={`${data.total} records`} flush>
+        <RecordTable
+          rows={data.rows}
+          entity={entity}
+          columns={[
+            'status',
+            'code',
+            'revision_number',
+            'quantity',
+            'unit',
+            'unit_cost',
+            'currency',
+            'valid_from',
+            'valid_until',
+            'source_reference',
+            'total',
+          ]}
+        />
+      </Panel>
+      <Pager
+        label="Pagination"
+        summary={`${data.total} records · Page ${page}`}
+        previousHref={page > 1 ? pageHref(page - 1) : undefined}
+        nextHref={page * 25 < data.total ? pageHref(page + 1) : undefined}
       />
-      <p>
-        {data.total} records · Page {page}
-      </p>
-      <div className="my-4 flex gap-4">
-        {page > 1 && (
-          <Link
-            href={`?${new URLSearchParams({ ...q, page: String(page - 1) } as Record<string, string>)}`}
-          >
-            Previous
-          </Link>
-        )}
-        {page * 25 < data.total && (
-          <Link
-            href={`?${new URLSearchParams({ ...q, page: String(page + 1) } as Record<string, string>)}`}
-          >
-            Next
-          </Link>
-        )}
-      </div>
     </main>
   );
 }

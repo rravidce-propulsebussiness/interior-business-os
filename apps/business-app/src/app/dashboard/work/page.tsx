@@ -1,5 +1,20 @@
 import Link from 'next/link';
 import { automationServices } from '../automations/service';
+import {
+  EmptyState,
+  PageHeader,
+  Pager,
+  Panel,
+  PremiumIcon,
+  PremiumPage,
+  SegmentedNav,
+  StatusPill,
+  formatDay,
+  formatStamp,
+  humanize,
+  statusTone,
+  type PremiumIconName,
+} from '../premium-page';
 const groups = [
   'assigned',
   'today',
@@ -27,6 +42,30 @@ function target(row: Record<string, unknown>) {
         ? `/dashboard/execution/purchase_requisitions/${row.id}`
         : `/dashboard/operations/${tables[kind]}/${row.id}`;
 }
+const kindIcons: Record<string, PremiumIconName> = {
+  followup: 'calendar',
+  quotation: 'file',
+  requisition: 'cart',
+  task: 'check',
+  milestone: 'layers',
+  inspection: 'shield',
+  snag: 'alert',
+  handover: 'home',
+  material_request: 'box',
+};
+// Server-rendered once per request, so "late" is relative to that request.
+function isPastDue(value: unknown): boolean {
+  if (!value) return false;
+  const due = new Date(String(value)).getTime();
+  return Number.isFinite(due) && due < Date.now();
+}
+function groupLabel(item: string) {
+  return item === 'assigned'
+    ? 'Assigned to me'
+    : item === 'all'
+      ? 'All authorized work'
+      : humanize(item);
+}
 export default async function WorkPage({
   searchParams,
 }: {
@@ -38,86 +77,108 @@ export default async function WorkPage({
   const s = await automationServices('notification.view', true),
     work = await s.automation.work(group, page);
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="mx-auto max-w-6xl space-y-5 p-6"
-    >
-      <Link className="underline" href="/dashboard">
-        Dashboard
-      </Link>
-      <h1 className="text-3xl font-semibold">My work</h1>
-      <p>
-        Live tasks, follow-ups and review items · {work.today} · {work.timezone}
-      </p>
-      <nav className="flex flex-wrap gap-3" aria-label="Work groups">
-        {groups.map((item) => (
-          <Link
-            key={item}
-            href={`?group=${item}`}
-            aria-current={item === group ? 'page' : undefined}
-            className={`rounded border px-3 py-2 capitalize ${item === group ? 'bg-slate-900 text-white' : ''}`}
-          >
-            {item === 'assigned'
-              ? 'Assigned to me'
-              : item === 'all'
-                ? 'All authorized work'
-                : item}
-          </Link>
-        ))}
-      </nav>
+    <PremiumPage>
+      <PageHeader
+        crumbs={[
+          { label: 'Dashboard', href: '/dashboard' },
+          { label: 'My work' },
+        ]}
+        icon="work"
+        title="My work"
+        description="Live tasks, follow-ups and review items"
+        actions={
+          <span className="bos-chip-info">
+            <PremiumIcon name="calendar" size={15} />
+            {formatDay(work.today, { weekday: 'short' })} · {work.timezone}
+          </span>
+        }
+      />
+      <SegmentedNav
+        label="Work groups"
+        items={groups.map((item) => ({
+          href: `?group=${item}`,
+          label: groupLabel(item),
+          current: item === group,
+          count: item === group ? work.total : undefined,
+        }))}
+      />
       {group === 'approvals' && (
-        <p>
+        <p className="bos-note">
+          <PremiumIcon name="info" size={16} />
           Review candidates you are permitted to approve. Open the source to
           check prerequisites and complete its existing approval workflow.
         </p>
       )}
-      <p>{work.total} items</p>
-      {!work.rows.length && (
-        <p className="rounded border p-6">No work matches this view.</p>
-      )}
-      <ul className="divide-y rounded border">
-        {work.rows.map((row) => (
-          <li
-            key={`${row.kind}-${row.id}`}
-            className="flex flex-wrap items-center justify-between gap-4 p-4"
-          >
-            <div>
-              <Link href={target(row)} className="font-semibold underline">
-                {String(row.title)}
-              </Link>
-              <p className="text-sm text-slate-600">
-                {String(row.kind)} · {String(row.status)} ·{' '}
-                {String(row.project_name ?? '')}
-              </p>
-            </div>
-            <div className="text-sm">
-              {row.due_at
-                ? new Date(String(row.due_at)).toLocaleString('en-IN', {
-                    timeZone: work.timezone,
-                  })
-                : 'No due date'}
-              {row.approval === true && (
-                <span className="ml-3 rounded bg-amber-50 px-2 py-1">
-                  Review
-                </span>
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-      <nav className="flex gap-5" aria-label="Work pages">
-        {page > 1 && (
-          <Link className="underline" href={`?group=${group}&page=${page - 1}`}>
-            Previous
-          </Link>
+      <Panel
+        title={groupLabel(group)}
+        description={`${work.total} items`}
+        flush
+      >
+        {!work.rows.length ? (
+          <EmptyState
+            icon="checkCircle"
+            title="Nothing waiting here"
+            description="No work matches this view."
+          />
+        ) : (
+          <ul className="bos-list">
+            {work.rows.map((row) => {
+              const late = isPastDue(row.due_at);
+              return (
+                <li key={`${row.kind}-${row.id}`} className="bos-row">
+                  <div className="bos-row-main">
+                    <span
+                      className={`bos-icon-tile bos-icon-sm bos-tone-${
+                        late ? 'red' : 'orange'
+                      }`}
+                    >
+                      <PremiumIcon
+                        name={kindIcons[String(row.kind)] ?? 'work'}
+                        size={17}
+                      />
+                    </span>
+                    <div>
+                      <Link href={target(row)} className="bos-row-title">
+                        {String(row.title)}
+                      </Link>
+                      <div className="bos-row-meta">
+                        <span>{humanize(row.kind)}</span>
+                        {row.project_name ? (
+                          <span>{String(row.project_name)}</span>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="bos-row-side">
+                    <StatusPill tone={statusTone(row.status)}>
+                      {humanize(row.status)}
+                    </StatusPill>
+                    {row.approval === true && (
+                      <StatusPill tone="brand">Review</StatusPill>
+                    )}
+                    <span className={late ? 'bos-due bos-due-late' : 'bos-due'}>
+                      <PremiumIcon name="clock" size={14} />
+                      {row.due_at
+                        ? formatStamp(row.due_at, work.timezone)
+                        : 'No due date'}
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         )}
-        {page * 25 < work.total && (
-          <Link className="underline" href={`?group=${group}&page=${page + 1}`}>
-            Next
-          </Link>
-        )}
-      </nav>
-    </main>
+      </Panel>
+      <Pager
+        label="Work pages"
+        summary={work.total > 25 ? `Page ${page}` : undefined}
+        previousHref={page > 1 ? `?group=${group}&page=${page - 1}` : undefined}
+        nextHref={
+          page * 25 < work.total
+            ? `?group=${group}&page=${page + 1}`
+            : undefined
+        }
+      />
+    </PremiumPage>
   );
 }

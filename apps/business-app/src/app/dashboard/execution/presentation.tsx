@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { ExecutionRecord } from '@business-os/core/execution';
+import { StatusPill, humanize, statusTone, type Crumb } from '../premium-page';
 export const titles: Record<string, string> = {
   material_categories: 'Material categories',
   materials: 'Materials',
@@ -24,6 +25,23 @@ export const titles: Record<string, string> = {
   goods_receipts: 'Goods and service receipts',
   goods_receipt_items: 'Received items',
 };
+/** Purchasing lists that share one tab row; each tab shows only when allowed. */
+export const procurementTabs = [
+  'purchase_requisitions',
+  'rfqs',
+  'vendor_quotes',
+  'purchase_orders',
+  'goods_receipts',
+  'vendors',
+] as const;
+/** Breadcrumbs for purchasing screens. "Procurement" opens purchase orders, as the menu does. */
+export function procurementCrumbs(...trail: Crumb[]): Crumb[] {
+  return [
+    { label: 'Dashboard', href: '/dashboard' },
+    { label: 'Procurement', href: '/dashboard/execution/purchase_orders' },
+    ...trail,
+  ];
+}
 export const text = (value: unknown) =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 export const record = (value: unknown): ExecutionRecord =>
@@ -62,35 +80,38 @@ export function RecordTable({
   const visible = columns.filter((key) =>
     rows.some((row) => row[key] !== undefined && row[key] !== null),
   );
-  if (!rows.length)
-    return <p className="my-4 text-muted-foreground">No records yet.</p>;
+  if (!rows.length) return <p className="bos-table-empty">No records yet.</p>;
   return (
-    <div className="my-4 overflow-x-auto">
-      <table className="w-full text-left">
+    <div className="bos-table-wrap">
+      <table className="bos-table">
         <thead>
           <tr>
-            <th className="border-b p-2">Record</th>
+            <th>Record</th>
             {visible.map((key) => (
-              <th className="border-b p-2" key={key}>
-                {key.replaceAll('_', ' ')}
-              </th>
+              <th key={key}>{humanize(key)}</th>
             ))}
           </tr>
         </thead>
         <tbody>
           {rows.map((row) => (
             <tr key={text(row.id)}>
-              <td className="border-b p-2">
+              <td>
                 <Link
-                  className="underline"
+                  className="bos-row-title"
                   href={`/dashboard/execution/${entity}/${text(row.id)}`}
                 >
                   {label(row)}
                 </Link>
               </td>
               {visible.map((key) => (
-                <td className="border-b p-2" key={key}>
-                  {text(row[key]).replaceAll('_', ' ') || '—'}
+                <td key={key}>
+                  {key === 'status' && text(row[key]) ? (
+                    <StatusPill tone={statusTone(row[key])}>
+                      {humanize(row[key])}
+                    </StatusPill>
+                  ) : (
+                    text(row[key]).replaceAll('_', ' ') || '—'
+                  )}
                 </td>
               ))}
             </tr>

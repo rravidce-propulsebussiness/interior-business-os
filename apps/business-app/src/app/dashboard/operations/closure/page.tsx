@@ -1,6 +1,10 @@
+import { Fragment } from 'react';
 import Link from 'next/link';
 import { operationsServices } from '../service';
 import { record, records, text } from '../../execution/presentation';
+import { ProjectRequired } from '../project-required';
+import { OperationsHeader } from '../view-header';
+import { Panel, PremiumIcon, StatusPill, humanize } from '../../premium-page';
 export default async function Closure({
   searchParams,
 }: {
@@ -8,19 +12,47 @@ export default async function Closure({
 }) {
   const { project } = await searchParams,
     s = await operationsServices('execution.view', true);
-  if (!project) return <p>Select a project first.</p>;
+  if (!project) return <ProjectRequired view="Project completion review" />;
   const report = await s.operations.closure(project),
     gates = record(report.readiness);
   return (
-    <section className="space-y-4">
-      <h1 className="text-xl font-semibold">Project completion review</h1>
-      <dl className="grid gap-3 sm:grid-cols-2">
-        {Object.entries(gates).map(([key, value]) => (
-          <div className="rounded border p-3" key={key}>
-            <dt className="text-sm capitalize">{key.replaceAll('_', ' ')}</dt>
-            <dd>{value ? 'Satisfied' : 'Pending'}</dd>
-          </div>
-        ))}
+    <section className="bos-stack">
+      <OperationsHeader
+        project={project}
+        icon="checkCircle"
+        title="Project completion review"
+        description="Readiness checks and open items for this project."
+        actions={
+          <Link
+            className="bos-btn bos-btn-secondary"
+            href={`/dashboard/operations?project=${project}`}
+          >
+            <PremiumIcon name="back" size={16} />
+            Back to execution
+          </Link>
+        }
+      />
+      <Panel
+        title="Readiness"
+        description="Checks recorded for project completion."
+      >
+        <ul className="bos-gates">
+          {Object.entries(gates).map(([key, value]) => (
+            <li key={key}>
+              <span
+                className={`bos-icon-tile bos-icon-sm bos-tone-${value ? 'green' : 'amber'}`}
+              >
+                <PremiumIcon name={value ? 'check' : 'clock'} size={16} />
+              </span>
+              <strong>{humanize(key)}</strong>
+              <StatusPill tone={value ? 'success' : 'warning'}>
+                {value ? 'Satisfied' : 'Pending'}
+              </StatusPill>
+            </li>
+          ))}
+        </ul>
+      </Panel>
+      <dl className="bos-metrics">
         {[
           'unfinished_tasks',
           'open_snags',
@@ -30,34 +62,42 @@ export default async function Closure({
           'approved_handovers',
         ].map((key) => (
           <div key={key}>
-            <dt className="text-sm capitalize">{key.replaceAll('_', ' ')}</dt>
+            <dt>{humanize(key)}</dt>
             <dd>
               {report[key] === null ? 'Permission required' : text(report[key])}
             </dd>
           </div>
         ))}
       </dl>
-      {records(report.commercial).map((c) => (
-        <div
-          className="rounded border p-3 text-sm"
-          key={text(c.contract_number)}
+      {records(report.commercial).length > 0 && (
+        <Panel
+          title="Commercial position"
+          description="Invoices and unbilled value by contract."
         >
-          <strong>
-            {text(c.contract_number)} · {text(c.currency)}
-          </strong>
-          <p>Invoice outstanding: {text(c.invoice_outstanding)}</p>
-          <p>Unbilled contract value: {text(c.unbilled_value)}</p>
-        </div>
-      ))}
-      <p className="text-xs text-muted-foreground">
+          <dl className="bos-metrics">
+            {records(report.commercial).map((c) => (
+              <Fragment key={text(c.contract_number)}>
+                <div>
+                  <dt>{text(c.contract_number)} · Invoice outstanding</dt>
+                  <dd>
+                    {text(c.currency)} {text(c.invoice_outstanding)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{text(c.contract_number)} · Unbilled contract value</dt>
+                  <dd>
+                    {text(c.currency)} {text(c.unbilled_value)}
+                  </dd>
+                </div>
+              </Fragment>
+            ))}
+          </dl>
+        </Panel>
+      )}
+      <p className="bos-note">
+        <PremiumIcon name="info" size={16} />
         Operational completion does not close financial records.
       </p>
-      <Link
-        className="text-sm underline"
-        href={`/dashboard/operations?project=${project}`}
-      >
-        Back to execution
-      </Link>
     </section>
   );
 }

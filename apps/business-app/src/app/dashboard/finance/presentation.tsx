@@ -19,6 +19,32 @@ export const text = (row: Record<string, unknown>, key: string) =>
     : typeof row[key] === 'number'
       ? String(row[key])
       : '';
+type Row = Record<string, unknown>;
+
+/** Field fallbacks shared by every finance record list. */
+export const recordFields = {
+  reference: (r: Row) =>
+    text(r, 'contract_number') ||
+    text(r, 'invoice_number') ||
+    text(r, 'payment_number') ||
+    text(r, 'receipt_number') ||
+    text(r, 'change_order_number') ||
+    text(r, 'request_number') ||
+    text(r, 'label') ||
+    text(r, 'name') ||
+    text(r, 'code') ||
+    'Draft / details',
+  party: (r: Row) =>
+    text(r, 'customer_name') || text(r, 'description') || text(r, 'reason'),
+  status: (r: Row) => text(r, 'effective_status') || text(r, 'status'),
+  amount: (r: Row) =>
+    text(r, 'current_contract_value') ||
+    text(r, 'total') ||
+    text(r, 'amount') ||
+    text(r, 'net_adjustment') ||
+    text(r, 'expected_amount'),
+  balance: (r: Row) => text(r, 'balance') || text(r, 'unallocated_amount'),
+};
 export function RecordList({
   entity,
   rows,
@@ -27,10 +53,14 @@ export function RecordList({
   rows: Record<string, unknown>[];
 }) {
   if (!rows.length)
-    return <p className="my-4 text-muted-foreground">No matching records.</p>;
+    return (
+      <p className="bos-table-empty my-4 text-muted-foreground">
+        No matching records.
+      </p>
+    );
   return (
-    <div className="my-4 overflow-x-auto">
-      <table className="w-full text-left">
+    <div className="bos-table-wrap my-4 overflow-x-auto">
+      <table className="bos-table w-full text-left">
         <thead>
           <tr>
             <th className="p-3">Reference</th>
@@ -48,37 +78,15 @@ export function RecordList({
                   className="underline"
                   href={`/dashboard/finance/${entity}/${text(r, 'id')}`}
                 >
-                  {text(r, 'contract_number') ||
-                    text(r, 'invoice_number') ||
-                    text(r, 'payment_number') ||
-                    text(r, 'receipt_number') ||
-                    text(r, 'change_order_number') ||
-                    text(r, 'request_number') ||
-                    text(r, 'label') ||
-                    text(r, 'name') ||
-                    text(r, 'code') ||
-                    'Draft / details'}
+                  {recordFields.reference(r)}
                 </Link>
               </td>
+              <td className="p-3">{recordFields.party(r)}</td>
+              <td className="p-3">{recordFields.status(r)}</td>
               <td className="p-3">
-                {text(r, 'customer_name') ||
-                  text(r, 'description') ||
-                  text(r, 'reason')}
+                {text(r, 'currency')} {recordFields.amount(r)}
               </td>
-              <td className="p-3">
-                {text(r, 'effective_status') || text(r, 'status')}
-              </td>
-              <td className="p-3">
-                {text(r, 'currency')}{' '}
-                {text(r, 'current_contract_value') ||
-                  text(r, 'total') ||
-                  text(r, 'amount') ||
-                  text(r, 'net_adjustment') ||
-                  text(r, 'expected_amount')}
-              </td>
-              <td className="p-3">
-                {text(r, 'balance') || text(r, 'unallocated_amount')}
-              </td>
+              <td className="p-3">{recordFields.balance(r)}</td>
             </tr>
           ))}
         </tbody>
@@ -104,19 +112,19 @@ export function Metrics({ data }: { data: unknown }) {
   return (
     <>
       {data.map((item: Record<string, unknown>, index: number) => (
-        <section className="my-6" key={index}>
+        <section className="bos-metric-section my-6" key={index}>
           <h2 className="text-xl">
             Financial summary / {text(item, 'currency')}
           </h2>
-          <dl className="my-3 grid gap-3 sm:grid-cols-3">
+          <dl className="bos-metrics my-3 grid gap-3 sm:grid-cols-3">
             {Object.entries(labels).map(([key, label]) => (
-              <div className="rounded border p-3" key={key}>
+              <div key={key}>
                 <dt className="text-sm text-muted-foreground">{label}</dt>
                 <dd className="mt-1 text-xl">{text(item, key)}</dd>
               </div>
             ))}
           </dl>
-          <p className="text-sm">
+          <p className="bos-help text-sm">
             Negative unbilled or schedule balances indicate a deduction that
             needs commercial reconciliation. Refunds and credit notes are
             separate workflows.

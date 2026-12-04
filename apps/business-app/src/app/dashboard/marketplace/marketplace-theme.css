@@ -1,0 +1,223 @@
+/*
+ * B2B Marketplace inside the company workspace.
+ *
+ * These pages were built for the old dark navy console (dashboard-shell,
+ * tenant-v2-*, premium-link). Inside OwnerShell they now use the warm
+ * workspace look: cream canvas, white panels, burgundy hero and the #fe5105
+ * action colour. Every selector is scoped to .owner-layout, so the platform
+ * admin console, which still uses those classes, is unchanged.
+ */
+.owner-layout .dashboard-shell {
+  --background: #fffaf7;
+  --foreground: #18213d;
+  --card: #ffffff;
+  --muted-foreground: #6f7a91;
+  --border: #efe8e4;
+  --primary: #fe5105;
+  --primary-foreground: #ffffff;
+  --surface: #ffffff;
+  --surface-soft: #fff7f2;
+  --ring: rgba(189, 92, 63, 0.2);
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 22px 24px 48px;
+  color: #2f3a55;
+  color-scheme: light;
+  font-size: 13px;
+}
+.owner-layout .dashboard-shell h1,
+.owner-layout .dashboard-shell h2,
+.owner-layout .dashboard-shell h3 {
+  color: #18213d;
+}
+.owner-layout .dashboard-shell .muted {
+  color: #6f7a91;
+}
+.owner-layout .dashboard-shell label {
+  color: #46587b;
+}
+.owner-layout .dashboard-shell :is(input, select, textarea) {
+  color: #18213d;
+  background: #ffffff;
+  color-scheme: light;
+}
+.owner-layout .dashboard-shell :is(.border-slate-600\/30, .border-t) {
+  border-color: #efe8e4;
+}
+
+/* Top row: page identity and the way back. */
+.owner-layout .dashboard-shell .tenant-v2-topbar {
+  padding: 0 0 4px;
+  border-bottom: 0;
+}
+.owner-layout .dashboard-shell .tenant-v2-brand {
+  color: #18213d;
+}
+.owner-layout .dashboard-shell .tenant-v2-brand strong {
+  color: #131c36;
+  font-size: 15px;
+  font-weight: 850;
+}
+.owner-layout .dashboard-shell .tenant-v2-brand small {
+  color: #6f7a91;
+  font-size: 12px;
+}
+.owner-layout .dashboard-shell .tenant-v2-monogram {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  color: #fff;
+  background: linear-gradient(135deg, #ff8a3d, #fe5105);
+  box-shadow: 0 8px 18px rgba(254, 81, 5, 0.22);
+  font-size: 18px;
+}
+
+/* Hero band. */
+.owner-layout .dashboard-shell .tenant-v2-hero {
+  min-height: 0;
+  margin-top: 16px;
+  padding: 26px 28px;
+  border: 0;
+  border-radius: 20px;
+  color: #fff;
+  background:
+    radial-gradient(
+      circle at 88% -20%,
+      rgba(255, 190, 150, 0.34),
+      transparent 44%
+    ),
+    radial-gradient(
+      circle at 0% 120%,
+      rgba(255, 140, 90, 0.2),
+      transparent 40%
+    ),
+    linear-gradient(130deg, #4f1d23 0%, #7a2f2a 52%, #b0533a 100%);
+  box-shadow: 0 16px 38px rgba(83, 31, 30, 0.2);
+}
+.owner-layout .dashboard-shell .tenant-v2-hero h1 {
+  color: #fff;
+  font-size: clamp(24px, 2.8vw, 32px);
+  font-weight: 850;
+  letter-spacing: -0.03em;
+}
+.owner-layout .dashboard-shell .tenant-v2-hero .eyebrow {
+  margin-bottom: 8px;
+  color: #ffcdb5;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+}
+.owner-layout .dashboard-shell .tenant-v2-lead {
+  max-width: 640px;
+  margin: 8px 0 18px;
+  color: rgba(255, 244, 238, 0.84);
+  font-size: 13px;
+}
+.owner-layout .dashboard-shell .tenant-v2-art {
+  flex-basis: 120px;
+  width: 120px;
+  height: 120px;
+  border-color: rgba(255, 255, 255, 0.22);
+  border-radius: 30px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.owner-layout .dashboard-shell .tenant-v2-art span {
+  width: 74px;
+  height: 74px;
+  border-radius: 22px;
+  color: #7a2f2a;
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(40, 10, 12, 0.22);
+  font-size: 20px;
+}
+
+/* Panels, notices and chips. */
+.owner-layout .dashboard-shell .tenant-v2-panel {
+  border: 1px solid #efe8e4;
+  border-radius: 16px;
+  color: #2f3a55;
+  background: #fff;
+  box-shadow: 0 7px 24px rgba(83, 69, 45, 0.05);
+}
+.owner-layout .dashboard-shell .tenant-v2-panel h2 {
+  color: #18213d;
+  font-size: 16px;
+  font-weight: 850;
+}
+.owner-layout .dashboard-shell .tenant-v2-alert {
+  border-color: #f3dcb5;
+  color: #7a5310;
+  background: #fffaf0;
+}
+.owner-layout .dashboard-shell .notice {
+  border-color: #efe8e4;
+  color: #4c5872 !important;
+  background: #fff;
+}
+.owner-layout .dashboard-shell .notice-success {
+  border-color: #bfe6cf;
+  color: #17744c !important;
+  background: #effaf3;
+}
+.owner-layout .dashboard-shell .status-chip {
+  border-color: #ffd9c4;
+  color: #c4480c;
+  background: #fff0e6;
+}
+.owner-layout .dashboard-shell table th {
+  color: #6f7a91;
+  background: #fbf8f6;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.owner-layout .dashboard-shell table :is(th, td) {
+  border-color: #efe8e4;
+}
+
+/* Actions. */
+.owner-layout .dashboard-shell .premium-link,
+.owner-layout .dashboard-shell .premium-link-secondary {
+  min-height: 40px;
+  padding: 9px 16px;
+  border-radius: 0.8rem;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+.owner-layout .dashboard-shell .premium-link {
+  border: 1px solid transparent;
+  color: #fff !important;
+  background: linear-gradient(120deg, #ff771b, #fe5105);
+  box-shadow: 0 5px 12px rgba(238, 89, 11, 0.2);
+}
+.owner-layout .dashboard-shell .premium-link-secondary {
+  border: 1px solid #e6e1e6;
+  color: #293454;
+  background: #fff;
+}
+.owner-layout .dashboard-shell .premium-link-secondary:hover {
+  border-color: #e0c5bc;
+  color: #88352b;
+}
+.owner-layout .dashboard-shell .tenant-v2-hero .premium-link-secondary {
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+}
+.owner-layout .dashboard-shell .tenant-v2-hero .premium-link-secondary:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+@media (max-width: 640px) {
+  .owner-layout .dashboard-shell {
+    padding: 18px 14px 40px;
+  }
+  .owner-layout .dashboard-shell .tenant-v2-art {
+    display: none;
+  }
+  .owner-layout .dashboard-shell .tenant-v2-topbar .premium-link-secondary {
+    display: none;
+  }
+}

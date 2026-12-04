@@ -158,6 +158,36 @@
   color: #4b6079;
   font-weight: 700;
 }
+/* Dropdowns match the text inputs beside them. */
+.us-field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 41px;
+  padding: 0 10px;
+  background-color: #fff;
+  color: #23334d;
+  font-size: 12px;
+  font-weight: 650;
+  font-family: inherit;
+  cursor: pointer;
+}
+.us-field select:focus {
+  outline: none;
+  border-color: #ff8855;
+  box-shadow: 0 0 0 3px #ff6c2820;
+}
+/* The field rules above size text inputs; a checkbox in a field keeps its
+   native box beside its text instead of a 41px-tall full-width block. */
+.us-field input:is([type='checkbox'], [type='radio']) {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0 6px 0 0;
+  padding: 0;
+  vertical-align: -4px;
+  accent-color: #fe5105;
+  cursor: pointer;
+}
 .us-full {
   grid-column: 1/-1;
 }

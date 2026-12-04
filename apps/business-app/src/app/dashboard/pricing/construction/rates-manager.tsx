@@ -4,6 +4,7 @@ import { useActionState, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ConstructionRate } from '@business-os/database/construction-rates';
 import { saveConstructionRate } from './actions';
+import { StatCard, StatGrid } from '../../premium-page';
 
 const categories = [
   'Steel',
@@ -21,7 +22,7 @@ const categories = [
   'Other',
 ];
 const input =
-  'w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100';
+  'w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 focus:border-orange-400 focus:outline-none focus:ring-2 focus:ring-orange-100';
 
 export function RateForm({
   rate,
@@ -46,10 +47,7 @@ export function RateForm({
     }
   }, [state.saved, router, close]);
   return (
-    <form
-      action={action}
-      className="grid gap-4 rounded-2xl border border-blue-100 bg-white p-5 shadow-sm sm:grid-cols-2"
-    >
+    <form action={action} className="bos-panel grid gap-4 p-5 sm:grid-cols-2">
       {rate && (
         <>
           <input type="hidden" name="id" value={rate.id} />
@@ -172,7 +170,7 @@ export function RateForm({
         <button
           type="submit"
           disabled={pending}
-          className="rounded-xl bg-blue-600 px-5 py-3 text-xs font-bold text-white disabled:opacity-50"
+          className="bos-btn bos-btn-primary"
         >
           {pending ? 'Saving…' : rate ? 'Update rate' : 'Add material rate'}
         </button>
@@ -211,16 +209,12 @@ export function ConstructionRatesManager({
   const unique = new Set(active.map((x) => x.category));
   return (
     <div className="space-y-6">
-      <section className="rounded-3xl bg-slate-950 p-6 text-white sm:p-8">
-        <p className="text-xs font-bold uppercase tracking-[.17em] text-blue-300">
-          Construction pricing studio
-        </p>
-        <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+      <section className="bos-hero">
+        <span className="bos-eyebrow">Construction pricing studio</span>
+        <div className="bos-hero-row">
           <div>
-            <h1 className="text-3xl font-black tracking-tight">
-              Material &amp; brand rates
-            </h1>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-300">
+            <h1>Material &amp; brand rates</h1>
+            <p>
               Set brand prices by kilogram, bag, brick, piece or other unit. The
               required quantity per built-up SFT converts each choice to a
               comparable rate used by Custom Quote.
@@ -230,32 +224,35 @@ export function ConstructionRatesManager({
             <button
               type="button"
               onClick={() => setOpen((v) => !v)}
-              className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-500"
+              className="bos-btn bos-btn-light"
             >
               {open ? 'Close editor' : '+ Add rate'}
             </button>
           )}
         </div>
       </section>
-      <div className="grid gap-3 sm:grid-cols-3">
-        {[
-          { label: 'Active rate choices', value: active.length },
-          { label: 'Material categories', value: unique.size },
-          { label: 'Archived choices', value: rates.length - active.length },
-        ].map((stat) => (
-          <article
-            key={stat.label}
-            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-          >
-            <p className="text-xs font-semibold text-slate-500">{stat.label}</p>
-            <p className="mt-2 text-3xl font-extrabold text-slate-950">
-              {stat.value}
-            </p>
-          </article>
-        ))}
-      </div>
+      <StatGrid>
+        <StatCard
+          icon="checkCircle"
+          tone="green"
+          label="Active rate choices"
+          value={active.length}
+        />
+        <StatCard
+          icon="layers"
+          tone="burgundy"
+          label="Material categories"
+          value={unique.size}
+        />
+        <StatCard
+          icon="box"
+          tone="neutral"
+          label="Archived choices"
+          value={rates.length - active.length}
+        />
+      </StatGrid>
       {open && canManage && <RateForm close={() => setOpen(false)} />}
-      <div className="rounded-2xl border border-blue-100 bg-blue-50 px-5 py-4 text-xs leading-6 text-blue-900">
+      <div className="bos-note bos-note-block">
         <strong>How pricing works:</strong> Selected component rates are added
         together. For 1,000 sq ft and a selected steel rate of ₹200/sq ft plus
         brick rate of ₹100/sq ft, the component subtotal is ₹3,00,000, before
@@ -311,7 +308,7 @@ export function ConstructionRatesManager({
                                 v === rate.id ? null : rate.id,
                               )
                             }
-                            className="rounded-xl border border-blue-200 px-3 py-2 text-xs font-bold text-blue-700"
+                            className="bos-btn bos-btn-secondary bos-btn-sm"
                           >
                             {editing === rate.id ? 'Close' : 'Edit'}
                           </button>

@@ -1,6 +1,13 @@
 import Link from 'next/link';
 import { activeOrganization, pageServices } from '@business-os/auth/server';
 import { createGstTemplatesRepository } from '@business-os/database/gst-templates';
+import {
+  EmptyState,
+  PremiumIcon,
+  PremiumPage,
+  StatCard,
+  StatGrid,
+} from '../../premium-page';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,12 +41,20 @@ export default async function GstReports({
   const ctx = await activeOrganization();
   if (!ctx) {
     return (
-      <main className="mx-auto max-w-5xl p-7 text-slate-900">
-        Select a company workspace before accessing GST reports.
-        <Link href="/dashboard" className="ml-3 text-blue-700 underline">
-          Dashboard
-        </Link>
-      </main>
+      <PremiumPage narrow>
+        <div className="bos-panel">
+          <EmptyState
+            icon="building"
+            title="Select a company workspace"
+            description="Select a company workspace before accessing GST reports."
+            action={
+              <Link href="/dashboard" className="bos-btn bos-btn-primary">
+                Dashboard
+              </Link>
+            }
+          />
+        </div>
+      </PremiumPage>
     );
   }
   const { authorization, client } = await pageServices();
@@ -85,64 +100,63 @@ export default async function GstReports({
   ) => rows.reduce((sum, row) => sum + Number(row[key]), 0);
   const ready = !invalid && !issue;
   return (
-    <main
-      id="main-content"
-      className="mx-auto max-w-6xl space-y-6 px-4 py-8 text-slate-950 sm:px-7"
-    >
-      <nav className="text-xs font-medium text-slate-500">
-        <Link href="/dashboard/finance?tab=gst" className="hover:text-blue-700">
-          ← Back to Finance
-        </Link>
+    <PremiumPage>
+      <nav aria-label="Breadcrumb" className="bos-crumbs">
+        <ol>
+          <li>
+            <Link href="/dashboard/finance">Finance</Link>
+          </li>
+          <li>
+            <Link href="/dashboard/finance?tab=gst">GST</Link>
+          </li>
+          <li>
+            <span aria-current="page">Filing workpapers</span>
+          </li>
+        </ol>
       </nav>
-      <header className="rounded-3xl bg-slate-950 px-6 py-8 text-white sm:px-9">
-        <p className="text-xs font-bold uppercase tracking-widest text-blue-300">
-          India GST · Filing preparation
-        </p>
-        <h1 className="mt-2 text-3xl font-extrabold">GST filing workpapers</h1>
-        <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-300">
-          Export finalized sales and recorded supplier bills into consistent
-          Excel-compatible CSVs. Your accountant can use these to prepare
-          GSTR-1/3B summaries and compare purchases with GSTR-2B. This is not
-          GSTN filing or automatic input tax-credit eligibility verification.
-        </p>
+      <header className="bos-hero">
+        <span className="bos-eyebrow">India GST · Filing preparation</span>
+        <div className="bos-hero-row">
+          <div>
+            <h1>GST filing workpapers</h1>
+            <p>
+              Export finalized sales and recorded supplier bills into consistent
+              Excel-compatible CSVs. Your accountant can use these to prepare
+              GSTR-1/3B summaries and compare purchases with GSTR-2B. This is
+              not GSTN filing or automatic input tax-credit eligibility
+              verification.
+            </p>
+          </div>
+          <Link
+            href="/dashboard/finance?tab=gst"
+            className="bos-btn bos-btn-light"
+          >
+            <PremiumIcon name="back" size={16} />
+            Back to Finance
+          </Link>
+        </div>
       </header>
       <form
         action="/dashboard/billing/gst-reports"
         method="get"
-        className="flex flex-wrap items-end gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+        className="bos-toolbar"
+        aria-label="Filing period"
       >
-        <label className="grid flex-1 gap-2 text-xs font-bold text-slate-700">
+        <label className="bos-field">
           From date
-          <input
-            name="from"
-            required
-            type="date"
-            defaultValue={from}
-            className="min-w-[150px] rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-950"
-          />
+          <input name="from" required type="date" defaultValue={from} />
         </label>
-        <label className="grid flex-1 gap-2 text-xs font-bold text-slate-700">
+        <label className="bos-field">
           Through date
-          <input
-            name="to"
-            required
-            type="date"
-            defaultValue={to}
-            className="min-w-[150px] rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-950"
-          />
+          <input name="to" required type="date" defaultValue={to} />
         </label>
-        <button
-          type="submit"
-          className="rounded-xl bg-blue-600 px-6 py-3 text-xs font-bold text-white"
-        >
+        <button type="submit" className="bos-btn bos-btn-primary">
+          <PremiumIcon name="calendar" size={15} />
           Apply period
         </button>
       </form>
       {(invalid || issue) && (
-        <p
-          role="alert"
-          className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
-        >
+        <p role="alert" className="bos-alert">
           {invalid
             ? 'Enter real dates in order, with a range of 366 days or less.'
             : issue}
@@ -150,93 +164,89 @@ export default async function GstReports({
       )}
       {ready && (
         <>
-          <section
-            aria-label="GST report totals"
-            className="grid gap-3 sm:grid-cols-3"
-          >
-            {[
-              {
-                label: 'Issued sales invoices',
-                value: String(sales.length),
-                detail: 'Sales register, final invoices only',
-              },
-              {
-                label: 'Output GST on sales',
-                value: money(
+          <section aria-label="GST report totals">
+            <StatGrid>
+              <StatCard
+                icon="file"
+                label="Issued sales invoices"
+                value={String(sales.length)}
+                hint="Sales register, final invoices only"
+              />
+              <StatCard
+                icon="rupee"
+                tone="burgundy"
+                label="Output GST on sales"
+                value={money(
                   total(sales, 'cgst') +
                     total(sales, 'sgst') +
                     total(sales, 'igst'),
-                ),
-                detail: 'Before adjustments or return reconciliation',
-              },
-              {
-                label: 'Recorded purchase bills',
-                value: String(purchases.length),
-                detail: 'Supplier bills for reconciliation',
-              },
-            ].map((item) => (
-              <article
-                key={item.label}
-                className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-              >
-                <p className="text-xs font-semibold text-slate-600">
-                  {item.label}
-                </p>
-                <p className="mt-3 text-2xl font-extrabold text-slate-950">
-                  {item.value}
-                </p>
-                <p className="mt-2 text-xs text-slate-500">{item.detail}</p>
-              </article>
-            ))}
+                )}
+                hint="Before adjustments or return reconciliation"
+              />
+              <StatCard
+                icon="cart"
+                tone="blue"
+                label="Recorded purchase bills"
+                value={String(purchases.length)}
+                hint="Supplier bills for reconciliation"
+              />
+            </StatGrid>
           </section>
-          <section className="grid gap-4 lg:grid-cols-2">
-            <article className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="text-lg font-extrabold">Sales filing register</h2>
-              <p className="mt-2 text-xs leading-5 text-slate-600">
+          <section className="bos-grid-2">
+            <article className="bos-panel bos-register">
+              <span className="bos-icon-tile bos-tone-orange">
+                <PremiumIcon name="file" size={20} />
+              </span>
+              <h2>Sales filing register</h2>
+              <p>
                 Includes issuer/recipient GSTIN, invoice number, date, document
                 type, place of supply, taxable value and IGST/CGST/SGST.
                 Item-level export adds HSN/SAC, quantity and tax rate.
               </p>
-              <p className="mt-4 text-sm font-semibold">
-                Taxable sales: {money(total(sales, 'taxable'))}
+              <p className="bos-register-total">
+                Taxable sales <strong>{money(total(sales, 'taxable'))}</strong>
               </p>
-              <div className="mt-5 flex flex-wrap gap-2">
+              <div className="bos-register-actions">
                 <a
                   href={qs('sales_invoice', 'summary')}
-                  className="rounded-xl bg-blue-600 px-4 py-3 text-xs font-bold text-white"
+                  className="bos-btn bos-btn-primary"
                 >
+                  <PremiumIcon name="download" size={15} />
                   Download sales CSV
                 </a>
                 <a
                   href={qs('sales_invoice', 'items')}
-                  className="rounded-xl border border-blue-200 px-4 py-3 text-xs font-bold text-blue-700"
+                  className="bos-btn bos-btn-secondary"
                 >
                   Download HSN/SAC lines
                 </a>
               </div>
             </article>
-            <article className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h2 className="text-lg font-extrabold">
-                Purchase reconciliation register
-              </h2>
-              <p className="mt-2 text-xs leading-5 text-slate-600">
+            <article className="bos-panel bos-register">
+              <span className="bos-icon-tile bos-tone-blue">
+                <PremiumIcon name="cart" size={20} />
+              </span>
+              <h2>Purchase reconciliation register</h2>
+              <p>
                 Original supplier invoice numbers and GSTIN, invoice dates,
                 taxable purchases and GST break-up. Compare against downloaded
                 GSTR-2B before considering any input tax credit.
               </p>
-              <p className="mt-4 text-sm font-semibold">
-                Recorded purchases: {money(total(purchases, 'total'))}
+              <p className="bos-register-total">
+                Recorded purchases{' '}
+                <strong>{money(total(purchases, 'total'))}</strong>
               </p>
-              <div className="mt-5 flex flex-wrap gap-2">
+              <div className="bos-register-actions">
                 <a
                   href={qs('purchase_bill', 'summary')}
-                  className="rounded-xl bg-blue-600 px-4 py-3 text-xs font-bold text-white"
+                  className="bos-btn bos-btn-primary"
                 >
+                  <PremiumIcon name="download" size={15} />
                   Download purchases CSV
                 </a>
                 <a
                   href={qs('purchase_bill', 'items')}
-                  className="rounded-xl border border-blue-200 px-4 py-3 text-xs font-bold text-blue-700"
+                  className="bos-btn bos-btn-secondary"
                 >
                   Download purchase items
                 </a>
@@ -245,17 +255,20 @@ export default async function GstReports({
           </section>
         </>
       )}
-      <section className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-900">
-        <h2 className="font-extrabold">GST review checklist</h2>
-        <p className="mt-2">
-          Confirm GSTIN and HSN/SAC accuracy, place of supply, reverse charge,
-          applicable rates, credit/debit notes, advance receipts, exempt
-          supplies, e-invoicing obligations and tax period. Drafts and
-          unrecorded supplier invoices are excluded. These exports are working
-          papers, not official GSTR JSON, and do not file returns or validate
-          GSTR-2B matches.
-        </p>
+      <section className="bos-checklist">
+        <PremiumIcon name="shield" size={20} />
+        <div>
+          <h2>GST review checklist</h2>
+          <p>
+            Confirm GSTIN and HSN/SAC accuracy, place of supply, reverse charge,
+            applicable rates, credit/debit notes, advance receipts, exempt
+            supplies, e-invoicing obligations and tax period. Drafts and
+            unrecorded supplier invoices are excluded. These exports are working
+            papers, not official GSTR JSON, and do not file returns or validate
+            GSTR-2B matches.
+          </p>
+        </div>
       </section>
-    </main>
+    </PremiumPage>
   );
 }

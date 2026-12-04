@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { StatusScreen } from './status-screen';
 
 export default function ErrorPage({
   error,
@@ -14,23 +15,22 @@ export default function ErrorPage({
     error.message.includes('error #412');
   if (interrupted) {
     return (
-      <main
-        id="main-content"
-        className="mx-auto flex min-h-[70vh] max-w-xl flex-col items-center justify-center gap-5 px-6 text-center"
+      <StatusScreen
+        icon="refresh"
+        eyebrow="Connection"
+        title="Connection interrupted"
+        message="This page did not finish loading. Your account is still protected. Reload the page to request a fresh copy."
       >
-        <h1 className="text-2xl font-semibold">Connection interrupted</h1>
-        <p className="text-sm leading-6">
-          This page did not finish loading. Your account is still protected.
-          Reload the page to request a fresh copy.
-        </p>
-        <button
-          type="button"
-          className="rounded-xl bg-sky-500 px-6 py-3 font-semibold text-slate-950"
-          onClick={() => window.location.reload()}
-        >
-          Reload page
-        </button>
-      </main>
+        <div className="status-actions">
+          <button
+            type="button"
+            className="status-primary"
+            onClick={() => window.location.reload()}
+          >
+            Reload page
+          </button>
+        </div>
+      </StatusScreen>
     );
   }
   // Retrying the same React segment may reuse an incomplete Flight stream
@@ -38,36 +38,30 @@ export default function ErrorPage({
   // The opaque Next.js digest helps support match a server exception to logs;
   // do not expose a production error message or stack trace.
   return (
-    <main
-      id="main-content"
-      tabIndex={-1}
-      className="mx-auto min-h-screen max-w-3xl px-6 py-20"
+    <StatusScreen
+      icon="alert"
+      eyebrow="Something went wrong"
+      title="Unable to load this page"
+      messageRole="alert"
+      message="Please try again. If your sign-in session expired, sign in again to reopen your business workspace."
     >
-      <h1 className="text-3xl font-semibold">Unable to load this page</h1>
-      <p role="alert" className="my-6">
-        Please try again. If your sign-in session expired, sign in again to
-        reopen your business workspace.
-      </p>
       {error.digest && (
-        <p className="mb-5 break-all text-sm text-muted-foreground">
+        <p className="status-reference">
           Error reference: <code>{error.digest}</code>
         </p>
       )}
-      <div className="flex flex-wrap gap-3">
+      <div className="status-actions">
         <button
           type="button"
-          className="rounded-xl bg-sky-500 px-6 py-3 font-semibold text-slate-950"
+          className="status-primary"
           onClick={() => window.location.reload()}
         >
           Try again
         </button>
-        <Link
-          href="/login"
-          className="rounded-xl border border-slate-300 px-6 py-3 font-semibold"
-        >
+        <Link href="/login" className="status-secondary">
           Sign in again
         </Link>
       </div>
-    </main>
+    </StatusScreen>
   );
 }

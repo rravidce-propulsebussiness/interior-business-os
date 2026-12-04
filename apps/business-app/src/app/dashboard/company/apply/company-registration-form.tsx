@@ -26,7 +26,7 @@ export function CompanyRegistrationForm({ children }: { children: ReactNode }) {
       <button
         type="submit"
         disabled={pending || Boolean(state.organizationId)}
-        className="rounded-xl bg-blue-600 px-5 py-3 font-semibold text-white disabled:opacity-60"
+        className="company-registration-primary rounded-xl px-5 py-3 font-semibold disabled:opacity-60"
       >
         {pending
           ? 'Creating your workspace…'
@@ -42,7 +42,7 @@ export function CompanyRegistrationForm({ children }: { children: ReactNode }) {
           <p>{state.message}</p>
           {state.organizationId && (
             <a
-              className="mt-2 inline-block font-semibold text-blue-700 underline"
+              className="mt-2 inline-block font-semibold text-[#b8460d] underline"
               href="/dashboard"
             >
               Open your dashboard →

@@ -3,6 +3,7 @@ import { loadMetaLeadView } from '../crm/leads/meta-lead-view';
 import { MetaLeadPanel } from '../crm/leads/meta-lead-panel';
 import '../crm/leads/leads.css';
 import '../crm/leads/leads-premium.css';
+import { PageHeader } from '../premium-page';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,20 +31,19 @@ export default async function MetaLeadsPage({
     <main
       id="main-content"
       tabIndex={-1}
-      className="mx-auto max-w-6xl space-y-5 p-6"
+      className="bos-page bos-page-narrow bos-scope"
     >
-      <header className="space-y-2">
-        <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[#a24b3c]">
-          Meta Lead Ads
-        </p>
-        <h1 className="text-3xl font-semibold text-[#2c1a1d]">
-          Facebook & Instagram lead forms
-        </h1>
-        <p className="max-w-3xl text-sm text-[#6f5b5d]">
-          Connect Pages and lead forms here. New leads will arrive in the CRM,
-          while WhatsApp follow-up is configured separately from this page.
-        </p>
-      </header>
+      <PageHeader
+        crumbs={[
+          { label: 'Dashboard', href: '/dashboard' },
+          { label: 'Leads', href: '/dashboard/crm/leads' },
+          { label: 'Meta Lead Ads' },
+        ]}
+        icon="zap"
+        eyebrow="Meta Lead Ads"
+        title="Facebook & Instagram lead forms"
+        description="Connect Pages and lead forms here. New leads will arrive in the CRM, while WhatsApp follow-up is configured separately from this page."
+      />
       {/* The panel's styles and colour variables are scoped to .crm-leads-root. */}
       <div className="crm-leads-root" style={{ minHeight: 0, padding: 0 }}>
         <MetaLeadPanel view={view} />

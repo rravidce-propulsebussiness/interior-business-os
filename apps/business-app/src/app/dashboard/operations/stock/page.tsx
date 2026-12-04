@@ -1,7 +1,8 @@
-import Link from 'next/link';
 import { operationsServices } from '../service';
 import { text } from '../../execution/presentation';
 import { SiteForm } from '../site-form';
+import { OperationsHeader } from '../view-header';
+import { EmptyState, Pager, Panel } from '../../premium-page';
 export default async function StockPage({
   searchParams,
 }: {
@@ -10,70 +11,82 @@ export default async function StockPage({
   const { project, page } = await searchParams,
     s = await operationsServices('inventory.view', true),
     result = await s.operations.balances(project, Number(page) || 1);
+  const consume = Boolean(project) && s.allowed('inventory.consume');
   return (
-    <section className="space-y-4">
-      <Link className="text-sm underline" href="/dashboard/operations">
-        Project execution
-      </Link>
-      <h1 className="text-xl font-semibold">Usable stock</h1>
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead>
-            <tr>
-              {['Location', 'Material', 'Unit', 'Available'].map((k) => (
-                <th className="border-b p-2" key={k}>
-                  {k}
-                </th>
-              ))}
-              {project && s.allowed('inventory.consume') && (
-                <th className="border-b p-2">Site action</th>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {result.rows.map((row) => (
-              <tr key={`${text(row.location_id)}:${text(row.lot_id)}`}>
-                {['location', 'material', 'unit', 'available'].map((k) => (
-                  <td className="border-b p-2" key={k}>
-                    {text(row[k])}
-                  </td>
+    <section className="bos-stack">
+      <OperationsHeader
+        project={project}
+        icon="box"
+        title="Usable stock"
+        description="Available quantities by location and material."
+      />
+      <Panel
+        title="Stock lots"
+        description={`${result.total} stock lots`}
+        flush
+      >
+        {result.rows.length ? (
+          <div className="bos-table-wrap">
+            <table className="bos-table">
+              <thead>
+                <tr>
+                  {['Location', 'Material', 'Unit', 'Available'].map((k) => (
+                    <th key={k}>{k}</th>
+                  ))}
+                  {consume && <th>Site action</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {result.rows.map((row) => (
+                  <tr key={`${text(row.location_id)}:${text(row.lot_id)}`}>
+                    <td>{text(row.location)}</td>
+                    <td>
+                      <span className="bos-row-title">
+                        {text(row.material)}
+                      </span>
+                    </td>
+                    <td>{text(row.unit)}</td>
+                    <td>{text(row.available)}</td>
+                    {consume && project && (
+                      <td>
+                        <details>
+                          <summary>Record usage</summary>
+                          <SiteForm
+                            kind="stock"
+                            project={project}
+                            location={text(row.location_id)}
+                            lot={text(row.lot_id)}
+                          />
+                        </details>
+                      </td>
+                    )}
+                  </tr>
                 ))}
-                {project && s.allowed('inventory.consume') && (
-                  <td className="border-b p-2">
-                    <details>
-                      <summary className="cursor-pointer">Record usage</summary>
-                      <SiteForm
-                        kind="stock"
-                        project={project}
-                        location={text(row.location_id)}
-                        lot={text(row.lot_id)}
-                      />
-                    </details>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {!result.rows.length && <p>No usable stock movements recorded.</p>}
-      <nav className="flex gap-4 text-sm" aria-label="Pagination">
-        {result.page > 1 && (
-          <Link
-            href={`?page=${result.page - 1}${project ? `&project=${project}` : ''}`}
-          >
-            Previous
-          </Link>
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState
+            icon="box"
+            title="No usable stock movements recorded."
+            description="Stock lots appear here once materials are recorded in a store or on site."
+          />
         )}
-        <span>{result.total} stock lots</span>
-        {result.page * 25 < result.total && (
-          <Link
-            href={`?page=${result.page + 1}${project ? `&project=${project}` : ''}`}
-          >
-            Next
-          </Link>
-        )}
-      </nav>
+      </Panel>
+      <Pager
+        label="Pagination"
+        summary={`${result.total} stock lots`}
+        previousHref={
+          result.page > 1
+            ? `?page=${result.page - 1}${project ? `&project=${project}` : ''}`
+            : undefined
+        }
+        nextHref={
+          result.page * 25 < result.total
+            ? `?page=${result.page + 1}${project ? `&project=${project}` : ''}`
+            : undefined
+        }
+      />
     </section>
   );
 }

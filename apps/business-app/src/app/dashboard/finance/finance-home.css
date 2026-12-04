@@ -1266,20 +1266,34 @@
   border-radius: 999px;
   padding: 6px 10px;
 }
-.fw-status-active {
+.fw-status-active,
+.fw-status-issued,
+.fw-status-approved,
+.fw-status-recorded,
+.fw-status-paid {
   color: #14704e;
   background: #e7f5ee;
 }
-.fw-status-on_hold {
+.fw-status-on_hold,
+.fw-status-pending,
+.fw-status-partially_paid {
   color: #9a6810;
   background: #fbf2dc;
+}
+.fw-status-draft,
+.fw-status-superseded {
+  color: #6f6a72;
+  background: #f3efed;
 }
 .fw-status-completed,
 .fw-status-closed {
   color: #435c8d;
   background: #edf1fa;
 }
-.fw-status-cancelled {
+.fw-status-cancelled,
+.fw-status-void,
+.fw-status-rejected,
+.fw-status-overdue {
   color: #9b4550;
   background: #f9eaeb;
 }
@@ -1295,6 +1309,12 @@
 }
 .fw-row-action:hover {
   background: #f8ece7;
+}
+.fw-contract-table .fw-action-cell {
+  width: 1%;
+}
+.fw-contract-table .fw-action-cell .fw-row-action {
+  margin-left: auto;
 }
 .fw-record-empty {
   padding: 36px 20px 39px;

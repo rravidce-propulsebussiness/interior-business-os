@@ -1,4 +1,11 @@
-import { StatusPage } from '@business-os/ui';
+import { StatusScreen } from './status-screen';
 export default function Loading() {
-  return <StatusPage title="Loading" message="Preparing this page…" busy />;
+  return (
+    <StatusScreen
+      busy
+      title="Loading"
+      messageRole="status"
+      message="Preparing this page…"
+    />
+  );
 }
