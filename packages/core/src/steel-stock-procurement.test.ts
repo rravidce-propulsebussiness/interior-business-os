@@ -173,10 +173,11 @@ describe('shared structural steel procurement', () => {
     // Both 12 m and 7.4 m pieces need individual rods; never assume a
     // fractional rod can supply another 7.4 m piece without a new splice.
     expect(shared[0]!.outputs[0]!.quantity).toBe(102);
-    expect(shared[0]!.outputs[0]!.installedWeightKg).toBeCloseTo(
-      (51 * 19.4 * 64) / 162,
-      2,
-    );
+    // `line()` outputs do not declare the fields reuseStructuralSteel adds,
+    // so match them structurally as in the remnant-reuse test above.
+    expect(shared[0]!.outputs[0]).toMatchObject({
+      installedWeightKg: expect.closeTo((51 * 19.4 * 64) / 162, 2),
+    });
   });
   it('preserves all cut lengths, rates and installed weight, including zero-purchase members', () => {
     const input = [line('GF', 16, 8000), line('FF', 16, 3500)];
