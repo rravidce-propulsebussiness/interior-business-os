@@ -695,7 +695,7 @@ export function planColumnStage(
           bars,
           floors: [
             {
-              heightMm: Math.round(heightMm),
+              heightMm,
               jointDepthMm: auto.resolved.jointDepthMm ?? 0,
             },
           ],
@@ -705,9 +705,8 @@ export function planColumnStage(
           depthMm: column.depthIn * 25.4,
           coverMm: input.settings.coverColumnMm || input.settings.coverMm,
           ringDia: column.tieDia,
-          ringSpacingMm: incoming?.estimated
-            ? Math.min(column.tieSpacingIn * 25.4, 100)
-            : column.tieSpacingIn * 25.4,
+          ringSpacingMm: column.tieSpacingIn * 25.4,
+          enteredRingSpacing: true,
           lapMm: auto.resolved.lapMm ?? 0,
           stockMm: input.stockMm,
           cutLossMm: input.cutLossMm,

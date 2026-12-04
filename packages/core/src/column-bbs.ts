@@ -222,6 +222,8 @@ type PlanInput = {
   coverMm: number;
   ringDia: number;
   ringSpacingMm: number;
+  /** BOQ takeoff follows the entered spacing without automatic confinement zones. */
+  enteredRingSpacing?: boolean;
   lapMm: number;
   stockMm: number;
   cutLossMm: number;
@@ -500,7 +502,12 @@ export function planColumnRings(p: PlanInput, laps: Lap[] = []) {
         .filter((x) => x >= lo && x <= hi)
         .sort((a, b) => a - b);
       let rings = i === 0 ? 1 : 0; // boundary ring counted once
-      for (let j = 1; j < bounds.length; j++) {
+      if (p.enteredRingSpacing) {
+        // Main-bar overlap/projection does not create another ring run. Avoid
+        // rounding a 6 ft height up to 1829 mm and inventing a 13th interval.
+        rings += Math.ceil((hi - lo) / Math.max(1, p.ringSpacingMm) - 1e-9);
+      }
+      for (let j = 1; !p.enteredRingSpacing && j < bounds.length; j++) {
         const a = bounds[j - 1]!,
           b = bounds[j]!,
           mid = (a + b) / 2;
@@ -538,11 +545,13 @@ export function planColumnRings(p: PlanInput, laps: Lap[] = []) {
           Math.round(centreD) +
           ' mm; 2 hook tails × ' +
           hook +
-          ' mm; spacing normal ≤ ' +
-          Math.floor(regularSpacing) +
-          ' mm, confinement ≤ ' +
-          Math.floor(endSpacing) +
-          ' mm, lap ≤ 100 mm; confirm joint/footing ties and exact bend shape.',
+          (p.enteredRingSpacing
+            ? ` mm; entered spacing ${p.ringSpacingMm} mm over ${(hi - lo).toFixed(1)} mm concrete height; shared boundary counted once; no extra ring run for main-bar overlap.`
+            : ' mm; spacing normal ≤ ' +
+              Math.floor(regularSpacing) +
+              ' mm, confinement ≤ ' +
+              Math.floor(endSpacing) +
+              ' mm, lap ≤ 100 mm; confirm joint/footing ties and exact bend shape.'),
       );
     }
   }
