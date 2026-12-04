@@ -18,9 +18,11 @@ type Surface = (typeof machiningSurfaces)[number];
 function SurfaceDiagram({
   panel,
   surface,
+  activeHole,
 }: {
   panel: MachiningPanel;
   surface: Surface;
+  activeHole?: string;
 }) {
   const frame = surfaceFrame(panel, surface);
   const onSurface = panelOperations(panel).filter(
@@ -76,8 +78,17 @@ function SurfaceDiagram({
         .map(({ op, code }) => {
           const x = 16 + (op.x / frame.x) * viewWidth;
           const y = 16 + viewHeight - (op.y / frame.y) * viewHeight;
+          const active = activeHole === code;
           return (
-            <g key={code}>
+            <g key={code} data-active-hole={active ? code : undefined}>
+              {active && (
+                <path
+                  d={`M 16 ${y} H ${x} V ${16 + viewHeight}`}
+                  stroke="currentColor"
+                  strokeDasharray="3 2"
+                  fill="none"
+                />
+              )}
               {op.type === 'groove' ? (
                 <line
                   x1={x}
@@ -91,8 +102,8 @@ function SurfaceDiagram({
                 <circle
                   cx={x}
                   cy={y}
-                  r="3"
-                  fill="white"
+                  r={active ? 4.5 : 3}
+                  fill={active ? 'currentColor' : 'white'}
                   stroke="currentColor"
                 />
               )}
@@ -101,6 +112,7 @@ function SurfaceDiagram({
                 y={Math.max(y - 5, 12)}
                 fill="currentColor"
                 fontSize="9"
+                fontWeight={active ? 750 : undefined}
               >
                 {code}
               </text>
@@ -108,6 +120,69 @@ function SurfaceDiagram({
           );
         })}
     </svg>
+  );
+}
+
+function MinifixPositionTable({
+  panel,
+  surface,
+  activeHole,
+  onSelect,
+}: {
+  panel: MachiningPanel;
+  surface: Surface;
+  activeHole?: string;
+  onSelect?: (hole: string) => void;
+}) {
+  const holes = panelOperations(panel).filter(
+    ({ op }) => op.type === 'drill' && op.surface === surface,
+  );
+  if (!holes.length) return null;
+  return (
+    <table className="interior-minifix-positions">
+      <caption>
+        Minifix hole positions (mm)
+        <small>Origin {surfaceFrame(panel, surface).origin}</small>
+      </caption>
+      <thead>
+        <tr>
+          <th scope="col">Hole</th>
+          <th scope="col">X</th>
+          <th scope="col">Y</th>
+          <th scope="col">Ø</th>
+          <th scope="col">Depth</th>
+        </tr>
+      </thead>
+      <tbody>
+        {holes.map(({ op, code }) => (
+          <tr key={code} data-selected={activeHole === code}>
+            <th scope="row">
+              {onSelect ? (
+                <button
+                  type="button"
+                  aria-pressed={activeHole === code}
+                  aria-label={`${code} ${op.operation}`}
+                  onClick={() => onSelect(code)}
+                >
+                  {code}
+                </button>
+              ) : (
+                code
+              )}
+              <small>
+                {op.operation
+                  .replace(/^minifix\s+/i, '')
+                  .replace(/ hole$/i, '')}
+              </small>
+            </th>
+            <td>{op.x}</td>
+            <td>{op.y}</td>
+            <td>{op.diameter ?? '—'}</td>
+            <td>{op.depth ?? '—'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -143,8 +218,12 @@ export function MachiningCallouts({
             {surface === 'A' || surface === 'B' ? ' up' : ''}
           </strong>
           {diagram && <SurfaceDiagram panel={panel} surface={surface} />}
+          {diagram && <MinifixPositionTable panel={panel} surface={surface} />}
           {operations
-            .filter(({ op }) => op.surface === surface)
+            .filter(
+              ({ op }) =>
+                op.surface === surface && (!diagram || op.type !== 'drill'),
+            )
             .map(({ op, code }) => (
               <div key={code}>
                 {code} {op.operation} · {positionText(panel, op)}
@@ -163,8 +242,20 @@ export function PanelMachiningReview({
   panel: CutlistPanel;
   onChange?: ((panel: CutlistPanel) => void) | undefined;
 }) {
-  const [surface, setSurface] = useState<Surface>('A');
   const operations = panelOperations(panel);
+  const [surface, setSurface] = useState<Surface>(
+    () =>
+      operations.find(({ op }) => op.type === 'drill' && op.surface)?.op
+        .surface ?? 'A',
+  );
+  const [selectedHole, setSelectedHole] = useState('');
+  const surfaceHoles = operations.filter(
+    ({ op }) => op.type === 'drill' && op.surface === surface,
+  );
+  const activeHole =
+    surfaceHoles.find(({ code }) => code === selectedHole)?.code ??
+    surfaceHoles[0]?.code ??
+    '';
   const canConfirm = operations.every(({ op }) => validPosition(panel, op));
   const updateOperation = (
     index: number,
@@ -201,13 +292,30 @@ export function PanelMachiningReview({
             </button>
           ))}
       </div>
-      <div className="interior-machining-map">
-        <strong>
-          {surfaceName(panel, surface)}
-          {surface === 'A' || surface === 'B' ? ' up' : ''}
-        </strong>
-        <SurfaceDiagram panel={panel} surface={surface} />
-        <small>X → · Y ↑ · millimetres from the marked corner</small>
+      <div className="interior-minifix-review-grid">
+        <div className="interior-machining-map">
+          <strong>
+            {surfaceName(panel, surface)}
+            {surface === 'A' || surface === 'B' ? ' up' : ''}
+          </strong>
+          <SurfaceDiagram
+            panel={panel}
+            surface={surface}
+            activeHole={activeHole}
+          />
+          <small>X → · Y ↑ · millimetres from the marked corner</small>
+          {surfaceHoles.length === 0 && (
+            <small>No Minifix holes assigned to this surface.</small>
+          )}
+        </div>
+        {surfaceHoles.length > 0 && (
+          <MinifixPositionTable
+            panel={panel}
+            surface={surface}
+            activeHole={activeHole}
+            onSelect={setSelectedHole}
+          />
+        )}
       </div>
       <div className="interior-machining-edges">
         {edges.map((edge) => (
@@ -286,92 +394,100 @@ export function PanelMachiningReview({
       )}
       {operations.length > 0 && (
         <div className="interior-machining-operations">
-          {operations.map(({ op, index, code }) => (
-            <div key={code}>
-              <strong>
-                {code} · {op.operation}
-              </strong>
-              <div>{positionText(panel, op)}</div>
-              {onChange && (
-                <div className="interior-machining-fields">
-                  <label className="boq-stage-field">
-                    Entry surface
-                    <select
-                      value={op.surface ?? ''}
-                      onChange={(event) => {
-                        const next = event.target.value as Surface | '';
-                        if (!next) return;
-                        setSurface(next);
-                        updateOperation(index, {
-                          surface: next,
-                          face:
-                            next === 'A'
-                              ? 'inside'
-                              : next === 'B'
-                                ? 'outside'
-                                : 'edge',
-                        });
-                      }}
-                    >
-                      <option value="" disabled>
-                        Select surface
-                      </option>
-                      {machiningSurfaces.map((side) => (
-                        <option key={side} value={side}>
-                          {surfaceName(panel, side)}
+          {operations
+            .filter(
+              ({ op, code }) =>
+                !op.surface || op.type === 'groove' || code === activeHole,
+            )
+            .map(({ op, index, code }) => (
+              <div key={code} data-selected={code === activeHole}>
+                <strong>
+                  {code} · {op.operation}
+                </strong>
+                <div>{positionText(panel, op)}</div>
+                {onChange && (
+                  <div className="interior-machining-fields">
+                    <label className="boq-stage-field">
+                      Entry surface
+                      <select
+                        value={op.surface ?? ''}
+                        onChange={(event) => {
+                          const next = event.target.value as Surface | '';
+                          if (!next) return;
+                          setSurface(next);
+                          setSelectedHole(code);
+                          updateOperation(index, {
+                            surface: next,
+                            face:
+                              next === 'A'
+                                ? 'inside'
+                                : next === 'B'
+                                  ? 'outside'
+                                  : 'edge',
+                          });
+                        }}
+                      >
+                        <option value="" disabled>
+                          Select surface
                         </option>
-                      ))}
-                    </select>
-                  </label>
-                  {(op.type === 'groove'
-                    ? [
-                        ['x', 'X start'],
-                        ['y', 'Y centre'],
-                        ['length', 'Length'],
-                        ['grooveWidth', 'Width'],
-                        ['depth', 'Depth'],
-                      ]
-                    : [
-                        ['x', 'X centre'],
-                        ['y', 'Y centre'],
-                        ['diameter', 'Diameter'],
-                        ['depth', 'Depth'],
-                      ]
-                  ).map(([field, title]) => {
-                    const key = field as
-                      | 'x'
-                      | 'y'
-                      | 'length'
-                      | 'grooveWidth'
-                      | 'diameter'
-                      | 'depth';
-                    return (
-                      <label key={key} className="boq-stage-field">
-                        {title} (mm)
-                        <input
-                          type="number"
-                          min="0"
-                          step="0.1"
-                          value={op[key] ?? ''}
-                          onChange={(event) =>
-                            updateOperation(index, {
-                              [key]:
-                                event.target.value === ''
-                                  ? 0
-                                  : Number(event.target.value),
-                            })
-                          }
-                        />
-                      </label>
-                    );
-                  })}
-                </div>
-              )}
-              {onChange && !validPosition(panel, op) && (
-                <small>Set a surface and dimensions that fit this panel.</small>
-              )}
-            </div>
-          ))}
+                        {machiningSurfaces.map((side) => (
+                          <option key={side} value={side}>
+                            {surfaceName(panel, side)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {(op.type === 'groove'
+                      ? [
+                          ['x', 'X start'],
+                          ['y', 'Y centre'],
+                          ['length', 'Length'],
+                          ['grooveWidth', 'Width'],
+                          ['depth', 'Depth'],
+                        ]
+                      : [
+                          ['x', 'X centre'],
+                          ['y', 'Y centre'],
+                          ['diameter', 'Diameter'],
+                          ['depth', 'Depth'],
+                        ]
+                    ).map(([field, title]) => {
+                      const key = field as
+                        | 'x'
+                        | 'y'
+                        | 'length'
+                        | 'grooveWidth'
+                        | 'diameter'
+                        | 'depth';
+                      return (
+                        <label key={key} className="boq-stage-field">
+                          {title} (mm)
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.1"
+                            value={op[key] ?? ''}
+                            onChange={(event) =>
+                              updateOperation(index, {
+                                [key]:
+                                  event.target.value === ''
+                                    ? 0
+                                    : Number(event.target.value),
+                              })
+                            }
+                          />
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+                {onChange && !validPosition(panel, op) && (
+                  <small>
+                    Set a surface and dimensions that fit this panel.
+                  </small>
+                )}
+              </div>
+            ))}
           {onChange && (
             <label className="interior-machining-confirm">
               <input
