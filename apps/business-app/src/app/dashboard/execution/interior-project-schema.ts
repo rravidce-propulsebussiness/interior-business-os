@@ -73,7 +73,7 @@ const hardware = z.object({
 const machining = z.object({
   type: z.enum(['drill', 'groove', 'routing']),
   operation: text,
-  face: z.enum(['front', 'back', 'left', 'right', 'top', 'bottom']),
+  face: z.enum(['front', 'back', 'left', 'right', 'top', 'bottom', 'inside', 'outside', 'edge']),
   x: number,
   y: number,
   diameter: number.optional(),
@@ -96,8 +96,9 @@ export const interiorPanelSchema = z.object({
   edge: text,
   edgeBanding: z.record(
     z.enum(['L1', 'L2', 'W1', 'W2']),
-    z.object({ material: text, thickness: number }),
+    z.object({ material: text, thickness: number, code: text.optional(), dimension: number.optional() }),
   ).optional(),
+  fitMode: z.enum(['inner-to-inner', 'outer-to-outer']).optional(),
   grain: z.enum(['length', 'width', 'free', 'none']),
   innerLaminate: text,
   innerLaminateThickness: number,

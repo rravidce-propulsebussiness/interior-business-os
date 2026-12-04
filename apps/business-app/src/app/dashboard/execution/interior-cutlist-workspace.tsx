@@ -868,6 +868,22 @@ export function InteriorCutlistWorkspace({
               </select>
             </label>
             <label className="boq-stage-field">
+              <span>Panel assembly / fit</span>
+              <select
+                value={buildOptions.panelFitMode}
+                onChange={(event) =>
+                  setBuildOptions((current) => ({
+                    ...current,
+                    panelFitMode: event.target.value as CutlistBuildOptions['panelFitMode'],
+                  }))
+                }
+              >
+                <option value="inner-to-inner">Inner-to-inner · connectors on top face</option>
+                <option value="outer-to-outer">Outer-to-outer · connectors on bottom face</option>
+              </select>
+              <small>Controls panel edge finish and minifix drilling face.</small>
+            </label>
+            <label className="boq-stage-field">
               <span>Unit variant</span>
               <select
                 value={buildOptions.unitVariant}
@@ -1922,16 +1938,16 @@ export function InteriorCutlistWorkspace({
                     </td>
                     <td data-label="Edge banding">
                       <strong>{row.edge}</strong>
+                      <small className="interior-cutlist-edge-detail">
+                        Fit: {row.fitMode ?? 'inner-to-inner'}
+                      </small>
                       {row.edgeBanding && (
                         <small className="interior-cutlist-edge-detail">
                           {(['L1', 'L2', 'W1', 'W2'] as const).map((side) => {
                             const detail = row.edgeBanding?.[side];
                             return (
                               <span key={side}>
-                                {side}: {detail?.material ?? '—'}
-                                {detail && detail.thickness > 0
-                                  ? ` (${detail.thickness} mm)`
-                                  : ''}
+                                <b>{side}</b> · {detail?.dimension ?? 0} mm · {detail?.material ?? '—'} · {detail?.code ?? '—'}
                               </span>
                             );
                           })}
@@ -1952,6 +1968,9 @@ export function InteriorCutlistWorkspace({
                           ? ' · Both-side colour matched'
                           : ''}
                       </small>
+                      <small>Fit: {row.fitMode ?? 'inner-to-inner'}</small>
+                      <small>Groove: {grooveText(row)}</small>
+                      <small>Machining: {operationText(row)}</small>
                     </td>
                     <td
                       className="interior-cutlist-table-action"
@@ -2201,9 +2220,20 @@ export function InteriorCutlistWorkspace({
             </div>
             <b>{label.panel}</b>
             <strong>{label.dimensions}</strong>
-            <small>{label.material}</small>
+            <small>{label.material} · {label.thickness} mm</small>
             <small>
-              Edge: {label.edge} · Finish: {label.finish}
+              {label.construction ?? 'box'} work · Fit: {label.fitMode ?? 'inner-to-inner'} · Finish: {label.finish}
+            </small>
+            <small className="interior-cutlist-label-edge-list">
+              Edge bands:{' '}
+              {label.edgeBanding
+                ? (['L1', 'L2', 'W1', 'W2'] as const)
+                    .map((side) => {
+                      const detail = label.edgeBanding?.[side];
+                      return side + ' ' + (detail?.dimension ?? 0) + 'mm ' + (detail?.material ?? '—') + ' [' + (detail?.code ?? '—') + ']';
+                    })
+                    .join(' · ')
+                : label.edge}
             </small>
             <small>Grain: {label.grain}</small>
             <small>
@@ -2211,6 +2241,10 @@ export function InteriorCutlistWorkspace({
               {label.innerLaminate ? `${label.innerLaminateThickness} mm` : ''}{' '}
               · Out: {label.outerLaminate || 'None'}{' '}
               {label.outerLaminate ? `${label.outerLaminateThickness} mm` : ''}
+            </small>
+            <small>
+              Minifix / hardware:{' '}
+              {label.hardwareItems?.map((item) => item.name + ' × ' + item.quantity).join(' · ') || 'None'}
             </small>
             <small>
               Groove:{' '}
