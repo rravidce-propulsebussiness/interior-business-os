@@ -49,7 +49,7 @@ export function buildFactoryLabels(
       matchLaminateSides: placement.matchLaminateSides,
       finish: placement.finish,
       machining: placement.machining,
-      hardwareItems: undefined,
+      hardwareItems: placement.hardwareItems,
     })),
   );
 }
