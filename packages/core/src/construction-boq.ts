@@ -47,6 +47,8 @@ import {
 export * from './column-stage-plan';
 import { parseSftEstimate, type SftEstimateDetails } from './sft-quotation';
 import type { DesignFootingType } from './footing-takeoff';
+import { steelPieces, type SteelPiece } from './steel-stock-procurement';
+export * from './steel-stock-procurement';
 import {
   FOOTING_TYPES,
   newFootingType,
@@ -85,6 +87,10 @@ export type GeneratedOutput = {
   weightKg?: number;
   /** Installed cut length weight, excluding offcuts; for labour and binding wire. */
   installedWeightKg?: number;
+  /** Physical cuts retain lap/anchorage; used for shared procurement. */
+  steelCuts?: SteelPiece[];
+  stockLengthMm?: number;
+  steelCutLossMm?: number;
   /** What to order, e.g. "312 tiles of 2×2 ft · 78 boxes of 4". */
   order?: string;
 };
@@ -2633,20 +2639,57 @@ const columnGrid = (
 
 type SteelTally = Map<
   number,
-  { metres: number; bars: number; details: string[] }
+  {
+    metres: number;
+    bars: number;
+    details: string[];
+    cuts: SteelPiece[];
+    incomplete?: boolean;
+  }
 >;
+type SteelCutInput = {
+  lengthFeet: number;
+  count: number;
+  stockFeet: number;
+  lapFeet?: number;
+};
 const addSteel = (
   tally: SteelTally,
   diameter: number,
   metres: number,
   bars: number,
   detail: string,
+  cut?: SteelCutInput | SteelCutInput[],
 ) => {
   if (!(diameter > 0) || !(metres > 0)) return;
-  const entry = tally.get(diameter) ?? { metres: 0, bars: 0, details: [] };
+  const entry = tally.get(diameter) ?? {
+    metres: 0,
+    bars: 0,
+    details: [],
+    cuts: [],
+  };
   entry.metres += metres;
   entry.bars += bars;
   entry.details.push(detail);
+  for (const item of cut ? (Array.isArray(cut) ? cut : [cut]) : []) {
+    // Keep an existing unsupported long bent-piece allowance visible; do
+    // not invent a splice or supply its unknown offcuts to other members.
+    if (
+      item.lengthFeet > item.stockFeet &&
+      !(item.lapFeet && item.lapFeet > 0)
+    ) {
+      entry.incomplete = true;
+      continue;
+    }
+    entry.cuts.push(
+      ...steelPieces(
+        item.lengthFeet * 304.8,
+        item.count,
+        item.stockFeet * 304.8,
+        (item.lapFeet ?? 0) * 304.8,
+      ),
+    );
+  }
   tally.set(diameter, entry);
 };
 
@@ -2996,6 +3039,9 @@ const steelOutputs = (
         rods: entry.bars,
         diameter,
         weightKg: round(kg, 1),
+        ...(entry.cuts.length && !entry.incomplete
+          ? { steelCuts: entry.cuts, stockLengthMm: stockFeet * 304.8 }
+          : {}),
         source:
           `${round(kg, 1)} kg · ${stockFeet} ft rods · ${entry.details.join(' · ')}`.slice(
             0,
@@ -3254,6 +3300,7 @@ export function generateQuotationBoq(
             plan.bars * stock * M_PER_FT,
             plan.bars,
             `${type.label} footing mesh ${barsPerFooting * n} pcs × ${ft(piece)}`,
+            { lengthFeet: piece, count: barsPerFooting * n, stockFeet: stock },
           );
         }
       }
@@ -3385,6 +3432,7 @@ export function generateQuotationBoq(
         ringPlan.bars * stock * M_PER_FT,
         ringPlan.bars,
         `${rings} pedestal rings × ${ft(ringLength)}`,
+        { lengthFeet: ringLength, count: rings, stockFeet: stock },
       );
       mergeSteel(tally);
       drafts.push({
@@ -3511,6 +3559,11 @@ export function generateQuotationBoq(
             plan.bars * stock * M_PER_FT,
             plan.bars,
             `${footing.label} mesh ${piece.pieces} pcs × ${ft(piece.lengthFeet)} (${plan.piecesPerBar} cuts/rod)`,
+            {
+              lengthFeet: piece.lengthFeet,
+              count: piece.pieces,
+              stockFeet: stock,
+            },
           );
         }
         mergeSteel(tally);
@@ -3559,6 +3612,7 @@ export function generateQuotationBoq(
             plan.bars * stock * M_PER_FT,
             plan.bars,
             `${footing.label} ${ringCount} pedestal rings × ${ft(ringLength)}`,
+            { lengthFeet: ringLength, count: ringCount, stockFeet: stock },
           );
           mergeSteel(pedSteel);
           drafts.push({
@@ -3657,6 +3711,11 @@ export function generateQuotationBoq(
               diameter: r.diameter,
               weightKg: round(purchased * kgPerM, 2),
               installedWeightKg: round((r.installedMm / 1000) * kgPerM, 2),
+              stockLengthMm: columnStock,
+              steelCutLossMm: loss,
+              steelCuts: cuts
+                .filter((cut) => cut.stage === i && cut.diameter === r.diameter)
+                .map((cut) => ({ lengthMm: cut.lengthMm, count: cut.count })),
               source: `${estimatedDiameters.has(r.diameter) ? 'BOQ quantity estimate — lap/stagger allowances; splice layout unresolved' : 'Stage cutting plan'} · ${r.stockMm} mm stock · cut ${round(r.installedMm / 1000, 2)} m · opening offcuts ${round(r.openingMm / 1000, 2)} m · closing offcuts ${round(r.closingMm / 1000, 2)} m · cutting loss ${round(r.lossMm / 1000, 2)} m`,
               order: `${r.rods} new rods · ${round(r.closingMm / 1000, 2)} m carried forward`,
             };
@@ -4057,6 +4116,12 @@ export function generateQuotationBoq(
             metres,
             bars,
             `${level.name} ${type.label} ${bar.label === 'main' ? '' : `${bar.label} `}${bar.count} bars × ${ft(run)} run`,
+            segments.map((segment) => ({
+              lengthFeet: segment.span + anchor,
+              count: segment.runs * bar.count,
+              stockFeet: stock,
+              lapFeet: lap,
+            })),
           );
         }
         const stirrupLength =
@@ -4078,6 +4143,7 @@ export function generateQuotationBoq(
           stirrupBars * stock * M_PER_FT,
           stirrupBars,
           `${type.label} ${stirrups} stirrups × ${ft(stirrupLength)}`,
+          { lengthFeet: stirrupLength, count: stirrups, stockFeet: stock },
         );
         const below = level.slab ? Math.max(0, beamD - slabT) : beamD;
         concrete += run * beamB * below * CUM_PER_CFT;
@@ -4143,6 +4209,12 @@ export function generateQuotationBoq(
                 plan.bars * stock * M_PER_FT,
                 plan.bars,
                 `${level.stage} ${panel.label} ${bar.layer} ${bar.direction} ${pieces} pcs × ${ft(piece)}`,
+                {
+                  lengthFeet: piece,
+                  count: pieces,
+                  stockFeet: stock,
+                  lapFeet: lap,
+                },
               );
             }
           }
@@ -4182,6 +4254,7 @@ export function generateQuotationBoq(
               plan.bars * stock * M_PER_FT,
               plan.bars,
               `${level.name} slab ${bar.label} ${count} pcs × ${ft(piece)}`,
+              { lengthFeet: piece, count, stockFeet: stock, lapFeet: lap },
             );
           }
         }
@@ -4752,6 +4825,12 @@ export function generateQuotationBoq(
             plan.bars * stock * M_PER_FT,
             plan.bars,
             `${floor.name} ${stair.label} ${bar.role} ${pieces} pcs × ${ft(length)}`,
+            {
+              lengthFeet: length,
+              count: pieces,
+              stockFeet: stock,
+              lapFeet: lap,
+            },
           );
         }
         mergeSteel(tally);

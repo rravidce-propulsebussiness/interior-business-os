@@ -28,6 +28,7 @@ import {
   normalizeCounts,
   floorsFromQuote,
   generateQuotationBoq,
+  reuseStructuralSteel,
   normalizeStructuralSettings,
   normalizeDesign,
   normalizeConcreteMix,
@@ -109,7 +110,7 @@ type Generator = {
 };
 /** Bump when the quotation generator adds or reprices generated lines, so
  * saved BOQs regenerate once on edit (manual items and edits are kept). */
-const BOQ_ENGINE_VERSION = 14;
+const BOQ_ENGINE_VERSION = 15;
 type SavedLine = {
   id: string;
   name: string;
@@ -900,17 +901,28 @@ export function BoqWorkspace({
     });
     // Recomputed plaster materials may not keep stale quantity edits; all
     // other takeoff overrides, including prices, remain unchanged.
-    const cleanEdits = clearDerivedPlasterQuantityOverrides(sourceLines, edits);
+    // Allocate only visible/measured members. Hidden provisional members
+    // must never supply phantom offcuts to the actual BOQ.
+    const procurementLines = reuseStructuralSteel(sourceLines, [
+      'Foundation',
+      ...floorsForGeneration.map((floor) => floor.name),
+    ]);
+    const cleanEdits = clearDerivedPlasterQuantityOverrides(
+      procurementLines,
+      edits,
+    );
     if (cleanEdits !== edits) setOverrides(cleanEdits);
     // Quantities and rates edited on the takeoff survive regeneration.
-    const generated = sourceLines.map((line) => ({
+    const generated = procurementLines.map((line) => ({
       ...line,
       outputs: line.outputs.map((output) => {
         const edit = cleanEdits[overrideKey(line, output)];
         const lockedPlaster = isAutoPlasterQuantity(line.kind, output.name);
         const lockedSteel =
-          (line.kind === 'quote-footings' || line.kind === 'quote-columns') &&
-          output.material === 'steel';
+          output.material === 'steel' &&
+          (Boolean(output.steelCuts?.length) ||
+            line.kind === 'quote-footings' ||
+            line.kind === 'quote-columns');
         const measured = edit
           ? {
               ...output,
