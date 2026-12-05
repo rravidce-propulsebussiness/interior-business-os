@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { saveInteriorDefaults } from './cutlist/actions';
 import {
   CUTLIST_ITEMS,
+  cutlistPanels,
   DEFAULT_CUTLIST_OPTIONS,
   resolveCutlistOptions,
   type CutlistBuildOptions,
@@ -40,24 +41,6 @@ const prefixForItem = (key: string) =>
                           : key === 'study_unit'
                             ? 'ST'
                             : 'WR';
-const PANEL_CODES = CUTLIST_ITEMS.flatMap((item) => {
-  const prefix = prefixForItem(item.key);
-  return [
-    `${prefix}-LV`,
-    `${prefix}-RV`,
-    `${prefix}-TOP`,
-    `${prefix}-BOT`,
-    `${prefix}-CV-1`,
-    `${prefix}-TIE-1`,
-    `${prefix}-BP`,
-    `${prefix}-SH-1`,
-    `${prefix}-SH-2`,
-    `${prefix}-SH-3`,
-    `${prefix}-PATTI-1`,
-    `${prefix}-SL-DUMMY-1`,
-    `${prefix}-DUMMY-1`,
-  ];
-});
 const CLEARANCE_FIELDS = [
   ['L', 'Length deduction (mm)'],
   ['W', 'Width deduction (mm)'],
@@ -75,7 +58,7 @@ export function InteriorCutlistSettings({
   const [options, setOptions] = useState<CutlistBuildOptions>(
     resolveCutlistOptions(initialOptions),
   );
-  const [panelCode, setPanelCode] = useState(PANEL_CODES[0]!);
+  const [panelCode, setPanelCode] = useState('WR-LV');
   const [itemKey, setItemKey] = useState<CutlistItemKey>('wardrobe');
   const [clearanceDraft, setClearanceDraft] = useState<PanelClearanceRule>({
     name: 'Channel clearance',
@@ -110,10 +93,35 @@ export function InteriorCutlistSettings({
       deductions: { ...options.deductions, [key]: Math.max(0, value) },
     });
   };
-  const key = `${itemKey}:${panelCode.trim().toUpperCase()}`;
-  const codeValid = /^[A-Z0-9][A-Z0-9-]{0,54}\*?$/.test(
-    panelCode.trim().toUpperCase(),
+  const generatedPanelOptions = useMemo(() => {
+    const item = CUTLIST_ITEMS.find(({ key: candidate }) => candidate === itemKey);
+    if (!item) return [];
+    const byCode = new Map<string, string>();
+    for (const panel of cutlistPanels(item, item.defaults, 1, options)) {
+      byCode.set(panel.code, panel.panel);
+    }
+    return Array.from(byCode, ([code, label]) => ({ code, label }));
+  }, [itemKey, options]);
+  const storedPanelCodes = Object.keys(options.panelClearanceRules)
+    .filter((ruleKey) => ruleKey.startsWith(`${itemKey}:`))
+    .map((ruleKey) => ruleKey.slice(itemKey.length + 1));
+  const generatedCodeSet = new Set(generatedPanelOptions.map(({ code }) => code));
+  const savedExactPanelOptions = storedPanelCodes
+    .filter((code) => !code.endsWith('*') && !generatedCodeSet.has(code))
+    .map((code) => ({ code, label: `Saved rule · ${code}` }));
+  const familyPanelOptions = Array.from(
+    new Set([
+      `${prefixForItem(itemKey)}-SH-*`,
+      ...storedPanelCodes.filter((code) => code.endsWith('*')),
+    ]),
+    (code) => ({ code, label: `Panel family · ${code}` }),
   );
+  const key = `${itemKey}:${panelCode.trim().toUpperCase()}`;
+  const normalizedPanelCode = panelCode.trim().toUpperCase();
+  const codeValid =
+    generatedCodeSet.has(normalizedPanelCode) ||
+    savedExactPanelOptions.some(({ code }) => code === normalizedPanelCode) ||
+    familyPanelOptions.some(({ code }) => code === normalizedPanelCode);
   const rules = options.panelClearanceRules[key] ?? [];
   const setRules = (next: PanelClearanceRule[]) => {
     const updated = { ...options.panelClearanceRules };
@@ -908,9 +916,9 @@ export function InteriorCutlistSettings({
             <div>
               <h2>Panel deductions</h2>
               <p>
-                Pick a unit and enter a panel code. Use a family code such as
-                WR-SH-* for every wardrobe shutter. An exact panel rule takes
-                priority over the family rule.
+                Choose a generated panel to set an exact deduction. Wardrobe
+                panels are listed individually, including each shutter. Saved
+                family rules remain available separately.
               </p>
             </div>
           </div>
@@ -933,30 +941,35 @@ export function InteriorCutlistSettings({
               </select>
             </label>
             <label className="boq-stage-field">
-              <span>Panel code or family</span>
-              <input
-                list="cutlist-panel-rule-codes"
-                maxLength={56}
+              <span>Panel (exact deduction)</span>
+              <select
                 value={panelCode}
-                onChange={(event) => setPanelCode(event.target.value)}
-              />
-              <datalist id="cutlist-panel-rule-codes">
-                {[
-                  ...new Set([
-                    ...PANEL_CODES.filter((code) =>
-                      code.startsWith(`${prefixForItem(itemKey)}-`),
-                    ),
-                    ...['SH', 'SF', 'FILL', 'SKIRT', 'COR'].map(
-                      (part) => `${prefixForItem(itemKey)}-${part}-*`,
-                    ),
-                    ...Object.keys(options.panelClearanceRules)
-                      .filter((key) => key.startsWith(`${itemKey}:`))
-                      .map((key) => key.split(':')[1]!),
-                  ]),
-                ].map((code) => (
-                  <option key={code} value={code} />
-                ))}
-              </datalist>
+                onChange={(event) => setPanelCode(event.currentTarget.value)}
+              >
+                <optgroup label="Generated panels">
+                  {generatedPanelOptions.map(({ code, label }) => (
+                    <option key={code} value={code}>
+                      {label} · {code}
+                    </option>
+                  ))}
+                </optgroup>
+                {savedExactPanelOptions.length > 0 && (
+                  <optgroup label="Saved exact rules">
+                    {savedExactPanelOptions.map(({ code, label }) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="Optional panel family rules">
+                  {familyPanelOptions.map(({ code, label }) => (
+                    <option key={code} value={code}>
+                      {label}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
             </label>
           </div>
           <div className="interior-cutlist-clearance-list">
