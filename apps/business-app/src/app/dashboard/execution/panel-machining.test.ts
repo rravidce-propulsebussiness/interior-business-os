@@ -18,6 +18,7 @@ const size = { width: 1200, height: 2100, depth: 450 };
 describe('factory machining review', () => {
   it('proposes white-side drilling for both wardrobe verticals and flags it for review', () => {
     const rows = cutlistPanels(wardrobe, size, 1, {
+      includeMachining: true,
       panelFitMode: 'outer-to-outer',
     });
     for (const code of ['WR-LV', 'WR-RV']) {
@@ -36,9 +37,10 @@ describe('factory machining review', () => {
   it('distinguishes top-panel thickness-edge holes and underside holes', () => {
     const top = (fitMode: 'inner-to-inner' | 'outer-to-outer') =>
       prepareMachiningDraft(
-        cutlistPanels(wardrobe, size, 1, { panelFitMode: fitMode }).find(
-          (row) => row.code === 'WR-TOP',
-        )!,
+        cutlistPanels(wardrobe, size, 1, {
+          panelFitMode: fitMode,
+          includeMachining: true,
+        }).find((row) => row.code === 'WR-TOP')!,
       );
     expect(
       panelOperations(top('inner-to-inner')).map(({ op }) => op.surface),
@@ -50,7 +52,9 @@ describe('factory machining review', () => {
 
   it('round-trips the reviewed position and preserves its axes on a rotated board label', () => {
     const panel = prepareMachiningDraft(
-      cutlistPanels(wardrobe, size, 1).find(({ code }) => code === 'WR-LV')!,
+      cutlistPanels(wardrobe, size, 1, { includeMachining: true }).find(
+        ({ code }) => code === 'WR-LV',
+      )!,
     );
     const reviewed = interiorPanelSchema.parse({
       ...panel,
@@ -67,8 +71,8 @@ describe('factory machining review', () => {
       'A · X 80 Y 80',
     );
     expect(positionText(label!, label!.machining[0]!)).toContain('0: W1 × L1');
-    const resized = resizeCutlistPanel(reviewed, 'length', 2050);
+    const resized = resizeCutlistPanel(reviewed, 'length', 2050.5);
     expect(machiningNeedsReview(resized)).toBe(true);
-    expect(resized.edgeBanding.L1.dimension).toBe(2050);
+    expect(resized.edgeBanding.L1.dimension).toBe(2050.5);
   });
 });

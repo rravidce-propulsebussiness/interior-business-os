@@ -67,6 +67,26 @@ describe('saved cutlist documents', () => {
 });
 
 describe('recovery drafts', () => {
+  it('restores legacy project drafts with machining off by default', () => {
+    const legacyOptions = Object.fromEntries(
+      Object.entries(DEFAULT_CUTLIST_OPTIONS).filter(
+        ([key]) =>
+          ![
+            'includeMachining',
+            'minifixCamEndOffset',
+            'minifixCamSideOffset',
+          ].includes(key),
+      ),
+    );
+    expect(
+      recoverInteriorDraft(() =>
+        JSON.stringify({
+          ...draft,
+          buildOptions: legacyOptions,
+        }),
+      )?.buildOptions.includeMachining,
+    ).toBe(false);
+  });
   it('retains the database project when browser storage is unavailable', () => {
     expect(
       recoverInteriorDraft(() => {

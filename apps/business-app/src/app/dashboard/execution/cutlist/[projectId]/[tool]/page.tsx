@@ -19,6 +19,7 @@ export default async function InteriorProjectToolPage({
       key={`${project.id}:${project.version}:${tool}`}
       project={project}
       choices={data.choices}
+      companyDefaults={data.defaults}
       org={data.org}
       canEdit={data.canEdit}
       tool={tool as InteriorTool}

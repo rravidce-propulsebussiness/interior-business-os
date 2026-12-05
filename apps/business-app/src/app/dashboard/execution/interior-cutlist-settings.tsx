@@ -8,6 +8,7 @@ import {
   DEFAULT_CUTLIST_OPTIONS,
   resolveCutlistOptions,
   type CutlistBuildOptions,
+  type CutlistItemKey,
   type PanelClearanceRule,
 } from './interior-cutlist';
 
@@ -57,9 +58,12 @@ const PANEL_CODES = CUTLIST_ITEMS.flatMap((item) => {
     `${prefix}-DUMMY-1`,
   ];
 });
-const ITEM_KEY_BY_PREFIX = Object.fromEntries(
-  CUTLIST_ITEMS.map((item) => [prefixForItem(item.key), item.key]),
-);
+const CLEARANCE_FIELDS = [
+  ['L', 'Length deduction (mm)'],
+  ['W', 'Width deduction (mm)'],
+  ['Lply', 'Length × panel thickness'],
+  ['Wply', 'Width × panel thickness'],
+] as const;
 
 export function InteriorCutlistSettings({
   initialOptions = DEFAULT_CUTLIST_OPTIONS,
@@ -72,6 +76,7 @@ export function InteriorCutlistSettings({
     resolveCutlistOptions(initialOptions),
   );
   const [panelCode, setPanelCode] = useState(PANEL_CODES[0]!);
+  const [itemKey, setItemKey] = useState<CutlistItemKey>('wardrobe');
   const [clearanceDraft, setClearanceDraft] = useState<PanelClearanceRule>({
     name: 'Channel clearance',
     L: 0,
@@ -105,23 +110,26 @@ export function InteriorCutlistSettings({
       deductions: { ...options.deductions, [key]: Math.max(0, value) },
     });
   };
-  const itemKey = ITEM_KEY_BY_PREFIX[panelCode.split('-')[0]!] ?? 'wardrobe';
-  const rules = options.panelClearanceRules[`${itemKey}:${panelCode}`] ?? [];
+  const key = `${itemKey}:${panelCode.trim().toUpperCase()}`;
+  const codeValid = /^[A-Z0-9][A-Z0-9-]{0,54}\*?$/.test(
+    panelCode.trim().toUpperCase(),
+  );
+  const rules = options.panelClearanceRules[key] ?? [];
+  const setRules = (next: PanelClearanceRule[]) => {
+    const updated = { ...options.panelClearanceRules };
+    if (next.length) updated[key] = next;
+    else delete updated[key];
+    update('panelClearanceRules', updated);
+  };
   const addClearance = () => {
-    const key = `${itemKey}:${panelCode}`;
-    save({
-      ...options,
-      panelClearanceRules: {
-        ...options.panelClearanceRules,
-        [key]: [
-          ...(options.panelClearanceRules[key] ?? []),
-          {
-            ...clearanceDraft,
-            name: clearanceDraft.name.trim() || 'Custom clearance',
-          },
-        ],
+    if (!codeValid || rules.length >= 100) return;
+    setRules([
+      ...rules,
+      {
+        ...clearanceDraft,
+        name: clearanceDraft.name.trim() || 'Custom clearance',
       },
-    });
+    ]);
   };
 
   return (
@@ -891,41 +899,117 @@ export function InteriorCutlistSettings({
           </div>
         </section>
 
-        <section className="interior-cutlist-card interior-cutlist-settings-card">
+        <section
+          className="interior-cutlist-card interior-cutlist-settings-card"
+          id="panel-deductions"
+        >
           <div className="interior-cutlist-card-heading">
             <span>04</span>
             <div>
-              <h2>Panel clearance rules</h2>
+              <h2>Panel deductions</h2>
               <p>
-                Apply channel, hinge, groove or hardware deductions to a
-                specific panel code.
+                Pick a unit and enter a panel code. Use a family code such as
+                WR-SH-* for every wardrobe shutter. An exact panel rule takes
+                priority over the family rule.
               </p>
             </div>
           </div>
           <div className="interior-cutlist-settings-grid">
             <label className="boq-stage-field">
-              <span>Panel code</span>
+              <span>Unit</span>
               <select
-                value={panelCode}
-                onChange={(event) => setPanelCode(event.target.value)}
+                value={itemKey}
+                onChange={(event) => {
+                  const item = event.currentTarget.value as CutlistItemKey;
+                  setItemKey(item);
+                  setPanelCode(`${prefixForItem(item)}-LV`);
+                }}
               >
-                {PANEL_CODES.map((code) => (
-                  <option key={code}>{code}</option>
+                {CUTLIST_ITEMS.map((item) => (
+                  <option key={item.key} value={item.key}>
+                    {item.label}
+                  </option>
                 ))}
               </select>
+            </label>
+            <label className="boq-stage-field">
+              <span>Panel code or family</span>
+              <input
+                list="cutlist-panel-rule-codes"
+                maxLength={56}
+                value={panelCode}
+                onChange={(event) => setPanelCode(event.target.value)}
+              />
+              <datalist id="cutlist-panel-rule-codes">
+                {[
+                  ...new Set([
+                    ...PANEL_CODES.filter((code) =>
+                      code.startsWith(`${prefixForItem(itemKey)}-`),
+                    ),
+                    ...['SH', 'SF', 'FILL', 'SKIRT', 'COR'].map(
+                      (part) => `${prefixForItem(itemKey)}-${part}-*`,
+                    ),
+                    ...Object.keys(options.panelClearanceRules)
+                      .filter((key) => key.startsWith(`${itemKey}:`))
+                      .map((key) => key.split(':')[1]!),
+                  ]),
+                ].map((code) => (
+                  <option key={code} value={code} />
+                ))}
+              </datalist>
             </label>
           </div>
           <div className="interior-cutlist-clearance-list">
             {rules.map((rule, index) => (
-              <div
-                className="interior-cutlist-clearance-row"
-                key={`${rule.name}-${index}`}
-              >
-                <span>{rule.name}</span>
-                <span>L − {rule.L}</span>
-                <span>W − {rule.W}</span>
-                <span>L×ply − {rule.Lply}</span>
-                <span>W×ply − {rule.Wply}</span>
+              <div className="interior-cutlist-clearance-row" key={index}>
+                <label className="boq-stage-field">
+                  <span>Deduction name</span>
+                  <input
+                    value={rule.name}
+                    onChange={(event) =>
+                      setRules(
+                        rules.map((row, i) =>
+                          i === index
+                            ? { ...row, name: event.currentTarget.value }
+                            : row,
+                        ),
+                      )
+                    }
+                  />
+                </label>
+                {CLEARANCE_FIELDS.map(([field, label]) => (
+                  <label className="boq-stage-field" key={field}>
+                    <span>{label}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={rule[field]}
+                      onChange={(event) =>
+                        setRules(
+                          rules.map((row, i) =>
+                            i === index
+                              ? {
+                                  ...row,
+                                  [field]: Math.max(
+                                    0,
+                                    Number(event.currentTarget.value),
+                                  ),
+                                }
+                              : row,
+                          ),
+                        )
+                      }
+                    />
+                  </label>
+                ))}
+                <button
+                  className="boq-stage-outline"
+                  type="button"
+                  onClick={() => setRules(rules.filter((_, i) => i !== index))}
+                >
+                  Remove
+                </button>
               </div>
             ))}
           </div>
@@ -940,25 +1024,28 @@ export function InteriorCutlistSettings({
               }
               aria-label="Clearance name"
             />
-            {(['L', 'W', 'Lply', 'Wply'] as const).map((field) => (
-              <input
-                key={field}
-                type="number"
-                min="0"
-                value={clearanceDraft[field]}
-                onChange={(event) =>
-                  setClearanceDraft((current) => ({
-                    ...current,
-                    [field]: Math.max(0, Number(event.target.value)),
-                  }))
-                }
-                aria-label={field}
-              />
+            {CLEARANCE_FIELDS.map(([field, label]) => (
+              <label className="boq-stage-field" key={field}>
+                <span>{label}</span>
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={clearanceDraft[field]}
+                  onChange={(event) =>
+                    setClearanceDraft((current) => ({
+                      ...current,
+                      [field]: Math.max(0, Number(event.target.value)),
+                    }))
+                  }
+                />
+              </label>
             ))}
             <button
               className="boq-stage-outline"
               type="button"
               onClick={addClearance}
+              disabled={!codeValid || rules.length >= 100}
             >
               + Add clearance
             </button>
@@ -1122,11 +1209,35 @@ export function InteriorCutlistSettings({
               </p>
             </div>
           </div>
+          <label className="interior-cutlist-rotation-toggle">
+            <input
+              type="checkbox"
+              checked={options.includeMachining}
+              onChange={(event) =>
+                update('includeMachining', event.currentTarget.checked)
+              }
+            />
+            <span>
+              Generate draft machining from workshop settings
+              <small>
+                Applies to new panels. Review the draft positions before using
+                them for drilling or routing.
+              </small>
+            </span>
+          </label>
           <div className="interior-cutlist-settings-grid">
             {(
               [
                 ['minifixCamDiameter', 'Minifix cam diameter (mm)'],
                 ['minifixCamDepth', 'Minifix cam depth (mm)'],
+                [
+                  'minifixCamEndOffset',
+                  'Minifix cam offset from panel end (mm)',
+                ],
+                [
+                  'minifixCamSideOffset',
+                  'Minifix cam offset from panel side (mm)',
+                ],
                 ['minifixConnectorDiameter', 'Minifix connector diameter (mm)'],
                 ['minifixConnectorDepth', 'Minifix connector depth (mm)'],
                 ['hingeCupDiameter', 'Hinge cup diameter (mm)'],

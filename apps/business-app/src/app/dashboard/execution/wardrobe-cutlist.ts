@@ -155,7 +155,10 @@ export function generateWardrobePanels(
     finish: 'Laminate',
   } satisfies CutlistBuildOptions;
 
-  const sheets = cutlistPanels(item, dimensions, entry.quantity, carcass).map(
+  const sheets = cutlistPanels(
+    item, dimensions, entry.quantity, carcass,
+    entry.doorType === 'Glass' ? entry.glassThickness : undefined,
+  ).map(
     (panel) => {
       if (!/^WR-(COR-)?SH-/.test(panel.code)) return panel;
       const noHinges =

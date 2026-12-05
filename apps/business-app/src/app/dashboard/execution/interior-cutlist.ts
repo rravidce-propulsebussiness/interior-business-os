@@ -150,6 +150,9 @@ export type CutlistBuildOptions = {
   grooveOffset: number;
   minifixCamDiameter: number;
   minifixCamDepth: number;
+  minifixCamEndOffset: number;
+  minifixCamSideOffset: number;
+  includeMachining: boolean;
   minifixConnectorDiameter: number;
   minifixConnectorDepth: number;
   hingeCupDiameter: number;
@@ -285,6 +288,9 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   grooveOffset: 9,
   minifixCamDiameter: 15,
   minifixCamDepth: 13,
+  minifixCamEndOffset: 80,
+  minifixCamSideOffset: 80,
+  includeMachining: false,
   minifixConnectorDiameter: 5,
   minifixConnectorDepth: 12,
   hingeCupDiameter: 35,
@@ -437,17 +443,23 @@ function applyPanelClearance(
   length: number,
   width: number,
   options: CutlistBuildOptions,
+  thickness = options.plyThickness,
 ) {
-  const rules = options.panelClearanceRules[panelRuleKey(itemKey, code)] ?? [];
+  const exact = options.panelClearanceRules[panelRuleKey(itemKey, code)];
+  const unitPrefix = `${itemKey}:`;
+  const family = Object.entries(options.panelClearanceRules)
+    .filter(([key]) => key.startsWith(unitPrefix) && key.endsWith('*') && (unitPrefix + code).startsWith(key.slice(0, -1)))
+    .sort(([a], [b]) => b.length - a.length)[0]?.[1];
+  const rules = exact ?? family ?? [];
   return rules.reduce(
     (size, rule) => ({
       length: Math.max(
         0,
-        size.length - rule.L - rule.Lply * options.plyThickness,
+        size.length - rule.L - rule.Lply * thickness,
       ),
       width: Math.max(
         0,
-        size.width - rule.W - rule.Wply * options.plyThickness,
+        size.width - rule.W - rule.Wply * thickness,
       ),
     }),
     { length, width },
@@ -584,15 +596,18 @@ export function createCutlistPanel(
   buildOptions: Partial<CutlistBuildOptions> = {},
   edge = '0.8 mm edge band',
   grain?: CutlistPanel['grain'],
+  thicknessOverride?: number,
 ): CutlistPanel {
   const options = resolveCutlistOptions(buildOptions);
   const isBackPanel = name.toLowerCase().includes('back panel');
+  const thickness = thicknessOverride ?? (isBackPanel ? options.backPanelThickness : options.plyThickness);
   const cleared = applyPanelClearance(
     item.key,
     code,
     Math.max(0, Math.round(length)),
     Math.max(0, Math.round(panelWidth)),
     options,
+    thickness,
   );
   const normalizedLength = cleared.length;
   const normalizedWidth = cleared.width;
@@ -614,7 +629,7 @@ export function createCutlistPanel(
     material: isBackPanel
       ? `${options.backPanelThickness} mm ${options.backingMaterial}`
       : `${options.plyThickness} mm ${options.carcassMaterial}`,
-    thickness: isBackPanel ? options.backPanelThickness : options.plyThickness,
+    thickness,
     edge: edgeDetail(name, edge, options, normalizedLength, normalizedWidth),
     edgeBanding: edgeBandingDetails(name, edge, options, normalizedLength, normalizedWidth),
     fitMode: options.panelFitMode,
@@ -883,6 +898,9 @@ export function cutlistDrawerPanels(
         quantity,
         count,
         options,
+        undefined,
+        undefined,
+        thickness,
       );
       return {
         ...panel,
@@ -1079,6 +1097,7 @@ export function cutlistPanels(
   dimensions: { width: number; height: number; depth: number },
   cabinetCount: number,
   buildOptions: Partial<CutlistBuildOptions> = {},
+  shutterThickness?: number,
 ): CutlistPanel[] {
   const width = Math.max(0, dimensions.width);
   const height = Math.max(0, dimensions.height);
@@ -1106,6 +1125,9 @@ export function cutlistPanels(
       Math.max(0, Math.round(length)),
       Math.max(0, Math.round(panelWidth)),
       options,
+      name.toLowerCase().includes('shutter') && !code.includes('DUMMY')
+        ? shutterThickness ?? options.plyThickness
+        : isBackPanel ? options.backPanelThickness : options.plyThickness,
     );
     const normalizedLength = cleared.length;
     const normalizedWidth = cleared.width;

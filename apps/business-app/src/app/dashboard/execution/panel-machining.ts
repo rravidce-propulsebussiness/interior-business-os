@@ -147,7 +147,7 @@ export function resizeCutlistPanel(
   value: number,
 ): CutlistPanel {
   if (!Number.isFinite(value)) return panel;
-  const next = { ...panel, [field]: Math.max(1, Math.round(value)) };
+  const next = { ...panel, [field]: field === 'quantity' ? Math.max(1, Math.round(value)) : Math.max(0.01, value) };
   if (field === 'quantity' || panel[field] === next[field]) return next;
   if (next.edgeBanding) {
     next.edgeBanding = { ...next.edgeBanding };
