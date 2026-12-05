@@ -569,7 +569,7 @@
   grid-template-columns: 1fr;
   gap: 12px;
 }
-@media (max-width: 680px) {
+@media (max-width: 920px) {
   .interior-cutlist-page { padding: 18px 10px 38px; }
   .interior-cutlist-hero { display: grid; align-items: start; gap: 14px; }
   .interior-cutlist-actions { justify-content: flex-start; }
@@ -775,7 +775,7 @@
 .interior-machining-help p { margin: 0; }
 .interior-machining-help p + p { margin-top: 5px; }
 
-@media (max-width: 760px) {
+@media (max-width: 920px) {
   .interior-cutlist-page { padding-inline: 8px; }
   .interior-cutlist-card { padding: 12px; }
   .interior-cutlist-panel-detail-grid { grid-template-columns: minmax(0, 1fr); }
