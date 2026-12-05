@@ -5,7 +5,10 @@ import { useMemo, useState } from 'react';
 import { saveInteriorDefaults } from './cutlist/actions';
 import {
   CUTLIST_ITEMS,
+  cutlistAccessoryPanels,
+  cutlistDrawerPanels,
   cutlistPanels,
+  cutlistShelfPanels,
   DEFAULT_CUTLIST_OPTIONS,
   resolveCutlistOptions,
   type CutlistBuildOptions,
@@ -96,8 +99,14 @@ export function InteriorCutlistSettings({
   const generatedPanelOptions = useMemo(() => {
     const item = CUTLIST_ITEMS.find(({ key: candidate }) => candidate === itemKey);
     if (!item) return [];
+    const generatedPanels = [
+      ...cutlistPanels(item, item.defaults, 1, options),
+      ...cutlistShelfPanels(item, item.defaults, 1, options),
+      ...cutlistDrawerPanels(item, item.defaults, 1, options),
+      ...cutlistAccessoryPanels(item, item.defaults, 1, options),
+    ];
     const byCode = new Map<string, string>();
-    for (const panel of cutlistPanels(item, item.defaults, 1, options)) {
+    for (const panel of generatedPanels) {
       byCode.set(panel.code, panel.panel);
     }
     return Array.from(byCode, ([code, label]) => ({ code, label }));
