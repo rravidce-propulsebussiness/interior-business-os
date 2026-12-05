@@ -1,10 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { saveInteriorDefaults } from './cutlist/actions';
 import {
   CUTLIST_ITEMS,
+  cutlistAccessoryPanels,
+  cutlistDrawerPanels,
+  cutlistPanels,
+  cutlistShelfPanels,
   DEFAULT_CUTLIST_OPTIONS,
   resolveCutlistOptions,
   type CutlistBuildOptions,
@@ -40,24 +44,6 @@ const prefixForItem = (key: string) =>
                           : key === 'study_unit'
                             ? 'ST'
                             : 'WR';
-const PANEL_CODES = CUTLIST_ITEMS.flatMap((item) => {
-  const prefix = prefixForItem(item.key);
-  return [
-    `${prefix}-LV`,
-    `${prefix}-RV`,
-    `${prefix}-TOP`,
-    `${prefix}-BOT`,
-    `${prefix}-CV-1`,
-    `${prefix}-TIE-1`,
-    `${prefix}-BP`,
-    `${prefix}-SH-1`,
-    `${prefix}-SH-2`,
-    `${prefix}-SH-3`,
-    `${prefix}-PATTI-1`,
-    `${prefix}-SL-DUMMY-1`,
-    `${prefix}-DUMMY-1`,
-  ];
-});
 const CLEARANCE_FIELDS = [
   ['L', 'Length deduction (mm)'],
   ['W', 'Width deduction (mm)'],
@@ -75,7 +61,7 @@ export function InteriorCutlistSettings({
   const [options, setOptions] = useState<CutlistBuildOptions>(
     resolveCutlistOptions(initialOptions),
   );
-  const [panelCode, setPanelCode] = useState(PANEL_CODES[0]!);
+  const [panelCode, setPanelCode] = useState('WR-LV');
   const [itemKey, setItemKey] = useState<CutlistItemKey>('wardrobe');
   const [clearanceDraft, setClearanceDraft] = useState<PanelClearanceRule>({
     name: 'Channel clearance',
@@ -110,10 +96,45 @@ export function InteriorCutlistSettings({
       deductions: { ...options.deductions, [key]: Math.max(0, value) },
     });
   };
-  const key = `${itemKey}:${panelCode.trim().toUpperCase()}`;
-  const codeValid = /^[A-Z0-9][A-Z0-9-]{0,54}\*?$/.test(
-    panelCode.trim().toUpperCase(),
+  const generatedPanelOptions = useMemo(() => {
+    const item = CUTLIST_ITEMS.find(
+      ({ key: candidate }) => candidate === itemKey,
+    );
+    if (!item) return [];
+    const generatedPanels = [
+      ...cutlistPanels(item, item.defaults, 1, options),
+      ...cutlistShelfPanels(item, item.defaults, 1, options),
+      ...cutlistDrawerPanels(item, item.defaults, 1, options),
+      ...cutlistAccessoryPanels(item, item.defaults, 1, options),
+    ];
+    const byCode = new Map<string, string>();
+    for (const panel of generatedPanels) {
+      byCode.set(panel.code, panel.panel);
+    }
+    return Array.from(byCode, ([code, label]) => ({ code, label }));
+  }, [itemKey, options]);
+  const storedPanelCodes = Object.keys(options.panelClearanceRules)
+    .filter((ruleKey) => ruleKey.startsWith(`${itemKey}:`))
+    .map((ruleKey) => ruleKey.slice(itemKey.length + 1));
+  const generatedCodeSet = new Set(
+    generatedPanelOptions.map(({ code }) => code),
   );
+  const savedExactPanelOptions = storedPanelCodes
+    .filter((code) => !code.endsWith('*') && !generatedCodeSet.has(code))
+    .map((code) => ({ code, label: `Saved rule · ${code}` }));
+  const familyPanelOptions = Array.from(
+    new Set([
+      `${prefixForItem(itemKey)}-SH-*`,
+      ...storedPanelCodes.filter((code) => code.endsWith('*')),
+    ]),
+    (code) => ({ code, label: `Panel family · ${code}` }),
+  );
+  const key = `${itemKey}:${panelCode.trim().toUpperCase()}`;
+  const normalizedPanelCode = panelCode.trim().toUpperCase();
+  const codeValid =
+    generatedCodeSet.has(normalizedPanelCode) ||
+    savedExactPanelOptions.some(({ code }) => code === normalizedPanelCode) ||
+    familyPanelOptions.some(({ code }) => code === normalizedPanelCode);
   const rules = options.panelClearanceRules[key] ?? [];
   const setRules = (next: PanelClearanceRule[]) => {
     const updated = { ...options.panelClearanceRules };
@@ -138,8 +159,8 @@ export function InteriorCutlistSettings({
         <div className="interior-cutlist-hero-copy">
           <h1>Cutlist Settings</h1>
           <p>
-            Configure factory deductions, materials, door systems, labels and
-            machining defaults for every cutlist.
+            Configure factory deductions, materials, machining and board
+            optimization defaults for every cutlist.
           </p>
         </div>
         <div className="interior-cutlist-actions">
@@ -386,246 +407,6 @@ export function InteriorCutlistSettings({
         <section className="interior-cutlist-card interior-cutlist-settings-card">
           <div className="interior-cutlist-card-heading">
             <span>02</span>
-            <div>
-              <h2>Door systems &amp; labels</h2>
-              <p>
-                Set hinged or sliding shutter production rules and thermal label
-                size.
-              </p>
-            </div>
-          </div>
-          <div className="interior-cutlist-settings-grid">
-            <label className="boq-stage-field">
-              <span>Door system</span>
-              <select
-                value={options.doorStyle}
-                onChange={(event) =>
-                  update(
-                    'doorStyle',
-                    event.target.value as CutlistBuildOptions['doorStyle'],
-                  )
-                }
-              >
-                <option value="hinged">Hinged shutters</option>
-                <option value="sliding">Sliding shutters</option>
-              </select>
-            </label>
-            <label className="boq-stage-field">
-              <span>Hinged doors</span>
-              <input
-                type="number"
-                min="1"
-                value={options.doorCount}
-                onChange={(event) =>
-                  update('doorCount', Math.max(1, Number(event.target.value)))
-                }
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Sliding doors</span>
-              <select
-                value={options.slidingDoorCount}
-                onChange={(event) =>
-                  update(
-                    'slidingDoorCount',
-                    Number(event.target.value) as 2 | 3,
-                  )
-                }
-              >
-                <option value="2">2 doors</option>
-                <option value="3">3 doors</option>
-              </select>
-            </label>
-            <label className="boq-stage-field">
-              <span>Sliding overlap (mm)</span>
-              <input
-                type="number"
-                min="0"
-                value={options.slidingDoorOverlap}
-                onChange={(event) =>
-                  update(
-                    'slidingDoorOverlap',
-                    Math.max(0, Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Sliding height deduction (mm)</span>
-              <input
-                type="number"
-                min="0"
-                value={options.slidingDoorHeightDeduction}
-                onChange={(event) =>
-                  update(
-                    'slidingDoorHeightDeduction',
-                    Math.max(0, Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Shutter inner laminate</span>
-              <select
-                value={options.shutterLaminateIn}
-                onChange={(event) =>
-                  update('shutterLaminateIn', event.target.value)
-                }
-              >
-                {options.laminateLibrary.map((name) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="boq-stage-field">
-              <span>Shutter outer laminate</span>
-              <select
-                value={options.shutterLaminateOut}
-                onChange={(event) =>
-                  update('shutterLaminateOut', event.target.value)
-                }
-              >
-                {options.laminateLibrary.map((name) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="boq-stage-field">
-              <span>Shutter laminate thickness (mm)</span>
-              <input
-                type="number"
-                min="0"
-                value={options.shutterLaminateThickness}
-                onChange={(event) =>
-                  update(
-                    'shutterLaminateThickness',
-                    Math.max(0, Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Shutter edge thickness (mm)</span>
-              <input
-                type="number"
-                min="0"
-                value={options.shutterEdgeBandThickness}
-                onChange={(event) =>
-                  update(
-                    'shutterEdgeBandThickness',
-                    Math.max(0, Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Shutter side finish</span>
-              <select
-                value={options.shutterSide}
-                onChange={(event) =>
-                  update(
-                    'shutterSide',
-                    event.target.value as CutlistBuildOptions['shutterSide'],
-                  )
-                }
-              >
-                <option value="none">Carcass finish</option>
-                <option value="both">Both side panels</option>
-                <option value="left">Left side only</option>
-                <option value="right">Right side only</option>
-              </select>
-            </label>
-            <label className="boq-stage-field">
-              <span>Label width (mm)</span>
-              <input
-                type="number"
-                min="30"
-                value={options.labelWidthMm}
-                onChange={(event) =>
-                  update(
-                    'labelWidthMm',
-                    Math.max(30, Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Label height (mm)</span>
-              <input
-                type="number"
-                min="15"
-                value={options.labelHeightMm}
-                onChange={(event) =>
-                  update(
-                    'labelHeightMm',
-                    Math.max(15, Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Shutter edge material</span>
-              <input
-                value={options.shutterEdgeBandMaterial}
-                onChange={(event) =>
-                  update('shutterEdgeBandMaterial', event.target.value)
-                }
-                placeholder="SHUTTER EDGE BAND 2"
-              />
-            </label>
-            <label className="interior-cutlist-rotation-toggle">
-              <input
-                type="checkbox"
-                checked={options.shutterFinishSeparate}
-                onChange={(event) =>
-                  update('shutterFinishSeparate', event.target.checked)
-                }
-              />
-              <span>
-                <strong>Use separate shutter finish</strong>
-                <small>
-                  Use shutter laminate and edge settings for shutters, fillers
-                  and visible accessories.
-                </small>
-              </span>
-            </label>
-            <label className="boq-stage-field">
-              <span>Laminate application</span>
-              <select
-                value={options.laminateApplication}
-                onChange={(event) =>
-                  update(
-                    'laminateApplication',
-                    event.target
-                      .value as CutlistBuildOptions['laminateApplication'],
-                  )
-                }
-              >
-                <option value="pre-cut">Paste board first, then cut</option>
-                <option value="post-cut">Cut first, then paste</option>
-              </select>
-            </label>
-            <label className="interior-cutlist-rotation-toggle">
-              <input
-                type="checkbox"
-                checked={options.matchLaminateSides}
-                onChange={(event) =>
-                  update('matchLaminateSides', event.target.checked)
-                }
-              />
-              <span>
-                <strong>Match both-side colour</strong>
-                <small>
-                  Keep colour and thickness identical on both faces.
-                </small>
-              </span>
-            </label>
-          </div>
-        </section>
-
-        <section className="interior-cutlist-card interior-cutlist-settings-card">
-          <div className="interior-cutlist-card-heading">
-            <span>03</span>
             <div>
               <h2>Materials &amp; board optimization</h2>
               <p>
@@ -904,13 +685,13 @@ export function InteriorCutlistSettings({
           id="panel-deductions"
         >
           <div className="interior-cutlist-card-heading">
-            <span>04</span>
+            <span>03</span>
             <div>
               <h2>Panel deductions</h2>
               <p>
-                Pick a unit and enter a panel code. Use a family code such as
-                WR-SH-* for every wardrobe shutter. An exact panel rule takes
-                priority over the family rule.
+                Choose a generated panel to set an exact deduction. Wardrobe
+                panels are listed individually, including each shutter. Saved
+                family rules remain available separately.
               </p>
             </div>
           </div>
@@ -933,30 +714,35 @@ export function InteriorCutlistSettings({
               </select>
             </label>
             <label className="boq-stage-field">
-              <span>Panel code or family</span>
-              <input
-                list="cutlist-panel-rule-codes"
-                maxLength={56}
+              <span>Panel (exact deduction)</span>
+              <select
                 value={panelCode}
-                onChange={(event) => setPanelCode(event.target.value)}
-              />
-              <datalist id="cutlist-panel-rule-codes">
-                {[
-                  ...new Set([
-                    ...PANEL_CODES.filter((code) =>
-                      code.startsWith(`${prefixForItem(itemKey)}-`),
-                    ),
-                    ...['SH', 'SF', 'FILL', 'SKIRT', 'COR'].map(
-                      (part) => `${prefixForItem(itemKey)}-${part}-*`,
-                    ),
-                    ...Object.keys(options.panelClearanceRules)
-                      .filter((key) => key.startsWith(`${itemKey}:`))
-                      .map((key) => key.split(':')[1]!),
-                  ]),
-                ].map((code) => (
-                  <option key={code} value={code} />
-                ))}
-              </datalist>
+                onChange={(event) => setPanelCode(event.currentTarget.value)}
+              >
+                <optgroup label="Generated panels">
+                  {generatedPanelOptions.map(({ code, label }) => (
+                    <option key={code} value={code}>
+                      {label} · {code}
+                    </option>
+                  ))}
+                </optgroup>
+                {savedExactPanelOptions.length > 0 && (
+                  <optgroup label="Saved exact rules">
+                    {savedExactPanelOptions.map(({ code, label }) => (
+                      <option key={code} value={code}>
+                        {label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="Optional panel family rules">
+                  {familyPanelOptions.map(({ code, label }) => (
+                    <option key={code} value={code}>
+                      {label}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
             </label>
           </div>
           <div className="interior-cutlist-clearance-list">
@@ -1054,7 +840,7 @@ export function InteriorCutlistSettings({
 
         <section className="interior-cutlist-card interior-cutlist-settings-card">
           <div className="interior-cutlist-card-heading">
-            <span>05</span>
+            <span>04</span>
             <div>
               <h2>Drawers, shelves &amp; accessories</h2>
               <p>Set the repeated factory parts used by each cabinet entry.</p>
@@ -1200,7 +986,7 @@ export function InteriorCutlistSettings({
 
         <section className="interior-cutlist-card interior-cutlist-settings-card">
           <div className="interior-cutlist-card-heading">
-            <span>06</span>
+            <span>05</span>
             <div>
               <h2>Holes &amp; machining</h2>
               <p>

@@ -125,6 +125,12 @@ export function manufacturingForPanel(
         2,
         'Mating connector holes for the side-panel cam bodies.',
       );
+      addHardware(
+        'dowel',
+        'Wooden dowel',
+        2,
+        'One at each side joint; confirm the workshop size and bore positions before drilling.',
+      );
       machining.push(
         drill(
           'Minifix connector hole',

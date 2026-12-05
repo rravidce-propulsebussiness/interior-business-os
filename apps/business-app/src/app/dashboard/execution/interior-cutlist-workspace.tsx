@@ -1768,11 +1768,7 @@ export function InteriorCutlistWorkspace({
           </div>
           <div className="interior-cutlist-panel-detail-list">
             {panels.map((row) => (
-              <details
-                className="interior-cutlist-panel-detail"
-                key={row.id}
-                open
-              >
+              <details className="interior-cutlist-panel-detail" key={row.id}>
                 <summary>
                   <strong>{row.code}</strong>
                   <span>{row.panel}</span>
