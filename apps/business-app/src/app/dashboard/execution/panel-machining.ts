@@ -59,9 +59,9 @@ export function prepareMachiningDraft(panel: CutlistPanel): CutlistPanel {
 
 export function surfaceName(panel: MachiningPanel, surface: Surface) {
   if (surface === 'A')
-    return `Face A · inside · ${panel.innerLaminate || 'unfinished'}`;
+    return `Inside broad face (A) · ${panel.innerLaminate || 'unfinished'}`;
   if (surface === 'B')
-    return `Face B · outside · ${panel.outerLaminate || 'unfinished'}`;
+    return `Outside broad face (B) · ${panel.outerLaminate || 'unfinished'}`;
   return `Edge ${surface} · thickness side`;
 }
 
