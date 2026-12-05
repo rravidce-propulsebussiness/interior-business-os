@@ -976,7 +976,7 @@ export function InteriorCutlistSettings({
                 ['minifixConnectorDepth', 'Minifix connector depth (mm)'],
                 ['dowelDiameter', 'Wooden dowel diameter (mm)'],
                 ['dowelDepth', 'Wooden dowel depth (mm)'],
-                ['dowelEndOffset', 'Dowel offset from panel ends (mm)'],
+                ['dowelEndOffset', 'Dowel offset from front / rear edges (mm)'],
                 ['hingeCupDiameter', 'Hinge cup diameter (mm)'],
                 ['hingeCupDepth', 'Hinge cup depth (mm)'],
                 ['shelfPinDiameter', 'Shelf pin diameter (mm)'],
