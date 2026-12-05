@@ -1185,7 +1185,24 @@ export function cutlistAccessoryPanels(
       outerLaminate: shutterOptions.outerLaminate,
       innerLaminateThickness: shutterOptions.outerLaminateThickness,
       outerLaminateThickness: shutterOptions.outerLaminateThickness,
-      edge: edgeDetail(row.panel, row.edge, shutterOptions),
+      edge: edgeDetail(
+        itemKey,
+        row.code,
+        row.panel,
+        row.edge,
+        shutterOptions,
+        row.length,
+        row.width,
+      ),
+      edgeBanding: edgeBandingDetails(
+        itemKey,
+        row.code,
+        row.panel,
+        row.edge,
+        shutterOptions,
+        row.length,
+        row.width,
+      ),
     };
   });
 }
