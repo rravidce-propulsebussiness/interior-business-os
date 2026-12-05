@@ -1186,7 +1186,7 @@ export function cutlistAccessoryPanels(
       innerLaminateThickness: shutterOptions.outerLaminateThickness,
       outerLaminateThickness: shutterOptions.outerLaminateThickness,
       edge: edgeDetail(
-        itemKey,
+        item.key,
         row.code,
         row.panel,
         row.edge,
@@ -1195,7 +1195,7 @@ export function cutlistAccessoryPanels(
         row.width,
       ),
       edgeBanding: edgeBandingDetails(
-        itemKey,
+        item.key,
         row.code,
         row.panel,
         row.edge,
