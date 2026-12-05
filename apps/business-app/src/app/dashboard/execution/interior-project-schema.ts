@@ -11,9 +11,13 @@ const optionFields = Object.fromEntries(
   Object.entries(DEFAULT_CUTLIST_OPTIONS).map(([key, value]) => [
     key,
     typeof value === 'number'
-      ? number
+      ? key === 'minifixCamEndOffset' || key === 'minifixCamSideOffset'
+        ? number.default(value)
+        : number
       : typeof value === 'boolean'
-        ? z.boolean()
+        ? key === 'includeMachining'
+          ? z.boolean().default(false)
+          : z.boolean()
         : typeof value === 'string'
           ? text
           : key === 'laminateLibrary'

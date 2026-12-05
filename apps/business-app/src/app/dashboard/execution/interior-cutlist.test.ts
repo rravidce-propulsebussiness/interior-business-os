@@ -34,6 +34,7 @@ describe('wardrobe unit entry', () => {
       'WR-SH-1',
       'WR-SH-2',
     ]);
+    expect(panels.every((panel) => panel.machining.length === 0)).toBe(true);
   });
 
   it('generates explicit shelf, drawer, skirting and filler pieces with their own finishes', () => {
@@ -66,7 +67,7 @@ describe('wardrobe unit entry', () => {
         shelves: [...entry.shelves],
         fillers: [...entry.fillers],
       },
-      defaults,
+      { ...defaults, includeMachining: true },
     );
     const find = (code: string) => panels.find((panel) => panel.code === code);
     expect(find('WR-SF-L-1')).toMatchObject({
@@ -312,12 +313,18 @@ describe('interior cutlist generators', () => {
   });
 
   it('creates Minifix, shelf-pin and hinge drilling instructions', () => {
+    const machiningOptions = {
+      ...DEFAULT_CUTLIST_OPTIONS,
+      includeMachining: true,
+      minifixCamEndOffset: 75,
+      minifixCamSideOffset: 45,
+    };
     const instructions = manufacturingForPanel(
       'wardrobe',
       'Side panel',
       2100,
       600,
-      DEFAULT_CUTLIST_OPTIONS,
+      machiningOptions,
     );
     expect(instructions.hardwareItems.map((item) => item.type)).toContain(
       'minifix',
@@ -327,13 +334,14 @@ describe('interior cutlist generators', () => {
         (item) => item.operation === 'Minifix cam hole',
       ),
     ).toHaveLength(4);
+    expect(instructions.machining[0]).toMatchObject({ x: 75, y: 45 });
 
     const shelf = manufacturingForPanel(
       'wardrobe',
       'Shelf',
       1164,
       560,
-      DEFAULT_CUTLIST_OPTIONS,
+      machiningOptions,
     );
     expect(
       shelf.machining.filter(
@@ -349,7 +357,7 @@ describe('interior cutlist generators', () => {
       'Shutter',
       2100,
       598,
-      DEFAULT_CUTLIST_OPTIONS,
+      machiningOptions,
     );
     expect(shutter.hardwareItems.map((item) => item.type)).toContain('hinge');
     expect(
@@ -371,6 +379,7 @@ describe('interior cutlist generators', () => {
         edgeBandingPreset: 'lengths',
         edgeBandingMaterial: 'CARCASS EDGE BAND 0.8',
         groovePreset: 'groove-2side',
+        includeMachining: true,
         grooveDepth: 6,
         grooveWidth: 4,
         grooveOffset: 12,
@@ -695,6 +704,34 @@ describe('interior cutlist generators', () => {
     expect(panel.width).toBe(540);
     expect(panel.grain).toBe('width');
     expect(options.laminateLibrary).toContain('Ivory Oak');
+  });
+
+  it('applies an exact panel deduction before a family rule and uses the panel stock thickness', () => {
+    const wardrobe = CUTLIST_ITEMS.find(({ key }) => key === 'wardrobe')!;
+    const rows = cutlistPanels(wardrobe, wardrobe.defaults, 1, {
+      backPanelThickness: 9,
+      panelClearanceRules: {
+        'wardrobe:WR-SH-*': [
+          { name: 'Family', L: 2, W: 3.5, Lply: 0, Wply: 0 },
+        ],
+        'wardrobe:WR-SH-2': [
+          { name: 'Specific', L: 1, W: 10, Lply: 0, Wply: 0 },
+        ],
+        'wardrobe:WR-BP': [{ name: 'Back', L: 0, W: 0, Lply: 1, Wply: 0 }],
+      },
+    });
+    expect(rows.find(({ code }) => code === 'WR-SH-1')).toMatchObject({
+      length: 2078,
+      width: 593.5,
+    });
+    expect(rows.find(({ code }) => code === 'WR-SH-2')).toMatchObject({
+      length: 2079,
+      width: 587,
+    });
+    expect(rows.find(({ code }) => code === 'WR-BP')).toMatchObject({
+      length: 2091,
+      thickness: 9,
+    });
   });
 
   it('generates configurable shelf, drawer and vertical-support logic', () => {

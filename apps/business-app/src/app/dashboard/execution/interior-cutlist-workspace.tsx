@@ -32,6 +32,7 @@ import type {
 } from './manufacturing-rules';
 import { buildFactoryLabels } from './factory-labels';
 import { WardrobeUnitForm } from './wardrobe-unit-form';
+import { PanelSizeInput } from './panel-size-input';
 import {
   MachiningCallouts,
   PanelMachiningReview,
@@ -46,6 +47,34 @@ import {
 } from './panel-machining';
 
 const STORAGE_KEY = 'business-os-interior-cutlist-v1';
+const PANEL_SIZE_FIELDS = [
+  ['length', 'Length (mm)'],
+  ['width', 'Width (mm)'],
+  ['quantity', 'Qty'],
+] as const;
+const WORKSHOP_FIELDS = [
+  'deductions',
+  'panelClearanceRules',
+  'includeMachining',
+  'groovePreset',
+  'grooveDepth',
+  'grooveWidth',
+  'grooveOffset',
+  'minifixCamDiameter',
+  'minifixCamDepth',
+  'minifixCamEndOffset',
+  'minifixCamSideOffset',
+  'minifixConnectorDiameter',
+  'minifixConnectorDepth',
+  'holeEdgeOffset',
+  'hingeCupDiameter',
+  'hingeCupDepth',
+  'shelfPinDiameter',
+  'shelfPinDepth',
+  'system32Pitch',
+  'drawerWidthClearance',
+  'drawerRunnerClearance',
+] as const satisfies readonly (keyof CutlistBuildOptions)[];
 export type InteriorProjectChoice = {
   id: string;
   kind: 'project' | 'lead';
@@ -61,6 +90,7 @@ export function InteriorCutlistWorkspace({
   canCreate,
   projectChoices = [],
   initialDraft,
+  companyDefaults,
   storageScope,
   projectId,
   tool = 'cabinets',
@@ -69,6 +99,7 @@ export function InteriorCutlistWorkspace({
   canCreate: boolean;
   projectChoices?: readonly InteriorProjectChoice[];
   initialDraft?: InteriorDraft;
+  companyDefaults?: CutlistBuildOptions;
   storageScope?: string;
   projectId?: string;
   tool?: InteriorTool;
@@ -100,17 +131,36 @@ export function InteriorCutlistWorkspace({
   const [unitDraft, setUnitDraft] = useState<CutlistPanel[]>([]);
   const [selectedDraftId, setSelectedDraftId] = useState('');
   const [draftSource, setDraftSource] = useState('');
+  const generationOptions = useMemo(() => {
+    if (!companyDefaults) return buildOptions;
+    const workshop = { ...DEFAULT_CUTLIST_OPTIONS, ...companyDefaults };
+    return {
+      ...buildOptions,
+      ...Object.fromEntries(
+        WORKSHOP_FIELDS.map((field) => [field, workshop[field]]),
+      ),
+    };
+  }, [buildOptions, companyDefaults]);
   const unitSource = JSON.stringify([
     itemKey,
     width,
     height,
     depth,
     cabinetCount,
-    buildOptions,
+    generationOptions,
   ]);
   const draftOutdated = unitDraft.length > 0 && draftSource !== unitSource;
+  const draftInvalid = unitDraft.some(
+    ({ length, width, quantity }) =>
+      length <= 0 ||
+      length > 100000 ||
+      width <= 0 ||
+      width > 100000 ||
+      !Number.isInteger(quantity) ||
+      quantity <= 0 ||
+      quantity > 10000,
+  );
   const selectedDraft = unitDraft.find((panel) => panel.id === selectedDraftId);
-  const pendingReview = unitDraft.some(machiningNeedsReview);
   const showProduction = !linkedCutlist || panels.length > 0;
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [boardKey, setBoardKey] = useState('2440x1220');
@@ -319,30 +369,30 @@ export function InteriorCutlistWorkspace({
         item,
         { width, height, depth },
         cabinetCount,
-        buildOptions,
+        generationOptions,
       ),
       ...cutlistShelfPanels(
         item,
         { width, height, depth },
         cabinetCount,
-        buildOptions,
+        generationOptions,
       ),
       ...cutlistDrawerPanels(
         item,
         { width, height, depth },
         cabinetCount,
-        buildOptions,
+        generationOptions,
       ),
       ...cutlistAccessoryPanels(
         item,
         { width, height, depth },
         cabinetCount,
-        buildOptions,
+        generationOptions,
       ),
     ]);
   };
   const addItem = () => {
-    if (!canCreate || !unitDraft.length || pendingReview || draftOutdated)
+    if (!canCreate || !unitDraft.length || draftOutdated || draftInvalid)
       return;
     setPanels((current) => [...current, ...unitDraft]);
     setUnitDraft([]);
@@ -372,7 +422,7 @@ export function InteriorCutlistWorkspace({
       width,
       quantity,
       1,
-      { ...buildOptions, groovePreset: 'none' },
+      { ...generationOptions, groovePreset: 'none' },
     );
     setPanels((current) => [...current, { ...panel, panel: name }]);
     setSinglePanelOpen(false);
@@ -840,7 +890,7 @@ export function InteriorCutlistWorkspace({
                 {itemKey === 'wardrobe' ? (
                   <WardrobeUnitForm
                     item={item}
-                    options={buildOptions}
+                    options={generationOptions}
                     canCreate={canCreate}
                     hasDraft={unitDraft.length > 0}
                     onChange={() => setDraftSource('')}
@@ -1371,56 +1421,47 @@ export function InteriorCutlistWorkspace({
               <div className="interior-unit-review-grid">
                 <div className="interior-unit-draft-list">
                   {unitDraft.map((row) => (
-                    <button
-                      key={row.id}
-                      className="boq-stage-outline"
-                      type="button"
-                      aria-pressed={row.id === selectedDraft.id}
-                      onClick={() => setSelectedDraftId(row.id)}
-                    >
-                      <strong>{row.code}</strong> · {row.panel}
-                      <small>
-                        {row.length} × {row.width} · Qty {row.quantity}
-                        {machiningNeedsReview(row) ? ' · Review machining' : ''}
-                      </small>
-                    </button>
+                    <div className="interior-unit-draft-row" key={row.id}>
+                      <button
+                        className="boq-stage-outline"
+                        type="button"
+                        aria-pressed={row.id === selectedDraft.id}
+                        onClick={() => setSelectedDraftId(row.id)}
+                      >
+                        <strong>{row.code}</strong> · {row.panel}
+                        {machiningNeedsReview(row) && (
+                          <small>Machining pending review</small>
+                        )}
+                      </button>
+                      <div className="interior-unit-draft-size">
+                        {PANEL_SIZE_FIELDS.map(([field, title]) => (
+                          <label className="boq-stage-field" key={field}>
+                            <span>{title}</span>
+                            <PanelSizeInput
+                              label={`${row.code} ${title}`}
+                              value={row[field]}
+                              quantity={field === 'quantity'}
+                              disabled={!canCreate}
+                              onChange={(value) =>
+                                setUnitDraft((current) =>
+                                  current.map((panel) =>
+                                    panel.id === row.id
+                                      ? resizeCutlistPanel(panel, field, value)
+                                      : panel,
+                                  ),
+                                )
+                              }
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
                   ))}
                 </div>
                 <div>
                   <h3>
                     {selectedDraft.code} · {selectedDraft.panel}
                   </h3>
-                  <div className="interior-machining-fields">
-                    {(
-                      [
-                        ['length', 'Length (mm)'],
-                        ['width', 'Width (mm)'],
-                        ['quantity', 'Quantity'],
-                      ] as const
-                    ).map(([field, title]) => (
-                      <label key={field} className="boq-stage-field">
-                        {title}
-                        <input
-                          type="number"
-                          min="1"
-                          value={selectedDraft[field]}
-                          onChange={(event) =>
-                            setUnitDraft((current) =>
-                              current.map((row) =>
-                                row.id === selectedDraft.id
-                                  ? resizeCutlistPanel(
-                                      row,
-                                      field,
-                                      Number(event.target.value),
-                                    )
-                                  : row,
-                              ),
-                            )
-                          }
-                        />
-                      </label>
-                    ))}
-                  </div>
                   <PanelMachiningReview
                     key={selectedDraft.id}
                     panel={selectedDraft}
@@ -1453,16 +1494,16 @@ export function InteriorCutlistWorkspace({
                     Unit settings changed. Regenerate the draft to use them.
                   </small>
                 )}
-                {!draftOutdated && pendingReview && (
+                {draftInvalid && (
                   <small role="status">
-                    Confirm the marked machining panels to add this unit.
+                    Enter a valid cutting size and quantity for every panel.
                   </small>
                 )}
                 <button
                   className="boq-guided-primary"
                   type="button"
                   onClick={addItem}
-                  disabled={!canCreate || pendingReview || draftOutdated}
+                  disabled={!canCreate || draftOutdated || draftInvalid}
                 >
                   ＋ Add Unit
                 </button>
@@ -1606,54 +1647,19 @@ export function InteriorCutlistWorkspace({
                         {row.item}
                         <small>{row.panel}</small>
                       </td>
-                      <td data-label="Length (mm)">
-                        <input
-                          className="interior-cutlist-inline-number"
-                          type="number"
-                          min="1"
-                          value={row.length}
-                          onChange={(event) =>
-                            updatePanel(
-                              row.id,
-                              'length',
-                              Number(event.target.value),
-                            )
-                          }
-                          aria-label={`${row.code} length in millimetres`}
-                        />
-                      </td>
-                      <td data-label="Width (mm)">
-                        <input
-                          className="interior-cutlist-inline-number"
-                          type="number"
-                          min="1"
-                          value={row.width}
-                          onChange={(event) =>
-                            updatePanel(
-                              row.id,
-                              'width',
-                              Number(event.target.value),
-                            )
-                          }
-                          aria-label={`${row.code} width in millimetres`}
-                        />
-                      </td>
-                      <td data-label="Qty">
-                        <input
-                          className="interior-cutlist-inline-number interior-cutlist-inline-quantity"
-                          type="number"
-                          min="1"
-                          value={row.quantity}
-                          onChange={(event) =>
-                            updatePanel(
-                              row.id,
-                              'quantity',
-                              Number(event.target.value),
-                            )
-                          }
-                          aria-label={`${row.code} quantity`}
-                        />
-                      </td>
+                      {PANEL_SIZE_FIELDS.map(([field, title]) => (
+                        <td key={field} data-label={title}>
+                          <PanelSizeInput
+                            label={`${row.code} ${title}`}
+                            value={row[field]}
+                            quantity={field === 'quantity'}
+                            disabled={!canCreate}
+                            onChange={(value) =>
+                              updatePanel(row.id, field, value)
+                            }
+                          />
+                        </td>
+                      ))}
                       <td data-label="Material">
                         {row.material}
                         <small>

@@ -1135,6 +1135,23 @@
 .interior-unit-draft-list button {
   text-align: left;
 }
+.interior-unit-draft-row {
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--cutlist-line);
+  border-radius: 8px;
+}
+.interior-unit-draft-size {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 0.65fr);
+  gap: 6px;
+}
+.interior-unit-draft-size input,
+.interior-cutlist-table-card input.interior-cutlist-inline-number {
+  width: 100%;
+  min-width: 0;
+}
 .interior-unit-draft-list small {
   display: block;
 }

@@ -271,52 +271,56 @@ export function PanelMachiningReview({
   };
   return (
     <div className="interior-machining-review">
-      <div className="interior-machining-surface-bar">
-        {machiningSurfaces
-          .filter(
-            (side) =>
-              side === 'A' ||
-              side === 'B' ||
-              side === surface ||
-              operations.some(({ op }) => op.surface === side),
-          )
-          .map((side) => (
-            <button
-              key={side}
-              type="button"
-              className="boq-stage-outline"
-              aria-pressed={side === surface}
-              onClick={() => setSurface(side)}
-            >
-              {surfaceName(panel, side)}
-            </button>
-          ))}
-      </div>
-      <div className="interior-minifix-review-grid">
-        <div className="interior-machining-map">
-          <strong>
-            {surfaceName(panel, surface)}
-            {surface === 'A' || surface === 'B' ? ' up' : ''}
-          </strong>
-          <SurfaceDiagram
-            panel={panel}
-            surface={surface}
-            activeHole={activeHole}
-          />
-          <small>X → · Y ↑ · millimetres from the marked corner</small>
-          {surfaceHoles.length === 0 && (
-            <small>No Minifix holes assigned to this surface.</small>
-          )}
-        </div>
-        {surfaceHoles.length > 0 && (
-          <MinifixPositionTable
-            panel={panel}
-            surface={surface}
-            activeHole={activeHole}
-            onSelect={setSelectedHole}
-          />
-        )}
-      </div>
+      {operations.length > 0 && (
+        <>
+          <div className="interior-machining-surface-bar">
+            {machiningSurfaces
+              .filter(
+                (side) =>
+                  side === 'A' ||
+                  side === 'B' ||
+                  side === surface ||
+                  operations.some(({ op }) => op.surface === side),
+              )
+              .map((side) => (
+                <button
+                  key={side}
+                  type="button"
+                  className="boq-stage-outline"
+                  aria-pressed={side === surface}
+                  onClick={() => setSurface(side)}
+                >
+                  {surfaceName(panel, side)}
+                </button>
+              ))}
+          </div>
+          <div className="interior-minifix-review-grid">
+            <div className="interior-machining-map">
+              <strong>
+                {surfaceName(panel, surface)}
+                {surface === 'A' || surface === 'B' ? ' up' : ''}
+              </strong>
+              <SurfaceDiagram
+                panel={panel}
+                surface={surface}
+                activeHole={activeHole}
+              />
+              <small>X → · Y ↑ · millimetres from the marked corner</small>
+              {surfaceHoles.length === 0 && (
+                <small>No Minifix holes assigned to this surface.</small>
+              )}
+            </div>
+            {surfaceHoles.length > 0 && (
+              <MinifixPositionTable
+                panel={panel}
+                surface={surface}
+                activeHole={activeHole}
+                onSelect={setSelectedHole}
+              />
+            )}
+          </div>
+        </>
+      )}
       <div className="interior-machining-edges">
         {edges.map((edge) => (
           <span key={edge}>

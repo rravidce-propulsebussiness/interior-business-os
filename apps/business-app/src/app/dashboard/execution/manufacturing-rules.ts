@@ -98,24 +98,14 @@ export function manufacturingForPanel(
         'minifix',
         'Minifix cam body',
         camCount,
-        'Default 15 mm cam body; verify fitting brand before production.',
+        'Select the cam body that matches the workshop fitting.',
       );
     }
     for (let index = 0; index < camCount; index += 1) {
-      const x =
-        camCount === 4
-          ? index % 2 === 0
-            ? 80
-            : Math.max(80, length - 80)
-          : index === 0
-            ? 80
-            : Math.max(80, length - 80);
-      const y =
-        camCount === 4
-          ? index < 2
-            ? 80
-            : Math.max(80, width - 80)
-          : width / 2;
+      const end = options.minifixCamEndOffset;
+      const side = options.minifixCamSideOffset;
+      const x = index % 2 === 0 ? end : Math.max(0, length - end);
+      const y = index < 2 ? side : Math.max(0, width - side);
       machining.push(
         drill(
           'Minifix cam hole',
@@ -124,7 +114,7 @@ export function manufacturingForPanel(
           options.minifixCamDiameter,
           options.minifixCamDepth,
           camFace,
-          'Default 15 mm cam body hole; use the selected fitting datasheet.',
+          'Verify the cam hole against the selected fitting datasheet.',
         ),
       );
     }
@@ -163,7 +153,7 @@ export function manufacturingForPanel(
       'shelf_pin',
       'Shelf pin',
       4,
-      'System 32 shelf support pattern; 5 mm drilling.',
+      'Verify the shelf support pattern against the selected fitting.',
     );
     for (const position of [
       [options.holeEdgeOffset, options.holeEdgeOffset],
@@ -202,7 +192,7 @@ export function manufacturingForPanel(
       'hinge',
       `${options.hardware} soft-close hinge`,
       hingeCount,
-      '35 mm hinge cup; confirm cup depth and mounting plate before drilling.',
+      'Verify the hinge cup and mounting plate against the selected fitting.',
     );
     const positions =
       hingeCount === 3
@@ -289,5 +279,8 @@ export function manufacturingForPanel(
     }
   }
 
-  return { hardwareItems, machining };
+  return {
+    hardwareItems,
+    machining: options.includeMachining ? machining : [],
+  };
 }
