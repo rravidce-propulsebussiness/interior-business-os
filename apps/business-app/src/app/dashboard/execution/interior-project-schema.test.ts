@@ -73,19 +73,28 @@ describe('recovery drafts', () => {
         ([key]) =>
           ![
             'includeMachining',
+            'edgeBandThicknessAffectsCutSize',
+            'panelEdgeBandingRules',
+            'panelGrooveRules',
+            'dowelDiameter',
+            'dowelDepth',
+            'dowelEndOffset',
             'minifixCamEndOffset',
             'minifixCamSideOffset',
           ].includes(key),
       ),
     );
-    expect(
-      recoverInteriorDraft(() =>
-        JSON.stringify({
-          ...draft,
-          buildOptions: legacyOptions,
-        }),
-      )?.buildOptions.includeMachining,
-    ).toBe(false);
+    const recovered = recoverInteriorDraft(() =>
+      JSON.stringify({
+        ...draft,
+        buildOptions: legacyOptions,
+      }),
+    );
+    expect(recovered?.buildOptions.includeMachining).toBe(false);
+    expect(recovered?.buildOptions.edgeBandThicknessAffectsCutSize).toBe(false);
+    expect(recovered?.buildOptions.panelEdgeBandingRules).toEqual({});
+    expect(recovered?.buildOptions.panelGrooveRules).toEqual({});
+    expect(recovered?.buildOptions.dowelDiameter).toBe(8);
   });
   it('retains the database project when browser storage is unavailable', () => {
     expect(

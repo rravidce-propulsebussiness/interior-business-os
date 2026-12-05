@@ -42,12 +42,33 @@ describe('factory machining review', () => {
           includeMachining: true,
         }).find((row) => row.code === 'WR-TOP')!,
       );
+    const innerHoles = panelOperations(top('inner-to-inner'));
+    expect(innerHoles.map(({ code }) => code)).toEqual([
+      'M1',
+      'M2',
+      'D1',
+      'D2',
+      'D3',
+      'D4',
+    ]);
+    expect(innerHoles.map(({ op }) => op.surface)).toEqual([
+      'W1',
+      'W2',
+      'W1',
+      'W1',
+      'W2',
+      'W2',
+    ]);
     expect(
-      panelOperations(top('inner-to-inner')).map(({ op }) => op.surface),
-    ).toEqual(['W1', 'W2']);
+      innerHoles.filter(({ op }) => /dowel/i.test(op.operation)),
+    ).toHaveLength(4);
+    expect(
+      top('inner-to-inner').hardwareItems.find((item) => item.type === 'dowel')
+        ?.quantity,
+    ).toBe(4);
     expect(
       panelOperations(top('outer-to-outer')).map(({ op }) => op.surface),
-    ).toEqual(['A', 'A']);
+    ).toEqual(['A', 'A', 'W1', 'W1', 'W2', 'W2']);
   });
 
   it('round-trips the reviewed position and preserves its axes on a rotated board label', () => {

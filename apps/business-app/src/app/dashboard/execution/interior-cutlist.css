@@ -265,6 +265,31 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
+.interior-cutlist-settings-subsection {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+  border-top: 1px solid var(--cutlist-line);
+}
+.interior-cutlist-settings-subsection h3,
+.interior-cutlist-settings-subsection p {
+  margin: 0;
+}
+.interior-cutlist-settings-subsection h3 {
+  font-size: 14px;
+  color: var(--cutlist-burgundy);
+}
+.interior-cutlist-settings-subsection p {
+  color: var(--cutlist-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.interior-cutlist-edge-rule-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(130px, 0.5fr);
+  gap: 8px;
+  align-items: end;
+}
 .interior-cutlist-settings-inline {
   display: flex;
   gap: 8px;
@@ -1001,6 +1026,9 @@
   }
   .interior-cutlist-clearance-row,
   .interior-cutlist-clearance-draft {
+    grid-template-columns: 1fr 1fr;
+  }
+  .interior-cutlist-edge-rule-row {
     grid-template-columns: 1fr 1fr;
   }
   .interior-cutlist-clearance-row > :first-child,

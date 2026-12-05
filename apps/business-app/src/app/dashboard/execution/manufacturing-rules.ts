@@ -22,6 +22,7 @@ export type MachiningOperation = {
   referenceEdge?: string;
   surface?: 'A' | 'B' | 'L1' | 'L2' | 'W1' | 'W2';
   grooveWidth?: number;
+  grooveAxis?: 'X' | 'Y';
   notes?: string;
 };
 
@@ -67,6 +68,7 @@ export function manufacturingForPanel(
   length: number,
   width: number,
   options: CutlistBuildOptions,
+  panelCode = '',
 ): {
   hardwareItems: HardwareInstruction[];
   machining: MachiningOperation[];
@@ -128,8 +130,8 @@ export function manufacturingForPanel(
       addHardware(
         'dowel',
         'Wooden dowel',
-        2,
-        'One at each side joint; confirm the workshop size and bore positions before drilling.',
+        4,
+        'Two at each side joint; confirm the workshop size and bore positions before drilling.',
       );
       machining.push(
         drill(
@@ -151,6 +153,29 @@ export function manufacturingForPanel(
           'Default 5 mm connector drilling; set the edge offset from the fitting datasheet.',
         ),
       );
+      const nearSide = Math.min(options.holeEdgeOffset, length / 2);
+      const farSide = Math.max(nearSide, length - options.holeEdgeOffset);
+      const dowelFront = Math.min(options.dowelEndOffset, width / 2);
+      const dowelBack = Math.max(dowelFront, width - options.dowelEndOffset);
+      const dowelPositions: Array<[number, number]> = [
+        [nearSide, dowelFront],
+        [nearSide, dowelBack],
+        [farSide, dowelFront],
+        [farSide, dowelBack],
+      ];
+      for (const [x, y] of dowelPositions) {
+        machining.push(
+          drill(
+            'Wooden dowel hole',
+            x,
+            y,
+            options.dowelDiameter,
+            options.dowelDepth,
+            connectorFace,
+            'Draft dowel bore; confirm fitting size and edge positions against the workshop drawing.',
+          ),
+        );
+      }
     }
   }
 
@@ -259,7 +284,34 @@ export function manufacturingForPanel(
     );
   }
 
-  if (options.groovePreset !== 'none') {
+  const panelGrooveRule = panelCode
+    ? options.panelGrooveRules[`${itemKey}:${panelCode}`]
+    : undefined;
+  if (panelGrooveRule) {
+    if (panelGrooveRule.enabled) {
+      const alongX = panelGrooveRule.direction === 'X';
+      machining.push({
+        type: 'groove',
+        operation: 'Panel groove',
+        face: panelGrooveRule.surface === 'A' ? 'inside' : 'outside',
+        surface: panelGrooveRule.surface,
+        grooveAxis: panelGrooveRule.direction,
+        x: alongX ? panelGrooveRule.startOffset : panelGrooveRule.position,
+        y: alongX ? panelGrooveRule.position : panelGrooveRule.startOffset,
+        depth: panelGrooveRule.depth,
+        grooveWidth: panelGrooveRule.grooveWidth,
+        length: Math.max(
+          0,
+          (alongX ? length : width) -
+            panelGrooveRule.startOffset -
+            panelGrooveRule.endOffset,
+        ),
+        tool: `${panelGrooveRule.grooveWidth} mm router`,
+        notes:
+          'Position and end offsets are measured in mm from the marked zero corner on the selected face.',
+      });
+    }
+  } else if (options.groovePreset !== 'none') {
     const grooveLength = Math.max(0, length - 2 * options.grooveOffset);
     const faces =
       options.groovePreset === 'groove-2side'
@@ -280,7 +332,7 @@ export function manufacturingForPanel(
         length: Math.round(grooveLength),
         tool: `${options.grooveWidth} mm router`,
         notes:
-          'Confirm groove side, width and depth against the board and hardware template before production.',
+          'Legacy company default groove. Confirm the groove side, width and depth against the workshop drawing.',
       });
     }
   }

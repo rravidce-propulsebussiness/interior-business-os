@@ -13,7 +13,10 @@ import {
   resolveCutlistOptions,
   type CutlistBuildOptions,
   type CutlistItemKey,
+  type EdgeBandSide,
   type PanelClearanceRule,
+  type PanelEdgeBandRule,
+  type PanelGrooveRule,
 } from './interior-cutlist';
 
 const prefixForItem = (key: string) =>
@@ -47,9 +50,26 @@ const prefixForItem = (key: string) =>
 const CLEARANCE_FIELDS = [
   ['L', 'Length deduction (mm)'],
   ['W', 'Width deduction (mm)'],
-  ['Lply', 'Length × panel thickness'],
-  ['Wply', 'Width × panel thickness'],
+  ['Lply', 'Length deduction × board thickness'],
+  ['Wply', 'Width deduction × board thickness'],
 ] as const;
+const EDGE_SIDES: EdgeBandSide[] = ['L1', 'L2', 'W1', 'W2'];
+const EDGE_SIDE_LABELS: Record<EdgeBandSide, string> = {
+  L1: 'L1 · front long edge',
+  L2: 'L2 · rear long edge',
+  W1: 'W1 · left short edge',
+  W2: 'W2 · right short edge',
+};
+const DEFAULT_PANEL_GROOVE_RULE: PanelGrooveRule = {
+  enabled: true,
+  surface: 'A',
+  direction: 'X',
+  position: 80,
+  startOffset: 80,
+  endOffset: 80,
+  grooveWidth: 4,
+  depth: 8,
+};
 
 export function InteriorCutlistSettings({
   initialOptions = DEFAULT_CUTLIST_OPTIONS,
@@ -132,9 +152,59 @@ export function InteriorCutlistSettings({
   const key = `${itemKey}:${panelCode.trim().toUpperCase()}`;
   const normalizedPanelCode = panelCode.trim().toUpperCase();
   const codeValid =
-    generatedCodeSet.has(normalizedPanelCode) ||
-    savedExactPanelOptions.some(({ code }) => code === normalizedPanelCode) ||
-    familyPanelOptions.some(({ code }) => code === normalizedPanelCode);
+    /^[A-Z0-9][A-Z0-9-]*\*?$/.test(normalizedPanelCode) &&
+    !normalizedPanelCode.includes('**');
+  const exactCodeValid = codeValid && !normalizedPanelCode.endsWith('*');
+  const panelEdgeBandRule = options.panelEdgeBandingRules[key];
+  const edgeRuleDraft: PanelEdgeBandRule =
+    panelEdgeBandRule ??
+    EDGE_SIDES.reduce((draft, side) => {
+      const enabled =
+        options.edgeBandingPreset === 'all' ||
+        (options.edgeBandingPreset === 'lengths' && side.startsWith('L')) ||
+        (options.edgeBandingPreset === 'widths' && side.startsWith('W'));
+      draft[side] = {
+        material: enabled
+          ? options.edgeBandingSideMaterials[side]
+          : 'No edge band',
+        thickness: enabled ? options.edgeBandThickness : 0,
+      };
+      return draft;
+    }, {} as PanelEdgeBandRule);
+  const panelGrooveRule = options.panelGrooveRules[key];
+  const grooveRuleDraft = panelGrooveRule ?? DEFAULT_PANEL_GROOVE_RULE;
+  const setPanelEdgeRule = (next?: PanelEdgeBandRule) => {
+    const nextRules = { ...options.panelEdgeBandingRules };
+    if (next) nextRules[key] = next;
+    else delete nextRules[key];
+    update('panelEdgeBandingRules', nextRules);
+  };
+  const setGrooveMode = (mode: 'default' | 'none' | 'custom') => {
+    const nextRules = { ...options.panelGrooveRules };
+    if (mode === 'default') delete nextRules[key];
+    else if (mode === 'none')
+      nextRules[key] = { ...grooveRuleDraft, enabled: false };
+    else nextRules[key] = { ...grooveRuleDraft, enabled: true };
+    update('panelGrooveRules', nextRules);
+  };
+  const updateGroove = <K extends keyof PanelGrooveRule>(
+    field: K,
+    value: PanelGrooveRule[K],
+  ) => {
+    update('panelGrooveRules', {
+      ...options.panelGrooveRules,
+      [key]: { ...grooveRuleDraft, enabled: true, [field]: value },
+    });
+  };
+  const updatePanelEdge = (
+    side: EdgeBandSide,
+    patch: Partial<PanelEdgeBandRule[EdgeBandSide]>,
+  ) => {
+    setPanelEdgeRule({
+      ...edgeRuleDraft,
+      [side]: { ...edgeRuleDraft[side], ...patch },
+    });
+  };
   const rules = options.panelClearanceRules[key] ?? [];
   const setRules = (next: PanelClearanceRule[]) => {
     const updated = { ...options.panelClearanceRules };
@@ -159,8 +229,8 @@ export function InteriorCutlistSettings({
         <div className="interior-cutlist-hero-copy">
           <h1>Cutlist Settings</h1>
           <p>
-            Configure factory deductions, materials, machining and board
-            optimization defaults for every cutlist.
+            Configure company defaults for panel sizing, materials, edging and
+            machining.
           </p>
         </div>
         <div className="interior-cutlist-actions">
@@ -204,7 +274,10 @@ export function InteriorCutlistSettings({
             <span>01</span>
             <div>
               <h2>Factory deductions</h2>
-              <p>These values are applied when panel sizes are generated.</p>
+              <p>
+                Base cabinet formulas. Add panel-specific exceptions in Panel
+                rules below.
+              </p>
             </div>
           </div>
           <div className="interior-cutlist-settings-grid">
@@ -237,175 +310,6 @@ export function InteriorCutlistSettings({
 
         <section className="interior-cutlist-card interior-cutlist-settings-card">
           <div className="interior-cutlist-card-heading">
-            <span>01A</span>
-            <div>
-              <h2>Unit variant rules</h2>
-              <p>
-                Use the factory pattern that matches the selected wardrobe,
-                kitchen, loft, crockery, TV or shoe unit.
-              </p>
-            </div>
-          </div>
-          <div className="interior-cutlist-settings-grid">
-            <label className="boq-stage-field">
-              <span>Unit variant</span>
-              <select
-                value={options.unitVariant}
-                onChange={(event) =>
-                  update(
-                    'unitVariant',
-                    event.target.value as CutlistBuildOptions['unitVariant'],
-                  )
-                }
-              >
-                <option value="standard">Standard box</option>
-                <option value="open">Open unit</option>
-                <option value="single">Single shutter</option>
-                <option value="double">Double shutter</option>
-                <option value="top_extended">Top extended</option>
-                <option value="lift">Lift-up shutter</option>
-                <option value="frame">Frame / loft pattas</option>
-                <option value="drawer">Drawer unit</option>
-                <option value="glass">Glass display</option>
-                <option value="sink">Sink unit</option>
-                <option value="bottle_pullout">Bottle pullout</option>
-                <option value="tandem2">2 tandem basket</option>
-                <option value="tandem3">3 tandem basket</option>
-                <option value="corner">Corner unit</option>
-              </select>
-            </label>
-            <label className="boq-stage-field">
-              <span>Shelf plan</span>
-              <select
-                value={options.shelfPlanMode}
-                onChange={(event) =>
-                  update(
-                    'shelfPlanMode',
-                    event.target.value as CutlistBuildOptions['shelfPlanMode'],
-                  )
-                }
-              >
-                <option value="standard">Standard unit plan</option>
-                <option value="manual">Manual exact count</option>
-              </select>
-            </label>
-            <label className="boq-stage-field">
-              <span>Corner left width (mm)</span>
-              <input
-                type="number"
-                min="0"
-                value={options.cornerLeftWidth}
-                onChange={(event) =>
-                  update(
-                    'cornerLeftWidth',
-                    Math.max(0, Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Corner right width (mm)</span>
-              <input
-                type="number"
-                min="0"
-                value={options.cornerRightWidth}
-                onChange={(event) =>
-                  update(
-                    'cornerRightWidth',
-                    Math.max(0, Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Corner return depth (mm)</span>
-              <input
-                type="number"
-                min="0"
-                value={options.cornerReturnDepth}
-                onChange={(event) =>
-                  update(
-                    'cornerReturnDepth',
-                    Math.max(0, Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Corner post width (mm)</span>
-              <input
-                type="number"
-                min="25"
-                value={options.cornerPostWidth}
-                onChange={(event) =>
-                  update(
-                    'cornerPostWidth',
-                    Math.max(25, Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Corner shutters</span>
-              <input
-                type="number"
-                min="0"
-                value={options.cornerShutterCount}
-                onChange={(event) =>
-                  update(
-                    'cornerShutterCount',
-                    Math.max(0, Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Shutter rows</span>
-              <input
-                type="number"
-                min="1"
-                value={options.shutterRowCount}
-                onChange={(event) =>
-                  update(
-                    'shutterRowCount',
-                    Math.max(1, Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Top extension depth (mm)</span>
-              <input
-                type="number"
-                min="0"
-                value={options.topExtensionDepth}
-                onChange={(event) =>
-                  update(
-                    'topExtensionDepth',
-                    Math.max(0, Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Frame patta width (mm)</span>
-              <input
-                type="number"
-                min="1"
-                value={options.framePattaWidth}
-                onChange={(event) =>
-                  update(
-                    'framePattaWidth',
-                    Math.max(1, Number(event.target.value)),
-                  )
-                }
-              />
-            </label>
-          </div>
-        </section>
-
-        <section className="interior-cutlist-card interior-cutlist-settings-card">
-          <div className="interior-cutlist-card-heading">
             <span>02</span>
             <div>
               <h2>Materials &amp; board optimization</h2>
@@ -430,7 +334,7 @@ export function InteriorCutlistSettings({
               />
             </label>
             <label className="boq-stage-field">
-              <span>Backing thickness (mm)</span>
+              <span>Back panel thickness (mm)</span>
               <input
                 type="number"
                 min="1"
@@ -573,7 +477,7 @@ export function InteriorCutlistSettings({
               />
             </label>
             <label className="boq-stage-field">
-              <span>Edge banding sides</span>
+              <span>Default edge banding sides</span>
               <select
                 value={options.edgeBandingPreset}
                 onChange={(event) =>
@@ -584,14 +488,14 @@ export function InteriorCutlistSettings({
                   )
                 }
               >
-                <option value="all">L1/L2/W1/W2</option>
-                <option value="lengths">L1/L2 only</option>
-                <option value="widths">W1/W2 only</option>
-                <option value="none">None</option>
+                <option value="all">All four edges</option>
+                <option value="lengths">Long edges · L1/L2</option>
+                <option value="widths">Short edges · W1/W2</option>
+                <option value="none">No default edging</option>
               </select>
             </label>
             <label className="boq-stage-field">
-              <span>Edge band material</span>
+              <span>Default edge band material / code</span>
               <input
                 value={options.edgeBandingMaterial}
                 onChange={(event) =>
@@ -601,7 +505,7 @@ export function InteriorCutlistSettings({
               />
             </label>
             <label className="boq-stage-field">
-              <span>Groove preset</span>
+              <span>Default groove template</span>
               <select
                 value={options.groovePreset}
                 onChange={(event) =>
@@ -654,6 +558,23 @@ export function InteriorCutlistSettings({
                 }
               />
             </label>
+            {EDGE_SIDES.map((side) => (
+              <label className="boq-stage-field" key={side}>
+                <span>
+                  {EDGE_SIDE_LABELS[side]} · default material / colour
+                </span>
+                <input
+                  maxLength={200}
+                  value={options.edgeBandingSideMaterials[side]}
+                  onChange={(event) =>
+                    update('edgeBandingSideMaterials', {
+                      ...options.edgeBandingSideMaterials,
+                      [side]: event.currentTarget.value,
+                    })
+                  }
+                />
+              </label>
+            ))}
           </div>
           <div className="interior-cutlist-settings-inline">
             <input
@@ -678,6 +599,30 @@ export function InteriorCutlistSettings({
               + Add laminate
             </button>
           </div>
+          <p className="interior-cutlist-field-help">
+            The default groove template is for panels without an exact groove
+            rule. Set exact face and position in Panel-specific rules.
+          </p>
+          <label className="interior-cutlist-rotation-toggle">
+            <input
+              type="checkbox"
+              checked={options.edgeBandThicknessAffectsCutSize}
+              onChange={(event) =>
+                update(
+                  'edgeBandThicknessAffectsCutSize',
+                  event.currentTarget.checked,
+                )
+              }
+            />
+            <span>
+              Deduct edge band thickness from board cut size
+              <small>
+                Keeps the finished panel size the same. L1/L2 reduce width;
+                W1/W2 reduce length. Leave off when entered sizes are already
+                the required board cut sizes.
+              </small>
+            </span>
+          </label>
         </section>
 
         <section
@@ -687,11 +632,11 @@ export function InteriorCutlistSettings({
           <div className="interior-cutlist-card-heading">
             <span>03</span>
             <div>
-              <h2>Panel deductions</h2>
+              <h2>Panel-specific rules</h2>
               <p>
-                Choose a generated panel to set an exact deduction. Wardrobe
-                panels are listed individually, including each shutter. Saved
-                family rules remain available separately.
+                Set exact panel clearances, grain, four side colours and groove
+                positions. Generated codes are suggested; custom codes can also
+                be entered.
               </p>
             </div>
           </div>
@@ -714,35 +659,29 @@ export function InteriorCutlistSettings({
               </select>
             </label>
             <label className="boq-stage-field">
-              <span>Panel (exact deduction)</span>
-              <select
+              <span>Panel code or family</span>
+              <input
+                list="interior-cutlist-panel-code-options"
                 value={panelCode}
                 onChange={(event) => setPanelCode(event.currentTarget.value)}
-              >
-                <optgroup label="Generated panels">
-                  {generatedPanelOptions.map(({ code, label }) => (
-                    <option key={code} value={code}>
-                      {label} · {code}
-                    </option>
-                  ))}
-                </optgroup>
-                {savedExactPanelOptions.length > 0 && (
-                  <optgroup label="Saved exact rules">
-                    {savedExactPanelOptions.map(({ code, label }) => (
-                      <option key={code} value={code}>
-                        {label}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                <optgroup label="Optional panel family rules">
-                  {familyPanelOptions.map(({ code, label }) => (
-                    <option key={code} value={code}>
-                      {label}
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
+                placeholder="WR-LV or WR-SH-*"
+                maxLength={100}
+              />
+              <datalist id="interior-cutlist-panel-code-options">
+                {generatedPanelOptions.map(({ code, label }) => (
+                  <option key={code} value={code} label={label} />
+                ))}
+                {savedExactPanelOptions.map(({ code, label }) => (
+                  <option key={code} value={code} label={label} />
+                ))}
+                {familyPanelOptions.map(({ code, label }) => (
+                  <option key={code} value={code} label={label} />
+                ))}
+              </datalist>
+              <small>
+                Exact codes affect one panel. Use * only for a panel deduction
+                family; exact rules win when both exist.
+              </small>
             </label>
           </div>
           <div className="interior-cutlist-clearance-list">
@@ -799,6 +738,189 @@ export function InteriorCutlistSettings({
               </div>
             ))}
           </div>
+          <p className="interior-cutlist-field-help">
+            These values are deducted from the generated panel dimensions. Lply
+            and Wply multiply by that panel's board thickness.
+          </p>
+          <div className="interior-cutlist-settings-subsection">
+            <h3>Panel grain direction</h3>
+            <p>Overrides the unit's default grain for this exact panel.</p>
+            <label className="boq-stage-field">
+              <span>Direction</span>
+              <select
+                value={options.panelGrainRules[key] ?? 'any'}
+                disabled={!canEdit || !exactCodeValid}
+                onChange={(event) =>
+                  update('panelGrainRules', {
+                    ...options.panelGrainRules,
+                    [key]: event.currentTarget.value as
+                      CutlistBuildOptions['grain'] | 'any',
+                  })
+                }
+              >
+                <option value="any">Use unit default</option>
+                <option value="length">Length</option>
+                <option value="width">Width</option>
+                <option value="free">Free rotation</option>
+              </select>
+            </label>
+          </div>
+          <div className="interior-cutlist-settings-subsection">
+            <h3>Four side edge banding</h3>
+            <p>
+              Set each edge separately for this panel. Choose “No edge band” to
+              leave a side unbanded. L1/L2 run along the length; W1/W2 run along
+              the width.
+            </p>
+            <label className="interior-cutlist-rotation-toggle">
+              <input
+                type="checkbox"
+                checked={Boolean(panelEdgeBandRule)}
+                disabled={!canEdit || !exactCodeValid}
+                onChange={(event) => {
+                  if (!event.currentTarget.checked) {
+                    setPanelEdgeRule();
+                    return;
+                  }
+                  setPanelEdgeRule(edgeRuleDraft);
+                }}
+              />
+              <span>Use custom edge bands for this panel</span>
+            </label>
+            {EDGE_SIDES.map((side) => (
+              <div className="interior-cutlist-edge-rule-row" key={side}>
+                <label className="boq-stage-field">
+                  <span>{EDGE_SIDE_LABELS[side]} · material / colour code</span>
+                  <input
+                    maxLength={200}
+                    value={edgeRuleDraft[side].material}
+                    disabled={!canEdit || !exactCodeValid || !panelEdgeBandRule}
+                    onChange={(event) =>
+                      updatePanelEdge(side, {
+                        material: event.currentTarget.value,
+                      })
+                    }
+                  />
+                </label>
+                <label className="boq-stage-field">
+                  <span>{side} · thickness (mm)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.1"
+                    value={edgeRuleDraft[side].thickness}
+                    disabled={!canEdit || !exactCodeValid || !panelEdgeBandRule}
+                    onChange={(event) =>
+                      updatePanelEdge(side, {
+                        thickness: Math.max(
+                          0,
+                          Number(event.currentTarget.value),
+                        ),
+                      })
+                    }
+                  />
+                </label>
+              </div>
+            ))}
+          </div>
+          <div className="interior-cutlist-settings-subsection">
+            <h3>Panel groove location</h3>
+            <p>
+              Face A is the inside; Face B is the outside. Coordinates are in mm
+              from the 0 corner shown on the panel drawing.
+            </p>
+            <label className="boq-stage-field">
+              <span>Groove rule for this panel</span>
+              <select
+                value={
+                  panelGrooveRule
+                    ? panelGrooveRule.enabled
+                      ? 'custom'
+                      : 'none'
+                    : 'default'
+                }
+                disabled={!canEdit || !exactCodeValid}
+                onChange={(event) =>
+                  setGrooveMode(
+                    event.currentTarget.value as 'default' | 'none' | 'custom',
+                  )
+                }
+              >
+                <option value="default">Use company default groove</option>
+                <option value="none">No groove on this panel</option>
+                <option value="custom">Set a groove on this panel</option>
+              </select>
+            </label>
+            {panelGrooveRule?.enabled && (
+              <div className="interior-cutlist-settings-grid">
+                <label className="boq-stage-field">
+                  <span>Face</span>
+                  <select
+                    value={grooveRuleDraft.surface}
+                    onChange={(event) =>
+                      updateGroove(
+                        'surface',
+                        event.currentTarget.value as 'A' | 'B',
+                      )
+                    }
+                  >
+                    <option value="A">Face A · inside</option>
+                    <option value="B">Face B · outside</option>
+                  </select>
+                </label>
+                <label className="boq-stage-field">
+                  <span>Groove direction</span>
+                  <select
+                    value={grooveRuleDraft.direction}
+                    onChange={(event) =>
+                      updateGroove(
+                        'direction',
+                        event.currentTarget.value as 'X' | 'Y',
+                      )
+                    }
+                  >
+                    <option value="X">Along X · panel length</option>
+                    <option value="Y">Along Y · panel width</option>
+                  </select>
+                </label>
+                {(
+                  [
+                    [
+                      'position',
+                      grooveRuleDraft.direction === 'X'
+                        ? 'Y position from 0 edge (mm)'
+                        : 'X position from 0 edge (mm)',
+                    ],
+                    [
+                      'startOffset',
+                      grooveRuleDraft.direction === 'X'
+                        ? 'X start offset from 0 corner (mm)'
+                        : 'Y start offset from 0 corner (mm)',
+                    ],
+                    ['endOffset', 'End offset from far edge (mm)'],
+                    ['grooveWidth', 'Groove width (mm)'],
+                    ['depth', 'Groove depth (mm)'],
+                  ] as const
+                ).map(([field, label]) => (
+                  <label className="boq-stage-field" key={field}>
+                    <span>{label}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={grooveRuleDraft[field]}
+                      onChange={(event) =>
+                        updateGroove(
+                          field,
+                          Math.max(0, Number(event.currentTarget.value)),
+                        )
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="interior-cutlist-clearance-row interior-cutlist-clearance-draft">
             <input
               value={clearanceDraft.name}
@@ -842,156 +964,10 @@ export function InteriorCutlistSettings({
           <div className="interior-cutlist-card-heading">
             <span>04</span>
             <div>
-              <h2>Drawers, shelves &amp; accessories</h2>
-              <p>Set the repeated factory parts used by each cabinet entry.</p>
-            </div>
-          </div>
-          <div className="interior-cutlist-settings-grid">
-            {(
-              [
-                ['fullFixedShelfCount', 'Full fixed shelves'],
-                ['fullLooseShelfCount', 'Full loose shelves'],
-                ['halfFixedShelfCount', 'Half fixed shelves'],
-                ['halfLooseShelfCount', 'Half loose shelves'],
-                ['fullDrawerCount', 'Full drawers'],
-                ['halfDrawerCount', 'Half drawers'],
-                ['drawerDummyCount', 'Drawer dummy / false fronts'],
-                ['drawerDummyHeight', 'Drawer dummy height (mm)'],
-                ['drawerHeight', 'Drawer height (mm)'],
-                ['drawerRunnerClearance', 'Runner clearance (mm)'],
-                ['drawerWidthClearance', 'Drawer width clearance (mm)'],
-                ['drawerBottomThickness', 'Drawer bottom thickness (mm)'],
-                ['backPanelThickness', 'Back panel thickness (mm)'],
-                ['skirtingHeight', 'Skirting height (mm)'],
-                ['skirtingLength', 'Skirting length (mm)'],
-                ['fillerHeight', 'Filler height (mm)'],
-                ['fillerWidth', 'Filler width (mm)'],
-                ['fillerQuantity', 'Filler quantity'],
-                ['centerVerticalCount', 'Centre vertical panels (CV)'],
-                ['platformDividerCount', 'Platform dividers'],
-                ['glassShelfCount', 'Glass shelves'],
-                ['tieCount', 'Tie / rail panels'],
-                ['tieHeight', 'Tie / rail height (mm)'],
-                ['pattiCount', 'Patti / loft rails'],
-                ['pattiLength', 'Patti length (mm)'],
-                ['pattiHeight', 'Patti height (mm)'],
-                ['slidingDummyCount', 'Sliding dummy / track rails'],
-                ['slidingDummyLength', 'Sliding dummy length (mm)'],
-                ['slidingDummyWidth', 'Sliding dummy width (mm)'],
-              ] as const
-            ).map(([key, label]) => (
-              <label className="boq-stage-field" key={key}>
-                <span>{label}</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={options[key]}
-                  onChange={(event) =>
-                    update(key, Math.max(0, Number(event.target.value)))
-                  }
-                />
-              </label>
-            ))}
-            <label className="boq-stage-field">
-              <span>Construction</span>
-              <select
-                value={options.construction}
-                onChange={(event) =>
-                  update(
-                    'construction',
-                    event.target.value as CutlistBuildOptions['construction'],
-                  )
-                }
-              >
-                <option value="box">Box work</option>
-                <option value="frame">Frame work</option>
-              </select>
-            </label>
-            <label className="boq-stage-field">
-              <span>Hardware preset</span>
-              <select
-                value={options.hardware}
-                onChange={(event) => update('hardware', event.target.value)}
-              >
-                <option>Standard hardware</option>
-                <option>Hettich</option>
-                <option>Blum</option>
-                <option>Hafele</option>
-              </select>
-            </label>
-            <label className="boq-stage-field">
-              <span>Finish</span>
-              <select
-                value={options.finish}
-                onChange={(event) => update('finish', event.target.value)}
-              >
-                <option>Laminate</option>
-                <option>Acrylic</option>
-                <option>PU</option>
-                <option>Veneer</option>
-              </select>
-            </label>
-            <label className="boq-stage-field">
-              <span>Skirting type</span>
-              <select
-                value={options.skirtingType}
-                onChange={(event) =>
-                  update(
-                    'skirtingType',
-                    event.target.value as CutlistBuildOptions['skirtingType'],
-                  )
-                }
-              >
-                <option value="none">None</option>
-                <option value="front">Front</option>
-                <option value="front_side">Front + side</option>
-                <option value="front_both">Front + both sides</option>
-              </select>
-            </label>
-            <label className="boq-stage-field">
-              <span>Filler type</span>
-              <select
-                value={options.fillerType}
-                onChange={(event) =>
-                  update(
-                    'fillerType',
-                    event.target.value as CutlistBuildOptions['fillerType'],
-                  )
-                }
-              >
-                <option value="left">Left</option>
-                <option value="right">Right</option>
-                <option value="top">Top</option>
-                <option value="center">Center</option>
-              </select>
-            </label>
-            <label className="boq-stage-field">
-              <span>Shelf vertical heights (mm)</span>
-              <input
-                value={options.shelfVerticalHeights.join(', ')}
-                onChange={(event) =>
-                  update(
-                    'shelfVerticalHeights',
-                    event.target.value
-                      .split(',')
-                      .map((value) => Number(value.trim()))
-                      .filter((value) => value > 0),
-                  )
-                }
-                placeholder="900, 1200"
-              />
-            </label>
-          </div>
-        </section>
-
-        <section className="interior-cutlist-card interior-cutlist-settings-card">
-          <div className="interior-cutlist-card-heading">
-            <span>05</span>
-            <div>
               <h2>Holes &amp; machining</h2>
               <p>
-                Match the drilling and routing schedule to the workshop hardware
-                templates.
+                Set fitting sizes and draft screw, Minifix, dowel, hinge and
+                shelf support bores for review.
               </p>
             </div>
           </div>
@@ -1006,8 +982,8 @@ export function InteriorCutlistSettings({
             <span>
               Generate draft machining from workshop settings
               <small>
-                Applies to new panels. Review the draft positions before using
-                them for drilling or routing.
+                Includes screw, Minifix, wooden dowel, hinge and support bores.
+                Review every face and position before drilling.
               </small>
             </span>
           </label>
@@ -1026,6 +1002,9 @@ export function InteriorCutlistSettings({
                 ],
                 ['minifixConnectorDiameter', 'Minifix connector diameter (mm)'],
                 ['minifixConnectorDepth', 'Minifix connector depth (mm)'],
+                ['dowelDiameter', 'Wooden dowel diameter (mm)'],
+                ['dowelDepth', 'Wooden dowel depth (mm)'],
+                ['dowelEndOffset', 'Dowel offset from front / rear edges (mm)'],
                 ['hingeCupDiameter', 'Hinge cup diameter (mm)'],
                 ['hingeCupDepth', 'Hinge cup depth (mm)'],
                 ['shelfPinDiameter', 'Shelf pin diameter (mm)'],

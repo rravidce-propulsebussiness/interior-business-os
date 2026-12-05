@@ -11,11 +11,16 @@ const optionFields = Object.fromEntries(
   Object.entries(DEFAULT_CUTLIST_OPTIONS).map(([key, value]) => [
     key,
     typeof value === 'number'
-      ? key === 'minifixCamEndOffset' || key === 'minifixCamSideOffset'
+      ? key === 'minifixCamEndOffset' ||
+        key === 'minifixCamSideOffset' ||
+        key === 'dowelDiameter' ||
+        key === 'dowelDepth' ||
+        key === 'dowelEndOffset'
         ? number.default(value)
         : number
       : typeof value === 'boolean'
-        ? key === 'includeMachining'
+        ? key === 'includeMachining' ||
+          key === 'edgeBandThicknessAffectsCutSize'
           ? z.boolean().default(false)
           : z.boolean()
         : typeof value === 'string'
@@ -29,32 +34,64 @@ const optionFields = Object.fromEntries(
                     z.string().max(100),
                     z.enum(['any', 'length', 'width', 'free']),
                   )
-                : key === 'panelClearanceRules'
-                  ? z.record(
-                      z.string().max(100),
-                      z
-                        .array(
-                          z.object({
-                            name: text,
-                            L: number,
-                            W: number,
-                            Lply: number,
-                            Wply: number,
-                          }),
+                : key === 'panelEdgeBandingRules'
+                  ? z
+                      .record(
+                        z.string().max(100),
+                        z
+                          .object({
+                            L1: z.object({ material: text, thickness: number }),
+                            L2: z.object({ material: text, thickness: number }),
+                            W1: z.object({ material: text, thickness: number }),
+                            W2: z.object({ material: text, thickness: number }),
+                          })
+                          .strict(),
+                      )
+                      .default({})
+                  : key === 'panelGrooveRules'
+                    ? z
+                        .record(
+                          z.string().max(100),
+                          z
+                            .object({
+                              enabled: z.boolean(),
+                              surface: z.enum(['A', 'B']),
+                              direction: z.enum(['X', 'Y']),
+                              position: number,
+                              startOffset: number,
+                              endOffset: number,
+                              grooveWidth: number,
+                              depth: number,
+                            })
+                            .strict(),
                         )
-                        .max(100),
-                    )
-                  : // Per-side maps hold numbers (clearances) or material
-                    // names (edgeBandingSideMaterials); each field keeps
-                    // the type of its default.
-                    z.object(
-                      Object.fromEntries(
-                        Object.entries(value).map(([field, fieldValue]) => [
-                          field,
-                          typeof fieldValue === 'string' ? text : number,
-                        ]),
-                      ),
-                    ),
+                        .default({})
+                    : key === 'panelClearanceRules'
+                      ? z.record(
+                          z.string().max(100),
+                          z
+                            .array(
+                              z.object({
+                                name: text,
+                                L: number,
+                                W: number,
+                                Lply: number,
+                                Wply: number,
+                              }),
+                            )
+                            .max(100),
+                        )
+                      : // Per-side maps hold numbers (clearances) or material
+                        // names (edgeBandingSideMaterials); each field keeps
+                        // the type of its default.
+                        z.object(
+                          Object.fromEntries(
+                            Object.entries(value).map(([field, fieldValue]) => [
+                              field,
+                              typeof fieldValue === 'string' ? text : number,
+                            ]),
+                          ),
+                        ),
   ]),
 );
 export const interiorOptionsSchema = z
@@ -97,6 +134,7 @@ const machining = z.object({
   referenceEdge: text.optional(),
   surface: z.enum(['A', 'B', 'L1', 'L2', 'W1', 'W2']).optional(),
   grooveWidth: number.optional(),
+  grooveAxis: z.enum(['X', 'Y']).optional(),
   notes: text.optional(),
 });
 export const interiorPanelSchema = z.object({
