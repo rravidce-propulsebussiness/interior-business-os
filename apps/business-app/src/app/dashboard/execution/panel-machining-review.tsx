@@ -36,7 +36,7 @@ function SurfaceDiagram({
   return (
     <svg
       role="img"
-      aria-label={`${panel.code}, ${surfaceName(panel, surface)}. Origin ${frame.origin}. X points right and Y points up.`}
+      aria-label={`${panel.code}, ${surfaceName(panel, surface)}. Origin ${frame.origin}. X runs along panel length to the right; Y runs across panel width upward.`}
       viewBox={`0 0 320 ${viewHeight + 48}`}
     >
       <rect
@@ -139,16 +139,17 @@ function MinifixPositionTable({
   );
   if (!holes.length) return null;
   return (
-    <table className="interior-minifix-positions">
+    <div className="interior-minifix-table-wrap">
+      <table className="interior-minifix-positions">
       <caption>
-        Minifix hole positions (mm)
-        <small>Origin {surfaceFrame(panel, surface).origin}</small>
+        Hole centre positions (mm)
+        <small>Zero point: {surfaceFrame(panel, surface).origin}</small>
       </caption>
       <thead>
         <tr>
           <th scope="col">Hole</th>
-          <th scope="col">X</th>
-          <th scope="col">Y</th>
+          <th scope="col">X · length</th>
+          <th scope="col">Y · width</th>
           <th scope="col">Ø</th>
           <th scope="col">Depth</th>
         </tr>
@@ -182,7 +183,8 @@ function MinifixPositionTable({
           </tr>
         ))}
       </tbody>
-    </table>
+      </table>
+    </div>
   );
 }
 
@@ -273,6 +275,10 @@ export function PanelMachiningReview({
     <div className="interior-machining-review">
       {operations.length > 0 && (
         <>
+          <div className="interior-machining-help">
+            <p><strong>Board faces:</strong> A is the inside broad face; B is the outside broad face. The laminate name shows which finish is on that face.</p>
+            <p><strong>Hole position:</strong> X is measured along the panel length. Y is measured across the panel width. Both start at the zero corner marked on the drawing.</p>
+          </div>
           <div className="interior-machining-surface-bar">
             {machiningSurfaces
               .filter(
@@ -305,7 +311,7 @@ export function PanelMachiningReview({
                 surface={surface}
                 activeHole={activeHole}
               />
-              <small>X → · Y ↑ · millimetres from the marked corner</small>
+              <small>X → along panel length · Y ↑ across panel width · both measured in mm from the marked corner</small>
               {surfaceHoles.length === 0 && (
                 <small>No Minifix holes assigned to this surface.</small>
               )}
@@ -412,7 +418,7 @@ export function PanelMachiningReview({
                 {onChange && (
                   <div className="interior-machining-fields">
                     <label className="boq-stage-field">
-                      Entry surface
+                      Drill entry face
                       <select
                         value={op.surface ?? ''}
                         onChange={(event) => {
@@ -443,17 +449,17 @@ export function PanelMachiningReview({
                     </label>
                     {(op.type === 'groove'
                       ? [
-                          ['x', 'X start'],
-                          ['y', 'Y centre'],
-                          ['length', 'Length'],
-                          ['grooveWidth', 'Width'],
-                          ['depth', 'Depth'],
+                          ['x', 'X start · along length'],
+                          ['y', 'Y centre · across width'],
+                          ['length', 'Groove length'],
+                          ['grooveWidth', 'Groove width'],
+                          ['depth', 'Cut depth'],
                         ]
                       : [
-                          ['x', 'X centre'],
-                          ['y', 'Y centre'],
-                          ['diameter', 'Diameter'],
-                          ['depth', 'Depth'],
+                          ['x', 'X centre · along length'],
+                          ['y', 'Y centre · across width'],
+                          ['diameter', 'Hole diameter'],
+                          ['depth', 'Hole depth'],
                         ]
                     ).map(([field, title]) => {
                       const key = field as
@@ -505,8 +511,7 @@ export function PanelMachiningReview({
                   })
                 }
               />
-              Confirm face, front edge and positions against the workshop
-              drawing
+              I confirmed the drill face, front edge and positions against the workshop drawing
             </label>
           )}
         </div>
