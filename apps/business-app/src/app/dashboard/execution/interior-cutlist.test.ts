@@ -706,6 +706,65 @@ describe('interior cutlist generators', () => {
     expect(options.laminateLibrary).toContain('Ivory Oak');
   });
 
+  it('applies exact per-side edging and deducts its thickness from the board cut size', () => {
+    const wardrobe = CUTLIST_ITEMS.find(({ key }) => key === 'wardrobe')!;
+    const dimensions = { ...wardrobe.defaults, depth: 450 };
+    const rows = cutlistPanels(wardrobe, dimensions, 1, {
+      edgeBandingPreset: 'none',
+      edgeBandThicknessAffectsCutSize: true,
+      panelEdgeBandingRules: {
+        'wardrobe:WR-LV': {
+          L1: { material: 'Front oak edge', thickness: 1.2 },
+          L2: { material: 'No edge band', thickness: 0 },
+          W1: { material: 'White edge', thickness: 0.5 },
+          W2: { material: 'No edge band', thickness: 0 },
+        },
+      },
+    });
+    expect(rows.find(({ code }) => code === 'WR-LV')).toMatchObject({
+      length: 2099.5,
+      width: 448.8,
+      edgeBanding: {
+        L1: { material: 'Front oak edge', thickness: 1.2, dimension: 2099.5 },
+        L2: { material: 'No edge band' },
+        W1: { material: 'White edge', thickness: 0.5, dimension: 448.8 },
+        W2: { material: 'No edge band' },
+      },
+    });
+  });
+
+  it('places a groove from the selected face origin and direction for one exact panel', () => {
+    const wardrobe = CUTLIST_ITEMS.find(({ key }) => key === 'wardrobe')!;
+    const dimensions = { ...wardrobe.defaults, depth: 450 };
+    const rows = cutlistPanels(wardrobe, dimensions, 1, {
+      includeMachining: true,
+      panelGrooveRules: {
+        'wardrobe:WR-LV': {
+          enabled: true,
+          surface: 'B',
+          direction: 'Y',
+          position: 100,
+          startOffset: 50,
+          endOffset: 60,
+          grooveWidth: 4,
+          depth: 8,
+        },
+      },
+    });
+    const panel = rows.find(({ code }) => code === 'WR-LV')!;
+    const groove = panel.machining.find((operation) => operation.type === 'groove')!;
+    expect(groove).toMatchObject({
+      surface: 'B',
+      face: 'outside',
+      grooveAxis: 'Y',
+      x: 100,
+      y: 50,
+      length: 340,
+      grooveWidth: 4,
+      depth: 8,
+    });
+  });
+
   it('applies an exact panel deduction before a family rule and uses the panel stock thickness', () => {
     const wardrobe = CUTLIST_ITEMS.find(({ key }) => key === 'wardrobe')!;
     const rows = cutlistPanels(wardrobe, wardrobe.defaults, 1, {
