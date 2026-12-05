@@ -148,12 +148,13 @@ export function manufacturingForPanel(
       const farSide = Math.max(nearSide, length - options.holeEdgeOffset);
       const dowelFront = Math.min(options.dowelEndOffset, width / 2);
       const dowelBack = Math.max(dowelFront, width - options.dowelEndOffset);
-      for (const [x, y] of [
+      const dowelPositions: Array<[number, number]> = [
         [nearSide, dowelFront],
         [nearSide, dowelBack],
         [farSide, dowelFront],
         [farSide, dowelBack],
-      ]) {
+      ];
+      for (const [x, y] of dowelPositions) {
         machining.push(
           drill(
             'Wooden dowel hole',
