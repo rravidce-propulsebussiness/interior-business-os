@@ -740,11 +740,11 @@ export function InteriorCutlistSettings({
           </div>
           <p className="interior-cutlist-field-help">
             These values are deducted from the generated panel dimensions. Lply
-            and Wply multiply by that panel's board thickness.
+            and Wply multiply by that panel&apos;s board thickness.
           </p>
           <div className="interior-cutlist-settings-subsection">
             <h3>Panel grain direction</h3>
-            <p>Overrides the unit's default grain for this exact panel.</p>
+            <p>Overrides the unit&apos;s default grain for this exact panel.</p>
             <label className="boq-stage-field">
               <span>Direction</span>
               <select
