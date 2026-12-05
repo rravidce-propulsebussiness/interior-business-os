@@ -36,7 +36,7 @@ function SurfaceDiagram({
   return (
     <svg
       role="img"
-      aria-label={`${panel.code}, ${surfaceName(panel, surface)}. Origin ${frame.origin}. X runs along panel length to the right; Y runs across panel width upward.`}
+      aria-label={`${panel.code}, ${surfaceName(panel, surface)}. Origin ${frame.origin}. X follows the ${frame.xLabel.toLowerCase()} axis; Y follows the ${frame.yLabel.toLowerCase()} axis.`}
       viewBox={`0 0 320 ${viewHeight + 48}`}
     >
       <rect
@@ -93,8 +93,16 @@ function SurfaceDiagram({
                 <line
                   x1={x}
                   y1={y}
-                  x2={x + ((op.length ?? 0) / frame.x) * viewWidth}
-                  y2={y}
+                  x2={
+                    op.grooveAxis === 'Y'
+                      ? x
+                      : x + ((op.length ?? 0) / frame.x) * viewWidth
+                  }
+                  y2={
+                    op.grooveAxis === 'Y'
+                      ? y - ((op.length ?? 0) / frame.y) * viewHeight
+                      : y
+                  }
                   stroke="currentColor"
                   strokeDasharray="4 3"
                 />
@@ -123,7 +131,7 @@ function SurfaceDiagram({
   );
 }
 
-function MinifixPositionTable({
+function MachiningPositionTable({
   panel,
   surface,
   activeHole,
@@ -148,8 +156,8 @@ function MinifixPositionTable({
       <thead>
         <tr>
           <th scope="col">Hole</th>
-          <th scope="col">X · length</th>
-          <th scope="col">Y · width</th>
+          <th scope="col">X · {surfaceFrame(panel, surface).xLabel}</th>
+          <th scope="col">Y · {surfaceFrame(panel, surface).yLabel}</th>
           <th scope="col">Ø</th>
           <th scope="col">Depth</th>
         </tr>
@@ -220,7 +228,7 @@ export function MachiningCallouts({
             {surface === 'A' || surface === 'B' ? ' up' : ''}
           </strong>
           {diagram && <SurfaceDiagram panel={panel} surface={surface} />}
-          {diagram && <MinifixPositionTable panel={panel} surface={surface} />}
+          {diagram && <MachiningPositionTable panel={panel} surface={surface} />}
           {operations
             .filter(
               ({ op }) =>
@@ -276,8 +284,8 @@ export function PanelMachiningReview({
       {operations.length > 0 && (
         <>
           <div className="interior-machining-help">
-            <p><strong>Board faces:</strong> A is the inside broad face; B is the outside broad face. The laminate name shows which finish is on that face.</p>
-            <p><strong>Hole position:</strong> X is measured along the panel length. Y is measured across the panel width. Both start at the zero corner marked on the drawing.</p>
+            <p><strong>Face A</strong> is the inside broad face; <strong>Face B</strong> is the outside broad face. The laminate shown with each face tells the finish. The black dot marks the 0 corner.</p>
+            <p><strong>X</strong> and <strong>Y</strong> are millimetres from that 0 corner. On faces A/B, X follows panel length and Y follows panel width. On an edge, the second axis is panel thickness. Screw, Minifix and wooden dowel bores are listed separately.</p>
           </div>
           <div className="interior-machining-surface-bar">
             {machiningSurfaces
@@ -311,13 +319,13 @@ export function PanelMachiningReview({
                 surface={surface}
                 activeHole={activeHole}
               />
-              <small>X → along panel length · Y ↑ across panel width · both measured in mm from the marked corner</small>
+              <small>X → {surfaceFrame(panel, surface).xLabel} · Y ↑ {surfaceFrame(panel, surface).yLabel} · mm from the marked 0 corner</small>
               {surfaceHoles.length === 0 && (
-                <small>No Minifix holes assigned to this surface.</small>
+                <small>No drill holes assigned to this surface.</small>
               )}
             </div>
             {surfaceHoles.length > 0 && (
-              <MinifixPositionTable
+              <MachiningPositionTable
                 panel={panel}
                 surface={surface}
                 activeHole={activeHole}
@@ -418,7 +426,7 @@ export function PanelMachiningReview({
                 {onChange && (
                   <div className="interior-machining-fields">
                     <label className="boq-stage-field">
-                      Drill entry face
+                      Machining face or edge
                       <select
                         value={op.surface ?? ''}
                         onChange={(event) => {
@@ -449,8 +457,8 @@ export function PanelMachiningReview({
                     </label>
                     {(op.type === 'groove'
                       ? [
-                          ['x', 'X start · along length'],
-                          ['y', 'Y centre · across width'],
+                          ['x', op.grooveAxis === 'Y' ? 'X centre · panel length' : 'X start · panel length'],
+                          ['y', op.grooveAxis === 'Y' ? 'Y start · panel width' : 'Y centre · panel width'],
                           ['length', 'Groove length'],
                           ['grooveWidth', 'Groove width'],
                           ['depth', 'Cut depth'],

@@ -56,6 +56,20 @@ export type EdgeBandingDetails = Record<
   EdgeBandSide,
   { material: string; thickness: number; code: string; dimension: number }
 >;
+export type PanelEdgeBandRule = Record<
+  EdgeBandSide,
+  { material: string; thickness: number }
+>;
+export type PanelGrooveRule = {
+  enabled: boolean;
+  surface: 'A' | 'B';
+  direction: 'X' | 'Y';
+  position: number;
+  startOffset: number;
+  endOffset: number;
+  grooveWidth: number;
+  depth: number;
+};
 
 export type CutlistBuildOptions = {
   unitVariant:
@@ -143,6 +157,9 @@ export type CutlistBuildOptions = {
   edgeBandingMaterial: string;
   panelFitMode: PanelFitMode;
   edgeBandingSideMaterials: Record<EdgeBandSide, string>;
+  edgeBandThicknessAffectsCutSize: boolean;
+  panelEdgeBandingRules: Record<string, PanelEdgeBandRule>;
+  panelGrooveRules: Record<string, PanelGrooveRule>;
   groovePreset:
     'none' | 'groove' | 'groove-2side' | 'half-groove' | 'groove-side';
   grooveDepth: number;
@@ -155,6 +172,9 @@ export type CutlistBuildOptions = {
   includeMachining: boolean;
   minifixConnectorDiameter: number;
   minifixConnectorDepth: number;
+  dowelDiameter: number;
+  dowelDepth: number;
+  dowelEndOffset: number;
   hingeCupDiameter: number;
   hingeCupDepth: number;
   shelfPinDiameter: number;
@@ -282,6 +302,9 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   edgeBandingSideMaterials: {
     L1: 'edge band', L2: 'edge band', W1: 'edge band', W2: 'edge band',
   },
+  edgeBandThicknessAffectsCutSize: false,
+  panelEdgeBandingRules: {},
+  panelGrooveRules: {},
   groovePreset: 'none',
   grooveDepth: 8,
   grooveWidth: 4,
@@ -293,6 +316,9 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   includeMachining: false,
   minifixConnectorDiameter: 5,
   minifixConnectorDepth: 12,
+  dowelDiameter: 8,
+  dowelDepth: 30,
+  dowelEndOffset: 60,
   hingeCupDiameter: 35,
   hingeCupDepth: 11,
   shelfPinDiameter: 5,
@@ -423,6 +449,14 @@ export function resolveCutlistOptions(
       ...DEFAULT_CUTLIST_OPTIONS.edgeBandingSideMaterials,
       ...buildOptions.edgeBandingSideMaterials,
     },
+    panelEdgeBandingRules: {
+      ...DEFAULT_CUTLIST_OPTIONS.panelEdgeBandingRules,
+      ...buildOptions.panelEdgeBandingRules,
+    },
+    panelGrooveRules: {
+      ...DEFAULT_CUTLIST_OPTIONS.panelGrooveRules,
+      ...buildOptions.panelGrooveRules,
+    },
   };
   return options.matchLaminateSides
     ? {
@@ -483,10 +517,17 @@ function edgeCode(material: string, thickness: number) {
 }
 
 function edgeDetail(
-  panelName: string, edge: string, options: CutlistBuildOptions,
-  panelLength = 0, panelWidth = 0,
+  itemKey: CutlistItemKey,
+  code: string,
+  panelName: string,
+  edge: string,
+  options: CutlistBuildOptions,
+  panelLength = 0,
+  panelWidth = 0,
 ) {
-  const details = edgeBandingDetails(panelName, edge, options, panelLength, panelWidth);
+  const details = edgeBandingDetails(
+    itemKey, code, panelName, edge, options, panelLength, panelWidth,
+  );
   const groups = new Map<string, { sides: EdgeBandSide[]; material: string; thickness: number; code: string }>();
   (Object.entries(details) as [EdgeBandSide, EdgeBandingDetails[EdgeBandSide]][]).forEach(([side, value]) => {
     if (value.material === 'No edge band') return;
@@ -502,13 +543,19 @@ function edgeDetail(
 }
 
 function edgeBandingDetails(
-  panelName: string, edge: string, options: CutlistBuildOptions,
-  panelLength = 0, panelWidth = 0,
+  itemKey: CutlistItemKey,
+  code: string,
+  panelName: string,
+  edge: string,
+  options: CutlistBuildOptions,
+  panelLength = 0,
+  panelWidth = 0,
 ): EdgeBandingDetails {
   const noBand = { material: 'No edge band', thickness: 0, code: '—', dimension: 0 };
-  if (edge === 'No edge band' || options.edgeBandingPreset === 'none')
+  const exactRule = options.panelEdgeBandingRules[panelRuleKey(itemKey, code)];
+  if (!exactRule && (edge === 'No edge band' || options.edgeBandingPreset === 'none'))
     return { L1: noBand, L2: noBand, W1: noBand, W2: noBand };
-  if (edge === 'Polished edge') {
+  if (!exactRule && edge === 'Polished edge') {
     const polished = { material: edge, thickness: 0, code: 'POLISHED', dimension: panelLength };
     return {
       L1: { ...polished, dimension: panelLength }, L2: { ...polished, dimension: panelLength },
@@ -529,15 +576,39 @@ function edgeBandingDetails(
   }
   return (['L1', 'L2', 'W1', 'W2'] as EdgeBandSide[]).reduce((result, side) => {
     const dimension = side.startsWith('L') ? panelLength : panelWidth;
-    result[side] = isBack || !sides.includes(side) ? noBand : {
-      material: materials[side] || options.edgeBandingMaterial,
-      thickness: options.edgeBandThickness,
-      code: edgeCode(materials[side] || options.edgeBandingMaterial, options.edgeBandThickness),
+    const custom = exactRule?.[side];
+    const material = custom?.material || materials[side] || options.edgeBandingMaterial;
+    const thickness = custom?.thickness ?? options.edgeBandThickness;
+    const isEnabled = exactRule
+      ? material !== 'No edge band'
+      : !isBack && sides.includes(side);
+    result[side] = !isEnabled || material === 'No edge band' ? noBand : {
+      material,
+      thickness,
+      code: edgeCode(material, thickness),
       dimension,
     };
     return result;
   }, {} as EdgeBandingDetails);
 }
+
+function applyEdgeBandSize(
+  itemKey: CutlistItemKey,
+  code: string,
+  panelName: string,
+  edge: string,
+  length: number,
+  width: number,
+  options: CutlistBuildOptions,
+) {
+  if (!options.edgeBandThicknessAffectsCutSize) return { length, width };
+  const bands = edgeBandingDetails(itemKey, code, panelName, edge, options, length, width);
+  return {
+    length: Math.max(0, length - bands.W1.thickness - bands.W2.thickness),
+    width: Math.max(0, width - bands.L1.thickness - bands.L2.thickness),
+  };
+}
+
 function shutterOptionsFor(options: CutlistBuildOptions) {
   if (!options.shutterFinishSeparate) return options;
   return resolveCutlistOptions({
@@ -552,9 +623,32 @@ function shutterOptionsFor(options: CutlistBuildOptions) {
   });
 }
 
+function panelFinishOptions(
+  panelName: string,
+  code: string,
+  options: CutlistBuildOptions,
+) {
+  const isShutter = panelName.toLowerCase().includes('shutter');
+  const isSide =
+    code.endsWith('-LV') ||
+    code.endsWith('-RV') ||
+    code.includes('-COR-LV') ||
+    code.includes('-COR-RV');
+  const useShutterFinish =
+    isShutter ||
+    (isSide &&
+      (options.shutterSide === 'both' ||
+        (options.shutterSide === 'left' &&
+          (code.endsWith('-LV') || code.includes('-COR-LV'))) ||
+        (options.shutterSide === 'right' &&
+          (code.endsWith('-RV') || code.includes('-COR-RV')))));
+  return useShutterFinish ? shutterOptionsFor(options) : options;
+}
+
 function applyShutterFinish(
   rows: CutlistPanel[],
   options: CutlistBuildOptions,
+  itemKey: CutlistItemKey,
 ) {
   const shutterOptions = shutterOptionsFor(options);
   return rows.map((row) => {
@@ -579,12 +673,11 @@ function applyShutterFinish(
       outerLaminate: shutterOptions.outerLaminate,
       innerLaminateThickness: shutterOptions.innerLaminateThickness,
       outerLaminateThickness: shutterOptions.outerLaminateThickness,
-      edge: edgeDetail(row.panel, row.edge, shutterOptions, row.length, row.width),
-      edgeBanding: edgeBandingDetails(row.panel, row.edge, shutterOptions, row.length, row.width),
+      edge: edgeDetail(itemKey, row.code, row.panel, row.edge, shutterOptions, row.length, row.width),
+      edgeBanding: edgeBandingDetails(itemKey, row.code, row.panel, row.edge, shutterOptions, row.length, row.width),
     };
   });
 }
-
 export function createCutlistPanel(
   item: CutlistItem,
   name: string,
@@ -601,6 +694,7 @@ export function createCutlistPanel(
   const options = resolveCutlistOptions(buildOptions);
   const isBackPanel = name.toLowerCase().includes('back panel');
   const thickness = thicknessOverride ?? (isBackPanel ? options.backPanelThickness : options.plyThickness);
+  const edgeOptions = panelFinishOptions(name, code, options);
   const cleared = applyPanelClearance(
     item.key,
     code,
@@ -609,14 +703,18 @@ export function createCutlistPanel(
     options,
     thickness,
   );
-  const normalizedLength = cleared.length;
-  const normalizedWidth = cleared.width;
+  const sized = applyEdgeBandSize(
+    item.key, code, name, edge, cleared.length, cleared.width, edgeOptions,
+  );
+  const normalizedLength = sized.length;
+  const normalizedWidth = sized.width;
   const manufacturing = manufacturingForPanel(
     item.key,
     name,
     normalizedLength,
     normalizedWidth,
     options,
+    code,
   );
   return {
     id: `${code}-${crypto.randomUUID()}`,
@@ -630,8 +728,8 @@ export function createCutlistPanel(
       ? `${options.backPanelThickness} mm ${options.backingMaterial}`
       : `${options.plyThickness} mm ${options.carcassMaterial}`,
     thickness,
-    edge: edgeDetail(name, edge, options, normalizedLength, normalizedWidth),
-    edgeBanding: edgeBandingDetails(name, edge, options, normalizedLength, normalizedWidth),
+    edge: edgeDetail(item.key, code, name, edge, edgeOptions, normalizedLength, normalizedWidth),
+    edgeBanding: edgeBandingDetails(item.key, code, name, edge, edgeOptions, normalizedLength, normalizedWidth),
     fitMode: options.panelFitMode,
     grain: isBackPanel
       ? 'none'
@@ -1087,7 +1185,24 @@ export function cutlistAccessoryPanels(
       outerLaminate: shutterOptions.outerLaminate,
       innerLaminateThickness: shutterOptions.outerLaminateThickness,
       outerLaminateThickness: shutterOptions.outerLaminateThickness,
-      edge: edgeDetail(row.panel, row.edge, shutterOptions),
+      edge: edgeDetail(
+        item.key,
+        row.code,
+        row.panel,
+        row.edge,
+        shutterOptions,
+        row.length,
+        row.width,
+      ),
+      edgeBanding: edgeBandingDetails(
+        item.key,
+        row.code,
+        row.panel,
+        row.edge,
+        shutterOptions,
+        row.length,
+        row.width,
+      ),
     };
   });
 }
@@ -1119,6 +1234,7 @@ export function cutlistPanels(
     grain?: CutlistPanel['grain'],
   ): CutlistPanel => {
     const isBackPanel = name.toLowerCase().includes('back panel');
+    const edgeOptions = panelFinishOptions(name, code, options);
     const cleared = applyPanelClearance(
       item.key,
       code,
@@ -1129,14 +1245,18 @@ export function cutlistPanels(
         ? shutterThickness ?? options.plyThickness
         : isBackPanel ? options.backPanelThickness : options.plyThickness,
     );
-    const normalizedLength = cleared.length;
-    const normalizedWidth = cleared.width;
+    const sized = applyEdgeBandSize(
+      item.key, code, name, edge, cleared.length, cleared.width, edgeOptions,
+    );
+    const normalizedLength = sized.length;
+    const normalizedWidth = sized.width;
     const manufacturing = manufacturingForPanel(
       item.key,
       name,
       normalizedLength,
       normalizedWidth,
       options,
+      code,
     );
     return {
       id: `${code}-${crypto.randomUUID()}`,
@@ -1152,8 +1272,8 @@ export function cutlistPanels(
       thickness: isBackPanel
         ? options.backPanelThickness
         : options.plyThickness,
-      edge: edgeDetail(name, edge, options, normalizedLength, normalizedWidth),
-      edgeBanding: edgeBandingDetails(name, edge, options, normalizedLength, normalizedWidth),
+      edge: edgeDetail(item.key, code, name, edge, edgeOptions, normalizedLength, normalizedWidth),
+      edgeBanding: edgeBandingDetails(item.key, code, name, edge, edgeOptions, normalizedLength, normalizedWidth),
       fitMode: options.panelFitMode,
       grain:
         name === 'Back panel'
@@ -1304,7 +1424,7 @@ export function cutlistPanels(
         'length',
       );
     }
-    return applyShutterFinish(rows, options);
+    return applyShutterFinish(rows, options, item.key);
   }
 
   if (options.unitVariant === 'frame') {
@@ -1443,7 +1563,7 @@ export function cutlistPanels(
       );
     }
   }
-  return applyShutterFinish(rows, options);
+  return applyShutterFinish(rows, options, item.key);
 }
 import {
   manufacturingForPanel,

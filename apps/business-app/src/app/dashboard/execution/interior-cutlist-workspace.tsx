@@ -17,6 +17,7 @@ import {
   cutlistShelfPanels,
   cutlistPanels,
   DEFAULT_CUTLIST_OPTIONS,
+  resolveCutlistOptions,
   type CutlistItemKey,
   type CutlistPanel,
   type CutlistBuildOptions,
@@ -43,12 +44,16 @@ const PANEL_SIZE_FIELDS = [
   ['quantity', 'Qty'],
 ] as const;
 const WORKSHOP_FIELDS = [
-  'deductions', 'panelClearanceRules', 'includeMachining', 'groovePreset',
+  'deductions', 'panelClearanceRules', 'panelGrainRules',
+  'panelEdgeBandingRules', 'panelGrooveRules', 'edgeBandThicknessAffectsCutSize',
+  'edgeBandThickness', 'edgeBandingPreset', 'edgeBandingMaterial',
+  'edgeBandingSideMaterials', 'includeMachining', 'groovePreset',
   'grooveDepth', 'grooveWidth', 'grooveOffset', 'minifixCamDiameter',
   'minifixCamDepth', 'minifixCamEndOffset', 'minifixCamSideOffset',
-  'minifixConnectorDiameter', 'minifixConnectorDepth', 'holeEdgeOffset',
-  'hingeCupDiameter', 'hingeCupDepth', 'shelfPinDiameter', 'shelfPinDepth',
-  'system32Pitch', 'drawerWidthClearance', 'drawerRunnerClearance',
+  'minifixConnectorDiameter', 'minifixConnectorDepth', 'dowelDiameter',
+  'dowelDepth', 'dowelEndOffset', 'holeEdgeOffset', 'hingeCupDiameter',
+  'hingeCupDepth', 'shelfPinDiameter', 'shelfPinDepth', 'system32Pitch',
+  'drawerWidthClearance', 'drawerRunnerClearance',
 ] as const satisfies readonly (keyof CutlistBuildOptions)[];
 export type InteriorProjectChoice = {
   id: string;
@@ -100,7 +105,7 @@ export function InteriorCutlistWorkspace({
   const [depth, setDepth] = useState(600);
   const [cabinetCount, setCabinetCount] = useState(1);
   const [buildOptions, setBuildOptions] = useState<CutlistBuildOptions>(
-    DEFAULT_CUTLIST_OPTIONS,
+    () => resolveCutlistOptions(companyDefaults),
   );
   const [panels, setPanels] = useState<CutlistPanel[]>([]);
   const [unitDraft, setUnitDraft] = useState<CutlistPanel[]>([]);
@@ -108,7 +113,7 @@ export function InteriorCutlistWorkspace({
   const [draftSource, setDraftSource] = useState('');
   const generationOptions = useMemo(() => {
     if (!companyDefaults) return buildOptions;
-    const workshop = { ...DEFAULT_CUTLIST_OPTIONS, ...companyDefaults };
+    const workshop = resolveCutlistOptions(companyDefaults);
     return {
       ...buildOptions,
       ...Object.fromEntries(WORKSHOP_FIELDS.map((field) => [field, workshop[field]])),
@@ -194,6 +199,22 @@ export function InteriorCutlistWorkspace({
           edgeBandingSideMaterials: {
             ...DEFAULT_CUTLIST_OPTIONS.edgeBandingSideMaterials,
             ...saved.buildOptions.edgeBandingSideMaterials,
+          },
+          panelClearanceRules: {
+            ...companyDefaults?.panelClearanceRules,
+            ...saved.buildOptions.panelClearanceRules,
+          },
+          panelGrainRules: {
+            ...companyDefaults?.panelGrainRules,
+            ...saved.buildOptions.panelGrainRules,
+          },
+          panelEdgeBandingRules: {
+            ...companyDefaults?.panelEdgeBandingRules,
+            ...saved.buildOptions.panelEdgeBandingRules,
+          },
+          panelGrooveRules: {
+            ...companyDefaults?.panelGrooveRules,
+            ...saved.buildOptions.panelGrooveRules,
           },
         });
       }
@@ -1037,17 +1058,17 @@ export function InteriorCutlistWorkspace({
               </select>
             </label>
             <label className="boq-stage-field">
-              <span>Backing / ply thickness</span>
+              <span>Back panel thickness</span>
               <select
-                value={buildOptions.backingThickness}
+                value={buildOptions.backPanelThickness}
                 onChange={(event) =>
                   setBuildOptions((current) => ({
                     ...current,
-                    backingThickness: Number(event.target.value),
+                    backPanelThickness: Number(event.target.value),
                   }))
                 }
               >
-                {[3, 6, 9].map((value) => (
+                {[3, 6, 9, 12].map((value) => (
                   <option key={value} value={value}>
                     {value} mm
                   </option>
