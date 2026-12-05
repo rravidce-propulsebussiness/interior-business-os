@@ -149,48 +149,48 @@ function MachiningPositionTable({
   return (
     <div className="interior-minifix-table-wrap">
       <table className="interior-minifix-positions">
-      <caption>
-        Hole centre positions (mm)
-        <small>Zero point: {surfaceFrame(panel, surface).origin}</small>
-      </caption>
-      <thead>
-        <tr>
-          <th scope="col">Hole</th>
-          <th scope="col">X · {surfaceFrame(panel, surface).xLabel}</th>
-          <th scope="col">Y · {surfaceFrame(panel, surface).yLabel}</th>
-          <th scope="col">Ø</th>
-          <th scope="col">Depth</th>
-        </tr>
-      </thead>
-      <tbody>
-        {holes.map(({ op, code }) => (
-          <tr key={code} data-selected={activeHole === code}>
-            <th scope="row">
-              {onSelect ? (
-                <button
-                  type="button"
-                  aria-pressed={activeHole === code}
-                  aria-label={`${code} ${op.operation}`}
-                  onClick={() => onSelect(code)}
-                >
-                  {code}
-                </button>
-              ) : (
-                code
-              )}
-              <small>
-                {op.operation
-                  .replace(/^minifix\s+/i, '')
-                  .replace(/ hole$/i, '')}
-              </small>
-            </th>
-            <td>{op.x}</td>
-            <td>{op.y}</td>
-            <td>{op.diameter ?? '—'}</td>
-            <td>{op.depth ?? '—'}</td>
+        <caption>
+          Hole centre positions (mm)
+          <small>Zero point: {surfaceFrame(panel, surface).origin}</small>
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Hole</th>
+            <th scope="col">X · {surfaceFrame(panel, surface).xLabel}</th>
+            <th scope="col">Y · {surfaceFrame(panel, surface).yLabel}</th>
+            <th scope="col">Ø</th>
+            <th scope="col">Depth</th>
           </tr>
-        ))}
-      </tbody>
+        </thead>
+        <tbody>
+          {holes.map(({ op, code }) => (
+            <tr key={code} data-selected={activeHole === code}>
+              <th scope="row">
+                {onSelect ? (
+                  <button
+                    type="button"
+                    aria-pressed={activeHole === code}
+                    aria-label={`${code} ${op.operation}`}
+                    onClick={() => onSelect(code)}
+                  >
+                    {code}
+                  </button>
+                ) : (
+                  code
+                )}
+                <small>
+                  {op.operation
+                    .replace(/^minifix\s+/i, '')
+                    .replace(/ hole$/i, '')}
+                </small>
+              </th>
+              <td>{op.x}</td>
+              <td>{op.y}</td>
+              <td>{op.diameter ?? '—'}</td>
+              <td>{op.depth ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
       </table>
     </div>
   );
@@ -228,7 +228,9 @@ export function MachiningCallouts({
             {surface === 'A' || surface === 'B' ? ' up' : ''}
           </strong>
           {diagram && <SurfaceDiagram panel={panel} surface={surface} />}
-          {diagram && <MachiningPositionTable panel={panel} surface={surface} />}
+          {diagram && (
+            <MachiningPositionTable panel={panel} surface={surface} />
+          )}
           {operations
             .filter(
               ({ op }) =>
@@ -284,8 +286,18 @@ export function PanelMachiningReview({
       {operations.length > 0 && (
         <>
           <div className="interior-machining-help">
-            <p><strong>Face A</strong> is the inside broad face; <strong>Face B</strong> is the outside broad face. The laminate shown with each face tells the finish. The black dot marks the 0 corner.</p>
-            <p><strong>X</strong> and <strong>Y</strong> are millimetres from that 0 corner. On faces A/B, X follows panel length and Y follows panel width. On an edge, the second axis is panel thickness. Screw, Minifix and wooden dowel bores are listed separately.</p>
+            <p>
+              <strong>Face A</strong> is the inside broad face;{' '}
+              <strong>Face B</strong> is the outside broad face. The laminate
+              shown with each face tells the finish. The black dot marks the 0
+              corner.
+            </p>
+            <p>
+              <strong>X</strong> and <strong>Y</strong> are millimetres from
+              that 0 corner. On faces A/B, X follows panel length and Y follows
+              panel width. On an edge, the second axis is panel thickness.
+              Screw, Minifix and wooden dowel bores are listed separately.
+            </p>
           </div>
           <div className="interior-machining-surface-bar">
             {machiningSurfaces
@@ -319,7 +331,11 @@ export function PanelMachiningReview({
                 surface={surface}
                 activeHole={activeHole}
               />
-              <small>X → {surfaceFrame(panel, surface).xLabel} · Y ↑ {surfaceFrame(panel, surface).yLabel} · mm from the marked 0 corner</small>
+              <small>
+                X → {surfaceFrame(panel, surface).xLabel} · Y ↑{' '}
+                {surfaceFrame(panel, surface).yLabel} · mm from the marked 0
+                corner
+              </small>
               {surfaceHoles.length === 0 && (
                 <small>No drill holes assigned to this surface.</small>
               )}
@@ -457,8 +473,18 @@ export function PanelMachiningReview({
                     </label>
                     {(op.type === 'groove'
                       ? [
-                          ['x', op.grooveAxis === 'Y' ? 'X centre · panel length' : 'X start · panel length'],
-                          ['y', op.grooveAxis === 'Y' ? 'Y start · panel width' : 'Y centre · panel width'],
+                          [
+                            'x',
+                            op.grooveAxis === 'Y'
+                              ? 'X centre · panel length'
+                              : 'X start · panel length',
+                          ],
+                          [
+                            'y',
+                            op.grooveAxis === 'Y'
+                              ? 'Y start · panel width'
+                              : 'Y centre · panel width',
+                          ],
                           ['length', 'Groove length'],
                           ['grooveWidth', 'Groove width'],
                           ['depth', 'Cut depth'],
@@ -519,7 +545,8 @@ export function PanelMachiningReview({
                   })
                 }
               />
-              I confirmed the drill face, front edge and positions against the workshop drawing
+              I confirmed the drill face, front edge and positions against the
+              workshop drawing
             </label>
           )}
         </div>

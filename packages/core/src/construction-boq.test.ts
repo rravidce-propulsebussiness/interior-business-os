@@ -1477,8 +1477,8 @@ describe('entering the drawings by hand', () => {
       items
         .filter(
           (item) =>
-          item.section === 'Foundation' &&
-          !['quote-columns', 'quote-binding-wire'].includes(item.kind),
+            item.section === 'Foundation' &&
+            !['quote-columns', 'quote-binding-wire'].includes(item.kind),
         )
         .map((item) => ({ ...item, id: '' }));
     expect(foundation(withFloorColumns.lines)).toEqual(

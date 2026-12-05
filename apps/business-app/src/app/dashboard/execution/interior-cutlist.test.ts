@@ -752,7 +752,9 @@ describe('interior cutlist generators', () => {
       },
     });
     const panel = rows.find(({ code }) => code === 'WR-LV')!;
-    const groove = panel.machining.find((operation) => operation.type === 'groove')!;
+    const groove = panel.machining.find(
+      (operation) => operation.type === 'groove',
+    )!;
     expect(groove).toMatchObject({
       surface: 'B',
       face: 'outside',

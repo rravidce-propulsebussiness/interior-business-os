@@ -44,12 +44,24 @@ describe('factory machining review', () => {
       );
     const innerHoles = panelOperations(top('inner-to-inner'));
     expect(innerHoles.map(({ code }) => code)).toEqual([
-      'M1', 'M2', 'D1', 'D2', 'D3', 'D4',
+      'M1',
+      'M2',
+      'D1',
+      'D2',
+      'D3',
+      'D4',
     ]);
     expect(innerHoles.map(({ op }) => op.surface)).toEqual([
-      'W1', 'W2', 'W1', 'W1', 'W2', 'W2',
+      'W1',
+      'W2',
+      'W1',
+      'W1',
+      'W2',
+      'W2',
     ]);
-    expect(innerHoles.filter(({ op }) => /dowel/i.test(op.operation))).toHaveLength(4);
+    expect(
+      innerHoles.filter(({ op }) => /dowel/i.test(op.operation)),
+    ).toHaveLength(4);
     expect(
       top('inner-to-inner').hardwareItems.find((item) => item.type === 'dowel')
         ?.quantity,

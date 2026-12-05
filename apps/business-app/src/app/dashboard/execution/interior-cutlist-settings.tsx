@@ -117,7 +117,9 @@ export function InteriorCutlistSettings({
     });
   };
   const generatedPanelOptions = useMemo(() => {
-    const item = CUTLIST_ITEMS.find(({ key: candidate }) => candidate === itemKey);
+    const item = CUTLIST_ITEMS.find(
+      ({ key: candidate }) => candidate === itemKey,
+    );
     if (!item) return [];
     const generatedPanels = [
       ...cutlistPanels(item, item.defaults, 1, options),
@@ -134,7 +136,9 @@ export function InteriorCutlistSettings({
   const storedPanelCodes = Object.keys(options.panelClearanceRules)
     .filter((ruleKey) => ruleKey.startsWith(`${itemKey}:`))
     .map((ruleKey) => ruleKey.slice(itemKey.length + 1));
-  const generatedCodeSet = new Set(generatedPanelOptions.map(({ code }) => code));
+  const generatedCodeSet = new Set(
+    generatedPanelOptions.map(({ code }) => code),
+  );
   const savedExactPanelOptions = storedPanelCodes
     .filter((code) => !code.endsWith('*') && !generatedCodeSet.has(code))
     .map((code) => ({ code, label: `Saved rule · ${code}` }));
@@ -225,7 +229,8 @@ export function InteriorCutlistSettings({
         <div className="interior-cutlist-hero-copy">
           <h1>Cutlist Settings</h1>
           <p>
-            Configure company defaults for panel sizing, materials, edging and machining.
+            Configure company defaults for panel sizing, materials, edging and
+            machining.
           </p>
         </div>
         <div className="interior-cutlist-actions">
@@ -269,7 +274,10 @@ export function InteriorCutlistSettings({
             <span>01</span>
             <div>
               <h2>Factory deductions</h2>
-              <p>Base cabinet formulas. Add panel-specific exceptions in Panel rules below.</p>
+              <p>
+                Base cabinet formulas. Add panel-specific exceptions in Panel
+                rules below.
+              </p>
             </div>
           </div>
           <div className="interior-cutlist-settings-grid">
@@ -299,10 +307,6 @@ export function InteriorCutlistSettings({
             ))}
           </div>
         </section>
-
-        
-
-
 
         <section className="interior-cutlist-card interior-cutlist-settings-card">
           <div className="interior-cutlist-card-heading">
@@ -556,7 +560,9 @@ export function InteriorCutlistSettings({
             </label>
             {EDGE_SIDES.map((side) => (
               <label className="boq-stage-field" key={side}>
-                <span>{EDGE_SIDE_LABELS[side]} · default material / colour</span>
+                <span>
+                  {EDGE_SIDE_LABELS[side]} · default material / colour
+                </span>
                 <input
                   maxLength={200}
                   value={options.edgeBandingSideMaterials[side]}
@@ -628,9 +634,9 @@ export function InteriorCutlistSettings({
             <div>
               <h2>Panel-specific rules</h2>
               <p>
-                Set exact panel clearances, grain, four side colours and
-                groove positions. Generated codes are suggested; custom codes
-                can also be entered.
+                Set exact panel clearances, grain, four side colours and groove
+                positions. Generated codes are suggested; custom codes can also
+                be entered.
               </p>
             </div>
           </div>
@@ -733,12 +739,12 @@ export function InteriorCutlistSettings({
             ))}
           </div>
           <p className="interior-cutlist-field-help">
-            These values are deducted from the generated panel dimensions.
-            Lply and Wply multiply by that panel's board thickness.
+            These values are deducted from the generated panel dimensions. Lply
+            and Wply multiply by that panel&apos;s board thickness.
           </p>
           <div className="interior-cutlist-settings-subsection">
             <h3>Panel grain direction</h3>
-            <p>Overrides the unit's default grain for this exact panel.</p>
+            <p>Overrides the unit&apos;s default grain for this exact panel.</p>
             <label className="boq-stage-field">
               <span>Direction</span>
               <select
@@ -747,7 +753,8 @@ export function InteriorCutlistSettings({
                 onChange={(event) =>
                   update('panelGrainRules', {
                     ...options.panelGrainRules,
-                    [key]: event.currentTarget.value as CutlistBuildOptions['grain'] | 'any',
+                    [key]: event.currentTarget.value as
+                      CutlistBuildOptions['grain'] | 'any',
                   })
                 }
               >
@@ -789,7 +796,9 @@ export function InteriorCutlistSettings({
                     value={edgeRuleDraft[side].material}
                     disabled={!canEdit || !exactCodeValid || !panelEdgeBandRule}
                     onChange={(event) =>
-                      updatePanelEdge(side, { material: event.currentTarget.value })
+                      updatePanelEdge(side, {
+                        material: event.currentTarget.value,
+                      })
                     }
                   />
                 </label>
@@ -803,7 +812,10 @@ export function InteriorCutlistSettings({
                     disabled={!canEdit || !exactCodeValid || !panelEdgeBandRule}
                     onChange={(event) =>
                       updatePanelEdge(side, {
-                        thickness: Math.max(0, Number(event.currentTarget.value)),
+                        thickness: Math.max(
+                          0,
+                          Number(event.currentTarget.value),
+                        ),
                       })
                     }
                   />
@@ -814,8 +826,8 @@ export function InteriorCutlistSettings({
           <div className="interior-cutlist-settings-subsection">
             <h3>Panel groove location</h3>
             <p>
-              Face A is the inside; Face B is the outside. Coordinates are in
-              mm from the 0 corner shown on the panel drawing.
+              Face A is the inside; Face B is the outside. Coordinates are in mm
+              from the 0 corner shown on the panel drawing.
             </p>
             <label className="boq-stage-field">
               <span>Groove rule for this panel</span>
@@ -829,7 +841,9 @@ export function InteriorCutlistSettings({
                 }
                 disabled={!canEdit || !exactCodeValid}
                 onChange={(event) =>
-                  setGrooveMode(event.currentTarget.value as 'default' | 'none' | 'custom')
+                  setGrooveMode(
+                    event.currentTarget.value as 'default' | 'none' | 'custom',
+                  )
                 }
               >
                 <option value="default">Use company default groove</option>
@@ -844,7 +858,10 @@ export function InteriorCutlistSettings({
                   <select
                     value={grooveRuleDraft.surface}
                     onChange={(event) =>
-                      updateGroove('surface', event.currentTarget.value as 'A' | 'B')
+                      updateGroove(
+                        'surface',
+                        event.currentTarget.value as 'A' | 'B',
+                      )
                     }
                   >
                     <option value="A">Face A · inside</option>
@@ -856,7 +873,10 @@ export function InteriorCutlistSettings({
                   <select
                     value={grooveRuleDraft.direction}
                     onChange={(event) =>
-                      updateGroove('direction', event.currentTarget.value as 'X' | 'Y')
+                      updateGroove(
+                        'direction',
+                        event.currentTarget.value as 'X' | 'Y',
+                      )
                     }
                   >
                     <option value="X">Along X · panel length</option>
@@ -865,8 +885,18 @@ export function InteriorCutlistSettings({
                 </label>
                 {(
                   [
-                    ['position', grooveRuleDraft.direction === 'X' ? 'Y position from 0 edge (mm)' : 'X position from 0 edge (mm)'],
-                    ['startOffset', grooveRuleDraft.direction === 'X' ? 'X start offset from 0 corner (mm)' : 'Y start offset from 0 corner (mm)'],
+                    [
+                      'position',
+                      grooveRuleDraft.direction === 'X'
+                        ? 'Y position from 0 edge (mm)'
+                        : 'X position from 0 edge (mm)',
+                    ],
+                    [
+                      'startOffset',
+                      grooveRuleDraft.direction === 'X'
+                        ? 'X start offset from 0 corner (mm)'
+                        : 'Y start offset from 0 corner (mm)',
+                    ],
                     ['endOffset', 'End offset from far edge (mm)'],
                     ['grooveWidth', 'Groove width (mm)'],
                     ['depth', 'Groove depth (mm)'],
@@ -929,8 +959,6 @@ export function InteriorCutlistSettings({
             </button>
           </div>
         </section>
-
-        
 
         <section className="interior-cutlist-card interior-cutlist-settings-card">
           <div className="interior-cutlist-card-heading">
