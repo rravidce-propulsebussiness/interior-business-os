@@ -277,6 +277,7 @@ export function InteriorCutlistWorkspace({
     } finally {
       setDraftLoaded(true);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Loads the saved draft once per storage key, draft and project list.
   }, [storageKey, initialDraft, projectChoices]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
