@@ -40,10 +40,10 @@ const optionFields = Object.fromEntries(
                         z.string().max(100),
                         z
                           .object({
-                            L1: z.object({ material: text, thickness: number }),
-                            L2: z.object({ material: text, thickness: number }),
-                            W1: z.object({ material: text, thickness: number }),
-                            W2: z.object({ material: text, thickness: number }),
+                            L1: z.object({ material: text, thickness: number.optional() }),
+                            L2: z.object({ material: text, thickness: number.optional() }),
+                            W1: z.object({ material: text, thickness: number.optional() }),
+                            W2: z.object({ material: text, thickness: number.optional() }),
                           })
                           .strict(),
                       )
@@ -77,11 +77,36 @@ const optionFields = Object.fromEntries(
                                 W: number,
                                 Lply: number,
                                 Wply: number,
+                                Ledge: number.default(0),
+                                Wedge: number.default(0),
                               }),
                             )
                             .max(100),
                         )
-                      : // Per-side maps hold numbers (clearances) or material
+                      : key === 'panelHoleRules'
+                        ? z
+                            .record(
+                              z.string().max(100),
+                              z
+                                .array(
+                                  z
+                                    .object({
+                                      fitting: z.enum(['screw', 'dowel', 'minifix', 'hinge', 'shelf_pin', 'other']),
+                                      quantity: z.number().finite().int().min(0).max(1000),
+                                      edge: z.enum(['top', 'bottom', 'left', 'right']),
+                                      surface: z.enum(['A', 'B']),
+                                      startOffset: number,
+                                      spacing: number,
+                                      offsetFromEdge: number,
+                                      diameter: number,
+                                      depth: number,
+                                    })
+                                    .strict(),
+                                )
+                                .max(100),
+                            )
+                            .default({})
+                        : // Per-side maps hold numbers (clearances) or material
                     // names (edgeBandingSideMaterials); each field keeps
                     // the type of its default.
                     z.object(

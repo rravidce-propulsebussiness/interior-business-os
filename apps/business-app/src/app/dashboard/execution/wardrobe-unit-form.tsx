@@ -184,50 +184,6 @@ export function WardrobeUnitForm({
       {...props}
     />
   );
-  const finishes = Array.from(
-    new Set([
-      ...options.laminateLibrary,
-      entry.inner,
-      entry.outer,
-      entry.shutterInner,
-      entry.shutterOuter,
-    ]),
-  );
-  const laminate = (
-    label: string,
-    key: 'inner' | 'outer' | 'shutterInner' | 'shutterOuter',
-  ) => (
-    <select
-      aria-label={label}
-      value={entry[key]}
-      onChange={(event) => update(key, event.currentTarget.value)}
-    >
-      {finishes.map((finish) => (
-        <option key={finish}>{finish}</option>
-      ))}
-    </select>
-  );
-  const sheetThickness = (
-    label: string,
-    key: 'ply' | 'backing',
-    sizes: number[],
-  ) => (
-    <label className="unit-field">
-      <span>{label}</span>
-      <select
-        value={entry[key]}
-        onChange={(event) => update(key, Number(event.currentTarget.value))}
-      >
-        {Array.from(new Set([...sizes, entry[key]]))
-          .sort((a, b) => a - b)
-          .map((size) => (
-            <option key={size} value={size}>
-              {size} mm
-            </option>
-          ))}
-      </select>
-    </label>
-  );
   const corner = entry.shape === 'corner';
   return (
     <form
@@ -251,7 +207,7 @@ export function WardrobeUnitForm({
     >
       <Section title="Dimensions">
         <div className="unit-grid unit-grid-four">
-          {number('Length (mm)', 'width', { min: 2 * entry.ply + 1 })}
+          {number('Length (mm)', 'width', { min: 2 * options.plyThickness + 1 })}
           {number('Height (mm)', 'height')}
           {number('Depth (mm)', 'depth', {
             min: options.deductions.carcassDepthDeduction + 1,
@@ -325,64 +281,6 @@ export function WardrobeUnitForm({
             number('Glass thickness (mm)', 'glassThickness', { step: 0.1 })}
         </div>
       </Section>
-      <Section title="Carcass & shutters">
-        <table className="unit-materials">
-          <thead>
-            <tr>
-              <th scope="col">Part</th>
-              <th scope="col">Inner laminate</th>
-              <th scope="col">Outer laminate</th>
-              <th scope="col">Edge (mm)</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">Carcass</th>
-              <td>{laminate('Carcass inner laminate', 'inner')}</td>
-              <td>{laminate('Carcass outer laminate', 'outer')}</td>
-              <td>
-                <input
-                  aria-label="Carcass edge thickness"
-                  type="number"
-                  required
-                  min="0"
-                  max="5"
-                  step="0.1"
-                  value={entry.carcassEdge}
-                  onChange={(event) =>
-                    update('carcassEdge', Number(event.currentTarget.value))
-                  }
-                />
-              </td>
-            </tr>
-            {entry.doorType === 'Laminate' && (
-              <tr>
-                <th scope="row">Shutters</th>
-                <td>{laminate('Shutter inner laminate', 'shutterInner')}</td>
-                <td>{laminate('Shutter outer laminate', 'shutterOuter')}</td>
-                <td>
-                  <input
-                    aria-label="Shutter edge thickness"
-                    type="number"
-                    required
-                    min="0"
-                    max="5"
-                    step="0.1"
-                    value={entry.shutterEdge}
-                    onChange={(event) =>
-                      update('shutterEdge', Number(event.currentTarget.value))
-                    }
-                  />
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-        <div className="unit-grid unit-grid-two unit-row-gap">
-          {sheetThickness('Ply', 'ply', [12, 15, 16, 18, 19, 25])}
-          {sheetThickness('Back', 'backing', [4, 6, 8, 9, 12, 18])}
-        </div>
-      </Section>
       <Section title="Shelves">
         <div className="unit-grid unit-grid-three">
           <Choice
@@ -417,7 +315,7 @@ export function WardrobeUnitForm({
             <NumberField
               label="Height from bottom (mm)"
               min={0}
-              max={entry.height - entry.ply}
+              max={entry.height - options.plyThickness}
               value={shelf.height}
               onChange={(height) => editShelf(index, { height })}
             />
@@ -479,7 +377,7 @@ export function WardrobeUnitForm({
               {number('Drawer quantity', 'drawers', { max: 12 })}
               {number('Drawer height (mm)', 'drawerHeight', {
                 min: 50,
-                max: entry.height - entry.ply,
+                max: entry.height - options.plyThickness,
               })}
             </>
           )}
