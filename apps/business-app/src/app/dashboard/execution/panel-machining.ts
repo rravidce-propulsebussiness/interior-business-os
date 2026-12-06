@@ -17,18 +17,31 @@ export type MachiningPanel = Pick<
 >;
 
 export function panelOperations(panel: MachiningPanel) {
-  let holes = 0;
-  let dowels = 0;
-  let grooves = 0;
+  type OperationPrefix = 'M' | 'D' | 'S' | 'H' | 'P' | 'F';
+  const counts: Record<OperationPrefix, number> = {
+    M: 0,
+    D: 0,
+    S: 0,
+    H: 0,
+    P: 0,
+    F: 0,
+  };
   return (panel.machining ?? []).flatMap((op, index) => {
-    if (op.type === 'groove') return [{ op, index, code: `G${++grooves}` }];
-    if (op.type === 'drill' && /dowel/i.test(op.operation)) {
-      return [{ op, index, code: `D${++dowels}` }];
-    }
-    if (op.type === 'drill' && /minifix/i.test(op.operation)) {
-      return [{ op, index, code: `M${++holes}` }];
-    }
-    return [];
+    if (op.type === 'groove') return [{ op, index, code: `G${++counts.F}` }];
+    if (op.type !== 'drill') return [];
+    const prefix: OperationPrefix = /dowel/i.test(op.operation)
+      ? 'D'
+      : /minifix/i.test(op.operation)
+        ? 'M'
+        : /hinge/i.test(op.operation)
+          ? 'H'
+          : /shelf.?pin/i.test(op.operation)
+            ? 'P'
+            : /screw|fitting/i.test(op.operation)
+              ? 'S'
+              : 'F';
+    counts[prefix] += 1;
+    return [{ op, index, code: `${prefix}${counts[prefix]}` }];
   });
 }
 
@@ -66,10 +79,16 @@ export function prepareMachiningDraft(panel: CutlistPanel): CutlistPanel {
 
 export function surfaceName(panel: MachiningPanel, surface: Surface) {
   if (surface === 'A')
-    return `Inside broad face (A) · ${panel.innerLaminate || 'unfinished'}`;
+    return `Inside face (Face A) · ${panel.innerLaminate || 'unfinished'}`;
   if (surface === 'B')
-    return `Outside broad face (B) · ${panel.outerLaminate || 'unfinished'}`;
-  return `Edge ${surface} · thickness side`;
+    return `Outside face (Face B) · ${panel.outerLaminate || 'unfinished'}`;
+  return surface === 'L1'
+    ? 'Front long edge (L1) · thickness side'
+    : surface === 'L2'
+      ? 'Rear long edge (L2) · thickness side'
+      : surface === 'W1'
+        ? 'Left short edge (W1) · thickness side'
+        : 'Right short edge (W2) · thickness side';
 }
 
 export function surfaceFrame(panel: MachiningPanel, surface: Surface) {
@@ -80,7 +99,10 @@ export function surfaceFrame(panel: MachiningPanel, surface: Surface) {
         x: panel.length,
         y: panel.width,
         depth: panel.thickness,
-        origin: surface === 'A' ? 'W1 × L1' : 'W1 × L2',
+        origin:
+          surface === 'A'
+            ? 'front-left corner (W1 × L1)'
+            : 'rear-left corner (W1 × L2)',
         xLabel: 'Panel length',
         yLabel: 'Panel width',
       };
@@ -90,7 +112,7 @@ export function surfaceFrame(panel: MachiningPanel, surface: Surface) {
         x: panel.length,
         y: panel.thickness,
         depth: panel.width,
-        origin: `W1 × face B on ${surface}`,
+        origin: `outside face meets ${surfaceName(panel, surface)}`,
         xLabel: 'Panel length',
         yLabel: 'Panel thickness',
       };
@@ -99,7 +121,7 @@ export function surfaceFrame(panel: MachiningPanel, surface: Surface) {
         x: panel.width,
         y: panel.thickness,
         depth: panel.length,
-        origin: `L1 × face B on ${surface}`,
+        origin: `front edge meets ${surfaceName(panel, surface)}`,
         xLabel: 'Panel width',
         yLabel: 'Panel thickness',
       };
@@ -154,10 +176,18 @@ export function positionText(panel: MachiningPanel, op: MachiningOperation) {
   if (!op.surface) return 'Set entry face or edge';
   const size =
     op.type === 'groove'
-      ? `L ${op.length ?? '—'} · W ${op.grooveWidth ?? '—'}`
-      : `Ø ${op.diameter ?? '—'}`;
-  const axis = op.type === 'groove' ? ` · along ${op.grooveAxis ?? 'X'}` : '';
-  return `${op.surface} · X ${op.x} Y ${op.y} · ${size}${axis} · D ${op.depth ?? '—'} mm · offsets from 0: ${surfaceFrame(panel, op.surface).origin}`;
+      ? `Groove length ${op.length ?? '—'} mm · width ${op.grooveWidth ?? '—'} mm`
+      : `Hole diameter ${op.diameter ?? '—'} mm`;
+  const frame = surfaceFrame(panel, op.surface);
+  const location =
+    op.type === 'groove'
+      ? `positioned ${op.x} mm along ${frame.xLabel.toLowerCase()} and ${op.y} mm in from the ${frame.yLabel.toLowerCase()} edge`
+      : `hole centre ${op.x} mm along ${frame.xLabel.toLowerCase()} and ${op.y} mm in from the ${frame.yLabel.toLowerCase()} edge`;
+  const axis =
+    op.type === 'groove'
+      ? ` · groove runs along panel ${op.grooveAxis === 'Y' ? 'width' : 'length'}`
+      : '';
+  return `${surfaceName(panel, op.surface)} · ${location} · ${size}${axis} · depth ${op.depth ?? '—'} mm · zero point: ${frame.origin}`;
 }
 
 export function resizeCutlistPanel(
@@ -185,5 +215,5 @@ export function resizeCutlistPanel(
         };
     }
   }
-  return { ...next, machiningReviewed: false };
+  return next;
 }

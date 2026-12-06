@@ -1,4 +1,4 @@
-import type { CutlistBuildOptions } from './interior-cutlist';
+import type { CutlistBuildOptions, PanelHoleRule } from './interior-cutlist';
 
 export type MachiningOperation = {
   type: 'drill' | 'groove' | 'routing';
@@ -33,6 +33,25 @@ export type HardwareInstruction = {
   quantity: number;
   notes: string;
 };
+
+function panelTemplateRule<T>(
+  rules: Record<string, T>,
+  itemKey: string,
+  code: string,
+): T | undefined {
+  const prefix = itemKey + ':';
+  const exactKey = prefix + code;
+  if (Object.prototype.hasOwnProperty.call(rules, exactKey))
+    return rules[exactKey];
+  return Object.entries(rules)
+    .filter(
+      ([key]) =>
+        key.startsWith(prefix) &&
+        key.endsWith('*') &&
+        (prefix + code).startsWith(key.slice(0, -1)),
+    )
+    .sort(([left], [right]) => right.length - left.length)[0]?.[1];
+}
 
 const drill = (
   operation: string,
@@ -285,7 +304,7 @@ export function manufacturingForPanel(
   }
 
   const panelGrooveRule = panelCode
-    ? options.panelGrooveRules[`${itemKey}:${panelCode}`]
+    ? panelTemplateRule(options.panelGrooveRules, itemKey, panelCode)
     : undefined;
   if (panelGrooveRule) {
     if (panelGrooveRule.enabled) {
@@ -337,8 +356,109 @@ export function manufacturingForPanel(
     }
   }
 
+  const configuredHoleRules = panelCode
+    ? panelTemplateRule(options.panelHoleRules, itemKey, panelCode)
+    : undefined;
+  if (configuredHoleRules !== undefined) {
+    const fittingDetails: Record<
+      PanelHoleRule['fitting'],
+      { label: string; hardwareType: HardwareInstruction['type'] }
+    > = {
+      screw: { label: 'Screw fitting', hardwareType: 'screw' },
+      dowel: { label: 'Wood dowel', hardwareType: 'dowel' },
+      minifix: { label: 'Minifix fitting', hardwareType: 'minifix' },
+      hinge: { label: 'Hinge', hardwareType: 'hinge' },
+      shelf_pin: { label: 'Shelf pin', hardwareType: 'shelf_pin' },
+      other: { label: 'Other fitting', hardwareType: 'screw' },
+    };
+    const configuredOperations = configuredHoleRules.flatMap((rule) => {
+      const count = Math.max(0, Math.min(1000, Math.round(rule.quantity)));
+      const fitting = fittingDetails[rule.fitting];
+      return Array.from({ length: count }, (_, index) => {
+        const alongEdge = rule.startOffset + index * rule.spacing;
+        let x = alongEdge;
+        let y = rule.offsetFromEdge;
+        if (rule.edge === 'bottom') {
+          y =
+            rule.surface === 'A'
+              ? width - rule.offsetFromEdge
+              : rule.offsetFromEdge;
+        } else if (rule.edge === 'top') {
+          y =
+            rule.surface === 'A'
+              ? rule.offsetFromEdge
+              : width - rule.offsetFromEdge;
+        } else if (rule.edge === 'left') {
+          x = rule.offsetFromEdge;
+          y = alongEdge;
+        } else if (rule.edge === 'right') {
+          x = length - rule.offsetFromEdge;
+          y = alongEdge;
+        }
+        return drill(
+          fitting.label + ' hole',
+          x,
+          y,
+          rule.diameter,
+          rule.depth,
+          rule.surface === 'A' ? 'inside' : 'outside',
+          'Measured from the marked corner along the selected panel edge.',
+        );
+      }).map((operation, index) => ({
+        ...operation,
+        surface: rule.surface,
+        referenceEdge: rule.edge,
+        notes:
+          'Hole ' +
+          (index + 1) +
+          ' of ' +
+          count +
+          ' · ' +
+          rule.startOffset +
+          ' mm from the marked corner · ' +
+          rule.spacing +
+          ' mm spacing · ' +
+          rule.offsetFromEdge +
+          ' mm in from ' +
+          rule.edge +
+          '.',
+      }));
+    });
+    const configuredHardware = configuredHoleRules
+      .filter((rule) => rule.quantity > 0)
+      .map((rule) => ({
+        type: fittingDetails[rule.fitting].hardwareType,
+        name: fittingDetails[rule.fitting].label,
+        quantity: Math.round(rule.quantity),
+        notes: 'Configured in Cutlist Settings for this panel template.',
+      }));
+    const retainedGrooves = machining.filter(
+      (operation) =>
+        operation.type === 'groove' &&
+        (options.includeMachining || operation.operation === 'Panel groove'),
+    );
+    machining.splice(
+      0,
+      machining.length,
+      ...configuredOperations,
+      ...retainedGrooves,
+    );
+    hardwareItems.splice(0, hardwareItems.length, ...configuredHardware);
+  } else if (panelGrooveRule && !options.includeMachining) {
+    const retainedGrooves = machining.filter(
+      (operation) =>
+        operation.type === 'groove' && operation.operation === 'Panel groove',
+    );
+    machining.splice(0, machining.length, ...retainedGrooves);
+  }
+
   return {
     hardwareItems,
-    machining: options.includeMachining ? machining : [],
+    machining:
+      options.includeMachining ||
+      configuredHoleRules !== undefined ||
+      Boolean(panelGrooveRule)
+        ? machining
+        : [],
   };
 }

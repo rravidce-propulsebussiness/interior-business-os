@@ -16,15 +16,10 @@ import {
   cutlistDrawerPanels,
   cutlistShelfPanels,
   cutlistPanels,
-  DEFAULT_CUTLIST_OPTIONS,
   resolveCutlistOptions,
   type CutlistItemKey,
   type CutlistPanel,
   type CutlistBuildOptions,
-  type PanelClearanceRule,
-  type PanelEdgeBandRule,
-  type PanelGrooveRule,
-  type EdgeBandSide,
 } from './interior-cutlist';
 import {
   BOARD_SIZES,
@@ -32,7 +27,6 @@ import {
   type BoardPlacement,
 } from './board-optimizer';
 import {
-  manufacturingForPanel,
   type HardwareInstruction,
   type MachiningOperation,
 } from './manufacturing-rules';
@@ -58,30 +52,36 @@ const PANEL_SIZE_FIELDS = [
   ['width', 'Width (mm)'],
   ['quantity', 'Qty'],
 ] as const;
-const PANEL_CLEARANCE_FIELDS = [
-  ['L', 'Length deduction (mm)'],
-  ['W', 'Width deduction (mm)'],
-  ['Lply', 'Length deduction × board thickness'],
-  ['Wply', 'Width deduction × board thickness'],
-] as const;
-const EDGE_SIDES: EdgeBandSide[] = ['L1', 'L2', 'W1', 'W2'];
-const DEFAULT_PANEL_GROOVE_RULE: PanelGrooveRule = {
-  enabled: true,
-  surface: 'A',
-  direction: 'X',
-  position: 80,
-  startOffset: 80,
-  endOffset: 80,
-  grooveWidth: 4,
-  depth: 8,
-};
+
 const WORKSHOP_FIELDS = [
   'deductions',
-  'edgeBandThicknessAffectsCutSize',
+  'laminateLibrary',
+  'innerLaminate',
+  'innerLaminateThickness',
+  'outerLaminate',
+  'outerLaminateThickness',
+  'shutterLaminateIn',
+  'shutterLaminateOut',
+  'shutterLaminateThickness',
+  'shutterFinishSeparate',
+  'laminateApplication',
+  'matchLaminateSides',
+  'plyThickness',
+  'backingThickness',
+  'backPanelThickness',
+  'backingMaterial',
+  'carcassMaterial',
+  'panelFitMode',
   'edgeBandThickness',
+  'edgeBandThicknessAffectsCutSize',
   'edgeBandingPreset',
   'edgeBandingMaterial',
   'edgeBandingSideMaterials',
+  'panelClearanceRules',
+  'panelEdgeBandingRules',
+  'panelGrainRules',
+  'panelGrooveRules',
+  'panelHoleRules',
   'includeMachining',
   'groovePreset',
   'grooveDepth',
@@ -120,37 +120,6 @@ function withWorkshopDefaults(
   } as CutlistBuildOptions;
 }
 
-function effectivePanelClearanceRules(
-  rules: Record<string, PanelClearanceRule[]>,
-  itemKey: CutlistItemKey,
-  code: string,
-): PanelClearanceRule[] {
-  const prefix = itemKey + ':';
-  const exactKey = prefix + code;
-  if (Object.prototype.hasOwnProperty.call(rules, exactKey))
-    return rules[exactKey] ?? [];
-  const family = Object.entries(rules)
-    .filter(
-      ([key]) =>
-        key.startsWith(prefix) &&
-        key.endsWith('*') &&
-        (prefix + code).startsWith(key.slice(0, -1)),
-    )
-    .sort(([a], [b]) => b.length - a.length)[0];
-  return family?.[1] ?? [];
-}
-
-function clearanceDeduction(
-  rules: PanelClearanceRule[],
-  thickness: number,
-  dimension: 'L' | 'W',
-) {
-  const thicknessField = dimension === 'L' ? 'Lply' : 'Wply';
-  return rules.reduce(
-    (sum, rule) => sum + rule[dimension] + rule[thicknessField] * thickness,
-    0,
-  );
-}
 export type InteriorProjectChoice = {
   id: string;
   kind: 'project' | 'lead';
@@ -200,10 +169,9 @@ export function InteriorCutlistWorkspace({
   const [height, setHeight] = useState(2100);
   const [depth, setDepth] = useState(600);
   const [cabinetCount, setCabinetCount] = useState(1);
-  const [buildOptions, setBuildOptions] = useState<CutlistBuildOptions>(() => ({
-    ...resolveCutlistOptions(companyDefaults),
-    panelFitMode: 'inner-to-inner',
-  }));
+  const [buildOptions, setBuildOptions] = useState<CutlistBuildOptions>(() =>
+    resolveCutlistOptions(companyDefaults),
+  );
   const [panels, setPanels] = useState<CutlistPanel[]>([]);
   const [unitDraft, setUnitDraft] = useState<CutlistPanel[]>([]);
   const [selectedDraftId, setSelectedDraftId] = useState('');
@@ -295,42 +263,18 @@ export function InteriorCutlistWorkspace({
         setPanels(saved.panels);
       }
       if (saved?.buildOptions) {
-        setBuildOptions({
-          ...DEFAULT_CUTLIST_OPTIONS,
-          ...saved.buildOptions,
-          deductions: {
-            ...DEFAULT_CUTLIST_OPTIONS.deductions,
-            ...saved.buildOptions.deductions,
-          },
-          edgeBandingSideMaterials: {
-            ...DEFAULT_CUTLIST_OPTIONS.edgeBandingSideMaterials,
-            ...saved.buildOptions.edgeBandingSideMaterials,
-          },
-          panelClearanceRules: {
-            ...companyDefaults?.panelClearanceRules,
-            ...saved.buildOptions.panelClearanceRules,
-          },
-          panelGrainRules: {
-            ...companyDefaults?.panelGrainRules,
-            ...saved.buildOptions.panelGrainRules,
-          },
-          panelEdgeBandingRules: {
-            ...companyDefaults?.panelEdgeBandingRules,
-            ...saved.buildOptions.panelEdgeBandingRules,
-          },
-          panelGrooveRules: {
-            ...companyDefaults?.panelGrooveRules,
-            ...saved.buildOptions.panelGrooveRules,
-          },
-          panelFitMode: 'inner-to-inner',
-        });
+        setBuildOptions(
+          withWorkshopDefaults(
+            resolveCutlistOptions(saved.buildOptions),
+            companyDefaults,
+          ),
+        );
       }
     } catch {
       // A corrupt browser draft should not block the cutlist.
     } finally {
       setDraftLoaded(true);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Loads the saved draft once per storage key, draft and project list.
   }, [storageKey, initialDraft, projectChoices]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
@@ -527,206 +471,6 @@ export function InteriorCutlistWorkspace({
       ),
     );
   };
-  const selectedPanelRuleKey =
-    selectedDraft && itemKey ? itemKey + ':' + selectedDraft.code : '';
-  const selectedPanelClearanceRules =
-    selectedDraft && itemKey
-      ? effectivePanelClearanceRules(
-          buildOptions.panelClearanceRules,
-          itemKey,
-          selectedDraft.code,
-        )
-      : [];
-  const selectedPanelGrainRule = selectedPanelRuleKey
-    ? (buildOptions.panelGrainRules[selectedPanelRuleKey] ?? 'any')
-    : 'any';
-  const selectedPanelGrooveRule = selectedPanelRuleKey
-    ? buildOptions.panelGrooveRules[selectedPanelRuleKey]
-    : undefined;
-
-  const savePanelOptions = (nextOptions: CutlistBuildOptions) => {
-    setBuildOptions(nextOptions);
-    setDraftSource(
-      JSON.stringify([
-        itemKey,
-        width,
-        height,
-        depth,
-        cabinetCount,
-        withWorkshopDefaults(nextOptions, companyDefaults),
-      ]),
-    );
-  };
-
-  const updatePanelClearanceRules = (nextRules: PanelClearanceRule[]) => {
-    if (!selectedDraft || !selectedPanelRuleKey) return;
-    const oldRules = selectedPanelClearanceRules;
-    setUnitDraft((current) =>
-      current.map((row) => {
-        if (row.code !== selectedDraft.code) return row;
-        const length = Math.max(
-          0,
-          row.length +
-            clearanceDeduction(oldRules, row.thickness, 'L') -
-            clearanceDeduction(nextRules, row.thickness, 'L'),
-        );
-        const panelWidth = Math.max(
-          0,
-          row.width +
-            clearanceDeduction(oldRules, row.thickness, 'W') -
-            clearanceDeduction(nextRules, row.thickness, 'W'),
-        );
-        const changed = length !== row.length || panelWidth !== row.width;
-        return {
-          ...row,
-          length,
-          width: panelWidth,
-          edgeBanding: {
-            ...row.edgeBanding,
-            L1: { ...row.edgeBanding.L1, dimension: length },
-            L2: { ...row.edgeBanding.L2, dimension: length },
-            W1: { ...row.edgeBanding.W1, dimension: panelWidth },
-            W2: { ...row.edgeBanding.W2, dimension: panelWidth },
-          },
-          ...(changed ? { machiningReviewed: false } : {}),
-        };
-      }),
-    );
-    savePanelOptions({
-      ...buildOptions,
-      panelClearanceRules: {
-        ...buildOptions.panelClearanceRules,
-        [selectedPanelRuleKey]: nextRules,
-      },
-    });
-  };
-
-  const updatePanelGrainRule = (rule: 'any' | 'length' | 'width' | 'free') => {
-    if (!selectedDraft || !selectedPanelRuleKey) return;
-    const nextOptions = {
-      ...buildOptions,
-      panelGrainRules: {
-        ...buildOptions.panelGrainRules,
-        [selectedPanelRuleKey]: rule,
-      },
-    };
-    const defaultGrain = generationOptions.globalGrain
-      ? generationOptions.grain
-      : 'free';
-    setUnitDraft((current) =>
-      current.map((row) =>
-        row.code === selectedDraft.code
-          ? {
-              ...row,
-              grain: row.panel.toLowerCase().includes('back panel')
-                ? 'none'
-                : rule === 'any'
-                  ? defaultGrain
-                  : rule,
-            }
-          : row,
-      ),
-    );
-    savePanelOptions(nextOptions);
-  };
-
-  const updatePanelGrooveRule = (rule?: PanelGrooveRule) => {
-    if (!selectedDraft || !itemKey || !selectedPanelRuleKey) return;
-    const nextRules = { ...buildOptions.panelGrooveRules };
-    if (rule) nextRules[selectedPanelRuleKey] = rule;
-    else delete nextRules[selectedPanelRuleKey];
-    const nextOptions = { ...buildOptions, panelGrooveRules: nextRules };
-    const machining = manufacturingForPanel(
-      itemKey,
-      selectedDraft.panel,
-      selectedDraft.length,
-      selectedDraft.width,
-      {
-        ...withWorkshopDefaults(nextOptions, companyDefaults),
-        includeMachining: true,
-      },
-      selectedDraft.code,
-    );
-    const grooves = machining.machining.filter(
-      (operation) => operation.type === 'groove',
-    );
-    setUnitDraft((current) =>
-      current.map((row) =>
-        row.id === selectedDraft.id
-          ? {
-              ...row,
-              machining: [
-                ...row.machining.filter(
-                  (operation) => operation.type !== 'groove',
-                ),
-                ...grooves,
-              ],
-              machiningReviewed: false,
-            }
-          : row,
-      ),
-    );
-    savePanelOptions(nextOptions);
-  };
-
-  const generateStandardPanelMachining = () => {
-    if (!selectedDraft || !itemKey) return;
-    const machining = manufacturingForPanel(
-      itemKey,
-      selectedDraft.panel,
-      selectedDraft.length,
-      selectedDraft.width,
-      { ...generationOptions, includeMachining: true },
-      selectedDraft.code,
-    );
-    setUnitDraft((current) =>
-      current.map((row) =>
-        row.id === selectedDraft.id
-          ? {
-              ...row,
-              hardwareItems: machining.hardwareItems,
-              machining: machining.machining,
-              machiningReviewed: false,
-            }
-          : row,
-      ),
-    );
-  };
-
-  const handleSelectedPanelChange = (edited: CutlistPanel) => {
-    if (!selectedDraft) return;
-    const edgeBandingChanged = edited.edgeBanding !== selectedDraft.edgeBanding;
-    setUnitDraft((current) =>
-      current.map((row) => {
-        if (row.id === edited.id) return edited;
-        if (edgeBandingChanged && row.code === edited.code)
-          return {
-            ...row,
-            edge: edited.edge,
-            edgeBanding: edited.edgeBanding,
-            machiningReviewed: false,
-          };
-        return row;
-      }),
-    );
-    if (edgeBandingChanged && selectedPanelRuleKey) {
-      const edgeRule = EDGE_SIDES.reduce((result, side) => {
-        result[side] = {
-          material: edited.edgeBanding[side].material,
-          thickness: edited.edgeBanding[side].thickness,
-        };
-        return result;
-      }, {} as PanelEdgeBandRule);
-      savePanelOptions({
-        ...buildOptions,
-        panelEdgeBandingRules: {
-          ...buildOptions.panelEdgeBandingRules,
-          [selectedPanelRuleKey]: edgeRule,
-        },
-      });
-    }
-  };
-
   const totalPanels = panels.reduce((sum, row) => sum + row.quantity, 0);
   const manufacturingSummary = useMemo(() => {
     const hardware = new Map<string, HardwareInstruction>();
@@ -1437,231 +1181,6 @@ export function InteriorCutlistWorkspace({
                           }
                         />
                       </label>
-                      <label className="boq-stage-field">
-                        <span>Grain direction</span>
-                        <select
-                          value={buildOptions.grain}
-                          onChange={(event) =>
-                            setBuildOptions((current) => ({
-                              ...current,
-                              grain: event.target
-                                .value as CutlistBuildOptions['grain'],
-                            }))
-                          }
-                        >
-                          <option value="length">Length</option>
-                          <option value="width">Width</option>
-                          <option value="free">Free / optimize rotation</option>
-                        </select>
-                      </label>
-                      <label className="boq-stage-field">
-                        <span>Plywood thickness</span>
-                        <select
-                          value={buildOptions.plyThickness}
-                          onChange={(event) =>
-                            setBuildOptions((current) => ({
-                              ...current,
-                              plyThickness: Number(event.target.value),
-                            }))
-                          }
-                        >
-                          {[6, 9, 12, 16, 18, 25].map((value) => (
-                            <option key={value} value={value}>
-                              {value} mm
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="boq-stage-field">
-                        <span>Back panel thickness</span>
-                        <select
-                          value={buildOptions.backPanelThickness}
-                          onChange={(event) =>
-                            setBuildOptions((current) => ({
-                              ...current,
-                              backPanelThickness: Number(event.target.value),
-                            }))
-                          }
-                        >
-                          {[3, 6, 9, 12].map((value) => (
-                            <option key={value} value={value}>
-                              {value} mm
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="boq-stage-field">
-                        <span>Inner laminate</span>
-                        <select
-                          value={buildOptions.innerLaminate}
-                          onChange={(event) =>
-                            setBuildOptions((current) => ({
-                              ...current,
-                              innerLaminate: event.target.value,
-                              ...(current.matchLaminateSides
-                                ? { outerLaminate: event.target.value }
-                                : {}),
-                            }))
-                          }
-                        >
-                          {buildOptions.laminateLibrary.map((laminate) => (
-                            <option key={laminate}>{laminate}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="boq-stage-field">
-                        <span>Inner laminate thickness</span>
-                        <select
-                          value={buildOptions.innerLaminateThickness}
-                          onChange={(event) =>
-                            setBuildOptions((current) => ({
-                              ...current,
-                              innerLaminateThickness: Number(
-                                event.target.value,
-                              ),
-                              ...(current.matchLaminateSides
-                                ? {
-                                    outerLaminateThickness: Number(
-                                      event.target.value,
-                                    ),
-                                  }
-                                : {}),
-                            }))
-                          }
-                        >
-                          {[0.6, 0.8, 1, 1.5, 2].map((value) => (
-                            <option key={value} value={value}>
-                              {value} mm
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="boq-stage-field">
-                        <span>Outer laminate</span>
-                        <select
-                          value={buildOptions.outerLaminate}
-                          onChange={(event) =>
-                            setBuildOptions((current) => ({
-                              ...current,
-                              outerLaminate: event.target.value,
-                              ...(current.matchLaminateSides
-                                ? { innerLaminate: event.target.value }
-                                : {}),
-                            }))
-                          }
-                        >
-                          {buildOptions.laminateLibrary.map((laminate) => (
-                            <option key={laminate}>{laminate}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="boq-stage-field">
-                        <span>Outer laminate thickness</span>
-                        <select
-                          value={buildOptions.outerLaminateThickness}
-                          onChange={(event) =>
-                            setBuildOptions((current) => ({
-                              ...current,
-                              outerLaminateThickness: Number(
-                                event.target.value,
-                              ),
-                              ...(current.matchLaminateSides
-                                ? {
-                                    innerLaminateThickness: Number(
-                                      event.target.value,
-                                    ),
-                                  }
-                                : {}),
-                            }))
-                          }
-                        >
-                          {[0.6, 0.8, 1, 1.5, 2].map((value) => (
-                            <option key={value} value={value}>
-                              {value} mm
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label className="boq-stage-field">
-                        <span>Laminate application</span>
-                        <select
-                          value={buildOptions.laminateApplication}
-                          onChange={(event) =>
-                            setBuildOptions((current) => ({
-                              ...current,
-                              laminateApplication: event.target.value as
-                                'pre-cut' | 'post-cut',
-                            }))
-                          }
-                        >
-                          <option value="pre-cut">
-                            Paste full board, then cut
-                          </option>
-                          <option value="post-cut">
-                            Cut panels, then laminate
-                          </option>
-                        </select>
-                      </label>
-                      <label className="interior-cutlist-rotation-toggle">
-                        <input
-                          type="checkbox"
-                          checked={buildOptions.matchLaminateSides}
-                          onChange={(event) =>
-                            setBuildOptions((current) => ({
-                              ...current,
-                              matchLaminateSides: event.target.checked,
-                              ...(event.target.checked
-                                ? {
-                                    outerLaminate: current.innerLaminate,
-                                    outerLaminateThickness:
-                                      current.innerLaminateThickness,
-                                  }
-                                : {}),
-                            }))
-                          }
-                        />
-                        <span>
-                          <strong>Match both-side colour</strong>
-                          <small>
-                            Keep laminate colour and thickness identical before
-                            cutting.
-                          </small>
-                        </span>
-                      </label>
-                      <label className="boq-stage-field">
-                        <span>Hardware</span>
-                        <select
-                          value={buildOptions.hardware}
-                          onChange={(event) =>
-                            setBuildOptions((current) => ({
-                              ...current,
-                              hardware: event.target.value,
-                            }))
-                          }
-                        >
-                          <option>Standard hardware</option>
-                          <option>Hettich</option>
-                          <option>Blum</option>
-                          <option>Hafele</option>
-                        </select>
-                      </label>
-                      <label className="boq-stage-field">
-                        <span>Finish</span>
-                        <select
-                          value={buildOptions.finish}
-                          onChange={(event) =>
-                            setBuildOptions((current) => ({
-                              ...current,
-                              finish: event.target.value,
-                            }))
-                          }
-                        >
-                          <option>Laminate</option>
-                          <option>Acrylic</option>
-                          <option>PU</option>
-                          <option>Veneer</option>
-                        </select>
-                      </label>
                     </div>
                     <button
                       className="boq-guided-primary"
@@ -1728,267 +1247,18 @@ export function InteriorCutlistWorkspace({
                   <h3>
                     {selectedDraft.code} · {selectedDraft.panel}
                   </h3>
-                  <section className="interior-panel-production-settings">
-                    <div>
-                      <h4>Panel deductions &amp; clearance</h4>
-                      <p>
-                        These values apply to this panel code and update its cut
-                        size immediately.
-                      </p>
-                    </div>
-                    {selectedPanelClearanceRules.map((rule, index) => (
-                      <div
-                        className="interior-panel-clearance-item"
-                        key={index}
-                      >
-                        <label className="boq-stage-field">
-                          <span>Deduction name</span>
-                          <input
-                            value={rule.name}
-                            disabled={!canCreate}
-                            onChange={(event) =>
-                              updatePanelClearanceRules(
-                                selectedPanelClearanceRules.map(
-                                  (entry, current) =>
-                                    current === index
-                                      ? {
-                                          ...entry,
-                                          name: event.currentTarget.value,
-                                        }
-                                      : entry,
-                                ),
-                              )
-                            }
-                          />
-                        </label>
-                        <div className="interior-cutlist-settings-grid">
-                          {PANEL_CLEARANCE_FIELDS.map(([field, label]) => (
-                            <label className="boq-stage-field" key={field}>
-                              <span>{label}</span>
-                              <input
-                                type="number"
-                                min="0"
-                                step="0.1"
-                                value={rule[field]}
-                                disabled={!canCreate}
-                                onChange={(event) =>
-                                  updatePanelClearanceRules(
-                                    selectedPanelClearanceRules.map(
-                                      (entry, current) =>
-                                        current === index
-                                          ? {
-                                              ...entry,
-                                              [field]: Math.max(
-                                                0,
-                                                Number(
-                                                  event.currentTarget.value,
-                                                ),
-                                              ),
-                                            }
-                                          : entry,
-                                    ),
-                                  )
-                                }
-                              />
-                            </label>
-                          ))}
-                        </div>
-                        <button
-                          type="button"
-                          className="boq-stage-outline"
-                          disabled={!canCreate}
-                          onClick={() =>
-                            updatePanelClearanceRules(
-                              selectedPanelClearanceRules.filter(
-                                (_, current) => current !== index,
-                              ),
-                            )
-                          }
-                        >
-                          Remove deduction
-                        </button>
-                      </div>
-                    ))}
-                    <div className="interior-panel-settings-actions">
-                      <button
-                        type="button"
-                        className="boq-stage-outline"
-                        disabled={!canCreate}
-                        onClick={() =>
-                          updatePanelClearanceRules([
-                            ...selectedPanelClearanceRules,
-                            {
-                              name: 'Panel clearance',
-                              L: 0,
-                              W: 0,
-                              Lply: 0,
-                              Wply: 0,
-                            },
-                          ])
-                        }
-                      >
-                        ＋ Add deduction / clearance
-                      </button>
-                      <small>
-                        Current cut size: {selectedDraft.length} ×{' '}
-                        {selectedDraft.width} mm
-                      </small>
-                    </div>
-                  </section>
-
-                  <section className="interior-panel-production-settings">
-                    <label className="boq-stage-field">
-                      <span>Grain direction for {selectedDraft.code}</span>
-                      <select
-                        value={selectedPanelGrainRule}
-                        disabled={!canCreate}
-                        onChange={(event) =>
-                          updatePanelGrainRule(
-                            event.currentTarget.value as
-                              'any' | 'length' | 'width' | 'free',
-                          )
-                        }
-                      >
-                        <option value="any">Use unit default</option>
-                        <option value="length">Along panel length</option>
-                        <option value="width">Across panel width</option>
-                        <option value="free">Free rotation</option>
-                      </select>
-                    </label>
-                  </section>
-
-                  <section className="interior-panel-production-settings">
-                    <div>
-                      <h4>Groove location</h4>
-                      <p>
-                        Set the groove on this panel. Coordinates are in
-                        millimetres from the marked 0 corner.
-                      </p>
-                    </div>
-                    <label className="boq-stage-field">
-                      <span>Groove rule</span>
-                      <select
-                        value={
-                          selectedPanelGrooveRule
-                            ? selectedPanelGrooveRule.enabled
-                              ? 'custom'
-                              : 'none'
-                            : 'default'
-                        }
-                        disabled={!canCreate}
-                        onChange={(event) => {
-                          const mode = event.currentTarget.value;
-                          if (mode === 'default') updatePanelGrooveRule();
-                          else if (mode === 'none')
-                            updatePanelGrooveRule({
-                              ...(selectedPanelGrooveRule ??
-                                DEFAULT_PANEL_GROOVE_RULE),
-                              enabled: false,
-                            });
-                          else
-                            updatePanelGrooveRule({
-                              ...(selectedPanelGrooveRule ??
-                                DEFAULT_PANEL_GROOVE_RULE),
-                              enabled: true,
-                            });
-                        }}
-                      >
-                        <option value="default">Use unit default</option>
-                        <option value="none">No groove on this panel</option>
-                        <option value="custom">
-                          Set groove for this panel
-                        </option>
-                      </select>
-                    </label>
-                    {selectedPanelGrooveRule?.enabled && (
-                      <div className="interior-cutlist-settings-grid">
-                        <label className="boq-stage-field">
-                          <span>Face</span>
-                          <select
-                            value={selectedPanelGrooveRule.surface}
-                            disabled={!canCreate}
-                            onChange={(event) =>
-                              updatePanelGrooveRule({
-                                ...selectedPanelGrooveRule,
-                                surface: event.currentTarget.value as 'A' | 'B',
-                              })
-                            }
-                          >
-                            <option value="A">Face A · inside</option>
-                            <option value="B">Face B · outside</option>
-                          </select>
-                        </label>
-                        <label className="boq-stage-field">
-                          <span>Groove direction</span>
-                          <select
-                            value={selectedPanelGrooveRule.direction}
-                            disabled={!canCreate}
-                            onChange={(event) =>
-                              updatePanelGrooveRule({
-                                ...selectedPanelGrooveRule,
-                                direction: event.currentTarget.value as
-                                  'X' | 'Y',
-                              })
-                            }
-                          >
-                            <option value="X">Along panel length</option>
-                            <option value="Y">Along panel width</option>
-                          </select>
-                        </label>
-                        {(
-                          [
-                            [
-                              'position',
-                              selectedPanelGrooveRule.direction === 'X'
-                                ? 'Position across panel width (mm)'
-                                : 'Position along panel length (mm)',
-                            ],
-                            ['startOffset', 'Start offset from 0 corner (mm)'],
-                            ['endOffset', 'End offset from far edge (mm)'],
-                            ['grooveWidth', 'Groove width (mm)'],
-                            ['depth', 'Groove depth (mm)'],
-                          ] as const
-                        ).map(([field, label]) => (
-                          <label className="boq-stage-field" key={field}>
-                            <span>{label}</span>
-                            <input
-                              type="number"
-                              min="0"
-                              step="0.1"
-                              value={selectedPanelGrooveRule[field]}
-                              disabled={!canCreate}
-                              onChange={(event) =>
-                                updatePanelGrooveRule({
-                                  ...selectedPanelGrooveRule,
-                                  [field]: Math.max(
-                                    0,
-                                    Number(event.currentTarget.value),
-                                  ),
-                                })
-                              }
-                            />
-                          </label>
-                        ))}
-                      </div>
-                    )}
-                  </section>
-
-                  {!selectedDraft.machining.some(
-                    (operation) => operation.type === 'drill',
-                  ) && (
-                    <button
-                      type="button"
-                      className="boq-stage-outline"
-                      disabled={!canCreate}
-                      onClick={generateStandardPanelMachining}
-                    >
-                      Generate suggested Minifix, screw and dowel holes
-                    </button>
-                  )}
+                  <div className="interior-panel-settings-from-rules">
+                    <strong>
+                      Panel rules are managed in Cutlist Settings.
+                    </strong>
+                    <span>
+                      This view shows the generated result for the selected
+                      panel.
+                    </span>
+                  </div>
                   <PanelMachiningReview
                     key={selectedDraft.id}
                     panel={selectedDraft}
-                    onChange={canCreate ? handleSelectedPanelChange : undefined}
                   />
                   <details className="interior-cutlist-label">
                     <summary>Factory label preview</summary>
@@ -2327,19 +1597,7 @@ export function InteriorCutlistWorkspace({
                   </div>
                 </div>
                 {panelOperations(row).length > 0 && (
-                  <PanelMachiningReview
-                    panel={row}
-                    onChange={
-                      canCreate
-                        ? (edited) =>
-                            setPanels((current) =>
-                              current.map((panel) =>
-                                panel.id === edited.id ? edited : panel,
-                              ),
-                            )
-                        : undefined
-                    }
-                  />
+                  <PanelMachiningReview panel={row} />
                 )}
               </details>
             ))}

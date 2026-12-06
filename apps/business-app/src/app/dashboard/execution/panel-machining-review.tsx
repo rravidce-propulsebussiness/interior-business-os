@@ -36,7 +36,7 @@ function SurfaceDiagram({
   return (
     <svg
       role="img"
-      aria-label={`${panel.code}, ${surfaceName(panel, surface)}. Origin ${frame.origin}. X follows the ${frame.xLabel.toLowerCase()} axis; Y follows the ${frame.yLabel.toLowerCase()} axis.`}
+      aria-label={`${panel.code}, ${surfaceName(panel, surface)}. Origin ${frame.origin}. Positions are measured along ${frame.xLabel.toLowerCase()} and in from the ${frame.yLabel.toLowerCase()} side.`}
       viewBox={`0 0 320 ${viewHeight + 48}`}
     >
       <rect
@@ -156,8 +156,13 @@ function MachiningPositionTable({
         <thead>
           <tr>
             <th scope="col">Hole</th>
-            <th scope="col">X · {surfaceFrame(panel, surface).xLabel}</th>
-            <th scope="col">Y · {surfaceFrame(panel, surface).yLabel}</th>
+            <th scope="col">
+              Along {surfaceFrame(panel, surface).xLabel} from marked corner
+              (mm)
+            </th>
+            <th scope="col">
+              In from {surfaceFrame(panel, surface).yLabel} side (mm)
+            </th>
             <th scope="col">Ø</th>
             <th scope="col">Depth</th>
           </tr>
@@ -293,10 +298,10 @@ export function PanelMachiningReview({
               corner.
             </p>
             <p>
-              <strong>X</strong> and <strong>Y</strong> are millimetres from
-              that 0 corner. On faces A/B, X follows panel length and Y follows
-              panel width. On an edge, the second axis is panel thickness.
-              Screw, Minifix and wooden dowel bores are listed separately.
+              Hole positions are measured in millimetres from the marked corner.
+              The first value follows the named panel edge; the second is the
+              distance in from the adjacent edge. Screw, Minifix and wooden
+              dowel bores are listed separately.
             </p>
           </div>
           <div className="interior-machining-surface-bar">
@@ -332,8 +337,8 @@ export function PanelMachiningReview({
                 activeHole={activeHole}
               />
               <small>
-                X → {surfaceFrame(panel, surface).xLabel} · Y ↑{' '}
-                {surfaceFrame(panel, surface).yLabel} · mm from the marked 0
+                Along {surfaceFrame(panel, surface).xLabel} · in from{' '}
+                {surfaceFrame(panel, surface).yLabel} · mm from the marked
                 corner
               </small>
               {surfaceHoles.length === 0 && (
@@ -538,22 +543,22 @@ export function PanelMachiningReview({
                           [
                             'x',
                             op.grooveAxis === 'Y'
-                              ? 'X centre · panel length'
-                              : 'X start · panel length',
+                              ? 'Centre along panel length'
+                              : 'Start along panel length',
                           ],
                           [
                             'y',
                             op.grooveAxis === 'Y'
-                              ? 'Y start · panel width'
-                              : 'Y centre · panel width',
+                              ? 'Start across panel width'
+                              : 'Centre across panel width',
                           ],
                           ['length', 'Groove length'],
                           ['grooveWidth', 'Groove width'],
                           ['depth', 'Cut depth'],
                         ]
                       : [
-                          ['x', 'X centre · along length'],
-                          ['y', 'Y centre · across width'],
+                          ['x', 'Along panel length from marked corner'],
+                          ['y', 'In from adjacent panel edge'],
                           ['diameter', 'Hole diameter'],
                           ['depth', 'Hole depth'],
                         ]
