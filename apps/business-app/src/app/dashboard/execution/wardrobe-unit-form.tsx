@@ -378,18 +378,9 @@ export function WardrobeUnitForm({
             )}
           </tbody>
         </table>
-        <div className="unit-grid unit-grid-three unit-row-gap">
+        <div className="unit-grid unit-grid-two unit-row-gap">
           {sheetThickness('Ply', 'ply', [12, 15, 16, 18, 19, 25])}
           {sheetThickness('Back', 'backing', [4, 6, 8, 9, 12, 18])}
-          <Choice
-            label="Panel fit"
-            value={entry.fit}
-            choices={{
-              'inner-to-inner': 'Inner to inner',
-              'outer-to-outer': 'Outer to outer',
-            }}
-            onChange={(value) => update('fit', value)}
-          />
         </div>
       </Section>
       <Section title="Shelves">

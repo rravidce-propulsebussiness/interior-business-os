@@ -136,21 +136,27 @@ export function InteriorCutlistWorkspace({
   const [height, setHeight] = useState(2100);
   const [depth, setDepth] = useState(600);
   const [cabinetCount, setCabinetCount] = useState(1);
-  const [buildOptions, setBuildOptions] = useState<CutlistBuildOptions>(() =>
-    resolveCutlistOptions(companyDefaults),
-  );
+  const [buildOptions, setBuildOptions] = useState<CutlistBuildOptions>(() => ({
+    ...resolveCutlistOptions(companyDefaults),
+    panelFitMode: 'inner-to-inner',
+  }));
   const [panels, setPanels] = useState<CutlistPanel[]>([]);
   const [unitDraft, setUnitDraft] = useState<CutlistPanel[]>([]);
   const [selectedDraftId, setSelectedDraftId] = useState('');
   const [draftSource, setDraftSource] = useState('');
   const generationOptions = useMemo(() => {
-    if (!companyDefaults) return buildOptions;
+    const standardFit = {
+      ...buildOptions,
+      panelFitMode: 'inner-to-inner' as const,
+    };
+    if (!companyDefaults) return standardFit;
     const workshop = resolveCutlistOptions(companyDefaults);
     return {
-      ...buildOptions,
+      ...standardFit,
       ...Object.fromEntries(
         WORKSHOP_FIELDS.map((field) => [field, workshop[field]]),
       ),
+      panelFitMode: 'inner-to-inner' as const,
     };
   }, [buildOptions, companyDefaults]);
   const unitSource = JSON.stringify([
@@ -263,6 +269,7 @@ export function InteriorCutlistWorkspace({
             ...companyDefaults?.panelGrooveRules,
             ...saved.buildOptions.panelGrooveRules,
           },
+          panelFitMode: 'inner-to-inner',
         });
       }
     } catch {
@@ -270,7 +277,6 @@ export function InteriorCutlistWorkspace({
     } finally {
       setDraftLoaded(true);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Loads the saved draft once per storage key, draft and project list.
   }, [storageKey, initialDraft, projectChoices]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
@@ -990,30 +996,7 @@ export function InteriorCutlistWorkspace({
                           <option value="frame">Frame work</option>
                         </select>
                       </label>
-                      <label className="boq-stage-field">
-                        <span>Panel assembly / fit</span>
-                        <select
-                          value={buildOptions.panelFitMode}
-                          onChange={(event) =>
-                            setBuildOptions((current) => ({
-                              ...current,
-                              panelFitMode: event.target
-                                .value as CutlistBuildOptions['panelFitMode'],
-                            }))
-                          }
-                        >
-                          <option value="inner-to-inner">
-                            Inner-to-inner · top panel thickness edge
-                          </option>
-                          <option value="outer-to-outer">
-                            Outer-to-outer · top panel underside
-                          </option>
-                        </select>
-                        <small>
-                          Verify the entry surface and positions for each joint
-                          in the panel draft.
-                        </small>
-                      </label>
+
                       <label className="boq-stage-field">
                         <span>Unit variant</span>
                         <select
@@ -1705,9 +1688,6 @@ export function InteriorCutlistWorkspace({
                       </td>
                       <td data-label="Edge banding">
                         <strong>{row.edge}</strong>
-                        <small className="interior-cutlist-edge-detail">
-                          Fit: {row.fitMode ?? 'inner-to-inner'}
-                        </small>
                         {row.edgeBanding && (
                           <small className="interior-cutlist-edge-detail">
                             {(['L1', 'L2', 'W1', 'W2'] as const).map((side) => {
@@ -1739,7 +1719,6 @@ export function InteriorCutlistWorkspace({
                               : ''}
                           </small>
                         )}
-                        <small>Fit: {row.fitMode ?? 'inner-to-inner'}</small>
                         <MachiningCallouts panel={row} />
                       </td>
                       <td
@@ -1804,7 +1783,6 @@ export function InteriorCutlistWorkspace({
                   <span>
                     {row.length} × {row.width} mm · Qty {row.quantity}
                   </span>
-                  <b>{row.fitMode ?? 'inner-to-inner'}</b>
                 </summary>
                 <div className="interior-cutlist-panel-detail-grid">
                   <div>
@@ -2121,8 +2099,7 @@ export function InteriorCutlistWorkspace({
                   {label.material} · {label.thickness} mm
                 </small>
                 <small>
-                  {label.construction ?? 'box'} work · Fit:{' '}
-                  {label.fitMode ?? 'inner-to-inner'} · Finish: {label.finish}
+                  {label.construction ?? 'box'} work · Finish: {label.finish}
                 </small>
                 <small className="interior-cutlist-label-edge-list">
                   Edge bands:{' '}
