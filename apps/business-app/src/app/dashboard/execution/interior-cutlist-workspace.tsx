@@ -1004,10 +1004,6 @@ export function InteriorCutlistWorkspace({
                 }
               />
             </label>
-            <div className="interior-panel-settings-from-rules">
-              <strong>Materials and workshop rules come from Cutlist Settings.</strong>
-              <span>{buildOptions.plyThickness} mm plywood · {buildOptions.backPanelThickness} mm back panel · {buildOptions.innerLaminate} inside · {buildOptions.outerLaminate} outside</span>
-            </div>
           </div>
                 <button className="boq-guided-primary" type="button" onClick={generatePanels} disabled={!canCreate}>
                   {unitDraft.length ? 'Regenerate Panels' : 'Generate Panels'}
