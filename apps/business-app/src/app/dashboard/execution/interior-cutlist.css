@@ -1404,3 +1404,116 @@
     min-width: 0;
   }
 }
+
+.interior-cutlist-settings-note {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--cutlist-line);
+  border-left: 3px solid var(--cutlist-burgundy);
+  border-radius: 8px;
+  color: var(--cutlist-muted);
+  background: #fffaf7;
+}
+.interior-cutlist-settings-note strong {
+  color: var(--cutlist-burgundy);
+}
+.interior-cutlist-settings-laminate-library {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+.interior-cutlist-settings-laminate-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--cutlist-line);
+  border-radius: 999px;
+  color: var(--cutlist-burgundy);
+  background: #fff;
+}
+.interior-cutlist-settings-laminate-chip button {
+  border: 0;
+  color: var(--cutlist-burgundy);
+  background: transparent;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.interior-cutlist-settings-side {
+  margin-top: 8px;
+}
+
+.interior-unit-panel-editor {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.interior-panel-production-settings {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--cutlist-line);
+  border-radius: 8px;
+  background: #fff;
+}
+.interior-panel-production-settings h4 {
+  margin: 0 0 4px;
+  color: var(--cutlist-burgundy);
+}
+.interior-panel-production-settings p {
+  margin: 0;
+  color: var(--cutlist-muted);
+  font-size: 12px;
+}
+.interior-panel-clearance-item {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--cutlist-line);
+  border-radius: 7px;
+  background: #fffaf7;
+}
+.interior-panel-settings-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.interior-panel-settings-actions small {
+  color: var(--cutlist-burgundy);
+  font-weight: 700;
+}
+.interior-machining-add-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0;
+}
+.interior-machining-add-actions span {
+  flex: 1 1 100%;
+  color: var(--cutlist-muted);
+  font-size: 12px;
+}
+@media (max-width: 920px) {
+  .interior-unit-review-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .interior-unit-draft-list {
+    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  }
+}
+@media (max-width: 700px) {
+  .interior-panel-production-settings .interior-cutlist-settings-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .interior-panel-settings-actions {
+    align-items: stretch;
+  }
+}
