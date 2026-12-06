@@ -58,7 +58,7 @@ export type EdgeBandingDetails = Record<
 >;
 export type PanelEdgeBandRule = Record<
   EdgeBandSide,
-  { material: string; thickness: number }
+  { material: string; thickness?: number }
 >;
 export type PanelGrooveRule = {
   enabled: boolean;
@@ -68,6 +68,18 @@ export type PanelGrooveRule = {
   startOffset: number;
   endOffset: number;
   grooveWidth: number;
+  depth: number;
+};
+
+export type PanelHoleRule = {
+  fitting: 'screw' | 'dowel' | 'minifix' | 'hinge' | 'shelf_pin' | 'other';
+  quantity: number;
+  edge: 'top' | 'bottom' | 'left' | 'right';
+  surface: 'A' | 'B';
+  startOffset: number;
+  spacing: number;
+  offsetFromEdge: number;
+  diameter: number;
   depth: number;
 };
 
@@ -160,6 +172,7 @@ export type CutlistBuildOptions = {
   edgeBandThicknessAffectsCutSize: boolean;
   panelEdgeBandingRules: Record<string, PanelEdgeBandRule>;
   panelGrooveRules: Record<string, PanelGrooveRule>;
+  panelHoleRules: Record<string, PanelHoleRule[]>;
   groovePreset:
     'none' | 'groove' | 'groove-2side' | 'half-groove' | 'groove-side';
   grooveDepth: number;
@@ -305,6 +318,7 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   edgeBandThicknessAffectsCutSize: false,
   panelEdgeBandingRules: {},
   panelGrooveRules: {},
+  panelHoleRules: {},
   groovePreset: 'none',
   grooveDepth: 8,
   grooveWidth: 4,
@@ -432,10 +446,7 @@ export function resolveCutlistOptions(
       ...buildOptions.deductions,
     },
     laminateLibrary: Array.from(
-      new Set([
-        ...DEFAULT_CUTLIST_OPTIONS.laminateLibrary,
-        ...(buildOptions.laminateLibrary ?? []),
-      ]),
+      new Set(buildOptions.laminateLibrary ?? DEFAULT_CUTLIST_OPTIONS.laminateLibrary),
     ),
     panelGrainRules: {
       ...DEFAULT_CUTLIST_OPTIONS.panelGrainRules,
@@ -457,6 +468,10 @@ export function resolveCutlistOptions(
       ...DEFAULT_CUTLIST_OPTIONS.panelGrooveRules,
       ...buildOptions.panelGrooveRules,
     },
+    panelHoleRules: {
+      ...DEFAULT_CUTLIST_OPTIONS.panelHoleRules,
+      ...buildOptions.panelHoleRules,
+    },
   };
   return options.matchLaminateSides
     ? {
@@ -471,6 +486,23 @@ function panelRuleKey(itemKey: CutlistItemKey, code: string) {
   return `${itemKey}:${code}`;
 }
 
+export function resolvePanelTemplateRule<T>(
+  rules: Record<string, T>,
+  itemKey: CutlistItemKey,
+  code: string,
+): T | undefined {
+  const prefix = itemKey + ':';
+  const exactKey = panelRuleKey(itemKey, code);
+  if (Object.prototype.hasOwnProperty.call(rules, exactKey)) return rules[exactKey];
+  return Object.entries(rules)
+    .filter(([key]) =>
+      key.startsWith(prefix) &&
+      key.endsWith('*') &&
+      (prefix + code).startsWith(key.slice(0, -1)),
+    )
+    .sort(([left], [right]) => right.length - left.length)[0]?.[1];
+}
+
 function applyPanelClearance(
   itemKey: CutlistItemKey,
   code: string,
@@ -479,21 +511,22 @@ function applyPanelClearance(
   options: CutlistBuildOptions,
   thickness = options.plyThickness,
 ) {
-  const exact = options.panelClearanceRules[panelRuleKey(itemKey, code)];
-  const unitPrefix = `${itemKey}:`;
-  const family = Object.entries(options.panelClearanceRules)
-    .filter(([key]) => key.startsWith(unitPrefix) && key.endsWith('*') && (unitPrefix + code).startsWith(key.slice(0, -1)))
-    .sort(([a], [b]) => b.length - a.length)[0]?.[1];
-  const rules = exact ?? family ?? [];
+  const rules = resolvePanelTemplateRule(options.panelClearanceRules, itemKey, code) ?? [];
   return rules.reduce(
     (size, rule) => ({
       length: Math.max(
         0,
-        size.length - rule.L - rule.Lply * thickness,
+        size.length -
+          rule.L -
+          rule.Lply * thickness -
+          (rule.Ledge ?? 0) * options.edgeBandThickness,
       ),
       width: Math.max(
         0,
-        size.width - rule.W - rule.Wply * thickness,
+        size.width -
+          rule.W -
+          rule.Wply * thickness -
+          (rule.Wedge ?? 0) * options.edgeBandThickness,
       ),
     }),
     { length, width },
@@ -506,7 +539,7 @@ function resolvePanelGrain(
   options: CutlistBuildOptions,
 ): CutlistPanel['grain'] {
   if (!options.globalGrain) return 'free';
-  const rule = options.panelGrainRules[panelRuleKey(itemKey, code)];
+  const rule = resolvePanelTemplateRule(options.panelGrainRules, itemKey, code);
   if (rule === 'any' || !rule) return options.grain;
   return rule;
 }
@@ -552,7 +585,7 @@ function edgeBandingDetails(
   panelWidth = 0,
 ): EdgeBandingDetails {
   const noBand = { material: 'No edge band', thickness: 0, code: '—', dimension: 0 };
-  const exactRule = options.panelEdgeBandingRules[panelRuleKey(itemKey, code)];
+  const exactRule = resolvePanelTemplateRule(options.panelEdgeBandingRules, itemKey, code);
   if (!exactRule && (edge === 'No edge band' || options.edgeBandingPreset === 'none'))
     return { L1: noBand, L2: noBand, W1: noBand, W2: noBand };
   if (!exactRule && edge === 'Polished edge') {
@@ -567,12 +600,23 @@ function edgeBandingDetails(
   const sides: EdgeBandSide[] = options.edgeBandingPreset === 'all'
     ? ['L1', 'L2', 'W1', 'W2']
     : options.edgeBandingPreset === 'lengths' ? ['L1', 'L2'] : ['W1', 'W2'];
+  const carcassColour =
+    options.outerLaminate || options.innerLaminate || options.edgeBandingMaterial;
+  const shutterColour =
+    options.shutterFinishSeparate && options.shutterLaminateOut
+      ? options.shutterLaminateOut
+      : carcassColour;
   const materials = { ...options.edgeBandingSideMaterials };
+  (['L1', 'L2', 'W1', 'W2'] as EdgeBandSide[]).forEach((side) => {
+    if (!materials[side] || materials[side] === 'edge band' || materials[side] === 'shutter edge band') {
+      materials[side] = side.startsWith('W') ? shutterColour : carcassColour;
+    }
+  });
   if (isSide && options.panelFitMode === 'outer-to-outer') {
-    materials.L1 = options.shutterEdgeBandMaterial || options.edgeBandingMaterial;
-    materials.L2 = options.shutterEdgeBandMaterial || options.edgeBandingMaterial;
-    materials.W1 = options.edgeBandingMaterial;
-    materials.W2 = options.edgeBandingMaterial;
+    materials.L1 = shutterColour;
+    materials.L2 = shutterColour;
+    materials.W1 = carcassColour;
+    materials.W2 = carcassColour;
   }
   return (['L1', 'L2', 'W1', 'W2'] as EdgeBandSide[]).reduce((result, side) => {
     const dimension = side.startsWith('L') ? panelLength : panelWidth;
