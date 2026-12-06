@@ -191,5 +191,5 @@ export function resizeCutlistPanel(
         };
     }
   }
-  return { ...next, machiningReviewed: false };
+  return next;
 }
