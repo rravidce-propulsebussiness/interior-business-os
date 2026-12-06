@@ -45,15 +45,22 @@ const PANEL_SIZE_FIELDS = [
 ] as const;
 
 const WORKSHOP_FIELDS = [
-  'deductions', 'edgeBandThicknessAffectsCutSize',
-  'edgeBandThickness', 'edgeBandingPreset', 'edgeBandingMaterial',
-  'edgeBandingSideMaterials', 'includeMachining', 'groovePreset',
-  'grooveDepth', 'grooveWidth', 'grooveOffset', 'minifixCamDiameter',
-  'minifixCamDepth', 'minifixCamEndOffset', 'minifixCamSideOffset',
-  'minifixConnectorDiameter', 'minifixConnectorDepth', 'dowelDiameter',
-  'dowelDepth', 'dowelEndOffset', 'holeEdgeOffset', 'hingeCupDiameter',
-  'hingeCupDepth', 'shelfPinDiameter', 'shelfPinDepth', 'system32Pitch',
-  'drawerWidthClearance', 'drawerRunnerClearance',
+  'deductions', 'laminateLibrary',
+  'innerLaminate', 'innerLaminateThickness', 'outerLaminate',
+  'outerLaminateThickness', 'shutterLaminateIn', 'shutterLaminateOut',
+  'shutterLaminateThickness', 'shutterFinishSeparate', 'laminateApplication',
+  'matchLaminateSides', 'plyThickness', 'backingThickness',
+  'backPanelThickness', 'backingMaterial', 'carcassMaterial', 'panelFitMode',
+  'edgeBandThickness', 'edgeBandThicknessAffectsCutSize', 'edgeBandingPreset',
+  'edgeBandingMaterial', 'edgeBandingSideMaterials', 'panelClearanceRules',
+  'panelEdgeBandingRules', 'panelGrainRules', 'panelGrooveRules',
+  'panelHoleRules', 'includeMachining', 'groovePreset', 'grooveDepth',
+  'grooveWidth', 'grooveOffset', 'minifixCamDiameter', 'minifixCamDepth',
+  'minifixCamEndOffset', 'minifixCamSideOffset', 'minifixConnectorDiameter',
+  'minifixConnectorDepth', 'dowelDiameter', 'dowelDepth', 'dowelEndOffset',
+  'holeEdgeOffset', 'hingeCupDiameter', 'hingeCupDepth', 'shelfPinDiameter',
+  'shelfPinDepth', 'system32Pitch', 'drawerWidthClearance',
+  'drawerRunnerClearance',
 ] as const satisfies readonly (keyof CutlistBuildOptions)[];
 
 function withWorkshopDefaults(
@@ -120,7 +127,7 @@ export function InteriorCutlistWorkspace({
   const [depth, setDepth] = useState(600);
   const [cabinetCount, setCabinetCount] = useState(1);
   const [buildOptions, setBuildOptions] = useState<CutlistBuildOptions>(
-    () => ({ ...resolveCutlistOptions(companyDefaults), panelFitMode: 'inner-to-inner' }),
+    () => resolveCutlistOptions(companyDefaults),
   );
   const [panels, setPanels] = useState<CutlistPanel[]>([]);
   const [unitDraft, setUnitDraft] = useState<CutlistPanel[]>([]);
@@ -200,39 +207,12 @@ export function InteriorCutlistWorkspace({
         setPanels(saved.panels);
       }
       if (saved?.buildOptions) {
-        setBuildOptions({
-          ...DEFAULT_CUTLIST_OPTIONS,
-          ...saved.buildOptions,
-          deductions: {
-            ...DEFAULT_CUTLIST_OPTIONS.deductions,
-            ...saved.buildOptions.deductions,
-          },
-          edgeBandingSideMaterials: {
-            ...DEFAULT_CUTLIST_OPTIONS.edgeBandingSideMaterials,
-            ...saved.buildOptions.edgeBandingSideMaterials,
-          },
-          panelClearanceRules: {
-            ...companyDefaults?.panelClearanceRules,
-            ...saved.buildOptions.panelClearanceRules,
-          },
-          panelGrainRules: {
-            ...companyDefaults?.panelGrainRules,
-            ...saved.buildOptions.panelGrainRules,
-          },
-          panelEdgeBandingRules: {
-            ...companyDefaults?.panelEdgeBandingRules,
-            ...saved.buildOptions.panelEdgeBandingRules,
-          },
-          panelGrooveRules: {
-            ...companyDefaults?.panelGrooveRules,
-            ...saved.buildOptions.panelGrooveRules,
-          },
-          panelHoleRules: {
-            ...companyDefaults?.panelHoleRules,
-            ...saved.buildOptions.panelHoleRules,
-          },
-          panelFitMode: 'inner-to-inner',
-        });
+        setBuildOptions(
+          withWorkshopDefaults(
+            resolveCutlistOptions(saved.buildOptions),
+            companyDefaults,
+          ),
+        );
       }
     } catch {
       // A corrupt browser draft should not block the cutlist.
