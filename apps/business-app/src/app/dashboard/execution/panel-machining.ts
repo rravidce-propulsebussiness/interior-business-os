@@ -17,11 +17,14 @@ export type MachiningPanel = Pick<
 >;
 
 export function panelOperations(panel: MachiningPanel) {
-  const counts: Record<string, number> = { M: 0, D: 0, S: 0, H: 0, P: 0, F: 0 };
+  type OperationPrefix = 'M' | 'D' | 'S' | 'H' | 'P' | 'F';
+  const counts: Record<OperationPrefix, number> = {
+    M: 0, D: 0, S: 0, H: 0, P: 0, F: 0,
+  };
   return (panel.machining ?? []).flatMap((op, index) => {
     if (op.type === 'groove') return [{ op, index, code: `G${++counts.F}` }];
     if (op.type !== 'drill') return [];
-    const prefix = /dowel/i.test(op.operation)
+    const prefix: OperationPrefix = /dowel/i.test(op.operation)
       ? 'D'
       : /minifix/i.test(op.operation)
         ? 'M'
@@ -32,7 +35,8 @@ export function panelOperations(panel: MachiningPanel) {
             : /screw|fitting/i.test(op.operation)
               ? 'S'
               : 'F';
-    return [{ op, index, code: `${prefix}${++counts[prefix]}` }];
+    counts[prefix] += 1;
+    return [{ op, index, code: `${prefix}${counts[prefix]}` }];
   });
 }
 
