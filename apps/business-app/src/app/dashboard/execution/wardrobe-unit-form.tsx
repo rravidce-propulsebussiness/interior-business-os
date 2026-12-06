@@ -281,14 +281,6 @@ export function WardrobeUnitForm({
             number('Glass thickness (mm)', 'glassThickness', { step: 0.1 })}
         </div>
       </Section>
-      <Section title="Materials from Cutlist Settings">
-        <p className="wardrobe-settings-summary">
-          Board thickness, laminate colours and thicknesses, panel fit, edge-band sides, deductions and machining positions come from Cutlist Settings.
-          <br />
-          {options.plyThickness} mm plywood · {options.backPanelThickness} mm back panel · {options.innerLaminate} inside · {options.outerLaminate} outside · {options.edgeBandThickness} mm edge band
-          {options.shutterFinishSeparate && <> · shutters: {options.shutterLaminateIn} / {options.shutterLaminateOut}</>}
-        </p>
-      </Section>
       <Section title="Shelves">
         <div className="unit-grid unit-grid-three">
           <Choice
