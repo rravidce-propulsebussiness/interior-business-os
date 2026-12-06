@@ -66,10 +66,10 @@ export function prepareMachiningDraft(panel: CutlistPanel): CutlistPanel {
 
 export function surfaceName(panel: MachiningPanel, surface: Surface) {
   if (surface === 'A')
-    return `Inside broad face (A) · ${panel.innerLaminate || 'unfinished'}`;
+    return `Inside face (Face A) · ${panel.innerLaminate || 'unfinished'}`;
   if (surface === 'B')
-    return `Outside broad face (B) · ${panel.outerLaminate || 'unfinished'}`;
-  return `Edge ${surface} · thickness side`;
+    return `Outside face (Face B) · ${panel.outerLaminate || 'unfinished'}`;
+  return surface === 'L1' ? 'Front long edge (L1) · thickness side' : surface === 'L2' ? 'Rear long edge (L2) · thickness side' : surface === 'W1' ? 'Left short edge (W1) · thickness side' : 'Right short edge (W2) · thickness side';
 }
 
 export function surfaceFrame(panel: MachiningPanel, surface: Surface) {
@@ -80,7 +80,7 @@ export function surfaceFrame(panel: MachiningPanel, surface: Surface) {
         x: panel.length,
         y: panel.width,
         depth: panel.thickness,
-        origin: surface === 'A' ? 'W1 × L1' : 'W1 × L2',
+        origin: surface === 'A' ? 'front-left corner (W1 × L1)' : 'rear-left corner (W1 × L2)',
         xLabel: 'Panel length',
         yLabel: 'Panel width',
       };
@@ -90,7 +90,7 @@ export function surfaceFrame(panel: MachiningPanel, surface: Surface) {
         x: panel.length,
         y: panel.thickness,
         depth: panel.width,
-        origin: `W1 × face B on ${surface}`,
+        origin: `outside face meets ${surfaceName(panel, surface)}`, 
         xLabel: 'Panel length',
         yLabel: 'Panel thickness',
       };
@@ -99,7 +99,7 @@ export function surfaceFrame(panel: MachiningPanel, surface: Surface) {
         x: panel.width,
         y: panel.thickness,
         depth: panel.length,
-        origin: `L1 × face B on ${surface}`,
+        origin: `front edge meets ${surfaceName(panel, surface)}`, 
         xLabel: 'Panel width',
         yLabel: 'Panel thickness',
       };
@@ -154,14 +154,18 @@ export function positionText(panel: MachiningPanel, op: MachiningOperation) {
   if (!op.surface) return 'Set entry face or edge';
   const size =
     op.type === 'groove'
-      ? `L ${op.length ?? '—'} · W ${op.grooveWidth ?? '—'}`
-      : `Ø ${op.diameter ?? '—'}`;
+      ? `Groove length ${op.length ?? '—'} mm · width ${op.grooveWidth ?? '—'} mm`
+      : `Hole diameter ${op.diameter ?? '—'} mm`;
   const frame = surfaceFrame(panel, op.surface);
+  const location =
+    op.type === 'groove'
+      ? `positioned ${op.x} mm along ${frame.xLabel.toLowerCase()} and ${op.y} mm in from the ${frame.yLabel.toLowerCase()} edge`
+      : `hole centre ${op.x} mm along ${frame.xLabel.toLowerCase()} and ${op.y} mm in from the ${frame.yLabel.toLowerCase()} edge`;
   const axis =
     op.type === 'groove'
-      ? ` · along panel ${op.grooveAxis === 'Y' ? 'width' : 'length'}`
+      ? ` · groove runs along panel ${op.grooveAxis === 'Y' ? 'width' : 'length'}`
       : '';
-  return `${op.surface} · ${frame.xLabel} ${op.x} mm · ${frame.yLabel} ${op.y} mm · ${size}${axis} · depth ${op.depth ?? '—'} mm · origin: ${frame.origin}`;
+  return `${surfaceName(panel, op.surface)} · ${location} · ${size}${axis} · depth ${op.depth ?? '—'} mm · zero point: ${frame.origin}`;
 }
 
 export function resizeCutlistPanel(
