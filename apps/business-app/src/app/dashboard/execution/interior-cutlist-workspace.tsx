@@ -16,7 +16,6 @@ import {
   cutlistDrawerPanels,
   cutlistShelfPanels,
   cutlistPanels,
-  DEFAULT_CUTLIST_OPTIONS,
   resolveCutlistOptions,
   type CutlistItemKey,
   type CutlistPanel,
