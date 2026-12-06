@@ -664,7 +664,7 @@ function shutterOptionsFor(options: CutlistBuildOptions) {
     innerLaminateThickness: options.shutterLaminateThickness,
     outerLaminateThickness: options.shutterLaminateThickness,
     matchLaminateSides: false,
-    edgeBandThickness: options.shutterEdgeBandThickness,
+    edgeBandThickness: options.edgeBandThickness,
     edgeBandingMaterial: options.shutterEdgeBandMaterial,
   });
 }
