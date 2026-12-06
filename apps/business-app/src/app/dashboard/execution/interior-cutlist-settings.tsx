@@ -507,7 +507,7 @@ export function InteriorCutlistSettings({
                   </div>
                   <div className="interior-panel-edge-grid">
                     {EDGE_SIDES.map((side) => {
-                      const savedMaterial = edgeRule[side]?.material;
+                      const savedMaterial = edgeRule[side]?.material ?? '';
                       const defaultMaterial = baseEdgeRule(options)[side].material;
                       const material = laminates.includes(savedMaterial) || savedMaterial === 'No edge band'
                         ? savedMaterial
