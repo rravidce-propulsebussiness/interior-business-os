@@ -17,18 +17,22 @@ export type MachiningPanel = Pick<
 >;
 
 export function panelOperations(panel: MachiningPanel) {
-  let holes = 0;
-  let dowels = 0;
-  let grooves = 0;
+  const counts: Record<string, number> = { M: 0, D: 0, S: 0, H: 0, P: 0, F: 0 };
   return (panel.machining ?? []).flatMap((op, index) => {
-    if (op.type === 'groove') return [{ op, index, code: `G${++grooves}` }];
-    if (op.type === 'drill' && /dowel/i.test(op.operation)) {
-      return [{ op, index, code: `D${++dowels}` }];
-    }
-    if (op.type === 'drill' && /minifix/i.test(op.operation)) {
-      return [{ op, index, code: `M${++holes}` }];
-    }
-    return [];
+    if (op.type === 'groove') return [{ op, index, code: `G${++counts.F}` }];
+    if (op.type !== 'drill') return [];
+    const prefix = /dowel/i.test(op.operation)
+      ? 'D'
+      : /minifix/i.test(op.operation)
+        ? 'M'
+        : /hinge/i.test(op.operation)
+          ? 'H'
+          : /shelf.?pin/i.test(op.operation)
+            ? 'P'
+            : /screw|fitting/i.test(op.operation)
+              ? 'S'
+              : 'F';
+    return [{ op, index, code: `${prefix}${++counts[prefix]}` }];
   });
 }
 
