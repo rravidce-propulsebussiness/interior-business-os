@@ -156,8 +156,12 @@ export function positionText(panel: MachiningPanel, op: MachiningOperation) {
     op.type === 'groove'
       ? `L ${op.length ?? '—'} · W ${op.grooveWidth ?? '—'}`
       : `Ø ${op.diameter ?? '—'}`;
-  const axis = op.type === 'groove' ? ` · along ${op.grooveAxis ?? 'X'}` : '';
-  return `${op.surface} · X ${op.x} Y ${op.y} · ${size}${axis} · D ${op.depth ?? '—'} mm · offsets from 0: ${surfaceFrame(panel, op.surface).origin}`;
+  const frame = surfaceFrame(panel, op.surface);
+  const axis =
+    op.type === 'groove'
+      ? ` · along panel ${op.grooveAxis === 'Y' ? 'width' : 'length'}`
+      : '';
+  return `${op.surface} · ${frame.xLabel} ${op.x} mm · ${frame.yLabel} ${op.y} mm · ${size}${axis} · depth ${op.depth ?? '—'} mm · origin: ${frame.origin}`;
 }
 
 export function resizeCutlistPanel(
