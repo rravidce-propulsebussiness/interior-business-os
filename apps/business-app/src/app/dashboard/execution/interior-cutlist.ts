@@ -793,6 +793,7 @@ export function createCutlistPanel(
     hardware: options.hardware,
     finish: options.finish,
     doorCount: options.doorCount,
+    machiningReviewed: true,
     hardwareItems: manufacturing.hardwareItems,
     machining: manufacturing.machining,
   };
@@ -1338,6 +1339,7 @@ export function cutlistPanels(
       hardware: options.hardware,
       finish: options.finish,
       doorCount: options.doorCount,
+      machiningReviewed: true,
       hardwareItems: manufacturing.hardwareItems,
       machining: manufacturing.machining,
     };
