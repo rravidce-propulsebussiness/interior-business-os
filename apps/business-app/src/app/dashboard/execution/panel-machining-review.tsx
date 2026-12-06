@@ -335,6 +335,65 @@ export function PanelMachiningReview({
           </div>
         </>
       )}
+      {onChange && (
+        <div className="interior-machining-add-actions">
+          <span>Add a hole or groove to this selected panel. New operations start on Face A and can be moved.</span>
+          <button
+            type="button"
+            className="boq-stage-outline"
+            onClick={() =>
+              onChange({
+                ...panel,
+                machiningReviewed: false,
+                machining: [
+                  ...panel.machining,
+                  {
+                    type: 'drill',
+                    operation: 'Custom screw / fitting hole',
+                    face: 'inside',
+                    surface: 'A',
+                    x: Math.round(panel.length / 2),
+                    y: Math.round(panel.width / 2),
+                    diameter: 5,
+                    depth: 13,
+                    tool: '5 mm drill',
+                  },
+                ],
+              })
+            }
+          >
+            ＋ Add hole
+          </button>
+          <button
+            type="button"
+            className="boq-stage-outline"
+            onClick={() =>
+              onChange({
+                ...panel,
+                machiningReviewed: false,
+                machining: [
+                  ...panel.machining,
+                  {
+                    type: 'groove',
+                    operation: 'Panel groove',
+                    face: 'inside',
+                    surface: 'A',
+                    grooveAxis: 'X',
+                    x: 60,
+                    y: Math.min(60, Math.round(panel.width / 2)),
+                    length: Math.max(0, panel.length - 120),
+                    grooveWidth: 4,
+                    depth: 8,
+                    tool: '4 mm grooving cutter',
+                  },
+                ],
+              })
+            }
+          >
+            ＋ Add groove
+          </button>
+        </div>
+      )}
       <div className="interior-machining-edges">
         {edges.map((edge) => (
           <span key={edge}>
