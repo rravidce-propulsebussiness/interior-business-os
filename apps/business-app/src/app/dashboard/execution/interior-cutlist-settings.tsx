@@ -332,6 +332,28 @@ export function InteriorCutlistSettings({
             <span>Outer laminate thickness (mm)</span>
             <input type="number" min="0" max="10" step="0.1" value={options.outerLaminateThickness} disabled={!canEdit} onChange={(event) => update('outerLaminateThickness', Math.max(0, Number(event.currentTarget.value)))} />
           </label>
+          <label className="interior-cutlist-rotation-toggle">
+            <input type="checkbox" checked={options.shutterFinishSeparate} disabled={!canEdit} onChange={(event) => update('shutterFinishSeparate', event.currentTarget.checked)} />
+            <span><strong>Use separate shutter laminate</strong><small>When enabled, shutter edge defaults use the selected shutter outside colour.</small></span>
+          </label>
+          {options.shutterFinishSeparate && <>
+            <label className="boq-stage-field">
+              <span>Shutter inner laminate</span>
+              <select value={options.shutterLaminateIn} disabled={!canEdit} onChange={(event) => update('shutterLaminateIn', event.currentTarget.value)}>
+                {laminates.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+            <label className="boq-stage-field">
+              <span>Shutter outer laminate</span>
+              <select value={options.shutterLaminateOut} disabled={!canEdit} onChange={(event) => update('shutterLaminateOut', event.currentTarget.value)}>
+                {laminates.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+            <label className="boq-stage-field">
+              <span>Shutter laminate thickness (mm)</span>
+              <input type="number" min="0" max="10" step="0.1" value={options.shutterLaminateThickness} disabled={!canEdit} onChange={(event) => update('shutterLaminateThickness', Math.max(0, Number(event.currentTarget.value)))} />
+            </label>
+          </>}
           <label className="boq-stage-field">
             <span>Plywood thickness (mm)</span>
             <input type="number" min="1" max="100" step="0.1" value={options.plyThickness} disabled={!canEdit} onChange={(event) => update('plyThickness', Math.max(1, Number(event.currentTarget.value)))} />
@@ -350,6 +372,14 @@ export function InteriorCutlistSettings({
               <option value="pre-cut">Paste first, then cut</option>
               <option value="post-cut">Cut first, then paste</option>
             </select>
+          </label>
+          <label className="boq-stage-field">
+            <span>Panel joint fit</span>
+            <select value={options.panelFitMode} disabled={!canEdit} onChange={(event) => update('panelFitMode', event.currentTarget.value as CutlistBuildOptions['panelFitMode'])}>
+              <option value="inner-to-inner">Inner-to-inner</option>
+              <option value="outer-to-outer">Outer-to-outer</option>
+            </select>
+            <small>Controls the default side for connector positions across the unit.</small>
           </label>
         </div>
         <div className="interior-cutlist-settings-subsection">
