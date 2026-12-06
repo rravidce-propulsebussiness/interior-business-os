@@ -1186,16 +1186,6 @@
   .interior-panel-rule-title { align-items: flex-start; }
 }
 
-.wardrobe-settings-summary {
-  margin: 0;
-  padding: 10px 12px;
-  border-left: 3px solid var(--cutlist-burgundy);
-  border-radius: 7px;
-  color: var(--cutlist-muted);
-  background: #fffaf7;
-  font-size: 12px;
-  line-height: 1.6;
-}
 .interior-panel-settings-from-rules {
   grid-column: 1 / -1;
   padding: 10px 12px;
