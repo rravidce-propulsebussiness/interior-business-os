@@ -526,7 +526,7 @@ export function InteriorCutlistWorkspace({
             W1: { ...row.edgeBanding.W1, dimension: panelWidth },
             W2: { ...row.edgeBanding.W2, dimension: panelWidth },
           },
-          machiningReviewed: changed ? false : row.machiningReviewed,
+          ...(changed ? { machiningReviewed: false } : {}),
         };
       }),
     );
