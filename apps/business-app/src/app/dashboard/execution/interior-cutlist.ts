@@ -217,6 +217,8 @@ export type PanelClearanceRule = {
   W: number;
   Lply: number;
   Wply: number;
+  Ledge?: number;
+  Wedge?: number;
 };
 
 export type CutlistDeductions = {
