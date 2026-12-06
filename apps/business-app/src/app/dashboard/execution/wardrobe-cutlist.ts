@@ -32,19 +32,10 @@ export type WardrobeEntry = {
   cornerRightWidth: number;
   cornerReturnDepth: number;
   cornerPostWidth: number;
-  fit: CutlistBuildOptions['panelFitMode'];
   opening: 'hinged' | 'sliding';
   doorType: 'Laminate' | 'Glass' | 'PU';
   doors: number;
   glassThickness: number;
-  ply: number;
-  backing: number;
-  inner: string;
-  outer: string;
-  carcassEdge: number;
-  shutterInner: string;
-  shutterOuter: string;
-  shutterEdge: number;
   shelves: WardrobeShelf[];
   drawerType: 'none' | 'full' | 'half';
   drawers: number;
@@ -68,23 +59,10 @@ export function wardrobeDefaults(
     cornerRightWidth: options.cornerRightWidth,
     cornerReturnDepth: options.cornerReturnDepth,
     cornerPostWidth: options.cornerPostWidth,
-    fit: options.panelFitMode,
     opening: 'hinged',
     doorType: 'Laminate',
     doors: 2,
     glassThickness: 6,
-    ply: options.plyThickness,
-    backing: options.backPanelThickness,
-    inner: options.innerLaminate,
-    outer: options.outerLaminate,
-    carcassEdge: options.edgeBandThickness,
-    shutterInner: options.shutterFinishSeparate
-      ? options.shutterLaminateIn
-      : options.innerLaminate,
-    shutterOuter: options.shutterFinishSeparate
-      ? options.shutterLaminateOut
-      : options.outerLaminate,
-    shutterEdge: options.shutterEdgeBandThickness,
     shelves: [],
     drawerType: 'none',
     drawers: 1,
@@ -96,13 +74,6 @@ export function wardrobeDefaults(
     fillers: [],
   };
 }
-
-const edgeSides = (material: string) => ({
-  L1: material,
-  L2: material,
-  W1: material,
-  W2: material,
-});
 
 export function generateWardrobePanels(
   item: CutlistItem,
@@ -122,23 +93,7 @@ export function generateWardrobePanels(
     cornerReturnDepth: entry.cornerReturnDepth,
     cornerPostWidth: entry.cornerPostWidth,
     cornerShutterCount: entry.doors,
-    panelFitMode: entry.fit,
     construction: 'box',
-    plyThickness: entry.ply,
-    backingThickness: entry.backing,
-    backPanelThickness: entry.backing,
-    innerLaminate: entry.inner,
-    outerLaminate: entry.outer,
-    matchLaminateSides: false,
-    edgeBandingMaterial: entry.outer,
-    edgeBandingSideMaterials: edgeSides(entry.outer),
-    edgeBandingPreset: entry.carcassEdge ? defaults.edgeBandingPreset : 'none',
-    edgeBandThickness: entry.carcassEdge,
-    shutterFinishSeparate: true,
-    shutterLaminateIn: entry.shutterInner,
-    shutterLaminateOut: entry.shutterOuter,
-    shutterEdgeBandThickness: entry.shutterEdge,
-    shutterEdgeBandMaterial: entry.shutterOuter,
     shutterSide: 'none',
     shutterCount: entry.doors,
     shutterRowCount: 1,
@@ -167,16 +122,14 @@ export function generateWardrobePanels(
       const laminate = entry.doorType === 'Laminate';
       const trim = {
         ...carcass,
-        matchLaminateSides: false,
-        innerLaminate: laminate ? entry.shutterInner : '',
-        outerLaminate: laminate ? entry.shutterOuter : '',
+        innerLaminate: laminate ? carcass.shutterLaminateIn : '',
+        outerLaminate: laminate ? carcass.shutterLaminateOut : '',
         innerLaminateThickness: laminate ? carcass.shutterLaminateThickness : 0,
         outerLaminateThickness: laminate ? carcass.shutterLaminateThickness : 0,
-        edgeBandThickness: entry.shutterEdge,
-        edgeBandingMaterial: entry.shutterOuter,
-        edgeBandingSideMaterials: edgeSides(entry.shutterOuter),
+        edgeBandThickness: carcass.edgeBandThickness,
+        edgeBandingMaterial: carcass.shutterLaminateOut,
         edgeBandingPreset:
-          laminate && entry.shutterEdge
+          laminate && carcass.edgeBandThickness
             ? ('all' as const)
             : glass
               ? ('all' as const)
@@ -284,7 +237,7 @@ export function generateWardrobePanels(
       entry.quantity,
       {
         ...carcass,
-        innerLaminate: entry.outer,
+        innerLaminate: carcass.outerLaminate,
         innerLaminateThickness: carcass.outerLaminateThickness,
         groovePreset: 'none',
       },
@@ -292,12 +245,9 @@ export function generateWardrobePanels(
     panel: `${position} skirting`,
   }));
   const fillerRows = entry.fillers.map((filler, index) => {
-    const shutterFinish = entry.doorType === 'Laminate';
-    const material = shutterFinish ? entry.shutterOuter : entry.outer;
-    const thickness = shutterFinish ? entry.shutterEdge : entry.carcassEdge;
-    const laminateThickness = shutterFinish
-      ? carcass.shutterLaminateThickness
-      : carcass.outerLaminateThickness;
+    const material = carcass.outerLaminate;
+    const thickness = carcass.edgeBandThickness;
+    const laminateThickness = carcass.outerLaminateThickness;
     const isTop = filler.position === 'Top';
     const panel = createCutlistPanel(
       item,
@@ -314,7 +264,6 @@ export function generateWardrobePanels(
         innerLaminateThickness: laminateThickness,
         outerLaminateThickness: laminateThickness,
         edgeBandingMaterial: material,
-        edgeBandingSideMaterials: edgeSides(material),
         edgeBandThickness: thickness,
         edgeBandingPreset: thickness ? 'all' : 'none',
         groovePreset: 'none',
