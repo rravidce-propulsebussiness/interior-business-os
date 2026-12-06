@@ -423,7 +423,6 @@ export function InteriorCutlistSettings({
             <span>Unit template</span>
             <select
               value={unitKey}
-              disabled={!canEdit}
               onChange={(event) => {
                 const next = event.currentTarget.value as CutlistItemKey;
                 const first = panelTemplatesFor(next)[0];
