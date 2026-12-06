@@ -793,7 +793,9 @@ export function createCutlistPanel(
     hardware: options.hardware,
     finish: options.finish,
     doorCount: options.doorCount,
-    machiningReviewed: true,
+    machiningReviewed:
+      resolvePanelTemplateRule(options.panelHoleRules, item.key, code) !== undefined ||
+      resolvePanelTemplateRule(options.panelGrooveRules, item.key, code) !== undefined,
     hardwareItems: manufacturing.hardwareItems,
     machining: manufacturing.machining,
   };
@@ -1339,7 +1341,9 @@ export function cutlistPanels(
       hardware: options.hardware,
       finish: options.finish,
       doorCount: options.doorCount,
-      machiningReviewed: true,
+      machiningReviewed:
+        resolvePanelTemplateRule(options.panelHoleRules, item.key, code) !== undefined ||
+        resolvePanelTemplateRule(options.panelGrooveRules, item.key, code) !== undefined,
       hardwareItems: manufacturing.hardwareItems,
       machining: manufacturing.machining,
     };
