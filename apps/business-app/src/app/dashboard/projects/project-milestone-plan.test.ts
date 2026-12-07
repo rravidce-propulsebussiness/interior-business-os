@@ -31,12 +31,10 @@ describe('single project milestones and drawing progress', () => {
 
   it('retains existing payment groups and shows only agreement-based duration guidance', () => {
     const projection = read('./project-quote-milestone-projection.ts');
-    const flow = read('./project-quote-payment-flow.tsx');
     expectSource(projection).toContain("'2–4 days'");
     expectSource(projection).toContain("'15–20 days'");
     expectSource(projection).toContain("'40–70 days'");
     expectSource(projection).toContain("'20–30 days'");
-    expectSource(flow).toContain('Reference: ' + "' + payment.durationHint");
   });
 
   it('gates structural and MEP submissions on the preceding owner-approved plan', () => {

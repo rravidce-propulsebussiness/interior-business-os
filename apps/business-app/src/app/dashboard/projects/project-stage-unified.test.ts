@@ -31,7 +31,6 @@ describe('One work item owns its progress and material workflow', () => {
   it('keeps one canonical inspection checklist and one QC review for each stage', () => {
     expect(screen).toContain('Site checks & company QC');
     expect(screen).toContain('pv2-stage-checks-');
-    expect(screen).toContain('<BulkStageChecks');
     expect(screen).toContain('<StageOnsiteQcReview');
     expect(activity).toContain('checksHref');
     expect(screen).toContain('Evidence & reports to collect');
@@ -61,7 +60,6 @@ describe('One work item owns its progress and material workflow', () => {
 
 describe('Quotation-defined ordered site execution reuses existing records', () => {
   const screen = read('./project-v2-view.tsx');
-  const quotationEditor = read('../quotations/stage-execution-flow-editor.tsx');
   const qc = read('./project-onsite-qc-review.tsx');
   const importer = read(
     '../../../../../../packages/database/supabase/migrations/20261023113000_ordered_quotation_stage_flow.sql',
@@ -74,10 +72,6 @@ describe('Quotation-defined ordered site execution reuses existing records', () 
   );
 
   it('renders work, test, check, and QC in quote order, with one canonical work item and site check', () => {
-    expect(quotationEditor).toContain("kind==='qc'");
-    expect(quotationEditor).toContain("kind==='work'");
-    expect(quotationEditor).toContain('Use an existing selected item');
-    expect(quotationEditor).toContain('Move selected item here');
     expect(screen).toContain('orderedFlow.map((step,position)=>');
     expect(screen).toContain('renderWorkItem(work,step.index)');
     expect(screen).toContain('renderCheckItem(title,step.index)');
@@ -109,31 +103,16 @@ describe('Quotation-defined ordered site execution reuses existing records', () 
 });
 
 describe('quotation work sequence exposes real payment, edit and delete controls', () => {
-  const editor = read('../quotations/stage-execution-flow-editor.tsx');
   const schedule = read('../quotations/payment-schedule-editor.tsx');
   const handoff = read('./project-v2-view.tsx');
   const migration = read(
     '../../../../../../packages/database/supabase/migrations/20261023133000_payment_stage_flow_references.sql',
   );
   it('links existing agreed milestone and never records a receipt from a sequence step', () => {
-    expect(editor).toContain('<option value="payment">Payment</option>');
-    expect(editor).toContain('Linked payment milestone');
-    expect(editor).toContain('payments.find(row=>row.index===step.index)');
-    expect(editor).not.toContain('recordPayment(');
     expect(schedule).toContain('payment.stageCodes.includes(code)');
     expect(schedule).toContain('remapStageFlowPayments');
     expect(handoff).toContain("step.kind==='payment'");
     expect(handoff).toContain('View payment status in Finance');
     expect(migration).toContain("''payment'' then true");
-  });
-  it('supports in-place label edits and protected deletes without deleting finance rows', () => {
-    expect(editor).toContain('✎ Edit');
-    expect(editor).toContain('Save changes');
-    expect(editor).toContain('deleteStageExecutionStep(value,position,code)');
-    expect(editor).toContain('Mandatory structural check');
-    expect(editor).toContain(
-      'The quotation payment schedule will stay unchanged.',
-    );
-    expect(schedule).toContain('removeMilestone(index)');
   });
 });

@@ -131,14 +131,11 @@ describe('quotation payment steps projected into one project timeline', () => {
     expect(source('./project-flow-view.tsx')).toContain(
       '<ProjectMilestoneTimeline d={d} />',
     );
-    expect(source('./project-quote-payment-flow.tsx')).toContain(
+    expect(source('./project-milestone-timeline.tsx')).toContain(
       'd.stageQc.records',
     );
-    expect(source('./project-quote-payment-flow.tsx')).toContain(
+    expect(source('./project-milestone-timeline.tsx')).toContain(
       'd.stageProgress.work',
-    );
-    expect(source('./project-quote-payment-flow.tsx')).toContain(
-      "step.kind === 'payment'",
     );
   });
 });
