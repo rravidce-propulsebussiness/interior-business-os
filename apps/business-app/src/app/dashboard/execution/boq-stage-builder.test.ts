@@ -631,7 +631,7 @@ describe('shared compact work editors', () => {
 });
 
 describe('floor-wise column cutting editor', () => {
-  it('displays inherited grades, editable BBS dimensions and a zero-purchase cutting plan', () => {
+  it('shows inherited grades and cut quantities even when offcuts cover the order', () => {
     const html = renderToStaticMarkup(
       createElement(BoqStageBuilder, {
         ...base,
@@ -671,7 +671,15 @@ describe('floor-wise column cutting editor', () => {
             section: 'Foundation',
             kind: 'quote-columns',
             inputs: {},
-            notes: 'C1-G1: 7265 mm × 8 nos',
+            columnCuts: [
+              {
+                stage: 0,
+                mark: 'C1-G1',
+                diameter: 12,
+                lengthMm: 7265,
+                count: 8,
+              },
+            ],
             outputs: [
               {
                 name: '12 mm TMT',
@@ -698,7 +706,7 @@ describe('floor-wise column cutting editor', () => {
     expect(html).not.toContain('Linked footing type');
     expect(html).not.toContain('Calculated lap &amp; ring lengths');
     expect(html).toMatch(/aria-label="Cross-ties per ring"[^>]*value="0"/);
-    expect(html).toContain('7265 mm');
+    expect(html).toContain('<td>7265</td>');
     expect(html).toContain('0 new rods');
   });
 });
@@ -912,6 +920,7 @@ it('includes provisional main steel in BOQ totals and distinguishes allowances f
           kind: 'quote-columns',
           name: 'Foundation columns',
           inputs: {},
+          notes: 'DETAILED-COLUMN-FORMULA-NARRATIVE',
           outputs: [
             {
               name: '16 mm TMT',
@@ -951,7 +960,11 @@ it('includes provisional main steel in BOQ totals and distinguishes allowances f
   expect(html).toContain('Foundation column steel quantity allowances');
   expect(html).toContain('Length allowance per piece (mm)');
   expect(html).toContain('BOQ formula allowance');
-  expect(html).toContain('Layout calculation details — informational');
+  expect(html).toContain('<summary>Cut quantities</summary>');
+  expect(html).not.toContain('Cutting quantities &amp; formula notes');
+  expect(html).not.toContain('Layout calculation details — informational');
+  expect(html).not.toContain('DETAILED-COLUMN-FORMULA-NARRATIVE');
+  expect(html).not.toContain('splice positions remain unresolved.');
   expect(html).not.toContain('Column checks — action needed');
   expect(html).toContain('Total Stage Cost');
   expect(html).not.toContain('main steel pending');

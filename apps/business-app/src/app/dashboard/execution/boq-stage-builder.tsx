@@ -2711,36 +2711,16 @@ export function BoqStageBuilder(props: Props) {
                     foundEntries.map((entry) => [entry.line.id, entry.line]),
                   ).values(),
                 ]
-                  .filter((line) => line.notes || line.columnCuts?.length)
-                  .map((line) => (
-                    <BoqAdvanced
-                      key={line.id}
-                      label="Cutting quantities & formula notes"
-                    >
-                      <div style={{ whiteSpace: 'pre-line' }}>{line.notes}</div>
-                      {line.issues?.some((issue) =>
-                        issue.code.endsWith('_lap_estimate'),
-                      ) && (
-                        <details>
-                          <summary>
-                            Layout calculation details — informational
-                          </summary>
-                          {line.issues
-                            .filter((issue) =>
-                              issue.code.endsWith('_lap_estimate'),
-                            )
-                            .map((issue, index) => (
-                              <p key={index}>
-                                <strong>{issue.column}</strong>: {issue.message}
-                              </p>
-                            ))}
-                        </details>
-                      )}
-                      {Boolean(line.columnCuts?.length) && (
+                  .flatMap((line) => {
+                    const cuts = line.columnCuts;
+                    if (!cuts?.length) return [];
+                    const hasAllowances = cuts.some((cut) => cut.estimated);
+                    return (
+                      <BoqAdvanced key={line.id} label="Cut quantities">
                         <div className="boq-volume-scroll">
                           <table
                             className="boq-volume-table"
-                            aria-label={`${line.section} column ${line.columnCuts?.some((cut) => cut.estimated) ? 'steel quantity allowances' : 'bar bending schedule'}`}
+                            aria-label={`${line.section} column ${hasAllowances ? 'steel quantity allowances' : 'bar bending schedule'}`}
                           >
                             <thead>
                               <tr>
@@ -2748,18 +2728,16 @@ export function BoqStageBuilder(props: Props) {
                                 <th>Diameter</th>
                                 <th>Pieces</th>
                                 <th>
-                                  {line.columnCuts?.some((cut) => cut.estimated)
+                                  {hasAllowances
                                     ? 'Length allowance per piece (mm)'
                                     : 'Cut per piece (mm)'}
                                 </th>
-                                <th>Total cut (m)</th>
-                                {line.columnCuts?.some(
-                                  (cut) => cut.estimated,
-                                ) && <th>Basis</th>}
+                                <th>Total length (m)</th>
+                                {hasAllowances && <th>Basis</th>}
                               </tr>
                             </thead>
                             <tbody>
-                              {line.columnCuts?.map((cut, i) => (
+                              {cuts.map((cut, i) => (
                                 <tr key={i}>
                                   <td>{cut.mark}</td>
                                   <td>{cut.diameter} mm</td>
@@ -2768,9 +2746,7 @@ export function BoqStageBuilder(props: Props) {
                                   <td>
                                     {number((cut.count * cut.lengthMm) / 1000)}
                                   </td>
-                                  {line.columnCuts?.some(
-                                    (cut) => cut.estimated,
-                                  ) && (
+                                  {hasAllowances && (
                                     <td>
                                       {cut.estimated
                                         ? 'BOQ formula allowance'
@@ -2782,9 +2758,9 @@ export function BoqStageBuilder(props: Props) {
                             </tbody>
                           </table>
                         </div>
-                      )}
-                    </BoqAdvanced>
-                  ))}
+                      </BoqAdvanced>
+                    );
+                  })}
               <div className="boq-volume-scroll">
                 <table
                   className="boq-volume-table boq-cost-table"
@@ -2854,7 +2830,7 @@ export function BoqStageBuilder(props: Props) {
                                 {entry.output.order && (
                                   <small>{entry.output.order}</small>
                                 )}
-                                {entry.output.material === 'steel' && (
+                                {!isColumns && entry.output.material === 'steel' && (
                                   <small>
                                     Quantities include the selected lap and hook
                                     allowances. Splice positions and bend
@@ -3411,28 +3387,19 @@ export function BoqStageBuilder(props: Props) {
       </button>
       {showReview && (
         <div className="boq-premium-details">
-          <BoqAdvanced label="Calculation notes">
-            {props.lines.some((line) =>
+          {editing?.category !== 'columns' &&
+            props.lines.some((line) =>
               line.outputs.some((output) =>
                 output.source?.includes('Shared steel cutting'),
               ),
             ) && (
-              <p role="status">
-                Steel orders reuse compatible offcuts across members and later
-                floors. Lap and anchorage allowances remain included.
-              </p>
+              <BoqAdvanced label="Calculation notes">
+                <p role="status">
+                  Steel orders reuse compatible offcuts across members and later
+                  floors. Lap and anchorage allowances remain included.
+                </p>
+              </BoqAdvanced>
             )}
-            {props.lines.some(
-              (line) =>
-                (guidedStep >= 12 || line.section === activeTab) &&
-                line.columnCuts?.some((cut) => cut.estimated),
-            ) && (
-              <p role="status">
-                Main-steel quantity and cost include formula allowances.
-                Splice-layout notes are separate from the BOQ estimate.
-              </p>
-            )}
-          </BoqAdvanced>
           <h4>Measurement & Rate Review</h4>
           <ColumnIssuesPanel
             issues={columnIssues}
