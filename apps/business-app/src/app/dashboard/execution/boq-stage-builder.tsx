@@ -2061,6 +2061,13 @@ export function BoqStageBuilder(props: Props) {
                   + Add plinth beam type
                 </button>
               </div>
+              <p>
+                Enter continuous beam runs; end anchorage is added once at each
+                end. Main-bar anchorage and stock-join laps follow the selected
+                concrete and steel grades. Stirrups use the entered spacing,
+                centreline perimeter and two hook tails. These are BOQ cutting
+                allowances; exact bend-radius corrections are not included.
+              </p>
               {plinthRows.map((beam, bi) => (
                 <section className="boq-stage-subcard" key={bi}>
                   <div className="boq-stage-subhead">
