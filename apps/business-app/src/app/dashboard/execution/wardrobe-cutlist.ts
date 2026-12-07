@@ -206,7 +206,7 @@ export function generateWardrobePanels(
         shelf.kind === 'fixed'
           ? panel.machining.filter((op) => !op.operation.includes('Shelf pin'))
           : panel.machining.filter(
-              (op) => !/minifix|shelf pin/i.test(op.operation),
+              (op) => !/minifix|dowel|shelf pin/i.test(op.operation),
             ),
     };
   });
