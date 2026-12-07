@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { reuseStructuralSteel, steelPieces } from './steel-stock-procurement';
-import { generateQuotationBoq } from './construction-boq';
+import { generateQuotationBoq, type GeneratedLine } from './construction-boq';
 import { calculateSftEstimate } from './sft-quotation';
 
+// A generated BOQ line, as the BOQ workspace passes it, trimmed to the fields
+// shared procurement reads; its outputs carry rods, weights and order.
 const line = (
   section: string,
   diameter: number,
@@ -10,7 +12,7 @@ const line = (
   count = 1,
   stockLengthMm = 12000,
   steelCutLossMm = 0,
-) => ({
+): Pick<GeneratedLine, 'section' | 'outputs'> => ({
   section,
   outputs: [
     {
