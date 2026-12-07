@@ -175,16 +175,14 @@ export function automaticColumnBbs(input: {
     col.tieDia,
     bars,
   );
-  if (cross) {
-    defaults.crossTieCount = cross.count;
+  // Cross-ties are a specified reinforcement item, never inferred from bar count.
+  defaults.crossTieCount = 0;
+  defaults.crossTieCutLengthMm = 0;
+  if ((override.crossTieCount ?? 0) > 0 && cross)
     defaults.crossTieCutLengthMm = cross.cutLengthMm;
-    if (override.crossTieCount === undefined && cross.count > 0)
-      notes.push(
-        `Cross-ties estimated from a symmetric perimeter layout (${cross.widthBars} / ${cross.depthBars} bars per opposite face); longest tie cut used for procurement. Confirm actual bar positions.`,
-      );
-  } else
+  if (override.crossTieCount === undefined)
     notes.push(
-      'Cross-tie layout cannot be inferred; enter the drawing arrangement.',
+      'Cross-ties not specified; excluded from BOQ. Enter count and cutting detail where required by the reinforcement drawing.',
     );
   // A manual count without a drawing length uses a conservative section span.
   if (

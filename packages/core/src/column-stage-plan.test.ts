@@ -637,6 +637,13 @@ describe('entered column ring spacing for BOQ takeoff', () => {
       longerLap.cuts
         .filter((c) => c.mark.endsWith('-X'))
         .reduce((n, c) => n + c.count, 0),
+    ).toBe(0);
+    column.bbs = { ...column.bbs, crossTieCount: 1 };
+    const specified = planColumnStage(data, column, { quantityEstimate: true });
+    expect(
+      specified.cuts
+        .filter((c) => c.mark.endsWith('-X'))
+        .reduce((n, c) => n + c.count, 0),
     ).toBe(13 * column.count);
   });
   it.each([
