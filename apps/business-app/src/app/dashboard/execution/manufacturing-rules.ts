@@ -3,7 +3,16 @@ import type { CutlistBuildOptions, PanelHoleRule } from './interior-cutlist';
 export type MachiningOperation = {
   type: 'drill' | 'groove' | 'routing';
   operation: string;
-  face: 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom' | 'inside' | 'outside' | 'edge';
+  face:
+    | 'front'
+    | 'back'
+    | 'left'
+    | 'right'
+    | 'top'
+    | 'bottom'
+    | 'inside'
+    | 'outside'
+    | 'edge';
   x: number;
   y: number;
   diameter?: number;
@@ -32,12 +41,14 @@ function panelTemplateRule<T>(
 ): T | undefined {
   const prefix = itemKey + ':';
   const exactKey = prefix + code;
-  if (Object.prototype.hasOwnProperty.call(rules, exactKey)) return rules[exactKey];
+  if (Object.prototype.hasOwnProperty.call(rules, exactKey))
+    return rules[exactKey];
   return Object.entries(rules)
-    .filter(([key]) =>
-      key.startsWith(prefix) &&
-      key.endsWith('*') &&
-      (prefix + code).startsWith(key.slice(0, -1)),
+    .filter(
+      ([key]) =>
+        key.startsWith(prefix) &&
+        key.endsWith('*') &&
+        (prefix + code).startsWith(key.slice(0, -1)),
     )
     .sort(([left], [right]) => right.length - left.length)[0]?.[1];
 }
@@ -368,9 +379,15 @@ export function manufacturingForPanel(
         let x = alongEdge;
         let y = rule.offsetFromEdge;
         if (rule.edge === 'bottom') {
-          y = rule.surface === 'A' ? width - rule.offsetFromEdge : rule.offsetFromEdge;
+          y =
+            rule.surface === 'A'
+              ? width - rule.offsetFromEdge
+              : rule.offsetFromEdge;
         } else if (rule.edge === 'top') {
-          y = rule.surface === 'A' ? rule.offsetFromEdge : width - rule.offsetFromEdge;
+          y =
+            rule.surface === 'A'
+              ? rule.offsetFromEdge
+              : width - rule.offsetFromEdge;
         } else if (rule.edge === 'left') {
           x = rule.offsetFromEdge;
           y = alongEdge;
@@ -420,7 +437,12 @@ export function manufacturingForPanel(
         operation.type === 'groove' &&
         (options.includeMachining || operation.operation === 'Panel groove'),
     );
-    machining.splice(0, machining.length, ...configuredOperations, ...retainedGrooves);
+    machining.splice(
+      0,
+      machining.length,
+      ...configuredOperations,
+      ...retainedGrooves,
+    );
     hardwareItems.splice(0, hardwareItems.length, ...configuredHardware);
   } else if (panelGrooveRule && !options.includeMachining) {
     const retainedGrooves = machining.filter(

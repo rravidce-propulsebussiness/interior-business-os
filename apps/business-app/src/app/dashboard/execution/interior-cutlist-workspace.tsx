@@ -33,8 +33,18 @@ import {
 import { buildFactoryLabels } from './factory-labels';
 import { WardrobeUnitForm } from './wardrobe-unit-form';
 import { PanelSizeInput } from './panel-size-input';
-import { MachiningCallouts, PanelMachiningReview } from './panel-machining-review';
-import { machiningNeedsReview, panelOperations, positionText, prepareMachiningDraft, resizeCutlistPanel, surfaceName } from './panel-machining';
+import {
+  MachiningCallouts,
+  PanelMachiningReview,
+} from './panel-machining-review';
+import {
+  machiningNeedsReview,
+  panelOperations,
+  positionText,
+  prepareMachiningDraft,
+  resizeCutlistPanel,
+  surfaceName,
+} from './panel-machining';
 
 const STORAGE_KEY = 'business-os-interior-cutlist-v1';
 const PANEL_SIZE_FIELDS = [
@@ -44,21 +54,55 @@ const PANEL_SIZE_FIELDS = [
 ] as const;
 
 const WORKSHOP_FIELDS = [
-  'deductions', 'laminateLibrary',
-  'innerLaminate', 'innerLaminateThickness', 'outerLaminate',
-  'outerLaminateThickness', 'shutterLaminateIn', 'shutterLaminateOut',
-  'shutterLaminateThickness', 'shutterFinishSeparate', 'laminateApplication',
-  'matchLaminateSides', 'plyThickness', 'backingThickness',
-  'backPanelThickness', 'backingMaterial', 'carcassMaterial', 'panelFitMode',
-  'edgeBandThickness', 'edgeBandThicknessAffectsCutSize', 'edgeBandingPreset',
-  'edgeBandingMaterial', 'edgeBandingSideMaterials', 'panelClearanceRules',
-  'panelEdgeBandingRules', 'panelGrainRules', 'panelGrooveRules',
-  'panelHoleRules', 'includeMachining', 'groovePreset', 'grooveDepth',
-  'grooveWidth', 'grooveOffset', 'minifixCamDiameter', 'minifixCamDepth',
-  'minifixCamEndOffset', 'minifixCamSideOffset', 'minifixConnectorDiameter',
-  'minifixConnectorDepth', 'dowelDiameter', 'dowelDepth', 'dowelEndOffset',
-  'holeEdgeOffset', 'hingeCupDiameter', 'hingeCupDepth', 'shelfPinDiameter',
-  'shelfPinDepth', 'system32Pitch', 'drawerWidthClearance',
+  'deductions',
+  'laminateLibrary',
+  'innerLaminate',
+  'innerLaminateThickness',
+  'outerLaminate',
+  'outerLaminateThickness',
+  'shutterLaminateIn',
+  'shutterLaminateOut',
+  'shutterLaminateThickness',
+  'shutterFinishSeparate',
+  'laminateApplication',
+  'matchLaminateSides',
+  'plyThickness',
+  'backingThickness',
+  'backPanelThickness',
+  'backingMaterial',
+  'carcassMaterial',
+  'panelFitMode',
+  'edgeBandThickness',
+  'edgeBandThicknessAffectsCutSize',
+  'edgeBandingPreset',
+  'edgeBandingMaterial',
+  'edgeBandingSideMaterials',
+  'panelClearanceRules',
+  'panelEdgeBandingRules',
+  'panelGrainRules',
+  'panelGrooveRules',
+  'panelHoleRules',
+  'includeMachining',
+  'groovePreset',
+  'grooveDepth',
+  'grooveWidth',
+  'grooveOffset',
+  'minifixCamDiameter',
+  'minifixCamDepth',
+  'minifixCamEndOffset',
+  'minifixCamSideOffset',
+  'minifixConnectorDiameter',
+  'minifixConnectorDepth',
+  'dowelDiameter',
+  'dowelDepth',
+  'dowelEndOffset',
+  'holeEdgeOffset',
+  'hingeCupDiameter',
+  'hingeCupDepth',
+  'shelfPinDiameter',
+  'shelfPinDepth',
+  'system32Pitch',
+  'drawerWidthClearance',
   'drawerRunnerClearance',
 ] as const satisfies readonly (keyof CutlistBuildOptions)[];
 
@@ -125,8 +169,8 @@ export function InteriorCutlistWorkspace({
   const [height, setHeight] = useState(2100);
   const [depth, setDepth] = useState(600);
   const [cabinetCount, setCabinetCount] = useState(1);
-  const [buildOptions, setBuildOptions] = useState<CutlistBuildOptions>(
-    () => resolveCutlistOptions(companyDefaults),
+  const [buildOptions, setBuildOptions] = useState<CutlistBuildOptions>(() =>
+    resolveCutlistOptions(companyDefaults),
   );
   const [panels, setPanels] = useState<CutlistPanel[]>([]);
   const [unitDraft, setUnitDraft] = useState<CutlistPanel[]>([]);
@@ -136,11 +180,24 @@ export function InteriorCutlistWorkspace({
     () => withWorkshopDefaults(buildOptions, companyDefaults),
     [buildOptions, companyDefaults],
   );
-  const unitSource = JSON.stringify([itemKey, width, height, depth, cabinetCount, generationOptions]);
+  const unitSource = JSON.stringify([
+    itemKey,
+    width,
+    height,
+    depth,
+    cabinetCount,
+    generationOptions,
+  ]);
   const draftOutdated = unitDraft.length > 0 && draftSource !== unitSource;
-  const draftInvalid = unitDraft.some(({ length, width, quantity }) =>
-    length <= 0 || length > 100000 || width <= 0 || width > 100000 ||
-    !Number.isInteger(quantity) || quantity <= 0 || quantity > 10000,
+  const draftInvalid = unitDraft.some(
+    ({ length, width, quantity }) =>
+      length <= 0 ||
+      length > 100000 ||
+      width <= 0 ||
+      width > 100000 ||
+      !Number.isInteger(quantity) ||
+      quantity <= 0 ||
+      quantity > 10000,
   );
   const selectedDraft = unitDraft.find((panel) => panel.id === selectedDraftId);
   const showProduction = !linkedCutlist || panels.length > 0;
@@ -218,6 +275,7 @@ export function InteriorCutlistWorkspace({
     } finally {
       setDraftLoaded(true);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Loads the saved draft once per storage key, draft and project list.
   }, [storageKey, initialDraft, projectChoices]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
@@ -308,7 +366,13 @@ export function InteriorCutlistWorkspace({
   };
   const chooseItem = (key: CutlistItemKey) => {
     if (key === itemKey) return;
-    if (unitDraft.length && !window.confirm('Discard the current panel draft and choose another unit?')) return;
+    if (
+      unitDraft.length &&
+      !window.confirm(
+        'Discard the current panel draft and choose another unit?',
+      )
+    )
+      return;
     setUnitDraft([]);
     setSelectedDraftId('');
     setCabinetCount(1);
@@ -325,7 +389,15 @@ export function InteriorCutlistWorkspace({
     setSelectedDraftId(draft[0]?.id ?? '');
   };
   const generatePanels = () => {
-    if (!canCreate || !itemKey || itemKey === 'wardrobe' || width <= 0 || height <= 0 || depth <= 0) return;
+    if (
+      !canCreate ||
+      !itemKey ||
+      itemKey === 'wardrobe' ||
+      width <= 0 ||
+      height <= 0 ||
+      depth <= 0
+    )
+      return;
     setGeneratedPanels([
       ...cutlistPanels(
         item,
@@ -354,7 +426,8 @@ export function InteriorCutlistWorkspace({
     ]);
   };
   const addItem = () => {
-    if (!canCreate || !unitDraft.length || draftOutdated || draftInvalid) return;
+    if (!canCreate || !unitDraft.length || draftOutdated || draftInvalid)
+      return;
     setPanels((current) => [...current, ...unitDraft]);
     setUnitDraft([]);
     setSelectedDraftId('');
@@ -367,7 +440,14 @@ export function InteriorCutlistWorkspace({
     const length = Number(data.get('length'));
     const width = Number(data.get('width'));
     const quantity = Number(data.get('quantity'));
-    if (!canCreate || !name || ![length, width, quantity].every((value) => Number.isFinite(value) && value >= 1)) return;
+    if (
+      !canCreate ||
+      !name ||
+      ![length, width, quantity].every(
+        (value) => Number.isFinite(value) && value >= 1,
+      )
+    )
+      return;
     const panel = createCutlistPanel(
       item,
       'Custom panel',
@@ -388,9 +468,7 @@ export function InteriorCutlistWorkspace({
   ) => {
     setPanels((current) =>
       current.map((panel) =>
-        panel.id === id
-          ? resizeCutlistPanel(panel, field, value)
-          : panel,
+        panel.id === id ? resizeCutlistPanel(panel, field, value) : panel,
       ),
     );
   };
@@ -427,13 +505,19 @@ export function InteriorCutlistWorkspace({
   const machiningDetails = useMemo(
     () =>
       panels.flatMap((panel) => {
-        const reviewedEntries = new Map(panelOperations(panel).map(({ index, code }) => [index, code]));
+        const reviewedEntries = new Map(
+          panelOperations(panel).map(({ index, code }) => [index, code]),
+        );
         return (panel.machining ?? []).map((operation, index) => ({
           ...operation,
           operationCode: reviewedEntries.get(index),
           pending: reviewedEntries.has(index) && machiningNeedsReview(panel),
-          surfaceLabel: operation.surface ? surfaceName(panel, operation.surface) : operation.face,
-          position: operation.surface ? positionText(panel, operation) : `X ${operation.x} · Y ${operation.y} mm`,
+          surfaceLabel: operation.surface
+            ? surfaceName(panel, operation.surface)
+            : operation.face,
+          position: operation.surface
+            ? positionText(panel, operation)
+            : `X ${operation.x} · Y ${operation.y} mm`,
           panelCode: panel.code,
           panelName: panel.panel,
           quantity: panel.quantity,
@@ -589,59 +673,61 @@ export function InteriorCutlistWorkspace({
             </div>
           )}
         </div>
-        {!linkedCutlist && <div className="interior-cutlist-actions">
-          <button
-            className="erp-button"
-            type="button"
-            onClick={saveProject}
-            disabled={!canCreate || !projectName.trim()}
-          >
-            Save prepared cutlist
-          </button>
-          <Link className="erp-button" href="/dashboard/execution/cutlist">
-            Projects
-          </Link>
-          {onSave && (
+        {!linkedCutlist && (
+          <div className="interior-cutlist-actions">
             <button
+              className="erp-button"
               type="button"
-              className="erp-button interior-hub-primary"
-              disabled={!canCreate || saving || !draftLoaded}
-              onClick={() => void saveProject()}
+              onClick={saveProject}
+              disabled={!canCreate || !projectName.trim()}
             >
-              {saving ? 'Saving…' : 'Save Project'}
+              Save prepared cutlist
             </button>
-          )}
-          <Link
-            className="erp-button"
-            href="/dashboard/execution/cutlist/settings"
-          >
-            Cutlist settings
-          </Link>
-          <button
-            className="erp-button"
-            type="button"
-            onClick={exportCsv}
-            disabled={!panels.length}
-          >
-            Export CSV
-          </button>
-          <button
-            className="erp-button"
-            type="button"
-            onClick={printCutlist}
-            disabled={!panels.length}
-          >
-            Print factory cutlist
-          </button>
-          <button
-            className="erp-button"
-            type="button"
-            onClick={printLabels}
-            disabled={!factoryLabels.length}
-          >
-            Print small labels
-          </button>
-        </div>}
+            <Link className="erp-button" href="/dashboard/execution/cutlist">
+              Projects
+            </Link>
+            {onSave && (
+              <button
+                type="button"
+                className="erp-button interior-hub-primary"
+                disabled={!canCreate || saving || !draftLoaded}
+                onClick={() => void saveProject()}
+              >
+                {saving ? 'Saving…' : 'Save Project'}
+              </button>
+            )}
+            <Link
+              className="erp-button"
+              href="/dashboard/execution/cutlist/settings"
+            >
+              Cutlist settings
+            </Link>
+            <button
+              className="erp-button"
+              type="button"
+              onClick={exportCsv}
+              disabled={!panels.length}
+            >
+              Export CSV
+            </button>
+            <button
+              className="erp-button"
+              type="button"
+              onClick={printCutlist}
+              disabled={!panels.length}
+            >
+              Print factory cutlist
+            </button>
+            <button
+              className="erp-button"
+              type="button"
+              onClick={printLabels}
+              disabled={!factoryLabels.length}
+            >
+              Print small labels
+            </button>
+          </div>
+        )}
       </header>
       {saveMessage && (
         <p role="status" className="interior-save-message">
@@ -726,310 +812,432 @@ export function InteriorCutlistWorkspace({
               </div>
             </>
           )}
-          <div className={itemKey ? 'unit-workbench unit-workbench-active' : 'unit-workbench'}>
+          <div
+            className={
+              itemKey
+                ? 'unit-workbench unit-workbench-active'
+                : 'unit-workbench'
+            }
+          >
             <div className="unit-workbench-rail">
               <section className="unit-workbench-card">
-                <button type="button" className="boq-guided-primary unit-start" aria-expanded={unitPickerOpen}
-                  onClick={() => setUnitPickerOpen((open) => !open)} disabled={!canCreate}>＋ Add Unit</button>
-              </section>
-              {unitPickerOpen && <section className="unit-workbench-card">
-                <div className="unit-card-heading">
-                  <h2>Choose unit</h2>
-                  {!itemKey && <button className="boq-stage-outline" type="button" onClick={() => setSinglePanelOpen(true)}>＋ Add Panel</button>}
-                </div>
-                <div className="unit-picker">
-                  {CUTLIST_ITEMS.map((entry) => (
-                    <button key={entry.key} className="boq-stage-outline" type="button"
-                      aria-pressed={entry.key === itemKey} onClick={() => chooseItem(entry.key)}>{entry.label}</button>
-                  ))}
-                </div>
-              </section>}
-              {singlePanelOpen && <form className="unit-workbench-card" onSubmit={(event) => {
-                event.preventDefault();
-                addSinglePanel(new FormData(event.currentTarget));
-              }}>
-                <div className="unit-card-heading"><h2>Add Panel</h2></div>
-                <div className="unit-grid unit-panel-fields">
-                  <label className="unit-field">Name<input autoFocus name="name" required maxLength={160} /></label>
-                  <label className="unit-field">Length (mm)<input name="length" type="number" required min="1" /></label>
-                  <label className="unit-field">Width (mm)<input name="width" type="number" required min="1" /></label>
-                  <label className="unit-field">Qty<input name="quantity" type="number" required min="1" /></label>
-                </div>
-                <div className="unit-panel-actions">
-                  <button type="button" className="boq-stage-outline" onClick={() => setSinglePanelOpen(false)}>Cancel</button>
-                  <button type="submit" className="boq-guided-primary" disabled={!canCreate}>Add Panel</button>
-                </div>
-              </form>}
-            </div>
-            {itemKey && <section className="unit-workbench-card unit-workbench-editor">
-              <div className="unit-card-heading">
-                <h2>{item.label}</h2>
-                <button className="boq-stage-outline" type="button" aria-expanded={singlePanelOpen} onClick={() => setSinglePanelOpen((open) => !open)}>＋ Add Panel</button>
-              </div>
-              {itemKey === 'wardrobe' ? <WardrobeUnitForm
-                item={item}
-                options={generationOptions}
-                canCreate={canCreate}
-                hasDraft={unitDraft.length > 0}
-                onChange={() => setDraftSource('')}
-                onGenerate={setGeneratedPanels}
-              /> : <>
-          <div className="interior-cutlist-fields">
-            <label className="boq-stage-field">
-              <span>Width (mm)</span>
-              <input
-                type="number"
-                min="1"
-                value={width}
-                onChange={(event) => setWidth(Number(event.target.value))}
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Height (mm)</span>
-              <input
-                type="number"
-                min="1"
-                value={height}
-                onChange={(event) => setHeight(Number(event.target.value))}
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Depth (mm)</span>
-              <input
-                type="number"
-                min="1"
-                value={depth}
-                onChange={(event) => setDepth(Number(event.target.value))}
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Cabinet quantity</span>
-              <input
-                type="number"
-                min="1"
-                value={cabinetCount}
-                onChange={(event) =>
-                  setCabinetCount(Number(event.target.value))
-                }
-              />
-            </label>
-          </div>
-          <div className="interior-cutlist-options">
-            <label className="boq-stage-field">
-              <span>Construction</span>
-              <select
-                value={buildOptions.construction}
-                onChange={(event) =>
-                  setBuildOptions((current) => ({
-                    ...current,
-                    construction: event.target.value as 'box' | 'frame',
-                  }))
-                }
-              >
-                <option value="box">Box work</option>
-                <option value="frame">Frame work</option>
-              </select>
-            </label>
-            
-            <label className="boq-stage-field">
-              <span>Unit variant</span>
-              <select
-                value={buildOptions.unitVariant}
-                onChange={(event) =>
-                  setBuildOptions((current) => ({
-                    ...current,
-                    unitVariant: event.target
-                      .value as CutlistBuildOptions['unitVariant'],
-                  }))
-                }
-              >
-                <option value="standard">Standard box</option>
-                <option value="open">Open unit</option>
-                <option value="single">Single shutter</option>
-                <option value="double">Double shutter</option>
-                <option value="top_extended">Top extended</option>
-                <option value="lift">Lift-up shutter</option>
-                <option value="frame">Frame / loft pattas</option>
-                <option value="drawer">Drawer unit</option>
-                <option value="glass">Glass display</option>
-                <option value="sink">Sink unit</option>
-                <option value="bottle_pullout">Bottle pullout</option>
-                <option value="tandem2">2 tandem basket</option>
-                <option value="tandem3">3 tandem basket</option>
-                <option value="corner">Corner unit</option>
-              </select>
-            </label>
-            <label className="boq-stage-field">
-              <span>Shelf plan</span>
-              <select
-                value={buildOptions.shelfPlanMode}
-                onChange={(event) =>
-                  setBuildOptions((current) => ({
-                    ...current,
-                    shelfPlanMode: event.target
-                      .value as CutlistBuildOptions['shelfPlanMode'],
-                  }))
-                }
-              >
-                <option value="standard">Automatic shelf count</option>
-                <option value="manual">Manual exact count</option>
-              </select>
-              <small>
-                Automatic uses the standard shelf quantity for the selected unit;
-                Manual lets you enter the exact shelf count.
-              </small>
-            </label>
-            {buildOptions.unitVariant === 'corner' && <>
-              <p className="interior-cutlist-field-help">
-                Corner measurements apply only to an L-shaped corner unit. Use
-                the diagram for the left run, right run, return, post and
-                corner shutters.
-              </p>
-              {(
-              [
-                'cornerLeftWidth',
-                'cornerRightWidth',
-                'cornerReturnDepth',
-                'cornerPostWidth',
-                'cornerShutterCount',
-              ] as const
-            ).map((key) => (
-              <label className="boq-stage-field" key={key}>
-                <span>
-                  {
-                    {
-                      cornerLeftWidth: 'Corner left width (mm)',
-                      cornerRightWidth: 'Corner right width (mm)',
-                      cornerReturnDepth: 'Corner return depth (mm)',
-                      cornerPostWidth: 'Corner post width (mm)',
-                      cornerShutterCount: 'Corner shutters',
-                    }[key]
-                  }
-                </span>
-                <input
-                  type="number"
-                  min={key === 'cornerPostWidth' ? 25 : 0}
-                  value={buildOptions[key]}
-                  onChange={(event) =>
-                    setBuildOptions((current) => ({
-                      ...current,
-                      [key]: Math.max(
-                        key === 'cornerPostWidth' ? 25 : 0,
-                        Number(event.target.value),
-                      ),
-                    }))
-                  }
-                />
-              </label>
-              ))}
-            </>}
-            <label className="boq-stage-field">
-              <span>Number of doors</span>
-              <input
-                type="number"
-                min="1"
-                value={buildOptions.doorCount}
-                onChange={(event) =>
-                  setBuildOptions((current) => ({
-                    ...current,
-                    doorCount: Math.max(1, Number(event.target.value)),
-                  }))
-                }
-              />
-            </label>
-            <label className="boq-stage-field">
-              <span>Door system</span>
-              <select
-                value={buildOptions.doorStyle}
-                onChange={(event) =>
-                  setBuildOptions((current) => ({
-                    ...current,
-                    doorStyle: event.target
-                      .value as CutlistBuildOptions['doorStyle'],
-                  }))
-                }
-              >
-                <option value="hinged">Hinged shutters</option>
-                <option value="sliding">Sliding shutters</option>
-              </select>
-            </label>
-            {buildOptions.doorStyle === 'sliding' && (
-              <>
-                <label className="boq-stage-field">
-                  <span>Sliding doors</span>
-                  <select
-                    value={buildOptions.slidingDoorCount}
-                    onChange={(event) =>
-                      setBuildOptions((current) => ({
-                        ...current,
-                        slidingDoorCount: Number(event.target.value) as 2 | 3,
-                      }))
-                    }
-                  >
-                    <option value="2">2 doors</option>
-                    <option value="3">3 doors</option>
-                  </select>
-                </label>
-                <label className="boq-stage-field">
-                  <span>Sliding overlap (mm)</span>
-                  <input
-                    type="number"
-                    min="0"
-                    value={buildOptions.slidingDoorOverlap}
-                    onChange={(event) =>
-                      setBuildOptions((current) => ({
-                        ...current,
-                        slidingDoorOverlap: Math.max(
-                          0,
-                          Number(event.target.value),
-                        ),
-                      }))
-                    }
-                  />
-                </label>
-              </>
-            )}
-            <label className="boq-stage-field">
-              <span>Number of drawers</span>
-              <input
-                type="number"
-                min="0"
-                value={buildOptions.drawerCount}
-                onChange={(event) =>
-                  setBuildOptions((current) => ({
-                    ...current,
-                    drawerCount: Math.max(0, Number(event.target.value)),
-                  }))
-                }
-              />
-            </label>
-          </div>
-                <button className="boq-guided-primary" type="button" onClick={generatePanels} disabled={!canCreate}>
-                  {unitDraft.length ? 'Regenerate Panels' : 'Generate Panels'}
+                <button
+                  type="button"
+                  className="boq-guided-primary unit-start"
+                  aria-expanded={unitPickerOpen}
+                  onClick={() => setUnitPickerOpen((open) => !open)}
+                  disabled={!canCreate}
+                >
+                  ＋ Add Unit
                 </button>
-              </>}
-            </section>}
+              </section>
+              {unitPickerOpen && (
+                <section className="unit-workbench-card">
+                  <div className="unit-card-heading">
+                    <h2>Choose unit</h2>
+                    {!itemKey && (
+                      <button
+                        className="boq-stage-outline"
+                        type="button"
+                        onClick={() => setSinglePanelOpen(true)}
+                      >
+                        ＋ Add Panel
+                      </button>
+                    )}
+                  </div>
+                  <div className="unit-picker">
+                    {CUTLIST_ITEMS.map((entry) => (
+                      <button
+                        key={entry.key}
+                        className="boq-stage-outline"
+                        type="button"
+                        aria-pressed={entry.key === itemKey}
+                        onClick={() => chooseItem(entry.key)}
+                      >
+                        {entry.label}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {singlePanelOpen && (
+                <form
+                  className="unit-workbench-card"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    addSinglePanel(new FormData(event.currentTarget));
+                  }}
+                >
+                  <div className="unit-card-heading">
+                    <h2>Add Panel</h2>
+                  </div>
+                  <div className="unit-grid unit-panel-fields">
+                    <label className="unit-field">
+                      Name
+                      <input autoFocus name="name" required maxLength={160} />
+                    </label>
+                    <label className="unit-field">
+                      Length (mm)
+                      <input name="length" type="number" required min="1" />
+                    </label>
+                    <label className="unit-field">
+                      Width (mm)
+                      <input name="width" type="number" required min="1" />
+                    </label>
+                    <label className="unit-field">
+                      Qty
+                      <input name="quantity" type="number" required min="1" />
+                    </label>
+                  </div>
+                  <div className="unit-panel-actions">
+                    <button
+                      type="button"
+                      className="boq-stage-outline"
+                      onClick={() => setSinglePanelOpen(false)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="boq-guided-primary"
+                      disabled={!canCreate}
+                    >
+                      Add Panel
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+            {itemKey && (
+              <section className="unit-workbench-card unit-workbench-editor">
+                <div className="unit-card-heading">
+                  <h2>{item.label}</h2>
+                  <button
+                    className="boq-stage-outline"
+                    type="button"
+                    aria-expanded={singlePanelOpen}
+                    onClick={() => setSinglePanelOpen((open) => !open)}
+                  >
+                    ＋ Add Panel
+                  </button>
+                </div>
+                {itemKey === 'wardrobe' ? (
+                  <WardrobeUnitForm
+                    item={item}
+                    options={generationOptions}
+                    canCreate={canCreate}
+                    hasDraft={unitDraft.length > 0}
+                    onChange={() => setDraftSource('')}
+                    onGenerate={setGeneratedPanels}
+                  />
+                ) : (
+                  <>
+                    <div className="interior-cutlist-fields">
+                      <label className="boq-stage-field">
+                        <span>Width (mm)</span>
+                        <input
+                          type="number"
+                          min="1"
+                          value={width}
+                          onChange={(event) =>
+                            setWidth(Number(event.target.value))
+                          }
+                        />
+                      </label>
+                      <label className="boq-stage-field">
+                        <span>Height (mm)</span>
+                        <input
+                          type="number"
+                          min="1"
+                          value={height}
+                          onChange={(event) =>
+                            setHeight(Number(event.target.value))
+                          }
+                        />
+                      </label>
+                      <label className="boq-stage-field">
+                        <span>Depth (mm)</span>
+                        <input
+                          type="number"
+                          min="1"
+                          value={depth}
+                          onChange={(event) =>
+                            setDepth(Number(event.target.value))
+                          }
+                        />
+                      </label>
+                      <label className="boq-stage-field">
+                        <span>Cabinet quantity</span>
+                        <input
+                          type="number"
+                          min="1"
+                          value={cabinetCount}
+                          onChange={(event) =>
+                            setCabinetCount(Number(event.target.value))
+                          }
+                        />
+                      </label>
+                    </div>
+                    <div className="interior-cutlist-options">
+                      <label className="boq-stage-field">
+                        <span>Construction</span>
+                        <select
+                          value={buildOptions.construction}
+                          onChange={(event) =>
+                            setBuildOptions((current) => ({
+                              ...current,
+                              construction: event.target.value as
+                                'box' | 'frame',
+                            }))
+                          }
+                        >
+                          <option value="box">Box work</option>
+                          <option value="frame">Frame work</option>
+                        </select>
+                      </label>
+
+                      <label className="boq-stage-field">
+                        <span>Unit variant</span>
+                        <select
+                          value={buildOptions.unitVariant}
+                          onChange={(event) =>
+                            setBuildOptions((current) => ({
+                              ...current,
+                              unitVariant: event.target
+                                .value as CutlistBuildOptions['unitVariant'],
+                            }))
+                          }
+                        >
+                          <option value="standard">Standard box</option>
+                          <option value="open">Open unit</option>
+                          <option value="single">Single shutter</option>
+                          <option value="double">Double shutter</option>
+                          <option value="top_extended">Top extended</option>
+                          <option value="lift">Lift-up shutter</option>
+                          <option value="frame">Frame / loft pattas</option>
+                          <option value="drawer">Drawer unit</option>
+                          <option value="glass">Glass display</option>
+                          <option value="sink">Sink unit</option>
+                          <option value="bottle_pullout">Bottle pullout</option>
+                          <option value="tandem2">2 tandem basket</option>
+                          <option value="tandem3">3 tandem basket</option>
+                          <option value="corner">Corner unit</option>
+                        </select>
+                      </label>
+                      <label className="boq-stage-field">
+                        <span>Shelf plan</span>
+                        <select
+                          value={buildOptions.shelfPlanMode}
+                          onChange={(event) =>
+                            setBuildOptions((current) => ({
+                              ...current,
+                              shelfPlanMode: event.target
+                                .value as CutlistBuildOptions['shelfPlanMode'],
+                            }))
+                          }
+                        >
+                          <option value="standard">
+                            Automatic shelf count
+                          </option>
+                          <option value="manual">Manual exact count</option>
+                        </select>
+                        <small>
+                          Automatic uses the standard shelf quantity for the
+                          selected unit; Manual lets you enter the exact shelf
+                          count.
+                        </small>
+                      </label>
+                      {buildOptions.unitVariant === 'corner' && (
+                        <>
+                          <p className="interior-cutlist-field-help">
+                            Corner measurements apply only to an L-shaped corner
+                            unit. Use the diagram for the left run, right run,
+                            return, post and corner shutters.
+                          </p>
+                          {(
+                            [
+                              'cornerLeftWidth',
+                              'cornerRightWidth',
+                              'cornerReturnDepth',
+                              'cornerPostWidth',
+                              'cornerShutterCount',
+                            ] as const
+                          ).map((key) => (
+                            <label className="boq-stage-field" key={key}>
+                              <span>
+                                {
+                                  {
+                                    cornerLeftWidth: 'Corner left width (mm)',
+                                    cornerRightWidth: 'Corner right width (mm)',
+                                    cornerReturnDepth:
+                                      'Corner return depth (mm)',
+                                    cornerPostWidth: 'Corner post width (mm)',
+                                    cornerShutterCount: 'Corner shutters',
+                                  }[key]
+                                }
+                              </span>
+                              <input
+                                type="number"
+                                min={key === 'cornerPostWidth' ? 25 : 0}
+                                value={buildOptions[key]}
+                                onChange={(event) =>
+                                  setBuildOptions((current) => ({
+                                    ...current,
+                                    [key]: Math.max(
+                                      key === 'cornerPostWidth' ? 25 : 0,
+                                      Number(event.target.value),
+                                    ),
+                                  }))
+                                }
+                              />
+                            </label>
+                          ))}
+                        </>
+                      )}
+                      <label className="boq-stage-field">
+                        <span>Number of doors</span>
+                        <input
+                          type="number"
+                          min="1"
+                          value={buildOptions.doorCount}
+                          onChange={(event) =>
+                            setBuildOptions((current) => ({
+                              ...current,
+                              doorCount: Math.max(
+                                1,
+                                Number(event.target.value),
+                              ),
+                            }))
+                          }
+                        />
+                      </label>
+                      <label className="boq-stage-field">
+                        <span>Door system</span>
+                        <select
+                          value={buildOptions.doorStyle}
+                          onChange={(event) =>
+                            setBuildOptions((current) => ({
+                              ...current,
+                              doorStyle: event.target
+                                .value as CutlistBuildOptions['doorStyle'],
+                            }))
+                          }
+                        >
+                          <option value="hinged">Hinged shutters</option>
+                          <option value="sliding">Sliding shutters</option>
+                        </select>
+                      </label>
+                      {buildOptions.doorStyle === 'sliding' && (
+                        <>
+                          <label className="boq-stage-field">
+                            <span>Sliding doors</span>
+                            <select
+                              value={buildOptions.slidingDoorCount}
+                              onChange={(event) =>
+                                setBuildOptions((current) => ({
+                                  ...current,
+                                  slidingDoorCount: Number(
+                                    event.target.value,
+                                  ) as 2 | 3,
+                                }))
+                              }
+                            >
+                              <option value="2">2 doors</option>
+                              <option value="3">3 doors</option>
+                            </select>
+                          </label>
+                          <label className="boq-stage-field">
+                            <span>Sliding overlap (mm)</span>
+                            <input
+                              type="number"
+                              min="0"
+                              value={buildOptions.slidingDoorOverlap}
+                              onChange={(event) =>
+                                setBuildOptions((current) => ({
+                                  ...current,
+                                  slidingDoorOverlap: Math.max(
+                                    0,
+                                    Number(event.target.value),
+                                  ),
+                                }))
+                              }
+                            />
+                          </label>
+                        </>
+                      )}
+                      <label className="boq-stage-field">
+                        <span>Number of drawers</span>
+                        <input
+                          type="number"
+                          min="0"
+                          value={buildOptions.drawerCount}
+                          onChange={(event) =>
+                            setBuildOptions((current) => ({
+                              ...current,
+                              drawerCount: Math.max(
+                                0,
+                                Number(event.target.value),
+                              ),
+                            }))
+                          }
+                        />
+                      </label>
+                    </div>
+                    <button
+                      className="boq-guided-primary"
+                      type="button"
+                      onClick={generatePanels}
+                      disabled={!canCreate}
+                    >
+                      {unitDraft.length
+                        ? 'Regenerate Panels'
+                        : 'Generate Panels'}
+                    </button>
+                  </>
+                )}
+              </section>
+            )}
           </div>
           {selectedDraft && (
-            <section className="interior-unit-review" aria-label="Review draft panels">
+            <section
+              className="interior-unit-review"
+              aria-label="Review draft panels"
+            >
               <h2>Review draft panels</h2>
               <div className="interior-unit-review-grid">
                 <div className="interior-unit-draft-list">
                   {unitDraft.map((row) => (
                     <div className="interior-unit-draft-row" key={row.id}>
-                      <button className="boq-stage-outline" type="button" aria-pressed={row.id === selectedDraft.id} onClick={() => setSelectedDraftId(row.id)}>
+                      <button
+                        className="boq-stage-outline"
+                        type="button"
+                        aria-pressed={row.id === selectedDraft.id}
+                        onClick={() => setSelectedDraftId(row.id)}
+                      >
                         <strong>{row.code}</strong> · {row.panel}
-                        {machiningNeedsReview(row) && <small>Machining pending review</small>}
+                        {machiningNeedsReview(row) && (
+                          <small>Machining pending review</small>
+                        )}
                       </button>
                       <div className="interior-unit-draft-size">
                         {PANEL_SIZE_FIELDS.map(([field, title]) => (
                           <label className="boq-stage-field" key={field}>
                             <span>{title}</span>
-                            <PanelSizeInput label={`${row.code} ${title}`} value={row[field]}
-                              quantity={field === 'quantity'} disabled={!canCreate}
-                              onChange={(value) => setUnitDraft((current) => current.map((panel) =>
-                                panel.id === row.id ? resizeCutlistPanel(panel, field, value) : panel,
-                              ))} />
+                            <PanelSizeInput
+                              label={`${row.code} ${title}`}
+                              value={row[field]}
+                              quantity={field === 'quantity'}
+                              disabled={!canCreate}
+                              onChange={(value) =>
+                                setUnitDraft((current) =>
+                                  current.map((panel) =>
+                                    panel.id === row.id
+                                      ? resizeCutlistPanel(panel, field, value)
+                                      : panel,
+                                  ),
+                                )
+                              }
+                            />
                           </label>
                         ))}
                       </div>
@@ -1037,10 +1245,17 @@ export function InteriorCutlistWorkspace({
                   ))}
                 </div>
                 <div className="interior-unit-panel-editor">
-                  <h3>{selectedDraft.code} · {selectedDraft.panel}</h3>
+                  <h3>
+                    {selectedDraft.code} · {selectedDraft.panel}
+                  </h3>
                   <div className="interior-panel-settings-from-rules">
-                    <strong>Panel rules are managed in Cutlist Settings.</strong>
-                    <span>This view shows the generated result for the selected panel.</span>
+                    <strong>
+                      Panel rules are managed in Cutlist Settings.
+                    </strong>
+                    <span>
+                      This view shows the generated result for the selected
+                      panel.
+                    </span>
                   </div>
                   <PanelMachiningReview
                     key={selectedDraft.id}
@@ -1048,181 +1263,291 @@ export function InteriorCutlistWorkspace({
                   />
                   <details className="interior-cutlist-label">
                     <summary>Factory label preview</summary>
-                    <strong>{selectedDraft.code} · {selectedDraft.length} × {selectedDraft.width} × {selectedDraft.thickness} mm</strong>
-                    <div>Inside: {selectedDraft.innerLaminate} · Outside: {selectedDraft.outerLaminate}</div>
+                    <strong>
+                      {selectedDraft.code} · {selectedDraft.length} ×{' '}
+                      {selectedDraft.width} × {selectedDraft.thickness} mm
+                    </strong>
+                    <div>
+                      Inside: {selectedDraft.innerLaminate} · Outside:{' '}
+                      {selectedDraft.outerLaminate}
+                    </div>
                     <div>{selectedDraft.edge}</div>
                     <MachiningCallouts panel={selectedDraft} preview diagram />
                   </details>
                 </div>
               </div>
               <div className="interior-cutlist-actions">
-                {draftOutdated && <small role="status">Unit settings changed. Regenerate the draft to use them.</small>}
-                {draftInvalid && <small role="status">Enter a valid cutting size and quantity for every panel.</small>}
-                <button className="boq-guided-primary" type="button" onClick={addItem} disabled={!canCreate || draftOutdated || draftInvalid}>＋ Add Unit</button>
+                {draftOutdated && (
+                  <small role="status">
+                    Unit settings changed. Regenerate the draft to use them.
+                  </small>
+                )}
+                {draftInvalid && (
+                  <small role="status">
+                    Enter a valid cutting size and quantity for every panel.
+                  </small>
+                )}
+                <button
+                  className="boq-guided-primary"
+                  type="button"
+                  onClick={addItem}
+                  disabled={!canCreate || draftOutdated || draftInvalid}
+                >
+                  ＋ Add Unit
+                </button>
               </div>
             </section>
           )}
-        {showProduction && (
-          <div className="interior-cutlist-inline-summary">
-            <div>
-              <span className="interior-cutlist-summary-kicker">PANEL SUMMARY</span>
-              <strong className="interior-cutlist-summary-number">{totalPanels}</strong>
-              <span className="interior-cutlist-inline-summary-label">Total panels</span>
+          {showProduction && (
+            <div className="interior-cutlist-inline-summary">
+              <div>
+                <span className="interior-cutlist-summary-kicker">
+                  PANEL SUMMARY
+                </span>
+                <strong className="interior-cutlist-summary-number">
+                  {totalPanels}
+                </strong>
+                <span className="interior-cutlist-inline-summary-label">
+                  Total panels
+                </span>
+              </div>
+              <div className="interior-cutlist-summary-metrics">
+                <div>
+                  <span>Panel entries</span>
+                  <strong>{panels.length}</strong>
+                </div>
+                <div>
+                  <span>Boards required</span>
+                  <strong>{layout.length}</strong>
+                </div>
+                <div>
+                  <span>Utilization</span>
+                  <strong>
+                    {layout.length
+                      ? Math.round(
+                          (layout.reduce(
+                            (sum, entry) => sum + entry.usedArea,
+                            0,
+                          ) /
+                            (layout.length * board.length * board.width)) *
+                            100,
+                        )
+                      : 0}
+                    %
+                  </strong>
+                </div>
+                <div>
+                  <span>Rotation</span>
+                  <strong>{allowRotation ? 'Allowed' : 'Fixed grain'}</strong>
+                </div>
+              </div>
             </div>
-            <div className="interior-cutlist-summary-metrics">
-              <div><span>Panel entries</span><strong>{panels.length}</strong></div>
-              <div><span>Boards required</span><strong>{layout.length}</strong></div>
-              <div><span>Utilization</span><strong>{layout.length ? Math.round((layout.reduce((sum, entry) => sum + entry.usedArea, 0) / (layout.length * board.length * board.width)) * 100) : 0}%</strong></div>
-              <div><span>Rotation</span><strong>{allowRotation ? 'Allowed' : 'Fixed grain'}</strong></div>
-            </div>
-          </div>
-        )}
+          )}
         </div>
       </section>
-      {showProduction && <section
-        className="interior-cutlist-card interior-cutlist-table-card"
-        id="interior-step-cutlist"
-      >
-        <div className="interior-cutlist-card-heading">
-          <span>02</span>
-          <div>
-            <h2>Factory cutlist / Panel schedule</h2>
-            <p>
-              Review the generated cutting list before sending it to production.
-            </p>
+      {showProduction && (
+        <section
+          className="interior-cutlist-card interior-cutlist-table-card"
+          id="interior-step-cutlist"
+        >
+          <div className="interior-cutlist-card-heading">
+            <span>02</span>
+            <div>
+              <h2>Factory cutlist / Panel schedule</h2>
+              <p>
+                Review the generated cutting list before sending it to
+                production.
+              </p>
+            </div>
           </div>
-        </div>
-        {linkedCutlist && panels.length > 0 && (
-          <div className="interior-cutlist-actions">
-            {onSave && <button className="erp-button" type="button" disabled={!canCreate || saving || !draftLoaded} onClick={() => void saveProject()}>Save cutlist</button>}
-            <button className="erp-button" type="button" aria-expanded={showBoardLayouts} onClick={() => setShowBoardLayouts(!showBoardLayouts)}>{showBoardLayouts ? 'Hide board layouts' : 'Generate board layouts'}</button>
-            <button className="erp-button" type="button" aria-expanded={showFactoryLabels} disabled={!factoryLabels.length} onClick={() => setShowFactoryLabels(!showFactoryLabels)}>{showFactoryLabels ? 'Hide labels' : 'Generate labels'}</button>
-            <button className="erp-button" type="button" onClick={printCutlist}>Print factory cutlist</button>
-            <button className="erp-button" type="button" disabled={!factoryLabels.length} onClick={printLabels}>Print labels</button>
-          </div>
-        )}
-        {panels.length ? (
-          <div className="boq-volume-scroll">
-            <table className="boq-volume-table">
-              <thead>
-                <tr>
-                  <th>Code</th>
-                  <th>Item / panel</th>
-                  <th>Length (mm)</th>
-                  <th>Width (mm)</th>
-                  <th>Qty</th>
-                  <th>Material</th>
-                  <th>Thickness (mm)</th>
-                  <th>Grain</th>
-                  <th>Edge banding</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {panels.map((row) => (
-                  <tr key={row.id}>
-                    <td data-label="Code">
-                      <strong>{row.code}</strong>
-                    </td>
-                    <td data-label="Item / panel">
-                      {row.item}
-                      <small>{row.panel}</small>
-                    </td>
-                    {PANEL_SIZE_FIELDS.map(([field, title]) => (
-                      <td key={field} data-label={title}>
-                        <PanelSizeInput label={`${row.code} ${title}`} value={row[field]}
-                          quantity={field === 'quantity'} disabled={!canCreate}
-                          onChange={(value) => updatePanel(row.id, field, value)} />
-                      </td>
-                    ))}
-                    <td data-label="Material">
-                      {row.material}
-                      <small>
-                        {row.construction} work · {row.finish}
-                      </small>
-                    </td>
-                    <td data-label="Thickness (mm)">
-                      {row.thickness}
-                      <small>Backing {row.backingThickness}</small>
-                    </td>
-                    <td data-label="Grain">
-                      {row.grain}
-                      <small>{row.doorCount} doors</small>
-                    </td>
-                    <td data-label="Edge banding">
-                      <strong>{row.edge}</strong>
-                      {row.edgeBanding && (
-                        <small className="interior-cutlist-edge-detail">
-                          {(['L1', 'L2', 'W1', 'W2'] as const).map((side) => {
-                            const detail = row.edgeBanding?.[side];
-                            return (
-                              <span key={side}>
-                                <b>{side}</b> · {detail?.dimension ?? 0} mm · {detail?.material ?? '—'} · {detail?.code ?? '—'}
-                              </span>
-                            );
-                          })}
-                        </small>
-                      )}
-                      <small>
-                        In: {row.innerLaminate} ({row.innerLaminateThickness}{' '}
-                        mm)
-                        {' · '}
-                        Out: {row.outerLaminate} ({row.outerLaminateThickness}{' '}
-                        mm)
-                      </small>
-                      {(row.innerLaminate || row.outerLaminate) && <small>
-                        {row.laminateApplication === 'pre-cut'
-                          ? 'Pre-laminate before cutting'
-                          : 'Laminate after panel cutting'}
-                        {row.matchLaminateSides
-                          ? ' · Both-side colour matched'
-                          : ''}
-                      </small>}
-                      <MachiningCallouts panel={row} />
-                    </td>
-                    <td
-                      className="interior-cutlist-table-action"
-                      data-label="Action"
-                    >
-                      <button
-                        className="boq-stage-outline"
-                        type="button"
-                        onClick={() =>
-                          setPanels((current) =>
-                            current.filter((entry) => entry.id !== row.id),
-                          )
-                        }
-                      >
-                        Remove
-                      </button>
-                    </td>
+          {linkedCutlist && panels.length > 0 && (
+            <div className="interior-cutlist-actions">
+              {onSave && (
+                <button
+                  className="erp-button"
+                  type="button"
+                  disabled={!canCreate || saving || !draftLoaded}
+                  onClick={() => void saveProject()}
+                >
+                  Save cutlist
+                </button>
+              )}
+              <button
+                className="erp-button"
+                type="button"
+                aria-expanded={showBoardLayouts}
+                onClick={() => setShowBoardLayouts(!showBoardLayouts)}
+              >
+                {showBoardLayouts
+                  ? 'Hide board layouts'
+                  : 'Generate board layouts'}
+              </button>
+              <button
+                className="erp-button"
+                type="button"
+                aria-expanded={showFactoryLabels}
+                disabled={!factoryLabels.length}
+                onClick={() => setShowFactoryLabels(!showFactoryLabels)}
+              >
+                {showFactoryLabels ? 'Hide labels' : 'Generate labels'}
+              </button>
+              <button
+                className="erp-button"
+                type="button"
+                onClick={printCutlist}
+              >
+                Print factory cutlist
+              </button>
+              <button
+                className="erp-button"
+                type="button"
+                disabled={!factoryLabels.length}
+                onClick={printLabels}
+              >
+                Print labels
+              </button>
+            </div>
+          )}
+          {panels.length ? (
+            <div className="boq-volume-scroll">
+              <table className="boq-volume-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Item / panel</th>
+                    <th>Length (mm)</th>
+                    <th>Width (mm)</th>
+                    <th>Qty</th>
+                    <th>Material</th>
+                    <th>Thickness (mm)</th>
+                    <th>Grain</th>
+                    <th>Edge banding</th>
+                    <th>Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="boq-volume-empty">
-            No panels added yet. Start with a wardrobe, kitchen base or TV unit.
-          </div>
-        )}
-        {panels.length > 0 && (
-          <button
-            className="boq-stage-outline"
-            type="button"
-            onClick={() => setPanels([])}
-          >
-            Clear cutlist
-          </button>
-        )}
-      </section>}
+                </thead>
+                <tbody>
+                  {panels.map((row) => (
+                    <tr key={row.id}>
+                      <td data-label="Code">
+                        <strong>{row.code}</strong>
+                      </td>
+                      <td data-label="Item / panel">
+                        {row.item}
+                        <small>{row.panel}</small>
+                      </td>
+                      {PANEL_SIZE_FIELDS.map(([field, title]) => (
+                        <td key={field} data-label={title}>
+                          <PanelSizeInput
+                            label={`${row.code} ${title}`}
+                            value={row[field]}
+                            quantity={field === 'quantity'}
+                            disabled={!canCreate}
+                            onChange={(value) =>
+                              updatePanel(row.id, field, value)
+                            }
+                          />
+                        </td>
+                      ))}
+                      <td data-label="Material">
+                        {row.material}
+                        <small>
+                          {row.construction} work · {row.finish}
+                        </small>
+                      </td>
+                      <td data-label="Thickness (mm)">
+                        {row.thickness}
+                        <small>Backing {row.backingThickness}</small>
+                      </td>
+                      <td data-label="Grain">
+                        {row.grain}
+                        <small>{row.doorCount} doors</small>
+                      </td>
+                      <td data-label="Edge banding">
+                        <strong>{row.edge}</strong>
+                        {row.edgeBanding && (
+                          <small className="interior-cutlist-edge-detail">
+                            {(['L1', 'L2', 'W1', 'W2'] as const).map((side) => {
+                              const detail = row.edgeBanding?.[side];
+                              return (
+                                <span key={side}>
+                                  <b>{side}</b> · {detail?.dimension ?? 0} mm ·{' '}
+                                  {detail?.material ?? '—'} ·{' '}
+                                  {detail?.code ?? '—'}
+                                </span>
+                              );
+                            })}
+                          </small>
+                        )}
+                        <small>
+                          In: {row.innerLaminate} ({row.innerLaminateThickness}{' '}
+                          mm)
+                          {' · '}
+                          Out: {row.outerLaminate} ({row.outerLaminateThickness}{' '}
+                          mm)
+                        </small>
+                        {(row.innerLaminate || row.outerLaminate) && (
+                          <small>
+                            {row.laminateApplication === 'pre-cut'
+                              ? 'Pre-laminate before cutting'
+                              : 'Laminate after panel cutting'}
+                            {row.matchLaminateSides
+                              ? ' · Both-side colour matched'
+                              : ''}
+                          </small>
+                        )}
+                        <MachiningCallouts panel={row} />
+                      </td>
+                      <td
+                        className="interior-cutlist-table-action"
+                        data-label="Action"
+                      >
+                        <button
+                          className="boq-stage-outline"
+                          type="button"
+                          onClick={() =>
+                            setPanels((current) =>
+                              current.filter((entry) => entry.id !== row.id),
+                            )
+                          }
+                        >
+                          Remove
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="boq-volume-empty">
+              No panels added yet. Start with a wardrobe, kitchen base or TV
+              unit.
+            </div>
+          )}
+          {panels.length > 0 && (
+            <button
+              className="boq-stage-outline"
+              type="button"
+              onClick={() => setPanels([])}
+            >
+              Clear cutlist
+            </button>
+          )}
+        </section>
+      )}
       {showProduction && panels.length > 0 && (
-        <section className="interior-cutlist-card interior-cutlist-panel-details" id="interior-step-panel-details">
+        <section
+          className="interior-cutlist-card interior-cutlist-panel-details"
+          id="interior-step-panel-details"
+        >
           <div className="interior-cutlist-card-heading">
             <span>03</span>
             <div>
               <h2>Panel manufacturing details</h2>
-              <p>Every generated panel with its fit, four edge bands, groove/CNC operations, minifix drilling and hardware.</p>
+              <p>
+                Every generated panel with its fit, four edge bands, groove/CNC
+                operations, minifix drilling and hardware.
+              </p>
             </div>
           </div>
           <div className="interior-cutlist-panel-detail-list">
@@ -1231,7 +1556,9 @@ export function InteriorCutlistWorkspace({
                 <summary>
                   <strong>{row.code}</strong>
                   <span>{row.panel}</span>
-                  <span>{row.length} × {row.width} mm · Qty {row.quantity}</span>
+                  <span>
+                    {row.length} × {row.width} mm · Qty {row.quantity}
+                  </span>
                 </summary>
                 <div className="interior-cutlist-panel-detail-grid">
                   <div>
@@ -1244,7 +1571,9 @@ export function InteriorCutlistWorkspace({
                             <b>{side}</b>
                             <span>{edge?.dimension ?? 0} mm</span>
                             <span>{edge?.material ?? 'No edge band'}</span>
-                            <small>{edge?.thickness ?? 0} mm · {edge?.code ?? '—'}</small>
+                            <small>
+                              {edge?.thickness ?? 0} mm · {edge?.code ?? '—'}
+                            </small>
                           </div>
                         );
                       })}
@@ -1252,9 +1581,19 @@ export function InteriorCutlistWorkspace({
                   </div>
                   <div>
                     <h3>Hardware / box</h3>
-                    <p><strong>{row.construction === 'frame' ? 'Frame work' : 'Box work'}</strong> · {row.hardware || 'Standard hardware'}</p>
+                    <p>
+                      <strong>
+                        {row.construction === 'frame'
+                          ? 'Frame work'
+                          : 'Box work'}
+                      </strong>{' '}
+                      · {row.hardware || 'Standard hardware'}
+                    </p>
                     {(row.hardwareItems ?? []).map((item, index) => (
-                      <p key={index}>{item.name} × {item.quantity}<small>{item.notes}</small></p>
+                      <p key={index}>
+                        {item.name} × {item.quantity}
+                        <small>{item.notes}</small>
+                      </p>
                     ))}
                   </div>
                 </div>
@@ -1266,254 +1605,316 @@ export function InteriorCutlistWorkspace({
           </div>
         </section>
       )}
-      {showProduction && <section
-        className="interior-cutlist-card interior-cutlist-table-card"
-        id="interior-step-machining"
-      >
-        <div className="interior-cutlist-card-heading">
-          <span>04</span>
-          <div>
-            <h2>Hardware &amp; machining schedule</h2>
-            <p>
-              Minifix, connector, shelf-pin/support, hinge, drawer and frame-work instructions for
-              the workshop.
-            </p>
-          </div>
-        </div>
-        {panels.length ? (
-          <div className="interior-cutlist-manufacturing-grid">
+      {showProduction && (
+        <section
+          className="interior-cutlist-card interior-cutlist-table-card"
+          id="interior-step-machining"
+        >
+          <div className="interior-cutlist-card-heading">
+            <span>04</span>
             <div>
-              <h3>Hardware &amp; support BOQ</h3>
-              <div className="boq-volume-scroll">
-                <table className="boq-volume-table">
-                  <thead>
-                    <tr>
-                      <th>Type</th>
-                      <th>Hardware</th>
-                      <th>Qty</th>
-                      <th>Notes</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {manufacturingSummary.hardware.map((entry) => (
-                      <tr key={`${entry.type}-${entry.name}`}>
-                        <td data-label="Type">{entry.type}</td>
-                        <td data-label="Hardware">{entry.name}</td>
-                        <td data-label="Qty">{entry.quantity}</td>
-                        <td data-label="Notes">{entry.notes}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            <div>
-              <h3>Drilling / CNC operations &amp; grooves</h3>
-              <div className="boq-volume-scroll">
-                <table className="boq-volume-table">
-                  <thead><tr><th>Panel</th><th>Operation</th><th>Face</th><th>Position</th><th>Size</th><th>Tool</th><th>Qty</th><th>Notes</th></tr></thead>
-                  <tbody>
-                    {machiningDetails.map((entry) => (
-                      <tr key={entry.key}>
-                        <td data-label="Panel"><strong>{entry.panelCode}</strong><small>{entry.panelName}</small></td>
-                        <td data-label="Operation">{entry.operationCode ? `${entry.operationCode} · ` : ''}{entry.operation}</td>
-                        <td data-label="Face">{entry.pending ? '—' : entry.surfaceLabel}</td>
-                        <td data-label="Position">{entry.pending ? 'Pending review' : entry.position}</td>
-                        <td data-label="Size">{entry.pending ? '—' : [entry.diameter && `Ø ${entry.diameter}`, entry.grooveWidth && `W ${entry.grooveWidth}`, entry.length && `L ${entry.length}`, entry.depth && `D ${entry.depth}`].filter(Boolean).join(' · ')}</td>
-                        <td data-label="Tool">{entry.pending ? '—' : entry.tool ?? '—'}</td>
-                        <td data-label="Qty">{entry.quantity}</td>
-                        <td data-label="Notes">{entry.notes ?? '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <h2>Hardware &amp; machining schedule</h2>
+              <p>
+                Minifix, connector, shelf-pin/support, hinge, drawer and
+                frame-work instructions for the workshop.
+              </p>
             </div>
           </div>
-        ) : null}
-      </section>}
-      {showProduction && (!linkedCutlist || showBoardLayouts) && <section
-        className="interior-cutlist-card interior-cutlist-table-card"
-        id="interior-step-layout"
-      >
-        <div className="interior-cutlist-card-heading">
-          <span>05</span>
-          <div>
-            <h2>Board layout optimization</h2>
-            <p>
-              Rotation-aware nesting using a largest-first cutting heuristic.
-            </p>
+          {panels.length ? (
+            <div className="interior-cutlist-manufacturing-grid">
+              <div>
+                <h3>Hardware &amp; support BOQ</h3>
+                <div className="boq-volume-scroll">
+                  <table className="boq-volume-table">
+                    <thead>
+                      <tr>
+                        <th>Type</th>
+                        <th>Hardware</th>
+                        <th>Qty</th>
+                        <th>Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {manufacturingSummary.hardware.map((entry) => (
+                        <tr key={`${entry.type}-${entry.name}`}>
+                          <td data-label="Type">{entry.type}</td>
+                          <td data-label="Hardware">{entry.name}</td>
+                          <td data-label="Qty">{entry.quantity}</td>
+                          <td data-label="Notes">{entry.notes}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <h3>Drilling / CNC operations &amp; grooves</h3>
+                <div className="boq-volume-scroll">
+                  <table className="boq-volume-table">
+                    <thead>
+                      <tr>
+                        <th>Panel</th>
+                        <th>Operation</th>
+                        <th>Face</th>
+                        <th>Position</th>
+                        <th>Size</th>
+                        <th>Tool</th>
+                        <th>Qty</th>
+                        <th>Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {machiningDetails.map((entry) => (
+                        <tr key={entry.key}>
+                          <td data-label="Panel">
+                            <strong>{entry.panelCode}</strong>
+                            <small>{entry.panelName}</small>
+                          </td>
+                          <td data-label="Operation">
+                            {entry.operationCode
+                              ? `${entry.operationCode} · `
+                              : ''}
+                            {entry.operation}
+                          </td>
+                          <td data-label="Face">
+                            {entry.pending ? '—' : entry.surfaceLabel}
+                          </td>
+                          <td data-label="Position">
+                            {entry.pending ? 'Pending review' : entry.position}
+                          </td>
+                          <td data-label="Size">
+                            {entry.pending
+                              ? '—'
+                              : [
+                                  entry.diameter && `Ø ${entry.diameter}`,
+                                  entry.grooveWidth && `W ${entry.grooveWidth}`,
+                                  entry.length && `L ${entry.length}`,
+                                  entry.depth && `D ${entry.depth}`,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                          </td>
+                          <td data-label="Tool">
+                            {entry.pending ? '—' : (entry.tool ?? '—')}
+                          </td>
+                          <td data-label="Qty">{entry.quantity}</td>
+                          <td data-label="Notes">{entry.notes ?? '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      )}
+      {showProduction && (!linkedCutlist || showBoardLayouts) && (
+        <section
+          className="interior-cutlist-card interior-cutlist-table-card"
+          id="interior-step-layout"
+        >
+          <div className="interior-cutlist-card-heading">
+            <span>05</span>
+            <div>
+              <h2>Board layout optimization</h2>
+              <p>
+                Rotation-aware nesting using a largest-first cutting heuristic.
+              </p>
+            </div>
           </div>
-        </div>
-        <div className="interior-cutlist-optimizer-toolbar">
-          <label className="boq-stage-field">
-            <span>Board size</span>
-            <select
-              value={boardKey}
-              onChange={(event) => setBoardKey(event.target.value)}
-            >
-              {BOARD_SIZES.map((entry) => (
-                <option key={entry.key} value={entry.key}>
-                  {entry.label} · {entry.length} × {entry.width} mm
-                </option>
+          <div className="interior-cutlist-optimizer-toolbar">
+            <label className="boq-stage-field">
+              <span>Board size</span>
+              <select
+                value={boardKey}
+                onChange={(event) => setBoardKey(event.target.value)}
+              >
+                {BOARD_SIZES.map((entry) => (
+                  <option key={entry.key} value={entry.key}>
+                    {entry.label} · {entry.length} × {entry.width} mm
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="interior-cutlist-rotation-toggle">
+              <input
+                type="checkbox"
+                checked={allowRotation}
+                onChange={(event) => setAllowRotation(event.target.checked)}
+              />
+              <span>
+                <strong>Allow rotation</strong>
+                <small>Turn off for fixed wood grain direction.</small>
+              </span>
+            </label>
+            <div className="interior-cutlist-optimizer-stat">
+              <strong>{layout.length}</strong>
+              <span>Boards required</span>
+            </div>
+            <div className="interior-cutlist-optimizer-stat">
+              <strong>
+                {layout.length
+                  ? Math.round(
+                      (layout.reduce((sum, entry) => sum + entry.usedArea, 0) /
+                        (layout.length * board.length * board.width)) *
+                        100,
+                    )
+                  : 0}
+                %
+              </strong>
+              <span>Average utilization</span>
+            </div>
+            <div className="interior-cutlist-optimizer-stat">
+              <strong>
+                {layout.reduce(
+                  (sum, entry) =>
+                    sum +
+                    entry.placements.filter((placement) => placement.rotated)
+                      .length,
+                  0,
+                )}
+              </strong>
+              <span>Rotated panels</span>
+            </div>
+          </div>
+          {layout.length ? (
+            <div className="interior-cutlist-board-grid">
+              {layout.map((entry) => (
+                <div className="interior-cutlist-board-card" key={entry.board}>
+                  <div className="interior-cutlist-board-head">
+                    <strong>Board {entry.board}</strong>
+                    <span>{entry.wastePercent.toFixed(1)}% waste</span>
+                  </div>
+                  <div className="interior-cutlist-board-meta">
+                    <strong>
+                      {entry.material} · {entry.thickness} mm
+                    </strong>
+                    <span>
+                      Inner: {entry.innerLaminate} (
+                      {entry.innerLaminateThickness} mm)
+                    </span>
+                    <span>
+                      Outer: {entry.outerLaminate} (
+                      {entry.outerLaminateThickness} mm)
+                    </span>
+                    <span>
+                      {entry.laminateApplication === 'pre-cut'
+                        ? 'Paste board first, then cut'
+                        : 'Cut first, then paste'}
+                      {entry.matchLaminateSides
+                        ? ' · Both-side colour matched'
+                        : ''}
+                    </span>
+                    <span>Finish: {entry.finish}</span>
+                  </div>
+                  <div
+                    className="interior-cutlist-board"
+                    style={{ aspectRatio: `${board.length} / ${board.width}` }}
+                    aria-label={`Board ${entry.board} layout`}
+                  >
+                    {entry.placements.map((placement) => (
+                      <BoardPlacementBox
+                        key={placement.id}
+                        placement={placement}
+                        board={board}
+                      />
+                    ))}
+                  </div>
+                </div>
               ))}
-            </select>
-          </label>
-          <label className="interior-cutlist-rotation-toggle">
-            <input
-              type="checkbox"
-              checked={allowRotation}
-              onChange={(event) => setAllowRotation(event.target.checked)}
-            />
-            <span>
-              <strong>Allow rotation</strong>
-              <small>Turn off for fixed wood grain direction.</small>
-            </span>
-          </label>
-          <div className="interior-cutlist-optimizer-stat">
-            <strong>{layout.length}</strong>
-            <span>Boards required</span>
-          </div>
-          <div className="interior-cutlist-optimizer-stat">
-            <strong>
-              {layout.length
-                ? Math.round(
-                    (layout.reduce((sum, entry) => sum + entry.usedArea, 0) /
-                      (layout.length * board.length * board.width)) *
-                      100,
-                  )
-                : 0}
-              %
-            </strong>
-            <span>Average utilization</span>
-          </div>
-          <div className="interior-cutlist-optimizer-stat">
-            <strong>
-              {layout.reduce(
-                (sum, entry) =>
-                  sum +
-                  entry.placements.filter((placement) => placement.rotated)
-                    .length,
-                0,
-              )}
-            </strong>
-            <span>Rotated panels</span>
-          </div>
-        </div>
-        {layout.length ? (
-          <div className="interior-cutlist-board-grid">
-            {layout.map((entry) => (
-              <div className="interior-cutlist-board-card" key={entry.board}>
-                <div className="interior-cutlist-board-head">
-                  <strong>Board {entry.board}</strong>
-                  <span>{entry.wastePercent.toFixed(1)}% waste</span>
-                </div>
-                <div className="interior-cutlist-board-meta">
-                  <strong>
-                    {entry.material} · {entry.thickness} mm
-                  </strong>
-                  <span>
-                    Inner: {entry.innerLaminate} ({entry.innerLaminateThickness}{' '}
-                    mm)
-                  </span>
-                  <span>
-                    Outer: {entry.outerLaminate} ({entry.outerLaminateThickness}{' '}
-                    mm)
-                  </span>
-                  <span>
-                    {entry.laminateApplication === 'pre-cut'
-                      ? 'Paste board first, then cut'
-                      : 'Cut first, then paste'}
-                    {entry.matchLaminateSides
-                      ? ' · Both-side colour matched'
-                      : ''}
-                  </span>
-                  <span>Finish: {entry.finish}</span>
-                </div>
-                <div
-                  className="interior-cutlist-board"
-                  style={{ aspectRatio: `${board.length} / ${board.width}` }}
-                  aria-label={`Board ${entry.board} layout`}
-                >
-                  {entry.placements.map((placement) => (
-                    <BoardPlacementBox
-                      key={placement.id}
-                      placement={placement}
-                      board={board}
-                    />
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="boq-volume-empty">
-            Add panels above to calculate the board layout.
-          </div>
-        )}
-        <small className="interior-cutlist-optimizer-note">
-          Layout includes a 10 mm trim allowance and 3 mm saw kerf. Confirm the
-          final nesting with the workshop saw/CNC operator before cutting.
-        </small>
-      </section>}
-      {showProduction && (!linkedCutlist || showFactoryLabels || labelPrintMode) && <section
-        className="interior-cutlist-label-sheet"
-        id="interior-step-labels"
-        aria-label="Factory labels"
-        style={
-          {
-            '--label-width': `${buildOptions.labelWidthMm}mm`,
-            '--label-height': `${buildOptions.labelHeightMm}mm`,
-          } as CSSProperties
-        }
-      >
-        {tool === 'labels' && !factoryLabels.length && (
-          <p>Add panels on the Cabinets page to generate factory labels.</p>
-        )}
-        {factoryLabels.map((label) => (
-          <article className="interior-cutlist-label" key={label.id}>
-            <div className="interior-cutlist-label-heading">
-              <strong>{label.code}</strong>
-              <span>B{label.board}</span>
             </div>
-            <b>{label.panel}</b>
-            <strong>{label.dimensions}</strong>
-            <small>{label.material} · {label.thickness} mm</small>
-            <small>
-              {label.construction ?? 'box'} work · Finish: {label.finish}
-            </small>
-            <small className="interior-cutlist-label-edge-list">
-              Edge bands:{' '}
-              {label.edgeBanding
-                ? (['L1', 'L2', 'W1', 'W2'] as const)
-                    .map((side) => {
-                      const detail = label.edgeBanding?.[side];
-                      return side + ' ' + (detail?.dimension ?? 0) + 'mm ' + (detail?.material ?? '—') + ' [' + (detail?.code ?? '—') + ']';
-                    })
-                    .join(' · ')
-                : label.edge}
-            </small>
-            <small>Grain: {label.grain}</small>
-            <small>
-              In: {label.innerLaminate || 'None'}{' '}
-              {label.innerLaminate ? `${label.innerLaminateThickness} mm` : ''}{' '}
-              · Out: {label.outerLaminate || 'None'}{' '}
-              {label.outerLaminate ? `${label.outerLaminateThickness} mm` : ''}
-            </small>
-            <small>
-              Minifix / hardware:{' '}
-              {label.hardwareItems?.map((item) => item.name + ' × ' + item.quantity).join(' · ') || 'None'}
-            </small>
-            <MachiningCallouts panel={label} diagram />
-            {(label.innerLaminate || label.outerLaminate) && <em>
-              {label.laminateApplication === 'post-cut'
-                ? 'PASTE AFTER CUTTING'
-                : 'PRE-LAMINATE BEFORE CUTTING'}
-              {label.matchLaminateSides ? ' · MATCH BOTH SIDES' : ''}
-            </em>}
-          </article>
-        ))}
-      </section>}
+          ) : (
+            <div className="boq-volume-empty">
+              Add panels above to calculate the board layout.
+            </div>
+          )}
+          <small className="interior-cutlist-optimizer-note">
+            Layout includes a 10 mm trim allowance and 3 mm saw kerf. Confirm
+            the final nesting with the workshop saw/CNC operator before cutting.
+          </small>
+        </section>
+      )}
+      {showProduction &&
+        (!linkedCutlist || showFactoryLabels || labelPrintMode) && (
+          <section
+            className="interior-cutlist-label-sheet"
+            id="interior-step-labels"
+            aria-label="Factory labels"
+            style={
+              {
+                '--label-width': `${buildOptions.labelWidthMm}mm`,
+                '--label-height': `${buildOptions.labelHeightMm}mm`,
+              } as CSSProperties
+            }
+          >
+            {tool === 'labels' && !factoryLabels.length && (
+              <p>Add panels on the Cabinets page to generate factory labels.</p>
+            )}
+            {factoryLabels.map((label) => (
+              <article className="interior-cutlist-label" key={label.id}>
+                <div className="interior-cutlist-label-heading">
+                  <strong>{label.code}</strong>
+                  <span>B{label.board}</span>
+                </div>
+                <b>{label.panel}</b>
+                <strong>{label.dimensions}</strong>
+                <small>
+                  {label.material} · {label.thickness} mm
+                </small>
+                <small>
+                  {label.construction ?? 'box'} work · Finish: {label.finish}
+                </small>
+                <small className="interior-cutlist-label-edge-list">
+                  Edge bands:{' '}
+                  {label.edgeBanding
+                    ? (['L1', 'L2', 'W1', 'W2'] as const)
+                        .map((side) => {
+                          const detail = label.edgeBanding?.[side];
+                          return (
+                            side +
+                            ' ' +
+                            (detail?.dimension ?? 0) +
+                            'mm ' +
+                            (detail?.material ?? '—') +
+                            ' [' +
+                            (detail?.code ?? '—') +
+                            ']'
+                          );
+                        })
+                        .join(' · ')
+                    : label.edge}
+                </small>
+                <small>Grain: {label.grain}</small>
+                <small>
+                  In: {label.innerLaminate || 'None'}{' '}
+                  {label.innerLaminate
+                    ? `${label.innerLaminateThickness} mm`
+                    : ''}{' '}
+                  · Out: {label.outerLaminate || 'None'}{' '}
+                  {label.outerLaminate
+                    ? `${label.outerLaminateThickness} mm`
+                    : ''}
+                </small>
+                <small>
+                  Minifix / hardware:{' '}
+                  {label.hardwareItems
+                    ?.map((item) => item.name + ' × ' + item.quantity)
+                    .join(' · ') || 'None'}
+                </small>
+                <MachiningCallouts panel={label} diagram />
+                {(label.innerLaminate || label.outerLaminate) && (
+                  <em>
+                    {label.laminateApplication === 'post-cut'
+                      ? 'PASTE AFTER CUTTING'
+                      : 'PRE-LAMINATE BEFORE CUTTING'}
+                    {label.matchLaminateSides ? ' · MATCH BOTH SIDES' : ''}
+                  </em>
+                )}
+              </article>
+            ))}
+          </section>
+        )}
       <section
         className="interior-cutlist-print-table"
         aria-label="Compact factory cutlist print"
@@ -1578,9 +1979,18 @@ export function InteriorCutlistWorkspace({
                     {row.matchLaminateSides ? ' · both-side match' : ''}
                   </small>
                   <MachiningCallouts panel={row} />
-                  {row.machining.filter((operation) => operation.type !== 'groove' && !/minifix/i.test(operation.operation)).map((operation, index) => (
-                    <small key={index}>{operation.operation} · {operation.face} · X {operation.x} Y {operation.y}</small>
-                  ))}
+                  {row.machining
+                    .filter(
+                      (operation) =>
+                        operation.type !== 'groove' &&
+                        !/minifix/i.test(operation.operation),
+                    )
+                    .map((operation, index) => (
+                      <small key={index}>
+                        {operation.operation} · {operation.face} · X{' '}
+                        {operation.x} Y {operation.y}
+                      </small>
+                    ))}
                 </td>
               </tr>
             ))}

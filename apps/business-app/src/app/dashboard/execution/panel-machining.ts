@@ -19,7 +19,12 @@ export type MachiningPanel = Pick<
 export function panelOperations(panel: MachiningPanel) {
   type OperationPrefix = 'M' | 'D' | 'S' | 'H' | 'P' | 'F';
   const counts: Record<OperationPrefix, number> = {
-    M: 0, D: 0, S: 0, H: 0, P: 0, F: 0,
+    M: 0,
+    D: 0,
+    S: 0,
+    H: 0,
+    P: 0,
+    F: 0,
   };
   return (panel.machining ?? []).flatMap((op, index) => {
     if (op.type === 'groove') return [{ op, index, code: `G${++counts.F}` }];
@@ -77,7 +82,13 @@ export function surfaceName(panel: MachiningPanel, surface: Surface) {
     return `Inside face (Face A) · ${panel.innerLaminate || 'unfinished'}`;
   if (surface === 'B')
     return `Outside face (Face B) · ${panel.outerLaminate || 'unfinished'}`;
-  return surface === 'L1' ? 'Front long edge (L1) · thickness side' : surface === 'L2' ? 'Rear long edge (L2) · thickness side' : surface === 'W1' ? 'Left short edge (W1) · thickness side' : 'Right short edge (W2) · thickness side';
+  return surface === 'L1'
+    ? 'Front long edge (L1) · thickness side'
+    : surface === 'L2'
+      ? 'Rear long edge (L2) · thickness side'
+      : surface === 'W1'
+        ? 'Left short edge (W1) · thickness side'
+        : 'Right short edge (W2) · thickness side';
 }
 
 export function surfaceFrame(panel: MachiningPanel, surface: Surface) {
@@ -88,7 +99,10 @@ export function surfaceFrame(panel: MachiningPanel, surface: Surface) {
         x: panel.length,
         y: panel.width,
         depth: panel.thickness,
-        origin: surface === 'A' ? 'front-left corner (W1 × L1)' : 'rear-left corner (W1 × L2)',
+        origin:
+          surface === 'A'
+            ? 'front-left corner (W1 × L1)'
+            : 'rear-left corner (W1 × L2)',
         xLabel: 'Panel length',
         yLabel: 'Panel width',
       };
@@ -98,7 +112,7 @@ export function surfaceFrame(panel: MachiningPanel, surface: Surface) {
         x: panel.length,
         y: panel.thickness,
         depth: panel.width,
-        origin: `outside face meets ${surfaceName(panel, surface)}`, 
+        origin: `outside face meets ${surfaceName(panel, surface)}`,
         xLabel: 'Panel length',
         yLabel: 'Panel thickness',
       };
@@ -107,7 +121,7 @@ export function surfaceFrame(panel: MachiningPanel, surface: Surface) {
         x: panel.width,
         y: panel.thickness,
         depth: panel.length,
-        origin: `front edge meets ${surfaceName(panel, surface)}`, 
+        origin: `front edge meets ${surfaceName(panel, surface)}`,
         xLabel: 'Panel width',
         yLabel: 'Panel thickness',
       };
@@ -182,7 +196,13 @@ export function resizeCutlistPanel(
   value: number,
 ): CutlistPanel {
   if (!Number.isFinite(value)) return panel;
-  const next = { ...panel, [field]: field === 'quantity' ? Math.max(1, Math.round(value)) : Math.max(0.01, value) };
+  const next = {
+    ...panel,
+    [field]:
+      field === 'quantity'
+        ? Math.max(1, Math.round(value))
+        : Math.max(0.01, value),
+  };
   if (field === 'quantity' || panel[field] === next[field]) return next;
   if (next.edgeBanding) {
     next.edgeBanding = { ...next.edgeBanding };

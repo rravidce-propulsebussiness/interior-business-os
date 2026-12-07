@@ -207,7 +207,9 @@ export function WardrobeUnitForm({
     >
       <Section title="Dimensions">
         <div className="unit-grid unit-grid-four">
-          {number('Length (mm)', 'width', { min: 2 * options.plyThickness + 1 })}
+          {number('Length (mm)', 'width', {
+            min: 2 * options.plyThickness + 1,
+          })}
           {number('Height (mm)', 'height')}
           {number('Depth (mm)', 'depth', {
             min: options.deductions.carcassDepthDeduction + 1,

@@ -40,10 +40,22 @@ const optionFields = Object.fromEntries(
                         z.string().max(100),
                         z
                           .object({
-                            L1: z.object({ material: text, thickness: number.optional() }),
-                            L2: z.object({ material: text, thickness: number.optional() }),
-                            W1: z.object({ material: text, thickness: number.optional() }),
-                            W2: z.object({ material: text, thickness: number.optional() }),
+                            L1: z.object({
+                              material: text,
+                              thickness: number.optional(),
+                            }),
+                            L2: z.object({
+                              material: text,
+                              thickness: number.optional(),
+                            }),
+                            W1: z.object({
+                              material: text,
+                              thickness: number.optional(),
+                            }),
+                            W2: z.object({
+                              material: text,
+                              thickness: number.optional(),
+                            }),
                           })
                           .strict(),
                       )
@@ -91,9 +103,26 @@ const optionFields = Object.fromEntries(
                                 .array(
                                   z
                                     .object({
-                                      fitting: z.enum(['screw', 'dowel', 'minifix', 'hinge', 'shelf_pin', 'other']),
-                                      quantity: z.number().finite().int().min(0).max(1000),
-                                      edge: z.enum(['top', 'bottom', 'left', 'right']),
+                                      fitting: z.enum([
+                                        'screw',
+                                        'dowel',
+                                        'minifix',
+                                        'hinge',
+                                        'shelf_pin',
+                                        'other',
+                                      ]),
+                                      quantity: z
+                                        .number()
+                                        .finite()
+                                        .int()
+                                        .min(0)
+                                        .max(1000),
+                                      edge: z.enum([
+                                        'top',
+                                        'bottom',
+                                        'left',
+                                        'right',
+                                      ]),
                                       surface: z.enum(['A', 'B']),
                                       startOffset: number,
                                       spacing: number,
@@ -107,16 +136,20 @@ const optionFields = Object.fromEntries(
                             )
                             .default({})
                         : // Per-side maps hold numbers (clearances) or material
-                    // names (edgeBandingSideMaterials); each field keeps
-                    // the type of its default.
-                    z.object(
-                      Object.fromEntries(
-                        Object.entries(value).map(([field, fieldValue]) => [
-                          field,
-                          typeof fieldValue === 'string' ? text : number,
-                        ]),
-                      ),
-                    ),
+                          // names (edgeBandingSideMaterials); each field keeps
+                          // the type of its default.
+                          z.object(
+                            Object.fromEntries(
+                              Object.entries(value).map(
+                                ([field, fieldValue]) => [
+                                  field,
+                                  typeof fieldValue === 'string'
+                                    ? text
+                                    : number,
+                                ],
+                              ),
+                            ),
+                          ),
   ]),
 );
 export const interiorOptionsSchema = z
@@ -139,7 +172,17 @@ const hardware = z.object({
 const machining = z.object({
   type: z.enum(['drill', 'groove', 'routing']),
   operation: text,
-  face: z.enum(['front', 'back', 'left', 'right', 'top', 'bottom', 'inside', 'outside', 'edge']),
+  face: z.enum([
+    'front',
+    'back',
+    'left',
+    'right',
+    'top',
+    'bottom',
+    'inside',
+    'outside',
+    'edge',
+  ]),
   x: number,
   y: number,
   diameter: number.optional(),
@@ -163,10 +206,17 @@ export const interiorPanelSchema = z.object({
   material: text,
   thickness: number,
   edge: text,
-  edgeBanding: z.record(
-    z.enum(['L1', 'L2', 'W1', 'W2']),
-    z.object({ material: text, thickness: number, code: text.optional(), dimension: number.optional() }),
-  ).optional(),
+  edgeBanding: z
+    .record(
+      z.enum(['L1', 'L2', 'W1', 'W2']),
+      z.object({
+        material: text,
+        thickness: number,
+        code: text.optional(),
+        dimension: number.optional(),
+      }),
+    )
+    .optional(),
   fitMode: z.enum(['inner-to-inner', 'outer-to-outer']).optional(),
   grain: z.enum(['length', 'width', 'free', 'none']),
   innerLaminate: text,
