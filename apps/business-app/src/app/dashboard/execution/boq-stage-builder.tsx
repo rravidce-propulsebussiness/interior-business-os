@@ -1068,8 +1068,6 @@ export function BoqStageBuilder(props: Props) {
       }),
       concreteMix: props.concreteMix,
       steelGrade: props.steelSpec?.grade,
-      stockMm: drawing.columnStockLengthMm ?? 12000,
-      cutLossMm: drawing.columnCutLossMm ?? 0,
     };
 
     const isFootings = category.key === 'footings';
@@ -1736,47 +1734,6 @@ export function BoqStageBuilder(props: Props) {
                   }
                   onChange={(value) => setSetting('coverColumnMm', value)}
                 />
-                <BoqAdvanced label="Purchase settings">
-                  <div className="boq-stage-input-grid">
-                    <InputNumber
-                      label="Supplier stock rod length"
-                      unit="mm"
-                      min={6000}
-                      value={drawing.columnStockLengthMm ?? 12000}
-                      onChange={(value) =>
-                        props.onDesignChange({
-                          ...drawing,
-                          columnStockLengthMm: Math.min(
-                            24000,
-                            Math.max(6000, Math.round(value)),
-                          ),
-                        })
-                      }
-                    />
-                    <InputNumber
-                      label="Cut loss per piece"
-                      unit="mm"
-                      value={drawing.columnCutLossMm ?? 0}
-                      onChange={(value) =>
-                        props.onDesignChange({
-                          ...drawing,
-                          columnCutLossMm: Math.min(
-                            20,
-                            Math.max(0, Math.round(value)),
-                          ),
-                        })
-                      }
-                    />
-                  </div>
-                  <small>
-                    Steel: {props.steelSpec?.brand || 'Brand pending'} /{' '}
-                    {props.steelSpec?.grade || 'Grade pending'}
-                  </small>
-                  <small>
-                    Stock length and cutting loss apply to the purchase
-                    estimate.
-                  </small>
-                </BoqAdvanced>
               </div>
               {stage !== 'Foundation' &&
                 !columnRows.length &&

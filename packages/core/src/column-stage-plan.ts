@@ -55,7 +55,7 @@ export type ColumnStageInput = {
   cutLossMm: number;
 };
 export function stageColumnAutomatic(
-  input: ColumnStageInput,
+  input: Omit<ColumnStageInput, 'stockMm' | 'cutLossMm'>,
   column: DesignColumnType,
 ) {
   const index = input.floors.findIndex(
