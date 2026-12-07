@@ -74,6 +74,25 @@ const base: StageProps = {
 };
 
 describe('compact BOQ entry stages', () => {
+  it.each([true, false])(
+    'spans only actual excavation columns with cost access %s',
+    (canViewCost) => {
+      const html = renderToStaticMarkup(
+        createElement(BoqStageBuilder, {
+          ...base,
+          canViewCost,
+          initialEditor: { stage: 'Foundation', category: 'excavation' },
+        }),
+      );
+      const table = html.match(
+        /aria-label="Excavation measured items"[\s\S]*?<\/table>/,
+      )?.[0];
+      expect(table).toBeDefined();
+      const headings = table?.match(/<th>/g)?.length;
+      expect(table).toContain(`colSpan="${headings}"`);
+    },
+  );
+
   it('keeps footing site-mix materials out of the PCC bucket in legacy Foundation lines', () => {
     const line: StageProps['lines'][number] = {
       id: 'legacy-foundation',
@@ -707,7 +726,7 @@ describe('floor-wise column cutting editor', () => {
     expect(html).not.toContain('Calculated lap &amp; ring lengths');
     expect(html).toMatch(/aria-label="Cross-ties per ring"[^>]*value="0"/);
     expect(html).toContain('<td>23.84</td>');
-    expect(html).toContain('0 new rods');
+    expect(html).toMatch(/boq-volume-qty">0</);
   });
 });
 
@@ -772,14 +791,14 @@ describe('independent column stage editors and actionable checks', () => {
     expect(html).not.toContain('value="ONLY-FIRST"');
     expect(html).not.toContain('Floors served');
     expect(html).toMatch(
-      /aria-label="ONLY-GROUND column height \(ft\)"[^>]*value="11"/,
+      /aria-label="ONLY-GROUND column height \(ft\)"[^>]*placeholder="Auto: 11"/,
     );
     expect(html).not.toContain('Depth to footing bottom (ft)');
     expect(html).toContain('Stops at this floor');
     const topFloor = render('First Floor', columns);
     expect(topFloor).not.toContain('Stops at this floor');
     expect(topFloor).toMatch(
-      /aria-label="ONLY-FIRST column height \(ft\)"[^>]*value="12.5"/,
+      /aria-label="ONLY-FIRST column height \(ft\)"[^>]*placeholder="Auto: 12.5"/,
     );
   });
   it('offers explicit copy instead of silently populating unentered floor quantities', () => {
@@ -874,7 +893,7 @@ describe('independent column stage editors and actionable checks', () => {
 });
 
 it.each([
-  { unit: 'ft', perPiece: '11.48', total: '68.9' },
+  { unit: 'ft', perPiece: '11.48', total: '68.897638' },
   { unit: 'm', perPiece: '3.5', total: '21' },
 ] as const)(
   'displays the column cutting schedule in $unit',
@@ -934,7 +953,7 @@ it.each([
   },
 );
 
-it('keeps column material rows concise and retains steel purchase details', () => {
+it('removes Details from every column material row', () => {
   const materials = [
     {
       name: 'Cement',
@@ -990,7 +1009,8 @@ it('keeps column material rows concise and retains steel purchase details', () =
     expect(html).toContain(`<td>${name}</td>`);
     expect(html).not.toContain(source);
   }
-  expect(html).toContain('2 new rods');
+  expect(html).not.toContain('2 new rods');
+  expect(html).not.toContain('<summary>Details</summary>');
 });
 
 it('includes provisional main steel in BOQ totals and distinguishes allowances from a fabrication schedule', () => {
@@ -1105,6 +1125,63 @@ describe('simple column quantity entry', () => {
       columnEntryHeightFeet({ ...input, footings: [] }, column),
     ).toBeUndefined();
   });
+  it('renders editable height and exact saved cut overrides', () => {
+    const html = renderToStaticMarkup(
+      createElement(BoqStageBuilder, {
+        ...base,
+        initialEditor: { stage: 'Foundation', category: 'columns' },
+        initialDimensionUnit: 'm',
+        design: {
+          columns: [
+            {
+              ...column,
+              heightFeet: 6.25,
+              cutOverrides: { 'B1-G1:16': { count: 7, lengthMm: 3125 } },
+            },
+          ],
+          footings: [footing],
+          beams: [],
+          plinthRunFeet: 0,
+        },
+        lines: [
+          {
+            id: 'cols',
+            section: 'Foundation',
+            kind: 'quote-columns',
+            name: 'Foundation columns',
+            inputs: {},
+            outputs: [
+              {
+                name: '16 mm TMT',
+                material: 'steel',
+                quantity: 4,
+                unit: 'rod',
+              },
+            ],
+            columnCuts: [
+              {
+                stage: 0,
+                diameter: 16,
+                lengthMm: 3500,
+                count: 6,
+                mark: 'Foundation:C1-C14-B1-G1',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(html).toMatch(
+      /aria-label="C1-C14 column height \(m\)"[^>]*value="1.905"/,
+    );
+    expect(html).toMatch(
+      /aria-label="Foundation:C1-C14-B1-G1 Ø16 pieces"[^>]*value="7"/,
+    );
+    expect(html).toMatch(
+      /aria-label="Foundation:C1-C14-B1-G1 Ø16 per piece \(m\)"[^>]*value="3.125"/,
+    );
+    expect(html).toContain('<td>21.875</td>');
+  });
   it('shows mixed main bars and saved cross-tie counts without a calculation panel', () => {
     const html = renderToStaticMarkup(
       createElement(BoqStageBuilder, {
@@ -1139,7 +1216,7 @@ describe('simple column quantity entry', () => {
     expect(card).toContain('Ring spacing');
     expect(card).toMatch(/aria-label="Cross-ties per ring"[^>]*value="2"/);
     expect(card).toMatch(
-      /aria-label="C1-C14 column height \(ft\)" readOnly=""[^>]*value="6"/,
+      /aria-label="C1-C14 column height \(ft\)"[^>]*placeholder="Auto: 6"/,
     );
     expect(card).not.toContain('<summary>Calculation details</summary>');
     expect(card).not.toContain('Use automatic formulas');

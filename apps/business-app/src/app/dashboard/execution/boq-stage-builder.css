@@ -2360,7 +2360,7 @@
 }
 .boq-column-cut-table {
   width: 100%;
-  min-width: 460px;
+  min-width: 570px;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 12px;
@@ -2372,8 +2372,9 @@
   white-space: nowrap;
 }
 .boq-column-cut-table :is(th, td):first-child {
-  width: 100%;
   text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .boq-column-cut-table th {
   background: #f5e7e0;
@@ -2387,6 +2388,15 @@
 }
 .boq-column-cut-table td {
   border-bottom: 1px solid #f1e3dd;
+}
+.boq-column-cut-table .boq-num {
+  display: block;
+  width: 96px;
+  margin-left: auto;
+}
+.boq-column-cut-table .boq-num input {
+  width: 100%;
+  text-align: right;
 }
 .boq-column-cut-table small {
   display: block;
@@ -2560,15 +2570,6 @@
   min-height: 32px;
   padding: 4px 8px;
   font-size: 12px;
-}
-.boq-column-height em {
-  font-size: 10px;
-  font-style: normal;
-  font-weight: 500;
-  color: #52755a;
-}
-.boq-column-height input {
-  background: #f6f8f5;
 }
 .boq-column-stop {
   display: inline-flex;

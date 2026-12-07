@@ -570,7 +570,7 @@
   border: 1px solid var(--cutlist-line);
   border-radius: 10px;
 }
-.boq-volume-table {
+.interior-cutlist-table-card .boq-volume-table {
   width: 100%;
   border-collapse: collapse;
   color: #39272b;
@@ -580,31 +580,31 @@
   min-width: 1180px;
   table-layout: fixed;
 }
-.boq-volume-table th,
-.boq-volume-table td {
+.interior-cutlist-table-card .boq-volume-table th,
+.interior-cutlist-table-card .boq-volume-table td {
   padding: 11px 10px;
   text-align: left;
   vertical-align: top;
   border-bottom: 1px solid #f0e4df;
 }
-.boq-volume-table th {
+.interior-cutlist-table-card .boq-volume-table th {
   background: #f5e6de;
   color: #5c2833;
   font-size: 11px;
   font-weight: 850;
   white-space: nowrap;
 }
-.boq-volume-table td {
+.interior-cutlist-table-card .boq-volume-table td {
   overflow-wrap: anywhere;
   line-height: 1.35;
 }
-.boq-volume-table tbody tr:last-child td {
+.interior-cutlist-table-card .boq-volume-table tbody tr:last-child td {
   border-bottom: 0;
 }
-.boq-volume-table tbody tr:hover {
+.interior-cutlist-table-card .boq-volume-table tbody tr:hover {
   background: #fff8f3;
 }
-.boq-volume-table td small {
+.interior-cutlist-table-card .boq-volume-table td small {
   display: block;
   margin-top: 4px;
   color: var(--cutlist-muted);
@@ -1042,36 +1042,36 @@
     min-width: 0;
     table-layout: auto;
   }
-  .boq-volume-table,
-  .boq-volume-table thead,
-  .boq-volume-table tbody,
-  .boq-volume-table tr,
-  .boq-volume-table th,
-  .boq-volume-table td {
+  .interior-cutlist-table-card .boq-volume-table,
+  .interior-cutlist-table-card .boq-volume-table thead,
+  .interior-cutlist-table-card .boq-volume-table tbody,
+  .interior-cutlist-table-card .boq-volume-table tr,
+  .interior-cutlist-table-card .boq-volume-table th,
+  .interior-cutlist-table-card .boq-volume-table td {
     display: block;
     width: 100%;
   }
-  .boq-volume-table thead {
+  .interior-cutlist-table-card .boq-volume-table thead {
     display: none;
   }
-  .boq-volume-table tr {
+  .interior-cutlist-table-card .boq-volume-table tr {
     padding: 11px;
     border-bottom: 1px solid var(--cutlist-line);
   }
-  .boq-volume-table td {
+  .interior-cutlist-table-card .boq-volume-table td {
     display: grid;
     grid-template-columns: 110px minmax(0, 1fr);
     gap: 8px;
     padding: 6px 0;
     border: 0;
   }
-  .boq-volume-table td::before {
+  .interior-cutlist-table-card .boq-volume-table td::before {
     content: attr(data-label);
     color: var(--cutlist-muted);
     font-size: 11px;
     font-weight: 800;
   }
-  .boq-volume-table td small {
+  .interior-cutlist-table-card .boq-volume-table td small {
     grid-column: 2;
     margin-top: 0;
   }
