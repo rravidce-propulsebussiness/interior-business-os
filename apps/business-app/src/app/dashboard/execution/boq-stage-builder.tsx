@@ -2711,8 +2711,11 @@ export function BoqStageBuilder(props: Props) {
               {isColumns && provisionalColumnEstimate(props.lines, stage) && (
                 <p role="status">
                   BOQ includes estimated main steel, lap/stagger allowances and
-                  cost. Layout notes do not block this estimate. Estimated
-                  lengths are quantity allowances, not fabrication instructions.
+                  cost. Column height and steel cutting length are different:
+                  main-bar lengths include anchorage, starter projections and
+                  overlap/stagger allowances. Splice-position checks are in the
+                  layout details; these quantities are not fabrication
+                  instructions.
                 </p>
               )}
               {isColumns && incompleteColumnEstimate(props.lines, stage) && (
@@ -2795,7 +2798,7 @@ export function BoqStageBuilder(props: Props) {
                                   ) && (
                                     <td>
                                       {cut.estimated
-                                        ? 'BOQ estimate — layout unresolved'
+                                        ? 'BOQ formula allowance'
                                         : 'Calculated'}
                                     </td>
                                   )}
