@@ -86,6 +86,8 @@ export type StageBoqOutput = {
   quotedRate?: number;
   weightKg?: number;
   installedWeightKg?: number;
+  steelCuts?: { lengthMm: number; count: number }[];
+  steelRuns?: { lengthMm: number; count: number; lapMm: number }[];
   order?: string;
   source?: string;
 };
@@ -2065,7 +2067,9 @@ export function BoqStageBuilder(props: Props) {
                 Enter continuous beam runs; end anchorage is added once at each
                 end. Main-bar anchorage and stock-join laps follow the selected
                 concrete and steel grades. Stirrups use the entered spacing,
-                centreline perimeter and two hook tails. These are BOQ cutting
+                centreline perimeter and two hook tails. Procurement compares
+                shorter main-bar cuts and includes every additional overlap.
+                Splice locations are not prescribed. These are BOQ cutting
                 allowances; exact bend-radius corrections are not included.
               </p>
               {plinthRows.map((beam, bi) => (
@@ -2890,10 +2894,43 @@ export function BoqStageBuilder(props: Props) {
                                   'BOQ quantity estimate',
                                 )
                                   ? 'Estimated steel weight:'
-                                  : 'Installed cut steel:'}{' '}
+                                  : entry.output.steelRuns?.length
+                                    ? 'BOQ steel allowance:'
+                                    : 'Installed cut steel:'}{' '}
                                 {entry.output.installedWeightKg} kg ·{' '}
                                 {entry.output.order}
                               </small>
+                            )}
+                            {!!entry.output.steelRuns?.length && (
+                              <details>
+                                <summary>BOQ cutting pattern</summary>
+                                <small>
+                                  Proposed quantities include every overlap.
+                                  Splice positions are not fabrication details.
+                                </small>
+                                <table
+                                  aria-label={`${entry.output.name} BOQ cutting pattern`}
+                                >
+                                  <thead>
+                                    <tr>
+                                      <th>Cut length (ft)</th>
+                                      <th>Pieces</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {entry.output.steelCuts?.map(
+                                      (cut, index) => (
+                                        <tr key={index}>
+                                          <td>
+                                            {number(cut.lengthMm / 304.8)}
+                                          </td>
+                                          <td>{cut.count}</td>
+                                        </tr>
+                                      ),
+                                    )}
+                                  </tbody>
+                                </table>
+                              </details>
                             )}
                           </td>
                           <td>
