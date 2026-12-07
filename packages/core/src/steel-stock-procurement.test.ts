@@ -192,3 +192,100 @@ describe('shared structural steel procurement', () => {
     expect(rows.map((row) => row.outputs[0]!.quantity)).toEqual([1, 0]);
   });
 });
+
+describe('shorter BOQ beam cuts with additional overlaps', () => {
+  const run = (
+    lengthMm: number,
+    count: number,
+    lapMm = 748,
+    diameter = 12,
+  ) => ({
+    ...line('Foundation', diameter, lengthMm, count, 12192),
+    outputs: [
+      {
+        ...line('Foundation', diameter, lengthMm, count, 12192).outputs[0]!,
+        steelCuts: steelPieces(lengthMm, count, 12192, lapMm),
+        steelRuns: [{ lengthMm, count, lapMm }],
+        steelAdditionalLaps: undefined as number | undefined,
+        steelAdditionalLapMm: undefined as number | undefined,
+        installedWeightKg: undefined as number | undefined,
+        order: undefined as string | undefined,
+      },
+    ],
+  });
+  it('buys fewer rods by splitting intermediate beam runs and adds every extra lap', () => {
+    const input = [run(20 * 304.8 + 2 * 748, 36)];
+    const before = JSON.stringify(input);
+    const output = reuseStructuralSteel(input, ['Foundation'])[0]!.outputs[0]!;
+    expect(output.quantity).toBeLessThan(36);
+    expect(output.steelAdditionalLaps).toBeGreaterThan(0);
+    const cutMm = output.steelCuts.reduce(
+      (n, c) => n + c.lengthMm * c.count,
+      0,
+    );
+    expect(cutMm).toBeCloseTo(
+      input[0]!.outputs[0]!.steelRuns[0]!.lengthMm * 36 +
+        output.steelAdditionalLaps! * 748,
+      5,
+    );
+    expect(output.steelAdditionalLapMm).toBe(output.steelAdditionalLaps! * 748);
+    expect(output.installedWeightKg).toBeCloseTo(
+      ((cutMm / 1000) * 144) / 162,
+      2,
+    );
+    expect(output.order).toContain('extra overlaps');
+    expect(
+      output.steelCuts.every((c) => c.lengthMm <= 12192 && c.lengthMm >= 1596),
+    ).toBe(true);
+    expect(JSON.stringify(input)).toBe(before);
+  });
+  it('preserves same-diameter fixed stirrups while replanning main bars', () => {
+    const input = run(7600, 36, 500, 8);
+    input.outputs[0]!.steelCuts.push({ lengthMm: 500, count: 25 });
+    const output = reuseStructuralSteel([input], ['Foundation'])[0]!
+      .outputs[0]!;
+    expect(
+      output.steelCuts
+        .filter((c) => c.lengthMm === 500)
+        .reduce((n, c) => n + c.count, 0),
+    ).toBe(25);
+    expect(output.steelAdditionalLaps).toBeGreaterThan(0);
+  });
+  it('keeps an already efficient unspliced layout instead of adding joints', () => {
+    const output = reuseStructuralSteel([run(2000, 6)], ['Foundation'])[0]!
+      .outputs[0]!;
+    expect(output.quantity).toBe(1);
+    expect(output.steelAdditionalLaps ?? 0).toBe(0);
+    expect(output.steelCuts).toEqual([{ lengthMm: 2000, count: 6 }]);
+  });
+  it('reduces the Jashwanth plinth order without hiding added overlap steel', () => {
+    const rows = [
+      [2, 60.5],
+      [6, 20],
+      [1, 11.5],
+      [1, 5.5],
+      [1, 6.5],
+    ];
+    const input = rows.map(([count, feet]) =>
+      run(feet! * 304.8 + 2 * 748, count! * 6),
+    );
+    const result = reuseStructuralSteel(input, ['Foundation']);
+    expect(result.reduce((n, l) => n + l.outputs[0]!.quantity, 0)).toBeLessThan(
+      63,
+    );
+    const extraMm = result.reduce(
+      (n, l) => n + (l.outputs[0]!.steelAdditionalLapMm ?? 0),
+      0,
+    );
+    const cutMm = result
+      .flatMap((l) => l.outputs[0]!.steelCuts)
+      .reduce((n, c) => n + c.lengthMm * c.count, 0);
+    expect(cutMm).toBeCloseTo(591429.6 + extraMm, 4);
+    expect(extraMm).toBeGreaterThan(0);
+    expect(
+      reuseStructuralSteel(result, ['Foundation']).map(
+        (l) => l.outputs[0]!.quantity,
+      ),
+    ).toEqual(result.map((l) => l.outputs[0]!.quantity));
+  });
+});

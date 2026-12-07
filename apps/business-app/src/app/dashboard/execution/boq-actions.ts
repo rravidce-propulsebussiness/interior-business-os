@@ -39,6 +39,28 @@ const lineSchema = z.object({
         installedWeightKg: z.number().finite().nonnegative().optional(),
         stockLengthMm: z.number().finite().positive().max(100000).optional(),
         steelCutLossMm: z.number().finite().nonnegative().max(1000).optional(),
+        steelAdditionalLaps: z
+          .number()
+          .int()
+          .nonnegative()
+          .max(1000000000)
+          .optional(),
+        steelAdditionalLapMm: z
+          .number()
+          .finite()
+          .nonnegative()
+          .max(1e12)
+          .optional(),
+        steelRuns: z
+          .array(
+            z.object({
+              lengthMm: z.number().finite().positive().max(1000000),
+              count: z.number().int().positive().max(1000000000),
+              lapMm: z.number().finite().positive().max(30000),
+            }),
+          )
+          .max(2000)
+          .optional(),
         steelCuts: z
           .array(
             z.object({

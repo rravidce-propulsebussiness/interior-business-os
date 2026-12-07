@@ -50,7 +50,11 @@ import {
 export * from './column-stage-plan';
 import { parseSftEstimate, type SftEstimateDetails } from './sft-quotation';
 import type { DesignFootingType } from './footing-takeoff';
-import { steelPieces, type SteelPiece } from './steel-stock-procurement';
+import {
+  steelPieces,
+  type SteelPiece,
+  type SteelRun,
+} from './steel-stock-procurement';
 export * from './steel-stock-procurement';
 import {
   FOOTING_TYPES,
@@ -92,6 +96,9 @@ export type GeneratedOutput = {
   installedWeightKg?: number;
   /** Physical cuts retain lap/anchorage; used for shared procurement. */
   steelCuts?: SteelPiece[];
+  steelRuns?: SteelRun[];
+  steelAdditionalLaps?: number;
+  steelAdditionalLapMm?: number;
   stockLengthMm?: number;
   steelCutLossMm?: number;
   /** What to order, e.g. "312 tiles of 2×2 ft · 78 boxes of 4". */
@@ -2647,6 +2654,7 @@ type SteelTally = Map<
     bars: number;
     details: string[];
     cuts: SteelPiece[];
+    runs?: SteelRun[];
     incomplete?: boolean;
   }
 >;
@@ -2655,6 +2663,7 @@ type SteelCutInput = {
   count: number;
   stockFeet: number;
   lapFeet?: number;
+  allowExtraLaps?: boolean;
 };
 const addSteel = (
   tally: SteelTally,
@@ -2684,6 +2693,12 @@ const addSteel = (
       entry.incomplete = true;
       continue;
     }
+    if (item.allowExtraLaps && (item.lapFeet ?? 0) > 0)
+      (entry.runs ??= []).push({
+        lengthMm: item.lengthFeet * 304.8,
+        count: item.count,
+        lapMm: item.lapFeet! * 304.8,
+      });
     entry.cuts.push(
       ...steelPieces(
         item.lengthFeet * 304.8,
@@ -3043,7 +3058,11 @@ const steelOutputs = (
         diameter,
         weightKg: round(kg, 1),
         ...(entry.cuts.length && !entry.incomplete
-          ? { steelCuts: entry.cuts, stockLengthMm: stockFeet * 304.8 }
+          ? {
+              steelCuts: entry.cuts,
+              stockLengthMm: stockFeet * 304.8,
+              ...(entry.runs?.length ? { steelRuns: entry.runs } : {}),
+            }
           : {}),
         source:
           `${round(kg, 1)} kg · ${stockFeet} ft rods · ${entry.details.join(' · ')}`.slice(
@@ -4143,6 +4162,7 @@ export function generateQuotationBoq(
               count: segment.runs * bar.count,
               stockFeet: stock,
               lapFeet: lap,
+              allowExtraLaps: !level.slab,
             })),
           );
         }
