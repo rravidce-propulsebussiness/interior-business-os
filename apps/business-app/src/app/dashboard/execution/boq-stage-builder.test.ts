@@ -693,13 +693,11 @@ describe('floor-wise column cutting editor', () => {
     expect(html).not.toContain('Supplier stock rod length');
     expect(html).not.toContain('Cut loss per piece');
     expect(html).not.toContain('Floors served');
-    expect(html).toContain('footing top to plinth');
     expect(html).toContain('Fe500D');
-    expect(html).toContain('Linked footing type');
-    expect(html).toContain('Mesh start above footing bottom');
-    expect(html).toContain('Ring cutting length');
-    expect(html).toContain('Use automatic formulas');
-    expect(html).toContain('Calculated lap &amp; ring lengths');
+    expect(html).not.toContain('<summary>Calculation details</summary>');
+    expect(html).not.toContain('Linked footing type');
+    expect(html).not.toContain('Calculated lap &amp; ring lengths');
+    expect(html).toMatch(/aria-label="Cross-ties per ring"[^>]*value="0"/);
     expect(html).toContain('7265 mm');
     expect(html).toContain('0 new rods');
   });
@@ -769,7 +767,10 @@ describe('independent column stage editors and actionable checks', () => {
       /aria-label="ONLY-GROUND column height \(ft\)"[^>]*value="11"/,
     );
     expect(html).not.toContain('Depth to footing bottom (ft)');
-    expect(render('First Floor', columns)).toMatch(
+    expect(html).toContain('Stops at this floor');
+    const topFloor = render('First Floor', columns);
+    expect(topFloor).not.toContain('Stops at this floor');
+    expect(topFloor).toMatch(
       /aria-label="ONLY-FIRST column height \(ft\)"[^>]*value="12.5"/,
     );
   });
@@ -1006,7 +1007,7 @@ describe('simple column quantity entry', () => {
       columnEntryHeightFeet({ ...input, footings: [] }, column),
     ).toBeUndefined();
   });
-  it('exposes mixed main bars immediately and keeps technical settings collapsed', () => {
+  it('shows mixed main bars and saved cross-tie counts without a calculation panel', () => {
     const html = renderToStaticMarkup(
       createElement(BoqStageBuilder, {
         ...base,
@@ -1023,7 +1024,7 @@ describe('simple column quantity entry', () => {
           },
         ],
         design: {
-          columns: [column],
+          columns: [{ ...column, bbs: { crossTieCount: 2 } }],
           footings: [footing],
           beams: [],
           plinthRunFeet: 0,
@@ -1033,17 +1034,17 @@ describe('simple column quantity entry', () => {
     const card = html.slice(
       html.indexOf('class="boq-stage-subcard boq-column-card"'),
     );
-    const basic = card.slice(0, card.indexOf('<details'));
-    expect(basic).toContain('Column IDs');
-    expect(basic).toContain('Similar columns');
-    expect(basic).toContain('C1-C14 reinforcement set 1 bar diameter');
-    expect(basic).toContain('C1-C14 reinforcement set 2 bar diameter');
-    expect(basic).toContain('Ring spacing');
-    expect(basic).toMatch(
+    expect(card).toContain('Column IDs');
+    expect(card).toContain('Similar columns');
+    expect(card).toContain('C1-C14 reinforcement set 1 bar diameter');
+    expect(card).toContain('C1-C14 reinforcement set 2 bar diameter');
+    expect(card).toContain('Ring spacing');
+    expect(card).toMatch(/aria-label="Cross-ties per ring"[^>]*value="2"/);
+    expect(card).toMatch(
       /aria-label="C1-C14 column height \(ft\)" readOnly=""[^>]*value="6"/,
     );
-    expect(card).toContain('<summary>Calculation details</summary>');
-    expect(basic).not.toContain('Calculated lap');
+    expect(card).not.toContain('<summary>Calculation details</summary>');
+    expect(card).not.toContain('Use automatic formulas');
     expect(html).not.toContain('aria-label="Footings measurements"');
     expect(html).toContain('View or edit Footings on Foundation');
     expect(html).not.toContain('Purchase settings');
