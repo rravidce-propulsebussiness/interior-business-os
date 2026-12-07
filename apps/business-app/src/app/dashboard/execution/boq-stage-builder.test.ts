@@ -934,6 +934,65 @@ it.each([
   },
 );
 
+it('keeps column material rows concise and retains steel purchase details', () => {
+  const materials = [
+    {
+      name: 'Cement',
+      material: 'cement',
+      unit: 'bag',
+      source: 'M20 · provisional mix estimate · 8.06 bags/m³',
+    },
+    {
+      name: 'Sand',
+      material: 'sand',
+      unit: 't',
+      source: 'Sand volume conversion',
+    },
+    {
+      name: '20 mm aggregate',
+      material: 'aggregate',
+      unit: 't',
+      source: 'Aggregate volume conversion',
+    },
+    {
+      name: 'Binding wire',
+      material: 'binding_wire',
+      unit: 'kg',
+      source: '8 kg/tonne',
+    },
+  ];
+  const html = renderToStaticMarkup(
+    createElement(BoqStageBuilder, {
+      ...base,
+      initialEditor: { stage: 'Foundation', category: 'columns' },
+      lines: [
+        {
+          id: 'column-materials',
+          section: 'Foundation',
+          kind: 'quote-columns',
+          name: 'Foundation: 14 columns',
+          inputs: {},
+          outputs: [
+            ...materials.map((material) => ({ ...material, quantity: 10 })),
+            {
+              name: '16 mm TMT',
+              material: 'steel',
+              quantity: 2,
+              unit: 'rod',
+              order: '2 new rods',
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  for (const { name, source } of materials) {
+    expect(html).toContain(`<td>${name}</td>`);
+    expect(html).not.toContain(source);
+  }
+  expect(html).toContain('2 new rods');
+});
+
 it('includes provisional main steel in BOQ totals and distinguishes allowances from a fabrication schedule', () => {
   const html = renderToStaticMarkup(
     createElement(BoqStageBuilder, {
