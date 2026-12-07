@@ -243,8 +243,8 @@ export function BoqColumnFormulas({
       </p>
       <small>
         Ring estimate = centreline perimeter + two hook tails; verify mandrel
-        and bend allowances with the BBS. Automatic anchorage and cross-tie
-        allowances are shown below; drawing overrides take priority.
+        and bend allowances with the BBS. Automatic anchorage allowances and
+        specified cross-ties are shown below; drawing overrides take priority.
       </small>
     </div>
   );
@@ -295,12 +295,12 @@ const automaticFields = [
   [
     'crossTieCount',
     'Cross-ties per ring',
-    'Estimated symmetric perimeter bar layout',
+    'Only explicitly entered cross-ties are included',
   ],
   [
     'crossTieCutLengthMm',
     'Cross-tie cutting length',
-    'Longest required tie span + two hook tails',
+    'Specified cross-ties: section span + two hook tails',
   ],
 ] as const;
 
@@ -336,6 +336,8 @@ export function BoqColumnAutomaticDetails({
                 couplerLevelMm: overrides.couplerLevelMm,
                 couplerExtraMm: overrides.couplerExtraMm,
                 lapConditionFactor: overrides.lapConditionFactor,
+                crossTieCount: overrides.crossTieCount,
+                crossTieCutLengthMm: overrides.crossTieCutLengthMm,
               }),
             )
           }
@@ -343,6 +345,11 @@ export function BoqColumnAutomaticDetails({
           Use automatic formulas
         </button>
       </div>
+      <p>
+        Cross-ties are excluded unless a count is explicitly entered. A zero
+        quantity is a BOQ input, not confirmation that the drawing requires
+        none.
+      </p>
       <div className="boq-stage-input-grid">
         {stage === 'Foundation' && (
           <label className="boq-stage-field">
@@ -426,7 +433,12 @@ export function BoqColumnAutomaticDetails({
                   }}
                 />
                 <small>
-                  {isOverride ? 'Drawing override' : 'Automatic'} · {source}
+                  {isOverride
+                    ? 'Drawing override'
+                    : key === 'crossTieCount'
+                      ? 'Not specified — excluded'
+                      : 'Automatic'}{' '}
+                  · {source}
                 </small>
                 {isOverride && (
                   <button

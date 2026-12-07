@@ -2856,7 +2856,7 @@ describe('Measured column floor-wise bending schedule', () => {
     ).toBe(true);
     expect(steel(result)).toEqual(steel(generate(automatic.resolved)));
     expect(result.design?.columns[0]?.bbs).toBeUndefined();
-    expect(automatic.resolved.crossTieCount).toBe(2);
+    expect(automatic.resolved.crossTieCount).toBe(0);
     expect(automatic.resolved.baseExtraMm).toBeGreaterThan(0);
     expect(result.warnings.join(' ')).not.toContain(
       'anchorage inputs unresolved',

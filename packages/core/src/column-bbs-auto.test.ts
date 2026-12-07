@@ -192,17 +192,32 @@ describe('automatic column BOQ defaults', () => {
     expect(saved.reinforcement?.[0]).toMatchObject({ dia: 0, spacingIn: 0 });
     expect(footingMeshStartMm(saved, 50)).toBeUndefined();
   });
-  it('estimates cross-ties from the perimeter layout and leaves unsupported odd layouts unresolved', () => {
-    const six = calculate({ ...column, bars: '6-12' });
-    expect(six.resolved).toMatchObject({
-      crossTieCount: 1,
-      crossTieCutLengthMm: 271,
-    });
-    expect(six.notes.join(' ')).toContain('symmetric perimeter');
-    expect(calculate({ ...column, bars: '8-12' }).resolved).toMatchObject({
-      crossTieCount: 2,
-      crossTieCutLengthMm: 347,
-    });
+  it('excludes unentered cross-ties for six and eight main bars', () => {
+    for (const bars of ['6-12', '8-12']) {
+      const result = calculate({ ...column, bars });
+      expect(result.resolved).toMatchObject({
+        crossTieCount: 0,
+        crossTieCutLengthMm: 0,
+      });
+      expect(result.notes.join(' ')).toContain('not specified; excluded');
+    }
+  });
+  it('keeps explicitly specified cross-ties and calculates their hook allowance', () => {
+    expect(
+      calculate({ ...column, bars: '6-12', bbs: { crossTieCount: 1 } })
+        .resolved,
+    ).toMatchObject({ crossTieCount: 1, crossTieCutLengthMm: 271 });
+    expect(
+      calculate({
+        ...column,
+        bars: '6-12',
+        bbs: { crossTieCount: 2, crossTieCutLengthMm: 350 },
+      }).resolved,
+    ).toMatchObject({ crossTieCount: 2, crossTieCutLengthMm: 350 });
+    expect(
+      calculate({ ...column, bars: '6-12', bbs: { crossTieCount: 0 } }).resolved
+        .crossTieCount,
+    ).toBe(0);
     expect(
       columnCrossTieFormula(300, 400, 40, 8, [{ dia: 12, count: 5 }]),
     ).toBeUndefined();
