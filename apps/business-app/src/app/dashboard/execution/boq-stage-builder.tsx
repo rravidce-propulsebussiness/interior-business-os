@@ -258,6 +258,34 @@ const newColumn = (n: number, stage = 'Foundation'): DesignColumnType => ({
   footingBarDia: 12,
   footingBarSpacingIn: 6,
 });
+/** Display the same concrete height used by the stage takeoff, without asking twice. */
+export function columnEntryHeightFeet(
+  input: Parameters<typeof stageColumnAutomatic>[0],
+  column: DesignColumnType,
+) {
+  if (columnStageName(column) !== 'Foundation') {
+    const height = input.floors.find(
+      (floor) => floor.name === columnStageName(column),
+    )?.heightFeet;
+    return height && height > 0 ? height : undefined;
+  }
+  const automatic = stageColumnAutomatic(input, column);
+  const footing = automatic.footing;
+  if (!footing || automatic.invalid) return undefined;
+  const footingHeight =
+    (footing.thicknessIn +
+      (footing.geometry === 'stepped' ? footing.stepThicknessIn : 0)) /
+      12 +
+    (footing.pedestal ? footing.pedestalHeightFeet : 0);
+  const height =
+    (automatic.resolved.footingBottomDepthMm ??
+      input.settings.foundationDepthFeet * 304.8) /
+      304.8 +
+    input.settings.plinthHeightFeet -
+    footingHeight;
+  return height > 0 ? height : undefined;
+}
+
 const newBeam = (n: number, count: number): DesignBeamType => ({
   label: 'B' + (n + 1),
   widthIn: 9,
@@ -1689,71 +1717,66 @@ export function BoqStageBuilder(props: Props) {
                   + Add column type
                 </button>
               </div>
-              <div className="boq-stage-subcard">
-                <strong>{stage} columns &amp; procurement</strong>
-                <p>
-                  {stage === 'Foundation'
-                    ? 'Concrete: top of footing/pedestal to plinth only. Starter bars project into the Ground Floor lap zones. Rings use the entered spacing over concrete height only; overlap projections do not add another ring run.'
-                    : `Only ${stage} columns are entered here. Height comes from Floor Setup; the previous stage supplies the incoming starters.`}
-                </p>
-                <p>
-                  Concrete: M{gradeForMember(props.concreteMix, 'Column')} ·
-                  Steel: {props.steelSpec?.brand || 'Package brand missing'} /{' '}
-                  {props.steelSpec?.grade || 'Grade missing'}
-                </p>
-                <div className="boq-stage-input-grid">
-                  <InputNumber
-                    label="Column concrete cover"
-                    unit="mm"
-                    value={
-                      drawing.settings?.coverColumnMm ||
-                      drawing.settings?.coverMm ||
-                      props.structuralSettings.coverColumnMm ||
-                      props.structuralSettings.coverMm
-                    }
-                    onChange={(value) => setSetting('coverColumnMm', value)}
-                  />
-                  <InputNumber
-                    label="Supplier stock rod length"
-                    unit="mm"
-                    min={6000}
-                    value={drawing.columnStockLengthMm ?? 12000}
-                    onChange={(value) =>
-                      props.onDesignChange({
-                        ...drawing,
-                        columnStockLengthMm: Math.min(
-                          24000,
-                          Math.max(6000, Math.round(value)),
-                        ),
-                      })
-                    }
-                  />
-                  <InputNumber
-                    label="Cut loss per piece"
-                    unit="mm"
-                    value={drawing.columnCutLossMm ?? 0}
-                    onChange={(value) =>
-                      props.onDesignChange({
-                        ...drawing,
-                        columnCutLossMm: Math.min(
-                          20,
-                          Math.max(0, Math.round(value)),
-                        ),
-                      })
-                    }
-                  />
+              <div className="boq-column-defaults">
+                <div className="boq-column-spec">
+                  <strong>Column defaults</strong>
+                  <span>
+                    M{gradeForMember(props.concreteMix, 'Column')} ·{' '}
+                    {props.steelSpec?.grade || 'Steel grade pending'}
+                  </span>
                 </div>
-                {drawing.columnStockLengthMm &&
-                drawing.columnStockLengthMm !== 12000 ? (
+                <InputNumber
+                  label="Column concrete cover"
+                  unit="mm"
+                  value={
+                    drawing.settings?.coverColumnMm ||
+                    drawing.settings?.coverMm ||
+                    props.structuralSettings.coverColumnMm ||
+                    props.structuralSettings.coverMm
+                  }
+                  onChange={(value) => setSetting('coverColumnMm', value)}
+                />
+                <BoqAdvanced label="Purchase settings">
+                  <div className="boq-stage-input-grid">
+                    <InputNumber
+                      label="Supplier stock rod length"
+                      unit="mm"
+                      min={6000}
+                      value={drawing.columnStockLengthMm ?? 12000}
+                      onChange={(value) =>
+                        props.onDesignChange({
+                          ...drawing,
+                          columnStockLengthMm: Math.min(
+                            24000,
+                            Math.max(6000, Math.round(value)),
+                          ),
+                        })
+                      }
+                    />
+                    <InputNumber
+                      label="Cut loss per piece"
+                      unit="mm"
+                      value={drawing.columnCutLossMm ?? 0}
+                      onChange={(value) =>
+                        props.onDesignChange({
+                          ...drawing,
+                          columnCutLossMm: Math.min(
+                            20,
+                            Math.max(0, Math.round(value)),
+                          ),
+                        })
+                      }
+                    />
+                  </div>
                   <small>
-                    Confirm the supplier rate per rod matches this stock length.
+                    Steel: {props.steelSpec?.brand || 'Brand pending'} /{' '}
+                    {props.steelSpec?.grade || 'Grade pending'}
                   </small>
-                ) : null}
-                <small>
-                  {stage === 'Foundation'
-                    ? `Foundation depth: ${stageColumnInput.settings.foundationDepthFeet} ft · Plinth height: ${stageColumnInput.settings.plinthHeightFeet} ft`
-                    : `Floor height: ${props.floors.find((f) => f.name === stage)?.heightFeet ?? '—'} ft · From Floor Setup`}
-                </small>
+                  <small>
+                    Stock length and cutting loss apply to the purchase
+                    estimate.
+                  </small>
+                </BoqAdvanced>
               </div>
               {stage !== 'Foundation' &&
                 !columnRows.length &&
@@ -1778,119 +1801,147 @@ export function BoqStageBuilder(props: Props) {
                     Copy column details from {previousColumnStage}
                   </button>
                 )}
-              {columnRows.map(({ col, ci }) => (
-                <div
-                  className="boq-stage-subcard"
-                  key={ci}
-                  id={`column-${encodeURIComponent(stage)}-${encodeURIComponent(col.label)}`}
-                >
-                  <div className="boq-stage-subhead">
-                    <strong>{col.label || 'Column ' + (ci + 1)}</strong>
-                    <BoqRemove
-                      label={`Remove column type ${ci + 1}`}
-                      onClick={() =>
-                        setColumns(drawing.columns.filter((_, i) => i !== ci))
-                      }
-                    />
-                  </div>
-                  <div className="boq-stage-input-grid">
-                    <InputText
-                      label="Type"
-                      value={col.label}
-                      onChange={(value) => updateCol(ci, { label: value })}
-                    />
-                    <InputNumber
-                      label="Same columns (nos)"
-                      value={col.count}
-                      onChange={(value) =>
-                        updateCol(ci, { count: Math.round(value) })
-                      }
-                    />
-                    <InputNumber
-                      label="Column width"
-                      unit="in"
-                      value={col.widthIn}
-                      onChange={(value) => updateCol(ci, { widthIn: value })}
-                    />
-                    <InputNumber
-                      label="Column depth"
-                      unit="in"
-                      value={col.depthIn}
-                      onChange={(value) => updateCol(ci, { depthIn: value })}
-                    />
-                    <div className="boq-beam-rebar-groups">
-                      <BoqAdvanced label="Main reinforcement">
+              {columnRows.map(({ col, ci }) => {
+                const height = columnEntryHeightFeet(stageColumnInput, col);
+                const heightUnit = editorUnit('ft', dimensionUnit);
+                return (
+                  <div
+                    className="boq-stage-subcard boq-column-card"
+                    key={ci}
+                    id={`column-${encodeURIComponent(stage)}-${encodeURIComponent(col.label)}`}
+                  >
+                    <div className="boq-stage-subhead">
+                      <strong>{col.label || 'Column ' + (ci + 1)}</strong>
+                      {col.terminates && <small>Stops at this floor</small>}
+                      <BoqRemove
+                        label={`Remove column type ${ci + 1}`}
+                        onClick={() =>
+                          setColumns(drawing.columns.filter((_, i) => i !== ci))
+                        }
+                      />
+                    </div>
+                    <div className="boq-stage-input-grid boq-column-top-grid">
+                      <InputText
+                        label="Column IDs"
+                        value={col.label}
+                        onChange={(value) => updateCol(ci, { label: value })}
+                      />
+                      <InputNumber
+                        label="Similar columns"
+                        value={col.count}
+                        onChange={(value) =>
+                          updateCol(ci, { count: Math.round(value) })
+                        }
+                      />
+                      <InputNumber
+                        label="Width"
+                        unit="in"
+                        value={col.widthIn}
+                        onChange={(value) => updateCol(ci, { widthIn: value })}
+                      />
+                      <InputNumber
+                        label="Depth"
+                        unit="in"
+                        value={col.depthIn}
+                        onChange={(value) => updateCol(ci, { depthIn: value })}
+                      />
+                      <label className="boq-stage-field boq-column-height">
+                        <span>
+                          Height ({heightUnit.unit}) <em>Auto</em>
+                        </span>
+                        <input
+                          aria-label={`${col.label} column height (${heightUnit.unit})`}
+                          readOnly
+                          value={
+                            height === undefined
+                              ? ''
+                              : Number((height * heightUnit.factor).toFixed(3))
+                          }
+                          placeholder="Link footing"
+                        />
+                      </label>
+                    </div>
+                    <div className="boq-column-rebar-row">
+                      <div className="boq-column-bars">
+                        <strong>Main bars</strong>
                         <BarsPicker
                           label={col.label + ' reinforcement'}
                           value={col.bars}
                           onChange={(bars) => updateCol(ci, { bars })}
                         />
-                      </BoqAdvanced>
+                      </div>
+                      <InputNumber
+                        label="Ring diameter"
+                        unit="mm"
+                        value={col.tieDia}
+                        onChange={(value) => updateCol(ci, { tieDia: value })}
+                      />
+                      <InputNumber
+                        label="Ring spacing"
+                        unit="in"
+                        value={col.tieSpacingIn}
+                        onChange={(value) =>
+                          updateCol(ci, { tieSpacingIn: value })
+                        }
+                      />
                     </div>
-                    <InputNumber
-                      label="Ring diameter"
-                      unit="mm"
-                      value={col.tieDia}
-                      onChange={(value) => updateCol(ci, { tieDia: value })}
-                    />
-                    <InputNumber
-                      label="Ring spacing"
-                      unit="in"
-                      value={col.tieSpacingIn}
-                      onChange={(value) =>
-                        updateCol(ci, { tieSpacingIn: value })
-                      }
-                    />
+                    <BoqAdvanced label="Calculation details">
+                      <small>
+                        {stage === 'Foundation'
+                          ? 'Height: footing top to plinth. Steel includes anchorage and starter/lap allowances.'
+                          : 'Height comes from Floor Setup. Steel includes the stage lap and anchorage allowances.'}
+                      </small>
+                      {stage !== 'Foundation' &&
+                        stage !== props.floors.at(-1)?.name && (
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={col.terminates ?? false}
+                              onChange={(e) =>
+                                updateCol(ci, { terminates: e.target.checked })
+                              }
+                            />{' '}
+                            Column terminates at this level
+                          </label>
+                        )}
+                      {stage !== props.floors.at(-1)?.name &&
+                        !col.terminates && (
+                          <BoqColumnSpliceMethod
+                            column={col}
+                            onChange={(bbs) => updateCol(ci, { bbs })}
+                          />
+                        )}
+
+                      <BoqColumnFormulas
+                        column={col}
+                        concreteGrade={gradeForMember(
+                          props.concreteMix,
+                          'Column',
+                        )}
+                        steelGrade={props.steelSpec?.grade ?? undefined}
+                        coverMm={
+                          (drawing.settings?.coverColumnMm ??
+                            props.structuralSettings.coverColumnMm) ||
+                          (drawing.settings?.coverMm ??
+                            props.structuralSettings.coverMm)
+                        }
+                        lapDiameters={props.structuralSettings.lapDiameters}
+                      />
+                      <BoqColumnAutomaticDetails
+                        automatic={stageColumnAutomatic(stageColumnInput, col)}
+                        stage={stage}
+                        terminal={
+                          stage === props.floors.at(-1)?.name ||
+                          col.terminates === true
+                        }
+                        overrides={col.bbs ?? {}}
+                        footings={drawing.footings ?? []}
+                        onChange={(bbs) => updateCol(ci, { bbs })}
+                      />
+                    </BoqAdvanced>
                   </div>
-                  {stage !== 'Foundation' &&
-                    stage !== props.floors.at(-1)?.name && (
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={col.terminates ?? false}
-                          onChange={(e) =>
-                            updateCol(ci, { terminates: e.target.checked })
-                          }
-                        />{' '}
-                        Column terminates at this level
-                      </label>
-                    )}
-                  {stage !== props.floors.at(-1)?.name && !col.terminates && (
-                    <BoqColumnSpliceMethod
-                      column={col}
-                      onChange={(bbs) => updateCol(ci, { bbs })}
-                    />
-                  )}
-                  <BoqAdvanced label="Footing, lap & ring cutting details">
-                    <BoqColumnFormulas
-                      column={col}
-                      concreteGrade={gradeForMember(
-                        props.concreteMix,
-                        'Column',
-                      )}
-                      steelGrade={props.steelSpec?.grade ?? undefined}
-                      coverMm={
-                        (drawing.settings?.coverColumnMm ??
-                          props.structuralSettings.coverColumnMm) ||
-                        (drawing.settings?.coverMm ??
-                          props.structuralSettings.coverMm)
-                      }
-                      lapDiameters={props.structuralSettings.lapDiameters}
-                    />
-                    <BoqColumnAutomaticDetails
-                      automatic={stageColumnAutomatic(stageColumnInput, col)}
-                      stage={stage}
-                      terminal={
-                        stage === props.floors.at(-1)?.name ||
-                        col.terminates === true
-                      }
-                      overrides={col.bbs ?? {}}
-                      footings={drawing.footings ?? []}
-                      onChange={(bbs) => updateCol(ci, { bbs })}
-                    />
-                  </BoqAdvanced>
-                </div>
-              ))}
+                );
+              })}
             </>
           )}
           {isBeams && (
@@ -2063,15 +2114,18 @@ export function BoqStageBuilder(props: Props) {
                   + Add plinth beam type
                 </button>
               </div>
-              <p>
-                Enter continuous beam runs; end anchorage is added once at each
-                end. Main-bar anchorage and stock-join laps follow the selected
-                concrete and steel grades. Stirrups use the entered spacing,
-                centreline perimeter and two hook tails. Procurement compares
-                shorter main-bar cuts and includes every additional overlap.
-                Splice locations are not prescribed. These are BOQ cutting
-                allowances; exact bend-radius corrections are not included.
-              </p>
+              <BoqAdvanced label="Calculation details">
+                <p>
+                  Enter continuous beam runs; end anchorage is added once at
+                  each end. Main-bar anchorage and stock-join laps follow the
+                  selected concrete and steel grades. Stirrups use the entered
+                  spacing, centreline perimeter and two hook tails. Procurement
+                  compares shorter main-bar cuts and includes every additional
+                  overlap. Splice locations are not prescribed. These are BOQ
+                  cutting allowances; exact bend-radius corrections are not
+                  included.
+                </p>
+              </BoqAdvanced>
               {plinthRows.map((beam, bi) => (
                 <section className="boq-stage-subcard" key={bi}>
                   <div className="boq-stage-subhead">
@@ -2719,16 +2773,6 @@ export function BoqStageBuilder(props: Props) {
                 />
               )}
               <h4>Materials & labour</h4>
-              {isColumns && provisionalColumnEstimate(props.lines, stage) && (
-                <p role="status">
-                  BOQ includes estimated main steel, lap/stagger allowances and
-                  cost. Column height and steel cutting length are different:
-                  main-bar lengths include anchorage, starter projections and
-                  overlap/stagger allowances. Splice-position checks are in the
-                  layout details; these quantities are not fabrication
-                  instructions.
-                </p>
-              )}
               {isColumns && incompleteColumnEstimate(props.lines, stage) && (
                 <p role="status" className="boq-stage-pending">
                   Incomplete estimate: main reinforcement quantities and cost
@@ -2746,12 +2790,7 @@ export function BoqStageBuilder(props: Props) {
                   .map((line) => (
                     <BoqAdvanced
                       key={line.id}
-                      label={
-                        line.name +
-                        (line.columnCuts?.some((cut) => cut.estimated)
-                          ? ' — BOQ steel allowances'
-                          : ' — cutting plan')
-                      }
+                      label="Cutting quantities & formula notes"
                     >
                       <div style={{ whiteSpace: 'pre-line' }}>{line.notes}</div>
                       {line.issues?.some((issue) =>
@@ -2876,30 +2915,28 @@ export function BoqStageBuilder(props: Props) {
                         <tr key={entry.line.id + ':' + entry.outputIndex}>
                           <td>
                             {entry.output.name}
-                            <small>{entry.line.name}</small>
-                            {(entry.line.kind === 'quote-footings' ||
-                              entry.line.kind === 'quote-columns' ||
-                              entry.output.source?.includes(
-                                'Shared steel cutting',
-                              )) &&
-                              (entry.output.material === 'steel' ||
-                                entry.output.material ===
-                                  'column_bbs_pending') &&
-                              entry.output.source && (
-                                <small>{entry.output.source}</small>
-                              )}
                             {entry.output.installedWeightKg !== undefined && (
-                              <small>
-                                {entry.output.source?.startsWith(
-                                  'BOQ quantity estimate',
-                                )
-                                  ? 'Estimated steel weight:'
-                                  : entry.output.steelRuns?.length
-                                    ? 'BOQ steel allowance:'
-                                    : 'Installed cut steel:'}{' '}
-                                {entry.output.installedWeightKg} kg ·{' '}
-                                {entry.output.order}
+                              <small className="boq-result-net">
+                                {number(entry.output.installedWeightKg)} kg
                               </small>
+                            )}
+                            {(entry.output.source || entry.output.order) && (
+                              <BoqAdvanced label="Details">
+                                <small>{entry.line.name}</small>
+                                {entry.output.source && (
+                                  <small>{entry.output.source}</small>
+                                )}
+                                {entry.output.order && (
+                                  <small>{entry.output.order}</small>
+                                )}
+                                {entry.output.material === 'steel' && (
+                                  <small>
+                                    Quantities include the selected lap and hook
+                                    allowances. Splice positions and bend
+                                    corrections remain in the calculation notes.
+                                  </small>
+                                )}
+                              </BoqAdvanced>
                             )}
                             {!!entry.output.steelRuns?.length && (
                               <details>
@@ -3118,7 +3155,7 @@ export function BoqStageBuilder(props: Props) {
               ? 'Incomplete — main steel pending'
               : category.key === 'columns' &&
                   provisionalColumnEstimate(props.lines, stage)
-                ? 'BOQ calculated — layout notes'
+                ? 'Calculated'
                 : combined && !measured
                   ? 'Included with slab'
                   : measured && !pending
@@ -3260,7 +3297,7 @@ export function BoqStageBuilder(props: Props) {
           if (
             (issue.field === 'bars' && title.includes('Main reinforcement')) ||
             (['splice', 'rings', 'drawing', 'footing'].includes(issue.field) &&
-              title.includes('Footing, lap'))
+              title.includes('Calculation details'))
           )
             details.open = true;
         }
@@ -3354,26 +3391,6 @@ export function BoqStageBuilder(props: Props) {
       {props.canViewCost && guidedStep !== 2 && guidedStep !== 3 && (
         <>
           <h4>Cost Summary</h4>
-          {props.lines.some((line) =>
-            line.outputs.some((output) =>
-              output.source?.includes('Shared steel cutting'),
-            ),
-          ) && (
-            <p role="status">
-              Steel orders reuse compatible offcuts across members and later
-              floors. Lap and anchorage allowances remain included.
-            </p>
-          )}
-          {props.lines.some(
-            (line) =>
-              (guidedStep >= 12 || line.section === activeTab) &&
-              line.columnCuts?.some((cut) => cut.estimated),
-          ) && (
-            <p role="status">
-              Main-steel quantity and cost include formula allowances.
-              Splice-layout notes are separate from the BOQ estimate.
-            </p>
-          )}
           {columnIssues.some((issue) => issue.severity === 'error') && (
             <p role="status">
               Incomplete estimate — unresolved column main steel is excluded.
@@ -3480,6 +3497,28 @@ export function BoqStageBuilder(props: Props) {
       </button>
       {showReview && (
         <div className="boq-premium-details">
+          <BoqAdvanced label="Calculation notes">
+            {props.lines.some((line) =>
+              line.outputs.some((output) =>
+                output.source?.includes('Shared steel cutting'),
+              ),
+            ) && (
+              <p role="status">
+                Steel orders reuse compatible offcuts across members and later
+                floors. Lap and anchorage allowances remain included.
+              </p>
+            )}
+            {props.lines.some(
+              (line) =>
+                (guidedStep >= 12 || line.section === activeTab) &&
+                line.columnCuts?.some((cut) => cut.estimated),
+            ) && (
+              <p role="status">
+                Main-steel quantity and cost include formula allowances.
+                Splice-layout notes are separate from the BOQ estimate.
+              </p>
+            )}
+          </BoqAdvanced>
           <h4>Measurement & Rate Review</h4>
           <ColumnIssuesPanel
             issues={columnIssues}
@@ -3881,7 +3920,7 @@ export function BoqStageBuilder(props: Props) {
                             {editing?.stage === stage &&
                             editing.category === category.key ? (
                               renderEditPanel(stage, category)
-                            ) : (
+                            ) : editing?.stage === stage ? null : (
                               <div className="boq-premium-table-wrap">
                                 {entriesFor(stage, category.key).some(
                                   ({ output }) => output.quantity > 0,

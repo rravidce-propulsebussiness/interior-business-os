@@ -8,6 +8,7 @@ import {
   withSlabSchedule,
   categoryFor,
   incompleteColumnEstimate,
+  columnEntryHeightFeet,
 } from './boq-stage-builder';
 import { editorUnit } from './boq-compact-editor';
 import { BoqFootingEditor } from './boq-footing-editor';
@@ -15,6 +16,7 @@ import { BarsPicker } from './boq-design-schedule';
 import {
   measuredCounts,
   normalizeConcreteMix,
+  normalizeStructuralSettings,
   newFootingType,
 } from '@business-os/core/construction-boq';
 import type {
@@ -685,10 +687,12 @@ describe('floor-wise column cutting editor', () => {
         ],
       }),
     );
-    expect(html).toContain('Foundation columns &amp; procurement');
+    expect(html).toContain('Column defaults');
+    expect(html).toContain('Column IDs');
+    expect(html).toContain('Similar columns');
     expect(html).toContain('Supplier stock rod length');
     expect(html).not.toContain('Floors served');
-    expect(html).toContain('to plinth only');
+    expect(html).toContain('footing top to plinth');
     expect(html).toContain('JSW');
     expect(html).toContain('Fe500D');
     expect(html).toContain('Linked footing type');
@@ -761,9 +765,13 @@ describe('independent column stage editors and actionable checks', () => {
     expect(html).not.toContain('value="ONLY-FOUNDATION"');
     expect(html).not.toContain('value="ONLY-FIRST"');
     expect(html).not.toContain('Floors served');
-    expect(html).toContain('Floor height: 11 ft');
+    expect(html).toMatch(
+      /aria-label="ONLY-GROUND column height \(ft\)"[^>]*value="11"/,
+    );
     expect(html).not.toContain('Depth to footing bottom (ft)');
-    expect(render('First Floor', columns)).toContain('Floor height: 12.5 ft');
+    expect(render('First Floor', columns)).toMatch(
+      /aria-label="ONLY-FIRST column height \(ft\)"[^>]*value="12.5"/,
+    );
   });
   it('offers explicit copy instead of silently populating unentered floor quantities', () => {
     const html = render('Ground Floor', [
@@ -937,14 +945,110 @@ it('includes provisional main steel in BOQ totals and distinguishes allowances f
       ],
     }),
   );
-  expect(html).toContain('BOQ calculated — layout notes');
+  expect(html).toContain('Calculated');
+  expect(html).not.toContain('BOQ calculated — layout notes');
   expect(html).toContain('Foundation column steel quantity allowances');
   expect(html).toContain('Length allowance per piece (mm)');
-  expect(html).toContain('BOQ estimate — layout unresolved');
+  expect(html).toContain('BOQ formula allowance');
   expect(html).toContain('Layout calculation details — informational');
   expect(html).not.toContain('Column checks — action needed');
   expect(html).toContain('Total Stage Cost');
   expect(html).not.toContain('main steel pending');
   expect(html).not.toContain('Calculated subtotal — incomplete');
   expect(html).not.toContain('Foundation column bar bending schedule');
+});
+
+describe('simple column quantity entry', () => {
+  const column = {
+    stage: 'Foundation',
+    label: 'C1-C14',
+    count: 14,
+    floors: 0,
+    widthIn: 9,
+    depthIn: 15,
+    bars: '2-16+2-12',
+    tieDia: 8,
+    tieSpacingIn: 6,
+    footingLengthFeet: 5,
+    footingWidthFeet: 5,
+    footingThicknessIn: 12,
+    footingBarDia: 12,
+    footingBarSpacingIn: 6,
+  };
+  const footing = {
+    ...newFootingType(0),
+    label: 'F1',
+    columnRefs: 'C1-C14',
+    count: 14,
+    thicknessIn: 12,
+  };
+  const settings = normalizeStructuralSettings({
+    foundationDepthFeet: 5,
+    plinthHeightFeet: 2,
+  });
+  const input = {
+    columns: [column],
+    footings: [footing],
+    beams: [],
+    floors: [{ name: 'Ground Floor', heightFeet: 11 }] as BoqFloor[],
+    settings,
+    concreteMix: normalizeConcreteMix({ defaultGrade: 20 }),
+    steelGrade: 'Fe550',
+    stockMm: 12000,
+    cutLossMm: 0,
+  };
+  it('shows the actual footing-top height and follows the inherited floor height', () => {
+    expect(columnEntryHeightFeet(input, column)).toBe(6);
+    expect(
+      columnEntryHeightFeet(input, { ...column, stage: 'Ground Floor' }),
+    ).toBe(11);
+    expect(
+      columnEntryHeightFeet({ ...input, footings: [] }, column),
+    ).toBeUndefined();
+  });
+  it('exposes mixed main bars immediately and keeps technical settings collapsed', () => {
+    const html = renderToStaticMarkup(
+      createElement(BoqStageBuilder, {
+        ...base,
+        initialEditor: { stage: 'Foundation', category: 'columns' },
+        structuralSettings: settings,
+        lines: [
+          {
+            id: 'footing-summary',
+            name: 'Footings',
+            section: 'Foundation',
+            kind: 'quote-footings',
+            inputs: {},
+            outputs: [{ name: 'Cement', quantity: 10, unit: 'bag' }],
+          },
+        ],
+        design: {
+          columns: [column],
+          footings: [footing],
+          beams: [],
+          plinthRunFeet: 0,
+        },
+      }),
+    );
+    const card = html.slice(
+      html.indexOf('class="boq-stage-subcard boq-column-card"'),
+    );
+    const basic = card.slice(0, card.indexOf('<details'));
+    expect(basic).toContain('Column IDs');
+    expect(basic).toContain('Similar columns');
+    expect(basic).toContain('C1-C14 reinforcement set 1 bar diameter');
+    expect(basic).toContain('C1-C14 reinforcement set 2 bar diameter');
+    expect(basic).toContain('Ring spacing');
+    expect(basic).toMatch(
+      /aria-label="C1-C14 column height \(ft\)" readOnly=""[^>]*value="6"/,
+    );
+    expect(card).toContain('<summary>Calculation details</summary>');
+    expect(basic).not.toContain('Calculated lap');
+    expect(html).not.toContain('aria-label="Footings measurements"');
+    expect(html).toContain('View or edit Footings on Foundation');
+    expect(html).toMatch(/<details[^>]*><summary>Purchase settings<\/summary>/);
+    const preview = html.slice(html.indexOf('<aside'));
+    expect(preview).not.toContain('Steel orders reuse');
+    expect(preview).not.toContain('Main-steel quantity and cost');
+  });
 });
