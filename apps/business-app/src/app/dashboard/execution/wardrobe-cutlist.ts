@@ -111,73 +111,69 @@ export function generateWardrobePanels(
   } satisfies CutlistBuildOptions;
 
   const sheets = cutlistPanels(
-    item, dimensions, entry.quantity, carcass,
+    item,
+    dimensions,
+    entry.quantity,
+    carcass,
     entry.doorType === 'Glass' ? entry.glassThickness : undefined,
-  ).map(
-    (panel) => {
-      if (!/^WR-(COR-)?SH-/.test(panel.code)) return panel;
-      const noHinges =
-        entry.opening === 'sliding' || entry.doorType === 'Glass';
-      const glass = entry.doorType === 'Glass';
-      const laminate = entry.doorType === 'Laminate';
-      const trim = {
-        ...carcass,
-        innerLaminate: laminate ? carcass.shutterLaminateIn : '',
-        outerLaminate: laminate ? carcass.shutterLaminateOut : '',
-        innerLaminateThickness: laminate ? carcass.shutterLaminateThickness : 0,
-        outerLaminateThickness: laminate ? carcass.shutterLaminateThickness : 0,
-        edgeBandThickness: carcass.edgeBandThickness,
-        edgeBandingMaterial: carcass.shutterLaminateOut,
-        edgeBandingPreset:
-          laminate && carcass.edgeBandThickness
+  ).map((panel) => {
+    if (!/^WR-(COR-)?SH-/.test(panel.code)) return panel;
+    const noHinges = entry.opening === 'sliding' || entry.doorType === 'Glass';
+    const glass = entry.doorType === 'Glass';
+    const laminate = entry.doorType === 'Laminate';
+    const trim = {
+      ...carcass,
+      innerLaminate: laminate ? carcass.shutterLaminateIn : '',
+      outerLaminate: laminate ? carcass.shutterLaminateOut : '',
+      innerLaminateThickness: laminate ? carcass.shutterLaminateThickness : 0,
+      outerLaminateThickness: laminate ? carcass.shutterLaminateThickness : 0,
+      edgeBandThickness: carcass.edgeBandThickness,
+      edgeBandingMaterial: carcass.shutterLaminateOut,
+      edgeBandingPreset:
+        laminate && carcass.edgeBandThickness
+          ? ('all' as const)
+          : glass
             ? ('all' as const)
-            : glass
-              ? ('all' as const)
-              : ('none' as const),
-        panelClearanceRules: {},
-      };
-      const finish = createCutlistPanel(
-        item,
-        'Finish',
-        panel.code,
-        panel.length,
-        panel.width,
-        1,
-        1,
-        trim,
-        glass
-          ? 'Polished edge'
-          : laminate
-            ? '0.8 mm edge band'
-            : 'No edge band',
-      );
-      return {
-        ...panel,
-        panel: `${entry.doorType} ${panel.panel.toLowerCase()}`,
-        finish: entry.doorType,
-        innerLaminate: finish.innerLaminate,
-        outerLaminate: finish.outerLaminate,
-        innerLaminateThickness: finish.innerLaminateThickness,
-        outerLaminateThickness: finish.outerLaminateThickness,
-        edge: finish.edge,
-        edgeBanding: finish.edgeBanding,
-        material: glass ? `${entry.glassThickness} mm glass` : panel.material,
-        thickness: glass ? entry.glassThickness : panel.thickness,
-        grain: glass ? ('none' as const) : panel.grain,
-        hardware: glass ? 'Confirm glass system with supplier' : panel.hardware,
-        hardwareItems: noHinges
-          ? panel.hardwareItems.filter((op) => op.type !== 'hinge')
-          : panel.hardwareItems,
-        machining: glass
-          ? []
-          : noHinges
-            ? panel.machining.filter(
-                (op) => !op.operation.toLowerCase().includes('hinge'),
-              )
-            : panel.machining,
-      };
-    },
-  );
+            : ('none' as const),
+      panelClearanceRules: {},
+    };
+    const finish = createCutlistPanel(
+      item,
+      'Finish',
+      panel.code,
+      panel.length,
+      panel.width,
+      1,
+      1,
+      trim,
+      glass ? 'Polished edge' : laminate ? '0.8 mm edge band' : 'No edge band',
+    );
+    return {
+      ...panel,
+      panel: `${entry.doorType} ${panel.panel.toLowerCase()}`,
+      finish: entry.doorType,
+      innerLaminate: finish.innerLaminate,
+      outerLaminate: finish.outerLaminate,
+      innerLaminateThickness: finish.innerLaminateThickness,
+      outerLaminateThickness: finish.outerLaminateThickness,
+      edge: finish.edge,
+      edgeBanding: finish.edgeBanding,
+      material: glass ? `${entry.glassThickness} mm glass` : panel.material,
+      thickness: glass ? entry.glassThickness : panel.thickness,
+      grain: glass ? ('none' as const) : panel.grain,
+      hardware: glass ? 'Confirm glass system with supplier' : panel.hardware,
+      hardwareItems: noHinges
+        ? panel.hardwareItems.filter((op) => op.type !== 'hinge')
+        : panel.hardwareItems,
+      machining: glass
+        ? []
+        : noHinges
+          ? panel.machining.filter(
+              (op) => !op.operation.toLowerCase().includes('hinge'),
+            )
+          : panel.machining,
+    };
+  });
   const shelfRows = entry.shelves.map((shelf, index): CutlistPanel => {
     const title = shelf.kind === 'fixed' ? 'Fixed shelf' : 'Loose shelf';
     const panel = createCutlistPanel(

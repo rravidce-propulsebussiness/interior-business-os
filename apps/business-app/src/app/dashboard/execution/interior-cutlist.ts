@@ -315,7 +315,10 @@ export const DEFAULT_CUTLIST_OPTIONS: CutlistBuildOptions = {
   edgeBandingMaterial: 'edge band',
   panelFitMode: 'inner-to-inner',
   edgeBandingSideMaterials: {
-    L1: 'edge band', L2: 'edge band', W1: 'edge band', W2: 'edge band',
+    L1: 'edge band',
+    L2: 'edge band',
+    W1: 'edge band',
+    W2: 'edge band',
   },
   edgeBandThicknessAffectsCutSize: false,
   panelEdgeBandingRules: {},
@@ -448,7 +451,9 @@ export function resolveCutlistOptions(
       ...buildOptions.deductions,
     },
     laminateLibrary: Array.from(
-      new Set(buildOptions.laminateLibrary ?? DEFAULT_CUTLIST_OPTIONS.laminateLibrary),
+      new Set(
+        buildOptions.laminateLibrary ?? DEFAULT_CUTLIST_OPTIONS.laminateLibrary,
+      ),
     ),
     panelGrainRules: {
       ...DEFAULT_CUTLIST_OPTIONS.panelGrainRules,
@@ -495,12 +500,14 @@ export function resolvePanelTemplateRule<T>(
 ): T | undefined {
   const prefix = itemKey + ':';
   const exactKey = panelRuleKey(itemKey, code);
-  if (Object.prototype.hasOwnProperty.call(rules, exactKey)) return rules[exactKey];
+  if (Object.prototype.hasOwnProperty.call(rules, exactKey))
+    return rules[exactKey];
   return Object.entries(rules)
-    .filter(([key]) =>
-      key.startsWith(prefix) &&
-      key.endsWith('*') &&
-      (prefix + code).startsWith(key.slice(0, -1)),
+    .filter(
+      ([key]) =>
+        key.startsWith(prefix) &&
+        key.endsWith('*') &&
+        (prefix + code).startsWith(key.slice(0, -1)),
     )
     .sort(([left], [right]) => right.length - left.length)[0]?.[1];
 }
@@ -513,7 +520,8 @@ function applyPanelClearance(
   options: CutlistBuildOptions,
   thickness = options.plyThickness,
 ) {
-  const rules = resolvePanelTemplateRule(options.panelClearanceRules, itemKey, code) ?? [];
+  const rules =
+    resolvePanelTemplateRule(options.panelClearanceRules, itemKey, code) ?? [];
   return rules.reduce(
     (size, rule) => ({
       length: Math.max(
@@ -547,8 +555,15 @@ function resolvePanelGrain(
 }
 
 function edgeCode(material: string, thickness: number) {
-  const token = material.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toUpperCase().slice(0, 12) || 'EDGE';
-  return 'EB-' + token + '-' + String(Math.round(thickness * 10)).padStart(2, '0');
+  const token =
+    material
+      .replace(/[^A-Za-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .toUpperCase()
+      .slice(0, 12) || 'EDGE';
+  return (
+    'EB-' + token + '-' + String(Math.round(thickness * 10)).padStart(2, '0')
+  );
 }
 
 function edgeDetail(
@@ -561,18 +576,45 @@ function edgeDetail(
   panelWidth = 0,
 ) {
   const details = edgeBandingDetails(
-    itemKey, code, panelName, edge, options, panelLength, panelWidth,
+    itemKey,
+    code,
+    panelName,
+    edge,
+    options,
+    panelLength,
+    panelWidth,
   );
-  const groups = new Map<string, { sides: EdgeBandSide[]; material: string; thickness: number; code: string }>();
-  (Object.entries(details) as [EdgeBandSide, EdgeBandingDetails[EdgeBandSide]][]).forEach(([side, value]) => {
+  const groups = new Map<
+    string,
+    { sides: EdgeBandSide[]; material: string; thickness: number; code: string }
+  >();
+  (
+    Object.entries(details) as [
+      EdgeBandSide,
+      EdgeBandingDetails[EdgeBandSide],
+    ][]
+  ).forEach(([side, value]) => {
     if (value.material === 'No edge band') return;
     const key = value.material + '|' + value.thickness + '|' + value.code;
-    const group = groups.get(key) ?? { sides: [], material: value.material, thickness: value.thickness, code: value.code };
+    const group = groups.get(key) ?? {
+      sides: [],
+      material: value.material,
+      thickness: value.thickness,
+      code: value.code,
+    };
     group.sides.push(side);
     groups.set(key, group);
   });
-  const entries = [...groups.values()].map((group) =>
-    group.sides.join('/') + ' ' + group.material + ' (' + group.thickness + ' mm · ' + group.code + ')',
+  const entries = [...groups.values()].map(
+    (group) =>
+      group.sides.join('/') +
+      ' ' +
+      group.material +
+      ' (' +
+      group.thickness +
+      ' mm · ' +
+      group.code +
+      ')',
   );
   return entries.length ? entries.join(' · ') : 'No edge band';
 }
@@ -586,31 +628,59 @@ function edgeBandingDetails(
   panelLength = 0,
   panelWidth = 0,
 ): EdgeBandingDetails {
-  const noBand = { material: 'No edge band', thickness: 0, code: '—', dimension: 0 };
-  const exactRule = resolvePanelTemplateRule(options.panelEdgeBandingRules, itemKey, code);
-  if (!exactRule && (edge === 'No edge band' || options.edgeBandingPreset === 'none'))
+  const noBand = {
+    material: 'No edge band',
+    thickness: 0,
+    code: '—',
+    dimension: 0,
+  };
+  const exactRule = resolvePanelTemplateRule(
+    options.panelEdgeBandingRules,
+    itemKey,
+    code,
+  );
+  if (
+    !exactRule &&
+    (edge === 'No edge band' || options.edgeBandingPreset === 'none')
+  )
     return { L1: noBand, L2: noBand, W1: noBand, W2: noBand };
   if (!exactRule && edge === 'Polished edge') {
-    const polished = { material: edge, thickness: 0, code: 'POLISHED', dimension: panelLength };
+    const polished = {
+      material: edge,
+      thickness: 0,
+      code: 'POLISHED',
+      dimension: panelLength,
+    };
     return {
-      L1: { ...polished, dimension: panelLength }, L2: { ...polished, dimension: panelLength },
-      W1: { ...polished, dimension: panelWidth }, W2: { ...polished, dimension: panelWidth },
+      L1: { ...polished, dimension: panelLength },
+      L2: { ...polished, dimension: panelLength },
+      W1: { ...polished, dimension: panelWidth },
+      W2: { ...polished, dimension: panelWidth },
     };
   }
   const isBack = panelName.toLowerCase().includes('back panel');
   const isSide = panelName.toLowerCase().includes('side');
-  const sides: EdgeBandSide[] = options.edgeBandingPreset === 'all'
-    ? ['L1', 'L2', 'W1', 'W2']
-    : options.edgeBandingPreset === 'lengths' ? ['L1', 'L2'] : ['W1', 'W2'];
+  const sides: EdgeBandSide[] =
+    options.edgeBandingPreset === 'all'
+      ? ['L1', 'L2', 'W1', 'W2']
+      : options.edgeBandingPreset === 'lengths'
+        ? ['L1', 'L2']
+        : ['W1', 'W2'];
   const carcassColour =
-    options.outerLaminate || options.innerLaminate || options.edgeBandingMaterial;
+    options.outerLaminate ||
+    options.innerLaminate ||
+    options.edgeBandingMaterial;
   const shutterColour =
     options.shutterFinishSeparate && options.shutterLaminateOut
       ? options.shutterLaminateOut
       : carcassColour;
   const materials = { ...options.edgeBandingSideMaterials };
   (['L1', 'L2', 'W1', 'W2'] as EdgeBandSide[]).forEach((side) => {
-    if (!materials[side] || materials[side] === 'edge band' || materials[side] === 'shutter edge band') {
+    if (
+      !materials[side] ||
+      materials[side] === 'edge band' ||
+      materials[side] === 'shutter edge band'
+    ) {
       materials[side] = side.startsWith('W') ? shutterColour : carcassColour;
     }
   });
@@ -623,17 +693,21 @@ function edgeBandingDetails(
   return (['L1', 'L2', 'W1', 'W2'] as EdgeBandSide[]).reduce((result, side) => {
     const dimension = side.startsWith('L') ? panelLength : panelWidth;
     const custom = exactRule?.[side];
-    const material = custom?.material || materials[side] || options.edgeBandingMaterial;
+    const material =
+      custom?.material || materials[side] || options.edgeBandingMaterial;
     const thickness = custom?.thickness ?? options.edgeBandThickness;
     const isEnabled = exactRule
       ? material !== 'No edge band'
       : !isBack && sides.includes(side);
-    result[side] = !isEnabled || material === 'No edge band' ? noBand : {
-      material,
-      thickness,
-      code: edgeCode(material, thickness),
-      dimension,
-    };
+    result[side] =
+      !isEnabled || material === 'No edge band'
+        ? noBand
+        : {
+            material,
+            thickness,
+            code: edgeCode(material, thickness),
+            dimension,
+          };
     return result;
   }, {} as EdgeBandingDetails);
 }
@@ -648,7 +722,15 @@ function applyEdgeBandSize(
   options: CutlistBuildOptions,
 ) {
   if (!options.edgeBandThicknessAffectsCutSize) return { length, width };
-  const bands = edgeBandingDetails(itemKey, code, panelName, edge, options, length, width);
+  const bands = edgeBandingDetails(
+    itemKey,
+    code,
+    panelName,
+    edge,
+    options,
+    length,
+    width,
+  );
   return {
     length: Math.max(0, length - bands.W1.thickness - bands.W2.thickness),
     width: Math.max(0, width - bands.L1.thickness - bands.L2.thickness),
@@ -719,8 +801,24 @@ function applyShutterFinish(
       outerLaminate: shutterOptions.outerLaminate,
       innerLaminateThickness: shutterOptions.innerLaminateThickness,
       outerLaminateThickness: shutterOptions.outerLaminateThickness,
-      edge: edgeDetail(itemKey, row.code, row.panel, row.edge, shutterOptions, row.length, row.width),
-      edgeBanding: edgeBandingDetails(itemKey, row.code, row.panel, row.edge, shutterOptions, row.length, row.width),
+      edge: edgeDetail(
+        itemKey,
+        row.code,
+        row.panel,
+        row.edge,
+        shutterOptions,
+        row.length,
+        row.width,
+      ),
+      edgeBanding: edgeBandingDetails(
+        itemKey,
+        row.code,
+        row.panel,
+        row.edge,
+        shutterOptions,
+        row.length,
+        row.width,
+      ),
     };
   });
 }
@@ -739,7 +837,9 @@ export function createCutlistPanel(
 ): CutlistPanel {
   const options = resolveCutlistOptions(buildOptions);
   const isBackPanel = name.toLowerCase().includes('back panel');
-  const thickness = thicknessOverride ?? (isBackPanel ? options.backPanelThickness : options.plyThickness);
+  const thickness =
+    thicknessOverride ??
+    (isBackPanel ? options.backPanelThickness : options.plyThickness);
   const edgeOptions = panelFinishOptions(name, code, options);
   const cleared = applyPanelClearance(
     item.key,
@@ -750,7 +850,13 @@ export function createCutlistPanel(
     thickness,
   );
   const sized = applyEdgeBandSize(
-    item.key, code, name, edge, cleared.length, cleared.width, edgeOptions,
+    item.key,
+    code,
+    name,
+    edge,
+    cleared.length,
+    cleared.width,
+    edgeOptions,
   );
   const normalizedLength = sized.length;
   const normalizedWidth = sized.width;
@@ -774,8 +880,24 @@ export function createCutlistPanel(
       ? `${options.backPanelThickness} mm ${options.backingMaterial}`
       : `${options.plyThickness} mm ${options.carcassMaterial}`,
     thickness,
-    edge: edgeDetail(item.key, code, name, edge, edgeOptions, normalizedLength, normalizedWidth),
-    edgeBanding: edgeBandingDetails(item.key, code, name, edge, edgeOptions, normalizedLength, normalizedWidth),
+    edge: edgeDetail(
+      item.key,
+      code,
+      name,
+      edge,
+      edgeOptions,
+      normalizedLength,
+      normalizedWidth,
+    ),
+    edgeBanding: edgeBandingDetails(
+      item.key,
+      code,
+      name,
+      edge,
+      edgeOptions,
+      normalizedLength,
+      normalizedWidth,
+    ),
     fitMode: options.panelFitMode,
     grain: isBackPanel
       ? 'none'
@@ -794,8 +916,10 @@ export function createCutlistPanel(
     finish: options.finish,
     doorCount: options.doorCount,
     machiningReviewed:
-      resolvePanelTemplateRule(options.panelHoleRules, item.key, code) !== undefined ||
-      resolvePanelTemplateRule(options.panelGrooveRules, item.key, code) !== undefined,
+      resolvePanelTemplateRule(options.panelHoleRules, item.key, code) !==
+        undefined ||
+      resolvePanelTemplateRule(options.panelGrooveRules, item.key, code) !==
+        undefined,
     hardwareItems: manufacturing.hardwareItems,
     machining: manufacturing.machining,
   };
@@ -1291,11 +1415,19 @@ export function cutlistPanels(
       Math.max(0, Math.round(panelWidth)),
       options,
       name.toLowerCase().includes('shutter') && !code.includes('DUMMY')
-        ? shutterThickness ?? options.plyThickness
-        : isBackPanel ? options.backPanelThickness : options.plyThickness,
+        ? (shutterThickness ?? options.plyThickness)
+        : isBackPanel
+          ? options.backPanelThickness
+          : options.plyThickness,
     );
     const sized = applyEdgeBandSize(
-      item.key, code, name, edge, cleared.length, cleared.width, edgeOptions,
+      item.key,
+      code,
+      name,
+      edge,
+      cleared.length,
+      cleared.width,
+      edgeOptions,
     );
     const normalizedLength = sized.length;
     const normalizedWidth = sized.width;
@@ -1321,8 +1453,24 @@ export function cutlistPanels(
       thickness: isBackPanel
         ? options.backPanelThickness
         : options.plyThickness,
-      edge: edgeDetail(item.key, code, name, edge, edgeOptions, normalizedLength, normalizedWidth),
-      edgeBanding: edgeBandingDetails(item.key, code, name, edge, edgeOptions, normalizedLength, normalizedWidth),
+      edge: edgeDetail(
+        item.key,
+        code,
+        name,
+        edge,
+        edgeOptions,
+        normalizedLength,
+        normalizedWidth,
+      ),
+      edgeBanding: edgeBandingDetails(
+        item.key,
+        code,
+        name,
+        edge,
+        edgeOptions,
+        normalizedLength,
+        normalizedWidth,
+      ),
       fitMode: options.panelFitMode,
       grain:
         name === 'Back panel'
@@ -1342,8 +1490,10 @@ export function cutlistPanels(
       finish: options.finish,
       doorCount: options.doorCount,
       machiningReviewed:
-        resolvePanelTemplateRule(options.panelHoleRules, item.key, code) !== undefined ||
-        resolvePanelTemplateRule(options.panelGrooveRules, item.key, code) !== undefined,
+        resolvePanelTemplateRule(options.panelHoleRules, item.key, code) !==
+          undefined ||
+        resolvePanelTemplateRule(options.panelGrooveRules, item.key, code) !==
+          undefined,
       hardwareItems: manufacturing.hardwareItems,
       machining: manufacturing.machining,
     };
