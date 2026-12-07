@@ -67,6 +67,7 @@ import {
   type ColumnCut,
   normalizeStructuralSettings,
   gradeForMember,
+  steelKgPerMetre,
   type SteelSpecification,
 } from '@business-os/core/construction-boq';
 import { BoqStructuralConcreteCard } from './boq-structural-concrete-card';
@@ -84,6 +85,7 @@ export type StageBoqOutput = {
   quotedRate?: number;
   weightKg?: number;
   installedWeightKg?: number;
+  diameter?: number;
   steelCuts?: { lengthMm: number; count: number }[];
   steelRuns?: { lengthMm: number; count: number; lapMm: number }[];
   order?: string;
@@ -182,6 +184,7 @@ type Props = {
   initialStep?: number;
   initialEditor?: { stage: string; category: string };
   initialDimensionUnit?: 'ft' | 'm';
+  initialStagePreview?: boolean;
   canOpenDetailed: boolean;
   canViewCost: boolean;
   busy: boolean;
@@ -233,6 +236,8 @@ const money = (amount: number) =>
   }).format(amount);
 const number = (amount: number) =>
   amount.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const cutLength = (amount: number) =>
+  amount.toLocaleString('en-IN', { maximumFractionDigits: 6 });
 const blankDesign = (): StructuralDesign => ({
   footings: [],
   columns: [],
@@ -534,6 +539,9 @@ export function BoqStageBuilder(props: Props) {
   const [guidedStep, setGuidedStep] = useState(props.initialStep ?? 2);
   const [reviewedSteps, setReviewedSteps] = useState<number[]>([]);
   const [showReview, setShowReview] = useState(false);
+  const [stagePreview, setStagePreview] = useState(
+    props.initialStagePreview ?? false,
+  );
   const [editing, setEditing] = useState<{
     stage: string;
     category: string;
@@ -566,6 +574,7 @@ export function BoqStageBuilder(props: Props) {
     .filter((floor) => !isPenthouse(floor));
   const syncFocusUrl = (next: { stage: string; category: string } | null) => {
     const url = new URL(window.location.href);
+    url.searchParams.delete('stagePreview');
     if (next) {
       url.searchParams.set('stage', next.stage);
       url.searchParams.set('work', next.category);
@@ -578,6 +587,7 @@ export function BoqStageBuilder(props: Props) {
   useEffect(() => {
     const sync = () => {
       const url = new URL(window.location.href);
+      setStagePreview(url.searchParams.get('stagePreview') === '1');
       const stage = url.searchParams.get('stage');
       const category = url.searchParams.get('work');
       if (stage && category) {
@@ -599,7 +609,9 @@ export function BoqStageBuilder(props: Props) {
           setGuidedStep(next.number);
           setActiveTab(
             next.scope === 'floors'
-              ? (props.floors[0]?.name ?? 'Foundation')
+              ? (props.floors.find((floor) => floor.name === stage)?.name ??
+                  props.floors[0]?.name ??
+                  'Foundation')
               : 'Foundation',
           );
         }
@@ -610,6 +622,27 @@ export function BoqStageBuilder(props: Props) {
     return () => window.removeEventListener('popstate', sync);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Restore saved route on mount and browser navigation.
   }, []);
+  const openStagePreview = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('step', String(guidedStep));
+    url.searchParams.set('stage', activeTab);
+    window.history.replaceState(window.history.state, '', url);
+    url.searchParams.set('stagePreview', '1');
+    window.history.pushState({ boqPreviewFromEditor: true }, '', url);
+    setShowReview(false);
+    setStagePreview(true);
+    window.scrollTo({ top: 0, left: 0 });
+  };
+  const closeStagePreview = () => {
+    if (window.history.state?.boqPreviewFromEditor) {
+      window.history.back();
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.delete('stagePreview');
+    window.history.replaceState({}, '', url);
+    setStagePreview(false);
+  };
   const sections = ['Foundation', ...props.floors.map((f) => f.name)];
   const selectedWizard = wizardStep(guidedStep);
   const measurementScreen = guidedStep >= 4 && guidedStep <= 11;
@@ -1038,6 +1071,35 @@ export function BoqStageBuilder(props: Props) {
     const columnRows = drawing.columns
       .map((col, ci) => ({ col, ci }))
       .filter(({ col }) => columnStageName(col) === stage);
+    const columnLines = new Map(
+      foundEntries.map(({ line }) => [line.id, line]),
+    );
+    const columnSchedules = new Map(
+      isColumns
+        ? [...columnLines.values()].map(
+            (line) =>
+              [
+                line.id,
+                (line.columnCuts ?? []).map((cut) => {
+                  const matches = columnRows.filter(({ col }) =>
+                    columnCutKey(cut, col),
+                  );
+                  const row = matches.length === 1 ? matches[0] : undefined;
+                  const key = row ? columnCutKey(cut, row.col) : '';
+                  const override = row?.col.cutOverrides?.[key];
+                  return {
+                    cut,
+                    row,
+                    key,
+                    override,
+                    count: override?.count ?? cut.count,
+                    lengthMm: override?.lengthMm ?? cut.lengthMm,
+                  };
+                }),
+              ] as const,
+          )
+        : [],
+    );
     const previousColumnStage =
       stage === props.floors[0]?.name
         ? 'Foundation'
@@ -2714,17 +2776,13 @@ export function BoqStageBuilder(props: Props) {
                 </p>
               )}
               {isColumns &&
-                [
-                  ...new Map(
-                    foundEntries.map((entry) => [entry.line.id, entry.line]),
-                  ).values(),
-                ].flatMap((line) => {
-                  const cuts = line.columnCuts;
+                [...columnLines.values()].flatMap((line) => {
+                  const cuts = columnSchedules.get(line.id);
                   if (!cuts?.length) return [];
-                  const hasAllowances = cuts.some((cut) => cut.estimated);
+                  const hasAllowances = cuts.some(({ cut }) => cut.estimated);
                   return (
                     <BoqAdvanced key={line.section} label="Cut quantities">
-                      <div className="boq-volume-scroll">
+                      <div className="boq-volume-scroll boq-column-cut-scroll">
                         <table
                           className="boq-column-cut-table"
                           aria-label={`${line.section} column ${hasAllowances ? 'steel quantity allowances' : 'bar bending schedule'}`}
@@ -2740,17 +2798,15 @@ export function BoqStageBuilder(props: Props) {
                             </tr>
                           </thead>
                           <tbody>
-                            {cuts.map((cut, i) => {
-                              const matches = columnRows.filter(({ col }) =>
-                                columnCutKey(cut, col),
-                              );
-                              const row =
-                                matches.length === 1 ? matches[0] : undefined;
-                              const key = row ? columnCutKey(cut, row.col) : '';
-                              const override = row?.col.cutOverrides?.[key];
-                              const count = override?.count ?? cut.count;
-                              const lengthMm =
-                                override?.lengthMm ?? cut.lengthMm;
+                            {cuts.map((item, i) => {
+                              const {
+                                cut,
+                                row,
+                                key,
+                                override,
+                                count,
+                                lengthMm,
+                              } = item;
                               const updateCut = (
                                 field: 'count' | 'lengthMm',
                                 value: number,
@@ -2772,8 +2828,10 @@ export function BoqStageBuilder(props: Props) {
                                       <small>BOQ allowance</small>
                                     )}
                                   </td>
-                                  <td>{cut.diameter}</td>
-                                  <td>
+                                  <td data-caption="Dia. (mm)">
+                                    {cut.diameter}
+                                  </td>
+                                  <td data-caption="Pieces">
                                     {row ? (
                                       <NumberField
                                         label={`${label} pieces`}
@@ -2788,7 +2846,9 @@ export function BoqStageBuilder(props: Props) {
                                       count
                                     )}
                                   </td>
-                                  <td>
+                                  <td
+                                    data-caption={`Per piece (${columnCutUnit.unit})`}
+                                  >
                                     {row ? (
                                       <NumberField
                                         key={columnCutUnit.unit}
@@ -2817,14 +2877,12 @@ export function BoqStageBuilder(props: Props) {
                                       number(lengthMm * columnCutFactor)
                                     )}
                                   </td>
-                                  <td>
-                                    {(
-                                      count *
-                                      lengthMm *
-                                      columnCutFactor
-                                    ).toLocaleString('en-IN', {
-                                      maximumFractionDigits: 6,
-                                    })}
+                                  <td
+                                    data-caption={`Total (${columnCutUnit.unit})`}
+                                  >
+                                    {cutLength(
+                                      count * lengthMm * columnCutFactor,
+                                    )}
                                   </td>
                                   <td>
                                     {row && override && (
@@ -2863,7 +2921,7 @@ export function BoqStageBuilder(props: Props) {
                   <thead>
                     <tr>
                       <th>Item</th>
-                      <th>Quantity</th>
+                      <th>{isColumns ? 'Purchase qty' : 'Quantity'}</th>
                       <th>Unit</th>
                       {props.canViewCost && (
                         <>
@@ -2885,6 +2943,23 @@ export function BoqStageBuilder(props: Props) {
                           entry.output.name,
                         );
                       const rate = props.rateFor(entry.output) / view.factor;
+                      const diameter =
+                        entry.output.diameter ??
+                        Number(entry.output.name.match(/^(\d+) mm TMT$/)?.[1]);
+                      const schedule = columnSchedules.get(entry.line.id);
+                      const steelCuts =
+                        isColumns && entry.output.material === 'steel'
+                          ? schedule?.length && diameter > 0
+                            ? schedule.filter(
+                                ({ cut }) => cut.diameter === diameter,
+                              )
+                            : entry.output.steelCuts
+                          : undefined;
+                      const totalCutMm = steelCuts?.reduce(
+                        (total, { count, lengthMm }) =>
+                          total + count * lengthMm,
+                        0,
+                      );
                       const fixedRate =
                         isColumns ||
                         isBeams ||
@@ -2910,10 +2985,20 @@ export function BoqStageBuilder(props: Props) {
                         <tr key={entry.line.id + ':' + entry.outputIndex}>
                           <td>
                             {entry.output.name}
-                            {entry.output.installedWeightKg !== undefined && (
-                              <small className="boq-result-net">
-                                {number(entry.output.installedWeightKg)} kg
+                            {totalCutMm !== undefined ? (
+                              <small className="boq-column-cut-total">
+                                Cut total:{' '}
+                                {cutLength(totalCutMm * columnCutFactor)}{' '}
+                                {columnCutUnit.unit}
+                                {diameter > 0 &&
+                                  ` · ${number((totalCutMm / 1000) * steelKgPerMetre(diameter))} kg`}
                               </small>
+                            ) : (
+                              entry.output.installedWeightKg !== undefined && (
+                                <small className="boq-result-net">
+                                  {number(entry.output.installedWeightKg)} kg
+                                </small>
+                              )
                             )}
                             {!!entry.output.steelRuns?.length && (
                               <details>
@@ -3262,6 +3347,7 @@ export function BoqStageBuilder(props: Props) {
     );
     if (step) setGuidedStep(step.number);
     setActiveTab(issue.stage);
+    setStagePreview(false);
     setEditing({ stage: issue.stage, category: 'columns' });
     syncFocusUrl({ stage: issue.stage, category: 'columns' });
     window.setTimeout(() => {
@@ -3317,7 +3403,7 @@ export function BoqStageBuilder(props: Props) {
         group.entries.reduce((sum, { output }) => sum + priced(output), 0),
     );
   const renderPreview = () => (
-    <aside className="boq-premium-preview" aria-label="Stage Preview">
+    <section className="boq-premium-preview" aria-label="Stage Preview">
       <div className="boq-premium-preview-banner">
         <span aria-hidden="true">▱</span>
         <div>
@@ -3571,8 +3657,24 @@ export function BoqStageBuilder(props: Props) {
             !pendingGroups.length && <small>No stage items to review.</small>}
         </div>
       )}
-    </aside>
+    </section>
   );
+
+  if (stagePreview)
+    return (
+      <section className="boq-stages boq-premium-wizard">
+        <header className="boq-premium-heading">
+          <button
+            type="button"
+            className="boq-guided-back"
+            onClick={closeStagePreview}
+          >
+            ← Back to estimate
+          </button>
+        </header>
+        {renderPreview()}
+      </section>
+    );
 
   return (
     <section
@@ -3632,6 +3734,13 @@ export function BoqStageBuilder(props: Props) {
                   {props.autoSaveLabel}
                 </span>
               )}
+            <button
+              type="button"
+              className="boq-guided-back"
+              onClick={openStagePreview}
+            >
+              Preview
+            </button>
           </header>
           {guidedStep === 2 && (
             <BoqFloorProjectSetup
@@ -4308,7 +4417,6 @@ export function BoqStageBuilder(props: Props) {
             </button>
           </div>
         </div>
-        {renderPreview()}
       </div>
     </section>
   );
