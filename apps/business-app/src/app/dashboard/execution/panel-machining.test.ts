@@ -88,12 +88,19 @@ describe('factory machining review', () => {
     const [label] = buildFactoryLabels(layouts);
     expect(label?.dimensions).toBe('2100 × 450 × 18 mm');
     expect(machiningNeedsReview(label!)).toBe(false);
-    expect(positionText(label!, label!.machining[0]!)).toContain(
-      'A · X 80 Y 80',
+    const position = positionText(label!, label!.machining[0]!);
+    expect(position).toContain('Inside face (Face A)');
+    expect(position).toContain(
+      'hole centre 80 mm along panel length and 80 mm in from the panel width edge',
     );
-    expect(positionText(label!, label!.machining[0]!)).toContain('0: W1 × L1');
+    expect(position).toContain('zero point: front-left corner (W1 × L1)');
+    // Since #664 a resize keeps the reviewed state; only holes that fall off
+    // the resized panel send it back for review.
     const resized = resizeCutlistPanel(reviewed, 'length', 2050.5);
-    expect(machiningNeedsReview(resized)).toBe(true);
+    expect(machiningNeedsReview(resized)).toBe(false);
     expect(resized.edgeBanding.L1.dimension).toBe(2050.5);
+    expect(
+      machiningNeedsReview(resizeCutlistPanel(reviewed, 'length', 2000)),
+    ).toBe(true);
   });
 });

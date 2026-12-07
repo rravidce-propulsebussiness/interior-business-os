@@ -41,11 +41,6 @@ describe('wardrobe unit entry', () => {
     const entry = {
       ...wardrobeDefaults(wardrobe, defaults),
       quantity: 2,
-      inner: 'White',
-      outer: 'Oak',
-      shutterInner: 'White',
-      shutterOuter: 'Green',
-      shutterEdge: 2,
       shelves: [
         { kind: 'loose', bay: 'Left', height: 900, width: 560, depth: 540 },
         { kind: 'fixed', bay: 'Right', height: 1200, width: 570, depth: 550 },
@@ -67,7 +62,18 @@ describe('wardrobe unit entry', () => {
         shelves: [...entry.shelves],
         fillers: [...entry.fillers],
       },
-      { ...defaults, includeMachining: true },
+      // Since #664, finishes come from Cutlist Settings, not the unit entry.
+      {
+        ...defaults,
+        includeMachining: true,
+        innerLaminate: 'White',
+        outerLaminate: 'Oak',
+        matchLaminateSides: false,
+        shutterFinishSeparate: true,
+        shutterLaminateIn: 'White',
+        shutterLaminateOut: 'Green',
+        edgeBandThickness: 2,
+      },
     );
     const find = (code: string) => panels.find((panel) => panel.code === code);
     expect(find('WR-SF-L-1')).toMatchObject({
@@ -82,7 +88,14 @@ describe('wardrobe unit entry', () => {
     });
     expect(
       find('WR-SF-F-2')?.machining.map(({ operation }) => operation),
-    ).toEqual(['Minifix connector hole', 'Minifix connector hole']);
+    ).toEqual([
+      'Minifix connector hole',
+      'Minifix connector hole',
+      'Wooden dowel hole',
+      'Wooden dowel hole',
+      'Wooden dowel hole',
+      'Wooden dowel hole',
+    ]);
     expect(find('WARDROBE-DH1-FRONT')?.quantity).toBe(2);
     expect(find('WARDROBE-DH1-BOTTOM')?.machining).toEqual([]);
     expect(find('WR-SH-1')).toMatchObject({
@@ -102,7 +115,8 @@ describe('wardrobe unit entry', () => {
       width: 75,
       quantity: 4,
       machining: [],
-      outerLaminate: 'Green',
+      // Since #664, fillers take the carcass outer laminate, not the shutter's.
+      outerLaminate: 'Oak',
     });
     expect(find('WR-FILL-TOP-2')).toMatchObject({
       length: 1200,
