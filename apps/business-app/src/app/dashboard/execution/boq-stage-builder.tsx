@@ -2789,6 +2789,12 @@ export function BoqStageBuilder(props: Props) {
                           entry.output.name,
                         );
                       const rate = props.rateFor(entry.output) / view.factor;
+                      const showDetails =
+                        (entry.output.source || entry.output.order) &&
+                        !entry.output.name.endsWith(' · volume only') &&
+                        (!isColumns ||
+                          entry.output.material === 'steel' ||
+                          entry.output.material === 'concrete_mix_pending');
                       const fixedRate =
                         isColumns ||
                         isBeams ||
@@ -2819,27 +2825,26 @@ export function BoqStageBuilder(props: Props) {
                                 {number(entry.output.installedWeightKg)} kg
                               </small>
                             )}
-                            {!entry.output.name.endsWith(' · volume only') &&
-                              (entry.output.source || entry.output.order) && (
-                                <BoqAdvanced label="Details">
-                                  <small>{entry.line.name}</small>
-                                  {entry.output.source && (
-                                    <small>{entry.output.source}</small>
+                            {showDetails && (
+                              <BoqAdvanced label="Details">
+                                <small>{entry.line.name}</small>
+                                {entry.output.source && (
+                                  <small>{entry.output.source}</small>
+                                )}
+                                {entry.output.order && (
+                                  <small>{entry.output.order}</small>
+                                )}
+                                {!isColumns &&
+                                  entry.output.material === 'steel' && (
+                                    <small>
+                                      Quantities include the selected lap and
+                                      hook allowances. Splice positions and bend
+                                      corrections remain in the calculation
+                                      notes.
+                                    </small>
                                   )}
-                                  {entry.output.order && (
-                                    <small>{entry.output.order}</small>
-                                  )}
-                                  {!isColumns &&
-                                    entry.output.material === 'steel' && (
-                                      <small>
-                                        Quantities include the selected lap and
-                                        hook allowances. Splice positions and
-                                        bend corrections remain in the
-                                        calculation notes.
-                                      </small>
-                                    )}
-                                </BoqAdvanced>
-                              )}
+                              </BoqAdvanced>
+                            )}
                             {!!entry.output.steelRuns?.length && (
                               <details>
                                 <summary>BOQ cutting pattern</summary>
