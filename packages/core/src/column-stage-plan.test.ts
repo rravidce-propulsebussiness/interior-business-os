@@ -412,6 +412,74 @@ it('retains a full stage cut schedule even when the short notes reach their disp
   expect(line.outputs.some((output) => output.unit === 'review')).toBe(false);
 });
 
+it('applies saved column heights and cut edits before steel procurement', () => {
+  const data = input();
+  const automatic = planColumnStage(data, data.columns[0]!);
+  const design = normalizeDesign({
+    columns: [
+      {
+        ...data.columns[0],
+        heightFeet: 6.25,
+        cutOverrides: {
+          'B1-G1:12': { count: 7, lengthMm: 3125.5 },
+          'B1-R:8': { count: 0 },
+          'B2-G1:12': { lengthMm: 13000 },
+        },
+      },
+      ...data.columns.slice(1),
+    ],
+    footings: data.footings,
+    beams: data.beams,
+    plinthRunFeet: 0,
+  })!;
+  const edited = planColumnStage(
+    { ...data, columns: design.columns },
+    design.columns[0]!,
+  );
+  expect(edited.heightMm / 304.8).toBeCloseTo(6.25);
+  expect(edited.concreteCft).toBeCloseTo(12.5);
+  expect(edited.concreteCft).not.toBe(automatic.concreteCft);
+  expect(edited.cuts.find((cut) => cut.mark.endsWith('-B1-G1'))).toMatchObject({
+    count: 7,
+    lengthMm: 3125.5,
+  });
+  expect(edited.cuts.find((cut) => cut.mark.endsWith('-B1-R'))?.count).toBe(0);
+  expect(design.columns[0]?.cutOverrides?.['B2-G1:12']).toBeUndefined();
+
+  const details = calculateSftEstimate({
+    rows: floors.map((f) => ({
+      kind: 'floor',
+      name: f.name,
+      lengthFeet: '25',
+      widthFeet: '40',
+      heightFeet: String(f.heightFeet),
+      ratePerSqft: '1800',
+    })),
+    materialIds: [],
+    sections: [],
+  });
+  const result = generateQuotationBoq({
+    details,
+    settings,
+    concreteMix: data.concreteMix,
+    steelGrade: 'Fe500',
+    floors,
+    splitBeamSlab: true,
+    design,
+  });
+  const line = result.lines.find(
+    (entry) => entry.kind === 'quote-columns' && entry.section === 'Foundation',
+  )!;
+  const steel = line.outputs.find((output) => output.name === '12 mm TMT')!;
+  expect(steel.steelCuts).toContainEqual({ count: 7, lengthMm: 3125.5 });
+  expect(steel.quantity).toBeGreaterThan(0);
+  expect(
+    line.outputs
+      .flatMap((output) => output.steelCuts ?? [])
+      .every((cut) => cut.count > 0),
+  ).toBe(true);
+});
+
 it('uses equivalent main-bar rows across adjacent stages without inventing a transition error', () => {
   const data = input();
   data.columns[1] = { ...data.columns[1]!, bars: '2-12+2-12' };

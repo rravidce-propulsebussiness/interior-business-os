@@ -81,7 +81,7 @@ const lineSchema = z.object({
         stage: z.number().int().min(0).max(20),
         diameter: z.number().finite().positive().max(40),
         lengthMm: z.number().finite().positive().max(24000),
-        count: z.number().int().min(1).max(1000000000),
+        count: z.number().int().min(0).max(1000000000),
         mark: z.string().max(200),
         estimated: z.boolean().optional(),
       }),
