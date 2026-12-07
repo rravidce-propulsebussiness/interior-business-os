@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
+import { withUnitFinish, type UnitFinish } from './interior-cutlist';
+import { UnitFinishFields } from './unit-finish-fields';
 import type {
   CutlistBuildOptions,
   CutlistItem,
@@ -112,6 +114,7 @@ export function WardrobeUnitForm({
   onGenerate: (panels: CutlistPanel[]) => void;
 }) {
   const [entry, setEntry] = useState(() => wardrobeDefaults(item, options));
+  const [finish, setFinish] = useState<UnitFinish>({});
   const [shelfType, setShelfType] = useState<keyof typeof shelfTypes>('none');
   const [error, setError] = useState('');
   const update = <K extends keyof WardrobeEntry>(
@@ -191,7 +194,11 @@ export function WardrobeUnitForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (!canCreate) return;
-        const draft = generateWardrobePanels(item, entry, options);
+        const draft = generateWardrobePanels(
+          item,
+          entry,
+          withUnitFinish(options, finish, entry.doorType === 'Laminate'),
+        );
         const invalid = draft.find(
           (panel) => panel.length <= 0 || panel.width <= 0,
         );
@@ -282,6 +289,18 @@ export function WardrobeUnitForm({
           {entry.doorType === 'Glass' &&
             number('Glass thickness (mm)', 'glassThickness', { step: 0.1 })}
         </div>
+      </Section>
+      <Section title="Finishes">
+        <UnitFinishFields
+          options={options}
+          finish={finish}
+          laminateShutters={entry.doorType === 'Laminate'}
+          onChange={(next) => {
+            setFinish(next);
+            setError('');
+            onChange();
+          }}
+        />
       </Section>
       <Section title="Shelves">
         <div className="unit-grid unit-grid-three">
