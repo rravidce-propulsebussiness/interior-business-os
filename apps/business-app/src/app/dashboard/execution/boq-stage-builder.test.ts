@@ -164,8 +164,15 @@ describe('compact BOQ entry stages', () => {
     );
     expect(html).toContain('Incomplete — main steel pending');
     expect(html).toContain('Partial subtotal');
-    expect(html).toContain('Calculated subtotal — incomplete');
-    expect(html).not.toContain('Total Stage Cost');
+    const preview = renderToStaticMarkup(
+      createElement(BoqStageBuilder, {
+        ...base,
+        lines: [line],
+        initialStagePreview: true,
+      }),
+    );
+    expect(preview).toContain('Calculated subtotal — incomplete');
+    expect(preview).not.toContain('Total Stage Cost');
   });
   it('shows only floor setup measurements without redundant save or cost labels', () => {
     const html = renderToStaticMarkup(
@@ -192,16 +199,24 @@ describe('compact BOQ entry stages', () => {
     expect(html).not.toContain('Total Stage Cost');
   });
 
-  it('shows one Foundation page with every work editor and live preview', () => {
+  it('fills the Foundation estimate page and opens preview separately', () => {
     const html = renderToStaticMarkup(createElement(BoqStageBuilder, base));
     expect(html).toContain('Step 3 of 11');
     expect(html).toContain('View or edit Excavation on Foundation');
     expect(html).toContain('View or edit Footings on Foundation');
     expect(html).toContain('View or edit Columns on Foundation');
     expect(html).toContain('View or edit Plinth Beam on Foundation');
-    expect(html).toContain('aria-label="Stage Preview"');
-    expect(html).toContain('Total Stage Cost');
-    expect(html).toContain('Review Details');
+    expect(html).toContain('>Preview</button>');
+    expect(html).not.toContain('aria-label="Stage Preview"');
+    expect(html).not.toContain('Total Stage Cost');
+    const preview = renderToStaticMarkup(
+      createElement(BoqStageBuilder, { ...base, initialStagePreview: true }),
+    );
+    expect(preview).toContain('aria-label="Stage Preview"');
+    expect(preview).toContain('Back to estimate');
+    expect(preview).toContain('Total Stage Cost');
+    expect(preview).toContain('Review Details');
+    expect(preview).not.toContain('View or edit Columns on Foundation');
     expect(html).toContain('Save &amp; Next');
     expect(html).not.toContain('Required construction work');
     expect(html).not.toContain('Test BOQ');
@@ -212,6 +227,7 @@ describe('compact BOQ entry stages', () => {
     const html = renderToStaticMarkup(
       createElement(BoqStageBuilder, {
         ...base,
+        initialStagePreview: true,
         lines: [
           {
             id: 'foundation-test',
@@ -249,7 +265,7 @@ describe('compact BOQ entry stages', () => {
     expect(html).toContain('₹300');
     expect(html).toContain('₹900');
     expect(html).toContain('items need review');
-    expect(html).toContain('Item Description');
+    expect(html).not.toContain('Item Description');
   });
 
   it('keeps the one Foundation stage instead of duplicating columns per floor', () => {
@@ -725,7 +741,7 @@ describe('floor-wise column cutting editor', () => {
     expect(html).not.toContain('Linked footing type');
     expect(html).not.toContain('Calculated lap &amp; ring lengths');
     expect(html).toMatch(/aria-label="Cross-ties per ring"[^>]*value="0"/);
-    expect(html).toContain('<td>23.84</td>');
+    expect(html).toContain('data-caption="Per piece (ft)">23.84</td>');
     expect(html).toMatch(/boq-volume-qty">0</);
   });
 });
@@ -941,7 +957,7 @@ it.each([
     expect(html).toContain('Foundation column bar bending schedule');
     expect(html).toContain('boq-column-cut-table');
     expect(html).toContain(
-      `<td>C1-CUT-PIECES</td><td>12</td><td>6</td><td>${perPiece}</td><td>${total}</td>`,
+      `<td>C1-CUT-PIECES</td><td data-caption="Dia. (mm)">12</td><td data-caption="Pieces">6</td><td data-caption="Per piece (${unit})">${perPiece}</td><td data-caption="Total (${unit})">${total}</td>`,
     );
     expect(html).toContain(
       `<th>Per piece (${unit})</th><th>Total (${unit})</th>`,
@@ -1071,7 +1087,6 @@ it('includes provisional main steel in BOQ totals and distinguishes allowances f
   expect(html).not.toContain('DETAILED-COLUMN-FORMULA-NARRATIVE');
   expect(html).not.toContain('splice positions remain unresolved.');
   expect(html).not.toContain('Column checks — action needed');
-  expect(html).toContain('Total Stage Cost');
   expect(html).not.toContain('main steel pending');
   expect(html).not.toContain('Calculated subtotal — incomplete');
   expect(html).not.toContain('Foundation column bar bending schedule');
@@ -1180,7 +1195,10 @@ describe('simple column quantity entry', () => {
     expect(html).toMatch(
       /aria-label="Foundation:C1-C14-B1-G1 Ø16 per piece \(m\)"[^>]*value="3.125"/,
     );
-    expect(html).toContain('<td>21.875</td>');
+    expect(html).toContain('data-caption="Total (m)">21.875</td>');
+    expect(html).toContain('Cut total: 21.875 m · 34.57 kg');
+    expect(html).toContain('<th>Purchase qty</th>');
+    expect(html).toContain('boq-volume-qty">4</strong>');
   });
   it('shows mixed main bars and saved cross-tie counts without a calculation panel', () => {
     const html = renderToStaticMarkup(
