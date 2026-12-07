@@ -2446,7 +2446,6 @@
   }
 }
 
-/* BOQ entry: show measured inputs first, keep calculation explanations on demand. */
 .boq-column-defaults {
   display: flex;
   align-items: end;
@@ -2480,9 +2479,12 @@
   align-items: end;
   gap: 10px;
 }
+.boq-column-card {
+  container-type: inline-size;
+}
 .boq-column-rebar-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 115px 115px;
+  grid-template-columns: minmax(0, 1fr) repeat(3, 115px);
   align-items: end;
   gap: 12px;
   padding: 10px 0;
@@ -2529,8 +2531,12 @@
 .boq-column-height input {
   background: #f6f8f5;
 }
-.boq-column-card > details {
-  margin-top: 3px;
+.boq-column-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #76534e;
+  font-size: 12px;
 }
 .boq-cost-table .boq-result-net {
   color: #6f685f;
@@ -2549,15 +2555,17 @@
   margin-bottom: 5px;
   line-height: 1.5;
 }
-@media (max-width: 850px) {
-  .boq-column-card .boq-column-top-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+@container (max-width: 595px) {
   .boq-column-rebar-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .boq-column-bars {
     grid-column: 1 / -1;
+  }
+}
+@media (max-width: 850px) {
+  .boq-column-card .boq-column-top-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 @media (max-width: 520px) {

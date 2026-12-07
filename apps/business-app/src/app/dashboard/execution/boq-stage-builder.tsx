@@ -44,11 +44,6 @@ import {
 } from './boq-stage-measurements';
 import { BoqFootingEditor } from './boq-footing-editor';
 import {
-  BoqColumnFormulas,
-  BoqColumnAutomaticDetails,
-  BoqColumnSpliceMethod,
-} from './boq-column-formulas';
-import {
   BoqSlabScheduleEditor,
   BoqStaircaseScheduleEditor,
   BoqSmallRccSteelEditor,
@@ -1761,6 +1756,8 @@ export function BoqStageBuilder(props: Props) {
               {columnRows.map(({ col, ci }) => {
                 const height = columnEntryHeightFeet(stageColumnInput, col);
                 const heightUnit = editorUnit('ft', dimensionUnit);
+                const canStopAtFloor =
+                  stage !== 'Foundation' && stage !== props.floors.at(-1)?.name;
                 return (
                   <div
                     className="boq-stage-subcard boq-column-card"
@@ -1769,7 +1766,6 @@ export function BoqStageBuilder(props: Props) {
                   >
                     <div className="boq-stage-subhead">
                       <strong>{col.label || 'Column ' + (ci + 1)}</strong>
-                      {col.terminates && <small>Stops at this floor</small>}
                       <BoqRemove
                         label={`Remove column type ${ci + 1}`}
                         onClick={() =>
@@ -1814,7 +1810,7 @@ export function BoqStageBuilder(props: Props) {
                               ? ''
                               : Number((height * heightUnit.factor).toFixed(3))
                           }
-                          placeholder="Link footing"
+                          placeholder="Link in Footings"
                         />
                       </label>
                     </div>
@@ -1841,61 +1837,33 @@ export function BoqStageBuilder(props: Props) {
                           updateCol(ci, { tieSpacingIn: value })
                         }
                       />
+                      <label className="boq-stage-field">
+                        <span>Cross-ties per ring</span>
+                        <NumberField
+                          label="Cross-ties per ring"
+                          integer
+                          max={30000}
+                          value={col.bbs?.crossTieCount ?? 0}
+                          onChange={(crossTieCount) =>
+                            updateCol(ci, {
+                              bbs: { ...col.bbs, crossTieCount },
+                            })
+                          }
+                        />
+                      </label>
                     </div>
-                    <BoqAdvanced label="Calculation details">
-                      <small>
-                        {stage === 'Foundation'
-                          ? 'Height: footing top to plinth. Steel includes anchorage and starter/lap allowances.'
-                          : 'Height comes from Floor Setup. Steel includes the stage lap and anchorage allowances.'}
-                      </small>
-                      {stage !== 'Foundation' &&
-                        stage !== props.floors.at(-1)?.name && (
-                          <label>
-                            <input
-                              type="checkbox"
-                              checked={col.terminates ?? false}
-                              onChange={(e) =>
-                                updateCol(ci, { terminates: e.target.checked })
-                              }
-                            />{' '}
-                            Column terminates at this level
-                          </label>
-                        )}
-                      {stage !== props.floors.at(-1)?.name &&
-                        !col.terminates && (
-                          <BoqColumnSpliceMethod
-                            column={col}
-                            onChange={(bbs) => updateCol(ci, { bbs })}
-                          />
-                        )}
-
-                      <BoqColumnFormulas
-                        column={col}
-                        concreteGrade={gradeForMember(
-                          props.concreteMix,
-                          'Column',
-                        )}
-                        steelGrade={props.steelSpec?.grade ?? undefined}
-                        coverMm={
-                          (drawing.settings?.coverColumnMm ??
-                            props.structuralSettings.coverColumnMm) ||
-                          (drawing.settings?.coverMm ??
-                            props.structuralSettings.coverMm)
-                        }
-                        lapDiameters={props.structuralSettings.lapDiameters}
-                      />
-                      <BoqColumnAutomaticDetails
-                        automatic={stageColumnAutomatic(stageColumnInput, col)}
-                        stage={stage}
-                        terminal={
-                          stage === props.floors.at(-1)?.name ||
-                          col.terminates === true
-                        }
-                        overrides={col.bbs ?? {}}
-                        footings={drawing.footings ?? []}
-                        onChange={(bbs) => updateCol(ci, { bbs })}
-                      />
-                    </BoqAdvanced>
+                    {canStopAtFloor && (
+                      <label className="boq-column-stop">
+                        <input
+                          type="checkbox"
+                          checked={col.terminates ?? false}
+                          onChange={(event) =>
+                            updateCol(ci, { terminates: event.target.checked })
+                          }
+                        />
+                        Stops at this floor
+                      </label>
+                    )}
                   </div>
                 );
               })}
@@ -3248,17 +3216,6 @@ export function BoqStageBuilder(props: Props) {
       const card = document.getElementById(
         `column-${encodeURIComponent(issue.stage)}-${encodeURIComponent(issue.column)}`,
       );
-      if (card) {
-        for (const details of card.querySelectorAll('details')) {
-          const title = details.querySelector('summary')?.textContent ?? '';
-          if (
-            (issue.field === 'bars' && title.includes('Main reinforcement')) ||
-            (['splice', 'rings', 'drawing', 'footing'].includes(issue.field) &&
-              title.includes('Calculation details'))
-          )
-            details.open = true;
-        }
-      }
       (card ?? document.querySelector('.boq-stage-edit'))?.scrollIntoView({
         block: 'center',
         behavior: 'smooth',
