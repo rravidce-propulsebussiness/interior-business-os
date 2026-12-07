@@ -1246,3 +1246,81 @@ describe('simple column quantity entry', () => {
     expect(preview).not.toContain('Main-steel quantity and cost');
   });
 });
+
+it.each([
+  {
+    category: 'footings',
+    kind: 'quote-footings',
+    label: 'Footings',
+    stage: 'Foundation',
+  },
+  {
+    category: 'plinth',
+    kind: 'quote-plinth-beam',
+    label: 'Plinth Beam',
+    stage: 'Foundation',
+  },
+  {
+    category: 'beams',
+    kind: 'quote-beams',
+    label: 'Beams',
+    stage: 'Ground Floor',
+  },
+  {
+    category: 'slab',
+    kind: 'quote-slab',
+    label: 'Slab',
+    stage: 'Ground Floor',
+  },
+  {
+    category: 'staircase',
+    kind: 'quote-staircase',
+    label: 'Staircase',
+    stage: 'Ground Floor',
+  },
+])(
+  'renders editable cuts and live totals for $label',
+  ({ category, kind, label, stage }) => {
+    const line = {
+      id: 'schedule',
+      name: label,
+      section: stage,
+      kind,
+      origin: 'quotation-structure',
+      inputs: {},
+      outputs: [
+        {
+          name: '12 mm TMT',
+          quantity: 3,
+          unit: 'rod',
+          material: 'steel',
+          diameter: 12,
+          stockLengthMm: 12000,
+          steelCuts: [{ count: 6, lengthMm: 3000 }],
+        },
+      ],
+    };
+    const html = renderToStaticMarkup(
+      createElement(BoqStageBuilder, {
+        ...base,
+        initialStep: stage === 'Foundation' ? 4 : 7,
+        initialEditor: { stage, category },
+        initialDimensionUnit: 'm',
+        onSteelCutsChange: noop,
+        steelCutOverrides: {
+          [JSON.stringify([
+            stage,
+            kind,
+            kind === 'quote-staircase' ? label : '',
+            '12 mm TMT',
+          ])]: [{ count: 7, lengthMm: 3125 }],
+        },
+        lines: [line],
+      }),
+    );
+    expect(html).toContain('>Cut quantities</summary>');
+    expect(html).toContain('Cut total: 21.875 m · 19.44 kg');
+    expect(html).toContain('aria-label="Reset');
+    expect(html).toContain('boq-volume-qty">3</strong>');
+  },
+);

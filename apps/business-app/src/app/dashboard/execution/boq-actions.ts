@@ -244,6 +244,21 @@ const generatorSchema = z.object({
     )
     .refine((value) => Object.keys(value).length <= 500)
     .optional(),
+  steelCutOverrides: z
+    .record(
+      z.string().max(400),
+      z
+        .array(
+          z.object({
+            count: z.number().int().min(0).max(1000000000),
+            lengthMm: z.number().finite().positive().max(100000),
+          }),
+        )
+        .min(1)
+        .max(2000),
+    )
+    .refine((entries) => Object.keys(entries).length <= 500)
+    .optional(),
   /** Column / beam / footing schedule from the structural drawing. */
   design: structuralDesignSchema.nullable().optional(),
   measuredOnly: z.boolean().optional(),

@@ -2,12 +2,7 @@
 
 import type { ReactNode } from 'react';
 
-import {
-  BoqAdvanced,
-  BoqRemove,
-  editorUnit,
-  useBoqEditorUnit,
-} from './boq-compact-editor';
+import { BoqRemove, editorUnit, useBoqEditorUnit } from './boq-compact-editor';
 import { NumberField } from './boq-number-field';
 import {
   FOOTING_TYPES,
@@ -125,7 +120,10 @@ export function BoqFootingEditor({
         const patch = (entry: Partial<DesignFootingType>) => change(fi, entry);
         const padUnits = f.type === 'strap' ? Math.max(2, f.padsPerGroup) : 1;
         return (
-          <div className="boq-stage-subcard boq-footing-type" key={fi}>
+          <div
+            className="boq-stage-subcard boq-footing-type boq-column-card"
+            key={fi}
+          >
             <div className="boq-stage-subhead">
               <strong>{f.label || `Footing ${fi + 1}`}</strong>
               <BoqRemove
@@ -289,7 +287,11 @@ export function BoqFootingEditor({
                 </div>
               </>
             )}
-            <BoqAdvanced label="Footing reinforcement (as drawn)">
+            <section
+              className="boq-footing-reinforcement"
+              aria-label="Footing reinforcement (as drawn)"
+            >
+              <strong>Footing reinforcement</strong>
               <div className="boq-stage-input-grid">
                 <label className="boq-stage-field">
                   <span>Bottom bar shape</span>
@@ -546,7 +548,7 @@ export function BoqFootingEditor({
                   Customize mesh steel by diameter and direction
                 </button>
               )}
-            </BoqAdvanced>
+            </section>
             <label className="boq-footing-pedestal-toggle">
               <input
                 type="checkbox"

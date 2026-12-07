@@ -69,7 +69,14 @@ import {
   gradeForMember,
   steelKgPerMetre,
   type SteelSpecification,
+  type SteelPiece,
 } from '@business-os/core/construction-boq';
+import {
+  ambiguousSteelCutKeys,
+  editedSteelCuts,
+  steelCutOverrideKey,
+  type SteelCutOverrides,
+} from './boq-steel-cut-overrides';
 import { BoqStructuralConcreteCard } from './boq-structural-concrete-card';
 import {
   copyExteriorWallsToFullFloors,
@@ -84,9 +91,11 @@ export type StageBoqOutput = {
   rate?: number;
   quotedRate?: number;
   weightKg?: number;
+  stockLengthMm?: number;
+  steelCutLossMm?: number;
   installedWeightKg?: number;
   diameter?: number;
-  steelCuts?: { lengthMm: number; count: number }[];
+  steelCuts?: SteelPiece[];
   steelRuns?: { lengthMm: number; count: number; lapMm: number }[];
   order?: string;
   source?: string;
@@ -151,6 +160,12 @@ type Props = {
   repeatFrom: Record<string, string>;
   onRepeatFloors: (floors: string[], repeat: boolean) => void;
   onCustomizeFloor: (floor: string) => void;
+  steelCutOverrides?: SteelCutOverrides;
+  onSteelCutsChange?: (
+    lineIndex: number,
+    outputIndex: number,
+    cuts: SteelPiece[] | undefined,
+  ) => void;
   onUpdateQuantity: (
     lineIndex: number,
     outputIndex: number,
@@ -526,6 +541,148 @@ function InputText({
         onChange={(event) => onChange(event.target.value)}
       />
     </label>
+  );
+}
+
+type SteelCutRow = SteelPiece & {
+  mark: string;
+  diameter: number;
+  estimated?: boolean | undefined;
+  maximumMm?: number | undefined;
+  update?: ((field: keyof SteelPiece, value: number) => void) | undefined;
+  reset?: (() => void) | undefined;
+  resetLabel?: string | undefined;
+};
+
+function SteelCutTable({
+  rows,
+  unit,
+  factor,
+  label,
+}: {
+  rows: SteelCutRow[];
+  unit: string;
+  factor: number;
+  label: string;
+}) {
+  return (
+    <div className="boq-volume-scroll boq-column-cut-scroll">
+      <table className="boq-column-cut-table" aria-label={label}>
+        <thead>
+          <tr>
+            <th>Bar mark</th>
+            <th>Dia. (mm)</th>
+            <th>Pieces</th>
+            <th>Per piece ({unit})</th>
+            <th>Total ({unit})</th>
+            <th>Reset</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(
+            (
+              {
+                mark,
+                diameter,
+                count,
+                lengthMm,
+                estimated,
+                maximumMm,
+                update,
+                reset,
+                resetLabel,
+              },
+              i,
+            ) => {
+              const field = `${mark} Ø${diameter}`;
+              return (
+                <tr key={`${field}:${i}`}>
+                  <td>
+                    {mark}
+                    {estimated && <small>BOQ allowance</small>}
+                  </td>
+                  <td data-caption="Dia. (mm)">{diameter}</td>
+                  <td data-caption="Pieces">
+                    {update ? (
+                      <NumberField
+                        label={`${field} pieces`}
+                        integer
+                        max={1_000_000_000}
+                        value={count}
+                        onChange={(value) => update('count', value)}
+                      />
+                    ) : (
+                      count
+                    )}
+                  </td>
+                  <td data-caption={`Per piece (${unit})`}>
+                    {update && maximumMm !== undefined ? (
+                      <NumberField
+                        key={unit}
+                        label={`${field} per piece (${unit})`}
+                        feet={unit === 'ft'}
+                        min={factor}
+                        max={maximumMm * factor}
+                        value={Number((lengthMm * factor).toFixed(6))}
+                        onChange={(value) =>
+                          update(
+                            'lengthMm',
+                            Math.min(maximumMm, value / factor),
+                          )
+                        }
+                      />
+                    ) : (
+                      number(lengthMm * factor)
+                    )}
+                  </td>
+                  <td data-caption={`Total (${unit})`}>
+                    {cutLength(count * lengthMm * factor)}
+                  </td>
+                  <td>
+                    {reset && (
+                      <button
+                        type="button"
+                        className="boq-stage-outline"
+                        aria-label={
+                          resetLabel ?? `Reset ${field} cut quantities`
+                        }
+                        onClick={reset}
+                      >
+                        Auto
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            },
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function SteelCutTotal({
+  cuts,
+  factor,
+  unit,
+  diameter,
+}: {
+  cuts: SteelPiece[];
+  factor: number;
+  unit: string;
+  diameter: number;
+}) {
+  const lengthMm = cuts.reduce(
+    (total, cut) => total + cut.count * cut.lengthMm,
+    0,
+  );
+  return (
+    <small className="boq-column-cut-total">
+      Cut total: {cutLength(lengthMm * factor)} {unit}
+      {diameter > 0 &&
+        ` · ${number((lengthMm / 1000) * steelKgPerMetre(diameter))} kg`}
+    </small>
   );
 }
 
@@ -1100,6 +1257,69 @@ export function BoqStageBuilder(props: Props) {
           )
         : [],
     );
+    const ambiguousCuts = ambiguousSteelCutKeys(
+      [...columnLines.values()].filter((line) => line.origin),
+    );
+    const cutGroups = foundEntries.flatMap((entry) => {
+      const { line, output } = entry;
+      if (
+        line.columnCuts?.length ||
+        output.material !== 'steel' ||
+        !output.diameter ||
+        !output.stockLengthMm
+      )
+        return [];
+      const ambiguous = ambiguousCuts.has(steelCutOverrideKey(line, output));
+      const manual =
+        line.origin && !ambiguous
+          ? editedSteelCuts(line, output, props.steelCutOverrides ?? {})
+          : undefined;
+      const cuts = manual ?? output.steelCuts;
+      if (!cuts?.length) return [];
+      return [
+        {
+          entry,
+          cuts,
+          manual,
+          ambiguous,
+          diameter: output.diameter,
+          maximumMm: output.stockLengthMm - (output.steelCutLossMm ?? 0),
+        },
+      ];
+    });
+    const editableCutRows = cutGroups.flatMap(
+      ({ entry, cuts, manual, maximumMm, diameter, ambiguous }) =>
+        cuts.map((cut, index): SteelCutRow => {
+          const label = `${entry.line.name} · ${entry.output.name}`;
+          const canEdit =
+            !ambiguous &&
+            entry.line.origin &&
+            props.canSave &&
+            props.onSteelCutsChange;
+          const change = (next: SteelPiece[] | undefined) =>
+            props.onSteelCutsChange?.(entry.lineIndex, entry.outputIndex, next);
+          return {
+            ...cut,
+            mark: `${label} · Cut ${index + 1}`,
+            diameter,
+            maximumMm,
+            estimated: Boolean(entry.output.steelRuns?.length),
+            update: canEdit
+              ? (field, value) =>
+                  change(
+                    cuts.map((piece, i) =>
+                      i === index ? { ...piece, [field]: value } : piece,
+                    ),
+                  )
+              : undefined,
+            reset:
+              canEdit && manual && index === 0
+                ? () => change(undefined)
+                : undefined,
+            resetLabel: `Reset ${label} cut quantities`,
+          };
+        }),
+    );
     const previousColumnStage =
       stage === props.floors[0]?.name
         ? 'Foundation'
@@ -1388,6 +1608,16 @@ export function BoqStageBuilder(props: Props) {
                                               <span>
                                                 {number(output.quantity)}{' '}
                                                 {output.unit}
+                                                {output.steelCuts &&
+                                                  output.diameter !==
+                                                    undefined && (
+                                                    <SteelCutTotal
+                                                      cuts={output.steelCuts}
+                                                      factor={columnCutFactor}
+                                                      unit={columnCutUnit.unit}
+                                                      diameter={output.diameter}
+                                                    />
+                                                  )}
                                               </span>
                                               {props.canViewCost && (
                                                 <strong>
@@ -1957,7 +2187,7 @@ export function BoqStageBuilder(props: Props) {
                 </button>
               </div>
               {drawing.beams.map((beam, bi) => (
-                <div className="boq-stage-subcard" key={bi}>
+                <div className="boq-stage-subcard boq-column-card" key={bi}>
                   <div className="boq-stage-subhead">
                     <strong>{beam.label}</strong>
                     <BoqRemove
@@ -1967,51 +2197,14 @@ export function BoqStageBuilder(props: Props) {
                       }
                     />
                   </div>
-                  <div className="boq-stage-input-grid">
+                  <div className="boq-stage-input-grid boq-column-top-grid">
                     <InputText
-                      label="Beam type"
+                      label="Beam IDs"
                       value={beam.label}
                       onChange={(value) => updateBeam(bi, { label: value })}
                     />
                     <InputNumber
-                      label="Width"
-                      unit="in"
-                      value={beam.widthIn}
-                      onChange={(value) => updateBeam(bi, { widthIn: value })}
-                    />
-                    <InputNumber
-                      label="Depth"
-                      unit="in"
-                      value={beam.depthIn}
-                      onChange={(value) => updateBeam(bi, { depthIn: value })}
-                    />
-                    <div className="boq-beam-rebar-groups">
-                      <BoqAdvanced label="Main reinforcement">
-                        <BarsPicker
-                          label={beam.label + ' reinforcement'}
-                          value={beam.bars}
-                          onChange={(bars) => updateBeam(bi, { bars })}
-                        />
-                      </BoqAdvanced>
-                    </div>
-                    <InputNumber
-                      label="Stirrup diameter"
-                      unit="mm"
-                      value={beam.stirrupDia}
-                      onChange={(value) =>
-                        updateBeam(bi, { stirrupDia: value })
-                      }
-                    />
-                    <InputNumber
-                      label="Stirrup spacing"
-                      unit="in"
-                      value={beam.stirrupSpacingIn}
-                      onChange={(value) =>
-                        updateBeam(bi, { stirrupSpacingIn: value })
-                      }
-                    />
-                    <InputNumber
-                      label="Same beams on this floor (nos, 0 = legacy total run)"
+                      label="Similar beams"
                       value={beam.countsByFloor?.[index] ?? 0}
                       onChange={(value) => {
                         const newCount = Math.max(0, Math.round(value));
@@ -2033,6 +2226,18 @@ export function BoqStageBuilder(props: Props) {
                           ),
                         });
                       }}
+                    />
+                    <InputNumber
+                      label="Width"
+                      unit="in"
+                      value={beam.widthIn}
+                      onChange={(value) => updateBeam(bi, { widthIn: value })}
+                    />
+                    <InputNumber
+                      label="Depth"
+                      unit="in"
+                      value={beam.depthIn}
+                      onChange={(value) => updateBeam(bi, { depthIn: value })}
                     />
                     <InputNumber
                       label={
@@ -2057,16 +2262,42 @@ export function BoqStageBuilder(props: Props) {
                         })
                       }
                     />
-                    {(beam.countsByFloor?.[index] ?? 0) > 0 && (
-                      <small className="boq-structural-inline-total">
-                        {number(
-                          (beam.runFeet[index] ?? 0) *
-                            editorUnit('rft', dimensionUnit).factor,
-                        )}{' '}
-                        {editorUnit('rft', dimensionUnit).unit} total
-                      </small>
-                    )}
                   </div>
+                  <div className="boq-column-rebar-row boq-beam-rebar-row">
+                    <div className="boq-column-bars">
+                      <strong>Main bars</strong>
+                      <BarsPicker
+                        label={beam.label + ' reinforcement'}
+                        value={beam.bars}
+                        onChange={(bars) => updateBeam(bi, { bars })}
+                      />
+                    </div>
+                    <InputNumber
+                      label="Stirrup diameter"
+                      unit="mm"
+                      value={beam.stirrupDia}
+                      onChange={(value) =>
+                        updateBeam(bi, { stirrupDia: value })
+                      }
+                    />
+                    <InputNumber
+                      label="Stirrup spacing"
+                      unit="in"
+                      value={beam.stirrupSpacingIn}
+                      onChange={(value) =>
+                        updateBeam(bi, { stirrupSpacingIn: value })
+                      }
+                    />
+                  </div>
+                  {(beam.countsByFloor?.[index] ?? 0) > 0 && (
+                    <small className="boq-structural-inline-total">
+                      {number(
+                        (beam.runFeet[index] ?? 0) *
+                          editorUnit('rft', dimensionUnit).factor,
+                      )}{' '}
+                      {editorUnit('rft', dimensionUnit).unit} total
+                    </small>
+                  )}
                 </div>
               ))}
             </>
@@ -2109,20 +2340,8 @@ export function BoqStageBuilder(props: Props) {
                   + Add plinth beam type
                 </button>
               </div>
-              <BoqAdvanced label="Calculation details">
-                <p>
-                  Enter continuous beam runs; end anchorage is added once at
-                  each end. Main-bar anchorage and stock-join laps follow the
-                  selected concrete and steel grades. Stirrups use the entered
-                  spacing, centreline perimeter and two hook tails. Procurement
-                  compares shorter main-bar cuts and includes every additional
-                  overlap. Splice locations are not prescribed. These are BOQ
-                  cutting allowances; exact bend-radius corrections are not
-                  included.
-                </p>
-              </BoqAdvanced>
               {plinthRows.map((beam, bi) => (
-                <section className="boq-stage-subcard" key={bi}>
+                <section className="boq-stage-subcard boq-column-card" key={bi}>
                   <div className="boq-stage-subhead">
                     <strong>{beam.label || `PB${bi + 1}`}</strong>
                     <BoqRemove
@@ -2132,25 +2351,17 @@ export function BoqStageBuilder(props: Props) {
                       }
                     />
                   </div>
-                  <div className="boq-stage-input-grid">
+                  <div className="boq-stage-input-grid boq-column-top-grid">
                     <InputText
-                      label="Beam type"
+                      label="Beam IDs"
                       value={beam.label}
                       onChange={(label) => updatePlinth(bi, { label })}
                     />
                     <InputNumber
-                      label="Identical beams (nos)"
+                      label="Similar beams"
                       value={beam.count}
                       onChange={(count) =>
                         updatePlinth(bi, { count: Math.round(count) })
-                      }
-                    />
-                    <InputNumber
-                      label="Each beam length"
-                      unit="ft"
-                      value={beam.lengthFeet}
-                      onChange={(lengthFeet) =>
-                        updatePlinth(bi, { lengthFeet })
                       }
                     />
                     <InputNumber
@@ -2165,14 +2376,23 @@ export function BoqStageBuilder(props: Props) {
                       value={beam.depthIn}
                       onChange={(depthIn) => updatePlinth(bi, { depthIn })}
                     />
-                    <div className="boq-beam-rebar-groups">
-                      <BoqAdvanced label="Main reinforcement">
-                        <BarsPicker
-                          label={`Plinth ${beam.label || `PB${bi + 1}`}`}
-                          value={beam.bars}
-                          onChange={(bars) => updatePlinth(bi, { bars })}
-                        />
-                      </BoqAdvanced>
+                    <InputNumber
+                      label="Each beam length"
+                      unit="ft"
+                      value={beam.lengthFeet}
+                      onChange={(lengthFeet) =>
+                        updatePlinth(bi, { lengthFeet })
+                      }
+                    />
+                  </div>
+                  <div className="boq-column-rebar-row boq-beam-rebar-row">
+                    <div className="boq-column-bars">
+                      <strong>Main bars</strong>
+                      <BarsPicker
+                        label={`Plinth ${beam.label || `PB${bi + 1}`}`}
+                        value={beam.bars}
+                        onChange={(bars) => updatePlinth(bi, { bars })}
+                      />
                     </div>
                     <InputNumber
                       label="Stirrup diameter"
@@ -2782,137 +3002,62 @@ export function BoqStageBuilder(props: Props) {
                   const hasAllowances = cuts.some(({ cut }) => cut.estimated);
                   return (
                     <BoqAdvanced key={line.section} label="Cut quantities">
-                      <div className="boq-volume-scroll boq-column-cut-scroll">
-                        <table
-                          className="boq-column-cut-table"
-                          aria-label={`${line.section} column ${hasAllowances ? 'steel quantity allowances' : 'bar bending schedule'}`}
-                        >
-                          <thead>
-                            <tr>
-                              <th>Bar mark</th>
-                              <th>Dia. (mm)</th>
-                              <th>Pieces</th>
-                              <th>Per piece ({columnCutUnit.unit})</th>
-                              <th>Total ({columnCutUnit.unit})</th>
-                              <th>Reset</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {cuts.map((item, i) => {
-                              const {
-                                cut,
-                                row,
-                                key,
-                                override,
-                                count,
-                                lengthMm,
-                              } = item;
-                              const updateCut = (
-                                field: 'count' | 'lengthMm',
-                                value: number,
-                              ) => {
-                                if (!row) return;
-                                updateCol(row.ci, {
-                                  cutOverrides: {
-                                    ...row.col.cutOverrides,
-                                    [key]: { ...override, [field]: value },
-                                  },
-                                });
-                              };
-                              const label = `${cut.mark} Ø${cut.diameter}`;
-                              return (
-                                <tr key={`${label}:${i}`}>
-                                  <td>
-                                    {cut.mark}
-                                    {cut.estimated && (
-                                      <small>BOQ allowance</small>
-                                    )}
-                                  </td>
-                                  <td data-caption="Dia. (mm)">
-                                    {cut.diameter}
-                                  </td>
-                                  <td data-caption="Pieces">
-                                    {row ? (
-                                      <NumberField
-                                        label={`${label} pieces`}
-                                        integer
-                                        max={1_000_000_000}
-                                        value={count}
-                                        onChange={(value) =>
-                                          updateCut('count', value)
-                                        }
-                                      />
-                                    ) : (
-                                      count
-                                    )}
-                                  </td>
-                                  <td
-                                    data-caption={`Per piece (${columnCutUnit.unit})`}
-                                  >
-                                    {row ? (
-                                      <NumberField
-                                        key={columnCutUnit.unit}
-                                        label={`${label} per piece (${columnCutUnit.unit})`}
-                                        feet={columnCutUnit.unit === 'ft'}
-                                        min={columnCutFactor}
-                                        max={
-                                          BOQ_COLUMN_STOCK_MM * columnCutFactor
-                                        }
-                                        value={Number(
-                                          (lengthMm * columnCutFactor).toFixed(
-                                            6,
-                                          ),
-                                        )}
-                                        onChange={(value) =>
-                                          updateCut(
-                                            'lengthMm',
-                                            Math.min(
-                                              BOQ_COLUMN_STOCK_MM,
-                                              value / columnCutFactor,
-                                            ),
-                                          )
-                                        }
-                                      />
-                                    ) : (
-                                      number(lengthMm * columnCutFactor)
-                                    )}
-                                  </td>
-                                  <td
-                                    data-caption={`Total (${columnCutUnit.unit})`}
-                                  >
-                                    {cutLength(
-                                      count * lengthMm * columnCutFactor,
-                                    )}
-                                  </td>
-                                  <td>
-                                    {row && override && (
-                                      <button
-                                        type="button"
-                                        className="boq-stage-outline"
-                                        aria-label={`Reset ${label} cut quantities`}
-                                        onClick={() => {
-                                          const next = {
-                                            ...row.col.cutOverrides,
-                                          };
-                                          delete next[key];
-                                          updateCol(row.ci, {
-                                            cutOverrides: next,
-                                          });
-                                        }}
-                                      >
-                                        Auto
-                                      </button>
-                                    )}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
+                      <SteelCutTable
+                        label={`${line.section} column ${hasAllowances ? 'steel quantity allowances' : 'bar bending schedule'}`}
+                        unit={columnCutUnit.unit}
+                        factor={columnCutFactor}
+                        rows={cuts.map(
+                          ({ cut, row, key, override, count, lengthMm }) => ({
+                            ...cut,
+                            count,
+                            lengthMm,
+                            maximumMm: BOQ_COLUMN_STOCK_MM,
+                            update:
+                              row && props.canSave
+                                ? (field, value) =>
+                                    updateCol(row.ci, {
+                                      cutOverrides: {
+                                        ...row.col.cutOverrides,
+                                        [key]: { ...override, [field]: value },
+                                      },
+                                    })
+                                : undefined,
+                            reset:
+                              row && override && props.canSave
+                                ? () => {
+                                    const next = { ...row.col.cutOverrides };
+                                    delete next[key];
+                                    updateCol(row.ci, { cutOverrides: next });
+                                  }
+                                : undefined,
+                          }),
+                        )}
+                      />
                     </BoqAdvanced>
                   );
                 })}
+              {editableCutRows.length > 0 && (
+                <BoqAdvanced label="Cut quantities">
+                  {cutGroups.some(({ ambiguous }) => ambiguous) && (
+                    <p>
+                      Use unique member IDs to edit their cut quantities
+                      separately.
+                    </p>
+                  )}
+                  {cutGroups.some(({ manual }) => manual) && (
+                    <p>
+                      Manual cuts stay in effect until you select Auto for that
+                      size.
+                    </p>
+                  )}
+                  <SteelCutTable
+                    label={category.label + ' steel cut quantities'}
+                    unit={columnCutUnit.unit}
+                    factor={columnCutFactor}
+                    rows={editableCutRows}
+                  />
+                </BoqAdvanced>
+              )}
               <div className="boq-volume-scroll">
                 <table
                   className="boq-volume-table boq-cost-table"
@@ -2921,7 +3066,11 @@ export function BoqStageBuilder(props: Props) {
                   <thead>
                     <tr>
                       <th>Item</th>
-                      <th>{isColumns ? 'Purchase qty' : 'Quantity'}</th>
+                      <th>
+                        {isColumns || cutGroups.length
+                          ? 'Purchase qty'
+                          : 'Quantity'}
+                      </th>
                       <th>Unit</th>
                       {props.canViewCost && (
                         <>
@@ -2935,9 +3084,13 @@ export function BoqStageBuilder(props: Props) {
                   <tbody>
                     {foundEntries.map((entry) => {
                       const view = editorUnit(entry.output.unit, dimensionUnit);
+                      const group = cutGroups.find(
+                        (group) => group.entry === entry,
+                      );
                       const derived =
                         isColumns ||
                         isBeams ||
+                        !!group ||
                         isDerivedQuantityReadOnly(
                           entry.line.kind,
                           entry.output.name,
@@ -2948,18 +3101,13 @@ export function BoqStageBuilder(props: Props) {
                         Number(entry.output.name.match(/^(\d+) mm TMT$/)?.[1]);
                       const schedule = columnSchedules.get(entry.line.id);
                       const steelCuts =
-                        isColumns && entry.output.material === 'steel'
+                        entry.output.material === 'steel'
                           ? schedule?.length && diameter > 0
                             ? schedule.filter(
                                 ({ cut }) => cut.diameter === diameter,
                               )
-                            : entry.output.steelCuts
+                            : (group?.cuts ?? entry.output.steelCuts)
                           : undefined;
-                      const totalCutMm = steelCuts?.reduce(
-                        (total, { count, lengthMm }) =>
-                          total + count * lengthMm,
-                        0,
-                      );
                       const fixedRate =
                         isColumns ||
                         isBeams ||
@@ -2985,51 +3133,19 @@ export function BoqStageBuilder(props: Props) {
                         <tr key={entry.line.id + ':' + entry.outputIndex}>
                           <td>
                             {entry.output.name}
-                            {totalCutMm !== undefined ? (
-                              <small className="boq-column-cut-total">
-                                Cut total:{' '}
-                                {cutLength(totalCutMm * columnCutFactor)}{' '}
-                                {columnCutUnit.unit}
-                                {diameter > 0 &&
-                                  ` · ${number((totalCutMm / 1000) * steelKgPerMetre(diameter))} kg`}
-                              </small>
+                            {steelCuts ? (
+                              <SteelCutTotal
+                                cuts={steelCuts}
+                                factor={columnCutFactor}
+                                unit={columnCutUnit.unit}
+                                diameter={diameter}
+                              />
                             ) : (
                               entry.output.installedWeightKg !== undefined && (
                                 <small className="boq-result-net">
                                   {number(entry.output.installedWeightKg)} kg
                                 </small>
                               )
-                            )}
-                            {!!entry.output.steelRuns?.length && (
-                              <details>
-                                <summary>BOQ cutting pattern</summary>
-                                <small>
-                                  Proposed quantities include every overlap.
-                                  Splice positions are not fabrication details.
-                                </small>
-                                <table
-                                  aria-label={`${entry.output.name} BOQ cutting pattern`}
-                                >
-                                  <thead>
-                                    <tr>
-                                      <th>Cut length (ft)</th>
-                                      <th>Pieces</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {entry.output.steelCuts?.map(
-                                      (cut, index) => (
-                                        <tr key={index}>
-                                          <td>
-                                            {number(cut.lengthMm / 304.8)}
-                                          </td>
-                                          <td>{cut.count}</td>
-                                        </tr>
-                                      ),
-                                    )}
-                                  </tbody>
-                                </table>
-                              </details>
                             )}
                           </td>
                           <td>
