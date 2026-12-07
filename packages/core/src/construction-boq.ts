@@ -2310,8 +2310,6 @@ export type StructuralDesign = {
   /** Older saved schedules carried footing geometry on C1/C2 rows. */
   legacyFootings?: boolean;
   columns: DesignColumnType[];
-  columnStockLengthMm?: number;
-  columnCutLossMm?: number;
   beams: DesignBeamType[];
   /** Measured PB1/PB2 schedules, replacing the single legacy plinth run. */
   plinthBeams?: DesignPlinthBeamType[];
@@ -2593,16 +2591,6 @@ export function normalizeDesign(raw: unknown): StructuralDesign | null {
     footings,
     ...(legacyFootings ? { legacyFootings: true } : {}),
     columns,
-    ...(value.columnStockLengthMm !== undefined
-      ? {
-          columnStockLengthMm: Math.round(
-            num(value.columnStockLengthMm, 12000, 6000, 24000),
-          ),
-        }
-      : {}),
-    ...(value.columnCutLossMm !== undefined
-      ? { columnCutLossMm: Math.round(num(value.columnCutLossMm, 0, 0, 20)) }
-      : {}),
     beams,
     ...(plinthBeams.length ? { plinthBeams } : {}),
     ...(slabPanels.length ? { slabPanels } : {}),
@@ -3672,8 +3660,8 @@ export function generateQuotationBoq(
     // different datums: concrete begins at top of footing/pedestal,
     // longitudinal reinforcement starts at the actual bottom mesh.
     if ((splitBeamSlab || input.stageColumns) && design?.columns.length) {
-      const columnStock = design.columnStockLengthMm ?? 12000;
-      const loss = design.columnCutLossMm ?? 0;
+      const columnStock = 12000;
+      const loss = 0;
       const stageInput = {
         columns: design.columns,
         floors,

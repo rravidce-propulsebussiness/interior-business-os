@@ -45,8 +45,6 @@ describe('saved BOQ structural drawing persistence', () => {
         },
       ],
       plinthRunFeet: 0,
-      columnStockLengthMm: 12000,
-      columnCutLossMm: 3,
       plinthBeams: [
         {
           label: 'PB1',
@@ -98,8 +96,6 @@ describe('saved BOQ structural drawing persistence', () => {
     expect(reopened).toEqual(input);
     const normalized = normalizeDesign(reopened)!;
     expect(normalized.columns[0]?.bbs).toEqual(input.columns[0]?.bbs);
-    expect(normalized.columnStockLengthMm).toBe(12000);
-    expect(normalized.columnCutLossMm).toBe(3);
     expect(normalized.beams[0]?.countsByFloor).toEqual([3, 4]);
     expect(normalized.plinthBeams?.[0]?.bars).toBe('4-16+2-12');
     expect(normalized.slabPanels?.[0]?.reinforcement).toHaveLength(2);
@@ -107,7 +103,7 @@ describe('saved BOQ structural drawing persistence', () => {
     expect(normalized.footings[0]?.reinforcement).toHaveLength(2);
   });
 
-  it('continues to accept old structural BOQs without newly added fields', () => {
+  it('accepts old structural BOQs and drops obsolete column purchase overrides', () => {
     const previous = {
       footings: [],
       columns: [],
@@ -115,7 +111,15 @@ describe('saved BOQ structural drawing persistence', () => {
       plinthRunFeet: 60,
       settings: { plinthBeamWidthIn: 9 },
     };
-    expect(structuralDesignSchema.parse(previous)).toEqual(previous);
+    const withOldOverrides = {
+      ...previous,
+      columnStockLengthMm: 6000,
+      columnCutLossMm: 3,
+    };
+    expect(structuralDesignSchema.parse(withOldOverrides)).toEqual(previous);
+    expect(normalizeDesign(withOldOverrides)).toEqual(
+      normalizeDesign(previous),
+    );
     expect(
       normalizeDesign(structuralDesignSchema.parse(previous))?.plinthRunFeet,
     ).toBe(60);

@@ -690,10 +690,10 @@ describe('floor-wise column cutting editor', () => {
     expect(html).toContain('Column defaults');
     expect(html).toContain('Column IDs');
     expect(html).toContain('Similar columns');
-    expect(html).toContain('Supplier stock rod length');
+    expect(html).not.toContain('Supplier stock rod length');
+    expect(html).not.toContain('Cut loss per piece');
     expect(html).not.toContain('Floors served');
     expect(html).toContain('footing top to plinth');
-    expect(html).toContain('JSW');
     expect(html).toContain('Fe500D');
     expect(html).toContain('Linked footing type');
     expect(html).toContain('Mesh start above footing bottom');
@@ -1046,7 +1046,7 @@ describe('simple column quantity entry', () => {
     expect(basic).not.toContain('Calculated lap');
     expect(html).not.toContain('aria-label="Footings measurements"');
     expect(html).toContain('View or edit Footings on Foundation');
-    expect(html).toMatch(/<details[^>]*><summary>Purchase settings<\/summary>/);
+    expect(html).not.toContain('Purchase settings');
     const preview = html.slice(html.indexOf('<aside'));
     expect(preview).not.toContain('Steel orders reuse');
     expect(preview).not.toContain('Main-steel quantity and cost');

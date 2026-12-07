@@ -2474,13 +2474,6 @@
   width: 150px;
   margin: 0;
 }
-.boq-column-defaults > details {
-  margin: 0;
-  max-width: 100%;
-}
-.boq-column-defaults > details[open] {
-  flex-basis: 100%;
-}
 .boq-column-card .boq-column-top-grid {
   display: grid;
   grid-template-columns: 1.25fr 1fr 0.85fr 0.85fr 1fr;
