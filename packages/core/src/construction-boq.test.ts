@@ -2825,8 +2825,6 @@ describe('Measured column floor-wise bending schedule', () => {
         settings,
         concreteMix,
         steelGrade: 'Fe500',
-        stockMm: 12000,
-        cutLossMm: 0,
       },
       column,
     );

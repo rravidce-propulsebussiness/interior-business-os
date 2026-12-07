@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { reuseStructuralSteel, steelPieces } from './steel-stock-procurement';
+import {
+  reuseStructuralSteel,
+  steelPieces,
+  type SteelRun,
+} from './steel-stock-procurement';
 import { generateQuotationBoq } from './construction-boq';
 import { calculateSftEstimate } from './sft-quotation';
 
@@ -193,23 +197,29 @@ describe('shared structural steel procurement', () => {
   });
 });
 
+// The fields reuseStructuralSteel fills in are declared optional rather than
+// set to `undefined`, which exactOptionalPropertyTypes does not allow.
+type RunOutput = ReturnType<typeof line>['outputs'][number] & {
+  steelRuns: SteelRun[];
+  steelAdditionalLaps?: number;
+  steelAdditionalLapMm?: number;
+  installedWeightKg?: number;
+  order?: string;
+};
+
 describe('shorter BOQ beam cuts with additional overlaps', () => {
   const run = (
     lengthMm: number,
     count: number,
     lapMm = 748,
     diameter = 12,
-  ) => ({
+  ): { section: string; outputs: RunOutput[] } => ({
     ...line('Foundation', diameter, lengthMm, count, 12192),
     outputs: [
       {
         ...line('Foundation', diameter, lengthMm, count, 12192).outputs[0]!,
         steelCuts: steelPieces(lengthMm, count, 12192, lapMm),
         steelRuns: [{ lengthMm, count, lapMm }],
-        steelAdditionalLaps: undefined as number | undefined,
-        steelAdditionalLapMm: undefined as number | undefined,
-        installedWeightKg: undefined as number | undefined,
-        order: undefined as string | undefined,
       },
     ],
   });
