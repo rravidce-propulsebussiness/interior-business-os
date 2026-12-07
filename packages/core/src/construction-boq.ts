@@ -31,6 +31,9 @@ import {
 export * from './structural-concrete';
 import {
   allocateColumnStock,
+  columnDevelopmentMm,
+  columnRingFormula,
+  columnTensionLapMm,
   parseColumnBars,
   normalizeColumnBbs,
   type ColumnBbsDetails,
@@ -4096,8 +4099,27 @@ export function generateQuotationBoq(
         for (const bar of type.bars.filter(
           (item) => item.dia > 0 && item.count > 0,
         )) {
-          const lap = lapFeet(bar.dia, s.lapDiameters);
-          const anchor = 2 * lap;
+          const fy = Number(
+            (
+              input.steelGrade ??
+              quotedSteelSpecification(input.details.sections)?.grade
+            )?.match(/\d+/)?.[0] ?? 0,
+          );
+          const plinthGrade = gradeForMember(mix, 'Plinth beam');
+          const developmentMm =
+            !level.slab && fy > 0
+              ? columnDevelopmentMm(bar.dia, plinthGrade, fy)
+              : undefined;
+          const calculatedLapMm =
+            !level.slab && fy > 0
+              ? columnTensionLapMm(bar.dia, plinthGrade, fy)
+              : undefined;
+          const lap =
+            calculatedLapMm === undefined
+              ? lapFeet(bar.dia, s.lapDiameters)
+              : calculatedLapMm * FT_PER_MM;
+          const anchor =
+            2 * (developmentMm === undefined ? lap : developmentMm * FT_PER_MM);
           let bars = 0;
           let metres = 0;
           for (const segment of segments) {
@@ -4124,11 +4146,20 @@ export function generateQuotationBoq(
             })),
           );
         }
-        const stirrupLength =
-          2 *
-            (Math.max(0, beamB - 2 * beamCover) +
-              Math.max(0, beamD - 2 * beamCover)) +
-          20 * type.stirrupDia * FT_PER_MM;
+        const plinthRing = !level.slab
+          ? columnRingFormula(
+              type.widthIn * 25.4,
+              type.depthIn * 25.4,
+              beamCover / FT_PER_MM,
+              type.stirrupDia,
+            )
+          : undefined;
+        const stirrupLength = plinthRing?.valid
+          ? plinthRing.cutLengthMm * FT_PER_MM
+          : 2 *
+              (Math.max(0, beamB - 2 * beamCover) +
+                Math.max(0, beamD - 2 * beamCover)) +
+            20 * type.stirrupDia * FT_PER_MM;
         const stirrups = segments.reduce(
           (sum, segment) =>
             sum +

@@ -3026,3 +3026,60 @@ describe('Measured column floor-wise bending schedule', () => {
     expect(result.warnings.join(' ')).not.toContain('staggered laps need');
   });
 });
+
+describe('plinth steel from selected grades and physical stirrup geometry', () => {
+  const takeoff = (grade = 20, steelGrade = 'Fe550', lengthFeet = 12) => {
+    const result = generateQuotationBoq({
+      details: quote(),
+      steelGrade,
+      concreteMix: normalizeConcreteMix({ defaultGrade: grade }),
+      design: {
+        columns: [],
+        beams: [],
+        plinthBeams: [
+          {
+            label: 'PB1',
+            count: 1,
+            lengthFeet,
+            widthIn: 9,
+            depthIn: 10,
+            bars: '6-12',
+            stirrupDia: 8,
+            stirrupSpacingIn: 6,
+          },
+        ],
+        settings: { coverBeamMm: 25, stockBarFeet: 40 },
+      },
+    });
+    return result.lines.find((line) => line.kind === 'quote-plinth-beam')!;
+  };
+  it('uses M20/Fe550 development at both ends, instead of a fixed 40d', () => {
+    const main = takeoff().outputs.find((o) => o.diameter === 12)!;
+    expect(main.steelCuts).toEqual([
+      { lengthMm: 12 * 304.8 + 2 * 748, count: 6 },
+    ]);
+    expect(
+      takeoff(25).outputs.find((o) => o.diameter === 12)!.steelCuts![0]!
+        .lengthMm,
+    ).toBeLessThan(main.steelCuts![0]!.lengthMm);
+    expect(
+      takeoff(20, 'Fe500').outputs.find((o) => o.diameter === 12)!
+        .steelCuts![0]!.lengthMm,
+    ).toBeLessThan(main.steelCuts![0]!.lengthMm);
+  });
+  it('counts actual six-inch spacing with centreline perimeter and two hook tails', () => {
+    expect(takeoff().outputs.find((o) => o.diameter === 8)!.steelCuts).toEqual([
+      { lengthMm: 884, count: 25 },
+    ]);
+  });
+  it('adds exactly one grade-based overlap when a continuous run exceeds stock', () => {
+    const cuts = takeoff(20, 'Fe550', 60.5).outputs.find(
+      (o) => o.diameter === 12,
+    )!.steelCuts!;
+    expect(cuts).toHaveLength(2);
+    expect(cuts.reduce((n, c) => n + c.lengthMm * c.count, 0)).toBeCloseTo(
+      6 * (60.5 * 304.8 + 2 * 748 + 748),
+      5,
+    );
+  });
+});
