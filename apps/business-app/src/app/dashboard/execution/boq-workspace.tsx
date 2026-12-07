@@ -37,6 +37,7 @@ import {
   rmcGradeForMaterial,
   type ColumnStageIssue,
   type ColumnCut,
+  type SteelPiece,
   type ConcreteMix,
   type ConcreteGrade,
   parseBars,
@@ -87,6 +88,12 @@ import {
   clearDerivedPlasterQuantityOverrides,
   isAutoPlasterQuantity,
 } from './boq-plaster-guards';
+import {
+  applySteelCutOverrides,
+  editedSteelCuts,
+  steelCutOverrideKey,
+  type SteelCutOverrides,
+} from './boq-steel-cut-overrides';
 import { type BoqScopeReviews } from './boq-scope-coverage';
 
 type Generator = {
@@ -101,6 +108,7 @@ type Generator = {
   design?: StructuralDesign | null;
   /** Quantities / rates edited on generated lines, kept on regenerate. */
   overrides?: Record<string, { quantity?: number; rate?: number }>;
+  steelCutOverrides?: SteelCutOverrides;
   warnings: string[];
   measuredOnly?: boolean;
   legacyCountsNeedReview?: boolean;
@@ -131,6 +139,9 @@ type SavedLine = {
     diameter?: number;
     weightKg?: number;
     installedWeightKg?: number;
+    steelCuts?: SteelPiece[];
+    stockLengthMm?: number;
+    steelCutLossMm?: number;
   }[];
   quotedPrice?: number;
   quoteLineId?: string;
@@ -334,6 +345,9 @@ export function BoqWorkspace({
   const [overrides, setOverrides] = useState<
     Record<string, { quantity?: number; rate?: number }>
   >(initialDocument?.document?.generator?.overrides ?? {});
+  const [steelCutOverrides, setSteelCutOverrides] = useState<SteelCutOverrides>(
+    initialDocument?.document?.generator?.steelCutOverrides ?? {},
+  );
   const [genDesign, setGenDesign] = useState<StructuralDesign | null>(
     normalizeDesign(initialDocument?.document?.generator?.design),
   );
@@ -734,6 +748,7 @@ export function BoqWorkspace({
     setGenDesign(null);
     setRepeatFrom({});
     setOverrides({});
+    setSteelCutOverrides({});
     setMessage('');
   }
   function startNew() {
@@ -778,6 +793,7 @@ export function BoqWorkspace({
     setGenDesign(normalizeDesign(document.document?.generator?.design));
     setRepeatFrom(document.document?.generator?.repeatFrom ?? {});
     setOverrides(document.document?.generator?.overrides ?? {});
+    setSteelCutOverrides(document.document?.generator?.steelCutOverrides ?? {});
     setMessage('');
   }
   function generateFromQuote(live = false, edits = overrides) {
@@ -903,10 +919,10 @@ export function BoqWorkspace({
     // other takeoff overrides, including prices, remain unchanged.
     // Allocate only visible/measured members. Hidden provisional members
     // must never supply phantom offcuts to the actual BOQ.
-    const procurementLines = reuseStructuralSteel(sourceLines, [
-      'Foundation',
-      ...floorsForGeneration.map((floor) => floor.name),
-    ]);
+    const procurementLines = reuseStructuralSteel(
+      applySteelCutOverrides(sourceLines, steelCutOverrides),
+      ['Foundation', ...floorsForGeneration.map((floor) => floor.name)],
+    );
     const cleanEdits = clearDerivedPlasterQuantityOverrides(
       procurementLines,
       edits,
@@ -921,6 +937,7 @@ export function BoqWorkspace({
         const lockedSteel =
           output.material === 'steel' &&
           (Boolean(output.steelCuts?.length) ||
+            Boolean(editedSteelCuts(line, output, steelCutOverrides)) ||
             line.kind === 'quote-footings' ||
             line.kind === 'quote-columns');
         const measured = edit
@@ -979,6 +996,7 @@ export function BoqWorkspace({
       floors: result.floors,
       design: result.design,
       overrides: cleanEdits,
+      steelCutOverrides,
       warnings: [
         ...(measuredOnly
           ? structuralMeasurementWarnings(result.floors, [
@@ -1094,6 +1112,7 @@ export function BoqWorkspace({
     genDesign,
     rmcEnabled,
     concreteMix,
+    steelCutOverrides,
   ]);
   const [lastLiveKey, setLastLiveKey] = useState(liveKey);
   useEffect(() => {
@@ -1279,6 +1298,24 @@ export function BoqWorkspace({
           ? 'Unsaved changes…'
           : 'Saved automatically';
 
+  function updateSteelCuts(
+    lineIndex: number,
+    outputIndex: number,
+    cuts: SteelPiece[] | undefined,
+  ) {
+    const line = lines[lineIndex];
+    const output = line?.outputs[outputIndex];
+    if (!canEdit || !line?.origin || !output || output.material !== 'steel')
+      return;
+    const key = steelCutOverrideKey(line, output);
+    setSteelCutOverrides((prior) => {
+      const next = { ...prior };
+      if (cuts) next[key] = cuts;
+      else delete next[key];
+      return next;
+    });
+  }
+
   function updateOutputQuantity(
     lineIndex: number,
     outputIndex: number,
@@ -1290,7 +1327,9 @@ export function BoqWorkspace({
       output &&
       (output.name === 'Binding wire' ||
         (target?.origin &&
-          (isAutoPlasterQuantity(target.kind, output.name) ||
+          (Boolean(output.steelCuts?.length) ||
+            Boolean(editedSteelCuts(target, output, steelCutOverrides)) ||
+            isAutoPlasterQuantity(target.kind, output.name) ||
             ((target.kind === 'quote-footings' ||
               target.kind === 'quote-columns') &&
               output.material === 'steel') ||
@@ -2507,6 +2546,10 @@ export function BoqWorkspace({
             repeatFrom={repeatFrom}
             onRepeatFloors={repeatStageFloors}
             onCustomizeFloor={customizeStageFloor}
+            steelCutOverrides={steelCutOverrides}
+            {...(schedule && generator?.revisionId === quoteId
+              ? { onSteelCutsChange: updateSteelCuts }
+              : {})}
             onUpdateQuantity={updateOutputQuantity}
             onResetQuantity={resetOutputQuantity}
             onUpdateRate={updateOutputRate}

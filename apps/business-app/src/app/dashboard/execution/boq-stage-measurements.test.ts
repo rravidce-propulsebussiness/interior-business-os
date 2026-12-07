@@ -69,6 +69,9 @@ describe('measured BOQ volume geometry', () => {
     expect(rods).toHaveLength(2);
     expect(rods.map((row) => row.diameter)).toEqual([12, 8]);
     expect(rods[0]?.unit).toBe('rod');
+    expect(rods[0]?.steelCuts?.[0]?.count).toBe(8);
+    expect(rods[0]?.steelCuts?.[0]?.lengthMm).toBeCloseTo(1828.8);
+    expect(rods[0]?.installedWeightKg).toBeCloseTo(13, 1);
     expect(rods.every((row) => (row.weightKg ?? 0) > 0)).toBe(true);
     expect(
       readMeasuredSteelSets(

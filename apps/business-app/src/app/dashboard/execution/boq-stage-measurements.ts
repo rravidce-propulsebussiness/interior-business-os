@@ -60,6 +60,9 @@ export type MeasuredOutput = {
   diameter?: number;
   rods?: number;
   weightKg?: number;
+  installedWeightKg?: number;
+  steelCuts?: { count: number; lengthMm: number }[];
+  stockLengthMm?: number;
 };
 const round = (n: number, digits = 3) => Number(n.toFixed(digits));
 export const CUBIC_METRES_PER_CFT = 0.028316846592;
@@ -414,6 +417,14 @@ export function measuredOutputs(
           diameter: steel.dia,
           rods: plan.bars,
           weightKg: round(kg, 2),
+          installedWeightKg: round(
+            pieceCount * steel.cutLengthFeet * 0.3048 * (steel.dia ** 2 / 162),
+            2,
+          ),
+          steelCuts: [
+            { count: pieceCount, lengthMm: steel.cutLengthFeet * 304.8 },
+          ],
+          stockLengthMm: stock * 304.8,
           source: `${pieceCount} pieces × ${steel.cutLengthFeet} ft; ${stock} ft stock bars`,
         },
       ];
