@@ -80,6 +80,73 @@ export function stageColumnAutomatic(
     column.bbs?.roofProjectionMm ?? auto.defaults.roofProjectionMm;
   return auto;
 }
+export const BOQ_COLUMN_STOCK_MM = 12000;
+const columnCutKeyPattern = /^B[12]-(?:G\d+|R|X):\d+$/;
+
+export function columnCutKey(cut: ColumnCut, column: DesignColumnType) {
+  const prefix = `${columnStageName(column)}:${column.label}-`;
+  if (!cut.mark.startsWith(prefix)) return '';
+  const key = `${cut.mark.slice(prefix.length)}:${cut.diameter}`;
+  return columnCutKeyPattern.test(key) ? key : '';
+}
+
+export function normalizeColumnCutOverrides(raw: unknown) {
+  const overrides: NonNullable<DesignColumnType['cutOverrides']> = {};
+  if (!raw || typeof raw !== 'object') return overrides;
+  for (const [key, value] of Object.entries(raw).slice(0, 200)) {
+    if (!columnCutKeyPattern.test(key) || !value || typeof value !== 'object')
+      continue;
+    const { count, lengthMm } = value as Record<string, unknown>;
+    const override: { count?: number; lengthMm?: number } = {};
+    if (
+      typeof count === 'number' &&
+      Number.isInteger(count) &&
+      count >= 0 &&
+      count <= 1_000_000_000
+    )
+      override.count = count;
+    if (
+      typeof lengthMm === 'number' &&
+      Number.isFinite(lengthMm) &&
+      lengthMm > 0 &&
+      lengthMm <= BOQ_COLUMN_STOCK_MM
+    )
+      override.lengthMm = lengthMm;
+    if (Object.keys(override).length) overrides[key] = override;
+  }
+  return overrides;
+}
+
+/** Concrete starts at the footing/pedestal top. Starter steel starts at the mesh. */
+function footingHeightMm(footing: DesignFootingType | undefined) {
+  if (!footing) return 0;
+  return (
+    (footing.thicknessIn +
+      (footing.geometry === 'stepped' ? footing.stepThicknessIn : 0)) *
+      25.4 +
+    (footing.pedestal ? footing.pedestalHeightFeet * 304.8 : 0)
+  );
+}
+
+export function stageColumnHeightMm(
+  input: Omit<ColumnStageInput, 'stockMm' | 'cutLossMm'>,
+  column: DesignColumnType,
+  auto = stageColumnAutomatic(input, column),
+) {
+  if (column.heightFeet !== undefined) return column.heightFeet * 304.8;
+  const stage = columnStageName(column);
+  if (stage !== 'Foundation')
+    return (
+      (input.floors.find((floor) => floor.name === stage)?.heightFeet ?? 0) *
+      304.8
+    );
+  return (
+    (auto.resolved.footingBottomDepthMm ?? 0) +
+    input.settings.plinthHeightFeet * 304.8 -
+    footingHeightMm(auto.footing)
+  );
+}
+
 const groupsFor = (column: DesignColumnType) =>
   balancedSpliceGroups(parseColumnBars(column.bars));
 type BoundaryPlan = {
@@ -129,7 +196,7 @@ function boundary(
   const joint =
     upper?.bbs?.jointDepthMm ??
     columnJointDepthMm(input.beams, input.settings, floorIndex);
-  const clear = floor.heightFeet * 304.8 - joint;
+  const clear = (upper?.heightFeet ?? floor.heightFeet) * 304.8 - joint;
   const { groups, total, bars } = groupsFor(lower);
   if (lower.bbs?.spliceMethod === 'coupler') {
     const level = lower.bbs.couplerLevelMm;
@@ -328,17 +395,17 @@ function solveColumnChain(
   }));
   const links: { minDelta: number; maxDelta: number }[] = [];
   for (const [index, col] of chain.entries()) {
-    const auto = stageColumnAutomatic(input, col).resolved;
+    const automatic = stageColumnAutomatic(input, col);
+    const auto = automatic.resolved;
     const incoming = connections[index - 1],
       outgoing = connections[index];
     const groups = groupsFor(col).groups;
     const terminal = !outgoing;
     const height =
-      index === 0
-        ? (auto.footingBottomDepthMm ?? NaN) +
-          input.settings.plinthHeightFeet * 304.8 -
-          (auto.meshOffsetMm ?? NaN)
-        : (input.floors[index - 1]?.heightFeet ?? NaN) * 304.8;
+      stageColumnHeightMm(input, col, automatic) +
+      (index === 0
+        ? footingHeightMm(automatic.footing) - (auto.meshOffsetMm ?? NaN)
+        : 0);
     const anchor =
       index === 0
         ? auto.baseExtraMm
@@ -479,22 +546,11 @@ export function planColumnStage(
       'next',
       `Starter projection uses the current bar profile until ${nextStage ?? 'the next floor'} is entered. No concrete or column quantity is created for that floor.`,
     );
-  const depth = auto.resolved.footingBottomDepthMm ?? 0;
   const mesh = auto.resolved.meshOffsetMm;
   const footing = auto.footing;
-  const footingHeight = footing
-    ? (footing.thicknessIn +
-        (footing.geometry === 'stepped' ? footing.stepThicknessIn : 0)) *
-        25.4 +
-      (footing.pedestal ? footing.pedestalHeightFeet * 304.8 : 0)
-    : 0;
-  const heightMm = isFoundation
-    ? depth + input.settings.plinthHeightFeet * 304.8 - footingHeight
-    : (input.floors[floorIndex]?.heightFeet ?? 0) * 304.8;
+  const heightMm = stageColumnHeightMm(input, column, auto);
   const meshToPlinth =
-    mesh === undefined
-      ? undefined
-      : depth + input.settings.plinthHeightFeet * 304.8 - mesh;
+    mesh === undefined ? undefined : heightMm + footingHeightMm(footing) - mesh;
   if (
     isFoundation &&
     (!footing ||
@@ -515,7 +571,9 @@ export function planColumnStage(
       ? [
           'Concrete: top of footing/pedestal to plinth only. Starter projections above plinth are steel, not additional foundation concrete.',
         ]
-      : ['Height inherited from this floor in Floor Setup.']),
+      : column.heightFeet === undefined
+        ? ['Height inherited from this floor in Floor Setup.']
+        : []),
   ];
   for (const note of auto.notes) {
     if (!isFoundation && /footing|mesh|anchorage/i.test(note)) continue;
@@ -753,13 +811,25 @@ export function planColumnStage(
     heightMm,
     concreteCft:
       heightMm > 0 &&
-      !issues.some((issue) => issue.code === 'foundation_levels')
+      (column.heightFeet !== undefined ||
+        !issues.some((issue) => issue.code === 'foundation_levels'))
         ? column.count *
           (column.widthIn / 12) *
           (column.depthIn / 12) *
           (heightMm / 304.8)
         : 0,
-    cuts: finalCuts,
+    cuts: finalCuts.map((cut) => {
+      const override = column.cutOverrides?.[columnCutKey(cut, column)];
+      if (!override) return cut;
+      return {
+        ...cut,
+        count: override.count ?? cut.count,
+        lengthMm:
+          override.lengthMm !== undefined && override.lengthMm <= available
+            ? override.lengthMm
+            : cut.lengthMm,
+      };
+    }),
     couplers:
       !issues.some((i) => i.severity === 'error') &&
       continues &&

@@ -43,7 +43,9 @@ export * from './column-bbs';
 import { columnReferenceMatches } from './column-bbs-auto';
 export * from './column-bbs-auto';
 import {
+  BOQ_COLUMN_STOCK_MM,
   columnStageName,
+  normalizeColumnCutOverrides,
   planColumnStage,
   type ColumnStageIssue,
 } from './column-stage-plan';
@@ -2227,6 +2229,9 @@ export type DesignColumnType = {
   /** A single concrete stage. Missing legacy scope means Foundation only. */
   stage?: string;
   terminates?: boolean;
+  heightFeet?: number | undefined;
+  cutOverrides?:
+    Record<string, { count?: number; lengthMm?: number }> | undefined;
   label: string;
   count: number;
   /** Legacy whole-building count, retained for non-stage estimates only. */
@@ -2372,6 +2377,14 @@ export function normalizeDesign(raw: unknown): StructuralDesign | null {
       stage: String(item?.stage || 'Foundation').slice(0, 90),
       ...(typeof item?.terminates === 'boolean'
         ? { terminates: item.terminates }
+        : {}),
+      ...(typeof item?.heightFeet === 'number' &&
+      Number.isFinite(item.heightFeet) &&
+      item.heightFeet > 0
+        ? { heightFeet: item.heightFeet }
+        : {}),
+      ...(item?.cutOverrides
+        ? { cutOverrides: normalizeColumnCutOverrides(item.cutOverrides) }
         : {}),
       label: String(item?.label ?? `C${index + 1}`).slice(0, 40),
       count: Math.round(num(item?.count, 0, 0, 200)),
@@ -3660,7 +3673,7 @@ export function generateQuotationBoq(
     // different datums: concrete begins at top of footing/pedestal,
     // longitudinal reinforcement starts at the actual bottom mesh.
     if ((splitBeamSlab || input.stageColumns) && design?.columns.length) {
-      const columnStock = 12000;
+      const columnStock = BOQ_COLUMN_STOCK_MM;
       const loss = 0;
       const stageInput = {
         columns: design.columns,
@@ -3682,10 +3695,11 @@ export function generateQuotationBoq(
         planColumnStage(stageInput, col, { quantityEstimate: true }),
       );
       const cuts = planned.flatMap((p) => p.cuts);
-      const orders = allocateColumnStock(cuts, columnStock, loss);
+      const orderedCuts = cuts.filter((cut) => cut.count > 0);
+      const orders = allocateColumnStock(orderedCuts, columnStock, loss);
       // Later-stage orders may reuse remnants from estimated lengths.
       const estimatedDiameters = new Set(
-        cuts.filter((cut) => cut.estimated).map((cut) => cut.diameter),
+        orderedCuts.filter((cut) => cut.estimated).map((cut) => cut.diameter),
       );
       const stages = ['Foundation', ...floors.map((floor) => floor.name)];
       for (const [i, section] of stages.entries()) {
@@ -3723,7 +3737,7 @@ export function generateQuotationBoq(
               installedWeightKg: round((r.installedMm / 1000) * kgPerM, 2),
               stockLengthMm: columnStock,
               steelCutLossMm: loss,
-              steelCuts: cuts
+              steelCuts: orderedCuts
                 .filter((cut) => cut.stage === i && cut.diameter === r.diameter)
                 .map((cut) => ({ lengthMm: cut.lengthMm, count: cut.count })),
               source: `${estimatedDiameters.has(r.diameter) ? 'BOQ quantity estimate — lap/stagger allowances; splice layout unresolved' : 'Stage cutting plan'} · ${r.stockMm} mm stock · cut ${round(r.installedMm / 1000, 2)} m · opening offcuts ${round(r.openingMm / 1000, 2)} m · closing offcuts ${round(r.closingMm / 1000, 2)} m · cutting loss ${round(r.lossMm / 1000, 2)} m`,
