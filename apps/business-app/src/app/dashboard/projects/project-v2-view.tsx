@@ -376,12 +376,15 @@ function ProjectHeader({
         </div>
       )}
       <div className="pv2-project-header-actions">
-        {data.permissions.manage && data.projectRaw && (
-          <ProjectRemovalControl
-            projectId={p.id}
-            version={Number(data.projectRaw.version) || 1}
-          />
-        )}
+        {/* The removal action and SQL also require organization.manage. */}
+        {data.permissions.manage &&
+          data.permissions.organizationManage &&
+          data.projectRaw && (
+            <ProjectRemovalControl
+              projectId={p.id}
+              version={Number(data.projectRaw.version) || 1}
+            />
+          )}
         {data.permissions.manage && data.projectRaw && (
           <details className="pv2-header-drawer">
             <summary className="pv2-button pv2-outline">✎ Edit project</summary>

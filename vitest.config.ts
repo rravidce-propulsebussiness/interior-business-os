@@ -79,6 +79,7 @@ export default defineConfig({
       'apps/business-app/src/app/dashboard/projects/project-progressable-milestones.test.ts',
       'apps/business-app/src/app/dashboard/projects/project-mobile-flow-navigation.test.ts',
       'apps/business-app/src/app/dashboard/projects/project-quote-milestone-projection.test.ts',
+      'apps/business-app/src/app/dashboard/projects/work-progress.test.ts',
       'apps/business-app/src/app/dashboard/execution/revision-cost.test.ts',
       'apps/business-app/src/app/dashboard/execution/revision-ui.test.ts',
       // All BOQ suites must execute, including floor-wise, labour and

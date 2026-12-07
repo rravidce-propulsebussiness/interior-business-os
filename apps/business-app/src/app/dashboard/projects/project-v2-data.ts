@@ -298,6 +298,8 @@ export type WorkspaceData = {
   email: string;
   permissions: {
     manage: boolean;
+    /** organization.manage: company administrator. Project removal also needs it. */
+    organizationManage: boolean;
     finance: boolean;
     contractManage: boolean;
     payments: boolean;
@@ -748,6 +750,7 @@ export async function projectWorkspace(
     });
   const permissions = {
     manage: has('project.manage', 'projects'),
+    organizationManage: has('organization.manage'),
     finance: has('contract.view', 'billing'),
     contractManage: has('contract.manage', 'billing'),
     payments: has('payment.view'),
@@ -1935,6 +1938,10 @@ async function assignedProjectWorkspace(id: string): Promise<WorkspaceData> {
     email: user.email ?? '',
     permissions: {
       manage: site.canManage,
+      organizationManage: canAccess(context, {
+        organizationId: context.organizationId,
+        permission: 'organization.manage',
+      }),
       finance: false,
       contractManage: false,
       payments: false,
