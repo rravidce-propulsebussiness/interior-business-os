@@ -706,7 +706,7 @@ describe('floor-wise column cutting editor', () => {
     expect(html).not.toContain('Linked footing type');
     expect(html).not.toContain('Calculated lap &amp; ring lengths');
     expect(html).toMatch(/aria-label="Cross-ties per ring"[^>]*value="0"/);
-    expect(html).toContain('<td>7265</td>');
+    expect(html).toContain('<td>23.84</td>');
     expect(html).toContain('0 new rods');
   });
 });
@@ -873,40 +873,66 @@ describe('independent column stage editors and actionable checks', () => {
   });
 });
 
-it('renders cut pieces separately from stock rods in the stage BBS table', () => {
-  const html = renderToStaticMarkup(
-    createElement(BoqStageBuilder, {
-      ...base,
-      initialEditor: { stage: 'Foundation', category: 'columns' },
-      lines: [
-        {
-          id: 'cols',
-          section: 'Foundation',
-          kind: 'quote-columns',
-          name: 'Foundation columns',
-          inputs: {},
-          outputs: [
-            { name: '12 mm TMT', material: 'steel', quantity: 2, unit: 'rod' },
-          ],
-          columnCuts: [
-            {
-              stage: 0,
-              diameter: 12,
-              lengthMm: 3500,
-              count: 6,
-              mark: 'C1-CUT-PIECES',
-            },
-          ],
-        },
-      ],
-    }),
-  );
-  expect(html).toContain('Foundation column bar bending schedule');
-  expect(html).toContain('C1-CUT-PIECES');
-  expect(html).toContain('<td>6</td>');
-  expect(html).toContain('<td>3500</td>');
-  expect(html).toContain('Cut per piece (mm)');
-});
+it.each([
+  { unit: 'ft', perPiece: '11.48', total: '68.9' },
+  { unit: 'm', perPiece: '3.5', total: '21' },
+] as const)(
+  'displays the column cutting schedule in $unit',
+  ({ unit, perPiece, total }) => {
+    const html = renderToStaticMarkup(
+      createElement(BoqStageBuilder, {
+        ...base,
+        initialDimensionUnit: unit,
+        initialEditor: { stage: 'Foundation', category: 'columns' },
+        lines: [
+          {
+            id: 'cols',
+            section: 'Foundation',
+            kind: 'quote-columns',
+            name: 'Foundation columns',
+            inputs: {},
+            outputs: [
+              {
+                name: '12 mm TMT',
+                material: 'steel',
+                quantity: 2,
+                unit: 'rod',
+              },
+              {
+                name: 'Column concrete (M20) · volume only',
+                quantity: 1,
+                unit: 'm³',
+                source:
+                  'Reference volume only; site-mixed materials priced separately',
+              },
+            ],
+            columnCuts: [
+              {
+                stage: 0,
+                diameter: 12,
+                lengthMm: 3500,
+                count: 6,
+                mark: 'C1-CUT-PIECES',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(html).toContain('Foundation column bar bending schedule');
+    expect(html).toContain('boq-column-cut-table');
+    expect(html).toContain(
+      `<td>C1-CUT-PIECES</td><td>12</td><td>6</td><td>${perPiece}</td><td>${total}</td>`,
+    );
+    expect(html).toContain(
+      `<th>Per piece (${unit})</th><th>Total (${unit})</th>`,
+    );
+    expect(html).toContain('Column concrete (M20) · volume only');
+    expect(html).not.toContain(
+      'Reference volume only; site-mixed materials priced separately',
+    );
+  },
+);
 
 it('includes provisional main steel in BOQ totals and distinguishes allowances from a fabrication schedule', () => {
   const html = renderToStaticMarkup(
@@ -958,8 +984,8 @@ it('includes provisional main steel in BOQ totals and distinguishes allowances f
   expect(html).toContain('Calculated');
   expect(html).not.toContain('BOQ calculated — layout notes');
   expect(html).toContain('Foundation column steel quantity allowances');
-  expect(html).toContain('Length allowance per piece (mm)');
-  expect(html).toContain('BOQ formula allowance');
+  expect(html).toContain('Per piece (ft)');
+  expect(html).toContain('BOQ allowance');
   expect(html).toContain('<summary>Cut quantities</summary>');
   expect(html).not.toContain('Cutting quantities &amp; formula notes');
   expect(html).not.toContain('Layout calculation details — informational');

@@ -1040,6 +1040,8 @@ export function BoqStageBuilder(props: Props) {
         ),
       );
     const isColumns = category.key === 'columns';
+    const columnCutUnit = editorUnit('ft', dimensionUnit);
+    const columnCutFactor = columnCutUnit.factor / 304.8;
     const columnRows = drawing.columns
       .map((col, ci) => ({ col, ci }))
       .filter(({ col }) => columnStageName(col) === stage);
@@ -2710,57 +2712,53 @@ export function BoqStageBuilder(props: Props) {
                   ...new Map(
                     foundEntries.map((entry) => [entry.line.id, entry.line]),
                   ).values(),
-                ]
-                  .flatMap((line) => {
-                    const cuts = line.columnCuts;
-                    if (!cuts?.length) return [];
-                    const hasAllowances = cuts.some((cut) => cut.estimated);
-                    return (
-                      <BoqAdvanced key={line.id} label="Cut quantities">
-                        <div className="boq-volume-scroll">
-                          <table
-                            className="boq-volume-table"
-                            aria-label={`${line.section} column ${hasAllowances ? 'steel quantity allowances' : 'bar bending schedule'}`}
-                          >
-                            <thead>
-                              <tr>
-                                <th>Bar mark</th>
-                                <th>Diameter</th>
-                                <th>Pieces</th>
-                                <th>
-                                  {hasAllowances
-                                    ? 'Length allowance per piece (mm)'
-                                    : 'Cut per piece (mm)'}
-                                </th>
-                                <th>Total length (m)</th>
-                                {hasAllowances && <th>Basis</th>}
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {cuts.map((cut, i) => (
-                                <tr key={i}>
-                                  <td>{cut.mark}</td>
-                                  <td>{cut.diameter} mm</td>
-                                  <td>{cut.count}</td>
-                                  <td>{cut.lengthMm}</td>
-                                  <td>
-                                    {number((cut.count * cut.lengthMm) / 1000)}
-                                  </td>
-                                  {hasAllowances && (
-                                    <td>
-                                      {cut.estimated
-                                        ? 'BOQ formula allowance'
-                                        : 'Calculated'}
-                                    </td>
+                ].flatMap((line) => {
+                  const cuts = line.columnCuts;
+                  if (!cuts?.length) return [];
+                  const hasAllowances = cuts.some((cut) => cut.estimated);
+                  return (
+                    <BoqAdvanced key={line.id} label="Cut quantities">
+                      <div className="boq-volume-scroll">
+                        <table
+                          className="boq-column-cut-table"
+                          aria-label={`${line.section} column ${hasAllowances ? 'steel quantity allowances' : 'bar bending schedule'}`}
+                        >
+                          <thead>
+                            <tr>
+                              <th>Bar mark</th>
+                              <th>Dia. (mm)</th>
+                              <th>Pieces</th>
+                              <th>Per piece ({columnCutUnit.unit})</th>
+                              <th>Total ({columnCutUnit.unit})</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {cuts.map((cut, i) => (
+                              <tr key={i}>
+                                <td>
+                                  {cut.mark}
+                                  {cut.estimated && (
+                                    <small>BOQ allowance</small>
                                   )}
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </BoqAdvanced>
-                    );
-                  })}
+                                </td>
+                                <td>{cut.diameter}</td>
+                                <td>{cut.count}</td>
+                                <td>
+                                  {number(cut.lengthMm * columnCutFactor)}
+                                </td>
+                                <td>
+                                  {number(
+                                    cut.count * cut.lengthMm * columnCutFactor,
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </BoqAdvanced>
+                  );
+                })}
               <div className="boq-volume-scroll">
                 <table
                   className="boq-volume-table boq-cost-table"
@@ -2821,24 +2819,27 @@ export function BoqStageBuilder(props: Props) {
                                 {number(entry.output.installedWeightKg)} kg
                               </small>
                             )}
-                            {(entry.output.source || entry.output.order) && (
-                              <BoqAdvanced label="Details">
-                                <small>{entry.line.name}</small>
-                                {entry.output.source && (
-                                  <small>{entry.output.source}</small>
-                                )}
-                                {entry.output.order && (
-                                  <small>{entry.output.order}</small>
-                                )}
-                                {!isColumns && entry.output.material === 'steel' && (
-                                  <small>
-                                    Quantities include the selected lap and hook
-                                    allowances. Splice positions and bend
-                                    corrections remain in the calculation notes.
-                                  </small>
-                                )}
-                              </BoqAdvanced>
-                            )}
+                            {!entry.output.name.endsWith(' · volume only') &&
+                              (entry.output.source || entry.output.order) && (
+                                <BoqAdvanced label="Details">
+                                  <small>{entry.line.name}</small>
+                                  {entry.output.source && (
+                                    <small>{entry.output.source}</small>
+                                  )}
+                                  {entry.output.order && (
+                                    <small>{entry.output.order}</small>
+                                  )}
+                                  {!isColumns &&
+                                    entry.output.material === 'steel' && (
+                                      <small>
+                                        Quantities include the selected lap and
+                                        hook allowances. Splice positions and
+                                        bend corrections remain in the
+                                        calculation notes.
+                                      </small>
+                                    )}
+                                </BoqAdvanced>
+                              )}
                             {!!entry.output.steelRuns?.length && (
                               <details>
                                 <summary>BOQ cutting pattern</summary>
