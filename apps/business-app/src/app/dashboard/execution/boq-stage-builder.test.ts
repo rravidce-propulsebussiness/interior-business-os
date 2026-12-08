@@ -909,11 +909,11 @@ describe('independent column stage editors and actionable checks', () => {
 });
 
 it.each([
-  { unit: 'ft', perPiece: '11.48', total: '68.897638', lapStart: '2.5' },
-  { unit: 'm', perPiece: '3.5', total: '21', lapStart: '0.762' },
+  { unit: 'ft', perPiece: '11.48', total: '68.897638' },
+  { unit: 'm', perPiece: '3.5', total: '21' },
 ] as const)(
   'displays the column cutting schedule in $unit',
-  ({ unit, perPiece, total, lapStart }) => {
+  ({ unit, perPiece, total }) => {
     const html = renderToStaticMarkup(
       createElement(BoqStageBuilder, {
         ...base,
@@ -966,12 +966,9 @@ it.each([
         ],
       }),
     );
-    expect(html).toContain('Foundation column bar bending schedule');
+    expect(html).toContain('Foundation column cut quantities');
     expect(html).toContain('boq-column-cut-table');
-    expect(html).toContain('aria-label="Calculated lap elevations"');
-    expect(html).toContain(
-      `<td data-caption="Start (${unit})">${lapStart}</td>`,
-    );
+    expect(html).not.toContain('Calculated lap elevations');
     expect(html).toContain(
       `<td>C1-CUT-PIECES</td><td data-caption="Dia. (mm)">12</td><td data-caption="Pieces">6</td><td data-caption="Per piece (${unit})">${perPiece}</td><td data-caption="Total (${unit})">${total}</td>`,
     );
@@ -1106,11 +1103,11 @@ it('includes provisional main steel in BOQ totals and distinguishes allowances f
   expect(html).toContain('Foundation column steel quantity allowances');
   expect(html).toContain('Per piece (ft)');
   expect(html).toContain('Estimated length');
-  expect(html).toContain('Splice detail required before cutting');
-  expect(html).toContain('10.53 ft needed, 4.22 ft available');
+  expect(html).not.toContain('Splice detail required before cutting');
+  expect(html).not.toContain('10.53 ft needed, 4.22 ft available');
   expect(html).not.toContain('Calculated lap elevations');
   expect(html).toContain('<summary>Cut quantities</summary>');
-  expect(html).toContain('<summary>Fabrication checks</summary>');
+  expect(html).not.toContain('<summary>Fabrication checks</summary>');
   const cutSection = html.match(
     /<summary>Cut quantities<\/summary>.*?<\/details>/,
   )?.[0];
@@ -1123,7 +1120,7 @@ it('includes provisional main steel in BOQ totals and distinguishes allowances f
   expect(html).not.toContain('Column checks — action needed');
   expect(html).not.toContain('main steel pending');
   expect(html).not.toContain('Calculated subtotal — incomplete');
-  expect(html).not.toContain('Foundation column bar bending schedule');
+  expect(html).not.toContain('Foundation column cut quantities');
   const preview = render(true);
   expect(preview).toContain('Column steel estimate includes lap allowances.');
   expect(preview).not.toContain('Column splice fit needs review');
@@ -1223,6 +1220,7 @@ describe('simple column quantity entry', () => {
                 lengthMm: 3500,
                 count: 6,
                 mark: 'Foundation:C1-C14-B1-G1',
+                estimated: true,
               },
               {
                 stage: 0,
@@ -1251,6 +1249,8 @@ describe('simple column quantity entry', () => {
       /aria-label="C1-C14 · Ring 2 · Batch 1 Ø8 per piece \(m\)"[^>]*value="0.8"/,
     );
     expect(html).toContain('data-caption="Total (m)">21.875</td>');
+    expect(html).toContain('<small>Entered length · BOQ estimate</small>');
+    expect(html).toContain('<small>Entered length</small>');
     expect(html).toContain('Cut total: 21.875 m · 34.57 kg');
     expect(html).toContain('<th>Purchase qty</th>');
     expect(html).toContain('boq-volume-qty">4</strong>');
