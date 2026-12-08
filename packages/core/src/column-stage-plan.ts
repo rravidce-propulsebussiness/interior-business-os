@@ -98,7 +98,7 @@ export function stageColumnAutomatic(
   return auto;
 }
 export const BOQ_COLUMN_STOCK_MM = 12000;
-const columnCutKeyPattern = /^B[12]-(?:G\d+|R2?|X):\d+$/;
+const columnCutKeyPattern = /^B[12]-(?:G\d+|A[12]|R2?|X):\d+$/;
 
 export function columnCutKey(cut: ColumnCut, column: DesignColumnType) {
   const prefix = `${columnStageName(column)}:${column.label}-`;
@@ -195,6 +195,7 @@ function boundary(
   batch: number,
   quantityEstimate = false,
   useChain = true,
+  overlapGroup?: number,
 ): BoundaryPlan {
   const floor = input.floors[floorIndex];
   if (!floor) return { error: 'Floor height is missing from Floor Setup.' };
@@ -314,8 +315,12 @@ function boundary(
   const margin = Math.max(clear / 4, 2 * effectiveDepth);
   const low = margin,
     high = clear - margin;
+  const placedGroups =
+    overlapGroup === undefined
+      ? groups
+      : groups.slice(overlapGroup, overlapGroup + 1);
   const gap = Math.ceil(1.3 * lap);
-  const envelope = lap + Math.max(0, groups.length - 1) * gap;
+  const envelope = lap + Math.max(0, placedGroups.length - 1) * gap;
   if (
     !bars.length ||
     bars.some((b) => b.dia > 32) ||
@@ -327,7 +332,10 @@ function boundary(
     };
   if (!(lap > 0 && clear > 0))
     return { error: 'Enter a positive storey clear height and lap length.' };
-  const fitMessage = `${floor.name}: overlap selected: ${lap} mm per bar; staggered laps need a combined zone of ${Math.ceil(envelope)} mm for ${groups.length} groups (centre separation ${gap} mm), but only ${Math.max(0, Math.floor(high - low))} mm is available after central-half and 2d checks (effective d = ${Math.round(effectiveDepth)} mm).`;
+  const fitMessage =
+    overlapGroup === undefined
+      ? `${floor.name}: overlap selected: ${lap} mm per bar; staggered laps need a combined zone of ${Math.ceil(envelope)} mm for ${groups.length} groups (centre separation ${gap} mm), but only ${Math.max(0, Math.floor(high - low))} mm is available after central-half and 2d checks (effective d = ${Math.round(effectiveDepth)} mm).`
+      : `${floor.name}: one lap needs ${lap} mm, with ${Math.max(0, Math.floor(high - low))} mm available.`;
   if (high - low < envelope) {
     if (!quantityEstimate)
       return {
@@ -369,7 +377,7 @@ function boundary(
     : undefined;
   const start =
     chainLevel ?? (phase ? Math.floor(high - envelope) : Math.ceil(low));
-  const laps = groups.map((g, index) => ({
+  const laps = placedGroups.map((g, index) => ({
     start: start + index * gap,
     end: start + index * gap + lap,
     group: g,
@@ -500,6 +508,211 @@ function solveColumnChain(
   return levels
     ? new Map(chain.slice(0, levels.length).map((c, i) => [c, levels[i]!]))
     : undefined;
+}
+
+function planAlternateColumnLaps(
+  input: ColumnStageInput,
+  column: DesignColumnType,
+):
+  | {
+      cuts: ColumnCut[];
+      splices: ColumnStageSplice[];
+      incomingLaps: { floor: number; start: number; end: number }[];
+    }
+  | { error: string }
+  | undefined {
+  const related = input.columns.filter(
+    (c) => canonical(c.label) === canonical(column.label),
+  );
+  const foundation = related.find((c) => columnStageName(c) === 'Foundation');
+  if (!foundation?.bbs?.alternateLapFloors) return undefined;
+
+  const { groups, total } = groupsFor(foundation);
+  if (groups.length !== 2 || groups.some((g) => g.area > total / 2))
+    return {
+      error:
+        'Alternating floors requires two groups of no more than 50% steel area each.',
+    };
+  if (!(Number(input.steelGrade?.match(/\d+/)?.[0]) > 0))
+    return {
+      error: 'Set the package steel grade to calculate alternating laps.',
+    };
+
+  const stock = input.stockMm - input.cutLossMm;
+  const baseDetail = stageColumnAutomatic(input, foundation);
+  const foundationHeight = stageColumnHeightMm(input, foundation, baseDetail);
+  const mesh = baseDetail.resolved.meshOffsetMm;
+  const baseExtra = baseDetail.resolved.baseExtraMm;
+  const meshToPlinth =
+    foundationHeight + footingHeightMm(baseDetail.footing) - (mesh ?? NaN);
+  if (
+    baseDetail.invalid ||
+    !baseDetail.footing ||
+    !(foundationHeight > 0) ||
+    !(meshToPlinth > 0) ||
+    baseExtra === undefined
+  )
+    return {
+      error: 'Confirm the footing and starter dimensions for alternating laps.',
+    };
+  const starterLevel = -meshToPlinth - baseExtra;
+
+  const overlaps: {
+    floor: string;
+    base: number;
+    low: number;
+    high: number;
+    length: number;
+  }[] = [];
+  let lower = foundation;
+  let base = 0;
+  for (const [i, floor] of input.floors.entries()) {
+    const matching = related.filter((c) => columnStageName(c) === floor.name);
+    const upper = matching[0];
+    if (lower.terminates && !upper) break;
+    if (matching.length !== 1 || !upper || !upper.count)
+      return {
+        error: `Enter the matching column in ${floor.name} to calculate alternating laps.`,
+      };
+    const height = stageColumnHeightMm(input, upper);
+    if (!(height > 0))
+      return { error: `Enter the column height in ${floor.name}.` };
+    if (upper.widthIn !== lower.widthIn || upper.depthIn !== lower.depthIn)
+      return {
+        error: `${floor.name}: a section change needs a drawn detail for continuing bars.`,
+      };
+    if (lower.bbs?.spliceMethod === 'coupler')
+      return {
+        error: `${floor.name} is configured for couplers. Alternating floors uses overlap connections.`,
+      };
+    const spec = boundary(input, lower, upper, i, 0, false, false, i % 2);
+    const lap = spec.laps?.[0];
+    if (
+      spec.error ||
+      !lap ||
+      spec.rangeLow === undefined ||
+      spec.rangeHigh === undefined
+    )
+      return {
+        error:
+          spec.error ??
+          `${floor.name}: the selected lap group has no eligible position.`,
+      };
+    const length = lap.end - lap.start;
+    const low = Math.ceil(base + spec.rangeLow);
+    const high = Math.floor(base + spec.rangeHigh);
+    overlaps.push({ floor: floor.name, base, low, high, length });
+    lower = upper;
+    base += height;
+  }
+  if (!overlaps.length || related.length !== overlaps.length + 1)
+    return {
+      error: 'Check which floors this alternating column continues through.',
+    };
+  const finalDetail = stageColumnAutomatic(input, lower).resolved;
+  const roofEnd =
+    base +
+    Math.max(finalDetail.roofExtraMm ?? 0, finalDetail.roofProjectionMm ?? 0);
+
+  // Lower-bound constraints on absolute lap starts. Consecutive splices must
+  // be staggered; every other splice belongs to the same piece of steel.
+  const edges: { from: number; to: number; by: number }[] = [];
+  for (const [i, lap] of overlaps.entries()) {
+    const previous = overlaps[i - 1];
+    if (previous)
+      edges.push({
+        from: i - 1,
+        to: i,
+        by: Math.ceil(
+          1.3 * Math.max(previous.length, lap.length) +
+            (previous.length - lap.length) / 2,
+        ),
+      });
+    if (i < 2)
+      lap.high = Math.min(
+        lap.high,
+        Math.floor(starterLevel + stock - lap.length),
+      );
+    else edges.push({ from: i, to: i - 2, by: Math.ceil(lap.length - stock) });
+    if (i + 2 >= overlaps.length)
+      lap.low = Math.max(lap.low, Math.ceil(roofEnd - stock));
+  }
+  const stockError = {
+    error:
+      'Alternating laps and anchorage cannot fit the available stock lengths in the entered storeys.',
+  };
+  if (overlaps.length === 1 && roofEnd - starterLevel > stock)
+    return stockError;
+  for (let pass = 0; pass < overlaps.length; pass++) {
+    let moved = false;
+    for (const { from, to, by } of edges) {
+      const candidate = overlaps[from]!.low + by;
+      if (candidate <= overlaps[to]!.low) continue;
+      overlaps[to]!.low = candidate;
+      moved = true;
+    }
+    if (!moved) break;
+    if (pass === overlaps.length - 1) return stockError;
+  }
+  if (overlaps.some((lap) => lap.low > lap.high)) return stockError;
+
+  const stage = columnStageName(column);
+  const stageIndex =
+    stage === 'Foundation'
+      ? 0
+      : overlaps.findIndex((lap) => lap.floor === stage) + 1;
+  const cuts: ColumnCut[] = [];
+  const splices: ColumnStageSplice[] = [];
+  for (const [groupIndex, group] of groups.entries()) {
+    let start = starterLevel;
+    let beginsAt = 0;
+    for (let i = groupIndex; i <= overlaps.length + 1; i += 2) {
+      const overlap = overlaps[i];
+      if (beginsAt === stageIndex) {
+        const lengthMm = Math.ceil(
+          (overlap ? overlap.low + overlap.length : roofEnd) - start,
+        );
+        if (!(lengthMm > 0 && lengthMm <= stock)) return stockError;
+        for (const bar of group.bars)
+          cuts.push({
+            stage: stageIndex,
+            diameter: bar.dia,
+            lengthMm,
+            count: bar.count * column.count,
+            mark: `${stage}:${column.label}-B1-A${groupIndex + 1}`,
+            continuation: {
+              floor: overlap?.floor ?? columnStageName(lower),
+              lap: Boolean(overlap),
+            },
+          });
+        if (overlap)
+          splices.push({
+            stage: overlap.floor,
+            column: column.label,
+            batch: 1,
+            group: groupIndex + 1,
+            startMm: overlap.low - overlap.base,
+            endMm: overlap.low - overlap.base + overlap.length,
+            areaPercent: (group.area / total) * 100,
+            method: 'overlap',
+          });
+      }
+      if (!overlap) break;
+      start = overlap.low;
+      beginsAt = i + 1;
+    }
+  }
+  const incoming = overlaps[stageIndex - 1];
+  const incomingLaps = incoming
+    ? [
+        {
+          floor: 0,
+          start: incoming.low - incoming.base,
+          end: incoming.low - incoming.base + incoming.length,
+        },
+      ]
+    : [];
+  return { cuts, splices, incomingLaps };
 }
 
 export function planColumnStage(
@@ -665,14 +878,30 @@ export function planColumnStage(
   const cuts: ColumnCut[] = [];
   const mainNotes: string[] = [];
   const splices: ColumnStageSplice[] = [];
+  const alternate = planAlternateColumnLaps(input, column);
+  const alternatePlan =
+    alternate && 'cuts' in alternate ? alternate : undefined;
+  const alternateError =
+    alternate && 'error' in alternate ? alternate.error : undefined;
+  if (alternateError)
+    issue(
+      'alternate_lap_unresolved',
+      options.quantityEstimate ? 'info' : 'error',
+      'splice',
+      alternateError,
+    );
+  if (alternatePlan && !issues.some((i) => i.severity === 'error')) {
+    cuts.push(...alternatePlan.cuts);
+    splices.push(...alternatePlan.splices);
+  }
   const available = input.stockMm - input.cutLossMm;
   const batches =
-    column.count > 1
+    !alternatePlan && column.count > 1
       ? [Math.ceil(column.count / 2), Math.floor(column.count / 2)]
       : [column.count];
   for (const [batch, count] of batches.entries()) {
     const incoming =
-      !isFoundation && previous.length === 1
+      !alternatePlan && !isFoundation && previous.length === 1
         ? boundary(
             input,
             previous[0]!,
@@ -682,16 +911,17 @@ export function planColumnStage(
             options.quantityEstimate,
           )
         : undefined;
-    const outgoing = continues
-      ? boundary(
-          input,
-          column,
-          next[0],
-          nextIndex,
-          batch,
-          options.quantityEstimate,
-        )
-      : undefined;
+    const outgoing =
+      !alternatePlan && continues
+        ? boundary(
+            input,
+            column,
+            next[0],
+            nextIndex,
+            batch,
+            options.quantityEstimate,
+          )
+        : undefined;
     if (incoming?.error)
       issue('incoming_lap', 'error', 'splice', incoming.error);
     if (outgoing?.error)
@@ -709,10 +939,12 @@ export function planColumnStage(
           stage,
           connection.estimateFit,
         );
-    const estimated = Boolean(incoming?.estimated || outgoing?.estimated);
+    const estimated = Boolean(
+      alternateError || incoming?.estimated || outgoing?.estimated,
+    );
     const groupData = groupsFor(column);
     const groups = groupData.groups;
-    if (!outgoing?.estimated)
+    if (!alternateError && !outgoing?.estimated)
       outgoing?.laps?.forEach((lap, gi) =>
         splices.push({
           stage: nextStage!,
@@ -727,7 +959,7 @@ export function planColumnStage(
           method: outgoing.method!,
         }),
       );
-    if (!issues.some((i) => i.severity === 'error')) {
+    if (!alternatePlan && !issues.some((i) => i.severity === 'error')) {
       const planned: ColumnCut[] = [];
       for (const [gi, group] of groups.entries()) {
         const start = isFoundation ? 0 : incoming?.laps?.[gi]?.start;
@@ -795,7 +1027,7 @@ export function planColumnStage(
       heightMm > 0 &&
       count > 0 &&
       !issues.some((issue) => issue.code === 'foundation_levels') &&
-      (isFoundation || Boolean(incoming?.laps))
+      (isFoundation || Boolean(alternatePlan || incoming?.laps))
     ) {
       const rings = planColumnRings(
         {
@@ -822,14 +1054,18 @@ export function planColumnStage(
           cutLossMm: input.cutLossMm,
           bbs: auto.resolved,
         },
-        (incoming?.method === 'overlap' && !incoming.estimated
-          ? incoming.laps
-          : undefined
-        )?.map((l) => ({
-          floor: 0,
-          start: l.start,
-          end: l.end,
-        })) ?? [],
+        alternatePlan?.incomingLaps ??
+          (incoming?.method === 'overlap' &&
+          !incoming.estimated &&
+          !alternateError
+            ? incoming.laps
+            : undefined
+          )?.map((l) => ({
+            floor: 0,
+            start: l.start,
+            end: l.end,
+          })) ??
+          [],
       );
       cuts.push(...rings.cuts.map((c) => ({ ...c, stage: stageIndex })));
       notes.push(...rings.notes.flat());
@@ -875,6 +1111,7 @@ export function planColumnStage(
       if (!override) return cut;
       return {
         ...cut,
+        ...(cut.continuation ? { estimated: true } : {}),
         count: override.count ?? cut.count,
         lengthMm:
           override.lengthMm !== undefined && override.lengthMm <= available

@@ -282,10 +282,15 @@ export function columnEntryHeightFeet(
 function columnCutDisplay(mark: string, stage: string) {
   const prefix = `${stage}:`;
   const match = mark.startsWith(prefix)
-    ? /^(.*)-B([12])-(G(\d+)|R2?|X)$/.exec(mark.slice(prefix.length))
+    ? /^(.*)-B([12])-(G(\d+)|A([12])|R2?|X)$/.exec(mark.slice(prefix.length))
     : null;
   if (!match) return { column: mark };
-  const [, column, batch, kind, group] = match;
+  const [, column, batch, kind, group, alternatingGroup] = match;
+  if (alternatingGroup)
+    return {
+      column: column ?? mark,
+      description: `Main bars · Lap group ${alternatingGroup === '1' ? 'A' : 'B'}`,
+    };
   const reinforcement = group
     ? `Main bars · Splice group ${group}`
     : kind === 'X'
@@ -1959,6 +1964,24 @@ export function BoqStageBuilder(props: Props) {
                         />
                       </label>
                     </div>
+                    {stage === 'Foundation' &&
+                      col.bbs?.spliceMethod !== 'coupler' && (
+                        <label className="boq-column-stop">
+                          <input
+                            type="checkbox"
+                            checked={col.bbs?.alternateLapFloors ?? false}
+                            onChange={(event) =>
+                              updateCol(ci, {
+                                bbs: {
+                                  ...col.bbs,
+                                  alternateLapFloors: event.target.checked,
+                                },
+                              })
+                            }
+                          />
+                          Alternate lap groups by floor
+                        </label>
+                      )}
                     {canStopAtFloor && (
                       <label className="boq-column-stop">
                         <input
@@ -2871,6 +2894,14 @@ export function BoqStageBuilder(props: Props) {
                                     {description && (
                                       <small>{description}</small>
                                     )}
+                                    {cut.continuation &&
+                                      override?.lengthMm === undefined && (
+                                        <small>
+                                          {cut.continuation.lap
+                                            ? `Laps in ${cut.continuation.floor}`
+                                            : `Ends at ${cut.continuation.floor} roof`}
+                                        </small>
+                                      )}
                                     {override?.lengthMm !== undefined ? (
                                       <small>
                                         {cut.estimated

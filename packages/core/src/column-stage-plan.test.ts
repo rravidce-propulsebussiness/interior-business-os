@@ -763,6 +763,101 @@ it('searches splice levels to fit short stock instead of rejecting the higher co
   expect(plan.splices).toHaveLength(4);
 });
 
+describe('alternating lap groups by floor', () => {
+  const alternateInput = (concreteGrade: number) => {
+    const data = input();
+    data.floors = data.floors.map((floor) => ({ ...floor, heightFeet: 10 }));
+    data.settings = { ...data.settings, coverColumnMm: 20, beamDepthIn: 15 };
+    data.steelGrade = 'Fe550';
+    data.concreteMix = normalizeConcreteMix({ defaultGrade: concreteGrade });
+    for (const column of data.columns)
+      Object.assign(column, { widthIn: 13, depthIn: 15, bars: '6-16' });
+    data.columns[0]!.bbs = { alternateLapFloors: true };
+    return data;
+  };
+
+  it('cuts the continuing group once and assigns each new piece to its splice floor', () => {
+    const data = alternateInput(25);
+    const plans = data.columns.map((column) => planColumnStage(data, column));
+    const laps = plans
+      .flatMap((plan) => plan.splices)
+      .sort(
+        (a, b) =>
+          data.floors.findIndex((f) => f.name === a.stage) -
+          data.floors.findIndex((f) => f.name === b.stage),
+      );
+    expect(laps.map((lap) => [lap.stage, lap.group, lap.areaPercent])).toEqual([
+      ['Ground Floor', 1, 50],
+      ['First Floor', 2, 50],
+      ['Second Floor', 1, 50],
+    ]);
+    expect(laps.every((lap) => lap.startMm >= 690 && lap.endMm <= 1977)).toBe(
+      true,
+    );
+    const mainByStage = plans.map((plan) =>
+      plan.cuts.filter((cut) => cut.continuation),
+    );
+    expect(
+      mainByStage.map((cuts) =>
+        cuts.map((cut) => [cut.count, cut.continuation]),
+      ),
+    ).toEqual([
+      [
+        [6, { floor: 'Ground Floor', lap: true }],
+        [6, { floor: 'First Floor', lap: true }],
+      ],
+      [[6, { floor: 'Second Floor', lap: true }]],
+      [[6, { floor: 'Second Floor', lap: false }]],
+      [[6, { floor: 'Second Floor', lap: false }]],
+    ]);
+    expect(mainByStage[0]![1]!.lengthMm - mainByStage[0]![0]!.lengthMm).toBe(
+      3048,
+    );
+    expect(
+      mainByStage.flat().every((cut) => cut.lengthMm <= data.stockMm),
+    ).toBe(true);
+    const groundRings = plans[1]!.cuts.find((cut) => cut.mark.endsWith('-R'))!;
+    expect(groundRings.count).toBe(
+      2 *
+        (1 +
+          Math.ceil(laps[0]!.startMm / 152.4) +
+          Math.ceil(1197 / 100) +
+          Math.ceil((3048 - laps[0]!.endMm) / 152.4)),
+    );
+  });
+
+  it('retains BOQ quantities without emitting splice positions if even one group cannot fit', () => {
+    const data = alternateInput(20);
+    for (const col of data.columns) {
+      const estimated = planColumnStage(data, col, { quantityEstimate: true });
+      expect(estimated.splices).toEqual([]);
+      expect(main(estimated).length).toBeGreaterThan(0);
+      expect(main(estimated).every((cut) => cut.estimated)).toBe(true);
+      expect(estimated.issues).toContainEqual(
+        expect.objectContaining({
+          code: 'alternate_lap_unresolved',
+          message: expect.stringContaining('one lap needs 1396 mm'),
+        }),
+      );
+      expect(main(planColumnStage(data, col))).toEqual([]);
+    }
+  });
+
+  it('rejects a continuing bar that cannot be cut from the selected stock', () => {
+    const data = alternateInput(25);
+    data.stockMm = 4500;
+    const plan = planColumnStage(data, data.columns[0]!);
+    expect(plan.splices).toEqual([]);
+    expect(plan.cuts.some((cut) => cut.continuation)).toBe(false);
+    expect(plan.issues).toContainEqual(
+      expect.objectContaining({
+        code: 'alternate_lap_unresolved',
+        message: expect.stringContaining('available stock lengths'),
+      }),
+    );
+  });
+});
+
 describe('entered column ring spacing for BOQ takeoff', () => {
   it('counts 13 rings over six feet without extending them along starter projections', () => {
     const data = input();
