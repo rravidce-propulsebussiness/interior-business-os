@@ -2817,13 +2817,14 @@ export function BoqStageBuilder(props: Props) {
                   const cuts = columnSchedules.get(line.id);
                   if (!cuts?.length) return [];
                   const hasAllowances = cuts.some(({ cut }) => cut.estimated);
-                  return (
-                    <BoqAdvanced key={line.section} label="Cut quantities">
-                      <ColumnSpliceFitNotice
-                        issues={line.issues ?? []}
-                        unit={dimensionUnit}
-                        hasEstimate={hasAllowances}
-                      />
+                  const spliceIssues = (line.issues ?? []).filter(
+                    isColumnLapEstimate,
+                  );
+                  return [
+                    <BoqAdvanced
+                      key={`${line.section}:cuts`}
+                      label="Cut quantities"
+                    >
                       <div className="boq-volume-scroll boq-column-cut-scroll">
                         <table
                           className="boq-column-cut-table"
@@ -2959,12 +2960,26 @@ export function BoqStageBuilder(props: Props) {
                           </tbody>
                         </table>
                       </div>
-                      <ColumnSpliceLevels
-                        splices={line.columnSplices ?? []}
-                        unit={dimensionUnit}
-                      />
-                    </BoqAdvanced>
-                  );
+                    </BoqAdvanced>,
+                    hasAllowances ||
+                    spliceIssues.length ||
+                    line.columnSplices?.length ? (
+                      <BoqAdvanced
+                        key={`${line.section}:fabrication`}
+                        label="Fabrication checks"
+                      >
+                        <ColumnSpliceFitNotice
+                          issues={spliceIssues}
+                          unit={dimensionUnit}
+                          hasEstimate={hasAllowances}
+                        />
+                        <ColumnSpliceLevels
+                          splices={line.columnSplices ?? []}
+                          unit={dimensionUnit}
+                        />
+                      </BoqAdvanced>
+                    ) : null,
+                  ];
                 })}
               <div className="boq-volume-scroll">
                 <table
@@ -3383,10 +3398,7 @@ export function BoqStageBuilder(props: Props) {
             props.lines
               .filter((line) => guidedStep >= 12 || line.section === activeTab)
               .flatMap((line) => line.issues ?? [])
-              .filter(
-                (issue) =>
-                  issue.severity !== 'info' || isColumnLapEstimate(issue),
-              )
+              .filter((issue) => issue.severity !== 'info')
               .map((issue) => [
                 `${issue.code}:${issue.stage}:${issue.column}:${issue.message}`,
                 issue,
@@ -3432,10 +3444,14 @@ export function BoqStageBuilder(props: Props) {
     );
   const steelNeedsReview =
     guidedStep === 3 && (!props.steelSpec?.brand || !props.steelSpec?.grade);
-  const estimateNoteCount = columnIssues.filter(isColumnLapEstimate).length;
+  const hasColumnLapAllowance = props.lines.some(
+    (line) =>
+      (guidedStep >= 12 || line.section === activeTab) &&
+      line.kind === 'quote-columns' &&
+      line.columnCuts?.some((cut) => cut.estimated),
+  );
   const pendingCount =
-    columnIssues.length -
-    estimateNoteCount +
+    columnIssues.length +
     Number(mixNeedsReview) +
     Number(rmcNeedsRate) +
     Number(steelNeedsReview) +
@@ -3476,15 +3492,12 @@ export function BoqStageBuilder(props: Props) {
       <button
         type="button"
         className={
-          'boq-premium-review-status ' +
-          (pendingCount || estimateNoteCount ? 'pending' : 'ready')
+          'boq-premium-review-status ' + (pendingCount ? 'pending' : 'ready')
         }
         onClick={() => setShowReview((old) => !old)}
         aria-expanded={showReview}
       >
-        <span aria-hidden="true">
-          {pendingCount || estimateNoteCount ? '!' : '✓'}
-        </span>
+        <span aria-hidden="true">{pendingCount ? '!' : '✓'}</span>
         {props.calculating
           ? 'Calculating…'
           : mixNeedsReview
@@ -3493,17 +3506,17 @@ export function BoqStageBuilder(props: Props) {
               ? 'RMC rates need confirmation'
               : pendingCount
                 ? pendingCount + ' items need review'
-                : estimateNoteCount
-                  ? 'Column splice fit needs review'
-                  : 'No outstanding checks for this stage'}
-        {pendingCount > 0 &&
-          estimateNoteCount > 0 &&
-          ' · Column splice fit needs review'}
+                : 'No outstanding BOQ checks'}
         <span aria-hidden="true">›</span>
       </button>
       {props.canViewCost && guidedStep !== 2 && guidedStep !== 3 && (
         <>
           <h4>Cost Summary</h4>
+          {hasColumnLapAllowance && (
+            <small className="boq-premium-package-note">
+              Column steel estimate includes lap allowances.
+            </small>
+          )}
           {columnIssues.some((issue) => issue.severity === 'error') && (
             <p role="status">
               Incomplete estimate — unresolved column main steel is excluded.
@@ -3624,7 +3637,6 @@ export function BoqStageBuilder(props: Props) {
               </BoqAdvanced>
             )}
           <h4>Measurement & Rate Review</h4>
-          <ColumnSpliceFitNotice issues={columnIssues} unit={dimensionUnit} />
           <ColumnIssuesPanel
             issues={columnIssues}
             onOpen={openColumnIssue}
@@ -4498,12 +4510,10 @@ function ColumnSpliceFitNotice({
 }) {
   const checks = [
     ...new Map(
-      issues
-        .filter(isColumnLapEstimate)
-        .map((issue) => [
-          `${issue.column}:${issue.lapFit?.stage ?? issue.stage}`,
-          issue,
-        ]),
+      issues.map((issue) => [
+        `${issue.column}:${issue.lapFit?.stage ?? issue.stage}`,
+        issue,
+      ]),
     ).values(),
   ];
   if (!checks.length && !hasEstimate) return null;
@@ -4511,7 +4521,9 @@ function ColumnSpliceFitNotice({
   return (
     <div className="boq-column-splice-fit">
       <strong>Splice detail required before cutting</strong>
-      <small>Steel quantities include the estimated laps for pricing.</small>
+      {hasEstimate && (
+        <small>Steel quantities include the estimated laps for pricing.</small>
+      )}
       {checks.map(({ column, stage, lapFit }, i) => (
         <small key={i}>
           <b>

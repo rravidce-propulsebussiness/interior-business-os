@@ -1046,58 +1046,61 @@ it('removes Details from every column material row', () => {
 });
 
 it('includes provisional main steel in BOQ totals and distinguishes allowances from a fabrication schedule', () => {
-  const html = renderToStaticMarkup(
-    createElement(BoqStageBuilder, {
-      ...base,
-      initialEditor: { stage: 'Foundation', category: 'columns' },
-      lines: [
-        {
-          id: 'estimated-cols',
-          section: 'Foundation',
-          kind: 'quote-columns',
-          name: 'Foundation columns',
-          inputs: {},
-          notes: 'DETAILED-COLUMN-FORMULA-NARRATIVE',
-          outputs: [
-            {
-              name: '16 mm TMT',
-              material: 'steel',
-              quantity: 4,
-              unit: 'rod',
-              rate: 1000,
-            },
-          ],
-          columnCuts: [
-            {
-              stage: 0,
-              diameter: 16,
-              lengthMm: 5000,
-              count: 6,
-              mark: 'C1-ALLOWANCE',
-              estimated: true,
-            },
-          ],
-          issues: [
-            {
-              code: 'outgoing_lap_estimate',
-              severity: 'info',
-              stage: 'Foundation',
-              column: 'C1',
-              field: 'splice',
-              message:
-                'BOQ includes main steel; splice positions remain unresolved.',
-              lapFit: {
-                stage: 'Ground Floor',
-                lapMm: 1396,
-                requiredMm: 3211,
-                availableMm: 1287,
+  const render = (initialStagePreview: boolean) =>
+    renderToStaticMarkup(
+      createElement(BoqStageBuilder, {
+        ...base,
+        initialStagePreview,
+        initialEditor: { stage: 'Foundation', category: 'columns' },
+        lines: [
+          {
+            id: 'estimated-cols',
+            section: 'Foundation',
+            kind: 'quote-columns',
+            name: 'Foundation columns',
+            inputs: {},
+            notes: 'DETAILED-COLUMN-FORMULA-NARRATIVE',
+            outputs: [
+              {
+                name: '16 mm TMT',
+                material: 'steel',
+                quantity: 4,
+                unit: 'rod',
+                rate: 1000,
               },
-            },
-          ],
-        },
-      ],
-    }),
-  );
+            ],
+            columnCuts: [
+              {
+                stage: 0,
+                diameter: 16,
+                lengthMm: 5000,
+                count: 6,
+                mark: 'C1-ALLOWANCE',
+                estimated: true,
+              },
+            ],
+            issues: [
+              {
+                code: 'outgoing_lap_estimate',
+                severity: 'info',
+                stage: 'Foundation',
+                column: 'C1',
+                field: 'splice',
+                message:
+                  'BOQ includes main steel; splice positions remain unresolved.',
+                lapFit: {
+                  stage: 'Ground Floor',
+                  lapMm: 1396,
+                  requiredMm: 3211,
+                  availableMm: 1287,
+                },
+              },
+            ],
+          },
+        ],
+      }),
+    );
+  const html = render(false);
   expect(html).toContain('Calculated');
   expect(html).not.toContain('BOQ calculated — layout notes');
   expect(html).toContain('Foundation column steel quantity allowances');
@@ -1107,6 +1110,12 @@ it('includes provisional main steel in BOQ totals and distinguishes allowances f
   expect(html).toContain('10.53 ft needed, 4.22 ft available');
   expect(html).not.toContain('Calculated lap elevations');
   expect(html).toContain('<summary>Cut quantities</summary>');
+  expect(html).toContain('<summary>Fabrication checks</summary>');
+  const cutSection = html.match(
+    /<summary>Cut quantities<\/summary>.*?<\/details>/,
+  )?.[0];
+  expect(cutSection).toContain('Estimated length');
+  expect(cutSection).not.toContain('Splice detail required before cutting');
   expect(html).not.toContain('Cutting quantities &amp; formula notes');
   expect(html).not.toContain('Layout calculation details — informational');
   expect(html).not.toContain('DETAILED-COLUMN-FORMULA-NARRATIVE');
@@ -1115,6 +1124,11 @@ it('includes provisional main steel in BOQ totals and distinguishes allowances f
   expect(html).not.toContain('main steel pending');
   expect(html).not.toContain('Calculated subtotal — incomplete');
   expect(html).not.toContain('Foundation column bar bending schedule');
+  const preview = render(true);
+  expect(preview).toContain('Column steel estimate includes lap allowances.');
+  expect(preview).not.toContain('Column splice fit needs review');
+  expect(preview).not.toContain('Splice detail required before cutting');
+  expect(preview).not.toContain('incomplete');
 });
 
 describe('simple column quantity entry', () => {
