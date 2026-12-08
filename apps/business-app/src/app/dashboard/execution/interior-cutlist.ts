@@ -489,6 +489,52 @@ export function resolveCutlistOptions(
     : options;
 }
 
+export type UnitFinish = Partial<
+  Pick<
+    CutlistBuildOptions,
+    | 'innerLaminate'
+    | 'outerLaminate'
+    | 'shutterLaminateIn'
+    | 'shutterLaminateOut'
+    | 'edgeBandThickness'
+  >
+>;
+
+export function withUnitFinish(
+  options: CutlistBuildOptions,
+  finish: UnitFinish,
+  laminateShutters = true,
+): CutlistBuildOptions {
+  const { innerLaminate, outerLaminate, edgeBandThickness } = finish;
+  const hasCarcassFinish =
+    innerLaminate !== undefined || outerLaminate !== undefined;
+  const hasShutterFinish =
+    laminateShutters &&
+    (finish.shutterLaminateIn !== undefined ||
+      finish.shutterLaminateOut !== undefined);
+  const next = {
+    ...options,
+    innerLaminate: innerLaminate ?? options.innerLaminate,
+    outerLaminate: outerLaminate ?? options.outerLaminate,
+    matchLaminateSides: !hasCarcassFinish && options.matchLaminateSides,
+    edgeBandThickness: edgeBandThickness ?? options.edgeBandThickness,
+    shutterFinishSeparate: hasShutterFinish || options.shutterFinishSeparate,
+  };
+  if (hasShutterFinish) {
+    next.shutterLaminateIn =
+      finish.shutterLaminateIn ??
+      (options.shutterFinishSeparate
+        ? options.shutterLaminateIn
+        : next.innerLaminate);
+    next.shutterLaminateOut =
+      finish.shutterLaminateOut ??
+      (options.shutterFinishSeparate
+        ? options.shutterLaminateOut
+        : next.outerLaminate);
+  }
+  return next;
+}
+
 function panelRuleKey(itemKey: CutlistItemKey, code: string) {
   return `${itemKey}:${code}`;
 }
@@ -696,11 +742,14 @@ function edgeBandingDetails(
     const material =
       custom?.material || materials[side] || options.edgeBandingMaterial;
     const thickness = custom?.thickness ?? options.edgeBandThickness;
-    const isEnabled = exactRule
-      ? material !== 'No edge band'
-      : !isBack && sides.includes(side);
+    const isEnabled =
+      Boolean(custom?.material || custom?.thickness !== undefined) ||
+      (!isBack &&
+        edge !== 'No edge band' &&
+        options.edgeBandingPreset !== 'none' &&
+        sides.includes(side));
     result[side] =
-      !isEnabled || material === 'No edge band'
+      !isEnabled || material === 'No edge band' || thickness === 0
         ? noBand
         : {
             material,

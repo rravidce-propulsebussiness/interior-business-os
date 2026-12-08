@@ -8,6 +8,7 @@ import {
   cutlistShelfPanels,
   DEFAULT_CUTLIST_OPTIONS,
   resolveCutlistOptions,
+  withUnitFinish,
 } from './interior-cutlist';
 import { BOARD_SIZES, optimizeBoardLayout } from './board-optimizer';
 import { buildFactoryLabels } from './factory-labels';
@@ -62,18 +63,16 @@ describe('wardrobe unit entry', () => {
         shelves: [...entry.shelves],
         fillers: [...entry.fillers],
       },
-      // Since #664, finishes come from Cutlist Settings, not the unit entry.
-      {
-        ...defaults,
-        includeMachining: true,
-        innerLaminate: 'White',
-        outerLaminate: 'Oak',
-        matchLaminateSides: false,
-        shutterFinishSeparate: true,
-        shutterLaminateIn: 'White',
-        shutterLaminateOut: 'Green',
-        edgeBandThickness: 2,
-      },
+      withUnitFinish(
+        { ...defaults, includeMachining: true },
+        {
+          innerLaminate: 'White',
+          outerLaminate: 'Oak',
+          shutterLaminateIn: 'White',
+          shutterLaminateOut: 'Green',
+          edgeBandThickness: 2,
+        },
+      ),
     );
     const find = (code: string) => panels.find((panel) => panel.code === code);
     expect(find('WR-SF-L-1')).toMatchObject({
@@ -122,6 +121,37 @@ describe('wardrobe unit entry', () => {
       length: 1200,
       width: 45,
       machining: [],
+    });
+  });
+
+  it('inherits the unit finish on shutters and respects explicit edge rules', () => {
+    const options = withUnitFinish(
+      {
+        ...defaults,
+        panelEdgeBandingRules: {
+          'wardrobe:WR-SH-*': {
+            L1: { material: '' },
+            L2: { material: 'Walnut' },
+            W1: { material: '' },
+            W2: { material: 'No edge band' },
+          },
+        },
+      },
+      { outerLaminate: 'Oak', edgeBandThickness: 1.5 },
+    );
+    const shutter = generateWardrobePanels(
+      wardrobe,
+      wardrobeDefaults(wardrobe, defaults),
+      options,
+    ).find(({ code }) => code === 'WR-SH-1');
+
+    expect(shutter).toMatchObject({
+      outerLaminate: 'Oak',
+      edgeBanding: {
+        L1: { material: 'Oak', thickness: 1.5 },
+        L2: { material: 'Walnut', thickness: 1.5 },
+        W2: { material: 'No edge band' },
+      },
     });
   });
 
