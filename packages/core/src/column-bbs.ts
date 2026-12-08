@@ -4,6 +4,9 @@
 export type ColumnBbsDetails = {
   /** Method of the connection to the NEXT stage; incoming bars inherit it. */
   spliceMethod?: 'overlap' | 'coupler';
+  /** Connection levels above the next-stage base, in splice group order. */
+  couplerLevelsMm?: number[];
+  /** Legacy single-level input, usable for estimating stock only. */
   couplerLevelMm?: number;
   couplerExtraMm?: number;
   couplerSpecification?: string;
@@ -30,6 +33,18 @@ export function normalizeColumnBbs(raw: unknown): ColumnBbsDetails {
     result.spliceMethod = row.spliceMethod;
   if (typeof row.couplerSpecification === 'string')
     result.couplerSpecification = row.couplerSpecification.trim().slice(0, 120);
+  if (
+    Array.isArray(row.couplerLevelsMm) &&
+    row.couplerLevelsMm.length > 0 &&
+    row.couplerLevelsMm.every(
+      (level: unknown) =>
+        typeof level === 'number' &&
+        Number.isInteger(level) &&
+        level > 0 &&
+        level <= 30000,
+    )
+  )
+    result.couplerLevelsMm = [...row.couplerLevelsMm];
   if ([1, 1.4, 2].includes(Number(row.lapConditionFactor)))
     result.lapConditionFactor = Number(row.lapConditionFactor);
   if (typeof row.footingRef === 'string')
@@ -418,6 +433,9 @@ export function planColumnCuts(p: PlanInput) {
   };
 }
 
+// IS 13920:2016 7.3.2.1(a) limits link spacing along the full lap.
+const LAP_LINK_SPACING_MM = 100;
+
 export function planColumnRings(p: PlanInput, laps: Lap[] = []) {
   const cuts: ColumnCut[] = [];
   const notes: string[][] = p.floors.map(() => []);
@@ -475,7 +493,9 @@ export function planColumnRings(p: PlanInput, laps: Lap[] = []) {
     );
     const regularSpacing = Math.max(
       1,
-      Math.min(p.ringSpacingMm, Math.min(p.widthMm, p.depthMm) / 2, 150),
+      p.enteredRingSpacing
+        ? p.ringSpacingMm
+        : Math.min(p.ringSpacingMm, Math.min(p.widthMm, p.depthMm) / 2, 150),
     );
     for (const [i, f] of p.floors.entries()) {
       const lo =
@@ -486,13 +506,16 @@ export function planColumnRings(p: PlanInput, laps: Lap[] = []) {
       const hi = base + f.heightMm;
       const clear = Math.max(0, f.heightMm - f.jointDepthMm);
       const confine = Math.max(clear / 6, maxDim, 450);
-      const endZones = [
-        { start: lo, end: Math.min(hi, base + confine) },
-        { start: Math.max(lo, base + clear - confine), end: hi },
-      ];
-      const lapZones = laps
-        .filter((z) => z.floor === i)
-        .map((z) => ({ start: z.start, end: z.end }));
+      const endZones = p.enteredRingSpacing
+        ? []
+        : [
+            { start: lo, end: Math.min(hi, base + confine) },
+            { start: Math.max(lo, base + clear - confine), end: hi },
+          ];
+      const lapZones =
+        p.enteredRingSpacing && regularSpacing <= LAP_LINK_SPACING_MM
+          ? []
+          : laps.filter((z) => z.floor === i);
       const bounds = [
         ...new Set([
           lo,
@@ -504,21 +527,18 @@ export function planColumnRings(p: PlanInput, laps: Lap[] = []) {
         .filter((x) => x >= lo && x <= hi)
         .sort((a, b) => a - b);
       let rings = i === 0 ? 1 : 0; // boundary ring counted once
-      if (p.enteredRingSpacing) {
-        // Main-bar overlap/projection does not create another ring run. Avoid
-        // rounding a 6 ft height up to 1829 mm and inventing a 13th interval.
-        rings += Math.ceil((hi - lo) / Math.max(1, p.ringSpacingMm) - 1e-9);
-      }
-      for (let j = 1; !p.enteredRingSpacing && j < bounds.length; j++) {
+      for (let j = 1; j < bounds.length; j++) {
         const a = bounds[j - 1]!,
           b = bounds[j]!,
           mid = (a + b) / 2;
         const spacing = endZones.some((z) => mid >= z.start && mid <= z.end)
           ? endSpacing
           : lapZones.some((z) => mid >= z.start && mid <= z.end)
-            ? Math.min(regularSpacing, 100)
+            ? Math.min(regularSpacing, LAP_LINK_SPACING_MM)
             : regularSpacing;
-        rings += Math.ceil((b - a) / Math.max(1, spacing));
+        // Avoid a surplus interval when conversion to millimetres introduces
+        // a floating-point remainder at an exact multiple of the spacing.
+        rings += Math.ceil((b - a) / spacing - 1e-9);
       }
       for (let ring = 1; ring <= ringsPerLevel; ring++) {
         cuts.push({
@@ -550,7 +570,7 @@ export function planColumnRings(p: PlanInput, laps: Lap[] = []) {
           ' mm; 2 hook tails × ' +
           hook +
           (p.enteredRingSpacing
-            ? ` mm; entered spacing ${p.ringSpacingMm} mm over ${(hi - lo).toFixed(1)} mm concrete height; shared boundary counted once; no extra ring run for main-bar overlap.`
+            ? ` mm; entered spacing ${p.ringSpacingMm} mm over ${(hi - lo).toFixed(1)} mm concrete height${lapZones.length ? `, reduced to ≤ ${LAP_LINK_SPACING_MM} mm in lap zones` : ''}; shared boundary counted once.`
             : ' mm; spacing normal ≤ ' +
               Math.floor(regularSpacing) +
               ' mm, confinement ≤ ' +

@@ -166,18 +166,18 @@ export function stageColumnHeightMm(
 
 const groupsFor = (column: DesignColumnType) =>
   balancedSpliceGroups(parseColumnBars(column.bars));
+// IS 13920:2016 7.3.2.2, Amendment 1.
+const COUPLER_SECTION_SPACING_MM = 300;
+
 type BoundaryPlan = {
   error?: string;
   method?: 'overlap' | 'coupler';
   extra?: number;
-  lap?: number;
-  phase?: number;
   estimated?: boolean;
   estimateReason?: string;
   estimateFit?: ColumnLapFit;
   rangeLow?: number;
   rangeHigh?: number;
-  gap?: number;
   laps?: {
     start: number;
     end: number;
@@ -217,31 +217,63 @@ function boundary(
   const clear = (upper?.heightFeet ?? floor.heightFeet) * 304.8 - joint;
   const { groups, total, bars } = groupsFor(lower);
   if (lower.bbs?.spliceMethod === 'coupler') {
-    const level = lower.bbs.couplerLevelMm;
     const extra = lower.bbs.couplerExtraMm;
     if (
       !lower.bbs.couplerSpecification?.trim() ||
-      level === undefined ||
-      extra === undefined
+      extra === undefined ||
+      !(extra >= 0)
     )
       return {
         error:
-          'Coupler selected: enter the IS 16172 coupler specification, approved connection level above the next-stage base, and manufacturer cut allowance per end (enter 0 if none).',
+          'Coupler selected: enter the IS 16172 coupler specification and manufacturer cut allowance per end (enter 0 if none).',
       };
-    if (!(level > 0 && level < clear) || !(extra >= 0))
+    const barCount = bars.reduce((sum, bar) => sum + bar.count, 0);
+    if (
+      !barCount ||
+      groups.some(
+        (group) =>
+          group.bars.reduce((sum, bar) => sum + bar.count, 0) > barCount / 2,
+      )
+    )
       return {
         error:
-          'Coupler connection level must lie within the next storey clear height. Confirm any joint or yielding-zone connection with the structural detail.',
+          'Coupler selected: each connection group may contain at most half of the longitudinal bars.',
+      };
+    const confirmedLevels = lower.bbs.couplerLevelsMm;
+    const legacyLevel = lower.bbs.couplerLevelMm;
+    const levels =
+      confirmedLevels ??
+      (quantityEstimate && legacyLevel !== undefined
+        ? groups.map(
+            (_, index) => legacyLevel + index * COUPLER_SECTION_SPACING_MM,
+          )
+        : []);
+    if (
+      levels.length !== groups.length ||
+      levels.some(
+        (level, index) =>
+          !Number.isInteger(level) ||
+          level <= 0 ||
+          level >= clear ||
+          (index > 0 &&
+            level - levels[index - 1]! < COUPLER_SECTION_SPACING_MM),
+      )
+    )
+      return {
+        error:
+          'Coupler selected: provide one level per bar group inside the clear storey height, at least 300 mm apart in ascending order.',
       };
     return {
       method: 'coupler' as const,
       extra,
-      lap: 0,
-      phase: 0,
-      rangeLow: level,
-      rangeHigh: level,
-      gap: 0,
-      laps: groups.map((group) => ({ start: level, end: level, group })),
+      estimated: !confirmedLevels,
+      rangeLow: levels[0]!,
+      rangeHigh: levels[0]!,
+      laps: groups.map((group, index) => ({
+        start: levels[index]!,
+        end: levels[index]!,
+        group,
+      })),
     };
   }
   const fy = Number(input.steelGrade?.match(/\d+/)?.[0] ?? 0);
@@ -311,8 +343,6 @@ function boundary(
     return {
       method: 'overlap' as const,
       extra: 0,
-      lap,
-      phase: 0,
       estimated: true,
       estimateFit: {
         stage: floor.name,
@@ -351,13 +381,10 @@ function boundary(
     };
   return {
     laps,
-    lap,
-    phase,
     method: 'overlap' as const,
     extra: 0,
     rangeLow: Math.ceil(low),
     rangeHigh: Math.floor(high - envelope),
-    gap,
   };
 }
 
@@ -441,14 +468,19 @@ function solveColumnChain(
     let minDelta = -Infinity,
       maxDelta = Infinity;
     for (let group = 0; group < groups.length; group++) {
+      const outgoingOffset = outgoing
+        ? outgoing.laps![group]!.end - outgoing.laps![0]!.start
+        : 0;
+      const incomingOffset = incoming
+        ? incoming.laps![group]!.start - incoming.laps![0]!.start
+        : 0;
       const offset =
         height +
         anchor +
         (outgoing?.extra ?? 0) +
         (incoming?.extra ?? 0) +
-        group * (outgoing?.gap ?? 0) +
-        (outgoing?.lap ?? 0) -
-        group * (incoming?.gap ?? 0);
+        outgoingOffset -
+        incomingOffset;
       minDelta = Math.max(minDelta, Math.ceil(1 - offset));
       maxDelta = Math.min(maxDelta, Math.floor(available - offset));
     }
@@ -749,7 +781,7 @@ export function planColumnStage(
           });
         if (estimated)
           mainNotes.push(
-            `${column.label} batch ${batch + 1}, group ${gi + 1}: BOQ allowance ${group.bars.map((b) => `${b.count * count} pcs Ø${b.dia}`).join(' + ')} × ${lengthMm} mm, including lap/stagger and anchorage allowances. No splice elevations are issued by this estimate.`,
+            `${column.label} batch ${batch + 1}, group ${gi + 1}: BOQ allowance ${group.bars.map((b) => `${b.count * count} pcs Ø${b.dia}`).join(' + ')} × ${lengthMm} mm, including splice and anchorage allowances. No splice elevations are issued by this estimate.`,
           );
         else
           mainNotes.push(

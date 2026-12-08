@@ -3429,7 +3429,7 @@ export function BoqStageBuilder(props: Props) {
     );
   const steelNeedsReview =
     guidedStep === 3 && (!props.steelSpec?.brand || !props.steelSpec?.grade);
-  const hasColumnLapAllowance = props.lines.some(
+  const hasColumnSpliceAllowance = props.lines.some(
     (line) =>
       (guidedStep >= 12 || line.section === activeTab) &&
       line.kind === 'quote-columns' &&
@@ -3497,9 +3497,9 @@ export function BoqStageBuilder(props: Props) {
       {props.canViewCost && guidedStep !== 2 && guidedStep !== 3 && (
         <>
           <h4>Cost Summary</h4>
-          {hasColumnLapAllowance && (
+          {hasColumnSpliceAllowance && (
             <small className="boq-premium-package-note">
-              Column steel estimate includes lap allowances.
+              Column steel estimate includes splice allowances.
             </small>
           )}
           {columnIssues.some((issue) => issue.severity === 'error') && (

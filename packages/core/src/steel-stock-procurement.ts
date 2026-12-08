@@ -133,7 +133,7 @@ function allocateStructuralSteel<
         output.installedWeightKg = Number((row.installed * kgPerMm).toFixed(2));
         const estimated = output.source?.startsWith('BOQ quantity estimate');
         output.source =
-          `${estimated ? 'BOQ quantity estimate — lap/stagger allowances; ' : ''}Shared steel cutting · ${output.stockLengthMm} mm stock · member cut ${m(row.installed)} m · member cutting loss ${m(row.loss)} m · stage pool opening ${m(opening)} m · closing ${m(closing)} m. Laps and anchorage retained.`.slice(
+          `${estimated ? 'BOQ quantity estimate — splice allowances; ' : ''}Shared steel cutting · ${output.stockLengthMm} mm stock · member cut ${m(row.installed)} m · member cutting loss ${m(row.loss)} m · stage pool opening ${m(opening)} m · closing ${m(closing)} m. Laps and anchorage retained.`.slice(
             0,
             300,
           );

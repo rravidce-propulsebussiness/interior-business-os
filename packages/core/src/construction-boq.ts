@@ -3747,7 +3747,7 @@ export function generateQuotationBoq(
               steelCuts: orderedCuts
                 .filter((cut) => cut.stage === i && cut.diameter === r.diameter)
                 .map((cut) => ({ lengthMm: cut.lengthMm, count: cut.count })),
-              source: `${estimatedDiameters.has(r.diameter) ? 'BOQ quantity estimate — lap/stagger allowances; splice layout unresolved' : 'Stage cutting plan'} · ${r.stockMm} mm stock · cut ${round(r.installedMm / 1000, 2)} m · opening offcuts ${round(r.openingMm / 1000, 2)} m · closing offcuts ${round(r.closingMm / 1000, 2)} m · cutting loss ${round(r.lossMm / 1000, 2)} m`,
+              source: `${estimatedDiameters.has(r.diameter) ? 'BOQ quantity estimate — splice allowances; splice layout unresolved' : 'Stage cutting plan'} · ${r.stockMm} mm stock · cut ${round(r.installedMm / 1000, 2)} m · opening offcuts ${round(r.openingMm / 1000, 2)} m · closing offcuts ${round(r.closingMm / 1000, 2)} m · cutting loss ${round(r.lossMm / 1000, 2)} m`,
               order: `${r.rods} new rods · ${round(r.closingMm / 1000, 2)} m carried forward`,
             };
           });

@@ -55,7 +55,7 @@ const input = (
   ].map((stage) => row(stage)),
 ): ColumnStageInput => ({
   columns,
-  floors,
+  floors: floors.map((floor) => ({ ...floor })),
   footings: [
     {
       ...newFootingType(0),
@@ -68,7 +68,7 @@ const input = (
     },
   ],
   beams: [],
-  settings,
+  settings: { ...settings },
   concreteMix: normalizeConcreteMix({ defaultGrade: 25 }),
   steelGrade: 'Fe500',
   stockMm: 12000,
@@ -107,6 +107,7 @@ describe('explicit overlap and coupler connections', () => {
             bbs: {
               spliceMethod: 'coupler',
               couplerLevelMm: 1000,
+              couplerLevelsMm: [1000, 1300],
               couplerExtraMm: 0,
               couplerSpecification: 'IS16172 Type H Fe550',
               lapConditionFactor: 2,
@@ -119,6 +120,7 @@ describe('explicit overlap and coupler connections', () => {
       })!.columns[0]!.bbs,
     ).toMatchObject({
       spliceMethod: 'coupler',
+      couplerLevelsMm: [1000, 1300],
       couplerExtraMm: 0,
       lapConditionFactor: 2,
     });
@@ -169,6 +171,27 @@ describe('explicit overlap and coupler connections', () => {
       couplerExtraMm: 0,
       couplerSpecification: 'IS16172 Type H Fe500',
     };
+    const legacy = planColumnStage(data, data.columns[0]!, {
+      quantityEstimate: true,
+    });
+    expect(main(planColumnStage(data, data.columns[0]!))).toEqual([]);
+    expect(legacy.splices).toEqual([]);
+    expect(main(legacy)).toHaveLength(4);
+    expect(main(legacy).every((cut) => cut.estimated)).toBe(true);
+    expect(legacy.couplers[0]?.quantity).toBe(8);
+
+    data.columns[0]!.bbs.couplerLevelsMm = [1000, 1299];
+    const tooClose = planColumnStage(data, data.columns[0]!, {
+      quantityEstimate: true,
+    });
+    expect(tooClose.splices).toEqual([]);
+    expect(tooClose.couplers).toEqual([]);
+    expect(main(tooClose)).toEqual([]);
+    expect(
+      tooClose.issues.some((issue) => issue.message.includes('300 mm')),
+    ).toBe(true);
+
+    data.columns[0]!.bbs.couplerLevelsMm = [1000, 1300];
     const lower = planColumnStage(data, data.columns[0]!);
     const upper = planColumnStage(data, data.columns[1]!);
     expect(lower.issues.filter((i) => i.severity === 'error')).toEqual([]);
@@ -182,9 +205,11 @@ describe('explicit overlap and coupler connections', () => {
         (s) => s.method === 'coupler' && s.startMm === s.endMm,
       ),
     ).toBe(true);
-    expect(
-      main(lower).every((c) => c.lengthMm === main(lower)[0]!.lengthMm),
-    ).toBe(true);
+    expect(lower.splices.map((s) => s.startMm)).toEqual([
+      1000, 1300, 1000, 1300,
+    ]);
+    expect(main(lower)[1]!.lengthMm - main(lower)[0]!.lengthMm).toBe(300);
+    expect(main(upper)[0]!.lengthMm - main(upper)[1]!.lengthMm).toBe(300);
     const extra = planColumnStage(
       {
         ...data,
@@ -777,10 +802,11 @@ describe('entered column ring spacing for BOQ takeoff', () => {
     [10, 21],
     [20, 41],
   ])(
-    'uses %s feet at six inches as %s rings per column',
+    'uses %s feet at six inches as %s rings per column with unplaced laps',
     (height, expected) => {
       const data = input();
       data.floors[0] = { ...data.floors[0]!, heightFeet: height };
+      data.columns[0]!.bbs = { lapMm: 1500 };
       const column = data.columns[1]!;
       const plan = planColumnStage(data, column, { quantityEstimate: true });
       expect(
@@ -790,4 +816,34 @@ describe('entered column ring spacing for BOQ takeoff', () => {
       ).toBe(expected * column.count);
     },
   );
+  it('limits link spacing to 100 mm over placed laps and uses entered spacing elsewhere', () => {
+    const data = input();
+    const foundation = planColumnStage(data, data.columns[0]!);
+    expect(foundation.splices).toHaveLength(4);
+    const ground = data.columns[1]!;
+    const plan = planColumnStage(data, ground);
+    const ringCuts = plan.cuts.filter((cut) => cut.mark.endsWith('-R'));
+    expect(ringCuts).toHaveLength(2);
+    for (const [index, cut] of ringCuts.entries()) {
+      const [first, second] = foundation.splices.filter(
+        (s) => s.batch === index + 1,
+      );
+      expect(cut.count).toBe(
+        1 +
+          Math.ceil(first!.startMm / 152.4) +
+          Math.ceil((first!.endMm - first!.startMm) / 100) +
+          Math.ceil((second!.startMm - first!.endMm) / 152.4) +
+          Math.ceil((second!.endMm - second!.startMm) / 100) +
+          Math.ceil((plan.heightMm - second!.endMm) / 152.4),
+      );
+    }
+
+    ground.tieSpacingIn = 3;
+    const tight = planColumnStage(data, ground);
+    expect(
+      tight.cuts
+        .filter((cut) => cut.mark.endsWith('-R'))
+        .map((cut) => cut.count),
+    ).toEqual([45, 45]);
+  });
 });

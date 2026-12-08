@@ -1122,7 +1122,9 @@ it('includes provisional main steel in BOQ totals and distinguishes allowances f
   expect(html).not.toContain('Calculated subtotal — incomplete');
   expect(html).not.toContain('Foundation column cut quantities');
   const preview = render(true);
-  expect(preview).toContain('Column steel estimate includes lap allowances.');
+  expect(preview).toContain(
+    'Column steel estimate includes splice allowances.',
+  );
   expect(preview).not.toContain('Column splice fit needs review');
   expect(preview).not.toContain('Splice detail required before cutting');
   expect(preview).not.toContain('incomplete');
