@@ -4,6 +4,8 @@
 export type ColumnBbsDetails = {
   /** Method of the connection to the NEXT stage; incoming bars inherit it. */
   spliceMethod?: 'overlap' | 'coupler';
+  /** Foundation setting: alternate the two overlap groups in successive floors. */
+  alternateLapFloors?: boolean;
   /** Connection levels above the next-stage base, in splice group order. */
   couplerLevelsMm?: number[];
   /** Legacy single-level input, usable for estimating stock only. */
@@ -31,6 +33,7 @@ export function normalizeColumnBbs(raw: unknown): ColumnBbsDetails {
   const result: ColumnBbsDetails = {};
   if (row.spliceMethod === 'overlap' || row.spliceMethod === 'coupler')
     result.spliceMethod = row.spliceMethod;
+  if (row.alternateLapFloors === true) result.alternateLapFloors = true;
   if (typeof row.couplerSpecification === 'string')
     result.couplerSpecification = row.couplerSpecification.trim().slice(0, 120);
   if (
@@ -221,6 +224,8 @@ export type ColumnCut = {
   mark: string;
   /** Quantity/cost allowance only; not a resolved fabrication cut. */
   estimated?: boolean;
+  /** End of an alternating-floor bar, allocated to the stage where it starts. */
+  continuation?: { floor: string; lap: boolean };
 };
 type Bar = { dia: number; count: number };
 type Lap = { floor: number; start: number; end: number };

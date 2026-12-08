@@ -84,6 +84,9 @@ const lineSchema = z.object({
         count: z.number().int().min(0).max(1000000000),
         mark: z.string().max(200),
         estimated: z.boolean().optional(),
+        continuation: z
+          .object({ floor: z.string().max(90), lap: z.boolean() })
+          .optional(),
       }),
     )
     .max(800)
