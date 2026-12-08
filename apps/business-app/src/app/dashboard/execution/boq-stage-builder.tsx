@@ -2817,10 +2817,7 @@ export function BoqStageBuilder(props: Props) {
                   const cuts = columnSchedules.get(line.id);
                   if (!cuts?.length) return [];
                   const hasAllowances = cuts.some(({ cut }) => cut.estimated);
-                  const spliceIssues = (line.issues ?? []).filter(
-                    isColumnLapEstimate,
-                  );
-                  return [
+                  return (
                     <BoqAdvanced
                       key={`${line.section}:cuts`}
                       label="Cut quantities"
@@ -2828,7 +2825,7 @@ export function BoqStageBuilder(props: Props) {
                       <div className="boq-volume-scroll boq-column-cut-scroll">
                         <table
                           className="boq-column-cut-table"
-                          aria-label={`${line.section} column ${hasAllowances ? 'steel quantity allowances' : 'bar bending schedule'}`}
+                          aria-label={`${line.section} column ${hasAllowances ? 'steel quantity allowances' : 'cut quantities'}`}
                         >
                           <thead>
                             <tr>
@@ -2874,9 +2871,15 @@ export function BoqStageBuilder(props: Props) {
                                     {description && (
                                       <small>{description}</small>
                                     )}
-                                    {cut.estimated && (
+                                    {override?.lengthMm !== undefined ? (
+                                      <small>
+                                        {cut.estimated
+                                          ? 'Entered length · BOQ estimate'
+                                          : 'Entered length'}
+                                      </small>
+                                    ) : cut.estimated ? (
                                       <small>Estimated length</small>
-                                    )}
+                                    ) : null}
                                   </td>
                                   <td data-caption="Dia. (mm)">
                                     {cut.diameter}
@@ -2960,26 +2963,8 @@ export function BoqStageBuilder(props: Props) {
                           </tbody>
                         </table>
                       </div>
-                    </BoqAdvanced>,
-                    hasAllowances ||
-                    spliceIssues.length ||
-                    line.columnSplices?.length ? (
-                      <BoqAdvanced
-                        key={`${line.section}:fabrication`}
-                        label="Fabrication checks"
-                      >
-                        <ColumnSpliceFitNotice
-                          issues={spliceIssues}
-                          unit={dimensionUnit}
-                          hasEstimate={hasAllowances}
-                        />
-                        <ColumnSpliceLevels
-                          splices={line.columnSplices ?? []}
-                          unit={dimensionUnit}
-                        />
-                      </BoqAdvanced>
-                    ) : null,
-                  ];
+                    </BoqAdvanced>
+                  );
                 })}
               <div className="boq-volume-scroll">
                 <table
@@ -4493,115 +4478,6 @@ export function BoqStageBuilder(props: Props) {
         </div>
       </div>
     </section>
-  );
-}
-
-const isColumnLapEstimate = (issue: ColumnStageIssue) =>
-  issue.code.endsWith('_lap_estimate');
-
-function ColumnSpliceFitNotice({
-  issues,
-  unit,
-  hasEstimate = false,
-}: {
-  issues: ColumnStageIssue[];
-  unit: 'ft' | 'm';
-  hasEstimate?: boolean;
-}) {
-  const checks = [
-    ...new Map(
-      issues.map((issue) => [
-        `${issue.column}:${issue.lapFit?.stage ?? issue.stage}`,
-        issue,
-      ]),
-    ).values(),
-  ];
-  if (!checks.length && !hasEstimate) return null;
-  const factor = editorUnit('ft', unit).factor / 304.8;
-  return (
-    <div className="boq-column-splice-fit">
-      <strong>Splice detail required before cutting</strong>
-      {hasEstimate && (
-        <small>Steel quantities include the estimated laps for pricing.</small>
-      )}
-      {checks.map(({ column, stage, lapFit }, i) => (
-        <small key={i}>
-          <b>
-            {column} · {lapFit?.stage ?? stage}
-          </b>
-          {lapFit ? (
-            <>
-              {' '}
-              · {number(lapFit.lapMm * factor)} {unit} per lap ·{' '}
-              {number(lapFit.requiredMm * factor)} {unit} needed,{' '}
-              {number(lapFit.availableMm * factor)} {unit} available
-            </>
-          ) : (
-            ' · Laps exceed the available splice zone'
-          )}
-        </small>
-      ))}
-    </div>
-  );
-}
-
-function ColumnSpliceLevels({
-  splices,
-  unit,
-}: {
-  splices: ColumnStageSplice[];
-  unit: 'ft' | 'm';
-}) {
-  if (!splices.length) return null;
-  const factor = editorUnit('ft', unit).factor / 304.8;
-  return (
-    <div className="boq-column-splice-levels">
-      <h4>Calculated lap positions</h4>
-      <p>
-        Measure from the base of the named floor. Check the lap-zone ties and
-        project detailing before cutting.
-      </p>
-      <div className="boq-volume-scroll boq-column-cut-scroll">
-        <table
-          className="boq-column-cut-table"
-          aria-label="Calculated lap elevations"
-        >
-          <thead>
-            <tr>
-              <th>Column reinforcement</th>
-              <th>Floor</th>
-              <th>Start ({unit})</th>
-              <th>End ({unit})</th>
-              <th>Lap ({unit})</th>
-            </tr>
-          </thead>
-          <tbody>
-            {splices.map((splice) => (
-              <tr
-                key={`${splice.column}:${splice.stage}:${splice.batch}:${splice.group}`}
-              >
-                <td>
-                  {splice.column}
-                  <small>
-                    Splice group {splice.group} · Batch {splice.batch}
-                  </small>
-                </td>
-                <td data-caption="Floor">{splice.stage}</td>
-                <td data-caption={`Start (${unit})`}>
-                  {cutLength(splice.startMm * factor)}
-                </td>
-                <td data-caption={`End (${unit})`}>
-                  {cutLength(splice.endMm * factor)}
-                </td>
-                <td data-caption={`Lap (${unit})`}>
-                  {cutLength((splice.endMm - splice.startMm) * factor)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
   );
 }
 

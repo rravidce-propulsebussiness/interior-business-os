@@ -2334,24 +2334,6 @@
 .boq-column-cut-scroll {
   container-type: inline-size;
 }
-.boq-column-splice-fit {
-  display: grid;
-  gap: 4px;
-  margin: 0 0 8px;
-  padding: 8px 10px;
-  border: 1px solid #e7c89f;
-  border-radius: 8px;
-  background: #fff7ec;
-  color: #643b23;
-  font-size: 12px;
-}
-.boq-column-splice-levels {
-  margin-top: 12px;
-}
-.boq-column-splice-levels > p {
-  font-size: 11px;
-  margin: 0 0 6px;
-}
 .boq-column-cut-table {
   width: 100%;
   min-width: 570px;
