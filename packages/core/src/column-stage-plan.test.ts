@@ -75,7 +75,7 @@ const input = (
   cutLossMm: 0,
 });
 const main = (p: ReturnType<typeof planColumnStage>) =>
-  p.cuts.filter((c) => !c.mark.endsWith('-R') && !c.mark.endsWith('-X'));
+  p.cuts.filter((c) => /-G\d+$/.test(c.mark));
 
 describe('explicit overlap and coupler connections', () => {
   it('defaults to overlap and never silently substitutes couplers when overlap does not fit', () => {
@@ -478,6 +478,45 @@ it('applies saved column heights and cut edits before steel procurement', () => 
       .flatMap((output) => output.steelCuts ?? [])
       .every((cut) => cut.count > 0),
   ).toBe(true);
+});
+
+it('counts two rings per concrete level with independent cutting lengths', () => {
+  const singleRing: DesignColumnType = {
+    ...row('Foundation', 'C1', 1),
+    heightFeet: 7,
+    bbs: { crossTieCount: 1 },
+  };
+  const single = planColumnStage(input([singleRing]), singleRing);
+  const doubleRing = normalizeDesign({
+    columns: [
+      {
+        ...singleRing,
+        ringsPerLevel: 2,
+        cutOverrides: { 'B1-R2:8': { lengthMm: 800 } },
+      },
+    ],
+  })!.columns[0]!;
+  const double = planColumnStage(input([doubleRing]), doubleRing);
+  const ring1 = single.cuts.find((cut) => cut.mark.endsWith('-B1-R'))!;
+  expect(ring1.count).toBe(15);
+  expect(double.cuts).toContainEqual(ring1);
+  expect(double.cuts).toContainEqual({
+    ...ring1,
+    mark: 'Foundation:C1-B1-R2',
+    lengthMm: 800,
+  });
+  expect(double.cuts.find((cut) => cut.mark.endsWith('-B1-X'))?.count).toBe(15);
+  const [stock] = allocateColumnStock(
+    double.cuts.filter((cut) => cut.diameter === 8),
+    12000,
+    0,
+  );
+  const [oldStock] = allocateColumnStock(
+    single.cuts.filter((cut) => cut.diameter === 8),
+    12000,
+    0,
+  );
+  expect(stock!.installedMm - oldStock!.installedMm).toBe(15 * 800);
 });
 
 it('uses equivalent main-bar rows across adjacent stages without inventing a transition error', () => {

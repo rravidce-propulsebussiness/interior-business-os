@@ -222,6 +222,7 @@ type PlanInput = {
   coverMm: number;
   ringDia: number;
   ringSpacingMm: number;
+  ringsPerLevel?: 1 | 2 | undefined;
   /** BOQ takeoff follows the entered spacing without automatic confinement zones. */
   enteredRingSpacing?: boolean;
   lapMm: number;
@@ -422,6 +423,7 @@ export function planColumnRings(p: PlanInput, laps: Lap[] = []) {
   const notes: string[][] = p.floors.map(() => []);
   const warnings: string[] = [];
   const available = p.stockMm - p.cutLossMm;
+  const ringsPerLevel = p.ringsPerLevel ?? 1;
   const maxDim = Math.max(p.widthMm, p.depthMm);
   const floorBases = p.floors.map(
     (_, i) =>
@@ -518,13 +520,15 @@ export function planColumnRings(p: PlanInput, laps: Lap[] = []) {
             : regularSpacing;
         rings += Math.ceil((b - a) / Math.max(1, spacing));
       }
-      cuts.push({
-        stage: i,
-        diameter: p.ringDia,
-        lengthMm: ringLength,
-        count: rings * p.count,
-        mark: p.mark + '-R',
-      });
+      for (let ring = 1; ring <= ringsPerLevel; ring++) {
+        cuts.push({
+          stage: i,
+          diameter: p.ringDia,
+          lengthMm: ringLength,
+          count: rings * p.count,
+          mark: `${p.mark}-R${ring === 1 ? '' : ring}`,
+        });
+      }
       if (p.bbs.crossTieCount && p.bbs.crossTieCutLengthMm)
         cuts.push({
           stage: i,
@@ -536,7 +540,7 @@ export function planColumnRings(p: PlanInput, laps: Lap[] = []) {
       notes[i]!.push(
         p.mark +
           ': ' +
-          rings +
+          rings * ringsPerLevel +
           ' rings/column × ' +
           ringLength +
           ' mm; centreline ' +

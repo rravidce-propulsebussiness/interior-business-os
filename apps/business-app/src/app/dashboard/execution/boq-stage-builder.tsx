@@ -277,6 +277,26 @@ export function columnEntryHeightFeet(
   return height > 0 ? height : undefined;
 }
 
+function columnCutDisplay(mark: string, stage: string) {
+  const prefix = `${stage}:`;
+  const match = mark.startsWith(prefix)
+    ? /^(.*)-B([12])-(G(\d+)|R2?|X)$/.exec(mark.slice(prefix.length))
+    : null;
+  if (!match) return { column: mark };
+  const [, column, batch, kind, group] = match;
+  const reinforcement = group
+    ? `Main bars · Splice group ${group}`
+    : kind === 'X'
+      ? 'Cross-ties'
+      : kind === 'R2'
+        ? 'Ring 2'
+        : 'Ring 1';
+  return {
+    column: column ?? mark,
+    description: `${reinforcement} · Batch ${batch}`,
+  };
+}
+
 const newBeam = (n: number, count: number): DesignBeamType => ({
   label: 'B' + (n + 1),
   widthIn: 9,
@@ -1908,9 +1928,24 @@ export function BoqStageBuilder(props: Props) {
                         }
                       />
                       <label className="boq-stage-field">
-                        <span>Cross-ties per ring</span>
+                        <span>Rings per level</span>
+                        <select
+                          aria-label={`${col.label} rings per level`}
+                          value={col.ringsPerLevel ?? 1}
+                          onChange={(event) =>
+                            updateCol(ci, {
+                              ringsPerLevel: event.target.value === '2' ? 2 : 1,
+                            })
+                          }
+                        >
+                          <option value={1}>1 ring</option>
+                          <option value={2}>2 rings</option>
+                        </select>
+                      </label>
+                      <label className="boq-stage-field">
+                        <span>Cross-ties per level</span>
                         <NumberField
-                          label="Cross-ties per ring"
+                          label="Cross-ties per level"
                           integer
                           max={30000}
                           value={col.bbs?.crossTieCount ?? 0}
@@ -2789,7 +2824,7 @@ export function BoqStageBuilder(props: Props) {
                         >
                           <thead>
                             <tr>
-                              <th>Bar mark</th>
+                              <th>Column reinforcement</th>
                               <th>Dia. (mm)</th>
                               <th>Pieces</th>
                               <th>Per piece ({columnCutUnit.unit})</th>
@@ -2819,11 +2854,18 @@ export function BoqStageBuilder(props: Props) {
                                   },
                                 });
                               };
-                              const label = `${cut.mark} Ø${cut.diameter}`;
+                              const { column, description } = columnCutDisplay(
+                                cut.mark,
+                                line.section,
+                              );
+                              const label = `${column}${description ? ` · ${description}` : ''} Ø${cut.diameter}`;
                               return (
-                                <tr key={`${label}:${i}`}>
+                                <tr key={`${cut.mark}:${cut.diameter}:${i}`}>
                                   <td>
-                                    {cut.mark}
+                                    {column}
+                                    {description && (
+                                      <small>{description}</small>
+                                    )}
                                     {cut.estimated && (
                                       <small>BOQ allowance</small>
                                     )}

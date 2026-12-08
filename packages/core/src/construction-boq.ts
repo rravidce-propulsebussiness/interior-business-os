@@ -2241,6 +2241,7 @@ export type DesignColumnType = {
   bars: string;
   tieDia: number;
   tieSpacingIn: number;
+  ringsPerLevel?: 1 | 2;
   footingLengthFeet: number;
   footingWidthFeet: number;
   footingThicknessIn: number;
@@ -2394,6 +2395,7 @@ export function normalizeDesign(raw: unknown): StructuralDesign | null {
       bars: String(item?.bars ?? '').slice(0, 60),
       tieDia: num(item?.tieDia, 8, 6, 16),
       tieSpacingIn: num(item?.tieSpacingIn, 6, 3, 12),
+      ...(item?.ringsPerLevel === 2 ? { ringsPerLevel: 2 as const } : {}),
       footingLengthFeet: num(item?.footingLengthFeet, 5, 0, 20),
       footingWidthFeet: num(item?.footingWidthFeet, 5, 0, 20),
       footingThicknessIn: num(item?.footingThicknessIn, 12, 6, 48),
@@ -3191,6 +3193,7 @@ export function generateQuotationBoq(
       bars: { dia: number; count: number }[];
       tieDia: number;
       tieSpacingIn: number;
+      ringsPerLevel: 1 | 2;
       footing: {
         lengthFeet: number;
         widthFeet: number;
@@ -3215,6 +3218,7 @@ export function generateQuotationBoq(
           bars: parseBars(type.bars),
           tieDia: type.tieDia,
           tieSpacingIn: type.tieSpacingIn,
+          ringsPerLevel: type.ringsPerLevel ?? 1,
           footing: {
             lengthFeet: type.footingLengthFeet,
             widthFeet: type.footingWidthFeet,
@@ -3238,6 +3242,7 @@ export function generateQuotationBoq(
               ].filter((bar) => bar.dia > 0 && bar.count > 0),
               tieDia: s.columnTieDia,
               tieSpacingIn: s.columnTieSpacingIn,
+              ringsPerLevel: 1,
               footing: {
                 lengthFeet: s.footingLengthFeet,
                 widthFeet: s.footingWidthFeet,
@@ -3888,7 +3893,10 @@ export function generateQuotationBoq(
               (Math.max(0, type.widthIn / 12 - 2 * columnCover) +
                 Math.max(0, type.depthIn / 12 - 2 * columnCover)) +
             20 * type.tieDia * FT_PER_MM;
-          const ties = n * (ceil((lift.height * 12) / type.tieSpacingIn) + 1);
+          const ties =
+            n *
+            (ceil((lift.height * 12) / type.tieSpacingIn) + 1) *
+            type.ringsPerLevel;
           const tiePlan = cutPlan(tieLength, ties, stock, 0);
           addSteel(
             tally,
@@ -3929,7 +3937,8 @@ export function generateQuotationBoq(
               rings: [
                 ...new Set(
                   types.map(
-                    ({ type }) => `${type.tieDia} mm @ ${type.tieSpacingIn} in`,
+                    ({ type }) =>
+                      `${type.ringsPerLevel === 2 ? '2 rings · ' : ''}${type.tieDia} mm @ ${type.tieSpacingIn} in`,
                   ),
                 ),
               ].join(', '),
