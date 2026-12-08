@@ -25,6 +25,23 @@ export type ColumnStageIssue = {
   column: string;
   field: string;
   message: string;
+  lapFit?: ColumnLapFit;
+};
+type ColumnLapFit = {
+  stage: string;
+  lapMm: number;
+  requiredMm: number;
+  availableMm: number;
+};
+export type ColumnStageSplice = {
+  stage: string;
+  column: string;
+  batch: number;
+  group: number;
+  startMm: number;
+  endMm: number;
+  areaPercent: number;
+  method: 'overlap' | 'coupler';
 };
 export const columnStageName = (column: DesignColumnType) =>
   column.stage || 'Foundation';
@@ -157,6 +174,7 @@ type BoundaryPlan = {
   phase?: number;
   estimated?: boolean;
   estimateReason?: string;
+  estimateFit?: ColumnLapFit;
   rangeLow?: number;
   rangeHigh?: number;
   gap?: number;
@@ -296,6 +314,12 @@ function boundary(
       lap,
       phase: 0,
       estimated: true,
+      estimateFit: {
+        stage: floor.name,
+        lapMm: lap,
+        requiredMm: Math.ceil(envelope),
+        availableMm: Math.max(0, Math.floor(high - low)),
+      },
       estimateReason:
         fitMessage +
         ' BOQ includes main-steel length and stock-rod allowances using quarter-storey starter allowance, formula lap and 1.3× lap staggering. Splice positions remain unresolved; these are quantity allowances, not a fabrication schedule. No couplers are included.',
@@ -462,6 +486,7 @@ export function planColumnStage(
     field: string,
     message: string,
     target = stage,
+    lapFit?: ColumnLapFit,
   ) =>
     issues.push({
       code,
@@ -470,6 +495,7 @@ export function planColumnStage(
       message,
       stage: target,
       column: column.label,
+      ...(lapFit ? { lapFit } : {}),
     });
   const auto = stageColumnAutomatic(input, column);
   const bars = parseColumnBars(column.bars);
@@ -606,16 +632,7 @@ export function planColumnStage(
     );
   const cuts: ColumnCut[] = [];
   const mainNotes: string[] = [];
-  const splices: {
-    stage: string;
-    column: string;
-    batch: number;
-    group: number;
-    startMm: number;
-    endMm: number;
-    areaPercent: number;
-    method: 'overlap' | 'coupler';
-  }[] = [];
+  const splices: ColumnStageSplice[] = [];
   const available = input.stockMm - input.cutLossMm;
   const batches =
     column.count > 1
@@ -657,6 +674,8 @@ export function planColumnStage(
           'info',
           'splice',
           connection.estimateReason,
+          stage,
+          connection.estimateFit,
         );
     const estimated = Boolean(incoming?.estimated || outgoing?.estimated);
     const groupData = groupsFor(column);

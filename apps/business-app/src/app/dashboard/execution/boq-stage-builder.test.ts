@@ -909,11 +909,11 @@ describe('independent column stage editors and actionable checks', () => {
 });
 
 it.each([
-  { unit: 'ft', perPiece: '11.48', total: '68.897638' },
-  { unit: 'm', perPiece: '3.5', total: '21' },
+  { unit: 'ft', perPiece: '11.48', total: '68.897638', lapStart: '2.5' },
+  { unit: 'm', perPiece: '3.5', total: '21', lapStart: '0.762' },
 ] as const)(
   'displays the column cutting schedule in $unit',
-  ({ unit, perPiece, total }) => {
+  ({ unit, perPiece, total, lapStart }) => {
     const html = renderToStaticMarkup(
       createElement(BoqStageBuilder, {
         ...base,
@@ -950,12 +950,28 @@ it.each([
                 mark: 'C1-CUT-PIECES',
               },
             ],
+            columnSplices: [
+              {
+                column: 'C1',
+                stage: 'Ground Floor',
+                batch: 1,
+                group: 1,
+                startMm: 762,
+                endMm: 1371.6,
+                areaPercent: 50,
+                method: 'overlap',
+              },
+            ],
           },
         ],
       }),
     );
     expect(html).toContain('Foundation column bar bending schedule');
     expect(html).toContain('boq-column-cut-table');
+    expect(html).toContain('aria-label="Calculated lap elevations"');
+    expect(html).toContain(
+      `<td data-caption="Start (${unit})">${lapStart}</td>`,
+    );
     expect(html).toContain(
       `<td>C1-CUT-PIECES</td><td data-caption="Dia. (mm)">12</td><td data-caption="Pieces">6</td><td data-caption="Per piece (${unit})">${perPiece}</td><td data-caption="Total (${unit})">${total}</td>`,
     );
@@ -1070,6 +1086,12 @@ it('includes provisional main steel in BOQ totals and distinguishes allowances f
               field: 'splice',
               message:
                 'BOQ includes main steel; splice positions remain unresolved.',
+              lapFit: {
+                stage: 'Ground Floor',
+                lapMm: 1396,
+                requiredMm: 3211,
+                availableMm: 1287,
+              },
             },
           ],
         },
@@ -1080,7 +1102,10 @@ it('includes provisional main steel in BOQ totals and distinguishes allowances f
   expect(html).not.toContain('BOQ calculated — layout notes');
   expect(html).toContain('Foundation column steel quantity allowances');
   expect(html).toContain('Per piece (ft)');
-  expect(html).toContain('BOQ allowance');
+  expect(html).toContain('Estimated length');
+  expect(html).toContain('Splice detail required before cutting');
+  expect(html).toContain('10.53 ft needed, 4.22 ft available');
+  expect(html).not.toContain('Calculated lap elevations');
   expect(html).toContain('<summary>Cut quantities</summary>');
   expect(html).not.toContain('Cutting quantities &amp; formula notes');
   expect(html).not.toContain('Layout calculation details — informational');

@@ -48,6 +48,7 @@ import {
   normalizeColumnCutOverrides,
   planColumnStage,
   type ColumnStageIssue,
+  type ColumnStageSplice,
 } from './column-stage-plan';
 export * from './column-stage-plan';
 import { parseSftEstimate, type SftEstimateDetails } from './sft-quotation';
@@ -120,6 +121,7 @@ export type GeneratedLine = {
   origin: BoqOrigin;
   issues?: ColumnStageIssue[];
   columnCuts?: ColumnCut[];
+  columnSplices?: ColumnStageSplice[];
 };
 
 export type BoqFloor = {
@@ -3790,6 +3792,12 @@ export function generateQuotationBoq(
               .slice(0, 2000),
             issues,
             columnCuts: rows.flatMap((row) => row.cuts),
+            columnSplices: rows.flatMap((row) =>
+              row.cuts.some((cut) => cut.estimated) ||
+              row.issues.some((issue) => issue.code === 'steel_grade')
+                ? []
+                : row.splices.filter((splice) => splice.method === 'overlap'),
+            ),
           },
         });
       }

@@ -144,6 +144,19 @@ describe('explicit overlap and coupler connections', () => {
     expect(message).toContain('combined zone of 3211 mm for 2 groups');
     expect(message).toContain('1287 mm is available');
     expect(message).toContain('effective d = 345 mm');
+    const estimated = planColumnStage(data, data.columns[0]!, {
+      quantityEstimate: true,
+    });
+    expect(estimated.splices).toEqual([]);
+    expect(
+      estimated.issues.find((issue) => issue.code === 'outgoing_lap_estimate')
+        ?.lapFit,
+    ).toEqual({
+      stage: 'Ground Floor',
+      lapMm: 1396,
+      requiredMm: 3211,
+      availableMm: 1287,
+    });
   });
   it('requires the coupler detail, then counts one coupler per connected bar only in the lower stage', () => {
     const data = input([row('Foundation'), row('Ground Floor')]);
@@ -403,6 +416,13 @@ it('retains a full stage cut schedule even when the short notes reach their disp
   });
   const line = result.lines.find((line) => line.kind === 'quote-columns')!;
   expect(line.notes.length).toBeLessThanOrEqual(2000);
+  expect(line.columnSplices).toContainEqual(
+    expect.objectContaining({
+      column: 'C20',
+      stage: 'Ground Floor',
+      method: 'overlap',
+    }),
+  );
   expect(line.columnCuts?.some((cut) => cut.mark.includes(':C20-'))).toBe(true);
   expect(
     line.columnCuts
