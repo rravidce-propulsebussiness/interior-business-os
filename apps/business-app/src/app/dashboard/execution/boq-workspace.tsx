@@ -111,7 +111,7 @@ type Generator = {
 };
 /** Bump when the quotation generator adds or reprices generated lines, so
  * saved BOQs regenerate once on edit (manual items and edits are kept). */
-const BOQ_ENGINE_VERSION = 21;
+const BOQ_ENGINE_VERSION = 22;
 type SavedLine = {
   id: string;
   name: string;
