@@ -2569,7 +2569,7 @@
 }
 .boq-column-rebar-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(3, 115px);
+  grid-template-columns: minmax(0, 1fr) repeat(4, 115px);
   align-items: end;
   gap: 12px;
   padding: 10px 0;
@@ -2631,12 +2631,17 @@
   margin-bottom: 5px;
   line-height: 1.5;
 }
-@container (max-width: 595px) {
+@container (max-width: 720px) {
   .boq-column-rebar-row {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .boq-column-bars {
     grid-column: 1 / -1;
+  }
+}
+@container (max-width: 430px) {
+  .boq-column-rebar-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 850px) {

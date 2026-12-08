@@ -740,7 +740,7 @@ describe('floor-wise column cutting editor', () => {
     expect(html).not.toContain('<summary>Calculation details</summary>');
     expect(html).not.toContain('Linked footing type');
     expect(html).not.toContain('Calculated lap &amp; ring lengths');
-    expect(html).toMatch(/aria-label="Cross-ties per ring"[^>]*value="0"/);
+    expect(html).toMatch(/aria-label="Cross-ties per level"[^>]*value="0"/);
     expect(html).toContain('data-caption="Per piece (ft)">23.84</td>');
     expect(html).toMatch(/boq-volume-qty">0</);
   });
@@ -1151,7 +1151,11 @@ describe('simple column quantity entry', () => {
             {
               ...column,
               heightFeet: 6.25,
-              cutOverrides: { 'B1-G1:16': { count: 7, lengthMm: 3125 } },
+              ringsPerLevel: 2,
+              cutOverrides: {
+                'B1-G1:16': { count: 7, lengthMm: 3125 },
+                'B1-R2:8': { lengthMm: 800 },
+              },
             },
           ],
           footings: [footing],
@@ -1181,6 +1185,13 @@ describe('simple column quantity entry', () => {
                 count: 6,
                 mark: 'Foundation:C1-C14-B1-G1',
               },
+              {
+                stage: 0,
+                diameter: 8,
+                lengthMm: 1000,
+                count: 14,
+                mark: 'Foundation:C1-C14-B1-R2',
+              },
             ],
           },
         ],
@@ -1190,10 +1201,15 @@ describe('simple column quantity entry', () => {
       /aria-label="C1-C14 column height \(m\)"[^>]*value="1.905"/,
     );
     expect(html).toMatch(
-      /aria-label="Foundation:C1-C14-B1-G1 Ø16 pieces"[^>]*value="7"/,
+      /aria-label="C1-C14 · Main bars · Splice group 1 · Batch 1 Ø16 pieces"[^>]*value="7"/,
     );
     expect(html).toMatch(
-      /aria-label="Foundation:C1-C14-B1-G1 Ø16 per piece \(m\)"[^>]*value="3.125"/,
+      /aria-label="C1-C14 · Main bars · Splice group 1 · Batch 1 Ø16 per piece \(m\)"[^>]*value="3.125"/,
+    );
+    expect(html).not.toContain('Foundation:C1-C14-B1-G1');
+    expect(html).toContain('<option value="2" selected="">2 rings</option>');
+    expect(html).toMatch(
+      /aria-label="C1-C14 · Ring 2 · Batch 1 Ø8 per piece \(m\)"[^>]*value="0.8"/,
     );
     expect(html).toContain('data-caption="Total (m)">21.875</td>');
     expect(html).toContain('Cut total: 21.875 m · 34.57 kg');
@@ -1232,7 +1248,7 @@ describe('simple column quantity entry', () => {
     expect(card).toContain('C1-C14 reinforcement set 1 bar diameter');
     expect(card).toContain('C1-C14 reinforcement set 2 bar diameter');
     expect(card).toContain('Ring spacing');
-    expect(card).toMatch(/aria-label="Cross-ties per ring"[^>]*value="2"/);
+    expect(card).toMatch(/aria-label="Cross-ties per level"[^>]*value="2"/);
     expect(card).toMatch(
       /aria-label="C1-C14 column height \(ft\)"[^>]*placeholder="Auto: 6"/,
     );

@@ -81,7 +81,7 @@ export function stageColumnAutomatic(
   return auto;
 }
 export const BOQ_COLUMN_STOCK_MM = 12000;
-const columnCutKeyPattern = /^B[12]-(?:G\d+|R|X):\d+$/;
+const columnCutKeyPattern = /^B[12]-(?:G\d+|R2?|X):\d+$/;
 
 export function columnCutKey(cut: ColumnCut, column: DesignColumnType) {
   const prefix = `${columnStageName(column)}:${column.label}-`;
@@ -764,6 +764,7 @@ export function planColumnStage(
           coverMm: input.settings.coverColumnMm || input.settings.coverMm,
           ringDia: column.tieDia,
           ringSpacingMm: column.tieSpacingIn * 25.4,
+          ringsPerLevel: column.ringsPerLevel,
           enteredRingSpacing: true,
           lapMm: auto.resolved.lapMm ?? 0,
           stockMm: input.stockMm,
@@ -796,7 +797,7 @@ export function planColumnStage(
     ? cuts.filter(
         (c) =>
           !mainDias.has(c.diameter) ||
-          c.mark.endsWith('-R') ||
+          /-R2?$/.test(c.mark) ||
           c.mark.endsWith('-X'),
       )
     : cuts;
