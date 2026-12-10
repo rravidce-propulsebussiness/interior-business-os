@@ -70,6 +70,34 @@ select private.gst_assert(
  'interstate service invoice calculates IGST');
 
 select public.gst_document_save('dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+ '{"kind":"sales_invoice","documentType":"bill_of_supply","date":"2026-10-11",
+ "partyName":"Individual Home Owner","partyAddress":"Hyderabad","partyGstin":"",
+ "partyState":"36","placeOfSupply":"36","deliveryAddress":"","reverseCharge":false,
+ "taxTreatment":"exempt","itcEligibility":"not_applicable",
+ "exemptionCode":"pure_labour_single_residential_entry_11",
+ "notes":"Entry 11 declaration retained with contract",
+ "lines":[{"description":"Pure labour for new stand-alone residence","hsnSac":"9954",
+ "unit":"service","quantity":1,"unitPrice":100000,"discount":0,"gstRate":0}]}'::jsonb)
+ as exempt_labour_invoice \gset
+select public.gst_document_finalize('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'exempt_labour_invoice',1);
+select private.gst_assert(
+ public.gst_document('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'exempt_labour_invoice')->>'exemptionCode'=
+   'pure_labour_single_residential_entry_11'
+ and (public.gst_document('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'exempt_labour_invoice')->>'total')::numeric=100000
+ and (public.gst_document('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'exempt_labour_invoice')->>'cgst')::numeric=0,
+ 'qualifying pure-labour single-residence bill is automatically recorded as exempt');
+select private.gst_invalid(
+ $$select public.gst_document_save('dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+ '{"kind":"sales_invoice","documentType":"bill_of_supply","date":"2026-10-11",
+ "partyName":"Invalid Exemption","partyAddress":"Hyderabad","partyGstin":"",
+ "partyState":"36","placeOfSupply":"36","deliveryAddress":"","reverseCharge":false,
+ "taxTreatment":"exempt","itcEligibility":"not_applicable",
+ "exemptionCode":"pure_labour_single_residential_entry_11","notes":"",
+ "lines":[{"description":"Material supply","hsnSac":"4412","unit":"sheet",
+ "quantity":1,"unitPrice":1000,"discount":0,"gstRate":0}]}'::jsonb)$$,
+ 'pure-labour exemption rejects non-construction-service HSN lines');
+
+select public.gst_document_save('dddddddd-dddd-4ddd-8ddd-dddddddddddd',
  '{"kind":"purchase_bill","number":"VEND-123","documentType":"tax_invoice","date":"2026-10-09",
  "partyName":"Supplier Ltd","partyAddress":"Bengaluru","partyGstin":"29ABCDE1234F1Z5",
  "partyState":"29","placeOfSupply":"36","reverseCharge":false,"notes":"Supplier original retained",
@@ -81,7 +109,7 @@ select private.gst_assert(
  = (public.gst_document_layout('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'first_invoice')->'config'),
  'issued sales invoice and recorded supplier bill share one global design');
 select private.gst_assert(
- jsonb_array_length(public.gst_filing_workpaper('dddddddd-dddd-4ddd-8ddd-dddddddddddd','2026-10-01','2026-10-31','sales_invoice'))=1
+ jsonb_array_length(public.gst_filing_workpaper('dddddddd-dddd-4ddd-8ddd-dddddddddddd','2026-10-01','2026-10-31','sales_invoice'))=2
  and jsonb_array_length(public.gst_filing_workpaper('dddddddd-dddd-4ddd-8ddd-dddddddddddd','2026-10-01','2026-10-31','purchase_bill'))=1,
  'filing reports include finalized bills and exclude unissued drafts');
 select private.gst_assert(

@@ -15,6 +15,7 @@ const sample: GstFilingDocument = {
   supplierGstin: '36PQRST1234F1Z5',
   reverseCharge: false,
   taxTreatment: 'taxable',
+  exemptionCode: null,
   itcEligibility: 'not_applicable',
   gstr2bStatus: 'not_applicable',
   gstr2bPeriod: null,

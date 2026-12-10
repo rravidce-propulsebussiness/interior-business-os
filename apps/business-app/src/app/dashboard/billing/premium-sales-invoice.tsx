@@ -107,13 +107,15 @@ export function PremiumSalesInvoice({
       (profile.gstin ? 'tax_invoice' : 'commercial_invoice'),
   );
   const [nonGstReason, setNonGstReason] = useState(
-    existing?.taxTreatment === 'nil_rated'
-      ? 'nil_rated'
-      : existing?.documentType === 'bill_of_supply'
-        ? 'exempt'
-        : profile.gstin
-          ? 'non_taxable'
-          : 'unregistered',
+    existing?.exemptionCode === 'pure_labour_single_residential_entry_11'
+      ? 'pure_labour_single_residential'
+      : existing?.taxTreatment === 'nil_rated'
+        ? 'nil_rated'
+        : existing?.documentType === 'bill_of_supply'
+          ? 'exempt'
+          : profile.gstin
+            ? 'non_taxable'
+            : 'unregistered',
   );
   const [allowPartialStage, setAllowPartialStage] = useState(false);
   const [date, setDate] = useState(existing?.date ?? dateIndia());
@@ -660,11 +662,26 @@ export function PremiumSalesInvoice({
                   <select
                     aria-label="Non-GST reason"
                     value={nonGstReason}
-                    onChange={(event) => setNonGstReason(event.target.value)}
+                    onChange={(event) => {
+                      const reason = event.target.value;
+                      setNonGstReason(reason);
+                      if (reason === 'pure_labour_single_residential')
+                        setLines((current) =>
+                          current.map((line) => ({
+                            ...line,
+                            hsnSac: line.hsnSac.startsWith('9954')
+                              ? line.hsnSac
+                              : '9954',
+                          })),
+                        );
+                    }}
                   >
                     {type === 'bill_of_supply' ? (
                       <>
                         <option value="exempt">GST-exempt supply</option>
+                        <option value="pure_labour_single_residential">
+                          Pure labour · stand-alone single residential unit
+                        </option>
                         <option value="nil_rated">Nil-rated supply (0%)</option>
                         <option value="composition">
                           Supplier under composition scheme
@@ -685,6 +702,41 @@ export function PremiumSalesInvoice({
                   Non-GST billing is only for qualifying supplies; taxable
                   supplies of GST-registered businesses require GST invoices.
                 </p>
+                {type === 'bill_of_supply' &&
+                  nonGstReason === 'pure_labour_single_residential' && (
+                    <div className="psi-field sm:col-span-2">
+                      <strong>Entry 11 exemption declaration</strong>
+                      <label className="psi-toggle">
+                        <input
+                          required
+                          type="checkbox"
+                          name="pureLabourNoMaterials"
+                          value="true"
+                        />{' '}
+                        This contract supplies labour only. Our company supplies
+                        no goods or construction materials.
+                      </label>
+                      <label className="psi-toggle">
+                        <input
+                          required
+                          type="checkbox"
+                          name="pureLabourSingleResidence"
+                          value="true"
+                        />{' '}
+                        The work is original construction, erection,
+                        commissioning or installation for one self-contained
+                        residential unit, not an apartment or residential
+                        complex.
+                      </label>
+                      <p className="psi-hint">
+                        The bill will use SAC 9954, charge zero GST, record the
+                        exemption declaration and report the value as exempt
+                        outward supply. Repairs, interiors, commercial work,
+                        residential complexes or contracts containing materials
+                        must not use this option.
+                      </p>
+                    </div>
+                  )}
               </div>
             )}
             {type === 'tax_invoice' && (

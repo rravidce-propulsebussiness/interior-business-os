@@ -15,6 +15,7 @@ const document: GstFilingDocument = {
   supplierGstin: '36PQRST1234F1Z5',
   reverseCharge: false,
   taxTreatment: 'taxable',
+  exemptionCode: null,
   itcEligibility: 'not_applicable',
   gstr2bStatus: 'not_applicable',
   gstr2bPeriod: null,
@@ -76,5 +77,32 @@ describe('GSTR-1 offline upload JSON', () => {
     ]);
     expect(result.errors.join(' ')).toMatch(/GSTIN/);
     expect(result.errors.join(' ')).toMatch(/HSN/);
+  });
+  it('reports a pure-labour residential bill as exempt outward supply', () => {
+    const exempt = {
+      ...document,
+      documentType: 'bill_of_supply' as const,
+      partyGstin: null,
+      taxTreatment: 'exempt' as const,
+      exemptionCode: 'pure_labour_single_residential_entry_11' as const,
+      taxable: 1000,
+      cgst: 0,
+      sgst: 0,
+      total: 1000,
+      lines: [
+        {
+          ...document.lines[0]!,
+          hsnSac: '9954',
+          gstRate: 0,
+          taxable: 1000,
+          cgst: 0,
+          sgst: 0,
+          total: 1000,
+        },
+      ],
+    };
+    const json = buildGstr1Json(profile, turnover, [exempt], '2026-12');
+    expect(json.exemp.exptd_supplies.intra_unreg).toBe(1000);
+    expect(json.b2b).toHaveLength(0);
   });
 });

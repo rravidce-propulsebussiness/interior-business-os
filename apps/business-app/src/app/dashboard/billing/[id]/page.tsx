@@ -173,6 +173,13 @@ export default async function GstDocumentDetail({
             <p className="mt-2 text-sm text-slate-600">
               Number: {doc.number ?? 'Assigned when issued'}
             </p>
+            {doc.exemptionCode ===
+              'pure_labour_single_residential_entry_11' && (
+              <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-semibold text-emerald-800">
+                GST exempt · Pure-labour original works for one stand-alone
+                residential unit · Entry 11, Notification 12/2017-CT (Rate)
+              </p>
+            )}
             {layout?.subtitle && (
               <p className="mt-2 text-sm text-slate-500">{layout.subtitle}</p>
             )}

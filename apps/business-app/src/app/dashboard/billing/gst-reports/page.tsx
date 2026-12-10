@@ -368,8 +368,11 @@ export default async function GstReports({
             Customer invoices create outward GST. Registered supplier tax
             invoices may create ITC after GSTR-2B matching. A non-GST carpenter
             bill records cost with no credit. Employee salary or daily wages go
-            to Payroll/Labour and never to the GST purchase register. Reverse
-            charge is shown as cash payable for review.
+            to Payroll/Labour and never to the GST purchase register. A
+            customer-facing pure-labour bill is exempt only for original work on
+            one stand-alone residential unit, with no contractor-supplied
+            material and a saved Entry 11 declaration. Reverse charge is shown
+            as cash payable for review.
           </p>
         </div>
       </section>

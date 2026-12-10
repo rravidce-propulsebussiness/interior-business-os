@@ -13,6 +13,7 @@ export type GstTaxTreatment =
   | 'composition_purchase'
   | 'exempt_purchase'
   | 'reverse_charge';
+export type GstExemptionCode = 'pure_labour_single_residential_entry_11';
 export type GstItcEligibility =
   'not_applicable' | 'pending' | 'eligible' | 'ineligible' | 'blocked';
 export type Gstr2bStatus =

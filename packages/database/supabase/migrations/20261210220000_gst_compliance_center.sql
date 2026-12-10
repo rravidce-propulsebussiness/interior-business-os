@@ -8,6 +8,10 @@ create table private.gst_document_compliance (
  tax_treatment text not null check(tax_treatment in (
    'taxable','exempt','nil_rated','non_gst','registered_purchase',
    'unregistered_purchase','composition_purchase','exempt_purchase','reverse_charge')),
+ exemption_code text check(exemption_code is null or
+   exemption_code='pure_labour_single_residential_entry_11'),
+ exemption_confirmed_at timestamptz,
+ exemption_confirmed_by uuid references public.profiles(id),
  itc_eligibility text not null default 'not_applicable' check(itc_eligibility in (
    'not_applicable','pending','eligible','ineligible','blocked')),
  gstr2b_status text not null default 'not_applicable' check(gstr2b_status in (
@@ -110,7 +114,7 @@ create function public.gst_document_save(p_org uuid,p_input jsonb)
 returns uuid language plpgsql security definer set search_path='' as $fn$
 declare
  v_id uuid;d private.gst_business_documents;
- v_tax text;v_itc text;v_gstr2b text;
+ v_tax text;v_itc text;v_gstr2b text;v_exemption text;
  v_clean jsonb;
  v_line jsonb;v_lines jsonb='[]'::jsonb;v_line_tax numeric;
  v_cgst numeric=0;v_sgst numeric=0;v_igst numeric=0;
@@ -119,11 +123,12 @@ begin
     or (p_input-array[
       'id','version','kind','number','documentType','date','dueDate','partyName',
       'partyAddress','partyGstin','partyState','placeOfSupply','deliveryAddress',
-      'reverseCharge','notes','lines','marketplaceOrderId','taxTreatment','itcEligibility'
+      'reverseCharge','notes','lines','marketplaceOrderId','taxTreatment','itcEligibility',
+      'exemptionCode'
     ])<>'{}'::jsonb then
    raise exception 'Invalid GST compliance payload' using errcode='22023';
  end if;
- v_clean=p_input-'taxTreatment'-'itcEligibility';
+ v_clean=p_input-'taxTreatment'-'itcEligibility'-'exemptionCode';
  v_id=public.gst_document_save_base(p_org,v_clean);
  select * into d from private.gst_business_documents
  where id=v_id and organization_id=p_org;
@@ -152,6 +157,7 @@ begin
 
  v_tax=nullif(p_input->>'taxTreatment','');
  v_itc=coalesce(nullif(p_input->>'itcEligibility',''),'not_applicable');
+ v_exemption=nullif(p_input->>'exemptionCode','');
  if d.kind='sales_invoice' then
    v_tax=coalesce(v_tax,case d.document_type
      when 'tax_invoice' then 'taxable'
@@ -165,8 +171,23 @@ begin
       or (d.document_type<>'tax_invoice' and (d.cgst+d.sgst+d.igst)<>0) then
      raise exception 'Invalid sales GST treatment' using errcode='22023';
    end if;
+   if v_exemption is not null and v_exemption<>'pure_labour_single_residential_entry_11' then
+     raise exception 'Unknown GST exemption' using errcode='22023';end if;
+   if v_exemption='pure_labour_single_residential_entry_11' and
+      (v_tax<>'exempt' or d.document_type<>'bill_of_supply' or d.reverse_charge
+       or exists(select 1 from jsonb_array_elements(d.lines) l
+         where coalesce(l->>'hsnSac','') !~ '^9954')) then
+     raise exception 'Pure-labour residential exemption requires a zero-tax 9954 bill of supply'
+       using errcode='22023';
+   end if;
+   if v_exemption is null and p_input ? 'exemptionCode' and
+      coalesce(p_input->>'exemptionCode','')<>'' then
+     raise exception 'Invalid GST exemption' using errcode='22023';end if;
    v_gstr2b='not_applicable';
  else
+   if v_exemption is not null then
+     raise exception 'Purchase bills cannot declare an outward-supply exemption'
+       using errcode='22023';end if;
    v_tax=coalesce(v_tax,case
      when d.reverse_charge then 'reverse_charge'
      when d.document_type='tax_invoice' and d.party_gstin is not null then 'registered_purchase'
@@ -206,10 +227,16 @@ begin
  end if;
 
  insert into private.gst_document_compliance(
-  document_id,organization_id,tax_treatment,itc_eligibility,gstr2b_status)
- values(v_id,p_org,v_tax,v_itc,v_gstr2b)
+  document_id,organization_id,tax_treatment,exemption_code,
+  exemption_confirmed_at,exemption_confirmed_by,itc_eligibility,gstr2b_status)
+ values(v_id,p_org,v_tax,v_exemption,
+  case when v_exemption is null then null else now() end,
+  case when v_exemption is null then null else auth.uid() end,v_itc,v_gstr2b)
  on conflict(document_id) do update set
   tax_treatment=excluded.tax_treatment,
+  exemption_code=excluded.exemption_code,
+  exemption_confirmed_at=excluded.exemption_confirmed_at,
+  exemption_confirmed_by=excluded.exemption_confirmed_by,
   itc_eligibility=excluded.itc_eligibility,
   gstr2b_status=case
    when private.gst_document_compliance.tax_treatment=excluded.tax_treatment
@@ -239,6 +266,7 @@ begin
    'subtotal',d.subtotal,'discount',d.discount,'taxable',d.taxable,
    'cgst',d.cgst,'sgst',d.sgst,'igst',d.igst,'total',d.total,'version',d.version,
    'taxTreatment',c.tax_treatment,'itcEligibility',c.itc_eligibility,
+   'exemptionCode',c.exemption_code,'exemptionConfirmedAt',c.exemption_confirmed_at,
    'gstr2bStatus',c.gstr2b_status,'gstr2bPeriod',c.gstr2b_period,
    'itcPeriod',c.itc_period,
    'marketplaceOrderId',d.marketplace_order_id,
@@ -270,6 +298,7 @@ begin
      'partyName',d.party_name,'partyGstin',d.party_gstin,'partyState',d.party_state_code,
      'supplierName',d.snapshot#>>'{issuer,name}','supplierGstin',d.snapshot#>>'{issuer,gstin}',
      'reverseCharge',d.reverse_charge,'taxTreatment',c.tax_treatment,
+     'exemptionCode',c.exemption_code,
      'itcEligibility',c.itc_eligibility,'gstr2bStatus',c.gstr2b_status,
      'gstr2bPeriod',c.gstr2b_period,'itcPeriod',c.itc_period,
      'taxable',d.taxable,'cgst',d.cgst,'sgst',d.sgst,'igst',d.igst,

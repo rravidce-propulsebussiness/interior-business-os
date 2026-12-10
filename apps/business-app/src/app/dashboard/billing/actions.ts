@@ -11,6 +11,11 @@ import {
 import { idSchema, safeFailure, DomainError } from '@business-os/shared';
 import { createGstTemplatesRepository } from '@business-os/database/gst-templates';
 import { invoiceStageChoices } from './stage-choices';
+import {
+  pureLabourResidentialExemptionCode,
+  pureLabourResidentialExemptionNote,
+  qualifiesForPureLabourResidentialExemption,
+} from './labour-exemption';
 
 type State = { message: string };
 const gstin = z.union([
@@ -163,6 +168,20 @@ export async function saveGstDocument(form: FormData) {
     // documents must have a qualifying category, independently validated.
     const reason = String(form.get('nonGstReason') ?? '');
     if (input.kind === 'sales_invoice') {
+      const pureLabourExemption = reason === 'pure_labour_single_residential';
+      if (
+        pureLabourExemption &&
+        !qualifiesForPureLabourResidentialExemption({
+          reason,
+          noMaterialsConfirmed: form.get('pureLabourNoMaterials') === 'true',
+          singleResidenceConfirmed:
+            form.get('pureLabourSingleResidence') === 'true',
+          lines: input.lines,
+        })
+      )
+        throw new DomainError('VALIDATION_FAILED');
+      if (pureLabourExemption)
+        input.exemptionCode = pureLabourResidentialExemptionCode;
       input.taxTreatment =
         input.documentType === 'tax_invoice'
           ? 'taxable'
@@ -177,7 +196,12 @@ export async function saveGstDocument(form: FormData) {
       if (
         input.documentType === 'bill_of_supply' &&
         (!profile?.gstin ||
-          !['exempt', 'nil_rated', 'composition'].includes(reason))
+          ![
+            'exempt',
+            'nil_rated',
+            'composition',
+            'pure_labour_single_residential',
+          ].includes(reason))
       )
         throw new DomainError('VALIDATION_FAILED');
       if (
@@ -193,10 +217,15 @@ export async function saveGstDocument(form: FormData) {
       if (input.documentType !== 'tax_invoice') {
         // Keep the classification on the saved document for future audit.
         const nl = String.fromCharCode(10);
-        const clean = input.notes.startsWith('Non-GST category: ')
-          ? input.notes.substring(input.notes.indexOf(nl) + 1)
-          : input.notes;
-        const memo = 'Non-GST category: ' + reason + nl + clean;
+        const clean =
+          input.notes.startsWith('Non-GST category: ') ||
+          input.notes.startsWith(pureLabourResidentialExemptionNote)
+            ? input.notes.substring(input.notes.indexOf(nl) + 1)
+            : input.notes;
+        const category = pureLabourExemption
+          ? pureLabourResidentialExemptionNote
+          : 'Non-GST category: ' + reason;
+        const memo = category + nl + clean;
         if (memo.length > 3000) throw new DomainError('VALIDATION_FAILED');
         input.notes = memo;
       }

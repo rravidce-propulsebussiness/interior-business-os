@@ -4,6 +4,7 @@ import { DomainError } from '@business-os/shared';
 import type { Database } from './generated/database.types';
 import type {
   GstItcEligibility,
+  GstExemptionCode,
   GstTaxTreatment,
   Gstr2bStatus,
 } from './gst-compliance';
@@ -49,6 +50,7 @@ export type GstDocumentInput = {
   marketplaceOrderId?: string;
   taxTreatment?: GstTaxTreatment;
   itcEligibility?: GstItcEligibility;
+  exemptionCode?: GstExemptionCode;
 };
 export type GstDocumentRow = {
   id: string;
@@ -86,6 +88,8 @@ export type GstDocument = Omit<
   snapshot: Record<string, unknown> | null;
   taxTreatment: GstTaxTreatment;
   itcEligibility: GstItcEligibility;
+  exemptionCode: GstExemptionCode | null;
+  exemptionConfirmedAt: string | null;
   gstr2bStatus: Gstr2bStatus;
   gstr2bPeriod: string | null;
   itcPeriod: string | null;

@@ -4,6 +4,7 @@ import { DomainError } from '@business-os/shared';
 import type { Database } from './generated/database.types';
 import type {
   GstItcEligibility,
+  GstExemptionCode,
   GstTaxTreatment,
   Gstr2bStatus,
 } from './gst-compliance';
@@ -61,6 +62,7 @@ export type GstFilingDocument = {
   reverseCharge: boolean;
   taxTreatment: GstTaxTreatment;
   itcEligibility: GstItcEligibility;
+  exemptionCode: GstExemptionCode | null;
   gstr2bStatus: Gstr2bStatus;
   gstr2bPeriod: string | null;
   itcPeriod: string | null;
