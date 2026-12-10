@@ -1,6 +1,15 @@
 import Link from 'next/link';
 import { activeOrganization, pageServices } from '@business-os/auth/server';
+import { createGstRepository } from '@business-os/database/gst';
+import { createGstComplianceRepository } from '@business-os/database/gst-compliance';
 import { createGstTemplatesRepository } from '@business-os/database/gst-templates';
+import { ActionForm } from '@business-os/ui/action-form';
+import {
+  importGstr2b,
+  markGstPeriodFiled,
+  saveGstComplianceSettings,
+} from './actions';
+import { gstr1Readiness } from './gstr1-json';
 import {
   EmptyState,
   PremiumIcon,
@@ -10,95 +19,102 @@ import {
 } from '../../premium-page';
 
 export const dynamic = 'force-dynamic';
-
 const money = (value: number) =>
-  new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(
-    value,
-  );
-
-function currentMonthIndia() {
-  const parts = new Intl.DateTimeFormat('en', {
+  new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 2,
+  }).format(Number(value));
+function indiaMonth() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',
     year: 'numeric',
     month: '2-digit',
-    day: '2-digit',
   }).formatToParts(new Date());
-  const get = (type: string) =>
-    parts.find((part) => part.type === type)?.value ?? '01';
-  const year = get('year'),
-    month = get('month');
+  const get = (name: string) =>
+    parts.find((part) => part.type === name)?.value ?? '01';
+  return `${get('year')}-${get('month')}`;
+}
+function period(value: string) {
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(value) ? value : indiaMonth();
+  const [year, number] = month.split('-').map(Number);
   return {
-    from: year + '-' + month + '-01',
-    to: year + '-' + month + '-' + get('day'),
+    month,
+    from: month + '-01',
+    to: new Date(Date.UTC(year!, number!, 0)).toISOString().slice(0, 10),
   };
 }
 
 export default async function GstReports({
   searchParams,
 }: {
-  searchParams: Promise<{ from?: string; to?: string }>;
+  searchParams: Promise<{ month?: string }>;
 }) {
-  const ctx = await activeOrganization();
-  if (!ctx) {
+  const context = await activeOrganization();
+  if (!context)
     return (
       <PremiumPage narrow>
         <div className="bos-panel">
           <EmptyState
             icon="building"
             title="Select a company workspace"
-            description="Select a company workspace before accessing GST reports."
-            action={
-              <Link href="/dashboard" className="bos-btn bos-btn-primary">
-                Dashboard
-              </Link>
-            }
+            description="Select a company workspace before accessing GST compliance."
+            action={<Link href="/dashboard">Dashboard</Link>}
           />
         </div>
       </PremiumPage>
     );
-  }
   const { authorization, client } = await pageServices();
-  await authorization.requirePermission(ctx.organizationId, 'invoice.view');
-  const { from: start, to: finish } = currentMonthIndia();
-  const params = await searchParams;
-  const from = params.from ?? start;
-  const to = params.to ?? finish;
-  const date = /^\d{4}-\d{2}-\d{2}$/;
-  const invalid =
-    !date.test(from) ||
-    !date.test(to) ||
-    Number.isNaN(Date.parse(from)) ||
-    Number.isNaN(Date.parse(to)) ||
-    new Date(from).toISOString().slice(0, 10) !== from ||
-    new Date(to).toISOString().slice(0, 10) !== to ||
-    from > to ||
-    Number(new Date(to)) - Number(new Date(from)) > 366 * 86400000;
-  const repo = createGstTemplatesRepository(client);
-  let sales: Awaited<ReturnType<typeof repo.filingRows>> = [];
-  let purchases: Awaited<ReturnType<typeof repo.filingRows>> = [];
-  let issue = '';
-  if (!invalid) {
-    try {
-      [sales, purchases] = await Promise.all([
-        repo.filingRows(ctx.organizationId, from, to, 'sales_invoice'),
-        repo.filingRows(ctx.organizationId, from, to, 'purchase_bill'),
-      ]);
-    } catch {
-      issue =
-        'Unable to load this period. For busy periods, select a shorter date range.';
-    }
-  }
-  const qs = (
-    kind: 'sales_invoice' | 'purchase_bill',
-    format: 'summary' | 'items',
-  ) =>
+  await authorization.requirePermission(context.organizationId, 'invoice.view');
+  const selected = period((await searchParams).month ?? '');
+  const templates = createGstTemplatesRepository(client);
+  const compliance = createGstComplianceRepository(client);
+  const [profile, settings, turnover, preview, sales, purchases] =
+    await Promise.all([
+      createGstRepository(client).profile(context.organizationId),
+      compliance.settings(context.organizationId),
+      compliance.turnover(context.organizationId, selected.from),
+      compliance.preview(context.organizationId, selected.from),
+      templates.filingRows(
+        context.organizationId,
+        selected.from,
+        selected.to,
+        'sales_invoice',
+      ),
+      templates.filingRows(
+        context.organizationId,
+        selected.from,
+        selected.to,
+        'purchase_bill',
+      ),
+    ]);
+  const canManage = context.grants.some(
+    (grant) =>
+      grant.scope.kind === 'organization' &&
+      grant.permission === 'billing.manage',
+  );
+  const readiness = gstr1Readiness(profile, settings, sales);
+  const matched = purchases.filter(
+    (row) => row.gstr2bStatus === 'matched',
+  ).length;
+  const mismatch = purchases.filter(
+    (row) => row.gstr2bStatus === 'mismatch',
+  ).length;
+  const missing = purchases.filter(
+    (row) => row.gstr2bStatus === 'missing',
+  ).length;
+  const pending = purchases.filter(
+    (row) => row.itcEligibility === 'pending',
+  ).length;
+  const exportUrl = (kind: 'sales_invoice' | 'purchase_bill') =>
     '/dashboard/billing/gst-reports/export?' +
-    new URLSearchParams({ from, to, kind, format }).toString();
-  const total = (
-    rows: typeof sales,
-    key: 'taxable' | 'cgst' | 'sgst' | 'igst' | 'total',
-  ) => rows.reduce((sum, row) => sum + Number(row[key]), 0);
-  const ready = !invalid && !issue;
+    new URLSearchParams({
+      from: selected.from,
+      to: selected.to,
+      kind,
+      format: 'summary',
+    });
+
   return (
     <PremiumPage>
       <nav aria-label="Breadcrumb" className="bos-crumbs">
@@ -107,165 +123,253 @@ export default async function GstReports({
             <Link href="/dashboard/finance">Finance</Link>
           </li>
           <li>
-            <Link href="/dashboard/finance?tab=gst">GST</Link>
-          </li>
-          <li>
-            <span aria-current="page">Filing workpapers</span>
+            <span aria-current="page">GST compliance</span>
           </li>
         </ol>
       </nav>
       <header className="bos-hero">
-        <span className="bos-eyebrow">India GST · Filing preparation</span>
+        <span className="bos-eyebrow">India GST · monthly control center</span>
         <div className="bos-hero-row">
           <div>
-            <h1>GST filing workpapers</h1>
+            <h1>GST compliance center</h1>
             <p>
-              Export finalized sales and recorded supplier bills into consistent
-              Excel-compatible CSVs. Your accountant can use these to prepare
-              GSTR-1/3B summaries and compare purchases with GSTR-2B. This is
-              not GSTN filing or automatic input tax-credit eligibility
-              verification.
+              Prepare GSTR-1 upload JSON, reconcile supplier invoices with
+              GSTR-2B, and estimate GST payable after eligible input credit.
+              Final review, payment and filing remain on the GST portal.
             </p>
           </div>
-          <Link
-            href="/dashboard/finance?tab=gst"
+          <a
             className="bos-btn bos-btn-light"
+            href="https://services.gst.gov.in/services/login"
+            target="_blank"
+            rel="noreferrer"
           >
-            <PremiumIcon name="back" size={16} />
-            Back to Finance
-          </Link>
+            Open GST portal ↗
+          </a>
         </div>
       </header>
-      <form
-        action="/dashboard/billing/gst-reports"
-        method="get"
-        className="bos-toolbar"
-        aria-label="Filing period"
-      >
+      <form method="get" className="bos-toolbar" aria-label="GST month">
         <label className="bos-field">
-          From date
-          <input name="from" required type="date" defaultValue={from} />
+          Return month
+          <input
+            name="month"
+            type="month"
+            required
+            defaultValue={selected.month}
+          />
         </label>
-        <label className="bos-field">
-          Through date
-          <input name="to" required type="date" defaultValue={to} />
-        </label>
-        <button type="submit" className="bos-btn bos-btn-primary">
-          <PremiumIcon name="calendar" size={15} />
-          Apply period
+        <button className="bos-btn bos-btn-primary" type="submit">
+          <PremiumIcon name="calendar" size={15} /> View month
         </button>
       </form>
-      {(invalid || issue) && (
-        <p role="alert" className="bos-alert">
-          {invalid
-            ? 'Enter real dates in order, with a range of 366 days or less.'
-            : issue}
-        </p>
-      )}
-      {ready && (
-        <>
-          <section aria-label="GST report totals">
-            <StatGrid>
-              <StatCard
-                icon="file"
-                label="Issued sales invoices"
-                value={String(sales.length)}
-                hint="Sales register, final invoices only"
-              />
-              <StatCard
-                icon="rupee"
-                tone="burgundy"
-                label="Output GST on sales"
-                value={money(
-                  total(sales, 'cgst') +
-                    total(sales, 'sgst') +
-                    total(sales, 'igst'),
-                )}
-                hint="Before adjustments or return reconciliation"
-              />
-              <StatCard
-                icon="cart"
-                tone="blue"
-                label="Recorded purchase bills"
-                value={String(purchases.length)}
-                hint="Supplier bills for reconciliation"
-              />
-            </StatGrid>
-          </section>
-          <section className="bos-grid-2">
-            <article className="bos-panel bos-register">
-              <span className="bos-icon-tile bos-tone-orange">
-                <PremiumIcon name="file" size={20} />
-              </span>
-              <h2>Sales filing register</h2>
+      <section aria-label="GST return estimate">
+        <StatGrid>
+          <StatCard
+            icon="rupee"
+            label="Output GST"
+            value={money(preview.outputTax)}
+            hint="Issued taxable sales"
+          />
+          <StatCard
+            icon="shield"
+            tone="blue"
+            label="Eligible ITC"
+            value={money(preview.eligibleItc)}
+            hint={`Opening credit ${money(preview.openingItc)}`}
+          />
+          <StatCard
+            icon="file"
+            tone="burgundy"
+            label="Estimated cash payable"
+            value={money(preview.cashPayable)}
+            hint={`Includes RCM cash ${money(preview.reverseChargeCash)}`}
+          />
+        </StatGrid>
+      </section>
+
+      <section className="bos-grid-2">
+        <article className="bos-panel bos-register">
+          <span className="bos-icon-tile bos-tone-orange">
+            <PremiumIcon name="file" size={20} />
+          </span>
+          <h2>1. GSTR-1 outward supplies</h2>
+          <p>
+            {sales.length} issued documents · taxable turnover{' '}
+            <strong>{money(preview.taxableTurnover)}</strong>. Exempt, nil-rated
+            and non-GST supplies are reported separately and do not make this a
+            Nil return.
+          </p>
+          {readiness.errors.length ? (
+            <div className="bos-alert" role="alert">
+              <strong>Fix before download:</strong>
+              <ul>
+                {readiness.errors.slice(0, 8).map((issue) => (
+                  <li key={issue}>{issue}</li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <p className="bos-register-total">
+              JSON validation <strong>Ready</strong>
+            </p>
+          )}
+          <div className="bos-register-actions">
+            {readiness.errors.length === 0 && (
+              <a
+                className="bos-btn bos-btn-primary"
+                href={`/dashboard/billing/gst-reports/gstr1-json?month=${selected.month}`}
+              >
+                <PremiumIcon name="download" size={15} /> Download GSTR-1 JSON
+              </a>
+            )}
+            <a
+              className="bos-btn bos-btn-secondary"
+              href={exportUrl('sales_invoice')}
+            >
+              Sales review CSV
+            </a>
+          </div>
+        </article>
+        <article className="bos-panel bos-register">
+          <span className="bos-icon-tile bos-tone-blue">
+            <PremiumIcon name="cart" size={20} />
+          </span>
+          <h2>2. GSTR-2B purchase matching</h2>
+          <p>
+            {purchases.length} recorded bills · {matched} matched · {mismatch}{' '}
+            mismatch · {missing} missing · {pending} pending. Only matched,
+            eligible supplier GST reduces normal output liability.
+          </p>
+          <p className="bos-register-total">
+            Pending ITC <strong>{money(preview.pendingItc)}</strong>
+          </p>
+          {canManage && (
+            <ActionForm
+              action={importGstr2b}
+              label="Import and reconcile GSTR-2B"
+            >
+              <input type="hidden" name="month" value={selected.month} />
+              <label className="bos-field">
+                GST portal GSTR-2B JSON (maximum 5 MB)
+                <input
+                  name="gstr2b"
+                  type="file"
+                  accept="application/json,.json"
+                  required
+                />
+              </label>
+            </ActionForm>
+          )}
+          <a
+            className="bos-btn bos-btn-secondary"
+            href={exportUrl('purchase_bill')}
+          >
+            Purchase review CSV
+          </a>
+        </article>
+      </section>
+
+      <section className="bos-grid-2">
+        <article className="bos-panel">
+          <h2>Return calculation</h2>
+          <dl>
+            <div>
+              <dt>Output GST</dt>
+              <dd>{money(preview.outputTax)}</dd>
+            </div>
+            <div>
+              <dt>ITC utilized</dt>
+              <dd>{money(preview.itcUtilized)}</dd>
+            </div>
+            <div>
+              <dt>Reverse charge paid in cash</dt>
+              <dd>{money(preview.reverseChargeCash)}</dd>
+            </div>
+            <div>
+              <dt>Estimated cash payable</dt>
+              <dd>{money(preview.cashPayable)}</dd>
+            </div>
+            <div>
+              <dt>ITC carried forward</dt>
+              <dd>{money(preview.closingItc)}</dd>
+            </div>
+          </dl>
+          <p>
+            A steel bill with valid GST reduces payable only after it matches
+            GSTR-2B and is eligible. Buying it after an earlier return does not
+            reopen that return; credit is used in its eligible later period.
+          </p>
+          {preview.filed ? (
+            <p className="bos-alert">
+              Locked as filed{preview.arn ? ` · ARN ${preview.arn}` : ''}.
+            </p>
+          ) : canManage ? (
+            <ActionForm
+              action={markGstPeriodFiled}
+              label="Confirm filed and lock carry-forward"
+            >
+              <input type="hidden" name="month" value={selected.month} />
+              <label className="bos-field">
+                GST ARN (optional, enter after portal filing)
+                <input
+                  name="arn"
+                  maxLength={30}
+                  placeholder="ARN from GST portal"
+                />
+              </label>
+              <p>Use only after the return has actually been filed on GSTN.</p>
+            </ActionForm>
+          ) : null}
+        </article>
+        <article className="bos-panel">
+          <h2>Return settings</h2>
+          {canManage ? (
+            <ActionForm
+              action={saveGstComplianceSettings}
+              label="Save GST settings"
+            >
+              <label className="bos-field">
+                Filing frequency
+                <select
+                  name="filingFrequency"
+                  defaultValue={settings.filingFrequency}
+                >
+                  <option value="monthly">Monthly</option>
+                  <option value="quarterly">Quarterly / QRMP</option>
+                </select>
+              </label>
+              <label className="bos-field">
+                Required HSN/SAC digits
+                <select
+                  name="hsnDigits"
+                  defaultValue={String(settings.hsnDigits)}
+                >
+                  <option value="4">4 digits</option>
+                  <option value="6">6 digits</option>
+                </select>
+              </label>
               <p>
-                Includes issuer/recipient GSTIN, invoice number, date, document
-                type, place of supply, taxable value and IGST/CGST/SGST.
-                Item-level export adds HSN/SAC, quantity and tax rate.
+                Turnover is calculated automatically from issued invoices:
+                previous FY <strong>{money(turnover.priorYearTurnover)}</strong>
+                {' · '}current FY through this month{' '}
+                <strong>{money(turnover.currentYearTurnover)}</strong>.
               </p>
-              <p className="bos-register-total">
-                Taxable sales <strong>{money(total(sales, 'taxable'))}</strong>
-              </p>
-              <div className="bos-register-actions">
-                <a
-                  href={qs('sales_invoice', 'summary')}
-                  className="bos-btn bos-btn-primary"
-                >
-                  <PremiumIcon name="download" size={15} />
-                  Download sales CSV
-                </a>
-                <a
-                  href={qs('sales_invoice', 'items')}
-                  className="bos-btn bos-btn-secondary"
-                >
-                  Download HSN/SAC lines
-                </a>
-              </div>
-            </article>
-            <article className="bos-panel bos-register">
-              <span className="bos-icon-tile bos-tone-blue">
-                <PremiumIcon name="cart" size={20} />
-              </span>
-              <h2>Purchase reconciliation register</h2>
-              <p>
-                Original supplier invoice numbers and GSTIN, invoice dates,
-                taxable purchases and GST break-up. Compare against downloaded
-                GSTR-2B before considering any input tax credit.
-              </p>
-              <p className="bos-register-total">
-                Recorded purchases{' '}
-                <strong>{money(total(purchases, 'total'))}</strong>
-              </p>
-              <div className="bos-register-actions">
-                <a
-                  href={qs('purchase_bill', 'summary')}
-                  className="bos-btn bos-btn-primary"
-                >
-                  <PremiumIcon name="download" size={15} />
-                  Download purchases CSV
-                </a>
-                <a
-                  href={qs('purchase_bill', 'items')}
-                  className="bos-btn bos-btn-secondary"
-                >
-                  Download purchase items
-                </a>
-              </div>
-            </article>
-          </section>
-        </>
-      )}
+            </ActionForm>
+          ) : (
+            <p>Ask a billing manager to update GST return settings.</p>
+          )}
+        </article>
+      </section>
       <section className="bos-checklist">
         <PremiumIcon name="shield" size={20} />
         <div>
-          <h2>GST review checklist</h2>
+          <h2>What belongs where</h2>
           <p>
-            Confirm GSTIN and HSN/SAC accuracy, place of supply, reverse charge,
-            applicable rates, credit/debit notes, advance receipts, exempt
-            supplies, e-invoicing obligations and tax period. Drafts and
-            unrecorded supplier invoices are excluded. These exports are working
-            papers, not official GSTR JSON, and do not file returns or validate
-            GSTR-2B matches.
+            Customer invoices create outward GST. Registered supplier tax
+            invoices may create ITC after GSTR-2B matching. A non-GST carpenter
+            bill records cost with no credit. Employee salary or daily wages go
+            to Payroll/Labour and never to the GST purchase register. Reverse
+            charge is shown as cash payable for review.
           </p>
         </div>
       </section>

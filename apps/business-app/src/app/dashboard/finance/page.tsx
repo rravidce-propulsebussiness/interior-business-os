@@ -145,14 +145,20 @@ function GstInline({
     new URLSearchParams({ from, to, kind, format }).toString();
   const sales = rows?.sales ?? [];
   const purchases = rows?.purchases ?? [];
+  const eligibleItc = purchases
+    .filter(
+      (item) =>
+        item.itcEligibility === 'eligible' && item.gstr2bStatus === 'matched',
+    )
+    .reduce((sum, item) => sum + item.cgst + item.sgst + item.igst, 0);
   return (
     <section className="fw-panel fw-gst-panel" aria-label="GST reports">
       <div className="fw-panel-head">
         <div>
           <h2>GST reports & reconciliation</h2>
           <p>
-            GST records and export workpapers are here—no second GST page to
-            open.
+            Review sales, purchases and matched input credit here. Use the
+            compliance center for GSTR-1 JSON and GSTR-2B import.
           </p>
         </div>
       </div>
@@ -194,8 +200,8 @@ function GstInline({
               </strong>
             </div>
             <div>
-              <span>Recorded purchases</span>
-              <strong>{purchases.length}</strong>
+              <span>Matched eligible ITC</span>
+              <strong>{money(eligibleItc)}</strong>
             </div>
           </div>
           <div className="fw-gst-registers">
@@ -234,8 +240,11 @@ function GstInline({
         </>
       )}
       <p className="fw-footnote">
-        These are accountant workpapers, not GSTN filing or GSTR-2B
-        verification. Confirm eligibility before claiming input tax credit.
+        <Link href="/dashboard/billing/gst-reports">
+          Open GST compliance center
+        </Link>{' '}
+        to prepare the upload JSON and reconcile GSTR-2B. Final filing remains
+        on GSTN.
       </p>
     </section>
   );

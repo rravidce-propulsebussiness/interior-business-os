@@ -2,6 +2,11 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DomainError } from '@business-os/shared';
 import type { Database } from './generated/database.types';
+import type {
+  GstItcEligibility,
+  GstTaxTreatment,
+  Gstr2bStatus,
+} from './gst-compliance';
 
 export type GstTemplateKind = 'sales_invoice' | 'purchase_bill';
 export type GstTemplateConfig = {
@@ -54,6 +59,11 @@ export type GstFilingDocument = {
   supplierName: string;
   supplierGstin: string | null;
   reverseCharge: boolean;
+  taxTreatment: GstTaxTreatment;
+  itcEligibility: GstItcEligibility;
+  gstr2bStatus: Gstr2bStatus;
+  gstr2bPeriod: string | null;
+  itcPeriod: string | null;
   taxable: number;
   cgst: number;
   sgst: number;

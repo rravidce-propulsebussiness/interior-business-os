@@ -2,6 +2,11 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DomainError } from '@business-os/shared';
 import type { Database } from './generated/database.types';
+import type {
+  GstItcEligibility,
+  GstTaxTreatment,
+  Gstr2bStatus,
+} from './gst-compliance';
 
 export type GstBusinessProfile = {
   legalName: string;
@@ -42,6 +47,8 @@ export type GstDocumentInput = {
   notes: string;
   lines: GstLine[];
   marketplaceOrderId?: string;
+  taxTreatment?: GstTaxTreatment;
+  itcEligibility?: GstItcEligibility;
 };
 export type GstDocumentRow = {
   id: string;
@@ -77,6 +84,11 @@ export type GstDocument = Omit<
   total: number;
   isOwner: boolean;
   snapshot: Record<string, unknown> | null;
+  taxTreatment: GstTaxTreatment;
+  itcEligibility: GstItcEligibility;
+  gstr2bStatus: Gstr2bStatus;
+  gstr2bPeriod: string | null;
+  itcPeriod: string | null;
 };
 export type GstSummary = {
   organizations: number;

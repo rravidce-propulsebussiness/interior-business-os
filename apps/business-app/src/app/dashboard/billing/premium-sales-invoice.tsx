@@ -107,11 +107,13 @@ export function PremiumSalesInvoice({
       (profile.gstin ? 'tax_invoice' : 'commercial_invoice'),
   );
   const [nonGstReason, setNonGstReason] = useState(
-    existing?.documentType === 'bill_of_supply'
-      ? 'exempt'
-      : profile.gstin
-        ? 'non_taxable'
-        : 'unregistered',
+    existing?.taxTreatment === 'nil_rated'
+      ? 'nil_rated'
+      : existing?.documentType === 'bill_of_supply'
+        ? 'exempt'
+        : profile.gstin
+          ? 'non_taxable'
+          : 'unregistered',
   );
   const [allowPartialStage, setAllowPartialStage] = useState(false);
   const [date, setDate] = useState(existing?.date ?? dateIndia());
@@ -367,6 +369,20 @@ export function PremiumSalesInvoice({
         />
       )}
       <input type="hidden" name="linesJson" value={JSON.stringify(safeLines)} />
+      <input
+        type="hidden"
+        name="taxTreatment"
+        value={
+          type === 'tax_invoice'
+            ? 'taxable'
+            : type === 'bill_of_supply'
+              ? nonGstReason === 'nil_rated'
+                ? 'nil_rated'
+                : 'exempt'
+              : 'non_gst'
+        }
+      />
+      <input type="hidden" name="itcEligibility" value="not_applicable" />
       {customerId && !hasStage && selectedClient?.fromExistingCustomer && (
         <input type="hidden" name="customerId" value={customerId} />
       )}
@@ -649,6 +665,7 @@ export function PremiumSalesInvoice({
                     {type === 'bill_of_supply' ? (
                       <>
                         <option value="exempt">GST-exempt supply</option>
+                        <option value="nil_rated">Nil-rated supply (0%)</option>
                         <option value="composition">
                           Supplier under composition scheme
                         </option>

@@ -59,6 +59,24 @@ const invoiceInput = z
     notes: z.string().max(2000),
     lines: z.array(invoiceLine).min(1).max(50),
     marketplaceOrderId: z.uuid().optional(),
+    taxTreatment: z.enum([
+      'taxable',
+      'exempt',
+      'nil_rated',
+      'non_gst',
+      'registered_purchase',
+      'unregistered_purchase',
+      'composition_purchase',
+      'exempt_purchase',
+      'reverse_charge',
+    ]),
+    itcEligibility: z.enum([
+      'not_applicable',
+      'pending',
+      'eligible',
+      'ineligible',
+      'blocked',
+    ]),
   })
   .strict();
 
@@ -137,17 +155,29 @@ export async function saveGstDocument(form: FormData) {
       notes: form.get('notes') ?? '',
       lines: JSON.parse(linesText) as unknown,
       ...(marketplaceOrderId ? { marketplaceOrderId } : {}),
+      taxTreatment: form.get('taxTreatment'),
+      itcEligibility: form.get('itcEligibility'),
     });
     const input = parsed as GstDocumentInput;
     // GST invoice is only valid for a GST-registered supplier; non-GST
     // documents must have a qualifying category, independently validated.
     const reason = String(form.get('nonGstReason') ?? '');
     if (input.kind === 'sales_invoice') {
+      input.taxTreatment =
+        input.documentType === 'tax_invoice'
+          ? 'taxable'
+          : input.documentType === 'bill_of_supply'
+            ? reason === 'nil_rated'
+              ? 'nil_rated'
+              : 'exempt'
+            : 'non_gst';
+      input.itcEligibility = 'not_applicable';
       if (input.documentType === 'tax_invoice' && !profile?.gstin)
         throw new DomainError('VALIDATION_FAILED');
       if (
         input.documentType === 'bill_of_supply' &&
-        (!profile?.gstin || !['exempt', 'composition'].includes(reason))
+        (!profile?.gstin ||
+          !['exempt', 'nil_rated', 'composition'].includes(reason))
       )
         throw new DomainError('VALIDATION_FAILED');
       if (
@@ -170,6 +200,17 @@ export async function saveGstDocument(form: FormData) {
         if (memo.length > 3000) throw new DomainError('VALIDATION_FAILED');
         input.notes = memo;
       }
+    } else {
+      const treatment = input.taxTreatment;
+      input.itcEligibility = ['registered_purchase', 'reverse_charge'].includes(
+        treatment ?? '',
+      )
+        ? input.itcEligibility === 'blocked'
+          ? 'blocked'
+          : 'pending'
+        : input.itcEligibility === 'blocked'
+          ? 'blocked'
+          : 'not_applicable';
     }
 
     const attachment = form.get('supplierBillFile');

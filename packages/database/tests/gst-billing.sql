@@ -45,6 +45,9 @@ select private.gst_assert(
  public.gst_document('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'first_invoice')->>'status'='issued'
  and length(public.gst_document('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'first_invoice')->>'number')<=16,
  'GST invoice issued with short financial-year number');
+select private.gst_assert(
+ (public.gst_turnover_for_period('dddddddd-dddd-4ddd-8ddd-dddddddddddd','2026-10-01')->>'currentYearTurnover')::numeric=1900,
+ 'GST turnover is derived automatically from issued invoices');
 select private.gst_denied(
  format('select public.gst_document_finalize(%L,%L,1)',
  'dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'first_invoice'),
@@ -85,6 +88,58 @@ select private.gst_assert(
  (public.gst_document('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'bill_id')->>'status')='recorded'
  and jsonb_array_length(public.gst_documents('dddddddd-dddd-4ddd-8ddd-dddddddddddd','purchase_bill'))=1,
  'received supplier bill is recorded');
+
+select private.gst_assert(
+ public.gst_document('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'bill_id')->>'taxTreatment'='registered_purchase'
+ and public.gst_document('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'bill_id')->>'itcEligibility'='pending',
+ 'registered supplier GST remains pending before GSTR-2B matching');
+select public.gst_gstr2b_import('dddddddd-dddd-4ddd-8ddd-dddddddddddd','2026-10-01',
+ '[{"supplierGstin":"29ABCDE1234F1Z5","supplierName":"Supplier Ltd",
+ "invoiceNumber":"VEND-123","invoiceDate":"2026-10-09","taxable":300,
+ "cgst":0,"sgst":0,"igst":54,"cess":0,"total":354,"itcAvailable":true}]'::jsonb);
+select private.gst_assert(
+ public.gst_document('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'bill_id')->>'gstr2bStatus'='matched'
+ and public.gst_document('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'bill_id')->>'itcEligibility'='eligible'
+ and (public.gst_return_preview('dddddddd-dddd-4ddd-8ddd-dddddddddddd','2026-10-01')->>'eligibleItc')::numeric=54,
+ 'GSTR-2B match promotes registered supplier tax to eligible ITC');
+
+select public.gst_document_save('dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+ '{"kind":"purchase_bill","number":"CARP-1","documentType":"commercial_invoice",
+ "date":"2026-10-12","partyName":"Local carpenter","partyAddress":"Hyderabad",
+ "partyGstin":"","partyState":"36","placeOfSupply":"36","reverseCharge":false,
+ "taxTreatment":"unregistered_purchase","itcEligibility":"not_applicable","notes":"Labour contractor",
+ "lines":[{"description":"Carpentry labour","hsnSac":"9954","unit":"service",
+ "quantity":1,"unitPrice":1000,"discount":0,"gstRate":0}]}'::jsonb) as carpenter_bill \gset
+select public.gst_document_finalize('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'carpenter_bill',1);
+select private.gst_assert(
+ public.gst_document('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'carpenter_bill')->>'taxTreatment'='unregistered_purchase'
+ and public.gst_document('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'carpenter_bill')->>'itcEligibility'='not_applicable',
+ 'unregistered carpenter cost is recorded without creating input GST credit');
+
+select public.gst_document_save('dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+ '{"kind":"purchase_bill","number":"LATE-1","documentType":"tax_invoice",
+ "date":"2026-10-15","partyName":"Late Filing Supplier","partyAddress":"Hyderabad",
+ "partyGstin":"36ABCDE1234F1Z5","partyState":"36","placeOfSupply":"36","reverseCharge":false,
+ "taxTreatment":"registered_purchase","itcEligibility":"pending","notes":"",
+ "lines":[{"description":"Consumables","hsnSac":"7318","unit":"box","quantity":1,
+ "unitPrice":100,"discount":0,"gstRate":18}]}'::jsonb) as late_bill \gset
+select public.gst_document_finalize('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'late_bill',1);
+select public.gst_gstr2b_import('dddddddd-dddd-4ddd-8ddd-dddddddddddd','2026-11-01',
+ '[{"supplierGstin":"36ABCDE1234F1Z5","supplierName":"Late Filing Supplier",
+ "invoiceNumber":"LATE-1","invoiceDate":"2026-10-15","taxable":100,
+ "cgst":9,"sgst":9,"igst":0,"cess":0,"total":118,"itcAvailable":true}]'::jsonb);
+select private.gst_assert(
+ public.gst_document('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'late_bill')->>'itcPeriod'='2026-11-01'
+ and (public.gst_return_preview('dddddddd-dddd-4ddd-8ddd-dddddddddddd','2026-11-01')->>'eligibleItc')::numeric=18,
+ 'supplier invoice appearing in a later GSTR-2B is claimed in the later period');
+select private.gst_invalid(
+ $$select public.gst_document_save('dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+ '{"kind":"purchase_bill","number":"BAD-ITC","documentType":"tax_invoice","date":"2026-10-13",
+ "partyName":"Unregistered","partyAddress":"Hyderabad","partyGstin":"","partyState":"36",
+ "placeOfSupply":"36","reverseCharge":false,"taxTreatment":"unregistered_purchase",
+ "itcEligibility":"pending","notes":"","lines":[{"description":"Invalid GST claim","hsnSac":"4412",
+ "unit":"each","quantity":1,"unitPrice":100,"discount":0,"gstRate":18}]}'::jsonb)$$,
+ 'unregistered supplier cannot create an ordinary GST input claim');
 
 select set_config('request.jwt.claim.sub','55555555-5555-4555-8555-555555555555',true);
 select private.gst_denied(

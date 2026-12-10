@@ -7,6 +7,7 @@ import type {
   GstBusinessProfile,
   GstLine,
 } from '@business-os/database/gst';
+import type { GstTaxTreatment } from '@business-os/database/gst-compliance';
 
 type Props = {
   existing?: GstDocument | null;
@@ -55,6 +56,16 @@ export function DocumentEditor({
 
   const [type, setType] = useState<GstDocument['documentType']>(
     existing?.documentType ?? 'tax_invoice',
+  );
+  const [taxTreatment, setTaxTreatment] = useState<GstTaxTreatment>(
+    existing?.taxTreatment ??
+      (initialKind === 'purchase_bill' ? 'registered_purchase' : 'taxable'),
+  );
+  const [reverseCharge, setReverseCharge] = useState(
+    existing?.reverseCharge ?? false,
+  );
+  const [itcBlocked, setItcBlocked] = useState(
+    existing?.itcEligibility === 'blocked',
   );
   const [partyState, setPartyState] = useState(
     existing?.partyState ?? profile?.stateCode ?? '36',
@@ -133,6 +144,31 @@ export function DocumentEditor({
           })),
         )}
       />
+      <input
+        type="hidden"
+        name="taxTreatment"
+        value={
+          kind === 'sales_invoice'
+            ? type === 'tax_invoice'
+              ? 'taxable'
+              : type === 'bill_of_supply'
+                ? 'exempt'
+                : 'non_gst'
+            : taxTreatment
+        }
+      />
+      <input
+        type="hidden"
+        name="itcEligibility"
+        value={
+          kind === 'purchase_bill' &&
+          ['registered_purchase', 'reverse_charge'].includes(taxTreatment)
+            ? itcBlocked
+              ? 'blocked'
+              : 'pending'
+            : 'not_applicable'
+        }
+      />
       {(order || existing?.marketplaceOrderId) && (
         <input
           type="hidden"
@@ -172,7 +208,16 @@ export function DocumentEditor({
               className={input}
               name="kind"
               value={kind}
-              onChange={(e) => setKind(e.target.value as typeof kind)}
+              onChange={(e) => {
+                const next = e.target.value as typeof kind;
+                setKind(next);
+                setType('tax_invoice');
+                setTaxTreatment(
+                  next === 'purchase_bill' ? 'registered_purchase' : 'taxable',
+                );
+                setReverseCharge(false);
+                setItcBlocked(false);
+              }}
               disabled={!!existing || !!order}
             >
               <option value="sales_invoice">Sales invoice (outgoing)</option>
@@ -181,21 +226,64 @@ export function DocumentEditor({
             {!!existing && <input type="hidden" name="kind" value={kind} />}
             {!!order && <input type="hidden" name="kind" value={kind} />}
           </label>
-          <label className="grid gap-2 text-sm font-medium">
-            Tax document type
-            <select
-              className={input}
-              name="documentType"
-              value={type}
-              onChange={(e) => setType(e.target.value as typeof type)}
-            >
-              <option value="tax_invoice">Tax invoice</option>
-              <option value="bill_of_supply">Bill of supply (no tax)</option>
-              <option value="commercial_invoice">
-                Commercial invoice (no tax)
-              </option>
-            </select>
-          </label>
+          {kind === 'sales_invoice' ? (
+            <label className="grid gap-2 text-sm font-medium">
+              Tax document type
+              <select
+                className={input}
+                name="documentType"
+                value={type}
+                onChange={(e) => setType(e.target.value as typeof type)}
+              >
+                <option value="tax_invoice">Tax invoice</option>
+                <option value="bill_of_supply">Bill of supply (no tax)</option>
+                <option value="commercial_invoice">
+                  Commercial invoice (no tax)
+                </option>
+              </select>
+            </label>
+          ) : (
+            <input type="hidden" name="documentType" value={type} />
+          )}
+          {kind === 'purchase_bill' && (
+            <label className="grid gap-2 text-sm font-medium">
+              GST treatment
+              <select
+                className={input}
+                value={taxTreatment}
+                onChange={(event) => {
+                  const next = event.target.value as GstTaxTreatment;
+                  setTaxTreatment(next);
+                  setReverseCharge(next === 'reverse_charge');
+                  if (
+                    next === 'registered_purchase' ||
+                    next === 'reverse_charge'
+                  )
+                    setType('tax_invoice');
+                  else if (next === 'composition_purchase')
+                    setType('bill_of_supply');
+                  else setType('commercial_invoice');
+                }}
+              >
+                <option value="registered_purchase">
+                  Registered supplier · GST/ITC after GSTR-2B match
+                </option>
+                <option value="unregistered_purchase">
+                  Unregistered supplier · no GST credit
+                </option>
+                <option value="composition_purchase">
+                  Composition supplier · no GST credit
+                </option>
+                <option value="exempt_purchase">
+                  Exempt purchase · no GST
+                </option>
+                <option value="non_gst">Non-GST expense · no GST</option>
+                <option value="reverse_charge">
+                  Reverse charge · tax paid in cash
+                </option>
+              </select>
+            </label>
+          )}
           {kind === 'purchase_bill' && (
             <label className="grid gap-2 text-sm font-medium">
               Supplier bill number
@@ -243,15 +331,38 @@ export function DocumentEditor({
             />
           </label>
         </div>
-        <label className="mt-5 flex items-center gap-2 text-sm">
-          <input
-            name="reverseCharge"
-            type="checkbox"
-            value="true"
-            defaultChecked={existing?.reverseCharge ?? false}
-          />
-          Reverse charge applies (requires accountant review)
-        </label>
+        {kind === 'purchase_bill' && (
+          <p className="mt-4 text-xs leading-5 text-slate-600">
+            Salaries and employee wages belong in Payroll, not here. Use an
+            unregistered purchase for a genuine outside carpenter/vendor bill;
+            it records the cost but never creates GST input credit.
+          </p>
+        )}
+        {kind === 'purchase_bill' &&
+          ['registered_purchase', 'reverse_charge'].includes(taxTreatment) && (
+            <label className="mt-4 flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={itcBlocked}
+                onChange={(event) => setItcBlocked(event.target.checked)}
+              />
+              Do not claim ITC (blocked, personal, or non-business expense)
+            </label>
+          )}
+        {kind === 'sales_invoice' ? (
+          <label className="mt-5 flex items-center gap-2 text-sm">
+            <input
+              name="reverseCharge"
+              type="checkbox"
+              value="true"
+              checked={reverseCharge}
+              onChange={(event) => setReverseCharge(event.target.checked)}
+            />
+            Reverse charge applies (requires accountant review)
+          </label>
+        ) : reverseCharge ? (
+          <input type="hidden" name="reverseCharge" value="true" />
+        ) : null}
       </section>
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
         <h2 className="mb-5 text-xl font-semibold">
