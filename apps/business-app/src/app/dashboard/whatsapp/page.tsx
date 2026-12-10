@@ -90,9 +90,11 @@ export default async function WhatsAppPage({
         initialTab={
           query.tab === 'settings'
             ? 'settings'
-            : query.tab === 'automations'
-              ? 'automations'
-              : 'inbox'
+            : query.tab === 'calling'
+              ? 'calling'
+              : query.tab === 'automations'
+                ? 'automations'
+                : 'inbox'
         }
         canManage={services.context.grants.some(
           (grant) => grant.permission === 'automation.manage',

@@ -21,6 +21,13 @@ import {
   metaCallActionAllowed,
   type MetaCallPermission,
 } from '@/lib/whatsapp-calling-permission';
+import {
+  callPermissionMessage,
+  disableSipPayload,
+  isApprovedCallPermissionTemplate,
+  sipCallingPayload,
+  type CallPermissionTemplate,
+} from '@/lib/whatsapp-calling-config';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +39,21 @@ const callIdSchema = z
   .max(256)
   .regex(/^[A-Za-z0-9._:-]+$/);
 const sdpSchema = z.string().min(40).max(150000);
+const templateNameSchema = z.string().regex(/^[a-z0-9_]{3,512}$/);
+const templateLanguageSchema = z.string().regex(/^[a-z]{2}_[A-Z]{2}$/);
+const sipHostnameSchema = z
+  .string()
+  .min(4)
+  .max(253)
+  .regex(
+    /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/,
+  );
+const sipParamsSchema = z
+  .record(
+    z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+    z.string().min(1).max(128),
+  )
+  .refine((value) => Object.keys(value).length <= 8);
 
 const postSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('enable'), connectionId: uuid }),
@@ -41,6 +63,15 @@ const postSchema = z.discriminatedUnion('action', [
     action: z.literal('request_permission'),
     connectionId: uuid,
     waId: waIdSchema,
+    templateName: templateNameSchema.optional(),
+    templateLanguage: templateLanguageSchema.optional(),
+  }),
+  z.object({
+    action: z.literal('create_permission_template'),
+    connectionId: uuid,
+    name: templateNameSchema,
+    language: templateLanguageSchema,
+    body: z.string().trim().min(10).max(1024),
   }),
   z.object({
     action: z.literal('connect'),
@@ -70,7 +101,48 @@ const postSchema = z.discriminatedUnion('action', [
     connectionId: uuid,
     callId: callIdSchema,
   }),
+  z.object({
+    action: z.literal('claim'),
+    connectionId: uuid,
+    callId: callIdSchema,
+  }),
+  z.object({
+    action: z.literal('release'),
+    connectionId: uuid,
+    callId: callIdSchema,
+  }),
+  z.object({
+    action: z.literal('heartbeat'),
+    connectionId: uuid,
+    status: z.enum(['available', 'busy', 'offline']),
+  }),
+  z.object({
+    action: z.literal('disposition'),
+    connectionId: uuid,
+    callId: callIdSchema,
+    disposition: z.string().trim().max(80),
+    notes: z.string().max(2000),
+  }),
+  z.object({
+    action: z.literal('configure_sip'),
+    connectionId: uuid,
+    hostname: sipHostnameSchema,
+    port: z.number().int().min(1).max(65535),
+    requestUriUserParams: sipParamsSchema.default({}),
+  }),
+  z.object({ action: z.literal('disable_sip'), connectionId: uuid }),
 ]);
+
+async function permissionTemplates(connection: {
+  waba_id: string;
+  accessToken: string;
+}) {
+  const result = await graphRequest<{ data?: CallPermissionTemplate[] }>(
+    `${connection.waba_id}/message_templates?fields=id,name,status,category,language,components&limit=100`,
+    connection.accessToken,
+  );
+  return (result.data ?? []).filter(isApprovedCallPermissionTemplate);
+}
 
 async function recentCallEvents(
   organizationId: string,
@@ -87,8 +159,44 @@ async function recentCallEvents(
     .order('received_at', { ascending: false })
     .limit(300);
   if (error) throw new Error('WHATSAPP_CALL_EVENT_READ_FAILED');
-  return (data ?? []).flatMap((row) =>
+  return ((data ?? []) as Array<{ payload: unknown }>).flatMap((row) =>
     eventForConnection(row.payload, connection.phone_number_id, connection.id),
+  );
+}
+
+async function persistCallEvent(
+  organizationId: string,
+  connectionId: string,
+  call: Record<string, unknown>,
+) {
+  const persisted = await createOwnerProvisioningDatabase().rpc(
+    'whatsapp_call_event_ingest',
+    {
+      p_organization_id: organizationId,
+      p_connection_id: connectionId,
+      p_call: call as Json,
+      p_signaling: 'graph',
+    },
+  );
+  if (persisted.error) throw new Error('WHATSAPP_CALL_EVENT_INGEST_FAILED');
+  return persisted.data;
+}
+
+async function terminateMetaCall(
+  connection: { phone_number_id: string; accessToken: string },
+  callId: string,
+) {
+  await graphRequest(
+    `${connection.phone_number_id}/calls`,
+    connection.accessToken,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        action: 'terminate',
+        call_id: callId,
+      }),
+    },
   );
 }
 
@@ -101,7 +209,7 @@ export async function GET(request: Request) {
         { message: 'Select a WhatsApp number.' },
         { status: 400, headers: privateHeaders },
       );
-    const { organizationId } = await whatsappContext();
+    const { organizationId, client } = await whatsappContext();
     const connection = await getConnection(organizationId, parsed.data);
     const action = url.searchParams.get('action') ?? 'settings';
     if (action === 'ice') {
@@ -114,6 +222,43 @@ export async function GET(request: Request) {
       const events = await recentCallEvents(organizationId, connection, 3);
       return Response.json(
         { events: events.slice(0, 50) },
+        { headers: privateHeaders },
+      );
+    }
+    if (action === 'history') {
+      const history = await client.rpc('whatsapp_call_history', {
+        p_organization_id: organizationId,
+        p_connection_id: connection.id,
+        p_limit: 100,
+      });
+      if (history.error) throw new Error('WHATSAPP_CALL_HISTORY_FAILED');
+      return Response.json(history.data ?? { rows: [] }, {
+        headers: privateHeaders,
+      });
+    }
+    if (action === 'queue') {
+      const queue = await client.rpc('whatsapp_call_queue', {
+        p_organization_id: organizationId,
+        p_connection_id: connection.id,
+      });
+      if (queue.error) throw new Error('WHATSAPP_CALL_QUEUE_FAILED');
+      return Response.json(queue.data ?? { calls: [], agents: [] }, {
+        headers: privateHeaders,
+      });
+    }
+    if (action === 'permission_templates') {
+      return Response.json(
+        { templates: await permissionTemplates(connection) },
+        { headers: privateHeaders },
+      );
+    }
+    if (action === 'sip_credentials') {
+      const result = await graphRequest<{ calling?: Record<string, unknown> }>(
+        `${connection.phone_number_id}/settings?include_sip_credentials=true`,
+        connection.accessToken,
+      );
+      return Response.json(
+        { sip: result.calling?.sip ?? null },
         { headers: privateHeaders },
       );
     }
@@ -159,6 +304,8 @@ export async function GET(request: Request) {
               call_icon_visibility: calling.call_icon_visibility ?? 'UNKNOWN',
               callback_permission_status:
                 calling.callback_permission_status ?? 'UNKNOWN',
+              call_permission_mode: calling.call_permission_mode ?? 'UNKNOWN',
+              sip: calling.sip ?? null,
             }
           : null,
       },
@@ -191,22 +338,7 @@ export async function POST(request: Request) {
         { message: 'Invalid WhatsApp calling request.' },
         { status: 400, headers: privateHeaders },
       );
-    const data = parsed.data as {
-      action:
-        | 'enable'
-        | 'publish'
-        | 'hide'
-        | 'request_permission'
-        | 'connect'
-        | 'pre_accept'
-        | 'accept'
-        | 'reject'
-        | 'terminate';
-      connectionId: string;
-      waId?: string;
-      sdp?: string;
-      callId?: string;
-    };
+    const data = parsed.data;
     const { organizationId, client } = await whatsappContext();
     const connection = await getConnection(organizationId, data.connectionId);
 
@@ -247,6 +379,140 @@ export async function POST(request: Request) {
       );
     }
 
+    if (data.action === 'configure_sip') {
+      await graphRequest(
+        `${connection.phone_number_id}/settings`,
+        connection.accessToken,
+        {
+          method: 'POST',
+          body: JSON.stringify(
+            sipCallingPayload({
+              hostname: data.hostname,
+              port: data.port,
+              requestUriUserParams: data.requestUriUserParams,
+            }),
+          ),
+        },
+      );
+      return Response.json(
+        {
+          success: true,
+          message:
+            'SIP signaling enabled. Browser Graph calling is now disabled for this number.',
+        },
+        { headers: privateHeaders },
+      );
+    }
+
+    if (data.action === 'disable_sip') {
+      await graphRequest(
+        `${connection.phone_number_id}/settings`,
+        connection.accessToken,
+        {
+          method: 'POST',
+          body: JSON.stringify(disableSipPayload()),
+        },
+      );
+      return Response.json(
+        { success: true, message: 'SIP signaling disabled.' },
+        { headers: privateHeaders },
+      );
+    }
+
+    if (data.action === 'create_permission_template') {
+      if (/\{\{[^}]+\}\}/.test(data.body))
+        return Response.json(
+          {
+            message:
+              'Call permission templates created here must use fixed text without variables.',
+          },
+          { status: 400, headers: privateHeaders },
+        );
+      const result = await graphRequest<{
+        id?: string;
+        status?: string;
+        category?: string;
+      }>(`${connection.waba_id}/message_templates`, connection.accessToken, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: data.name,
+          language: data.language,
+          category: 'MARKETING',
+          allow_category_change: true,
+          components: [
+            { type: 'BODY', text: data.body },
+            { type: 'CALL_PERMISSION_REQUEST' },
+          ],
+        }),
+      });
+      return Response.json(
+        {
+          created: true,
+          id: result.id ?? null,
+          status: result.status ?? 'PENDING',
+        },
+        { status: 201, headers: privateHeaders },
+      );
+    }
+
+    if (data.action === 'heartbeat') {
+      const heartbeat = await client.rpc('whatsapp_call_agent_heartbeat', {
+        p_organization_id: organizationId,
+        p_connection_id: connection.id,
+        p_status: data.status,
+      });
+      if (heartbeat.error) throw new Error('WHATSAPP_CALL_HEARTBEAT_FAILED');
+      return Response.json({ success: true }, { headers: privateHeaders });
+    }
+
+    if (data.action === 'claim') {
+      const claim = await client.rpc('whatsapp_call_claim', {
+        p_organization_id: organizationId,
+        p_connection_id: connection.id,
+        p_provider_call_id: data.callId,
+      });
+      if (claim.error) throw new Error('WHATSAPP_CALL_CLAIM_FAILED');
+      const result = claim.data as {
+        claimed?: boolean;
+        assignedName?: string;
+      } | null;
+      if (!result?.claimed)
+        return Response.json(
+          {
+            message: result?.assignedName
+              ? `${result.assignedName} already claimed this call.`
+              : 'This call is no longer available.',
+          },
+          { status: 409, headers: privateHeaders },
+        );
+      return Response.json({ claimed: true }, { headers: privateHeaders });
+    }
+
+    if (data.action === 'release') {
+      const released = await client.rpc('whatsapp_call_release', {
+        p_organization_id: organizationId,
+        p_connection_id: connection.id,
+        p_provider_call_id: data.callId,
+      });
+      if (released.error) throw new Error('WHATSAPP_CALL_RELEASE_FAILED');
+      return Response.json(
+        { released: released.data === true },
+        { headers: privateHeaders },
+      );
+    }
+
+    if (data.action === 'disposition') {
+      const saved = await client.rpc('whatsapp_call_disposition', {
+        p_organization_id: organizationId,
+        p_connection_id: connection.id,
+        p_provider_call_id: data.callId,
+        p_disposition: data.disposition,
+        p_notes: data.notes,
+      });
+      if (saved.error) throw new Error('WHATSAPP_CALL_NOTES_FAILED');
+      return Response.json({ saved: true }, { headers: privateHeaders });
+    }
+
     if (data.action === 'request_permission' || data.action === 'connect') {
       const { data: contact, error: contactError } =
         await createOwnerProvisioningDatabase()
@@ -275,11 +541,47 @@ export async function POST(request: Request) {
         p_connection_id: connection.id,
         p_wa_id: data.waId!,
       });
-      if (allowed.error || !allowed.data) {
+      if (allowed.error)
+        throw new Error('WHATSAPP_CALL_PERMISSION_WINDOW_FAILED');
+      const windowOpen = allowed.data === true;
+      let template: CallPermissionTemplate | null = null;
+      if (!windowOpen) {
+        if (!data.templateName || !data.templateLanguage) {
+          return Response.json(
+            {
+              message:
+                'Select an approved call-permission template to contact this customer outside the 24-hour window.',
+            },
+            { status: 409, headers: privateHeaders },
+          );
+        }
+        const templates = await permissionTemplates(connection);
+        template =
+          templates.find(
+            (item) =>
+              item.name === data.templateName &&
+              item.language === data.templateLanguage,
+          ) ?? null;
+        if (!template) {
+          return Response.json(
+            {
+              message:
+                'That call-permission template is not approved by Meta. Refresh templates or create one and wait for approval.',
+            },
+            { status: 409, headers: privateHeaders },
+          );
+        }
+      }
+      const message = callPermissionMessage({
+        waId: data.waId,
+        windowOpen,
+        template,
+      });
+      if (!message) {
         return Response.json(
           {
             message:
-              'A customer message within the last 24 hours is required to send a call permission request.',
+              'An approved call-permission template is required outside the 24-hour window.',
           },
           { status: 409, headers: privateHeaders },
         );
@@ -302,23 +604,34 @@ export async function POST(request: Request) {
         connection.accessToken,
         {
           method: 'POST',
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            recipient_type: 'individual',
-            to: data.waId,
-            type: 'interactive',
-            interactive: {
-              type: 'call_permission_request',
-              action: { name: 'call_permission_request' },
-              body: {
-                text: 'May our team call you on WhatsApp to discuss your enquiry?',
-              },
-            },
-          }),
+          body: JSON.stringify(message),
+        },
+      );
+      const messageId = result.messages?.[0]?.id;
+      if (!messageId) throw new Error('META_MESSAGE_ID_MISSING');
+      const body = windowOpen
+        ? 'May our team call you on WhatsApp to discuss your enquiry?'
+        : (template?.components?.find(
+            (component) => component.type?.toUpperCase() === 'BODY',
+          )?.text ?? `Call permission template: ${template?.name ?? ''}`);
+      const logged = await createOwnerProvisioningDatabase().rpc(
+        'whatsapp_message_log_outbound',
+        {
+          p_organization_id: organizationId,
+          p_connection_id: connection.id,
+          p_to: data.waId,
+          p_provider_id: messageId,
+          p_body: body,
+          p_type: windowOpen ? 'interactive' : 'template',
         },
       );
       return Response.json(
-        { success: true, messageId: result.messages?.[0]?.id ?? null },
+        {
+          success: true,
+          messageId,
+          mode: windowOpen ? 'interactive' : 'template',
+          logged: !logged.error,
+        },
         { headers: privateHeaders },
       );
     }
@@ -373,22 +686,43 @@ export async function POST(request: Request) {
           },
           { onConflict: 'idempotency_key', ignoreDuplicates: true },
         );
-      if (saved.error) {
+      const tracked = saved.error
+        ? null
+        : await createOwnerProvisioningDatabase().rpc(
+            'whatsapp_call_event_ingest',
+            {
+              p_organization_id: organizationId,
+              p_connection_id: connection.id,
+              p_call: {
+                id: callId,
+                event: 'dialing',
+                direction: 'BUSINESS_INITIATED',
+                from: connection.phone_number_id,
+                to: data.waId,
+                timestamp: Math.floor(Date.now() / 1000),
+              } as Json,
+              p_signaling: 'graph',
+            },
+          );
+      const claim = tracked?.error
+        ? null
+        : await client.rpc('whatsapp_call_claim', {
+            p_organization_id: organizationId,
+            p_connection_id: connection.id,
+            p_provider_call_id: callId,
+          });
+      const claimResult = claim?.data as { claimed?: boolean } | null;
+      if (
+        saved.error ||
+        !tracked ||
+        tracked.error ||
+        claim?.error ||
+        !claimResult?.claimed
+      ) {
         // A call was already placed at Meta. Compensate immediately if we
         // cannot associate it with this tenant for secure future hang-up.
         try {
-          await graphRequest(
-            `${connection.phone_number_id}/calls`,
-            connection.accessToken,
-            {
-              method: 'POST',
-              body: JSON.stringify({
-                messaging_product: 'whatsapp',
-                action: 'terminate',
-                call_id: callId,
-              }),
-            },
-          );
+          await terminateMetaCall(connection, callId);
         } catch {
           // The next call webhook still permits recovery once received.
         }
@@ -399,6 +733,17 @@ export async function POST(request: Request) {
         { headers: privateHeaders },
       );
     }
+
+    if (
+      data.action !== 'pre_accept' &&
+      data.action !== 'accept' &&
+      data.action !== 'reject' &&
+      data.action !== 'terminate'
+    )
+      return Response.json(
+        { message: 'Unknown calling operation.' },
+        { status: 400, headers: privateHeaders },
+      );
 
     const events = await recentCallEvents(organizationId, connection, 120);
     const callEvents = events.filter((event) => event.id === data.callId);
@@ -433,6 +778,28 @@ export async function POST(request: Request) {
         { status: 409, headers: privateHeaders },
       );
     }
+    if (['pre_accept', 'accept', 'reject', 'terminate'].includes(data.action)) {
+      const claim = await client.rpc('whatsapp_call_claim', {
+        p_organization_id: organizationId,
+        p_connection_id: connection.id,
+        p_provider_call_id: data.callId,
+      });
+      if (claim.error) throw new Error('WHATSAPP_CALL_CLAIM_FAILED');
+      const claimResult = claim.data as {
+        claimed?: boolean;
+        assignedName?: string;
+      } | null;
+      if (!claimResult?.claimed) {
+        return Response.json(
+          {
+            message: claimResult?.assignedName
+              ? `${claimResult.assignedName} is handling this call.`
+              : 'This call is no longer available.',
+          },
+          { status: 409, headers: privateHeaders },
+        );
+      }
+    }
     await graphRequest(
       `${connection.phone_number_id}/calls`,
       connection.accessToken,
@@ -442,12 +809,21 @@ export async function POST(request: Request) {
           messaging_product: 'whatsapp',
           action: data.action,
           call_id: data.callId,
-          ...(['pre_accept', 'accept'].includes(data.action)
+          ...(data.action === 'pre_accept' || data.action === 'accept'
             ? { session: { sdp_type: 'answer', sdp: data.sdp } }
             : {}),
         }),
       },
     );
+    const source = inboundConnect ?? callEvents[0];
+    await persistCallEvent(organizationId, connection.id, {
+      id: data.callId,
+      event: data.action,
+      direction: source?.direction ?? 'BUSINESS_INITIATED',
+      from: source?.from ?? connection.phone_number_id,
+      to: source?.to ?? '',
+      timestamp: Math.floor(Date.now() / 1000),
+    });
     return Response.json({ success: true }, { headers: privateHeaders });
   } catch (error) {
     const failure = whatsappFailure(error);

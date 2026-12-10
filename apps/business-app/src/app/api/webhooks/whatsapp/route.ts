@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { after } from 'next/server';
 import { whatsappMenuMessage } from '@/lib/whatsapp-menu';
 import { createOwnerProvisioningDatabase } from '@business-os/database/server';
 import type { Json } from '@business-os/database';
@@ -6,6 +7,7 @@ import { getConnection, graphRequest } from '@/lib/whatsapp-cloud';
 import { handleMetaLeadReply } from '@/lib/meta-leads';
 import { metaErrorLabel } from '@/lib/whatsapp-meta-error';
 import { routeWebhookChange } from '@/lib/whatsapp-webhook-routing';
+import { sendIncomingCallPushes } from '@/lib/whatsapp-call-push';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'no-store' };
@@ -118,6 +120,45 @@ export async function POST(request: Request) {
         if (ingested.error) throw new Error('WHATSAPP_MESSAGE_INGEST_FAILED');
 
         const value = (change as { value?: Record<string, unknown> })?.value;
+        const calls = Array.isArray(value?.calls)
+          ? (value.calls as Array<Record<string, unknown>>)
+          : [];
+        for (const call of calls) {
+          const persisted = await database.rpc('whatsapp_call_event_ingest', {
+            p_organization_id: connection.organization_id,
+            p_connection_id: connection.id,
+            p_call: call as Json,
+            p_signaling:
+              call.session && typeof call.session === 'object'
+                ? 'graph'
+                : 'sip',
+          });
+          if (persisted.error)
+            throw new Error('WHATSAPP_CALL_EVENT_INGEST_FAILED');
+          const result = persisted.data as {
+            notify?: boolean;
+            id?: string;
+          } | null;
+          if (result?.notify === true) {
+            const direction = String(call.direction ?? '').toUpperCase();
+            const from = String(call.from ?? '').replace(/^\+/, '');
+            after(async () => {
+              try {
+                await sendIncomingCallPushes({
+                  organizationId: connection.organization_id,
+                  connectionId: connection.id,
+                  callId: String(call.id ?? result.id ?? ''),
+                  customerWaId: direction === 'USER_INITIATED' ? from : '',
+                });
+              } catch (error) {
+                console.warn('whatsapp.call_push_delivery_failed', {
+                  error:
+                    error instanceof Error ? error.message : 'Unknown error',
+                });
+              }
+            });
+          }
+        }
         // A Graph Send response is only acceptance. A later status webhook
         // may report 131042; stop the matching campaign/WABA at that point.
         const statuses = Array.isArray(value?.statuses)

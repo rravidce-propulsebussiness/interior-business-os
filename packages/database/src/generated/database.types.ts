@@ -11215,6 +11215,236 @@ export interface Database {
           },
         ];
       };
+      whatsapp_call_agent_presence: {
+        Row: {
+          organization_id: string;
+          connection_id: string;
+          user_id: string;
+          status: string;
+          last_seen_at: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          organization_id: string;
+          connection_id: string;
+          user_id: string;
+          status?: string;
+          last_seen_at?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          organization_id?: string;
+          connection_id?: string;
+          user_id?: string;
+          status?: string;
+          last_seen_at?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'whatsapp_call_agent_presence_organization_id_connection_id_fkey';
+            columns: ['organization_id', 'connection_id'];
+            isOneToOne: false;
+            referencedRelation: 'whatsapp_business_connections';
+            referencedColumns: ['organization_id', 'id'];
+          },
+          {
+            foreignKeyName: 'whatsapp_call_agent_presence_organization_id_fkey';
+            columns: ['organization_id'];
+            isOneToOne: false;
+            referencedRelation: 'organizations';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'whatsapp_call_agent_presence_organization_id_user_id_fkey';
+            columns: ['organization_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'organization_memberships';
+            referencedColumns: ['organization_id', 'user_id'];
+          },
+          {
+            foreignKeyName: 'whatsapp_call_agent_presence_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      whatsapp_call_push_subscriptions: {
+        Row: {
+          id: string;
+          organization_id: string;
+          connection_id: string;
+          user_id: string;
+          endpoint: string;
+          p256dh: string;
+          auth_secret: string;
+          user_agent: string;
+          expires_at: string | null;
+          last_success_at: string | null;
+          last_failure_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          connection_id: string;
+          user_id: string;
+          endpoint: string;
+          p256dh: string;
+          auth_secret: string;
+          user_agent?: string;
+          expires_at?: string | null;
+          last_success_at?: string | null;
+          last_failure_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          connection_id?: string;
+          user_id?: string;
+          endpoint?: string;
+          p256dh?: string;
+          auth_secret?: string;
+          user_agent?: string;
+          expires_at?: string | null;
+          last_success_at?: string | null;
+          last_failure_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'whatsapp_call_push_subscriptions_organization_id_connection_id_fkey';
+            columns: ['organization_id', 'connection_id'];
+            isOneToOne: false;
+            referencedRelation: 'whatsapp_business_connections';
+            referencedColumns: ['organization_id', 'id'];
+          },
+          {
+            foreignKeyName: 'whatsapp_call_push_subscriptions_organization_id_fkey';
+            columns: ['organization_id'];
+            isOneToOne: false;
+            referencedRelation: 'organizations';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'whatsapp_call_push_subscriptions_organization_id_user_id_fkey';
+            columns: ['organization_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'organization_memberships';
+            referencedColumns: ['organization_id', 'user_id'];
+          },
+          {
+            foreignKeyName: 'whatsapp_call_push_subscriptions_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
+      whatsapp_calls: {
+        Row: {
+          id: string;
+          organization_id: string;
+          connection_id: string;
+          provider_call_id: string;
+          direction: string;
+          customer_wa_id: string;
+          signaling: string;
+          status: string;
+          last_event: string;
+          assigned_user_id: string | null;
+          claimed_at: string | null;
+          started_at: string;
+          answered_at: string | null;
+          ended_at: string | null;
+          duration_seconds: number;
+          disposition: string;
+          notes: string;
+          push_notified_at: string | null;
+          metadata: Json;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          connection_id: string;
+          provider_call_id: string;
+          direction: string;
+          customer_wa_id?: string;
+          signaling?: string;
+          status?: string;
+          last_event?: string;
+          assigned_user_id?: string | null;
+          claimed_at?: string | null;
+          started_at?: string;
+          answered_at?: string | null;
+          ended_at?: string | null;
+          duration_seconds?: number;
+          disposition?: string;
+          notes?: string;
+          push_notified_at?: string | null;
+          metadata?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          organization_id?: string;
+          connection_id?: string;
+          provider_call_id?: string;
+          direction?: string;
+          customer_wa_id?: string;
+          signaling?: string;
+          status?: string;
+          last_event?: string;
+          assigned_user_id?: string | null;
+          claimed_at?: string | null;
+          started_at?: string;
+          answered_at?: string | null;
+          ended_at?: string | null;
+          duration_seconds?: number;
+          disposition?: string;
+          notes?: string;
+          push_notified_at?: string | null;
+          metadata?: Json;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'whatsapp_calls_assigned_user_id_fkey';
+            columns: ['assigned_user_id'];
+            isOneToOne: false;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+          {
+            foreignKeyName: 'whatsapp_calls_organization_id_connection_id_fkey';
+            columns: ['organization_id', 'connection_id'];
+            isOneToOne: false;
+            referencedRelation: 'whatsapp_business_connections';
+            referencedColumns: ['organization_id', 'id'];
+          },
+          {
+            foreignKeyName: 'whatsapp_calls_organization_id_fkey';
+            columns: ['organization_id'];
+            isOneToOne: false;
+            referencedRelation: 'organizations';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       whatsapp_contact_labels: {
         Row: {
           organization_id: string;
@@ -14045,6 +14275,76 @@ export interface Database {
       whatsapp_broadcast_resume: {
         Args: { p_organization_id: string; p_broadcast_id: string };
         Returns: number;
+      };
+      whatsapp_call_agent_heartbeat: {
+        Args: {
+          p_organization_id: string;
+          p_connection_id: string;
+          p_status: string;
+        };
+        Returns: undefined;
+      };
+      whatsapp_call_claim: {
+        Args: {
+          p_organization_id: string;
+          p_connection_id: string;
+          p_provider_call_id: string;
+        };
+        Returns: Json;
+      };
+      whatsapp_call_disposition: {
+        Args: {
+          p_organization_id: string;
+          p_connection_id: string;
+          p_provider_call_id: string;
+          p_disposition: string;
+          p_notes: string;
+        };
+        Returns: undefined;
+      };
+      whatsapp_call_event_ingest: {
+        Args: {
+          p_organization_id: string;
+          p_connection_id: string;
+          p_call: Json;
+          p_signaling?: string;
+        };
+        Returns: Json;
+      };
+      whatsapp_call_history: {
+        Args: {
+          p_organization_id: string;
+          p_connection_id: string;
+          p_limit?: number;
+        };
+        Returns: Json;
+      };
+      whatsapp_call_push_delete: {
+        Args: { p_organization_id: string; p_endpoint: string };
+        Returns: undefined;
+      };
+      whatsapp_call_push_save: {
+        Args: {
+          p_organization_id: string;
+          p_connection_id: string;
+          p_endpoint: string;
+          p_p256dh: string;
+          p_auth_secret: string;
+          p_user_agent?: string;
+        };
+        Returns: string;
+      };
+      whatsapp_call_queue: {
+        Args: { p_organization_id: string; p_connection_id: string };
+        Returns: Json;
+      };
+      whatsapp_call_release: {
+        Args: {
+          p_organization_id: string;
+          p_connection_id: string;
+          p_provider_call_id: string;
+        };
+        Returns: boolean;
       };
       whatsapp_connection_save: {
         Args: {
