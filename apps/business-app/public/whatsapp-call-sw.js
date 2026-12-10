@@ -1,0 +1,47 @@
+self.addEventListener('push', (event) => {
+  if (!event.data) return;
+  let data;
+  try {
+    data = event.data.json();
+  } catch {
+    return;
+  }
+  if (!data || typeof data !== 'object' || !data.title) return;
+  event.waitUntil(
+    self.registration.showNotification(String(data.title), {
+      body: String(data.body || 'A customer is calling.'),
+      icon: String(data.icon || '/icon.svg'),
+      badge: String(data.badge || '/icon.svg'),
+      tag: String(data.tag || 'whatsapp-call'),
+      renotify: true,
+      requireInteraction: true,
+      vibrate: [250, 120, 250, 120, 400],
+      data: {
+        url: String(data.url || '/dashboard/whatsapp?tab=calling'),
+        callId: String(data.callId || ''),
+      },
+      actions: [{ action: 'open', title: 'Open calls' }],
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(
+    event.notification.data?.url || '/dashboard/whatsapp?tab=calling',
+    self.location.origin,
+  ).href;
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((windows) => {
+        const existing = windows.find((client) =>
+          client.url.startsWith(self.location.origin),
+        );
+        if (existing) {
+          return existing.navigate(url).then((client) => client?.focus());
+        }
+        return self.clients.openWindow(url);
+      }),
+  );
+});

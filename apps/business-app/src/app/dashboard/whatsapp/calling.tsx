@@ -16,9 +16,26 @@ type Calling = {
   status?: string;
   call_icon_visibility?: string;
   callback_permission_status?: string;
-  sip?: unknown;
+  call_permission_mode?: string;
+  sip?: {
+    status?: string;
+    webhook_delivery?: string;
+    servers?: Array<{
+      hostname?: string;
+      port?: number;
+      request_uri_user_params?: Record<string, string>;
+    }>;
+    sip_user_password?: string;
+  } | null;
 };
 type Permission = MetaCallPermission;
+type PermissionTemplate = {
+  id?: string;
+  name: string;
+  language: string;
+  status?: string;
+  components?: Array<{ type?: string; text?: string }>;
+};
 type CallEvent = {
   id: string;
   event: string;
@@ -28,10 +45,46 @@ type CallEvent = {
   timestamp: number;
   session?: { sdp_type?: string; sdp?: string };
 };
+type QueueCall = {
+  id: string;
+  callId: string;
+  direction: string;
+  waId: string;
+  signaling: 'graph' | 'sip';
+  status: string;
+  assignedUserId?: string | null;
+  assignedName?: string;
+  assignedToMe?: boolean;
+  startedAt: string;
+};
+type CallAgent = {
+  userId: string;
+  name: string;
+  status: 'available' | 'busy' | 'offline';
+  lastSeenAt: string;
+  me?: boolean;
+};
+type CallHistory = {
+  id: string;
+  callId: string;
+  direction: string;
+  waId: string;
+  signaling: 'graph' | 'sip';
+  status: string;
+  agentName?: string;
+  startedAt: string;
+  answeredAt?: string | null;
+  endedAt?: string | null;
+  durationSeconds: number;
+  disposition?: string;
+  notes?: string;
+};
 const button =
   'rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-semibold text-stone-800 hover:border-[#BD5C3F] disabled:cursor-not-allowed disabled:opacity-40';
 const primary =
   'rounded-xl bg-[#88352B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#6f2b23] disabled:cursor-not-allowed disabled:opacity-40';
+const field =
+  'w-full rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm text-stone-900 outline-none focus:border-[#BD5C3F]';
 
 function errorText(error: unknown) {
   return error instanceof Error
@@ -61,6 +114,19 @@ async function waitForIce(peer: RTCPeerConnection) {
   });
 }
 
+function applicationServerKey(value: string) {
+  const padded = `${value}${'='.repeat((4 - (value.length % 4)) % 4)}`;
+  const bytes = window.atob(padded.replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(bytes, (character) => character.charCodeAt(0))
+    .buffer as ArrayBuffer;
+}
+
+function durationLabel(seconds: number) {
+  const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+  const minutes = Math.floor(safe / 60);
+  return `${minutes}:${String(Math.floor(safe % 60)).padStart(2, '0')}`;
+}
+
 export function WhatsAppCalling({
   connectionId,
   selectedWaId,
@@ -82,6 +148,31 @@ export function WhatsAppCalling({
   const [permission, setPermission] = useState<Permission | null>(null);
   const [permissionFor, setPermissionFor] = useState('');
   const [permissionError, setPermissionError] = useState('');
+  const [permissionTemplates, setPermissionTemplates] = useState<
+    PermissionTemplate[]
+  >([]);
+  const [selectedTemplate, setSelectedTemplate] = useState('');
+  const [templateName, setTemplateName] = useState('call_permission_request');
+  const [templateLanguage, setTemplateLanguage] = useState('en_US');
+  const [templateBody, setTemplateBody] = useState(
+    'May our team call you on WhatsApp to discuss your enquiry?',
+  );
+  const [queue, setQueue] = useState<QueueCall[]>([]);
+  const [agents, setAgents] = useState<CallAgent[]>([]);
+  const [history, setHistory] = useState<CallHistory[]>([]);
+  const [historyDraft, setHistoryDraft] = useState<{
+    callId: string;
+    disposition: string;
+    notes: string;
+  } | null>(null);
+  const [pushConfigured, setPushConfigured] = useState<boolean | null>(null);
+  const [pushPublicKey, setPushPublicKey] = useState('');
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [sipHostname, setSipHostname] = useState('');
+  const [sipPort, setSipPort] = useState('5061');
+  const [sipTgrp, setSipTgrp] = useState('');
+  const [sipTrunkContext, setSipTrunkContext] = useState('');
+  const [sipPassword, setSipPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState('idle');
   const [notice, setNotice] = useState('');
@@ -94,6 +185,7 @@ export function WhatsAppCalling({
   const activeCallRef = useRef('');
   const appliedAnswerRef = useRef('');
   const dismissedCallsRef = useRef(new Set<string>());
+  const queueRef = useRef<QueueCall[]>([]);
 
   const closeMedia = useCallback(() => {
     peerRef.current?.close();
@@ -217,6 +309,77 @@ export function WhatsAppCalling({
     }
   }, [connectionId, canManage, selectedWaId, get]);
 
+  const refreshQueue = useCallback(async () => {
+    if (!connectionId || !canManage) return;
+    const result = await get('queue');
+    const nextQueue = (result.calls as QueueCall[] | undefined) ?? [];
+    queueRef.current = nextQueue;
+    setQueue(nextQueue);
+    setAgents((result.agents as CallAgent[] | undefined) ?? []);
+  }, [connectionId, canManage, get]);
+
+  const refreshHistory = useCallback(async () => {
+    if (!connectionId || !canManage) return;
+    const result = await get('history');
+    setHistory((result.rows as CallHistory[] | undefined) ?? []);
+  }, [connectionId, canManage, get]);
+
+  const refreshTemplates = useCallback(async () => {
+    if (!connectionId || !canManage) return;
+    const result = await get('permission_templates');
+    const templates =
+      (result.templates as PermissionTemplate[] | undefined) ?? [];
+    setPermissionTemplates(templates);
+    setSelectedTemplate((current) =>
+      current &&
+      templates.some(
+        (template) => `${template.name}|${template.language}` === current,
+      )
+        ? current
+        : templates[0]
+          ? `${templates[0].name}|${templates[0].language}`
+          : '',
+    );
+  }, [connectionId, canManage, get]);
+
+  const refreshPush = useCallback(async () => {
+    if (!canManage) return;
+    const response = await fetch('/api/whatsapp/calling/push', {
+      cache: 'no-store',
+    });
+    const result = (await readApiResponse(response)) as {
+      configured?: boolean;
+      publicKey?: string;
+      message?: string;
+    };
+    if (!response.ok)
+      throw new Error(result.message ?? 'Could not check call alerts.');
+    setPushConfigured(result.configured === true);
+    setPushPublicKey(result.publicKey ?? '');
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      setPushSubscribed(false);
+      return;
+    }
+    const registration = await navigator.serviceWorker.getRegistration(
+      '/whatsapp-call-sw.js',
+    );
+    const subscription = await registration?.pushManager.getSubscription();
+    if (subscription && result.configured === true && connectionId) {
+      const synced = await fetch('/api/whatsapp/calling/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'subscribe',
+          connectionId,
+          subscription: subscription.toJSON(),
+        }),
+      });
+      setPushSubscribed(synced.ok);
+      return;
+    }
+    setPushSubscribed(false);
+  }, [canManage, connectionId]);
+
   useEffect(() => {
     const handle = window.requestAnimationFrame(() => void refreshSettings());
     return () => window.cancelAnimationFrame(handle);
@@ -231,6 +394,66 @@ export function WhatsAppCalling({
     });
     return () => window.cancelAnimationFrame(handle);
   }, [active, selectedWaId, refreshPermission, settings?.status]);
+
+  useEffect(() => {
+    if (!active || !connectionId || !canManage) return;
+    const refresh = () => {
+      void refreshQueue().catch(() => undefined);
+      void refreshHistory().catch(() => undefined);
+    };
+    const first = window.setTimeout(() => {
+      refresh();
+      void refreshTemplates().catch(() => undefined);
+      void refreshPush().catch(() => undefined);
+    }, 0);
+    const handle = window.setInterval(refresh, 5000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(handle);
+    };
+  }, [
+    active,
+    connectionId,
+    canManage,
+    refreshHistory,
+    refreshPush,
+    refreshQueue,
+    refreshTemplates,
+  ]);
+
+  useEffect(() => {
+    if (!connectionId || !canManage) return;
+    const heartbeat = (status: 'available' | 'busy' | 'offline') =>
+      post({ action: 'heartbeat', status }).catch(() => undefined);
+    const report = () =>
+      void heartbeat(activeCallRef.current ? 'busy' : 'available');
+    const first = window.setTimeout(report, 0);
+    const handle = window.setInterval(report, 20_000);
+    const offline = () => {
+      try {
+        void fetch('/api/whatsapp/calling', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'heartbeat',
+            connectionId,
+            status: 'offline',
+          }),
+          credentials: 'same-origin',
+          keepalive: true,
+        });
+      } catch {
+        // Presence expires automatically if the browser has already closed.
+      }
+    };
+    window.addEventListener('pagehide', offline);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(handle);
+      window.removeEventListener('pagehide', offline);
+      offline();
+    };
+  }, [connectionId, canManage, post]);
 
   const beginAudio = useCallback(async () => {
     if (!navigator.mediaDevices?.getUserMedia)
@@ -320,18 +543,23 @@ export function WhatsAppCalling({
         }
         return;
       }
-      const incomingCall = events.find(
-        (event) =>
+      const incomingCall = events.find((event) => {
+        const queued = queueRef.current.find(
+          (item) => item.callId === event.id,
+        );
+        return (
           event.direction === 'USER_INITIATED' &&
           event.event === 'connect' &&
           event.session?.sdp_type === 'offer' &&
           Boolean(event.session.sdp) &&
           Date.now() - event.timestamp * 1000 < 60_000 &&
           !dismissedCallsRef.current.has(event.id) &&
+          (!queued?.assignedUserId || queued.assignedToMe === true) &&
           !events.some(
             (other) => other.id === event.id && other.event === 'terminate',
-          ),
-      );
+          )
+        );
+      });
       setIncoming(incomingCall ?? null);
     } catch {
       /* Inbox can continue if Meta webhook data is momentarily unavailable. */
@@ -363,7 +591,14 @@ export function WhatsAppCalling({
     if (!selectedWaId) return;
     setBusy(true);
     try {
-      await post({ action: 'request_permission', waId: selectedWaId });
+      const [name, language] = selectedTemplate.split('|');
+      await post({
+        action: 'request_permission',
+        waId: selectedWaId,
+        ...(name && language
+          ? { templateName: name, templateLanguage: language }
+          : {}),
+      });
       setNotice(
         'WhatsApp call permission request sent. The customer must approve it.',
       );
@@ -457,8 +692,13 @@ export function WhatsAppCalling({
 
   async function answer() {
     if (!incoming?.session?.sdp) return;
+    const callId = incoming.id;
+    let claimed = false;
     setBusy(true);
     try {
+      await post({ action: 'claim', callId });
+      claimed = true;
+      await refreshQueue();
       const peer = await beginAudio();
       await peer.setRemoteDescription({
         type: 'offer',
@@ -471,15 +711,17 @@ export function WhatsAppCalling({
       // by accept; the SDP answer includes all non-trickle ICE candidates.
       const sdp = peer.localDescription?.sdp;
       if (!sdp) throw new Error('WebRTC did not create an SDP answer.');
-      await post({ action: 'pre_accept', callId: incoming.id, sdp });
-      await post({ action: 'accept', callId: incoming.id, sdp });
-      activeCallRef.current = incoming.id;
+      await post({ action: 'pre_accept', callId, sdp });
+      await post({ action: 'accept', callId, sdp });
+      activeCallRef.current = callId;
       onCallActivityChange(true);
-      dismissedCallsRef.current.add(incoming.id);
+      dismissedCallsRef.current.add(callId);
       setIncoming(null);
       setPhase('connected');
       setNotice('Call connected.');
     } catch (error) {
+      if (claimed)
+        await post({ action: 'release', callId }).catch(() => undefined);
       setNotice(errorText(error));
       closeMedia();
     } finally {
@@ -489,13 +731,20 @@ export function WhatsAppCalling({
 
   async function reject() {
     if (!incoming) return;
+    const callId = incoming.id;
+    let claimed = false;
     setBusy(true);
     try {
-      await post({ action: 'reject', callId: incoming.id });
-      dismissedCallsRef.current.add(incoming.id);
+      await post({ action: 'claim', callId });
+      claimed = true;
+      await post({ action: 'reject', callId });
+      dismissedCallsRef.current.add(callId);
       setIncoming(null);
       setNotice('Incoming call declined.');
+      await Promise.all([refreshQueue(), refreshHistory()]);
     } catch (error) {
+      if (claimed)
+        await post({ action: 'release', callId }).catch(() => undefined);
       setNotice(errorText(error));
     } finally {
       setBusy(false);
@@ -510,6 +759,7 @@ export function WhatsAppCalling({
       await post({ action: 'terminate', callId: id });
       closeMedia();
       setNotice('Call ended.');
+      await Promise.all([refreshQueue(), refreshHistory()]);
     } catch (error) {
       // Keep the End Call control visible. The session may still be connected
       // and billable at Meta until termination succeeds.
@@ -528,6 +778,185 @@ export function WhatsAppCalling({
     });
     setMuted(next);
   }
+
+  async function createPermissionTemplate() {
+    setBusy(true);
+    try {
+      const result = await post({
+        action: 'create_permission_template',
+        name: templateName,
+        language: templateLanguage,
+        body: templateBody,
+      });
+      setNotice(
+        `Call-permission template submitted to Meta (${String(result.status ?? 'PENDING')}). It can be used after approval.`,
+      );
+      await refreshTemplates();
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function enablePush() {
+    setBusy(true);
+    try {
+      if (!pushConfigured || !pushPublicKey)
+        throw new Error(
+          'Call alerts are not configured on the server. Add the VAPID keys first.',
+        );
+      if (
+        !('serviceWorker' in navigator) ||
+        !('PushManager' in window) ||
+        !('Notification' in window)
+      )
+        throw new Error('This browser does not support push notifications.');
+      const permission = await Notification.requestPermission();
+      if (permission !== 'granted')
+        throw new Error('Notification permission was not granted.');
+      const registration = await navigator.serviceWorker.register(
+        '/whatsapp-call-sw.js',
+        { scope: '/' },
+      );
+      const existing = await registration.pushManager.getSubscription();
+      const subscription =
+        existing ??
+        (await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: applicationServerKey(pushPublicKey),
+        }));
+      const response = await fetch('/api/whatsapp/calling/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'subscribe',
+          connectionId,
+          subscription: subscription.toJSON(),
+        }),
+      });
+      const result = (await readApiResponse(response)) as { message?: string };
+      if (!response.ok)
+        throw new Error(result.message ?? 'Could not enable call alerts.');
+      setPushSubscribed(true);
+      setNotice('Incoming-call alerts are enabled on this device.');
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disablePush() {
+    setBusy(true);
+    try {
+      const registration = await navigator.serviceWorker.getRegistration(
+        '/whatsapp-call-sw.js',
+      );
+      const subscription = await registration?.pushManager.getSubscription();
+      if (subscription) {
+        const response = await fetch('/api/whatsapp/calling/push', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'unsubscribe',
+            endpoint: subscription.endpoint,
+          }),
+        });
+        if (!response.ok) {
+          const result = (await readApiResponse(response)) as {
+            message?: string;
+          };
+          throw new Error(result.message ?? 'Could not disable call alerts.');
+        }
+        await subscription.unsubscribe();
+      }
+      setPushSubscribed(false);
+      setNotice('Incoming-call alerts are disabled on this device.');
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function configureSip() {
+    if (
+      !window.confirm(
+        'Enable SIP/PBX mode? This disables browser-based Graph API calling for this number. Your PBX must support TLS SIP and be ready to receive calls.',
+      )
+    )
+      return;
+    setBusy(true);
+    try {
+      await post({
+        action: 'configure_sip',
+        hostname: sipHostname,
+        port: Number(sipPort),
+        requestUriUserParams: {
+          ...(sipTgrp ? { tgrp: sipTgrp } : {}),
+          ...(sipTrunkContext ? { 'trunk-context': sipTrunkContext } : {}),
+        },
+      });
+      setNotice(
+        'SIP/PBX mode enabled. Configure the generated credential in your PBX.',
+      );
+      await refreshSettings();
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disableSip() {
+    if (!window.confirm('Disable SIP/PBX mode for this WhatsApp number?'))
+      return;
+    setBusy(true);
+    try {
+      await post({ action: 'disable_sip' });
+      setSipPassword('');
+      setNotice('SIP/PBX mode disabled.');
+      await refreshSettings();
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revealSipCredential() {
+    setBusy(true);
+    try {
+      const result = await get('sip_credentials');
+      const sip = result.sip as Calling['sip'];
+      const password = sip?.sip_user_password ?? '';
+      if (!password)
+        throw new Error('Meta did not return a SIP password for this number.');
+      setSipPassword(password);
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveDisposition() {
+    if (!historyDraft) return;
+    setBusy(true);
+    try {
+      await post({ action: 'disposition', ...historyDraft });
+      setHistoryDraft(null);
+      setNotice('Call outcome saved.');
+      await refreshHistory();
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const sipEnabled = settings?.sip?.status?.toUpperCase() === 'ENABLED';
 
   if (!canManage) {
     return active ? (
@@ -705,6 +1134,24 @@ export function WhatsAppCalling({
               {permissionError && (
                 <p className="mt-1 text-xs text-red-700">{permissionError}</p>
               )}
+              <label className="mt-3 block text-xs font-medium text-stone-600">
+                Approved template for requests outside 24 hours
+                <select
+                  className={`${field} mt-1`}
+                  value={selectedTemplate}
+                  onChange={(event) => setSelectedTemplate(event.target.value)}
+                >
+                  <option value="">No approved template available</option>
+                  {permissionTemplates.map((template) => (
+                    <option
+                      key={`${template.id ?? template.name}-${template.language}`}
+                      value={`${template.name}|${template.language}`}
+                    >
+                      {template.name} · {template.language}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   className={button}
@@ -733,6 +1180,7 @@ export function WhatsAppCalling({
                   disabled={
                     busy ||
                     phase !== 'idle' ||
+                    sipEnabled ||
                     !isWhatsAppCallingEnabled(settings?.status) ||
                     permissionFor !== selectedWaId ||
                     !canStartWhatsAppCall(permission)
@@ -742,6 +1190,11 @@ export function WhatsAppCalling({
                   Call customer
                 </button>
               </div>
+              {sipEnabled && (
+                <p className="mt-2 text-xs text-amber-800">
+                  Browser calling is unavailable while SIP/PBX mode is enabled.
+                </p>
+              )}
             </div>
           ) : (
             <p className="text-xs text-stone-500">
@@ -749,6 +1202,366 @@ export function WhatsAppCalling({
               permissions.
             </p>
           )}
+
+          <div className="grid gap-3 lg:grid-cols-2">
+            <div className="rounded-xl border border-stone-200 p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-stone-800">
+                    Agent queue
+                  </p>
+                  <p className="mt-1 text-xs text-stone-500">
+                    First claim wins; stale claims are automatically
+                    recoverable.
+                  </p>
+                </div>
+                <button className={button} onClick={() => void refreshQueue()}>
+                  Refresh
+                </button>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {agents.length ? (
+                  agents.map((agent) => (
+                    <span
+                      key={agent.userId}
+                      className={`rounded-full px-2.5 py-1 text-xs ${
+                        agent.status === 'available'
+                          ? 'bg-emerald-50 text-emerald-800'
+                          : agent.status === 'busy'
+                            ? 'bg-amber-50 text-amber-800'
+                            : 'bg-stone-100 text-stone-500'
+                      }`}
+                    >
+                      {agent.name}
+                      {agent.me ? ' (you)' : ''} · {agent.status}
+                    </span>
+                  ))
+                ) : (
+                  <span className="text-xs text-stone-500">
+                    No other agents online.
+                  </span>
+                )}
+              </div>
+              <div className="mt-3 space-y-2">
+                {queue.length ? (
+                  queue.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex items-center justify-between gap-3 rounded-lg bg-stone-50 p-2.5 text-xs"
+                    >
+                      <span>
+                        {item.direction === 'USER_INITIATED'
+                          ? 'Incoming'
+                          : 'Outgoing'}{' '}
+                        · +{item.waId || 'unknown'} ·{' '}
+                        {item.signaling.toUpperCase()}
+                      </span>
+                      <strong>
+                        {item.assignedToMe
+                          ? 'Yours'
+                          : item.assignedName || item.status}
+                      </strong>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-xs text-stone-500">No active calls.</p>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-stone-200 p-4">
+              <p className="text-sm font-semibold text-stone-800">
+                Closed-app call alerts
+              </p>
+              <p className="mt-1 text-xs leading-5 text-stone-500">
+                Send an incoming-call notification to this device even when the
+                Business OS tab is closed. iPhone and iPad require the installed
+                web app.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span
+                  className={`rounded-full px-2.5 py-1 text-xs ${
+                    pushSubscribed
+                      ? 'bg-emerald-50 text-emerald-800'
+                      : 'bg-stone-100 text-stone-600'
+                  }`}
+                >
+                  {pushSubscribed ? 'Enabled on this device' : 'Not enabled'}
+                </span>
+                {pushSubscribed ? (
+                  <button
+                    className={button}
+                    disabled={busy}
+                    onClick={() => void disablePush()}
+                  >
+                    Disable alerts
+                  </button>
+                ) : (
+                  <button
+                    className={primary}
+                    disabled={busy || pushConfigured !== true}
+                    onClick={() => void enablePush()}
+                  >
+                    Enable alerts
+                  </button>
+                )}
+              </div>
+              {pushConfigured === false && (
+                <p className="mt-2 text-xs text-amber-800">
+                  Server VAPID keys are required before agents can subscribe.
+                </p>
+              )}
+            </div>
+          </div>
+
+          <details className="rounded-xl border border-stone-200 p-4">
+            <summary className="cursor-pointer text-sm font-semibold text-stone-800">
+              Call-permission template setup
+            </summary>
+            <p className="mt-2 text-xs leading-5 text-stone-500">
+              Create the special Meta template used when the customer has not
+              messaged within 24 hours. Meta must approve it before use.
+            </p>
+            <div className="mt-3 grid gap-2 md:grid-cols-2">
+              <label className="text-xs text-stone-600">
+                Template name
+                <input
+                  className={`${field} mt-1`}
+                  value={templateName}
+                  onChange={(event) => setTemplateName(event.target.value)}
+                />
+              </label>
+              <label className="text-xs text-stone-600">
+                Language
+                <input
+                  className={`${field} mt-1`}
+                  value={templateLanguage}
+                  onChange={(event) => setTemplateLanguage(event.target.value)}
+                />
+              </label>
+            </div>
+            <label className="mt-2 block text-xs text-stone-600">
+              Message
+              <textarea
+                className={`${field} mt-1 min-h-20`}
+                value={templateBody}
+                onChange={(event) => setTemplateBody(event.target.value)}
+              />
+            </label>
+            <button
+              className={`${primary} mt-3`}
+              disabled={busy}
+              onClick={() => void createPermissionTemplate()}
+            >
+              Submit template to Meta
+            </button>
+          </details>
+
+          <details className="rounded-xl border border-stone-200 p-4">
+            <summary className="cursor-pointer text-sm font-semibold text-stone-800">
+              SIP/PBX integration · {sipEnabled ? 'Enabled' : 'Disabled'}
+            </summary>
+            <p className="mt-2 text-xs leading-5 text-stone-500">
+              Route WhatsApp calls through an enterprise PBX. TLS is mandatory;
+              SIP mode and browser Graph calling cannot operate together.
+            </p>
+            {!sipEnabled ? (
+              <>
+                <div className="mt-3 grid gap-2 md:grid-cols-2">
+                  <label className="text-xs text-stone-600">
+                    PBX hostname
+                    <input
+                      className={`${field} mt-1`}
+                      placeholder="pbx.example.com"
+                      value={sipHostname}
+                      onChange={(event) => setSipHostname(event.target.value)}
+                    />
+                  </label>
+                  <label className="text-xs text-stone-600">
+                    TLS port
+                    <input
+                      className={`${field} mt-1`}
+                      inputMode="numeric"
+                      value={sipPort}
+                      onChange={(event) => setSipPort(event.target.value)}
+                    />
+                  </label>
+                  <label className="text-xs text-stone-600">
+                    Trunk group (optional)
+                    <input
+                      className={`${field} mt-1`}
+                      value={sipTgrp}
+                      onChange={(event) => setSipTgrp(event.target.value)}
+                    />
+                  </label>
+                  <label className="text-xs text-stone-600">
+                    Trunk context (optional)
+                    <input
+                      className={`${field} mt-1`}
+                      value={sipTrunkContext}
+                      onChange={(event) =>
+                        setSipTrunkContext(event.target.value)
+                      }
+                    />
+                  </label>
+                </div>
+                <button
+                  className={`${primary} mt-3`}
+                  disabled={busy || !sipHostname}
+                  onClick={() => void configureSip()}
+                >
+                  Enable SIP/PBX mode
+                </button>
+              </>
+            ) : (
+              <div className="mt-3 space-y-2">
+                <p className="text-xs text-stone-600">
+                  Webhook delivery:{' '}
+                  {settings?.sip?.webhook_delivery ?? 'Unknown'}
+                </p>
+                {settings?.sip?.servers?.map((server) => (
+                  <p
+                    key={`${server.hostname}-${server.port}`}
+                    className="rounded-lg bg-stone-50 p-2 text-xs text-stone-700"
+                  >
+                    {server.hostname}:{server.port ?? 5061}
+                  </p>
+                ))}
+                {sipPassword && (
+                  <label className="block text-xs text-stone-600">
+                    SIP password
+                    <input
+                      className={`${field} mt-1 font-mono`}
+                      readOnly
+                      value={sipPassword}
+                    />
+                  </label>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    className={button}
+                    disabled={busy}
+                    onClick={() => void revealSipCredential()}
+                  >
+                    Reveal PBX credential
+                  </button>
+                  <button
+                    className={button}
+                    disabled={busy}
+                    onClick={() => void disableSip()}
+                  >
+                    Disable SIP
+                  </button>
+                </div>
+              </div>
+            )}
+          </details>
+
+          <div className="rounded-xl border border-stone-200 p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-stone-800">
+                  Call history
+                </p>
+                <p className="mt-1 text-xs text-stone-500">
+                  Durable records for browser and SIP calls.
+                </p>
+              </div>
+              <button className={button} onClick={() => void refreshHistory()}>
+                Refresh
+              </button>
+            </div>
+            <div className="mt-3 space-y-2">
+              {history.length ? (
+                history.slice(0, 25).map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-lg border border-stone-100 p-3 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium text-stone-800">
+                        {item.direction === 'USER_INITIATED'
+                          ? 'Incoming'
+                          : 'Outgoing'}{' '}
+                        · +{item.waId || 'unknown'}
+                      </span>
+                      <span className="text-stone-500">
+                        {item.status} · {durationLabel(item.durationSeconds)} ·{' '}
+                        {item.signaling.toUpperCase()}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-stone-500">
+                      {new Date(item.startedAt).toLocaleString()} ·{' '}
+                      {item.agentName || 'Unassigned'}
+                      {item.disposition ? ` · ${item.disposition}` : ''}
+                    </p>
+                    <button
+                      className="mt-2 text-xs font-semibold text-[#88352B]"
+                      onClick={() =>
+                        setHistoryDraft({
+                          callId: item.callId,
+                          disposition: item.disposition ?? '',
+                          notes: item.notes ?? '',
+                        })
+                      }
+                    >
+                      Add outcome / notes
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <p className="text-xs text-stone-500">No calls recorded yet.</p>
+              )}
+            </div>
+            {historyDraft && (
+              <div className="mt-3 rounded-lg bg-stone-50 p-3">
+                <div className="grid gap-2 md:grid-cols-2">
+                  <label className="text-xs text-stone-600">
+                    Outcome
+                    <input
+                      className={`${field} mt-1`}
+                      placeholder="Qualified, follow-up, no answer…"
+                      value={historyDraft.disposition}
+                      onChange={(event) =>
+                        setHistoryDraft({
+                          ...historyDraft,
+                          disposition: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="text-xs text-stone-600">
+                    Notes
+                    <input
+                      className={`${field} mt-1`}
+                      value={historyDraft.notes}
+                      onChange={(event) =>
+                        setHistoryDraft({
+                          ...historyDraft,
+                          notes: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+                <div className="mt-2 flex gap-2">
+                  <button
+                    className={primary}
+                    disabled={busy}
+                    onClick={() => void saveDisposition()}
+                  >
+                    Save outcome
+                  </button>
+                  <button
+                    className={button}
+                    onClick={() => setHistoryDraft(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
       {notice && (

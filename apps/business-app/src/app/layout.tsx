@@ -7,6 +7,12 @@ export const metadata: Metadata = {
   title: 'Your business workspace | Business OS',
   description:
     'An isolated workspace for your organization and its enabled modules.',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    title: 'Business OS',
+    statusBarStyle: 'default',
+  },
   robots: { index: false, follow: false },
 };
 export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
