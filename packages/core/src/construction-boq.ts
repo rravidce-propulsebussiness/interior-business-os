@@ -30,29 +30,18 @@ import {
 } from './structural-concrete';
 export * from './structural-concrete';
 import {
-  allocateColumnStock,
+  columnCrossTieFormula,
   columnDevelopmentMm,
   columnRingFormula,
   columnTensionLapMm,
   parseColumnBars,
-  normalizeColumnBbs,
-  type ColumnBbsDetails,
-  type ColumnCut,
 } from './column-bbs';
 export * from './column-bbs';
-import { columnReferenceMatches } from './column-bbs-auto';
-export * from './column-bbs-auto';
-import {
-  BOQ_COLUMN_STOCK_MM,
-  columnStageName,
-  normalizeColumnCutOverrides,
-  planColumnStage,
-  type ColumnStageIssue,
-  type ColumnStageSplice,
-} from './column-stage-plan';
-export * from './column-stage-plan';
 import { parseSftEstimate, type SftEstimateDetails } from './sft-quotation';
-import type { DesignFootingType } from './footing-takeoff';
+import {
+  columnReferenceMatches,
+  type DesignFootingType,
+} from './footing-takeoff';
 import {
   steelPieces,
   type SteelPiece,
@@ -120,8 +109,6 @@ export type GeneratedLine = {
   notes: string;
   origin: BoqOrigin;
   issues?: ColumnStageIssue[];
-  columnCuts?: ColumnCut[];
-  columnSplices?: ColumnStageSplice[];
 };
 
 export type BoqFloor = {
@@ -573,26 +560,6 @@ export const STRUCTURAL_FIELDS = [
     help: '12 m TMT bars are about 40 ft.',
   },
   {
-    key: 'foundationCuts',
-    label: 'Foundation lift: pieces per bar',
-    group: 'Steel cutting',
-    value: 2,
-    min: 1,
-    max: 6,
-    step: 1,
-    help: 'Usual practice: one 40 ft bar cut into 2 for the foundation lift.',
-  },
-  {
-    key: 'floorCuts',
-    label: 'Upper floor lift: pieces per bar',
-    group: 'Steel cutting',
-    value: 3,
-    min: 1,
-    max: 6,
-    step: 1,
-    help: 'Usual practice: one 40 ft bar cut into 3 per floor above ground.',
-  },
-  {
     key: 'lapDiameters',
     label: 'Lap length (× bar diameter)',
     group: 'Steel cutting',
@@ -600,16 +567,7 @@ export const STRUCTURAL_FIELDS = [
     min: 20,
     max: 80,
     step: 1,
-    help: 'Column laps at every floor. 50d is a common site value.',
-  },
-  {
-    key: 'topStarters',
-    label: 'Leave starters above top floor (1 = yes)',
-    group: 'Steel cutting',
-    value: 1,
-    min: 0,
-    max: 1,
-    step: 1,
+    help: 'Default overlap allowance for other reinforcement where drawings are unavailable.',
   },
   {
     key: 'coverMm',
@@ -661,6 +619,14 @@ export const STRUCTURAL_FIELDS = [
     help: '0 = same as the concrete cover.',
   },
   // Foundation
+  {
+    key: 'foundationColumnHeightFeet',
+    label: 'Foundation column height (ft)',
+    group: 'Foundation',
+    value: 7,
+    min: 1,
+    max: 40,
+  },
   {
     key: 'foundationDepthFeet',
     label: 'Foundation depth below ground (ft)',
@@ -2230,10 +2196,7 @@ export function parseBars(text: string): { dia: number; count: number }[] {
 export type DesignColumnType = {
   /** A single concrete stage. Missing legacy scope means Foundation only. */
   stage?: string;
-  terminates?: boolean;
   heightFeet?: number | undefined;
-  cutOverrides?:
-    Record<string, { count?: number; lengthMm?: number }> | undefined;
   label: string;
   count: number;
   /** Legacy whole-building count, retained for non-stage estimates only. */
@@ -2249,8 +2212,34 @@ export type DesignColumnType = {
   footingThicknessIn: number;
   footingBarDia: number;
   footingBarSpacingIn: number;
-  bbs?: ColumnBbsDetails;
+  bbs?: { crossTieCount: number };
 };
+export type ColumnStageIssue = {
+  code: string;
+  severity: 'error' | 'warning' | 'info';
+  stage: string;
+  column: string;
+  field: string;
+  message: string;
+};
+const COLUMN_OVERLAP_FEET = 3;
+const COLUMN_TOP_EXTENSION_FEET = 4;
+export const columnStageName = (column: DesignColumnType) =>
+  column.stage || 'Foundation';
+
+export function columnEstimateHeightFeet(
+  column: DesignColumnType,
+  floors: readonly BoqFloor[],
+  foundationHeightFeet: number,
+) {
+  const stage = columnStageName(column);
+  return stage === 'Foundation'
+    ? foundationHeightFeet
+    : (column.heightFeet ??
+        floors.find((floor) => floor.name === stage)?.heightFeet ??
+        0);
+}
+
 /** One beam type of the drawing; running feet under each floor's roof. */
 export type DesignBeamType = {
   label: string;
@@ -2360,6 +2349,7 @@ export const DESIGN_SETTING_KEYS = [
   'coverSlabMm',
   'plinthHeightFeet',
   'foundationDepthFeet',
+  'foundationColumnHeightFeet',
 ] as const;
 export type DesignSettingKey = (typeof DESIGN_SETTING_KEYS)[number];
 
@@ -2378,16 +2368,10 @@ export function normalizeDesign(raw: unknown): StructuralDesign | null {
     .slice(0, 400)
     .map((item: Record<string, unknown>, index): DesignColumnType => ({
       stage: String(item?.stage || 'Foundation').slice(0, 90),
-      ...(typeof item?.terminates === 'boolean'
-        ? { terminates: item.terminates }
-        : {}),
       ...(typeof item?.heightFeet === 'number' &&
       Number.isFinite(item.heightFeet) &&
       item.heightFeet > 0
         ? { heightFeet: item.heightFeet }
-        : {}),
-      ...(item?.cutOverrides
-        ? { cutOverrides: normalizeColumnCutOverrides(item.cutOverrides) }
         : {}),
       label: String(item?.label ?? `C${index + 1}`).slice(0, 40),
       count: Math.round(num(item?.count, 0, 0, 200)),
@@ -2403,7 +2387,15 @@ export function normalizeDesign(raw: unknown): StructuralDesign | null {
       footingThicknessIn: num(item?.footingThicknessIn, 12, 6, 48),
       footingBarDia: num(item?.footingBarDia, 12, 8, 25),
       footingBarSpacingIn: num(item?.footingBarSpacingIn, 6, 3, 12),
-      ...(item?.bbs ? { bbs: normalizeColumnBbs(item.bbs) } : {}),
+      ...(item?.bbs &&
+      typeof item.bbs === 'object' &&
+      'crossTieCount' in item.bbs
+        ? {
+            bbs: {
+              crossTieCount: Math.round(num(item.bbs.crossTieCount, 0, 0, 40)),
+            },
+          }
+        : {}),
     })); // Preserve incomplete drawing rows for the next autosave.
   const hasFootingSchedule = Array.isArray(value.footings);
   const legacyFootings =
@@ -3265,13 +3257,6 @@ export function generateQuotationBoq(
       (sum, type) => sum + type.countAt(0),
       0,
     );
-    const footingT = Math.max(
-      0,
-      ...columnTypes.map((type) => type.footing.thicknessIn / 12),
-      ...(splitBeamSlab
-        ? (design?.footings ?? []).map((row) => row.thicknessIn / 12)
-        : []),
-    );
     // "12 × 5×5 ft, 2 × 4×4 ft": footings grouped by size.
     const footingSizes = () => {
       const sizes = new Map<string, number>();
@@ -3674,292 +3659,178 @@ export function generateQuotationBoq(
       }
     }
 
-    // Drawing-based column BBS is independent of the beam/slab layout mode.
-    // Re-editing an older BOQ must use the same stage calculation as its UI.
-    // Concrete and bar lengths use
-    // different datums: concrete begins at top of footing/pedestal,
-    // longitudinal reinforcement starts at the actual bottom mesh.
-    if ((splitBeamSlab || input.stageColumns) && design?.columns.length) {
-      const columnStock = BOQ_COLUMN_STOCK_MM;
-      const loss = 0;
-      const stageInput = {
-        columns: design.columns,
-        floors,
-        footings: design.footings,
-        beams: design.beams,
-        settings: s,
-        concreteMix: mix,
-        steelGrade:
-          input.steelGrade ??
-          quotedSteelSpecification(input.details.sections)?.grade,
-        stockMm: columnStock,
-        cutLossMm: loss,
+    const scheduleColumnsByFloor =
+      (splitBeamSlab || input.stageColumns) && Boolean(design?.columns.length);
+    for (const [floorIndex, section] of [
+      'Foundation',
+      ...floors.map((floor) => floor.name),
+    ].entries()) {
+      const foundation = floorIndex === 0;
+      const floor = floors[Math.max(0, floorIndex - 1)]!;
+      const types = scheduleColumnsByFloor
+        ? design!.columns
+            .filter((column) => columnStageName(column) === section)
+            .map((column) => ({
+              ...column,
+              bars: parseBars(column.bars),
+              height: columnEstimateHeightFeet(
+                column,
+                floors,
+                s.foundationColumnHeightFeet,
+              ),
+              crossTieCount: column.bbs?.crossTieCount ?? 0,
+            }))
+        : columnTypes.map((type) => ({
+            ...type,
+            count: type.countAt(Math.max(0, floorIndex - 1)),
+            height: foundation
+              ? s.foundationColumnHeightFeet
+              : floor.heightFeet,
+            crossTieCount: 0,
+          }));
+      const rows = types.filter((type) => type.count > 0);
+      if (!rows.length) continue;
+
+      const issues: ColumnStageIssue[] = [];
+      const demand = new Map<number, { mainBars: number; feet: number }>();
+      const addDemand = (diameter: number, feet: number, mainBars = 0) => {
+        const current = demand.get(diameter) ?? { mainBars: 0, feet: 0 };
+        current.mainBars += mainBars;
+        current.feet += feet;
+        demand.set(diameter, current);
       };
-      const entered = design.columns.filter(
-        (col) => col.count > 0 || parseBars(col.bars).length > 0,
-      );
-      const planned = entered.map((col) =>
-        planColumnStage(stageInput, col, { quantityEstimate: true }),
-      );
-      const cuts = planned.flatMap((p) => p.cuts);
-      const orderedCuts = cuts.filter((cut) => cut.count > 0);
-      const orders = allocateColumnStock(orderedCuts, columnStock, loss);
-      // Later-stage orders may reuse remnants from estimated lengths.
-      const estimatedDiameters = new Set(
-        orderedCuts.filter((cut) => cut.estimated).map((cut) => cut.diameter),
-      );
-      const stages = ['Foundation', ...floors.map((floor) => floor.name)];
-      for (const [i, section] of stages.entries()) {
-        const rows = planned.filter((p) => p.stage === section);
-        if (!rows.length) continue;
-        const issues = rows.flatMap((p) => p.issues);
-        warnings.push(
-          ...issues
-            .filter((issue) => issue.severity !== 'info')
-            .map(
-              (issue) => `${issue.stage} · ${issue.column}: ${issue.message}`,
-            ),
-        );
-        const steel: GeneratedOutput[] = orders
-          .filter((r) => r.stage === i)
-          .map((r) => {
-            const kgPerM = steelKgPerMetre(r.diameter);
-            const purchased = (r.rods * r.stockMm) / 1000;
-            if (r.rods)
-              addSteel(
-                totalSteel,
-                r.diameter,
-                purchased,
-                r.rods,
-                'Stage column BBS',
-              );
-            return {
-              name: r.diameter + ' mm TMT',
-              material: 'steel',
-              quantity: r.rods,
-              unit: 'rod',
-              rods: r.rods,
-              diameter: r.diameter,
-              weightKg: round(purchased * kgPerM, 2),
-              installedWeightKg: round((r.installedMm / 1000) * kgPerM, 2),
-              stockLengthMm: columnStock,
-              steelCutLossMm: loss,
-              steelCuts: orderedCuts
-                .filter((cut) => cut.stage === i && cut.diameter === r.diameter)
-                .map((cut) => ({ lengthMm: cut.lengthMm, count: cut.count })),
-              source: `${estimatedDiameters.has(r.diameter) ? 'BOQ quantity estimate — splice allowances; splice layout unresolved' : 'Stage cutting plan'} · ${r.stockMm} mm stock · cut ${round(r.installedMm / 1000, 2)} m · opening offcuts ${round(r.openingMm / 1000, 2)} m · closing offcuts ${round(r.closingMm / 1000, 2)} m · cutting loss ${round(r.lossMm / 1000, 2)} m`,
-              order: `${r.rods} new rods · ${round(r.closingMm / 1000, 2)} m carried forward`,
-            };
+      const overlap = COLUMN_OVERLAP_FEET;
+      const topExtension =
+        floorIndex === floors.length ? COLUMN_TOP_EXTENSION_FEET : 0;
+      const piecesPerRod = foundation ? 2 : 3;
+      let concrete = 0;
+      for (const type of rows) {
+        const issue = (code: string, field: string, message: string) =>
+          issues.push({
+            code,
+            stage: section,
+            column: type.label,
+            field,
+            message,
+            severity: 'error',
           });
-        drafts.push({
-          origin: 'quotation-structure',
-          draft: {
-            name: `${section}: ${rows.reduce((n, p) => n + p.columns, 0)} columns`,
-            section,
-            kind: 'quote-columns',
-            unit: 'm³',
-            inputs: {
-              columns: rows.reduce((n, p) => n + p.columns, 0),
-              liftHeightFeet: rows
-                .map((p) => (p.heightMm / 304.8).toFixed(3) + ' ft')
-                .join(' · ')
-                .slice(0, 200),
-              stockLengthMm: columnStock,
-              cuttingPlan:
-                'Independent stage entry; staggered continuation laps',
-            },
-            outputs: [
-              ...concreteOutputs(
-                rows.reduce((n, p) => n + p.concreteCft, 0) * CUM_PER_CFT,
-                'Column',
-                s,
-                mix,
-              ),
-              ...steel,
-              ...rows.flatMap((row) =>
-                row.couplers.map((coupler) => ({
-                  name: `${coupler.diameter} mm column coupler`,
-                  material: 'column_coupler',
-                  quantity: coupler.quantity,
-                  unit: 'nos',
-                  source: `IS 16172 · ${coupler.specification} · charged once in the lower stage; no overlap allowance`,
-                })),
-              ),
-            ],
-            notes: rows
-              .flatMap((p) => p.notes)
-              .join('\n')
-              .slice(0, 2000),
-            issues,
-            columnCuts: rows.flatMap((row) => row.cuts),
-            columnSplices: rows.flatMap((row) =>
-              row.cuts.some((cut) => cut.estimated) ||
-              row.issues.some((issue) => issue.code === 'steel_grade')
-                ? []
-                : row.splices.filter((splice) => splice.method === 'overlap'),
-            ),
-          },
-        });
-      }
-    } else {
-      const allBars = columnTypes.flatMap((type) => type.bars);
-      const maxDia = Math.max(0, ...allBars.map((bar) => bar.dia));
-      const maxLap = lapFeet(maxDia, s.lapDiameters);
-      const maxBend = Math.max(0.75, 12 * maxDia * FT_PER_MM);
-      const belowPlinth = Math.max(0, s.foundationDepthFeet - footingT);
-      const foundationPiece = stock / Math.max(1, s.foundationCuts);
-      // The foundation bar (usually half a 40 ft bar) runs through the ground
-      // floor when it reaches the ground-floor roof plus the lap; otherwise it
-      // stops one lap above plinth and the ground floor gets its own lift.
-      // Every joint is a lap just above a floor level.
-      const throughGround =
-        belowPlinth +
-          s.plinthHeightFeet +
-          ground.heightFeet +
-          maxLap +
-          maxBend <=
-        foundationPiece + 1e-9;
-      if (columnTypes.length && !throughGround)
-        warnings.push(
-          `Foundation bars (${ft(foundationPiece)}) stop ${ft(maxLap)} above plinth; the ground floor columns get their own lift because footing → ground-floor roof + lap is longer than one foundation piece.`,
-        );
-      type Lift = {
-        stage: string;
-        label: string;
-        floorIndex: number;
-        height: number;
-        foundation: boolean;
-      };
-      const lifts: Lift[] = [
-        {
-          stage: 'Foundation',
-          label: throughGround
-            ? `Foundation → ${ground.name} roof`
-            : 'Foundation → plinth',
-          floorIndex: 0,
-          height:
-            belowPlinth +
-            s.plinthHeightFeet +
-            (throughGround ? ground.heightFeet : 0),
-          foundation: true,
-        },
-        ...floors
-          .map((floor, index) => ({ floor, index }))
-          .filter(({ index }) => index > 0 || !throughGround)
-          .map(({ floor, index }) => ({
-            stage: floor.name,
-            label: floor.name,
-            floorIndex: index,
-            height: floor.heightFeet,
-            foundation: false,
-          })),
-      ];
-      const lastFloor = floors.length - 1;
-      for (const lift of lifts) {
-        const tally: SteelTally = new Map();
-        const notes: string[] = [];
-        let concrete = 0;
-        let columns = 0;
-        const types = columnTypes
-          .map((type) => ({ type, n: type.countAt(lift.floorIndex) }))
-          .filter(({ n }) => n > 0);
-        for (const { type, n } of types) {
-          columns += n;
-          const tag = design?.columns.length ? `${type.label} ` : '';
-          // The last lift of this type needs a lap only for starters.
-          const typeTop =
-            lift.floorIndex === lastFloor ||
-            type.countAt(lift.floorIndex + 1) === 0;
-          const reachesTop = typeTop && (!lift.foundation || throughGround);
-          for (const bar of type.bars) {
-            const lapLength = lapFeet(bar.dia, s.lapDiameters);
-            const lap = reachesTop && !s.topStarters ? 0 : lapLength;
-            const bend = lift.foundation
-              ? Math.max(0.75, 12 * bar.dia * FT_PER_MM)
-              : 0;
-            const required = lift.height + lap + bend;
-            const pieces = n * bar.count;
-            const preferred = lift.foundation ? s.foundationCuts : s.floorCuts;
-            const plan = cutPlan(required, pieces, stock, lapLength, preferred);
-            if (plan.adjusted)
-              warnings.push(
-                `${lift.label} ${tag ? tag.trim() : 'columns'}, ${bar.dia} mm: needs ${ft(required)} (height ${ft(lift.height)} + lap ${ft(lap)}${bend ? ` + bend ${ft(bend)}` : ''}); ${ft(stock / preferred)} pieces (${preferred} per bar) are too short, so ${plan.piecesPerBar || 'spliced'} per bar is used.`,
-              );
-            addSteel(
-              tally,
-              bar.dia,
-              plan.bars * stock * M_PER_FT,
-              plan.bars,
-              `${type.label} ${pieces} pcs × ${ft(plan.pieceFeet)}`,
-            );
-            notes.push(
-              `${lift.label} · ${tag}${bar.dia} mm: ${pieces} pcs, need ${ft(required)} (${ft(lift.height)} + lap ${ft(lap)}${bend ? ` + bend ${ft(bend)}` : ''}), cut ${plan.piecesPerBar ? `${plan.piecesPerBar}/bar @ ${ft(plan.pieceFeet)}` : 'spliced'} → ${plan.bars} bars${plan.offcutFeetPerBar > 0.05 ? `, offcut ${ft(plan.offcutFeetPerBar)}/bar` : ''}`,
-            );
-          }
-          const tieLength =
-            2 *
-              (Math.max(0, type.widthIn / 12 - 2 * columnCover) +
-                Math.max(0, type.depthIn / 12 - 2 * columnCover)) +
-            20 * type.tieDia * FT_PER_MM;
-          const ties =
-            n *
-            (ceil((lift.height * 12) / type.tieSpacingIn) + 1) *
-            type.ringsPerLevel;
-          const tiePlan = cutPlan(tieLength, ties, stock, 0);
-          addSteel(
-            tally,
-            type.tieDia,
-            tiePlan.bars * stock * M_PER_FT,
-            tiePlan.bars,
-            `${type.label} ${ties} rings × ${ft(tieLength)}`,
+        if (!(type.height > 0)) {
+          issue(
+            'column_height',
+            'height',
+            'Enter the column height in Floor Setup.',
           );
-          concrete +=
-            n *
-            lift.height *
-            (type.widthIn / 12) *
-            (type.depthIn / 12) *
-            CUM_PER_CFT;
+          continue;
         }
-        if (!columns) continue;
-        mergeSteel(tally);
-        const single = types.length === 1 ? types[0]!.type : undefined;
-        drafts.push({
-          origin: 'quotation-structure',
-          draft: {
-            name: single
-              ? `${lift.label}: ${columns} columns (${single.widthIn}×${single.depthIn} in)`
-              : `${lift.label}: ${columns} columns (${types.map(({ type, n }) => `${n} ${type.label}`).join(', ')})`,
-            section: lift.stage,
-            kind: 'quote-columns',
-            unit: 'm³',
-            inputs: {
-              columns,
-              liftHeightFeet: round(lift.height, 2),
-              mainBars: types
-                .map(
-                  ({ type }) =>
-                    `${single ? '' : `${type.label}: `}${type.bars.map((bar) => `${bar.count}×${bar.dia} mm`).join(' + ')}`,
-                )
-                .join(' · ')
-                .slice(0, 200),
-              rings: [
-                ...new Set(
-                  types.map(
-                    ({ type }) =>
-                      `${type.ringsPerLevel === 2 ? '2 rings · ' : ''}${type.tieDia} mm @ ${type.tieSpacingIn} in`,
-                  ),
-                ),
-              ].join(', '),
-              lap: `${s.lapDiameters}d`,
-            },
-            outputs: [
-              ...concreteOutputs(concrete, 'Column', s, mix),
-              ...steelOutputs(tally, stock),
-            ],
-            notes: notes.join('\n').slice(0, 2000),
-          },
-        });
+        concrete +=
+          type.count *
+          type.height *
+          (type.widthIn / 12) *
+          (type.depthIn / 12) *
+          CUM_PER_CFT;
+        if (!type.bars.length)
+          issue('column_main_bars', 'bars', 'Enter the main reinforcement.');
+        for (const bar of type.bars) {
+          const count = type.count * bar.count;
+          addDemand(
+            bar.dia,
+            count * (type.height + overlap + topExtension),
+            count,
+          );
+        }
+
+        const ring = columnRingFormula(
+          type.widthIn * 25.4,
+          type.depthIn * 25.4,
+          columnCover / FT_PER_MM,
+          type.tieDia,
+        );
+        if (!ring.valid) {
+          issue(
+            'column_rings',
+            'cover',
+            'Check the column dimensions and cover.',
+          );
+          continue;
+        }
+        const levels =
+          type.count * (ceil((type.height * 12) / type.tieSpacingIn) + 1);
+        addDemand(
+          type.tieDia,
+          levels * (type.ringsPerLevel ?? 1) * ring.cutLengthMm * FT_PER_MM,
+        );
+        if (type.crossTieCount > 0) {
+          const crossTie = columnCrossTieFormula(
+            type.widthIn * 25.4,
+            type.depthIn * 25.4,
+            columnCover / FT_PER_MM,
+            type.tieDia,
+            type.bars,
+          );
+          const span =
+            crossTie?.cutLengthMm ||
+            Math.ceil(Math.max(ring.centreW, ring.centreD) + 2 * ring.hookMm);
+          addDemand(
+            type.tieDia,
+            levels * type.crossTieCount * span * FT_PER_MM,
+          );
+        }
       }
+
+      const steel: GeneratedOutput[] = [...demand.entries()]
+        .sort(([a], [b]) => b - a)
+        .map(([diameter, { mainBars, feet }]) => {
+          // Use the estimating ratio while covering the total length for this diameter.
+          const rods = Math.max(
+            ceil(mainBars / piecesPerRod),
+            ceil(feet / stock),
+          );
+          const metres = rods * stock * M_PER_FT;
+          const kgPerM = steelKgPerMetre(diameter);
+          addSteel(
+            totalSteel,
+            diameter,
+            metres,
+            rods,
+            'Column quantity estimate',
+          );
+          return {
+            name: `${diameter} mm TMT`,
+            material: 'steel',
+            quantity: rods,
+            unit: 'rod',
+            rods,
+            diameter,
+            stockLengthMm: stock / FT_PER_MM,
+            weightKg: round(metres * kgPerM),
+            installedWeightKg: round(feet * M_PER_FT * kgPerM),
+          };
+        });
+      warnings.push(
+        ...issues.map(
+          (issue) => `${section} · ${issue.column}: ${issue.message}`,
+        ),
+      );
+      const quantity = rows.reduce((sum, row) => sum + row.count, 0);
+      drafts.push({
+        origin: 'quotation-structure',
+        draft: {
+          name: `${section}: ${quantity} columns`,
+          section,
+          kind: 'quote-columns',
+          unit: 'm³',
+          inputs: {
+            columns: quantity,
+            overlapFeet: overlap,
+            topExtensionFeet: topExtension,
+            mainPiecesPerRod: piecesPerRod,
+            stockBarFeet: stock,
+          },
+          outputs: [...concreteOutputs(concrete, 'Column', s, mix), ...steel],
+          issues,
+          notes: `BOQ allowance per main bar: ${overlap} ft overlap${topExtension ? ` plus ${topExtension} ft above the top floor` : ''}. ${piecesPerRod} main pieces per ${stock} ft rod for estimating, with whole rods rounded up to cover total steel length.`,
+        },
+      });
     }
 
     // --- Beams and slabs per level ---------------------------------------

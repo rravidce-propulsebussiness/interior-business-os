@@ -8,7 +8,6 @@ import {
   withSlabSchedule,
   categoryFor,
   incompleteColumnEstimate,
-  columnEntryHeightFeet,
 } from './boq-stage-builder';
 import { editorUnit } from './boq-compact-editor';
 import { BoqFootingEditor } from './boq-footing-editor';
@@ -665,87 +664,6 @@ describe('shared compact work editors', () => {
   );
 });
 
-describe('floor-wise column cutting editor', () => {
-  it('shows inherited grades and cut quantities even when offcuts cover the order', () => {
-    const html = renderToStaticMarkup(
-      createElement(BoqStageBuilder, {
-        ...base,
-        initialEditor: { stage: 'Foundation', category: 'columns' },
-        design: {
-          footings: [{ ...newFootingType(0), columnRefs: 'C1', count: 4 }],
-          columns: [
-            {
-              label: 'C1',
-              count: 4,
-              floors: 0,
-              widthIn: 9,
-              depthIn: 12,
-              bars: '4-12',
-              tieDia: 8,
-              tieSpacingIn: 6,
-              footingLengthFeet: 5,
-              footingWidthFeet: 5,
-              footingThicknessIn: 12,
-              footingBarDia: 12,
-              footingBarSpacingIn: 6,
-              bbs: {
-                footingRef: 'F1',
-                meshOffsetMm: 51,
-                baseExtraMm: 0,
-                roofExtraMm: 0,
-              },
-            },
-          ],
-          beams: [],
-          plinthRunFeet: 0,
-        },
-        lines: [
-          {
-            id: 'column',
-            name: 'Foundation columns',
-            section: 'Foundation',
-            kind: 'quote-columns',
-            inputs: {},
-            columnCuts: [
-              {
-                stage: 0,
-                mark: 'C1-G1',
-                diameter: 12,
-                lengthMm: 7265,
-                count: 8,
-              },
-            ],
-            outputs: [
-              {
-                name: '12 mm TMT',
-                quantity: 0,
-                unit: 'rod',
-                material: 'steel',
-                source: 'Cut from opening offcuts',
-                installedWeightKg: 15,
-                order: '0 new rods',
-              },
-            ],
-          },
-        ],
-      }),
-    );
-    expect(html).toContain('Column defaults');
-    expect(html).toContain('Column IDs');
-    expect(html).toContain('Similar columns');
-    expect(html).not.toContain('Supplier stock rod length');
-    expect(html).not.toContain('Cut loss per piece');
-    expect(html).not.toContain('Floors served');
-    expect(html).toContain('Fe500D');
-    expect(html).not.toContain('<summary>Calculation details</summary>');
-    expect(html).not.toContain('Linked footing type');
-    expect(html).not.toContain('Calculated lap &amp; ring lengths');
-    expect(html).toMatch(/aria-label="Cross-ties per level"[^>]*value="0"/);
-    expect(html).toContain('data-caption="Per piece (ft)">23.84</td>');
-    expect(html).toMatch(/boq-volume-qty">0</);
-  });
-});
-
 describe('independent column stage editors and actionable checks', () => {
   const column = (stage: string, label: string) => ({
     stage,
@@ -810,7 +728,7 @@ describe('independent column stage editors and actionable checks', () => {
       /aria-label="ONLY-GROUND column height \(ft\)"[^>]*placeholder="Auto: 11"/,
     );
     expect(html).not.toContain('Depth to footing bottom (ft)');
-    expect(html).toContain('Stops at this floor');
+    expect(html).not.toContain('Stops at this floor');
     const topFloor = render('First Floor', columns);
     expect(topFloor).not.toContain('Stops at this floor');
     expect(topFloor).toMatch(
@@ -908,80 +826,6 @@ describe('independent column stage editors and actionable checks', () => {
   });
 });
 
-it.each([
-  { unit: 'ft', perPiece: '11.48', total: '68.897638' },
-  { unit: 'm', perPiece: '3.5', total: '21' },
-] as const)(
-  'displays the column cutting schedule in $unit',
-  ({ unit, perPiece, total }) => {
-    const html = renderToStaticMarkup(
-      createElement(BoqStageBuilder, {
-        ...base,
-        initialDimensionUnit: unit,
-        initialEditor: { stage: 'Foundation', category: 'columns' },
-        lines: [
-          {
-            id: 'cols',
-            section: 'Foundation',
-            kind: 'quote-columns',
-            name: 'Foundation columns',
-            inputs: {},
-            outputs: [
-              {
-                name: '12 mm TMT',
-                material: 'steel',
-                quantity: 2,
-                unit: 'rod',
-              },
-              {
-                name: 'Column concrete (M20) · volume only',
-                quantity: 1,
-                unit: 'm³',
-                source:
-                  'Reference volume only; site-mixed materials priced separately',
-              },
-            ],
-            columnCuts: [
-              {
-                stage: 0,
-                diameter: 12,
-                lengthMm: 3500,
-                count: 6,
-                mark: 'C1-CUT-PIECES',
-              },
-            ],
-            columnSplices: [
-              {
-                column: 'C1',
-                stage: 'Ground Floor',
-                batch: 1,
-                group: 1,
-                startMm: 762,
-                endMm: 1371.6,
-                areaPercent: 50,
-                method: 'overlap',
-              },
-            ],
-          },
-        ],
-      }),
-    );
-    expect(html).toContain('Foundation column cut quantities');
-    expect(html).toContain('boq-column-cut-table');
-    expect(html).not.toContain('Calculated lap elevations');
-    expect(html).toContain(
-      `<td>C1-CUT-PIECES</td><td data-caption="Dia. (mm)">12</td><td data-caption="Pieces">6</td><td data-caption="Per piece (${unit})">${perPiece}</td><td data-caption="Total (${unit})">${total}</td>`,
-    );
-    expect(html).toContain(
-      `<th>Per piece (${unit})</th><th>Total (${unit})</th>`,
-    );
-    expect(html).toContain('Column concrete (M20) · volume only');
-    expect(html).not.toContain(
-      'Reference volume only; site-mixed materials priced separately',
-    );
-  },
-);
-
 it('removes Details from every column material row', () => {
   const materials = [
     {
@@ -1042,94 +886,6 @@ it('removes Details from every column material row', () => {
   expect(html).not.toContain('<summary>Details</summary>');
 });
 
-it('includes provisional main steel in BOQ totals and distinguishes allowances from a fabrication schedule', () => {
-  const render = (initialStagePreview: boolean) =>
-    renderToStaticMarkup(
-      createElement(BoqStageBuilder, {
-        ...base,
-        initialStagePreview,
-        initialEditor: { stage: 'Foundation', category: 'columns' },
-        lines: [
-          {
-            id: 'estimated-cols',
-            section: 'Foundation',
-            kind: 'quote-columns',
-            name: 'Foundation columns',
-            inputs: {},
-            notes: 'DETAILED-COLUMN-FORMULA-NARRATIVE',
-            outputs: [
-              {
-                name: '16 mm TMT',
-                material: 'steel',
-                quantity: 4,
-                unit: 'rod',
-                rate: 1000,
-              },
-            ],
-            columnCuts: [
-              {
-                stage: 0,
-                diameter: 16,
-                lengthMm: 5000,
-                count: 6,
-                mark: 'C1-ALLOWANCE',
-                estimated: true,
-              },
-            ],
-            issues: [
-              {
-                code: 'outgoing_lap_estimate',
-                severity: 'info',
-                stage: 'Foundation',
-                column: 'C1',
-                field: 'splice',
-                message:
-                  'BOQ includes main steel; splice positions remain unresolved.',
-                lapFit: {
-                  stage: 'Ground Floor',
-                  lapMm: 1396,
-                  requiredMm: 3211,
-                  availableMm: 1287,
-                },
-              },
-            ],
-          },
-        ],
-      }),
-    );
-  const html = render(false);
-  expect(html).toContain('Calculated');
-  expect(html).not.toContain('BOQ calculated — layout notes');
-  expect(html).toContain('Foundation column steel quantity allowances');
-  expect(html).toContain('Per piece (ft)');
-  expect(html).toContain('Estimated length');
-  expect(html).not.toContain('Splice detail required before cutting');
-  expect(html).not.toContain('10.53 ft needed, 4.22 ft available');
-  expect(html).not.toContain('Calculated lap elevations');
-  expect(html).toContain('<summary>Cut quantities</summary>');
-  expect(html).not.toContain('<summary>Fabrication checks</summary>');
-  const cutSection = html.match(
-    /<summary>Cut quantities<\/summary>.*?<\/details>/,
-  )?.[0];
-  expect(cutSection).toContain('Estimated length');
-  expect(cutSection).not.toContain('Splice detail required before cutting');
-  expect(html).not.toContain('Cutting quantities &amp; formula notes');
-  expect(html).not.toContain('Layout calculation details — informational');
-  expect(html).not.toContain('DETAILED-COLUMN-FORMULA-NARRATIVE');
-  expect(html).not.toContain('splice positions remain unresolved.');
-  expect(html).not.toContain('Column checks — action needed');
-  expect(html).not.toContain('main steel pending');
-  expect(html).not.toContain('Calculated subtotal — incomplete');
-  expect(html).not.toContain('Foundation column cut quantities');
-  const preview = render(true);
-  expect(preview).toContain(
-    'Column steel estimate includes splice allowances.',
-  );
-  expect(preview).not.toContain('Column splice fit needs review');
-  expect(preview).not.toContain('Splice detail required before cutting');
-  expect(preview).not.toContain('incomplete');
-});
-
 describe('simple column quantity entry', () => {
   const column = {
     stage: 'Foundation',
@@ -1157,105 +913,6 @@ describe('simple column quantity entry', () => {
   const settings = normalizeStructuralSettings({
     foundationDepthFeet: 5,
     plinthHeightFeet: 2,
-  });
-  const input = {
-    columns: [column],
-    footings: [footing],
-    beams: [],
-    floors: [{ name: 'Ground Floor', heightFeet: 11 }] as BoqFloor[],
-    settings,
-    concreteMix: normalizeConcreteMix({ defaultGrade: 20 }),
-    steelGrade: 'Fe550',
-    stockMm: 12000,
-    cutLossMm: 0,
-  };
-  it('shows the actual footing-top height and follows the inherited floor height', () => {
-    expect(columnEntryHeightFeet(input, column)).toBe(6);
-    expect(
-      columnEntryHeightFeet(input, { ...column, stage: 'Ground Floor' }),
-    ).toBe(11);
-    expect(
-      columnEntryHeightFeet({ ...input, footings: [] }, column),
-    ).toBeUndefined();
-  });
-  it('renders editable height and exact saved cut overrides', () => {
-    const html = renderToStaticMarkup(
-      createElement(BoqStageBuilder, {
-        ...base,
-        initialEditor: { stage: 'Foundation', category: 'columns' },
-        initialDimensionUnit: 'm',
-        design: {
-          columns: [
-            {
-              ...column,
-              heightFeet: 6.25,
-              ringsPerLevel: 2,
-              cutOverrides: {
-                'B1-G1:16': { count: 7, lengthMm: 3125 },
-                'B1-R2:8': { lengthMm: 800 },
-              },
-            },
-          ],
-          footings: [footing],
-          beams: [],
-          plinthRunFeet: 0,
-        },
-        lines: [
-          {
-            id: 'cols',
-            section: 'Foundation',
-            kind: 'quote-columns',
-            name: 'Foundation columns',
-            inputs: {},
-            outputs: [
-              {
-                name: '16 mm TMT',
-                material: 'steel',
-                quantity: 4,
-                unit: 'rod',
-              },
-            ],
-            columnCuts: [
-              {
-                stage: 0,
-                diameter: 16,
-                lengthMm: 3500,
-                count: 6,
-                mark: 'Foundation:C1-C14-B1-G1',
-                estimated: true,
-              },
-              {
-                stage: 0,
-                diameter: 8,
-                lengthMm: 1000,
-                count: 14,
-                mark: 'Foundation:C1-C14-B1-R2',
-              },
-            ],
-          },
-        ],
-      }),
-    );
-    expect(html).toMatch(
-      /aria-label="C1-C14 column height \(m\)"[^>]*value="1.905"/,
-    );
-    expect(html).toMatch(
-      /aria-label="C1-C14 · Main bars · Splice group 1 · Batch 1 Ø16 pieces"[^>]*value="7"/,
-    );
-    expect(html).toMatch(
-      /aria-label="C1-C14 · Main bars · Splice group 1 · Batch 1 Ø16 per piece \(m\)"[^>]*value="3.125"/,
-    );
-    expect(html).not.toContain('Foundation:C1-C14-B1-G1');
-    expect(html).toContain('<option value="2" selected="">2 rings</option>');
-    expect(html).toMatch(
-      /aria-label="C1-C14 · Ring 2 · Batch 1 Ø8 per piece \(m\)"[^>]*value="0.8"/,
-    );
-    expect(html).toContain('data-caption="Total (m)">21.875</td>');
-    expect(html).toContain('<small>Entered length · BOQ estimate</small>');
-    expect(html).toContain('<small>Entered length</small>');
-    expect(html).toContain('Cut total: 21.875 m · 34.57 kg');
-    expect(html).toContain('<th>Purchase qty</th>');
-    expect(html).toContain('boq-volume-qty">4</strong>');
   });
   it('shows mixed main bars and saved cross-tie counts without a calculation panel', () => {
     const html = renderToStaticMarkup(
@@ -1290,9 +947,9 @@ describe('simple column quantity entry', () => {
     expect(card).toContain('C1-C14 reinforcement set 2 bar diameter');
     expect(card).toContain('Ring spacing');
     expect(card).toMatch(/aria-label="Cross-ties per level"[^>]*value="2"/);
-    expect(card).toMatch(
-      /aria-label="C1-C14 column height \(ft\)"[^>]*placeholder="Auto: 6"/,
-    );
+    expect(card).toContain('aria-label="Foundation column height">7 ft');
+    expect(card).not.toContain('Cut quantities');
+    expect(card).not.toContain('Alternate lap groups by floor');
     expect(card).not.toContain('<summary>Calculation details</summary>');
     expect(card).not.toContain('Use automatic formulas');
     expect(html).not.toContain('aria-label="Footings measurements"');

@@ -58,17 +58,10 @@ import {
   rmcGradeForMaterial,
   type ConcreteMix,
   type ConcreteGrade,
-  BOQ_COLUMN_STOCK_MM,
-  columnCutKey,
   columnStageName,
-  stageColumnHeightMm,
-  stageColumnAutomatic,
+  columnEstimateHeightFeet,
   type ColumnStageIssue,
-  type ColumnStageSplice,
-  type ColumnCut,
-  normalizeStructuralSettings,
   gradeForMember,
-  steelKgPerMetre,
   type SteelSpecification,
 } from '@business-os/core/construction-boq';
 import { BoqStructuralConcreteCard } from './boq-structural-concrete-card';
@@ -102,8 +95,6 @@ export type StageBoqLine = {
   inputs: Record<string, string | number | boolean>;
   outputs: StageBoqOutput[];
   issues?: ColumnStageIssue[];
-  columnCuts?: ColumnCut[];
-  columnSplices?: ColumnStageSplice[];
   notes?: string;
 };
 type Category = { key: string; label: string; icon: string };
@@ -238,8 +229,6 @@ const money = (amount: number) =>
   }).format(amount);
 const number = (amount: number) =>
   amount.toLocaleString('en-IN', { maximumFractionDigits: 2 });
-const cutLength = (amount: number) =>
-  amount.toLocaleString('en-IN', { maximumFractionDigits: 6 });
 const blankDesign = (): StructuralDesign => ({
   footings: [],
   columns: [],
@@ -263,47 +252,6 @@ const newColumn = (n: number, stage = 'Foundation'): DesignColumnType => ({
   footingBarDia: 12,
   footingBarSpacingIn: 6,
 });
-/** Display the same concrete height used by the stage takeoff, without asking twice. */
-export function columnEntryHeightFeet(
-  input: Parameters<typeof stageColumnAutomatic>[0],
-  column: DesignColumnType,
-) {
-  const auto = stageColumnAutomatic(input, column);
-  if (
-    column.heightFeet === undefined &&
-    columnStageName(column) === 'Foundation' &&
-    (!auto.footing || auto.invalid)
-  )
-    return undefined;
-  const height = stageColumnHeightMm(input, column, auto) / 304.8;
-  return height > 0 ? height : undefined;
-}
-
-function columnCutDisplay(mark: string, stage: string) {
-  const prefix = `${stage}:`;
-  const match = mark.startsWith(prefix)
-    ? /^(.*)-B([12])-(G(\d+)|A([12])|R2?|X)$/.exec(mark.slice(prefix.length))
-    : null;
-  if (!match) return { column: mark };
-  const [, column, batch, kind, group, alternatingGroup] = match;
-  if (alternatingGroup)
-    return {
-      column: column ?? mark,
-      description: `Main bars · Lap group ${alternatingGroup === '1' ? 'A' : 'B'}`,
-    };
-  const reinforcement = group
-    ? `Main bars · Splice group ${group}`
-    : kind === 'X'
-      ? 'Cross-ties'
-      : kind === 'R2'
-        ? 'Ring 2'
-        : 'Ring 1';
-  return {
-    column: column ?? mark,
-    description: `${reinforcement} · Batch ${batch}`,
-  };
-}
-
 const newBeam = (n: number, count: number): DesignBeamType => ({
   label: 'B' + (n + 1),
   widthIn: 9,
@@ -449,17 +397,6 @@ export const incompleteColumnEstimate = (
       line.section === stage &&
       line.kind === 'quote-columns' &&
       line.issues?.some((issue) => issue.severity === 'error'),
-  );
-
-export const provisionalColumnEstimate = (
-  lines: StageBoqLine[],
-  stage: string,
-) =>
-  lines.some(
-    (line) =>
-      line.section === stage &&
-      line.kind === 'quote-columns' &&
-      line.columnCuts?.some((cut) => cut.estimated),
   );
 
 function stageFor(line: StageBoqLine, floors: BoqFloor[]) {
@@ -824,6 +761,9 @@ export function BoqStageBuilder(props: Props) {
     setMiscellaneousStage(stage);
   };
   const drawing = props.design ?? blankDesign();
+  const foundationHeightFeet =
+    drawing.settings?.foundationColumnHeightFeet ??
+    props.structuralSettings.foundationColumnHeightFeet;
   const isGeometry = (key: string): key is MeasuredKind =>
     ['excavation', 'soil', 'pcc', 'sajjas', 'shelves'].includes(key);
   const setColumns = (columns: DesignColumnType[]) =>
@@ -1093,40 +1033,9 @@ export function BoqStageBuilder(props: Props) {
     const geometryColumnCount =
       7 + Number(showDepth) + (props.canViewCost ? 2 : 0);
     const isColumns = category.key === 'columns';
-    const columnCutUnit = editorUnit('ft', dimensionUnit);
-    const columnCutFactor = columnCutUnit.factor / 304.8;
     const columnRows = drawing.columns
       .map((col, ci) => ({ col, ci }))
       .filter(({ col }) => columnStageName(col) === stage);
-    const columnLines = new Map(
-      foundEntries.map(({ line }) => [line.id, line]),
-    );
-    const columnSchedules = new Map(
-      isColumns
-        ? [...columnLines.values()].map(
-            (line) =>
-              [
-                line.id,
-                (line.columnCuts ?? []).map((cut) => {
-                  const matches = columnRows.filter(({ col }) =>
-                    columnCutKey(cut, col),
-                  );
-                  const row = matches.length === 1 ? matches[0] : undefined;
-                  const key = row ? columnCutKey(cut, row.col) : '';
-                  const override = row?.col.cutOverrides?.[key];
-                  return {
-                    cut,
-                    row,
-                    key,
-                    override,
-                    count: override?.count ?? cut.count,
-                    lengthMm: override?.lengthMm ?? cut.lengthMm,
-                  };
-                }),
-              ] as const,
-          )
-        : [],
-    );
     const previousColumnStage =
       stage === props.floors[0]?.name
         ? 'Foundation'
@@ -1136,19 +1045,6 @@ export function BoqStageBuilder(props: Props) {
     const previousColumnRows = drawing.columns.filter(
       (col) => columnStageName(col) === previousColumnStage,
     );
-    const stageColumnInput = {
-      columns: drawing.columns,
-      floors: props.floors,
-      footings: drawing.footings ?? [],
-      beams: drawing.beams ?? [],
-      settings: normalizeStructuralSettings({
-        ...props.structuralSettings,
-        ...drawing.settings,
-      }),
-      concreteMix: props.concreteMix,
-      steelGrade: props.steelSpec?.grade,
-    };
-
     const isFootings = category.key === 'footings';
     const isBeams = category.key === 'beams';
     const unitControl = (
@@ -1819,12 +1715,7 @@ export function BoqStageBuilder(props: Props) {
                         ...previousColumnRows.map((col) => ({
                           ...col,
                           stage,
-                          terminates: false,
                           heightFeet: undefined,
-                          cutOverrides: undefined,
-                          bbs: col.bbs?.footingRef
-                            ? { footingRef: col.bbs.footingRef }
-                            : {},
                         })),
                       ])
                     }
@@ -1833,16 +1724,12 @@ export function BoqStageBuilder(props: Props) {
                   </button>
                 )}
               {columnRows.map(({ col, ci }) => {
-                const automaticHeight = columnEntryHeightFeet(
-                  stageColumnInput,
-                  {
-                    ...col,
-                    heightFeet: undefined,
-                  },
+                const automaticHeight = columnEstimateHeightFeet(
+                  { ...col, heightFeet: undefined },
+                  props.floors,
+                  foundationHeightFeet,
                 );
                 const heightUnit = editorUnit('ft', dimensionUnit);
-                const canStopAtFloor =
-                  stage !== 'Foundation' && stage !== props.floors.at(-1)?.name;
                 return (
                   <div
                     className="boq-stage-subcard boq-column-card"
@@ -1885,30 +1772,37 @@ export function BoqStageBuilder(props: Props) {
                       />
                       <label className="boq-stage-field">
                         <span>Height ({heightUnit.unit})</span>
-                        <NumberField
-                          key={heightUnit.unit}
-                          label={`${col.label} column height (${heightUnit.unit})`}
-                          feet={heightUnit.unit === 'ft'}
-                          blankZero
-                          value={Number(
-                            ((col.heightFeet ?? 0) * heightUnit.factor).toFixed(
-                              6,
-                            ),
-                          )}
-                          placeholder={
-                            automaticHeight === undefined
-                              ? 'Enter height'
-                              : `Auto: ${Number((automaticHeight * heightUnit.factor).toFixed(3))}`
-                          }
-                          onChange={(value) =>
-                            updateCol(ci, {
-                              heightFeet:
-                                value > 0
-                                  ? value / heightUnit.factor
-                                  : undefined,
-                            })
-                          }
-                        />
+                        {stage === 'Foundation' ? (
+                          <output aria-label="Foundation column height">
+                            {number(foundationHeightFeet * heightUnit.factor)}{' '}
+                            {heightUnit.unit}
+                          </output>
+                        ) : (
+                          <NumberField
+                            key={heightUnit.unit}
+                            label={`${col.label} column height (${heightUnit.unit})`}
+                            feet={heightUnit.unit === 'ft'}
+                            blankZero
+                            value={Number(
+                              (
+                                (col.heightFeet ?? 0) * heightUnit.factor
+                              ).toFixed(6),
+                            )}
+                            placeholder={
+                              automaticHeight === undefined
+                                ? 'Enter height'
+                                : `Auto: ${Number((automaticHeight * heightUnit.factor).toFixed(3))}`
+                            }
+                            onChange={(value) =>
+                              updateCol(ci, {
+                                heightFeet:
+                                  value > 0
+                                    ? value / heightUnit.factor
+                                    : undefined,
+                              })
+                            }
+                          />
+                        )}
                       </label>
                     </div>
                     <div className="boq-column-rebar-row">
@@ -1954,7 +1848,7 @@ export function BoqStageBuilder(props: Props) {
                         <NumberField
                           label="Cross-ties per level"
                           integer
-                          max={30000}
+                          max={40}
                           value={col.bbs?.crossTieCount ?? 0}
                           onChange={(crossTieCount) =>
                             updateCol(ci, {
@@ -1964,36 +1858,6 @@ export function BoqStageBuilder(props: Props) {
                         />
                       </label>
                     </div>
-                    {stage === 'Foundation' &&
-                      col.bbs?.spliceMethod !== 'coupler' && (
-                        <label className="boq-column-stop">
-                          <input
-                            type="checkbox"
-                            checked={col.bbs?.alternateLapFloors ?? false}
-                            onChange={(event) =>
-                              updateCol(ci, {
-                                bbs: {
-                                  ...col.bbs,
-                                  alternateLapFloors: event.target.checked,
-                                },
-                              })
-                            }
-                          />
-                          Alternate lap groups by floor
-                        </label>
-                      )}
-                    {canStopAtFloor && (
-                      <label className="boq-column-stop">
-                        <input
-                          type="checkbox"
-                          checked={col.terminates ?? false}
-                          onChange={(event) =>
-                            updateCol(ci, { terminates: event.target.checked })
-                          }
-                        />
-                        Stops at this floor
-                      </label>
-                    )}
                   </div>
                 );
               })}
@@ -2835,168 +2699,6 @@ export function BoqStageBuilder(props: Props) {
                   only calculated items.
                 </p>
               )}
-              {isColumns &&
-                [...columnLines.values()].flatMap((line) => {
-                  const cuts = columnSchedules.get(line.id);
-                  if (!cuts?.length) return [];
-                  const hasAllowances = cuts.some(({ cut }) => cut.estimated);
-                  return (
-                    <BoqAdvanced
-                      key={`${line.section}:cuts`}
-                      label="Cut quantities"
-                    >
-                      <div className="boq-volume-scroll boq-column-cut-scroll">
-                        <table
-                          className="boq-column-cut-table"
-                          aria-label={`${line.section} column ${hasAllowances ? 'steel quantity allowances' : 'cut quantities'}`}
-                        >
-                          <thead>
-                            <tr>
-                              <th>Column reinforcement</th>
-                              <th>Dia. (mm)</th>
-                              <th>Pieces</th>
-                              <th>Per piece ({columnCutUnit.unit})</th>
-                              <th>Total ({columnCutUnit.unit})</th>
-                              <th>Reset</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {cuts.map((item, i) => {
-                              const {
-                                cut,
-                                row,
-                                key,
-                                override,
-                                count,
-                                lengthMm,
-                              } = item;
-                              const updateCut = (
-                                field: 'count' | 'lengthMm',
-                                value: number,
-                              ) => {
-                                if (!row) return;
-                                updateCol(row.ci, {
-                                  cutOverrides: {
-                                    ...row.col.cutOverrides,
-                                    [key]: { ...override, [field]: value },
-                                  },
-                                });
-                              };
-                              const { column, description } = columnCutDisplay(
-                                cut.mark,
-                                line.section,
-                              );
-                              const label = `${column}${description ? ` · ${description}` : ''} Ø${cut.diameter}`;
-                              return (
-                                <tr key={`${cut.mark}:${cut.diameter}:${i}`}>
-                                  <td>
-                                    {column}
-                                    {description && (
-                                      <small>{description}</small>
-                                    )}
-                                    {cut.continuation &&
-                                      override?.lengthMm === undefined && (
-                                        <small>
-                                          {cut.continuation.lap
-                                            ? `Laps in ${cut.continuation.floor}`
-                                            : `Ends at ${cut.continuation.floor} roof`}
-                                        </small>
-                                      )}
-                                    {override?.lengthMm !== undefined ? (
-                                      <small>
-                                        {cut.estimated
-                                          ? 'Entered length · BOQ estimate'
-                                          : 'Entered length'}
-                                      </small>
-                                    ) : cut.estimated ? (
-                                      <small>Estimated length</small>
-                                    ) : null}
-                                  </td>
-                                  <td data-caption="Dia. (mm)">
-                                    {cut.diameter}
-                                  </td>
-                                  <td data-caption="Pieces">
-                                    {row ? (
-                                      <NumberField
-                                        label={`${label} pieces`}
-                                        integer
-                                        max={1_000_000_000}
-                                        value={count}
-                                        onChange={(value) =>
-                                          updateCut('count', value)
-                                        }
-                                      />
-                                    ) : (
-                                      count
-                                    )}
-                                  </td>
-                                  <td
-                                    data-caption={`Per piece (${columnCutUnit.unit})`}
-                                  >
-                                    {row ? (
-                                      <NumberField
-                                        key={columnCutUnit.unit}
-                                        label={`${label} per piece (${columnCutUnit.unit})`}
-                                        feet={columnCutUnit.unit === 'ft'}
-                                        min={columnCutFactor}
-                                        max={
-                                          BOQ_COLUMN_STOCK_MM * columnCutFactor
-                                        }
-                                        value={Number(
-                                          (lengthMm * columnCutFactor).toFixed(
-                                            6,
-                                          ),
-                                        )}
-                                        onChange={(value) =>
-                                          updateCut(
-                                            'lengthMm',
-                                            Math.min(
-                                              BOQ_COLUMN_STOCK_MM,
-                                              value / columnCutFactor,
-                                            ),
-                                          )
-                                        }
-                                      />
-                                    ) : (
-                                      number(lengthMm * columnCutFactor)
-                                    )}
-                                  </td>
-                                  <td
-                                    data-caption={`Total (${columnCutUnit.unit})`}
-                                  >
-                                    {cutLength(
-                                      count * lengthMm * columnCutFactor,
-                                    )}
-                                  </td>
-                                  <td>
-                                    {row && override && (
-                                      <button
-                                        type="button"
-                                        className="boq-stage-outline"
-                                        aria-label={`Reset ${label} cut quantities`}
-                                        onClick={() => {
-                                          const next = {
-                                            ...row.col.cutOverrides,
-                                          };
-                                          delete next[key];
-                                          updateCol(row.ci, {
-                                            cutOverrides: next,
-                                          });
-                                        }}
-                                      >
-                                        Auto
-                                      </button>
-                                    )}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </BoqAdvanced>
-                  );
-                })}
               <div className="boq-volume-scroll">
                 <table
                   className="boq-volume-table boq-cost-table"
@@ -3027,23 +2729,6 @@ export function BoqStageBuilder(props: Props) {
                           entry.output.name,
                         );
                       const rate = props.rateFor(entry.output) / view.factor;
-                      const diameter =
-                        entry.output.diameter ??
-                        Number(entry.output.name.match(/^(\d+) mm TMT$/)?.[1]);
-                      const schedule = columnSchedules.get(entry.line.id);
-                      const steelCuts =
-                        isColumns && entry.output.material === 'steel'
-                          ? schedule?.length && diameter > 0
-                            ? schedule.filter(
-                                ({ cut }) => cut.diameter === diameter,
-                              )
-                            : entry.output.steelCuts
-                          : undefined;
-                      const totalCutMm = steelCuts?.reduce(
-                        (total, { count, lengthMm }) =>
-                          total + count * lengthMm,
-                        0,
-                      );
                       const fixedRate =
                         isColumns ||
                         isBeams ||
@@ -3069,22 +2754,16 @@ export function BoqStageBuilder(props: Props) {
                         <tr key={entry.line.id + ':' + entry.outputIndex}>
                           <td>
                             {entry.output.name}
-                            {totalCutMm !== undefined ? (
-                              <small className="boq-column-cut-total">
-                                Cut total:{' '}
-                                {cutLength(totalCutMm * columnCutFactor)}{' '}
-                                {columnCutUnit.unit}
-                                {diameter > 0 &&
-                                  ` · ${number((totalCutMm / 1000) * steelKgPerMetre(diameter))} kg`}
+                            {entry.output.installedWeightKg !== undefined && (
+                              <small className="boq-result-net">
+                                {isColumns ? 'Required ' : ''}
+                                {number(entry.output.installedWeightKg)} kg
+                                {isColumns &&
+                                  entry.output.weightKg !== undefined &&
+                                  ` · Purchase ${number(entry.output.weightKg)} kg`}
                               </small>
-                            ) : (
-                              entry.output.installedWeightKg !== undefined && (
-                                <small className="boq-result-net">
-                                  {number(entry.output.installedWeightKg)} kg
-                                </small>
-                              )
                             )}
-                            {!!entry.output.steelRuns?.length && (
+                            {!isColumns && !!entry.output.steelRuns?.length && (
                               <details>
                                 <summary>BOQ cutting pattern</summary>
                                 <small>
@@ -3299,14 +2978,11 @@ export function BoqStageBuilder(props: Props) {
           >
             {columnCheck
               ? 'Incomplete — main steel pending'
-              : category.key === 'columns' &&
-                  provisionalColumnEstimate(props.lines, stage)
-                ? 'Calculated'
-                : combined && !measured
-                  ? 'Included with slab'
-                  : measured && !pending
-                    ? 'Entered'
-                    : 'Not entered'}
+              : combined && !measured
+                ? 'Included with slab'
+                : measured && !pending
+                  ? 'Entered'
+                  : 'Not entered'}
           </small>
         </div>
         {props.canViewCost && (
@@ -3460,12 +3136,6 @@ export function BoqStageBuilder(props: Props) {
     );
   const steelNeedsReview =
     guidedStep === 3 && (!props.steelSpec?.brand || !props.steelSpec?.grade);
-  const hasColumnSpliceAllowance = props.lines.some(
-    (line) =>
-      (guidedStep >= 12 || line.section === activeTab) &&
-      line.kind === 'quote-columns' &&
-      line.columnCuts?.some((cut) => cut.estimated),
-  );
   const pendingCount =
     columnIssues.length +
     Number(mixNeedsReview) +
@@ -3528,11 +3198,6 @@ export function BoqStageBuilder(props: Props) {
       {props.canViewCost && guidedStep !== 2 && guidedStep !== 3 && (
         <>
           <h4>Cost Summary</h4>
-          {hasColumnSpliceAllowance && (
-            <small className="boq-premium-package-note">
-              Column steel estimate includes splice allowances.
-            </small>
-          )}
           {columnIssues.some((issue) => issue.severity === 'error') && (
             <p role="status">
               Incomplete estimate — unresolved column main steel is excluded.
@@ -3835,6 +3500,10 @@ export function BoqStageBuilder(props: Props) {
           {guidedStep === 2 && (
             <BoqFloorProjectSetup
               floors={props.floors}
+              foundationHeightFeet={foundationHeightFeet}
+              onFoundationHeightChange={(height) =>
+                setSetting('foundationColumnHeightFeet', height)
+              }
               onChange={props.onFloorChange}
               canEdit={props.canSave}
             />

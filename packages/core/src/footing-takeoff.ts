@@ -156,24 +156,6 @@ export function barsAcross(acrossFeet: number, spacingFeet: number): number {
   return Math.ceil(acrossFeet / spacingFeet - 1e-9) + 1;
 }
 
-/** Top of the two crossing bottom mesh directions, where column bars start.
- * Different sizes in one direction occupy the same course, not extra layers. */
-export function footingMeshStartMm(f: DesignFootingType, coverMm: number) {
-  if (!Array.isArray(f.reinforcement)) return coverMm + 2 * f.bottomBarDia;
-  const bottom = f.reinforcement.filter(
-    (r) => r.layer === 'bottom' && r.dia > 0 && r.spacingIn > 0,
-  );
-  const length = Math.max(
-    0,
-    ...bottom.filter((r) => r.direction !== 'width').map((r) => r.dia),
-  );
-  const width = Math.max(
-    0,
-    ...bottom.filter((r) => r.direction !== 'length').map((r) => r.dia),
-  );
-  return length && width ? coverMm + length + width : undefined;
-}
-
 export function footingBendFeet(
   f: DesignFootingType,
   layer: 'bottom' | 'top',
@@ -220,4 +202,26 @@ export function footingMeshPieces(
     }
   }
   return pieces;
+}
+
+/** Matches individual column IDs and contained groups such as C1-12 / C1-C12. */
+export function columnReferenceMatches(reference: string, column: string) {
+  if (!reference.trim() || !column.trim()) return false;
+  const clean = (s: string) => s.replace(/\s/g, '').toLowerCase();
+  if (clean(reference) === clean(column)) return true;
+  const range = (s: string) =>
+    /^([a-z]+)(\d+)(?:-([a-z]*)(\d+))?$/.exec(clean(s));
+  const r = range(reference),
+    c = range(column);
+  if (
+    !r ||
+    !c ||
+    r[1] !== c[1] ||
+    (r[3] && r[3] !== r[1]) ||
+    (c[3] && c[3] !== c[1])
+  )
+    return false;
+  return (
+    Number(c[2]) >= Number(r[2]) && Number(c[4] || c[2]) <= Number(r[4] || r[2])
+  );
 }
