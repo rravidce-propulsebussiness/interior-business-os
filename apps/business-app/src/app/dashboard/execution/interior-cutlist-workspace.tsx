@@ -17,6 +17,8 @@ import {
   cutlistShelfPanels,
   cutlistPanels,
   resolveCutlistOptions,
+  withUnitFinish,
+  type UnitFinish,
   type CutlistItemKey,
   type CutlistPanel,
   type CutlistBuildOptions,
@@ -32,6 +34,7 @@ import {
 } from './manufacturing-rules';
 import { buildFactoryLabels } from './factory-labels';
 import { WardrobeUnitForm } from './wardrobe-unit-form';
+import { UnitFinishFields } from './unit-finish-fields';
 import { PanelSizeInput } from './panel-size-input';
 import {
   MachiningCallouts,
@@ -173,6 +176,7 @@ export function InteriorCutlistWorkspace({
     resolveCutlistOptions(companyDefaults),
   );
   const [panels, setPanels] = useState<CutlistPanel[]>([]);
+  const [unitFinish, setUnitFinish] = useState<UnitFinish>({});
   const [unitDraft, setUnitDraft] = useState<CutlistPanel[]>([]);
   const [selectedDraftId, setSelectedDraftId] = useState('');
   const [draftSource, setDraftSource] = useState('');
@@ -187,6 +191,7 @@ export function InteriorCutlistWorkspace({
     depth,
     cabinetCount,
     generationOptions,
+    unitFinish,
   ]);
   const draftOutdated = unitDraft.length > 0 && draftSource !== unitSource;
   const draftInvalid = unitDraft.some(
@@ -376,6 +381,7 @@ export function InteriorCutlistWorkspace({
     setUnitDraft([]);
     setSelectedDraftId('');
     setCabinetCount(1);
+    setUnitFinish({});
     const next = CUTLIST_ITEMS.find((entry) => entry.key === key)!;
     setItemKey(key);
     setWidth(next.defaults.width);
@@ -398,30 +404,26 @@ export function InteriorCutlistWorkspace({
       depth <= 0
     )
       return;
+    const options = withUnitFinish(generationOptions, unitFinish);
     setGeneratedPanels([
-      ...cutlistPanels(
-        item,
-        { width, height, depth },
-        cabinetCount,
-        generationOptions,
-      ),
+      ...cutlistPanels(item, { width, height, depth }, cabinetCount, options),
       ...cutlistShelfPanels(
         item,
         { width, height, depth },
         cabinetCount,
-        generationOptions,
+        options,
       ),
       ...cutlistDrawerPanels(
         item,
         { width, height, depth },
         cabinetCount,
-        generationOptions,
+        options,
       ),
       ...cutlistAccessoryPanels(
         item,
         { width, height, depth },
         cabinetCount,
-        generationOptions,
+        options,
       ),
     ]);
   };
@@ -432,6 +434,7 @@ export function InteriorCutlistWorkspace({
     setUnitDraft([]);
     setSelectedDraftId('');
     setItemKey('');
+    setUnitFinish({});
     setUnitPickerOpen(false);
     setSinglePanelOpen(false);
   };
@@ -1182,6 +1185,13 @@ export function InteriorCutlistWorkspace({
                           }
                         />
                       </label>
+                    </div>
+                    <div className="unit-row-gap">
+                      <UnitFinishFields
+                        options={generationOptions}
+                        finish={unitFinish}
+                        onChange={setUnitFinish}
+                      />
                     </div>
                     <button
                       className="boq-guided-primary"

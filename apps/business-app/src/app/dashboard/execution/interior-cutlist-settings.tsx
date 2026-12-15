@@ -13,7 +13,6 @@ import {
   type CutlistItemKey,
   type EdgeBandSide,
   type PanelClearanceRule,
-  type PanelEdgeBandRule,
   type PanelGrooveRule,
   type PanelHoleRule,
 } from './interior-cutlist';
@@ -89,19 +88,6 @@ function matchingPanelRule<T>(
     .sort(([left], [right]) => right.length - left.length)[0]?.[1];
 }
 
-function baseEdgeRule(options: CutlistBuildOptions): PanelEdgeBandRule {
-  const carcass = options.outerLaminate || options.innerLaminate;
-  const shutter = options.shutterFinishSeparate
-    ? options.shutterLaminateOut
-    : options.outerLaminate;
-  return {
-    L1: { material: carcass },
-    L2: { material: carcass },
-    W1: { material: shutter },
-    W2: { material: shutter },
-  };
-}
-
 function holeDefaults(
   fitting: PanelHoleRule['fitting'],
   options: CutlistBuildOptions,
@@ -148,6 +134,9 @@ export function InteriorCutlistSettings({
   const [options, setOptions] = useState<CutlistBuildOptions>(() =>
     resolveCutlistOptions(initialOptions),
   );
+  const [materialEditor, setMaterialEditor] = useState<
+    'laminate' | 'edge' | null
+  >(null);
   const [newLaminate, setNewLaminate] = useState('');
   const [unitKey, setUnitKey] = useState<CutlistItemKey>('wardrobe');
   const [selectedTemplateCode, setSelectedTemplateCode] = useState('');
@@ -180,12 +169,12 @@ export function InteriorCutlistSettings({
       ) ?? [])
     : [];
   const edgeRule = selectedTemplate
-    ? (matchingPanelRule(
+    ? matchingPanelRule(
         options.panelEdgeBandingRules,
         unitKey,
         selectedTemplate.code,
-      ) ?? baseEdgeRule(options))
-    : baseEdgeRule(options);
+      )
+    : undefined;
   const holeRules = selectedTemplate
     ? (matchingPanelRule(
         options.panelHoleRules,
@@ -286,9 +275,12 @@ export function InteriorCutlistSettings({
   };
   const updateEdgeRule = (side: EdgeBandSide, material: string) => {
     if (!ruleKey) return;
+    const rule = Object.fromEntries(
+      EDGE_SIDES.map((edge) => [edge, edgeRule?.[edge] ?? { material: '' }]),
+    ) as CutlistBuildOptions['panelEdgeBandingRules'][string];
     update('panelEdgeBandingRules', {
       ...options.panelEdgeBandingRules,
-      [ruleKey]: { ...edgeRule, [side]: { ...edgeRule[side], material } },
+      [ruleKey]: { ...rule, [side]: { ...rule[side], material } },
     });
   };
   const updateHoleRules = (next: PanelHoleRule[]) => {
@@ -363,147 +355,110 @@ export function InteriorCutlistSettings({
         <div className="interior-cutlist-card-heading">
           <span>01</span>
           <div>
-            <h2>Laminate library &amp; thickness defaults</h2>
-            <p>Edge-band colour selections use this same laminate library.</p>
+            <h2>Laminate &amp; edge band</h2>
           </div>
         </div>
+        <div className="interior-cutlist-settings-inline">
+          <button
+            type="button"
+            className="boq-stage-outline"
+            aria-expanded={materialEditor === 'laminate'}
+            onClick={() =>
+              setMaterialEditor((current) =>
+                current === 'laminate' ? null : 'laminate',
+              )
+            }
+            disabled={!canEdit}
+          >
+            Add laminate
+          </button>
+          <button
+            type="button"
+            className="boq-stage-outline"
+            aria-expanded={materialEditor === 'edge'}
+            onClick={() =>
+              setMaterialEditor((current) =>
+                current === 'edge' ? null : 'edge',
+              )
+            }
+            disabled={!canEdit}
+          >
+            Edge-band thickness · {options.edgeBandThickness} mm
+          </button>
+        </div>
+        {materialEditor === 'edge' && (
+          <label className="boq-stage-field unit-row-gap">
+            <span>Default edge-band thickness (mm)</span>
+            <input
+              type="number"
+              min="0"
+              max="10"
+              step="0.1"
+              value={options.edgeBandThickness}
+              onChange={(event) =>
+                update(
+                  'edgeBandThickness',
+                  Math.min(10, Math.max(0, Number(event.currentTarget.value))),
+                )
+              }
+            />
+          </label>
+        )}
+        {materialEditor === 'laminate' && (
+          <div className="interior-cutlist-settings-inline unit-row-gap">
+            <input
+              value={newLaminate}
+              maxLength={2000}
+              placeholder="Laminate colour or code"
+              aria-label="Laminate colour or code"
+              onChange={(event) => setNewLaminate(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  addLaminate();
+                }
+              }}
+            />
+            <button
+              type="button"
+              className="boq-stage-outline"
+              disabled={
+                !newLaminate.trim() || laminates.includes(newLaminate.trim())
+              }
+              onClick={addLaminate}
+            >
+              Add to library
+            </button>
+          </div>
+        )}
+        <div className="interior-cutlist-settings-subsection">
+          <h3>Laminate colour library</h3>
+          <div className="interior-cutlist-settings-laminate-library">
+            {laminates.map((value) => (
+              <span
+                className="interior-cutlist-settings-laminate-chip"
+                key={value}
+              >
+                {value}
+                <button
+                  type="button"
+                  aria-label={'Remove ' + value}
+                  disabled={!canEdit || laminates.length <= 1}
+                  onClick={() => removeLaminate(value)}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="interior-cutlist-card interior-cutlist-settings-card">
+        <div className="interior-cutlist-card-heading">
+          <h2>Board &amp; assembly defaults</h2>
+        </div>
         <div className="interior-cutlist-settings-grid">
-          <label className="boq-stage-field">
-            <span>Default carcass / inner laminate</span>
-            <select
-              value={options.innerLaminate}
-              disabled={!canEdit}
-              onChange={(event) =>
-                update('innerLaminate', event.currentTarget.value)
-              }
-            >
-              {laminates.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="boq-stage-field">
-            <span>Inner laminate thickness (mm)</span>
-            <input
-              type="number"
-              min="0"
-              max="10"
-              step="0.1"
-              value={options.innerLaminateThickness}
-              disabled={!canEdit}
-              onChange={(event) =>
-                update(
-                  'innerLaminateThickness',
-                  Math.max(0, Number(event.currentTarget.value)),
-                )
-              }
-            />
-          </label>
-          <label className="boq-stage-field">
-            <span>Default outer laminate</span>
-            <select
-              value={options.outerLaminate}
-              disabled={!canEdit}
-              onChange={(event) =>
-                update('outerLaminate', event.currentTarget.value)
-              }
-            >
-              {laminates.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="boq-stage-field">
-            <span>Outer laminate thickness (mm)</span>
-            <input
-              type="number"
-              min="0"
-              max="10"
-              step="0.1"
-              value={options.outerLaminateThickness}
-              disabled={!canEdit}
-              onChange={(event) =>
-                update(
-                  'outerLaminateThickness',
-                  Math.max(0, Number(event.currentTarget.value)),
-                )
-              }
-            />
-          </label>
-          <label className="interior-cutlist-rotation-toggle">
-            <input
-              type="checkbox"
-              checked={options.shutterFinishSeparate}
-              disabled={!canEdit}
-              onChange={(event) =>
-                update('shutterFinishSeparate', event.currentTarget.checked)
-              }
-            />
-            <span>
-              <strong>Use separate shutter laminate</strong>
-              <small>
-                When enabled, shutter edge defaults use the selected shutter
-                outside colour.
-              </small>
-            </span>
-          </label>
-          {options.shutterFinishSeparate && (
-            <>
-              <label className="boq-stage-field">
-                <span>Shutter inner laminate</span>
-                <select
-                  value={options.shutterLaminateIn}
-                  disabled={!canEdit}
-                  onChange={(event) =>
-                    update('shutterLaminateIn', event.currentTarget.value)
-                  }
-                >
-                  {laminates.map((value) => (
-                    <option key={value} value={value}>
-                      {value}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="boq-stage-field">
-                <span>Shutter outer laminate</span>
-                <select
-                  value={options.shutterLaminateOut}
-                  disabled={!canEdit}
-                  onChange={(event) =>
-                    update('shutterLaminateOut', event.currentTarget.value)
-                  }
-                >
-                  {laminates.map((value) => (
-                    <option key={value} value={value}>
-                      {value}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="boq-stage-field">
-                <span>Shutter laminate thickness (mm)</span>
-                <input
-                  type="number"
-                  min="0"
-                  max="10"
-                  step="0.1"
-                  value={options.shutterLaminateThickness}
-                  disabled={!canEdit}
-                  onChange={(event) =>
-                    update(
-                      'shutterLaminateThickness',
-                      Math.max(0, Number(event.currentTarget.value)),
-                    )
-                  }
-                />
-              </label>
-            </>
-          )}
           <label className="boq-stage-field">
             <span>Plywood thickness (mm)</span>
             <input
@@ -534,23 +489,6 @@ export function InteriorCutlistSettings({
                 update(
                   'backPanelThickness',
                   Math.max(1, Number(event.currentTarget.value)),
-                )
-              }
-            />
-          </label>
-          <label className="boq-stage-field">
-            <span>Edge-band thickness (mm)</span>
-            <input
-              type="number"
-              min="0"
-              max="10"
-              step="0.1"
-              value={options.edgeBandThickness}
-              disabled={!canEdit}
-              onChange={(event) =>
-                update(
-                  'edgeBandThickness',
-                  Math.max(0, Number(event.currentTarget.value)),
                 )
               }
             />
@@ -592,54 +530,6 @@ export function InteriorCutlistSettings({
               Controls the default side for connector positions across the unit.
             </small>
           </label>
-        </div>
-        <div className="interior-cutlist-settings-subsection">
-          <h3>Laminate colour library</h3>
-          <div className="interior-cutlist-settings-laminate-library">
-            {laminates.map((value) => (
-              <span
-                className="interior-cutlist-settings-laminate-chip"
-                key={value}
-              >
-                {value}
-                <button
-                  type="button"
-                  aria-label={'Remove ' + value}
-                  disabled={!canEdit || laminates.length <= 1}
-                  onClick={() => removeLaminate(value)}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-          </div>
-          <div className="interior-cutlist-settings-inline">
-            <input
-              value={newLaminate}
-              placeholder="Add laminate colour or code"
-              aria-label="Add laminate colour or code"
-              disabled={!canEdit}
-              onChange={(event) => setNewLaminate(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  addLaminate();
-                }
-              }}
-            />
-            <button
-              className="boq-stage-outline"
-              type="button"
-              disabled={!canEdit || !newLaminate.trim()}
-              onClick={addLaminate}
-            >
-              Add laminate
-            </button>
-          </div>
-          <p className="interior-cutlist-settings-note-inline">
-            There is no separate edge-band colour list. Choose edge colours from
-            these laminate names.
-          </p>
         </div>
       </section>
 
@@ -875,14 +765,7 @@ export function InteriorCutlistSettings({
                   </div>
                   <div className="interior-panel-edge-grid">
                     {EDGE_SIDES.map((side) => {
-                      const savedMaterial = edgeRule[side]?.material ?? '';
-                      const defaultMaterial =
-                        baseEdgeRule(options)[side].material;
-                      const material =
-                        laminates.includes(savedMaterial) ||
-                        savedMaterial === 'No edge band'
-                          ? savedMaterial
-                          : defaultMaterial;
+                      const savedMaterial = edgeRule?.[side]?.material ?? '';
                       return (
                         <label
                           className="boq-stage-field interior-panel-edge-field"
@@ -892,24 +775,27 @@ export function InteriorCutlistSettings({
                             <b>{side}</b> · {EDGE_SIDE_LABELS[side]}
                           </span>
                           <select
-                            value={material}
+                            value={savedMaterial}
                             disabled={!canEdit}
                             onChange={(event) =>
                               updateEdgeRule(side, event.currentTarget.value)
                             }
                           >
+                            <option value="">Use unit laminate</option>
                             <option value="No edge band">No edge band</option>
+                            {savedMaterial &&
+                              savedMaterial !== 'No edge band' &&
+                              !laminates.includes(savedMaterial) && (
+                                <option value={savedMaterial}>
+                                  {savedMaterial}
+                                </option>
+                              )}
                             {laminates.map((value) => (
                               <option key={value} value={value}>
                                 {value}
                               </option>
                             ))}
                           </select>
-                          <small>
-                            {side === 'L1' || side === 'L2'
-                              ? 'Carcass colour default'
-                              : 'Shutter colour default'}
-                          </small>
                         </label>
                       );
                     })}
