@@ -2768,6 +2768,52 @@ describe('structural concrete grade selection', () => {
 });
 
 describe('Column steel quantity estimates', () => {
+  it('preserves the concrete reference volume through the cubic-foot display conversion', () => {
+    const groups = [
+      { count: 10, depthIn: 15, bars: '6-16' },
+      { count: 2, depthIn: 12, bars: '4-16+2-12' },
+      { count: 2, depthIn: 9, bars: '4-12' },
+    ];
+    const estimate = generateQuotationBoq({
+      details: quote(),
+      settings: { readyMixConcrete: 0 },
+      stageColumns: true,
+      design: {
+        columns: ['Foundation', 'First Floor'].flatMap((stage) =>
+          groups.map((group, index) => ({
+            ...group,
+            count: index === 0 && stage === 'First Floor' ? 4 : group.count,
+            label: `C${index + 1}`,
+            stage,
+            widthIn: 9,
+          })),
+        ),
+        footings: [],
+        beams: [],
+        plinthRunFeet: 0,
+      },
+    });
+
+    for (const [stage, volumeCft, cementBags] of [
+      ['Foundation', 84, 19.2],
+      ['First Floor', 63.75, 14.5],
+    ] as const) {
+      const outputs = estimate.lines.find(
+        (item) => item.kind === 'quote-columns' && item.section === stage,
+      )!.outputs;
+      const reference = outputs.find((item) =>
+        item.name.endsWith(' · volume only'),
+      )!;
+      expect(Number((reference.quantity / 0.028316846592).toFixed(2))).toBe(
+        volumeCft,
+      );
+      expect(reference.rate).toBe(0);
+      expect(outputs.find((item) => item.material === 'cement')?.quantity).toBe(
+        cementBags,
+      );
+    }
+  });
+
   function takeoff(heights: [string, string], foundationHeight?: number) {
     const column = {
       label: 'C1-C6',

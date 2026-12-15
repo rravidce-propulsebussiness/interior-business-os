@@ -1693,7 +1693,7 @@ export function normalizeStructuralSettings(raw: unknown): StructuralSettings {
 
 const M_PER_FT = 0.3048;
 const FT_PER_MM = 1 / 304.8;
-const CUM_PER_CFT = 0.0283168;
+const CUM_PER_CFT = M_PER_FT ** 3;
 export const steelKgPerMetre = (diameterMm: number) =>
   (diameterMm * diameterMm) / 162;
 const round = (value: number, places = 2) =>
@@ -2853,7 +2853,7 @@ const concreteOutputs = (
     return [
       {
         name: `${label} M${grade} mix design required`,
-        quantity: round(volume, 3),
+        quantity: Math.max(0, volume),
         unit: 'm³',
         material: 'concrete_mix_pending',
         source:
@@ -2863,7 +2863,8 @@ const concreteOutputs = (
   return [
     {
       name: `${label} concrete (M${grade}) · volume only`,
-      quantity: round(volume, 3),
+      // The editor rounds after converting to the selected display unit.
+      quantity: Math.max(0, volume),
       unit: 'm³',
       rate: 0,
       source: 'Reference volume only; site-mixed materials priced separately',
