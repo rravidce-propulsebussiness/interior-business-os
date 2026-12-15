@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   cutPlan,
-  planColumnCuts,
-  allocateColumnStock,
-  columnTensionLapMm,
-  stageColumnAutomatic,
   DEFAULT_STRUCTURAL_SETTINGS,
   floorsFromQuote,
   generateQuotationBoq,
@@ -197,18 +193,16 @@ describe('quotation-driven construction BOQ', () => {
     // 30×40 ft on a 12 ft grid → 4 × 5 = 20 columns.
     expect(columns.map((line) => [line.section, line.inputs.columns])).toEqual([
       ['Foundation', 20],
+      ['Ground Floor', 20],
       ['First Floor', 20],
     ]);
-    // Foundation: half a 40 ft bar reaches the ground-floor roof + lap.
-    expect(columns[0]?.notes).toContain(
-      'Foundation → Ground Floor roof · 16 mm: 80 pcs, need 19.37 ft',
-    );
-    expect(columns[0]?.notes).toContain('cut 2/bar @ 20 ft → 40 bars');
-    // First floor: 10 ft + 50d lap, a third of a bar each.
-    expect(columns[1]?.notes).toContain(
-      'First Floor · 16 mm: 80 pcs, need 12.62 ft (10 ft + lap 2.62 ft)',
-    );
-    expect(columns[1]?.notes).toContain('cut 3/bar @ 13.33 ft → 27 bars');
+    expect(columns.map((line) => line.inputs.overlapFeet)).toEqual([3, 3, 3]);
+    expect(columns.map((line) => line.inputs.mainPiecesPerRod)).toEqual([
+      2, 3, 3,
+    ]);
+    expect(
+      columns[1]?.outputs.find((output) => output.diameter === 16)?.quantity,
+    ).toBe(27);
     const steel16 = columns[0]?.outputs.find(
       (output) => output.diameter === 16,
     );
@@ -225,39 +219,30 @@ describe('quotation-driven construction BOQ', () => {
     expect(result.steel.map((row) => row.diameter)).toEqual([8, 10, 12, 16]);
   });
 
-  it('gives the ground floor its own lift when the foundation is deep', () => {
-    const result = generateQuotationBoq({
-      details: quote(),
-      settings: { foundationDepthFeet: 7 },
-    });
-    const columns = result.lines.filter(
-      (line) => line.kind === 'quote-columns',
-    );
-    expect(columns.map((line) => line.section)).toEqual([
-      'Foundation',
-      'Ground Floor',
-      'First Floor',
-    ]);
-    // Foundation still 2 pieces per bar, ending one lap above plinth.
-    expect(columns[0]?.notes).toContain('Foundation → plinth · 16 mm');
-    expect(columns[0]?.notes).toContain('cut 2/bar @ 20 ft');
-    expect(columns[1]?.notes).toContain(
-      'Ground Floor · 16 mm: 80 pcs, need 12.62 ft (10 ft + lap 2.62 ft), cut 3/bar',
-    );
-    expect(result.warnings.join(' ')).toContain('stop 2.62 ft above plinth');
+  it('keeps the foundation column height independent of excavation depth', () => {
+    function columnWeight(foundationDepthFeet: number) {
+      return generateQuotationBoq({
+        details: quote(),
+        settings: { foundationDepthFeet },
+      })
+        .lines.find(
+          (line) =>
+            line.kind === 'quote-columns' && line.section === 'Foundation',
+        )
+        ?.outputs.find((output) => output.diameter === 16)?.installedWeightKg;
+    }
+    expect(columnWeight(7)).toBe(columnWeight(5));
   });
 
-  it('reduces cuts per bar when a taller floor needs more length', () => {
+  it('covers the fixed overlap and extra top-floor steel while keeping the three-piece estimate', () => {
     const result = generateQuotationBoq({ details: quote(['10', '11']) });
     const columns = result.lines.find(
       (line) => line.kind === 'quote-columns' && line.section === 'First Floor',
     );
-    expect(columns?.notes).toContain(
-      'First Floor · 16 mm: 80 pcs, need 13.62 ft (11 ft + lap 2.62 ft), cut 2/bar',
-    );
     expect(
-      result.warnings.some((w) => w.startsWith('First Floor columns, 16 mm')),
-    ).toBe(true);
+      columns?.outputs.find((output) => output.diameter === 16)?.quantity,
+    ).toBe(36);
+    expect(columns?.inputs.mainPiecesPerRod).toBe(3);
   });
 
   it('takes quantities from the quote and costs from the rate card', () => {
@@ -704,9 +689,9 @@ describe('quotation-driven construction BOQ', () => {
       )?.quantity;
     expect(rods('Foundation', 'quote-columns', 16)).toBe(16);
     expect(rods('Foundation', 'quote-columns', 12)).toBe(2);
-    // C5–C6 stop below the first floor: only C1–C4 rise, 24 pieces, 3 per bar.
+    // Only C1–C4 rise to the top floor, with the extra 4 ft per main bar.
     expect(line('First Floor', 'quote-columns').inputs.columns).toBe(4);
-    expect(rods('First Floor', 'quote-columns', 16)).toBe(8);
+    expect(rods('First Floor', 'quote-columns', 16)).toBe(11);
     expect(rods('First Floor', 'quote-columns', 12)).toBeUndefined();
     // B1 carries 20 mm bars; the plinth beam uses its own run.
     expect(rods('Ground Floor', 'quote-slab', 20)).toBeGreaterThan(0);
@@ -973,11 +958,11 @@ describe('quotation-driven construction BOQ', () => {
   it('normalizes and clamps company settings', () => {
     const settings = normalizeStructuralSettings({
       stockBarFeet: '1000',
-      foundationCuts: '2.6',
+      foundationColumnHeightFeet: '7.5',
       lapDiameters: '',
     });
     expect(settings.stockBarFeet).toBe(60);
-    expect(settings.foundationCuts).toBe(3);
+    expect(settings.foundationColumnHeightFeet).toBe(7.5);
     expect(settings.lapDiameters).toBe(
       DEFAULT_STRUCTURAL_SETTINGS.lapDiameters,
     );
@@ -1484,8 +1469,6 @@ describe('entering the drawings by hand', () => {
     expect(foundation(withFloorColumns.lines)).toEqual(
       foundation(roofOnly.lines),
     );
-    // The measured column engine now purchases actual cuts instead of legacy
-    // half/third rods. Beam/slab equality above remains the invariant.
     const stockByDia = new Map<number, number>();
     for (const row of separated.lines.flatMap((line) => line.outputs))
       if (row.material === 'steel' && row.diameter)
@@ -2784,244 +2767,74 @@ describe('structural concrete grade selection', () => {
   });
 });
 
-describe('Measured column floor-wise bending schedule', () => {
-  it('uses the same automatic field values in actual procurement without saving them as overrides', () => {
-    const footing = {
-      ...newFootingType(0),
-      label: 'F1',
-      count: 12,
-      columnRefs: 'C1-C12',
-      lengthFeet: 5,
-      widthFeet: 5,
-      thicknessIn: 24,
-    };
+describe('Column steel quantity estimates', () => {
+  function takeoff(heights: [string, string], foundationHeight?: number) {
     const column = {
-      label: 'C1-12',
-      count: 12,
-      floors: 0,
-      widthIn: 12,
-      depthIn: 15,
-      bars: '8-12',
-      tieDia: 8,
-      tieSpacingIn: 6,
-      footingLengthFeet: 5,
-      footingWidthFeet: 5,
-      footingThicknessIn: 24,
-      footingBarDia: 12,
-      footingBarSpacingIn: 6,
-    };
-    const settings = normalizeStructuralSettings({
-      foundationDepthFeet: 6,
-      coverFootingMm: 50,
-      coverColumnMm: 40,
-    });
-    const concreteMix = normalizeConcreteMix({ defaultGrade: 25 });
-    const automatic = stageColumnAutomatic(
-      {
-        columns: [column],
-        floors: floorsFromQuote(quote(['11', '11']), 11),
-        footings: [footing],
-        beams: [],
-        settings,
-        concreteMix,
-        steelGrade: 'Fe500',
-      },
-      column,
-    );
-    const generate = (bbs?: typeof automatic.resolved) =>
-      generateQuotationBoq({
-        details: quote(['11', '11']),
-        settings,
-        concreteMix,
-        steelGrade: 'Fe500',
-        splitBeamSlab: true,
-        design: {
-          footings: [footing],
-          columns: [{ ...column, ...(bbs ? { bbs } : {}) }],
-          beams: [],
-          plinthRunFeet: 0,
-        },
-      });
-    const result = generate();
-    const steel = (boq: ReturnType<typeof generate>) =>
-      boq.lines
-        .filter((l) => l.kind === 'quote-columns')
-        .flatMap((l) => l.outputs.filter((o) => o.material === 'steel'));
-    expect(
-      steel(result).some(
-        (o) => o.diameter === 12 && (o.installedWeightKg ?? 0) > 0,
-      ),
-    ).toBe(true);
-    expect(steel(result)).toEqual(steel(generate(automatic.resolved)));
-    expect(result.design?.columns[0]?.bbs).toBeUndefined();
-    expect(automatic.resolved.crossTieCount).toBe(0);
-    expect(automatic.resolved.baseExtraMm).toBeGreaterThan(0);
-    expect(result.warnings.join(' ')).not.toContain(
-      'anchorage inputs unresolved',
-    );
-  });
-  const planInput = {
-    mark: 'C1',
-    count: 12,
-    bars: [{ dia: 12, count: 4 }],
-    floors: [
-      { heightMm: 3353, jointDepthMm: 0 },
-      { heightMm: 3353, jointDepthMm: 0 },
-    ],
-    meshToPlinthMm: 1778,
-    concreteToPlinthMm: 1524,
-    widthMm: 300,
-    depthMm: 305,
-    coverMm: 40,
-    ringDia: 8,
-    ringSpacingMm: 152,
-    lapMm: 914,
-    stockMm: 12000,
-    cutLossMm: 0,
-    bbs: { baseExtraMm: 0, roofExtraMm: 0, crossTieCount: 0 },
-  };
-  it('calculates tension lap by actual concrete and TMT grade', () => {
-    expect(columnTensionLapMm(12, 20, 500)).toBe(680);
-    expect(columnTensionLapMm(12, 25, 500)).toBe(583);
-    expect(columnTensionLapMm(12, 20, 0)).toBeUndefined();
-    expect(columnTensionLapMm(12, 40, 250)).toBe(360);
-  });
-  it('procures short starter and one-storey lifts before the floor that needs them', () => {
-    const plan = planColumnCuts({ ...planInput, lapMm: 600 });
-    const main = plan.cuts.filter((c) => c.diameter === 12);
-    expect(main.filter((c) => c.stage === 0)).toEqual([
-      expect.objectContaining({ lengthMm: 3365, count: 24, mark: 'C1-G1-L1' }),
-      expect.objectContaining({ lengthMm: 3953, count: 24, mark: 'C1-G1-L2' }),
-      expect.objectContaining({ lengthMm: 4145, count: 24, mark: 'C1-G2-L1' }),
-      expect.objectContaining({ lengthMm: 3953, count: 24, mark: 'C1-G2-L2' }),
-    ]);
-    expect(main.filter((c) => c.stage === 1)).toEqual([
-      expect.objectContaining({ lengthMm: 2366, count: 24 }),
-      expect.objectContaining({ lengthMm: 1586, count: 24 }),
-    ]);
-    expect(plan.pending).toBe(false);
-    expect(plan.cuts.find((c) => c.mark === 'C1-R')?.lengthMm).toBe(1008);
-    expect(plan.notes[0]?.join(' ')).toContain('2 hook tails × 75 mm');
-    expect(plan.notes[0]?.join(' ')).toContain('one-storey lift');
-  });
-  it('rejects impossible splice layouts rather than inventing additional laps', () => {
-    const plan = planColumnCuts({ ...planInput, stockMm: 6000, lapMm: 2000 });
-    expect(plan.pending).toBe(true);
-    expect(plan.cuts.filter((c) => c.diameter === 12)).toEqual([]);
-    expect(plan.warnings.join(' ')).toContain(
-      'no multi-floor bars substituted',
-    );
-  });
-  it('does not pool incompatible short remnants and reuses usable lengths once', () => {
-    const cuts = [
-      { stage: 0, diameter: 12, lengthMm: 7000, count: 2, mark: 'base' },
-      { stage: 1, diameter: 12, lengthMm: 4900, count: 2, mark: 'upper' },
-      { stage: 2, diameter: 12, lengthMm: 300, count: 1, mark: 'next' },
-      { stage: 1, diameter: 8, lengthMm: 4900, count: 1, mark: 'ring' },
-    ];
-    const rows = allocateColumnStock(cuts, 12000, 10);
-    const main = rows.filter((r) => r.diameter === 12);
-    expect(main.map((r) => r.rods)).toEqual([2, 0, 1]);
-    expect(main[1]).toMatchObject({
-      openingMm: 9980,
-      closingMm: 160,
-      installedMm: 9800,
-      lossMm: 20,
-    });
-    for (const r of rows)
-      expect(r.openingMm + r.rods * r.stockMm).toBe(
-        r.closingMm + r.installedMm + r.lossMm,
-      );
-  });
-  it('keeps Foundation at plinth and does not create unentered floor columns', () => {
-    const base = {
-      label: 'C1',
-      count: 12,
-      floors: 0,
+      label: 'C1-C6',
+      count: 6,
       widthIn: 9,
-      depthIn: 12,
-      bars: '4-12',
+      depthIn: 15,
+      bars: '6-16',
       tieDia: 8,
       tieSpacingIn: 6,
-      footingLengthFeet: 5,
-      footingWidthFeet: 5,
-      footingThicknessIn: 12,
-      footingBarDia: 12,
-      footingBarSpacingIn: 6,
-      bbs: {
-        footingRef: 'F1',
-        meshOffsetMm: 51,
-        jointDepthMm: 0,
-        baseExtraMm: 0,
-        roofExtraMm: 0,
-        lapMm: 914,
-        crossTieCount: 0,
-      },
     };
-    const result = generateQuotationBoq({
-      details: quote(['11', '11']),
-      steelGrade: 'Fe500D',
-      splitBeamSlab: true,
+    return generateQuotationBoq({
+      details: quote(heights),
+      stageColumns: true,
       design: {
-        footings: [
+        columns: [
           {
-            ...newFootingType(0),
-            label: 'F1',
-            columnRefs: 'C1',
-            count: 12,
-            thicknessIn: 12,
-            lengthFeet: 5,
-            widthFeet: 5,
+            ...column,
+            stage: 'Foundation',
+            heightFeet: 5,
+            cutOverrides: { 'B1-A1:16': { count: 500 } },
           },
-          {
-            ...newFootingType(1),
-            label: 'F2',
-            columnRefs: 'C2',
-            count: 1,
-            thicknessIn: 24,
-            lengthFeet: 5,
-            widthFeet: 5,
-          },
+          { ...column, stage: 'Ground Floor' },
+          { ...column, stage: 'First Floor' },
         ],
-        columns: [base],
+        footings: [],
         beams: [],
         plinthRunFeet: 0,
-        settings: {
-          foundationDepthFeet: 5,
-          plinthHeightFeet: 1,
-          coverColumnMm: 40,
-        },
+        settings: foundationHeight
+          ? { foundationColumnHeightFeet: foundationHeight }
+          : {},
       },
-    });
-    const columns = result.lines.filter((l) => l.kind === 'quote-columns');
-    expect(columns.map((l) => l.section)).toEqual(['Foundation']);
-    expect(columns[0]?.notes).toContain('concrete height 5.000 ft');
-    expect(columns[0]?.notes).toContain('Mesh to plinth 1778 mm');
-    expect(columns[0]?.notes).toContain('M20 / Fe500D');
-    const steel = columns.flatMap((l) =>
-      l.outputs.filter((o) => o.material === 'steel'),
+    }).lines.filter((line) => line.kind === 'quote-columns');
+  }
+  const mainSteel = (line: ReturnType<typeof takeoff>[number]) =>
+    line.outputs.find((output) => output.diameter === 16)!;
+
+  it('uses the project foundation height, fixed 3 ft allowance and two or three pieces per stock rod', () => {
+    const lines = takeoff(['10', '11']);
+    expect(lines.map((line) => line.section)).toEqual([
+      'Foundation',
+      'Ground Floor',
+      'First Floor',
+    ]);
+    expect(lines.map((line) => mainSteel(line).quantity)).toEqual([18, 12, 17]);
+    expect(mainSteel(lines[0]!).installedWeightKg).toBeCloseTo(
+      (36 * 10 * 0.3048 * 16 ** 2) / 162,
     );
-    expect(steel.every((o) => o.installedWeightKg !== undefined)).toBe(true);
+    expect(mainSteel(lines[0]!).weightKg).toBeCloseTo(
+      (18 * 40 * 0.3048 * 16 ** 2) / 162,
+    );
+    expect(lines.map((line) => line.inputs.topExtensionFeet)).toEqual([
+      0, 0, 4,
+    ]);
+    expect(mainSteel(lines[2]!).installedWeightKg).toBeCloseTo(
+      (36 * (11 + 3 + 4) * 0.3048 * 16 ** 2) / 162,
+    );
+    expect(mainSteel(lines[0]!).steelCuts).toBeUndefined();
     expect(
-      columns.every((line) =>
-        line.outputs.some((o) => o.diameter === 12 && o.quantity > 0),
+      lines[0]!.outputs.some(
+        (output) => output.diameter === 8 && output.quantity > 0,
       ),
     ).toBe(true);
-    expect(columns[0]?.columnCuts?.some((cut) => cut.estimated)).toBe(true);
-    expect(
-      columns[0]?.issues?.some((issue) => issue.severity === 'error'),
-    ).toBe(false);
-    expect(
-      steel.some((output) => output.source?.includes('BOQ quantity estimate')),
-    ).toBe(true);
-    expect(
-      columns[0]?.issues?.some(
-        (issue) =>
-          issue.message.includes('staggered laps need') &&
-          issue.severity === 'info',
-      ),
-    ).toBe(true);
-    expect(result.warnings.join(' ')).not.toContain('staggered laps need');
+    expect(lines[0]!.issues).toEqual([]);
+    const taller = takeoff(['10', '11'], 8)[0]!;
+    expect(mainSteel(taller).installedWeightKg).toBeGreaterThan(
+      mainSteel(lines[0]!).installedWeightKg!,
+    );
   });
 });
 

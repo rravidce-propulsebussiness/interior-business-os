@@ -59,6 +59,8 @@ describe('14 BOQ design screens over one saved document', () => {
   it('uses the quoted built-up area and flags assumed floor heights', () => {
     const html = renderToStaticMarkup(
       createElement(BoqFloorProjectSetup, {
+        foundationHeightFeet: 7,
+        onFoundationHeightChange: () => {},
         floors: [
           {
             name: 'Ground Floor',
@@ -84,6 +86,9 @@ describe('14 BOQ design screens over one saved document', () => {
     expect(html).toContain('Ground Floor');
     expect(html).toContain('First Floor');
     expect(html).toContain('1,950 sq ft');
+    expect(html).toMatch(
+      /aria-label="Foundation column height \(ft\)"[^>]*value="7"/,
+    );
     expect(html).toContain('Assumed — verify');
     expect(html).toContain('Entered');
   });
@@ -91,6 +96,8 @@ describe('14 BOQ design screens over one saved document', () => {
   it('reads floor sizes as written on the drawing instead of as plain numbers', () => {
     const html = renderToStaticMarkup(
       createElement(BoqFloorProjectSetup, {
+        foundationHeightFeet: 7,
+        onFoundationHeightChange: () => {},
         floors: [
           {
             name: 'Ground Floor',

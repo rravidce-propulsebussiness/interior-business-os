@@ -36,8 +36,6 @@ import {
   rmcMaterialKey,
   rmcGradeForMaterial,
   type ColumnStageIssue,
-  type ColumnStageSplice,
-  type ColumnCut,
   type ConcreteMix,
   type ConcreteGrade,
   parseBars,
@@ -111,7 +109,7 @@ type Generator = {
 };
 /** Bump when the quotation generator adds or reprices generated lines, so
  * saved BOQs regenerate once on edit (manual items and edits are kept). */
-const BOQ_ENGINE_VERSION = 22;
+const BOQ_ENGINE_VERSION = 23;
 type SavedLine = {
   id: string;
   name: string;
@@ -136,8 +134,6 @@ type SavedLine = {
   quotedPrice?: number;
   quoteLineId?: string;
   issues?: ColumnStageIssue[];
-  columnCuts?: ColumnCut[];
-  columnSplices?: ColumnStageSplice[];
   notes?: string;
   origin?:
     'quotation-structure' | 'quotation-allowance' | 'quotation-additional';

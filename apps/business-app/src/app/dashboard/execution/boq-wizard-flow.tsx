@@ -188,10 +188,14 @@ export function BoqWizardProgress({
 
 export function BoqFloorProjectSetup({
   floors,
+  foundationHeightFeet,
+  onFoundationHeightChange,
   onChange,
   canEdit,
 }: {
   floors: readonly BoqFloor[];
+  foundationHeightFeet: number;
+  onFoundationHeightChange: (height: number) => void;
   onChange: (floors: BoqFloor[]) => void;
   canEdit: boolean;
 }) {
@@ -231,6 +235,28 @@ export function BoqFloorProjectSetup({
             </tr>
           </thead>
           <tbody>
+            <tr>
+              <th scope="row">Foundation</th>
+              <td>—</td>
+              <td>—</td>
+              <td>
+                {canEdit ? (
+                  <NumberField
+                    feet
+                    label="Foundation column height (ft)"
+                    value={foundationHeightFeet}
+                    onChange={(height) => {
+                      if (height >= 1 && height <= 40)
+                        onFoundationHeightChange(height);
+                    }}
+                  />
+                ) : (
+                  foundationHeightFeet
+                )}
+              </td>
+              <td>—</td>
+              <td>Column height</td>
+            </tr>
             {floors.map((floor, index) => (
               <tr key={floor.name}>
                 <th scope="row">{floor.name}</th>

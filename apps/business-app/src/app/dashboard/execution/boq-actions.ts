@@ -75,37 +75,6 @@ const lineSchema = z.object({
     .max(100),
   quotedPrice: z.number().finite().nonnegative().optional(),
   quoteLineId: z.string().uuid().optional(),
-  columnCuts: z
-    .array(
-      z.object({
-        stage: z.number().int().min(0).max(20),
-        diameter: z.number().finite().positive().max(40),
-        lengthMm: z.number().finite().positive().max(24000),
-        count: z.number().int().min(0).max(1000000000),
-        mark: z.string().max(200),
-        estimated: z.boolean().optional(),
-        continuation: z
-          .object({ floor: z.string().max(90), lap: z.boolean() })
-          .optional(),
-      }),
-    )
-    .max(800)
-    .optional(),
-  columnSplices: z
-    .array(
-      z.object({
-        stage: z.string().max(90),
-        column: z.string().max(40),
-        batch: z.number().int().min(1).max(2),
-        group: z.number().int().positive(),
-        startMm: z.number().finite().nonnegative(),
-        endMm: z.number().finite().positive(),
-        areaPercent: z.number().finite().positive().max(50),
-        method: z.enum(['overlap', 'coupler']),
-      }),
-    )
-    .max(800)
-    .optional(),
   issues: z
     .array(
       z.object({
@@ -115,14 +84,6 @@ const lineSchema = z.object({
         column: z.string().max(40),
         field: z.string().max(40),
         message: z.string().max(1000),
-        lapFit: z
-          .object({
-            stage: z.string().max(90),
-            lapMm: z.number().finite().positive(),
-            requiredMm: z.number().finite().positive(),
-            availableMm: z.number().finite().nonnegative(),
-          })
-          .optional(),
       }),
     )
     .max(200)

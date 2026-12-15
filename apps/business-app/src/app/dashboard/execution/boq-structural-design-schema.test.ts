@@ -87,7 +87,7 @@ describe('saved BOQ structural drawing persistence', () => {
           ],
         },
       ],
-      settings: { slabThicknessIn: 5 },
+      settings: { slabThicknessIn: 5, foundationColumnHeightFeet: 7.5 },
     };
     const saved = structuralDesignSchema.parse(input);
     const reopened = structuralDesignSchema.parse(
@@ -95,7 +95,8 @@ describe('saved BOQ structural drawing persistence', () => {
     );
     expect(reopened).toEqual(input);
     const normalized = normalizeDesign(reopened)!;
-    expect(normalized.columns[0]?.bbs).toEqual(input.columns[0]?.bbs);
+    expect(normalized.columns[0]?.bbs).toBeUndefined();
+    expect(normalized.settings?.foundationColumnHeightFeet).toBe(7.5);
     expect(normalized.beams[0]?.countsByFloor).toEqual([3, 4]);
     expect(normalized.plinthBeams?.[0]?.bars).toBe('4-16+2-12');
     expect(normalized.slabPanels?.[0]?.reinforcement).toHaveLength(2);
@@ -146,7 +147,6 @@ it('persists separate stage column entries beyond the old global twenty-row limi
         label: `C${i + 1}`,
         count: 1,
         bars: '4-12',
-        terminates: stage === 'First Floor',
       })),
   );
   const saved = structuralDesignSchema.parse({
@@ -160,7 +160,6 @@ it('persists separate stage column entries beyond the old global twenty-row limi
   expect(
     normalized.columns.filter((c) => c.stage === 'Ground Floor'),
   ).toHaveLength(10);
-  expect(normalized.columns.at(-1)?.terminates).toBe(true);
   expect(
     structuralDesignSchema.safeParse({
       columns: Array.from({ length: 21 }, () => columns[0]!),
