@@ -121,14 +121,28 @@ export function generateWardrobePanels(
     const noHinges = entry.opening === 'sliding' || entry.doorType === 'Glass';
     const glass = entry.doorType === 'Glass';
     const laminate = entry.doorType === 'Laminate';
+    const shutterFinish = carcass.shutterFinishSeparate
+      ? {
+          innerLaminate: carcass.shutterLaminateIn,
+          outerLaminate: carcass.shutterLaminateOut,
+          innerLaminateThickness: carcass.shutterLaminateThickness,
+          outerLaminateThickness: carcass.shutterLaminateThickness,
+        }
+      : carcass;
     const trim = {
       ...carcass,
-      innerLaminate: laminate ? carcass.shutterLaminateIn : '',
-      outerLaminate: laminate ? carcass.shutterLaminateOut : '',
-      innerLaminateThickness: laminate ? carcass.shutterLaminateThickness : 0,
-      outerLaminateThickness: laminate ? carcass.shutterLaminateThickness : 0,
+      innerLaminate: laminate ? shutterFinish.innerLaminate : '',
+      outerLaminate: laminate ? shutterFinish.outerLaminate : '',
+      innerLaminateThickness: laminate
+        ? shutterFinish.innerLaminateThickness
+        : 0,
+      outerLaminateThickness: laminate
+        ? shutterFinish.outerLaminateThickness
+        : 0,
       edgeBandThickness: carcass.edgeBandThickness,
-      edgeBandingMaterial: carcass.shutterLaminateOut,
+      edgeBandingMaterial: shutterFinish.outerLaminate,
+      matchLaminateSides: false,
+      shutterFinishSeparate: false,
       edgeBandingPreset:
         laminate && carcass.edgeBandThickness
           ? ('all' as const)
