@@ -160,6 +160,7 @@ export type CutlistBuildOptions = {
   shutterLaminateOut: string;
   shutterLaminateThickness: number;
   shutterEdgeBandThickness: number;
+  shutterEdgeBandThicknessOverride?: number;
   shutterEdgeBandMaterial: string;
   shutterFinishSeparate: boolean;
   construction: 'box' | 'frame';
@@ -497,6 +498,7 @@ export type UnitFinish = Partial<
     | 'shutterLaminateIn'
     | 'shutterLaminateOut'
     | 'edgeBandThickness'
+    | 'shutterEdgeBandThickness'
   >
 >;
 
@@ -518,6 +520,9 @@ export function withUnitFinish(
     outerLaminate: outerLaminate ?? options.outerLaminate,
     matchLaminateSides: !hasCarcassFinish && options.matchLaminateSides,
     edgeBandThickness: edgeBandThickness ?? options.edgeBandThickness,
+    ...(laminateShutters && finish.shutterEdgeBandThickness !== undefined
+      ? { shutterEdgeBandThicknessOverride: finish.shutterEdgeBandThickness }
+      : {}),
     shutterFinishSeparate: hasShutterFinish || options.shutterFinishSeparate,
   };
   if (hasShutterFinish) {
@@ -612,7 +617,7 @@ function edgeCode(material: string, thickness: number) {
   );
 }
 
-function edgeDetail(
+export function edgeDetail(
   itemKey: CutlistItemKey,
   code: string,
   panelName: string,
@@ -665,7 +670,7 @@ function edgeDetail(
   return entries.length ? entries.join(' · ') : 'No edge band';
 }
 
-function edgeBandingDetails(
+export function edgeBandingDetails(
   itemKey: CutlistItemKey,
   code: string,
   panelName: string,
@@ -786,8 +791,14 @@ function applyEdgeBandSize(
   };
 }
 
-function shutterOptionsFor(options: CutlistBuildOptions) {
-  if (!options.shutterFinishSeparate) return options;
+function shutterOptionsFor(options: CutlistBuildOptions, isShutter = false) {
+  const edgeBandThickness = isShutter
+    ? (options.shutterEdgeBandThicknessOverride ?? options.edgeBandThickness)
+    : options.edgeBandThickness;
+  if (!options.shutterFinishSeparate)
+    return edgeBandThickness === options.edgeBandThickness
+      ? options
+      : { ...options, edgeBandThickness };
   return resolveCutlistOptions({
     ...options,
     innerLaminate: options.shutterLaminateIn,
@@ -795,7 +806,7 @@ function shutterOptionsFor(options: CutlistBuildOptions) {
     innerLaminateThickness: options.shutterLaminateThickness,
     outerLaminateThickness: options.shutterLaminateThickness,
     matchLaminateSides: false,
-    edgeBandThickness: options.edgeBandThickness,
+    edgeBandThickness,
     edgeBandingMaterial: options.shutterEdgeBandMaterial,
   });
 }
@@ -819,7 +830,7 @@ function panelFinishOptions(
           (code.endsWith('-LV') || code.includes('-COR-LV'))) ||
         (options.shutterSide === 'right' &&
           (code.endsWith('-RV') || code.includes('-COR-RV')))));
-  return useShutterFinish ? shutterOptionsFor(options) : options;
+  return useShutterFinish ? shutterOptionsFor(options, isShutter) : options;
 }
 
 function applyShutterFinish(
@@ -827,7 +838,6 @@ function applyShutterFinish(
   options: CutlistBuildOptions,
   itemKey: CutlistItemKey,
 ) {
-  const shutterOptions = shutterOptionsFor(options);
   return rows.map((row) => {
     const isShutter = row.panel.toLowerCase().includes('shutter');
     const isSide =
@@ -844,6 +854,7 @@ function applyShutterFinish(
           (options.shutterSide === 'right' &&
             (row.code.endsWith('-RV') || row.code.includes('-COR-RV')))));
     if (!useShutterFinish) return row;
+    const shutterOptions = shutterOptionsFor(options, isShutter);
     return {
       ...row,
       innerLaminate: shutterOptions.innerLaminate,
@@ -895,7 +906,7 @@ export function createCutlistPanel(
     code,
     Math.max(0, Math.round(length)),
     Math.max(0, Math.round(panelWidth)),
-    options,
+    edgeOptions,
     thickness,
   );
   const sized = applyEdgeBandSize(
@@ -1462,7 +1473,7 @@ export function cutlistPanels(
       code,
       Math.max(0, Math.round(length)),
       Math.max(0, Math.round(panelWidth)),
-      options,
+      edgeOptions,
       name.toLowerCase().includes('shutter') && !code.includes('DUMMY')
         ? (shutterThickness ?? options.plyThickness)
         : isBackPanel

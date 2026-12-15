@@ -1,6 +1,8 @@
-import type { CutlistBuildOptions } from './interior-cutlist';
-
-import { withUnitFinish, type UnitFinish } from './interior-cutlist';
+import {
+  withUnitFinish,
+  type CutlistBuildOptions,
+  type UnitFinish,
+} from './interior-cutlist';
 
 const carcassFields = [
   ['innerLaminate', 'Carcass inner laminate'],
@@ -26,6 +28,30 @@ export function UnitFinishFields({
   const fields = laminateShutters
     ? [...carcassFields, ...shutterFields]
     : carcassFields;
+  const edgeBandField = (
+    key: 'edgeBandThickness' | 'shutterEdgeBandThickness',
+    label: string,
+    inheritedThickness: number,
+  ) => (
+    <label className="unit-field">
+      <span>{label}</span>
+      <input
+        type="number"
+        min="0"
+        max="10"
+        step="0.1"
+        value={finish[key] ?? ''}
+        placeholder={String(inheritedThickness)}
+        onChange={(event) => {
+          const value = event.currentTarget.value;
+          const next = { ...finish };
+          if (value === '') delete next[key];
+          else next[key] = Math.min(10, Math.max(0, Number(value)));
+          onChange(next);
+        }}
+      />
+    </label>
+  );
   return (
     <div className="unit-grid unit-grid-three">
       {fields.map(([key, label]) => {
@@ -56,25 +82,17 @@ export function UnitFinishFields({
           </label>
         );
       })}
-      <label className="unit-field">
-        <span>Edge-band thickness (mm)</span>
-        <input
-          type="number"
-          min="0"
-          max="10"
-          step="0.1"
-          value={finish.edgeBandThickness ?? ''}
-          placeholder={String(options.edgeBandThickness)}
-          onChange={(event) => {
-            const value = event.currentTarget.value;
-            const next = { ...finish };
-            if (value === '') delete next.edgeBandThickness;
-            else
-              next.edgeBandThickness = Math.min(10, Math.max(0, Number(value)));
-            onChange(next);
-          }}
-        />
-      </label>
+      {edgeBandField(
+        'edgeBandThickness',
+        'Carcass edge-band thickness (mm)',
+        options.edgeBandThickness,
+      )}
+      {laminateShutters &&
+        edgeBandField(
+          'shutterEdgeBandThickness',
+          'Shutter edge-band thickness (mm)',
+          selected.edgeBandThickness,
+        )}
     </div>
   );
 }
