@@ -2,6 +2,8 @@ import {
   createCutlistPanel,
   cutlistDrawerPanels,
   cutlistPanels,
+  edgeBandingDetails,
+  edgeDetail,
   type CutlistBuildOptions,
   type CutlistItem,
   type CutlistPanel,
@@ -129,6 +131,9 @@ export function generateWardrobePanels(
           outerLaminateThickness: carcass.shutterLaminateThickness,
         }
       : carcass;
+    const edgeBandThickness = laminate
+      ? (carcass.shutterEdgeBandThicknessOverride ?? carcass.edgeBandThickness)
+      : carcass.edgeBandThickness;
     const trim = {
       ...carcass,
       innerLaminate: laminate ? shutterFinish.innerLaminate : '',
@@ -139,39 +144,48 @@ export function generateWardrobePanels(
       outerLaminateThickness: laminate
         ? shutterFinish.outerLaminateThickness
         : 0,
-      edgeBandThickness: carcass.edgeBandThickness,
+      edgeBandThickness,
       edgeBandingMaterial: shutterFinish.outerLaminate,
       matchLaminateSides: false,
       shutterFinishSeparate: false,
       edgeBandingPreset:
-        laminate && carcass.edgeBandThickness
+        laminate && edgeBandThickness
           ? ('all' as const)
           : glass
             ? ('all' as const)
             : ('none' as const),
-      panelClearanceRules: {},
     };
-    const finish = createCutlistPanel(
-      item,
-      'Finish',
-      panel.code,
-      panel.length,
-      panel.width,
-      1,
-      1,
-      trim,
-      glass ? 'Polished edge' : laminate ? '0.8 mm edge band' : 'No edge band',
-    );
+    const edge = glass
+      ? 'Polished edge'
+      : laminate
+        ? 'Edge band'
+        : 'No edge band';
     return {
       ...panel,
       panel: `${entry.doorType} ${panel.panel.toLowerCase()}`,
       finish: entry.doorType,
-      innerLaminate: finish.innerLaminate,
-      outerLaminate: finish.outerLaminate,
-      innerLaminateThickness: finish.innerLaminateThickness,
-      outerLaminateThickness: finish.outerLaminateThickness,
-      edge: finish.edge,
-      edgeBanding: finish.edgeBanding,
+      innerLaminate: trim.innerLaminate,
+      outerLaminate: trim.outerLaminate,
+      innerLaminateThickness: trim.innerLaminateThickness,
+      outerLaminateThickness: trim.outerLaminateThickness,
+      edge: edgeDetail(
+        item.key,
+        panel.code,
+        'Finish',
+        edge,
+        trim,
+        panel.length,
+        panel.width,
+      ),
+      edgeBanding: edgeBandingDetails(
+        item.key,
+        panel.code,
+        'Finish',
+        edge,
+        trim,
+        panel.length,
+        panel.width,
+      ),
       material: glass ? `${entry.glassThickness} mm glass` : panel.material,
       thickness: glass ? entry.glassThickness : panel.thickness,
       grain: glass ? ('none' as const) : panel.grain,

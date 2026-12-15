@@ -155,6 +155,44 @@ describe('wardrobe unit entry', () => {
     });
   });
 
+  it('uses independent carcass and shutter edge thickness in cuts and edging', () => {
+    const options = withUnitFinish(
+      {
+        ...defaults,
+        edgeBandThicknessAffectsCutSize: true,
+        panelClearanceRules: {
+          'wardrobe:WR-SH-*': [
+            {
+              name: 'Shutter edge allowance',
+              L: 0,
+              W: 0,
+              Lply: 0,
+              Wply: 0,
+              Ledge: 1,
+            },
+          ],
+        },
+      },
+      { edgeBandThickness: 0.8, shutterEdgeBandThickness: 2 },
+    );
+    const entry = wardrobeDefaults(wardrobe, defaults);
+    const panels = generateWardrobePanels(wardrobe, entry, options);
+    const shared = generateWardrobePanels(wardrobe, entry, {
+      ...options,
+      shutterEdgeBandThicknessOverride: 0.8,
+    });
+    const carcass = panels.find(({ code }) => code === 'WR-LV')!;
+    const shutter = panels.find(({ code }) => code === 'WR-SH-1')!;
+    expect(carcass.edgeBanding.L1.thickness).toBe(0.8);
+    expect(shutter.edgeBanding.L1).toMatchObject({
+      thickness: 2,
+      dimension: shutter.length,
+    });
+    expect(shutter.length).toBeCloseTo(
+      shared.find(({ code }) => code === 'WR-SH-1')!.length - 3 * (2 - 0.8),
+    );
+  });
+
   it('makes three sliding glass shutters with polished edges and without hinge drilling', () => {
     const panels = generateWardrobePanels(
       wardrobe,
@@ -182,6 +220,25 @@ describe('wardrobe unit entry', () => {
 });
 
 describe('interior cutlist generators', () => {
+  it('can turn off cabinet shutter edging while retaining carcass edging', () => {
+    const cabinet = CUTLIST_ITEMS.find(({ key }) => key === 'kitchen_base')!;
+    const options = withUnitFinish(DEFAULT_CUTLIST_OPTIONS, {
+      edgeBandThickness: 1,
+      shutterEdgeBandThickness: 0,
+    });
+    const panels = cutlistPanels(cabinet, cabinet.defaults, 1, {
+      ...options,
+      doorCount: 2,
+    });
+    expect(
+      panels.find(({ code }) => code.endsWith('-LV'))?.edgeBanding.L1.thickness,
+    ).toBe(1);
+    expect(
+      panels.find(({ panel }) => panel.toLowerCase().includes('shutter'))
+        ?.edgeBanding.L1.material,
+    ).toBe('No edge band');
+  });
+
   it('creates explicit wardrobe sides, tops, bottom, back and shutters', () => {
     const item = CUTLIST_ITEMS.find((entry) => entry.key === 'wardrobe')!;
     const dimensions = { width: 1200, height: 2100, depth: 600 };
