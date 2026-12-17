@@ -20,7 +20,12 @@ import {
   type AreaInputMode,
   type MetaLead,
 } from './meta-lead-fields';
-import { classifyLeadServiceInterest } from './meta-lead-brochure-automation';
+import {
+  classifyLeadServiceInterest,
+  confirmedLeadBrochureLinks,
+  LEAD_CALL_CHOICES,
+  LEAD_CALL_PROMPT,
+} from './meta-lead-brochure-automation';
 import {
   metaLeadQuoteFilename,
   renderMetaLeadQuotePdf,
@@ -473,7 +478,7 @@ export async function ensureMetaLeadForm(input: {
   const source = await database
     .from('meta_lead_forms')
     .select(
-      'whatsapp_connection_id,confirm_enabled,template_name,template_language,template_parameters,quote_enabled,quote_message,default_country_code,brochure_automation_enabled,brochure_automation_connection_id,brochure_service_template_name,brochure_service_template_language,brochure_carousel_template_name,brochure_carousel_template_language,construction_brochure_url,interiors_brochure_url,construction_brochure_image_url,interiors_brochure_image_url',
+      'whatsapp_connection_id,confirm_enabled,template_name,template_language,template_parameters,quote_enabled,quote_message,quote_follow_up_enabled,quote_construction_brochure_url,quote_interiors_brochure_url,default_country_code,brochure_automation_enabled,brochure_automation_connection_id,brochure_service_template_name,brochure_service_template_language,brochure_carousel_template_name,brochure_carousel_template_language,construction_brochure_url,interiors_brochure_url,construction_brochure_image_url,interiors_brochure_image_url',
     )
     .eq('organization_id', page.data.organization_id)
     .eq('page_row_id', page.data.id)
@@ -555,8 +560,8 @@ async function noteFormError(
 
 /**
  * Import one Meta lead into the CRM. `lead` may be supplied by a catch-up
- * listing to avoid refetching. `notify` is false for catch-up imports so old
- * leads never receive an unexpected WhatsApp message.
+ * listing to avoid refetching. Manual imports may opt in to WhatsApp
+ * follow-up for newly imported leads.
  *
  * Throws only for failures worth a webhook retry (database or Meta outage).
  */
@@ -693,6 +698,7 @@ async function sendLeadBrochure(
       .eq('connection_id', connectionId)
       .eq('wa_id', lead.waId)
       .maybeSingle();
+    if (contact.error) throw new Error('WHATSAPP_CONTACT_LOOKUP_FAILED');
     if (contact.data?.opted_out_at) {
       await log(false, 'This contact has opted out of WhatsApp messages');
       return 'skipped';
@@ -840,6 +846,7 @@ async function sendConfirmation(
       .eq('connection_id', form.whatsapp_connection_id)
       .eq('wa_id', lead.waId)
       .maybeSingle();
+    if (contact.error) throw new Error('WHATSAPP_CONTACT_LOOKUP_FAILED');
     if (contact.data?.opted_out_at) {
       await log(false, 'This contact has opted out of WhatsApp messages');
       return 'skipped';
@@ -908,8 +915,10 @@ export async function handleMetaLeadReply(
   connection: { id: string; organization_id: string },
   waId: string,
   text: string,
+  buttonId?: string,
 ): Promise<boolean> {
   try {
+    if (LEAD_CALL_CHOICES.some((choice) => choice.id === buttonId)) return true;
     const reply = await database.rpc('meta_lead_reply', {
       p_organization_id: connection.organization_id,
       p_connection_id: connection.id,
@@ -1040,31 +1049,7 @@ export async function handleMetaLeadReply(
     });
     try {
       const active = await connected();
-      // The lead has just written to us, so a normal text is allowed.
-      const sent = await graphRequest<{ messages?: Array<{ id?: string }> }>(
-        `${active.phone_number_id}/messages`,
-        active.accessToken,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            recipient_type: 'individual',
-            to: waId,
-            type: 'text',
-            text: { preview_url: true, body },
-          }),
-        },
-      );
-      const providerId = sent.messages?.[0]?.id ?? '';
-      if (!providerId) throw new Error('META_MESSAGE_ID_MISSING');
-      await database.rpc('whatsapp_message_log_outbound', {
-        p_organization_id: connection.organization_id,
-        p_connection_id: connection.id,
-        p_to: waId,
-        p_provider_id: providerId,
-        p_body: body,
-        p_type: 'text',
-      });
+      await send({ type: 'text', text: { preview_url: false, body } }, body);
 
       const pdf = await renderMetaLeadQuotePdf({
         companyName: result.company_name ?? '',
@@ -1104,32 +1089,18 @@ export async function handleMetaLeadReply(
       } | null;
       if (!uploadResponse.ok || !uploaded?.id)
         throw new Error('MEDIA_UPLOAD_FAILED');
-      const document = await graphRequest<{
-        messages?: Array<{ id?: string }>;
-      }>(`${active.phone_number_id}/messages`, active.accessToken, {
-        method: 'POST',
-        body: JSON.stringify({
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to: waId,
+      await send(
+        {
           type: 'document',
           document: {
             id: uploaded.id,
             filename,
             caption: 'Your indicative quotation PDF',
           },
-        }),
-      });
-      const documentId = document.messages?.[0]?.id ?? '';
-      if (!documentId) throw new Error('META_MESSAGE_ID_MISSING');
-      await database.rpc('whatsapp_message_log_outbound', {
-        p_organization_id: connection.organization_id,
-        p_connection_id: connection.id,
-        p_to: waId,
-        p_provider_id: documentId,
-        p_body: `[[WA_MEDIA:${uploaded.id}:document]]\n${filename}`,
-        p_type: 'document',
-      });
+        },
+        `[[WA_MEDIA:${uploaded.id}:document]]\n${filename}`,
+        'document',
+      );
       await database.rpc('meta_lead_quote_logged', {
         p_organization_id: connection.organization_id,
         p_leadgen_id: result.leadgen_id,
@@ -1144,10 +1115,115 @@ export async function handleMetaLeadReply(
         p_error: whatsappErrorText(error),
       });
     }
+    await sendConfirmedLeadFollowUp(database, {
+      organizationId: connection.organization_id,
+      leadgenId: result.leadgen_id,
+      send,
+    });
     return true;
   } catch {
     // Never let this optional step break ordinary WhatsApp handling.
     return false;
+  }
+}
+
+async function sendConfirmedLeadFollowUp(
+  database: Database,
+  input: {
+    organizationId: string;
+    leadgenId: string;
+    send: (
+      payload: Record<string, unknown>,
+      body: string,
+      type?: string,
+    ) => Promise<void>;
+  },
+) {
+  const { data: event, error } = await database
+    .from('meta_lead_events')
+    .select('form_row_id,lead_id')
+    .eq('organization_id', input.organizationId)
+    .eq('leadgen_id', input.leadgenId)
+    .maybeSingle();
+  if (error || !event?.lead_id) return;
+
+  const [form, lead] = await Promise.all([
+    database
+      .from('meta_lead_forms')
+      .select(
+        'form_name,quote_follow_up_enabled,quote_construction_brochure_url,quote_interiors_brochure_url',
+      )
+      .eq('organization_id', input.organizationId)
+      .eq('id', event.form_row_id)
+      .eq('status', 'active')
+      .eq('confirm_enabled', true)
+      .eq('quote_enabled', true)
+      .maybeSingle(),
+    database
+      .from('leads')
+      .select('service_type')
+      .eq('organization_id', input.organizationId)
+      .eq('id', event.lead_id)
+      .is('archived_at', null)
+      .maybeSingle(),
+  ]);
+  if (
+    form.error ||
+    lead.error ||
+    !form.data?.quote_follow_up_enabled ||
+    !lead.data
+  )
+    return;
+
+  const links = confirmedLeadBrochureLinks({
+    service: lead.data.service_type ?? '',
+    formName: form.data.form_name,
+    constructionUrl: form.data.quote_construction_brochure_url,
+    interiorsUrl: form.data.quote_interiors_brochure_url,
+  });
+  for (const { label, url } of links) {
+    try {
+      const body = `${label}\n${url}`;
+      await input.send(
+        { type: 'text', text: { preview_url: true, body } },
+        body,
+      );
+    } catch (error) {
+      await noteFormError(
+        database,
+        event.form_row_id,
+        `Could not send a brochure: ${whatsappErrorText(error)}`,
+      );
+    }
+  }
+  try {
+    await input.send(
+      {
+        type: 'interactive',
+        interactive: {
+          type: 'button',
+          body: {
+            text:
+              LEAD_CALL_PROMPT +
+              '\n\nIf you prefer a call later, reply with a convenient day and time.',
+          },
+          action: {
+            buttons: LEAD_CALL_CHOICES.map((reply) => ({
+              type: 'reply',
+              reply,
+            })),
+          },
+        },
+      },
+      LEAD_CALL_PROMPT,
+      'interactive',
+    );
+  } catch (error) {
+    await noteFormError(
+      database,
+      event.form_row_id,
+      `Could not ask about a callback: ${whatsappErrorText(error)}`,
+    );
   }
 }
 

@@ -16,6 +16,7 @@ import {
   whatsappErrorText,
 } from '@/lib/meta-leads';
 import { DEFAULT_CONFIRMATION_TEMPLATE } from '@/lib/meta-lead-fields';
+import { isLeadBrochureUrl } from '@/lib/meta-lead-brochure-automation';
 import { templatePlaceholderCount } from '@/lib/whatsapp-template-params';
 import { crmServices } from '../service';
 
@@ -312,10 +313,15 @@ export async function disconnectMetaAccount(): Promise<Result> {
   }
 }
 
-/** Bring in leads Meta collected in the last 30 days. Sends no WhatsApp messages. */
-export async function importRecentMetaLeads(id: string): Promise<Result> {
+/** Import recent leads and optionally start their configured WhatsApp follow-up. */
+export async function importRecentMetaLeads(
+  id: string,
+  notify = false,
+): Promise<Result> {
   try {
     const { s, database } = await manager();
+    if (notify)
+      await s.authorization.requirePermission(s.org, 'automation.manage');
     const { data: form, error } = await database
       .from('meta_lead_forms')
       .select('id,form_id,page_row_id')
@@ -351,34 +357,40 @@ export async function importRecentMetaLeads(id: string): Promise<Result> {
     let added = 0;
     let existing = 0;
     let failed = 0;
+    let sent = 0;
+    let whatsappFailed = 0;
     for (const lead of leads) {
       const outcome = await processMetaLead({
         leadgenId: String(lead.id ?? ''),
         formId: form.form_id,
         lead,
-        notify: false,
+        notify,
         database,
       });
       if (outcome.status === 'imported') added++;
       else if (outcome.status === 'failed') failed++;
       else existing++;
+      if (outcome.whatsapp === 'sent') sent++;
+      if (outcome.whatsapp === 'failed') whatsappFailed++;
     }
     for (const leadgenId of failedLeadIds) {
       const outcome = await processMetaLead({
         leadgenId,
         formId: form.form_id,
-        notify: false,
+        notify,
         database,
       });
       if (outcome.status === 'imported') added++;
       else if (outcome.status === 'failed') failed++;
       else existing++;
+      if (outcome.whatsapp === 'sent') sent++;
+      if (outcome.whatsapp === 'failed') whatsappFailed++;
     }
     if (added) revalidatePath('/dashboard/crm/leads');
     const checked = leads.length + failedLeadIds.length;
     return {
       ok: true,
-      message: `Checked ${checked} leads from the last 30 days: ${added} added, ${existing} already in CRM${failed ? `, ${failed} could not be added` : ''}.`,
+      message: `Checked ${checked} leads from the last 30 days: ${added} added, ${existing} already in CRM${failed ? `, ${failed} could not be added` : ''}.${notify ? ` WhatsApp: ${sent} sent, ${whatsappFailed} failed.` : ''}`,
     };
   } catch (error) {
     return failure(error, 'Could not import recent leads.');
@@ -849,6 +861,9 @@ const followUp = z
     templateLanguage: z.string().max(10),
     quoteEnabled: z.boolean(),
     quoteMessage: z.string().trim().max(1500),
+    shareBrochuresAndAskForCall: z.boolean().optional(),
+    constructionBrochureUrl: z.string().trim().max(2048).optional(),
+    interiorsBrochureUrl: z.string().trim().max(2048).optional(),
     countryCode: z.string().regex(/^[1-9][0-9]{0,3}$/),
   })
   .strict();
@@ -862,6 +877,19 @@ export async function saveMetaLeadFollowUp(input: unknown): Promise<Result> {
     const value = parsed.data;
     const { s, database } = await manager();
     await s.authorization.requirePermission(s.org, 'automation.manage');
+    const shareBrochures =
+      value.confirmEnabled &&
+      value.quoteEnabled &&
+      value.shareBrochuresAndAskForCall === true;
+    const constructionUrl = value.constructionBrochureUrl ?? '';
+    const interiorsUrl = value.interiorsBrochureUrl ?? '';
+    if (
+      [constructionUrl, interiorsUrl].some(
+        (url) => url && !isLeadBrochureUrl(url),
+      )
+    )
+      throw new MetaLeadError('Enter public HTTPS brochure links.');
+
     let parameters = 0;
     if (value.confirmEnabled) {
       if (!value.connectionId)
@@ -889,6 +917,14 @@ export async function saveMetaLeadFollowUp(input: unknown): Promise<Result> {
         quote_enabled: value.confirmEnabled && value.quoteEnabled,
         quote_message: value.quoteMessage,
         default_country_code: value.countryCode,
+        ...(value.confirmEnabled ? { brochure_automation_enabled: false } : {}),
+        ...(value.shareBrochuresAndAskForCall !== undefined
+          ? {
+              quote_follow_up_enabled: shareBrochures,
+              quote_construction_brochure_url: constructionUrl,
+              quote_interiors_brochure_url: interiorsUrl,
+            }
+          : {}),
       })
       .eq('organization_id', s.org)
       .eq('id', value.id)
@@ -897,13 +933,17 @@ export async function saveMetaLeadFollowUp(input: unknown): Promise<Result> {
     if (error || !data.length)
       throw new MetaLeadError('Could not save the WhatsApp follow-up.');
     revalidatePath('/dashboard/crm/leads');
+    revalidatePath('/dashboard/meta-leads');
+    revalidatePath('/dashboard/whatsapp');
     return {
       ok: true,
-      message: value.confirmEnabled
-        ? value.quoteEnabled
-          ? 'Saved. New leads get the confirmation message, then the quotation when they reply YES.'
-          : 'Saved. New leads get the confirmation message on WhatsApp.'
-        : 'Saved. No WhatsApp message is sent for this form.',
+      message: shareBrochures
+        ? 'Saved. The quotation follow-up includes the configured brochures and asks when to call.'
+        : value.confirmEnabled
+          ? value.quoteEnabled
+            ? 'Saved. New leads get the confirmation message, then the quotation when they reply YES.'
+            : 'Saved. New leads get the confirmation message on WhatsApp.'
+          : 'Saved. No WhatsApp message is sent for this form.',
     };
   } catch (error) {
     return error instanceof MetaLeadError

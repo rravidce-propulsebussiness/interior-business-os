@@ -13,6 +13,10 @@ export type MetaLeadFormView = {
   templateLanguage: string;
   quoteEnabled: boolean;
   quoteMessage: string;
+  brochureEnabled: boolean;
+  quoteFollowUpEnabled: boolean;
+  constructionBrochureUrl: string;
+  interiorsBrochureUrl: string;
   countryCode: string;
   received: number;
   created: number;
@@ -86,7 +90,7 @@ export async function loadMetaLeadView(input: {
       database
         .from('meta_lead_forms')
         .select(
-          'id,page_row_id,form_id,form_name,whatsapp_connection_id,confirm_enabled,template_name,template_language,quote_enabled,quote_message,default_country_code,leads_received,leads_created,leads_duplicate,leads_failed,last_lead_at,last_error',
+          'id,page_row_id,form_id,form_name,whatsapp_connection_id,confirm_enabled,template_name,template_language,quote_enabled,quote_message,brochure_automation_enabled,quote_follow_up_enabled,quote_construction_brochure_url,quote_interiors_brochure_url,default_country_code,leads_received,leads_created,leads_duplicate,leads_failed,last_lead_at,last_error',
         )
         .eq('organization_id', input.organizationId)
         .eq('status', 'active')
@@ -116,6 +120,10 @@ export async function loadMetaLeadView(input: {
       templateLanguage: form.template_language,
       quoteEnabled: form.quote_enabled,
       quoteMessage: form.quote_message,
+      brochureEnabled: form.brochure_automation_enabled,
+      quoteFollowUpEnabled: form.quote_follow_up_enabled,
+      constructionBrochureUrl: form.quote_construction_brochure_url,
+      interiorsBrochureUrl: form.quote_interiors_brochure_url,
       countryCode: form.default_country_code,
       received: form.leads_received,
       created: form.leads_created,

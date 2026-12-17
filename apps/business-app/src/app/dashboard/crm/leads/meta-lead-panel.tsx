@@ -66,6 +66,14 @@ function FollowUp({
   const [message, setMessage] = useState(
     form.quoteMessage || DEFAULT_QUOTE_MESSAGE,
   );
+  const [shareBrochuresAndAskForCall, setShareBrochuresAndAskForCall] =
+    useState(form.confirmEnabled && form.brochureEnabled);
+  const [constructionBrochureUrl, setConstructionBrochureUrl] = useState(
+    form.constructionBrochureUrl,
+  );
+  const [interiorsBrochureUrl, setInteriorsBrochureUrl] = useState(
+    form.interiorsBrochureUrl,
+  );
   const [countryCode, setCountryCode] = useState(form.countryCode);
   const [templates, setTemplates] = useState<MetaTemplateOption[] | null>(null);
   const [templatesLoading, setTemplatesLoading] = useState(false);
@@ -259,6 +267,50 @@ function FollowUp({
               </small>
             </label>
           )}
+          {quote && (
+            <>
+              <label className="crm-meta-check">
+                <input
+                  type="checkbox"
+                  checked={shareBrochuresAndAskForCall}
+                  onChange={(event) =>
+                    setShareBrochuresAndAskForCall(event.target.checked)
+                  }
+                />
+                <span>
+                  Share brochures and ask when to call with the quotation
+                </span>
+              </label>
+              {shareBrochuresAndAskForCall && (
+                <>
+                  <label>
+                    <span>Construction brochure URL</span>
+                    <input
+                      type="url"
+                      value={constructionBrochureUrl}
+                      onChange={(event) =>
+                        setConstructionBrochureUrl(event.target.value)
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>Interiors brochure URL</span>
+                    <input
+                      type="url"
+                      value={interiorsBrochureUrl}
+                      onChange={(event) =>
+                        setInteriorsBrochureUrl(event.target.value)
+                      }
+                    />
+                  </label>
+                  <p className="crm-integration-caption">
+                    Add public HTTPS brochure links. Call preferences appear in
+                    the WhatsApp chat.
+                  </p>
+                </>
+              )}
+            </>
+          )}
           <label className="crm-meta-code">
             <span>Country code for numbers entered without one</span>
             <input
@@ -295,6 +347,9 @@ function FollowUp({
                   templateLanguage,
                   quoteEnabled: confirm && quote,
                   quoteMessage: message,
+                  shareBrochuresAndAskForCall,
+                  constructionBrochureUrl,
+                  interiorsBrochureUrl,
                   countryCode: countryCode || '91',
                 }),
               true,
@@ -425,6 +480,28 @@ export function MetaLeadPanel({
                   >
                     Import last 30 days
                   </button>
+                  {view.canAutomate &&
+                    (form.confirmEnabled || form.brochureEnabled) && (
+                      <button
+                        type="button"
+                        className="crm-outline"
+                        disabled={busy}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              'Import leads from the last 30 days and message newly added contacts on WhatsApp?',
+                            )
+                          ) {
+                            void run(
+                              () => importRecentMetaLeads(form.id, true),
+                              true,
+                            );
+                          }
+                        }}
+                      >
+                        Import and send follow-up
+                      </button>
+                    )}
                   <button
                     type="button"
                     className="crm-outline"
