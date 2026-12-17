@@ -65,6 +65,11 @@ describe('WhatsApp message labels', () => {
       ),
     ).toBe('future type message');
     expect(
+      whatsappMessagePreview(
+        '[[WA_JSON:unsupported]]\n{"type":"unsupported","errors":[{"title":"Message type is not supported"}]}',
+      ),
+    ).toBe('Content unavailable: Message type is not supported');
+    expect(
       parseWhatsAppRichMessage(
         '[[WA_JSON:order]]\n{"type":"order","order":{"product_items":[]}}',
       )?.content.product_items,

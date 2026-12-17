@@ -11,6 +11,7 @@ import {
   metaCallActionAllowed,
   type MetaCallPermission,
 } from '@/lib/whatsapp-calling-permission';
+import { requestWhatsAppMicrophone } from '@/lib/whatsapp-call-media';
 
 type Calling = {
   status?: string;
@@ -458,24 +459,23 @@ export function WhatsAppCalling({
   const beginAudio = useCallback(async () => {
     if (!navigator.mediaDevices?.getUserMedia)
       throw new Error('A secure browser and microphone access are required.');
-    const ice = (await get('ice')) as {
-      iceServers?: RTCIceServer[];
-      relayConfigured?: boolean;
-    };
-    if (!Array.isArray(ice.iceServers) || ice.iceServers.length === 0)
-      throw new Error('WebRTC network configuration is not available.');
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true },
-      video: false,
-    });
+    // Keep the microphone request directly attached to the user's tap. Mobile
+    // Chrome can lose device activation if ICE is fetched before getUserMedia.
+    const stream = await requestWhatsAppMicrophone(navigator.mediaDevices);
     let peer: RTCPeerConnection;
     try {
+      const ice = (await get('ice')) as {
+        iceServers?: RTCIceServer[];
+        relayConfigured?: boolean;
+      };
+      if (!Array.isArray(ice.iceServers) || ice.iceServers.length === 0)
+        throw new Error('WebRTC network configuration is not available.');
       peer = new RTCPeerConnection({ iceServers: ice.iceServers });
+      setRelayConfigured(ice.relayConfigured === true);
     } catch (error) {
       stream.getTracks().forEach((track) => track.stop());
       throw error;
     }
-    setRelayConfigured(ice.relayConfigured === true);
     stream.getAudioTracks().forEach((track) => peer.addTrack(track, stream));
     peer.ontrack = (event) => {
       if (audioRef.current) {
@@ -1121,6 +1121,11 @@ export function WhatsAppCalling({
             an agent with microphone access. Do not enable the public call
             button without a tested answering workflow. Reliable audio across
             restrictive networks may require TURN relay.
+          </p>
+          <p className="mt-2 text-xs text-stone-500">
+            On Android, allow Microphone for Chrome and this site before
+            calling. Business OS retries with standard audio when advanced
+            microphone processing is unavailable.
           </p>
           {selectedWaId ? (
             <div className="rounded-xl border border-stone-200 p-4">
