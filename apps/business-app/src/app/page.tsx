@@ -6,6 +6,7 @@ import {
   isSupabaseConfigured,
 } from '@business-os/database/server';
 import './home-landing.css';
+import { PROPULSE_HEAD_OFFICE_ADDRESS } from './propulse-contact';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
@@ -1011,6 +1012,9 @@ export default async function Home() {
             <p>
               The connected operating system for construction and interior
               businesses.
+            </p>
+            <p className="pp-footer-address">
+              <strong>Head office:</strong> {PROPULSE_HEAD_OFFICE_ADDRESS}
             </p>
           </div>
           <div>

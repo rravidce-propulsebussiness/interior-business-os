@@ -1634,6 +1634,12 @@
   font-size: 11px;
   color: #8b8683;
 }
+.pp-footer-grid > div:first-child .pp-footer-address {
+  max-width: 320px;
+}
+.pp-footer-address strong {
+  color: #555b62;
+}
 .pp-footer-grid > div:not(:first-child) {
   display: grid;
   align-content: start;
