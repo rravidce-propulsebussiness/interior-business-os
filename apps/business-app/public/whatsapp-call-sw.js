@@ -15,18 +15,24 @@ self.addEventListener('push', (event) => {
       tag: String(data.tag || 'whatsapp-call'),
       renotify: true,
       requireInteraction: true,
+      silent: false,
+      timestamp: Date.now(),
       vibrate: [250, 120, 250, 120, 400],
       data: {
         url: String(data.url || '/dashboard/whatsapp?tab=calling'),
         callId: String(data.callId || ''),
       },
-      actions: [{ action: 'open', title: 'Open calls' }],
+      actions: [
+        { action: 'answer', title: 'Answer in Business OS' },
+        { action: 'dismiss', title: 'Dismiss' },
+      ],
     }),
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  if (event.action === 'dismiss') return;
   const url = new URL(
     event.notification.data?.url || '/dashboard/whatsapp?tab=calling',
     self.location.origin,
