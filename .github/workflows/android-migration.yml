@@ -1,0 +1,32 @@
+name: Prepare Android device migration
+
+on:
+  pull_request:
+    paths:
+      - 'packages/database/android-push-devices.sql'
+      - '.github/workflows/android-migration.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: '2.95.4'
+      - name: Generate migration from draft
+        working-directory: packages/database
+        run: |
+          supabase migration new --help
+          supabase migration new android_push_devices
+          migration="$(find supabase/migrations -name '*_android_push_devices.sql' -print -quit)"
+          test -n "$migration"
+          cp android-push-devices.sql "$migration"
+          printf 'Generated migration: %s\n' "$migration"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-device-migration
+          path: packages/database/supabase/migrations/*_android_push_devices.sql
