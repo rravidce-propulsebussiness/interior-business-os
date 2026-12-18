@@ -1,0 +1,193 @@
+name: Android APKs
+
+on:
+  pull_request:
+    paths:
+      - 'apps/android-app/**'
+      - '.github/workflows/android-build.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'apps/android-app/**'
+      - '.github/workflows/android-build.yml'
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Build signed release APKs and AABs
+        type: boolean
+        default: false
+      version_code:
+        description: Monotonically increasing Android version code
+        type: string
+        default: '1'
+
+permissions:
+  contents: read
+
+jobs:
+  android-format:
+    name: Android integration formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Report exact formatter changes
+        run: |
+          set -euo pipefail
+          files=(
+            apps/business-app/src/app/api/whatsapp/calling/android-push/route.ts
+            apps/business-app/src/app/auth/android/start/route.ts
+            apps/business-app/src/app/auth/android/callback/route.ts
+            apps/business-app/src/app/dashboard/whatsapp/calling.tsx
+            apps/business-app/src/app/dashboard/whatsapp/hub.tsx
+            apps/business-app/src/app/dashboard/whatsapp/page.tsx
+            apps/business-app/src/app/.well-known/assetlinks.json/route.ts
+            apps/business-app/src/app/.well-known/assetlinks.json/route.test.ts
+            apps/business-app/src/lib/android-bridge.ts
+            apps/business-app/src/lib/android-push-config.ts
+            apps/business-app/src/lib/android-push.ts
+            apps/business-app/src/lib/whatsapp-call-push.ts
+            docs/ANDROID-APPS.md
+          )
+          pnpm exec prettier --write "${files[@]}"
+          git --no-pager diff --exit-code -- "${files[@]}"
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/android-app
+    env:
+      FCM_ANDROID_APP_ID: ${{ vars.FCM_ANDROID_APP_ID }}
+      FCM_ANDROID_PROJECT_ID: ${{ vars.FCM_ANDROID_PROJECT_ID }}
+      FCM_ANDROID_SENDER_ID: ${{ vars.FCM_ANDROID_SENDER_ID }}
+      FCM_ANDROID_API_KEY: ${{ vars.FCM_ANDROID_API_KEY }}
+      BUSINESS_OS_ANDROID_ORIGIN: ${{ vars.BUSINESS_OS_ANDROID_ORIGIN || 'https://sghomesinterior.in' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Build and lint both debug applications
+        run: |
+          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" :twa:assembleDebug :hybrid:assembleDebug :twa:lintDebug :hybrid:lintDebug
+      - name: Verify debug APK signatures and 16 KiB ZIP alignment
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          for apk in twa/build/outputs/apk/debug/*.apk hybrid/build/outputs/apk/debug/*.apk; do
+            test -f "$apk"
+            "$tools/apksigner" verify --verbose --print-certs "$apk"
+            "$tools/zipalign" -c -P 16 -v 4 "$apk"
+            sha256sum "$apk"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: business-os-lite-debug
+          path: apps/android-app/twa/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: business-os-native-debug
+          path: apps/android-app/hybrid/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+      - name: Check unsigned release APKs and bundles before signing
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" :twa:assembleRelease :hybrid:assembleRelease :twa:bundleRelease :hybrid:bundleRelease :twa:lintRelease :hybrid:lintRelease
+          for module in twa hybrid; do
+            apk="$module/build/outputs/apk/release/$module-release-unsigned.apk"
+            test -s "$apk"
+            "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$apk"
+            unzip -tq "$module/build/outputs/bundle/release/$module-release.aab"
+          done
+      - name: Prepare offline signing inputs
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          mkdir -p offline
+          for module in twa hybrid; do
+            cp "$module/build/outputs/apk/release/$module-release-unsigned.apk" offline/
+            cp "$module/build/outputs/bundle/release/$module-release.aab" offline/
+          done
+          # Include the open-source Android signing library used by this Gradle build.
+          lib=$(find "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1/com.android.tools.build/apksig" -type f -name 'apksig-[0-9]*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | sort -V | tail -1)
+          test -s "$lib"
+          echo "$(basename "$(dirname "$lib")")  $lib" | sha1sum -c -
+          cp "$lib" offline/apksig.jar
+          cp /usr/share/common-licenses/Apache-2.0 offline/LICENSE-apksig.txt
+          echo "Android Open Source Project - $(basename "$lib")" > offline/NOTICE.txt
+          cd offline
+          sha256sum *.apk *.aab *.jar | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: business-os-unsigned-offline
+          path: apps/android-app/offline/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Build signed APKs and Play bundles
+        if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          test -n "$FCM_ANDROID_APP_ID"
+          test -n "$FCM_ANDROID_PROJECT_ID"
+          test -n "$FCM_ANDROID_SENDER_ID"
+          test -n "$FCM_ANDROID_API_KEY"
+          test -n "$KEYSTORE_BASE64"
+          test -n "$ANDROID_KEYSTORE_PASSWORD"
+          test -n "$ANDROID_KEY_ALIAS"
+          test -n "$ANDROID_KEY_PASSWORD"
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]
+          umask 077
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/business-os-release.jks"
+          trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsVersionCode="$VERSION_CODE" :twa:assembleRelease :twa:bundleRelease :hybrid:assembleRelease :hybrid:bundleRelease
+      - name: Verify release APK signatures, alignment and bundle signatures
+        if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          for apk in twa/build/outputs/apk/release/*.apk hybrid/build/outputs/apk/release/*.apk; do
+            test -f "$apk"
+            "$tools/apksigner" verify --verbose --print-certs "$apk"
+            "$tools/zipalign" -c -P 16 -v 4 "$apk"
+            sha256sum "$apk"
+          done
+          for bundle in twa/build/outputs/bundle/release/*.aab hybrid/build/outputs/bundle/release/*.aab; do
+            test -f "$bundle"
+            jarsigner -verify "$bundle"
+            sha256sum "$bundle"
+          done
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
+        with:
+          name: business-os-signed-release
+          path: |
+            apps/android-app/twa/build/outputs/apk/release/*.apk
+            apps/android-app/twa/build/outputs/bundle/release/*.aab
+            apps/android-app/hybrid/build/outputs/apk/release/*.apk
+            apps/android-app/hybrid/build/outputs/bundle/release/*.aab
+          if-no-files-found: error

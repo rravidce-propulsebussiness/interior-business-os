@@ -1,0 +1,587 @@
+package com.propulse.businessos.hybrid
+
+import android.Manifest
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.view.View
+import android.view.WindowInsets
+import android.webkit.CookieManager
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import androidx.webkit.JavaScriptReplyProxy
+import com.google.firebase.FirebaseApp
+import com.google.firebase.messaging.FirebaseMessaging
+import org.json.JSONObject
+import android.os.Build
+import android.webkit.PermissionRequest
+import android.webkit.URLUtil
+import java.net.HttpURLConnection
+import java.net.URL
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+
+/**
+ * The hosted application remains the source of truth. Never accept a new
+ * origin from an intent, bypass TLS errors or grant arbitrary WebView permissions.
+ */
+class MainActivity : ComponentActivity() {
+    private lateinit var web: WebView
+    private lateinit var progress: ProgressBar
+    private lateinit var errorPanel: LinearLayout
+    private lateinit var origin: Uri
+    private var failedUrl: String? = null
+    private var fileResult: ValueCallback<Array<Uri>>? = null
+    private var microphoneRequest: PermissionRequest? = null
+    private var pendingDownload: String? = null
+    private var notificationPermissionReply: ((Boolean) -> Unit)? = null
+    private var callPermissionReply: ((Boolean) -> Unit)? = null
+
+    private fun trusted(uri: Uri?): Boolean = uri != null &&
+        uri.scheme.equals("https", ignoreCase = true) &&
+        uri.host.equals(origin.host, ignoreCase = true) &&
+        (uri.port == -1 || uri.port == 443) && uri.userInfo == null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        origin = Uri.parse(getString(R.string.business_os_origin))
+        web = WebView(this)
+        web.setBackgroundColor(Color.rgb(250, 250, 249))
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal)
+        progress.max = 100
+        errorPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER
+            setPadding(32, 32, 32, 32)
+            setBackgroundColor(Color.rgb(250, 250, 249))
+            visibility = View.GONE
+            addView(TextView(context).apply {
+                text = "Business OS is unavailable. Check your connection and try again."
+                gravity = android.view.Gravity.CENTER
+                textSize = 16f
+            })
+            addView(Button(context).apply {
+                text = "Retry"
+                setOnClickListener {
+                    val url = failedUrl?.takeIf { trusted(Uri.parse(it)) }
+                        ?: origin.toString() + "/dashboard"
+                    errorPanel.visibility = View.GONE
+                    web.loadUrl(url)
+                }
+            })
+        }
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(7, 17, 31))
+            addView(web, FrameLayout.LayoutParams(-1, -1))
+            addView(errorPanel, FrameLayout.LayoutParams(-1, -1))
+            addView(progress, FrameLayout.LayoutParams(-1, 8))
+            setOnApplyWindowInsetsListener { view, insets ->
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+                    view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                } else {
+                    @Suppress("DEPRECATION")
+                    view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom)
+                }
+                insets
+            }
+        }
+        setContentView(root)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (web.canGoBack()) web.goBack() else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            }
+        })
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            safeBrowsingEnabled = true
+            javaScriptCanOpenWindowsAutomatically = false
+            setSupportMultipleWindows(false)
+            mediaPlaybackRequiresUserGesture = true
+            cacheMode = WebSettings.LOAD_DEFAULT
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
+        WebView.setWebContentsDebuggingEnabled(false)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(web, "BusinessOSAndroid", setOf(origin.toString())) { _, message, source, main, reply ->
+                if (main && trusted(source)) handleBridge(message.data.orEmpty(), reply)
+            }
+        }
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                val uri = request.url
+                if (trusted(uri)) {
+                    if (uri.path == "/auth/google" || uri.path == "/auth/propulse") {
+                        if (request.hasGesture()) startProviderSignIn(uri)
+                        return true
+                    }
+                    return false
+                }
+                when (uri.scheme?.lowercase()) {
+                    "tel" -> if (request.hasGesture()) openIntent(Intent(Intent.ACTION_DIAL, uri))
+                    "mailto", "sms" -> if (request.hasGesture()) openIntent(Intent(Intent.ACTION_SENDTO, uri))
+                    "https" -> if (request.hasGesture()) openBrowser(uri)
+                }
+                return true
+            }
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                progress.visibility = View.VISIBLE
+                errorPanel.visibility = View.GONE
+            }
+            override fun onPageFinished(view: WebView, url: String) {
+                progress.visibility = View.GONE
+                CookieManager.getInstance().flush()
+                if (trusted(Uri.parse(url)) && Uri.parse(url).path == "/login") {
+                    disableLocalAlerts()
+                }
+            }
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame && trusted(request.url)) {
+                    failedUrl = request.url.toString()
+                    progress.visibility = View.GONE
+                    errorPanel.visibility = View.VISIBLE
+                }
+            }
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView, newProgress: Int) {
+                progress.progress = newProgress
+                progress.visibility = if (newProgress < 100 && errorPanel.visibility != View.VISIBLE) View.VISIBLE else View.GONE
+            }
+            override fun onPermissionRequest(request: PermissionRequest) {
+                runOnUiThread {
+                    // Grant only audio capture, and only to our HTTPS origin.
+                    if (!trusted(request.origin) || !trusted(Uri.parse(web.url.orEmpty())) ||
+                        !request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) {
+                        request.deny()
+                    } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                    } else {
+                        microphoneRequest?.deny()
+                        microphoneRequest = request
+                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_REQUEST)
+                    }
+                }
+            }
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                if (microphoneRequest === request) microphoneRequest = null
+            }
+            override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>,
+                params: FileChooserParams): Boolean {
+                fileResult?.onReceiveValue(null)
+                fileResult = callback
+                return try {
+                    val picker = params.createIntent().apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                    }
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(picker, FILE_REQUEST)
+                    true
+                } catch (_: ActivityNotFoundException) {
+                    fileResult = null
+                    callback.onReceiveValue(null)
+                    true
+                }
+            }
+        }
+        web.setDownloadListener { url, _, disposition, mime, _ ->
+            if (!trusted(Uri.parse(url)) || !trusted(Uri.parse(web.url.orEmpty()))) {
+                Toast.makeText(this, "Open this file in your browser to download.", Toast.LENGTH_LONG).show()
+            } else {
+                val name = URLUtil.guessFileName(url, disposition, mime)
+                    .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120).ifBlank { "download" }
+                pendingDownload = url
+                val picker = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = mime?.takeIf { it.contains("/") } ?: "application/octet-stream"
+                    putExtra(Intent.EXTRA_TITLE, name)
+                }
+                try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(picker, DOWNLOAD_REQUEST)
+                } catch (_: ActivityNotFoundException) {
+                    pendingDownload = null
+                    Toast.makeText(this, "No document provider is installed.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
+            if (!consumeProviderCallback(intent)) web.loadUrl(origin.toString() + (BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) ?: "/dashboard"))
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (consumeProviderCallback(intent)) return
+        BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path"))?.let {
+            // Do not interrupt a live WebRTC call by replacing its page.
+            if (web.url?.contains("/dashboard/whatsapp") == true) {
+                AlertDialog.Builder(this).setMessage("Open the WhatsApp notification? This may end a current call.")
+                    .setPositiveButton("Open") { _, _ -> web.loadUrl(origin.toString() + it) }
+                    .setNegativeButton("Stay here", null).show()
+            } else web.loadUrl(origin.toString() + it)
+        }
+    }
+
+    private fun startProviderSignIn(uri: Uri) {
+        val provider = if (uri.path == "/auth/google") "google" else "propulse"
+        val audience = if (uri.getQueryParameter("audience") == "client") "client" else "business"
+        // Keep the entire web flow (including the verifier and session) in a
+        // browser when Android cannot route the native callback to this app.
+        fun browserLogin() {
+            val start = origin.buildUpon().path("/auth/$provider")
+            if (audience == "client") start.appendQueryParameter("audience", "client")
+            getSharedPreferences("oauth", MODE_PRIVATE).edit().clear().apply()
+            Toast.makeText(this, "Continue in your browser. Your session will stay there.", Toast.LENGTH_LONG).show()
+            openBrowser(start.build())
+        }
+        if (Build.VERSION.SDK_INT >= 31 && !canReceiveAppLinks()) {
+            browserLogin()
+            return
+        }
+        val endpoint = origin.toString() + "/auth/android/start"
+        val cookies = CookieManager.getInstance()
+        val cookie = cookies.getCookie(endpoint)
+        Thread {
+            val result = runCatching {
+                val connection = URL(endpoint).openConnection() as HttpURLConnection
+                try {
+                    connection.instanceFollowRedirects = false
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 15000
+                    connection.requestMethod = "POST"
+                    connection.doOutput = true
+                    connection.setRequestProperty("Origin", origin.toString())
+                    connection.setRequestProperty("Content-Type", "application/json")
+                    if (!cookie.isNullOrBlank()) connection.setRequestProperty("Cookie", cookie)
+                    connection.outputStream.use {
+                        it.write(JSONObject().put("provider", provider).toString().toByteArray(Charsets.UTF_8))
+                    }
+                    check(connection.responseCode == 200)
+                    val target = Uri.parse(JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).getString("url"))
+                    check(target.scheme == "https" && target.host != null && target.userInfo == null)
+                    val values = connection.headerFields.entries
+                        .filter { it.key?.equals("Set-Cookie", true) == true }
+                        .flatMap { it.value }
+                    check(values.isNotEmpty())
+                    Pair(target, values)
+                } finally { connection.disconnect() }
+            }
+            runOnUiThread {
+                result.onSuccess { (target, values) ->
+                    var remaining = values.size
+                    var stored = true
+                    values.forEach { value ->
+                        cookies.setCookie(endpoint, value) { success ->
+                            stored = stored && success
+                            remaining -= 1
+                            if (remaining == 0) {
+                                if (stored) {
+                                    cookies.flush()
+                                    getSharedPreferences("oauth", MODE_PRIVATE).edit()
+                                        .putLong("pending", System.currentTimeMillis())
+                                        .putString("audience", audience).apply()
+                                    openBrowser(target)
+                                } else browserLogin()
+                            }
+                        }
+                    }
+                }.onFailure {
+                    if (!isFinishing && !isDestroyed) browserLogin()
+                }
+            }
+        }.start()
+    }
+
+    @android.annotation.TargetApi(31)
+    private fun canReceiveAppLinks(): Boolean = runCatching {
+        val manager = getSystemService(android.content.pm.verify.domain.DomainVerificationManager::class.java)
+        val state = manager?.getDomainVerificationUserState(packageName) ?: return@runCatching false
+        val host = origin.host ?: return@runCatching false
+        state.isLinkHandlingAllowed && (state.hostToStateMap[host] ?: 0) != 0
+    }.getOrDefault(false)
+
+    private fun consumeProviderCallback(intent: Intent): Boolean {
+        val uri = intent.data ?: return false
+        if (!trusted(uri) || uri.path != "/auth/android/callback") return false
+        val prefs = getSharedPreferences("oauth", MODE_PRIVATE)
+        val age = System.currentTimeMillis() - prefs.getLong("pending", 0)
+        val audience = prefs.getString("audience", "business")
+        prefs.edit().clear().apply()
+        val code = uri.getQueryParameter("code")
+        if (age !in 0..600_000 || code.isNullOrBlank() || code.length > 1024) {
+            Toast.makeText(this, "Sign-in expired or cancelled. Please retry.", Toast.LENGTH_LONG).show()
+            web.loadUrl(origin.toString() + if (audience == "client") "/client/login" else "/login")
+            return true
+        }
+        val callback = origin.buildUpon().path("/auth/callback").appendQueryParameter("code", code)
+        if (audience == "client") callback.appendQueryParameter("audience", "client")
+        web.loadUrl(callback.build().toString())
+        return true
+    }
+
+    private fun disableLocalAlerts() {
+        runCatching { NativeCallService.command(this, "native_call_end") }
+        getSharedPreferences("alerts", MODE_PRIVATE).edit().clear().apply()
+        if (FirebaseApp.getApps(this).isNotEmpty()) {
+            FirebaseMessaging.getInstance().isAutoInitEnabled = false
+            FirebaseMessaging.getInstance().deleteToken()
+        }
+    }
+
+    private fun handleBridge(raw: String, reply: JavaScriptReplyProxy) {
+        if (raw.length > 4096) return
+        val request = runCatching { JSONObject(raw) }.getOrNull() ?: return
+        val id = request.optString("id").take(32)
+        fun respond(data: JSONObject) {
+            runCatching { reply.postMessage(data.put("id", id).toString()) }
+        }
+        val action = request.optString("action")
+        if (action.startsWith("native_call_")) {
+            handleCallCommand(request, action, ::respond)
+            return
+        }
+        if (action !in setOf("notification_status", "notification_enable", "notification_disable")) {
+            respond(JSONObject().put("error", "Unsupported Android action"))
+            return
+        }
+        if (FirebaseApp.getApps(this).isEmpty()) {
+            respond(JSONObject().put("configured", false).put("subscribed", false))
+            return
+        }
+        val prefs = getSharedPreferences("alerts", MODE_PRIVATE)
+        fun register() {
+            FirebaseMessaging.getInstance().isAutoInitEnabled = true
+            FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                if (!task.isSuccessful) {
+                    respond(JSONObject().put("error", "Firebase registration failed"))
+                    return@addOnCompleteListener
+                }
+                val token = task.result
+                val operation = when (action) {
+                    "notification_enable" -> "subscribe"
+                    "notification_disable" -> "unsubscribe"
+                    else -> if (prefs.getBoolean("enabled", false)) "subscribe" else "status"
+                }
+                // Use the authenticated WebView session only against the fixed API.
+                val cookie = CookieManager.getInstance().getCookie(origin.toString() + "/api/whatsapp/calling/android-push")
+                Thread {
+                    val result = runCatching {
+                        val endpoint = URL(origin.toString() + "/api/whatsapp/calling/android-push")
+                        val connection = endpoint.openConnection() as HttpURLConnection
+                        try {
+                            connection.instanceFollowRedirects = false
+                            connection.connectTimeout = 15000
+                            connection.readTimeout = 15000
+                            connection.requestMethod = "POST"
+                            connection.doOutput = true
+                            connection.setRequestProperty("Origin", origin.toString())
+                            connection.setRequestProperty("Content-Type", "application/json")
+                            if (!cookie.isNullOrBlank()) connection.setRequestProperty("Cookie", cookie)
+                            connection.outputStream.use { it.write(JSONObject().put("action", operation).put("token", token).toString().toByteArray(Charsets.UTF_8)) }
+                            val status = connection.responseCode
+                            if (status !in 200..299) error("Device registration failed ($status)")
+                            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                        } finally { connection.disconnect() }
+                    }.getOrElse { JSONObject().put("error", "Device registration failed. Check server configuration and sign-in.") }
+                    runOnUiThread {
+                        if (action == "notification_disable") {
+                            disableLocalAlerts()
+                        } else if (result.optBoolean("subscribed")) {
+                            prefs.edit().putBoolean("enabled", true).putString("registered_token", token).apply()
+                        }
+                        respond(result)
+                    }
+                }.start()
+            }
+        }
+        if (action == "notification_status" && !prefs.getBoolean("enabled", false)) {
+            respond(JSONObject().put("configured", true).put("subscribed", false))
+        } else if (action == "notification_enable" && Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermissionReply = { granted ->
+                if (granted) register() else respond(JSONObject().put("error", "Notification permission denied"))
+            }
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
+        } else register()
+    }
+
+    private fun handleCallCommand(request: JSONObject, action: String, respond: (JSONObject) -> Unit) {
+        if (!trusted(Uri.parse(web.url.orEmpty())) || Uri.parse(web.url.orEmpty()).path?.contains("/dashboard/whatsapp") != true) {
+            respond(JSONObject().put("error", "Open WhatsApp Calling first"))
+            return
+        }
+        if (action == "native_call_status") {
+            respond(NativeCallService.snapshot.json())
+            return
+        }
+        if (action in setOf("native_call_end", "native_call_mute", "native_call_speaker")) {
+            respond(runCatching { NativeCallService.command(this, action) }
+                .getOrElse { JSONObject().put("error", "Call control unavailable") })
+            return
+        }
+        if (action !in setOf("native_call_start", "native_call_answer")) {
+            respond(JSONObject().put("error", "Unknown call action"))
+            return
+        }
+        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        fun begin() {
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                respond(JSONObject().put("error", "Return to Business OS to start a call"))
+                return
+            }
+            respond(runCatching {
+                NativeCallService.begin(this, request.getString("connectionId"),
+                    request.getString("recipient"), action == "native_call_answer")
+            }.getOrElse { JSONObject().put("error", it.message ?: "Could not start native call") })
+        }
+        if (missing.isEmpty()) begin()
+        else {
+            if (callPermissionReply != null) {
+                respond(JSONObject().put("error", "Permission request in progress"))
+                return
+            }
+            callPermissionReply = { granted ->
+                if (granted) begin() else respond(JSONObject().put("error", "Microphone and notification permissions are required"))
+            }
+            requestPermissions(missing.toTypedArray(), CALL_PERMISSION_REQUEST)
+        }
+    }
+
+    private fun openIntent(intent: Intent) {
+        try { startActivity(intent) } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "No compatible app is installed.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openBrowser(uri: Uri) {
+        try { CustomTabsIntent.Builder().build().launchUrl(this, uri) }
+        catch (_: ActivityNotFoundException) { openIntent(Intent(Intent.ACTION_VIEW, uri)) }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, results: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, results)
+        if (requestCode == CALL_PERMISSION_REQUEST) {
+            val callback = callPermissionReply
+            callPermissionReply = null
+            callback?.invoke(results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED })
+        } else if (requestCode == NOTIFICATION_REQUEST) {
+            val callback = notificationPermissionReply
+            notificationPermissionReply = null
+            callback?.invoke(results.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+        } else if (requestCode == MIC_REQUEST) {
+            val pending = microphoneRequest
+            microphoneRequest = null
+            if (pending != null) {
+                if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED &&
+                    trusted(pending.origin) && trusted(Uri.parse(web.url.orEmpty()))) {
+                    pending.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                } else pending.deny()
+            }
+        }
+    }
+
+    // Do not use DownloadManager with session cookies: redirects could carry
+    // credentials to another host. This downloader rejects every redirect.
+    private fun download(url: String, destination: Uri) {
+        if (!trusted(Uri.parse(url)) || destination.scheme != "content") return
+        val cookie = CookieManager.getInstance().getCookie(url)
+        val userAgent = web.settings.userAgentString
+        Thread {
+            var connection: HttpURLConnection? = null
+            val success = try {
+                val request = URL(url).openConnection() as HttpURLConnection
+                connection = request
+                request.instanceFollowRedirects = false
+                request.connectTimeout = 15000
+                request.readTimeout = 30000
+                request.setRequestProperty("User-Agent", userAgent)
+                if (!cookie.isNullOrEmpty()) request.setRequestProperty("Cookie", cookie)
+                check(request.responseCode in 200..299)
+                val mime = request.contentType.orEmpty().substringBefore(';').trim()
+                check(!mime.equals("text/html", ignoreCase = true))
+                contentResolver.openOutputStream(destination, "w")?.use { output ->
+                    request.inputStream.use { input -> input.copyTo(output) }
+                } ?: error("No output stream")
+                true
+            } catch (_: Exception) {
+                runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, destination) }
+                false
+            } finally {
+                connection?.disconnect()
+            }
+            runOnUiThread {
+                Toast.makeText(this, if (success) "File saved" else "Download failed. Sign in and retry.", Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    @Deprecated("Activity result callback")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == DOWNLOAD_REQUEST) {
+            val url = pendingDownload
+            pendingDownload = null
+            if (resultCode == RESULT_OK && url != null && data?.data != null) download(url, data.data!!)
+        } else if (requestCode == FILE_REQUEST) {
+            val callback = fileResult
+            fileResult = null
+            val result = WebChromeClient.FileChooserParams.parseResult(resultCode, data)
+            callback?.onReceiveValue(result?.filter { it.scheme == "content" }?.toTypedArray()?.takeIf { it.isNotEmpty() })
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        web.saveState(outState)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onDestroy() {
+        microphoneRequest?.deny()
+        microphoneRequest = null
+        fileResult?.onReceiveValue(null)
+        fileResult = null
+        web.stopLoading()
+        web.destroy()
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val MIC_REQUEST = 101
+        private const val FILE_REQUEST = 102
+        private const val DOWNLOAD_REQUEST = 103
+        private const val NOTIFICATION_REQUEST = 104
+        private const val CALL_PERMISSION_REQUEST = 105
+    }
+}

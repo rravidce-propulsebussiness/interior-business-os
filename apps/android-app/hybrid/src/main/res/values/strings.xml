@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Propulse Business OS</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">#07111F</item>
+        <item name="android:navigationBarColor">#07111F</item>
+        <item name="android:colorAccent">#167D76</item>
+        <item name="android:windowBackground">#FAFAF9</item>
+    </style>
+</resources>

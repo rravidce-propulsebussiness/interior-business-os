@@ -9,6 +9,35 @@ export type Json =
 export interface Database {
   public: {
     Tables: {
+      android_push_devices: {
+        Row: {
+          token: string;
+          organization_id: string;
+          user_id: string;
+          updated_at: string;
+        };
+        Insert: {
+          token: string;
+          organization_id: string;
+          user_id: string;
+          updated_at?: string;
+        };
+        Update: {
+          token?: string;
+          organization_id?: string;
+          user_id?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'android_push_devices_organization_id_user_id_fkey';
+            columns: ['organization_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'organization_memberships';
+            referencedColumns: ['organization_id', 'user_id'];
+          },
+        ];
+      };
       audit_logs: {
         Row: {
           id: string;
