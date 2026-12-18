@@ -9,17 +9,18 @@ const fingerprintPattern = /^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/;
 export function GET(request: Request) {
   const origin = process.env.APP_ORIGIN;
   let host: string;
+  let production: boolean;
   try {
     const parsed = new URL(origin ?? '');
     if (parsed.protocol !== 'https:') throw new Error('Invalid origin');
     host = parsed.host.toLowerCase();
+    production = parsed.origin === 'https://sghomesinterior.in';
   } catch {
     return new Response(null, { status: 404 });
   }
   if (request.headers.get('host')?.toLowerCase() !== host)
     return new Response(null, { status: 404 });
 
-  const production = new URL(origin).origin === 'https://sghomesinterior.in';
   const fallback = production ? releaseCertificate : '';
 
   const statements = [
