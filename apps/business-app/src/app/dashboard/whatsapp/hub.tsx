@@ -1894,27 +1894,15 @@ function InboxPanel({
                 </span>
               </button>
               <div className="flex items-center gap-1">
-                <a
+                <button
+                  type="button"
                   className="wa-round-icon"
-                  href={`https://wa.me/${contact.wa_id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  aria-label="Open customer in WhatsApp to call"
-                  title="WhatsApp call — open the chat, then tap the call icon"
+                  onClick={() => onCallContact(contact.wa_id)}
+                  aria-label="Start WhatsApp call in Business OS"
+                  title="WhatsApp voice call"
                 >
                   <NavIcon kind="phone" />
-                </a>
-                {canManage && (
-                  <button
-                    type="button"
-                    className="wa-round-icon"
-                    onClick={() => onCallContact(contact.wa_id)}
-                    aria-label="Start WhatsApp API call"
-                    title="WhatsApp API call — requires customer permission"
-                  >
-                    <NavIcon kind="automation" />
-                  </button>
-                )}
+                </button>
                 <div className="relative">
                   <button
                     type="button"
