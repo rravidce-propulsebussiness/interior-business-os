@@ -93,24 +93,46 @@ function errorText(error: unknown) {
     : 'WhatsApp calling could not complete the action.';
 }
 async function waitForIce(peer: RTCPeerConnection) {
-  if (peer.iceGatheringState === 'complete') return;
+  const hasUsableCandidate = () =>
+    /^a=candidate:.*\\btyp (?:srflx|relay)\\b/im.test(
+      peer.localDescription?.sdp ?? '',
+    );
+  const error = () =>
+    new Error(
+      'Could not gather a usable network candidate. Check that TURN is reachable on this network.',
+    );
+
+  if (peer.iceGatheringState === 'complete') {
+    if (hasUsableCandidate()) return;
+    throw error();
+  }
+
   await new Promise<void>((resolve, reject) => {
-    const timeout = window.setTimeout(() => {
+    let settled = false;
+    const cleanup = () => {
+      window.clearTimeout(timeout);
       peer.removeEventListener('icegatheringstatechange', check);
-      reject(
-        new Error(
-          'Could not gather network candidates. Try another connection or configure TURN relay.',
-        ),
-      );
-    }, 12000);
+      peer.removeEventListener('icecandidate', candidate);
+    };
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (hasUsableCandidate()) resolve();
+      else reject(error());
+    };
+    const timeout = window.setTimeout(finish, 15000);
     function check() {
-      if (peer.iceGatheringState === 'complete') {
-        window.clearTimeout(timeout);
-        peer.removeEventListener('icegatheringstatechange', check);
-        resolve();
-      }
+      if (peer.iceGatheringState === 'complete') finish();
+    }
+    function candidate(event: RTCPeerConnectionIceEvent) {
+      // Android cellular networks can keep gathering because one configured
+      // transport is unreachable. A relay candidate is sufficient for Meta's
+      // non-trickle SDP, so do not abort an otherwise valid call.
+      if (/\\btyp relay\\b/i.test(event.candidate?.candidate ?? '')) finish();
     }
     peer.addEventListener('icegatheringstatechange', check);
+    peer.addEventListener('icecandidate', candidate);
     check();
   });
 }
