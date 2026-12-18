@@ -1,5 +1,5 @@
 import 'server-only';
-import { createSign } from 'node:crypto';
+import { createPrivateKey, createSign } from 'node:crypto';
 
 type Credentials = {
   projectId: string;
@@ -14,9 +14,14 @@ export function androidPushCredentials(): Credentials | null {
   if (
     !/^[a-z][a-z0-9-]{4,62}$/.test(projectId) ||
     !/^[^\s@]+@[^\s@]+\.gserviceaccount\.com$/.test(clientEmail) ||
-    !privateKey.includes('-----BEGIN PRIVATE KEY-----')
+    !privateKey
   )
     return null;
+  try {
+    if (createPrivateKey(privateKey).asymmetricKeyType !== 'rsa') return null;
+  } catch {
+    return null;
+  }
   return { projectId, clientEmail, privateKey };
 }
 
