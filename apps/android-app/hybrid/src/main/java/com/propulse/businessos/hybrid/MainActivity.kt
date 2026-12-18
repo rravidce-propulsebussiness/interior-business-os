@@ -12,6 +12,13 @@ import android.os.Bundle
 import android.view.View
 import android.view.WindowInsets
 import android.webkit.CookieManager
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import androidx.webkit.JavaScriptReplyProxy
+import com.google.firebase.FirebaseApp
+import com.google.firebase.messaging.FirebaseMessaging
+import org.json.JSONObject
+import android.os.Build
 import android.webkit.PermissionRequest
 import android.webkit.URLUtil
 import java.net.HttpURLConnection
@@ -44,6 +51,7 @@ class MainActivity : Activity() {
     private var fileResult: ValueCallback<Array<Uri>>? = null
     private var microphoneRequest: PermissionRequest? = null
     private var pendingDownload: String? = null
+    private var notificationPermissionReply: ((Boolean) -> Unit)? = null
 
     private fun trusted(uri: Uri?): Boolean = uri != null &&
         uri.scheme.equals("https", ignoreCase = true) &&
@@ -110,6 +118,11 @@ class MainActivity : Activity() {
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
         WebView.setWebContentsDebuggingEnabled(false)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(web, "BusinessOSAndroid", setOf(origin.toString())) { _, message, source, main, reply ->
+                if (main && trusted(source)) handleBridge(message.data.orEmpty(), reply)
+            }
+        }
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
@@ -141,6 +154,9 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView, url: String) {
                 progress.visibility = View.GONE
                 CookieManager.getInstance().flush()
+                if (trusted(Uri.parse(url)) && Uri.parse(url).path == "/login") {
+                    disableLocalAlerts()
+                }
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame && trusted(request.url)) {
@@ -213,8 +229,102 @@ class MainActivity : Activity() {
             }
         }
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
-            web.loadUrl(origin.toString() + "/dashboard")
+            web.loadUrl(origin.toString() + (BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) ?: "/dashboard"))
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path"))?.let {
+            // Do not interrupt a live WebRTC call by replacing its page.
+            if (web.url?.contains("/dashboard/whatsapp") == true) {
+                AlertDialog.Builder(this).setMessage("Open the WhatsApp notification? This may end a current call.")
+                    .setPositiveButton("Open") { _, _ -> web.loadUrl(origin.toString() + it) }
+                    .setNegativeButton("Stay here", null).show()
+            } else web.loadUrl(origin.toString() + it)
+        }
+    }
+
+    private fun disableLocalAlerts() {
+        getSharedPreferences("alerts", MODE_PRIVATE).edit().clear().apply()
+        if (FirebaseApp.getApps(this).isNotEmpty()) {
+            FirebaseMessaging.getInstance().isAutoInitEnabled = false
+            FirebaseMessaging.getInstance().deleteToken()
+        }
+    }
+
+    private fun handleBridge(raw: String, reply: JavaScriptReplyProxy) {
+        if (raw.length > 4096) return
+        val request = runCatching { JSONObject(raw) }.getOrNull() ?: return
+        val id = request.optString("id").take(32)
+        fun respond(data: JSONObject) {
+            runCatching { reply.postMessage(data.put("id", id).toString()) }
+        }
+        val action = request.optString("action")
+        if (action !in setOf("notification_status", "notification_enable", "notification_disable")) {
+            respond(JSONObject().put("error", "Unsupported Android action"))
+            return
+        }
+        if (FirebaseApp.getApps(this).isEmpty()) {
+            respond(JSONObject().put("configured", false).put("subscribed", false))
+            return
+        }
+        val prefs = getSharedPreferences("alerts", MODE_PRIVATE)
+        fun register() {
+            FirebaseMessaging.getInstance().isAutoInitEnabled = true
+            FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                if (!task.isSuccessful) {
+                    respond(JSONObject().put("error", "Firebase registration failed"))
+                    return@addOnCompleteListener
+                }
+                val token = task.result
+                val operation = when (action) {
+                    "notification_enable" -> "subscribe"
+                    "notification_disable" -> "unsubscribe"
+                    else -> if (prefs.getBoolean("enabled", false)) "subscribe" else "status"
+                }
+                // Use the authenticated WebView session only against the fixed API.
+                val cookie = CookieManager.getInstance().getCookie(origin.toString() + "/api/whatsapp/calling/android-push")
+                Thread {
+                    val result = runCatching {
+                        val endpoint = URL(origin.toString() + "/api/whatsapp/calling/android-push")
+                        val connection = endpoint.openConnection() as HttpURLConnection
+                        try {
+                            connection.instanceFollowRedirects = false
+                            connection.connectTimeout = 15000
+                            connection.readTimeout = 15000
+                            connection.requestMethod = "POST"
+                            connection.doOutput = true
+                            connection.setRequestProperty("Origin", origin.toString())
+                            connection.setRequestProperty("Content-Type", "application/json")
+                            if (!cookie.isNullOrBlank()) connection.setRequestProperty("Cookie", cookie)
+                            connection.outputStream.use { it.write(JSONObject().put("action", operation).put("token", token).toString().toByteArray(Charsets.UTF_8)) }
+                            val status = connection.responseCode
+                            if (status !in 200..299) error("Device registration failed ($status)")
+                            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                        } finally { connection.disconnect() }
+                    }.getOrElse { JSONObject().put("error", "Device registration failed. Check server configuration and sign-in.") }
+                    runOnUiThread {
+                        if (action == "notification_disable") {
+                            disableLocalAlerts()
+                        } else if (result.optBoolean("subscribed")) {
+                            prefs.edit().putBoolean("enabled", true).putString("registered_token", token).apply()
+                        }
+                        respond(result)
+                    }
+                }.start()
+            }
+        }
+        if (action == "notification_status" && !prefs.getBoolean("enabled", false)) {
+            respond(JSONObject().put("configured", true).put("subscribed", false))
+        } else if (action == "notification_enable" && Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermissionReply = { granted ->
+                if (granted) register() else respond(JSONObject().put("error", "Notification permission denied"))
+            }
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
+        } else register()
     }
 
     private fun openIntent(intent: Intent) {
@@ -230,7 +340,11 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, results)
-        if (requestCode == MIC_REQUEST) {
+        if (requestCode == NOTIFICATION_REQUEST) {
+            val callback = notificationPermissionReply
+            notificationPermissionReply = null
+            callback?.invoke(results.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+        } else if (requestCode == MIC_REQUEST) {
             val pending = microphoneRequest
             microphoneRequest = null
             if (pending != null) {
@@ -316,5 +430,6 @@ class MainActivity : Activity() {
         private const val MIC_REQUEST = 101
         private const val FILE_REQUEST = 102
         private const val DOWNLOAD_REQUEST = 103
+        private const val NOTIFICATION_REQUEST = 104
     }
 }

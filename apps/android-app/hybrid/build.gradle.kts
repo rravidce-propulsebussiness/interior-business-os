@@ -30,6 +30,11 @@ android {
         versionCode = releaseCode
         versionName = "1.0.$releaseCode"
         resValue("string", "business_os_origin", origin)
+        for (key in listOf("FCM_ANDROID_APP_ID", "FCM_ANDROID_PROJECT_ID", "FCM_ANDROID_SENDER_ID", "FCM_ANDROID_API_KEY")) {
+            val value = providers.environmentVariable(key).orElse("").get()
+            require(value.matches(Regex("[A-Za-z0-9:_-]*"))) { "Invalid Firebase configuration" }
+            resValue("string", key.lowercase(), value)
+        }
     }
     signingConfigs {
         if (signingFile != null) {
@@ -57,4 +62,7 @@ android {
 
 dependencies {
     implementation("androidx.browser:browser:1.9.0")
+    implementation("androidx.webkit:webkit:1.14.0")
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("com.google.firebase:firebase-messaging:24.1.2")
 }
