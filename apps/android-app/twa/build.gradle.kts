@@ -1,9 +1,11 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
 }
 
 val origin = providers.gradleProperty("businessOsOrigin").orElse("https://sghomesinterior.in").get()
-val parsedOrigin = java.net.URI(origin)
+val parsedOrigin = URI(origin)
 require(parsedOrigin.scheme == "https" && parsedOrigin.host != null &&
     parsedOrigin.rawAuthority == parsedOrigin.host && parsedOrigin.rawPath.orEmpty().isEmpty() &&
     parsedOrigin.rawQuery == null && parsedOrigin.rawFragment == null) {
@@ -28,8 +30,7 @@ android {
         versionName = "1.0.$releaseCode"
         resValue("string", "business_os_origin", origin)
         resValue("string", "business_os_start_url", origin + "/dashboard")
-        resValue("string", "asset_statements", """[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"web","site":"$origin"}}]""")
-        manifestPlaceholders["businessOsHost"] = parsedOrigin.host
+        resValue("string", "asset_statements", """[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"$origin\"}}]""")
     }
     signingConfigs {
         if (signingFile != null) {

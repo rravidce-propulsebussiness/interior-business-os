@@ -8,7 +8,7 @@
         <activity android:name="com.google.androidbrowserhelper.trusted.LauncherActivity"
             android:exported="true">
             <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL"
-                android:resource="@string/business_os_start_url"/>
+                android:value="@string/business_os_start_url"/>
             <meta-data android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR"
                 android:resource="@color/brand_background"/>
             <meta-data android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR"

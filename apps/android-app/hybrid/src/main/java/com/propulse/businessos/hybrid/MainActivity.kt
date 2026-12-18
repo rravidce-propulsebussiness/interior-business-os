@@ -3,19 +3,19 @@ package com.propulse.businessos.hybrid
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
 import android.view.View
 import android.view.WindowInsets
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
 import android.webkit.URLUtil
+import java.net.HttpURLConnection
+import java.net.URL
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -43,6 +43,7 @@ class MainActivity : Activity() {
     private var failedUrl: String? = null
     private var fileResult: ValueCallback<Array<Uri>>? = null
     private var microphoneRequest: PermissionRequest? = null
+    private var pendingDownload: String? = null
 
     private fun trusted(uri: Uri?): Boolean = uri != null &&
         uri.scheme.equals("https", ignoreCase = true) &&
@@ -190,27 +191,24 @@ class MainActivity : Activity() {
                 }
             }
         }
-        web.setDownloadListener { url, userAgent, disposition, mime, _ ->
-            val uri = Uri.parse(url)
-            if (!trusted(uri) || !trusted(Uri.parse(web.url.orEmpty()))) {
+        web.setDownloadListener { url, _, disposition, mime, _ ->
+            if (!trusted(Uri.parse(url)) || !trusted(Uri.parse(web.url.orEmpty()))) {
                 Toast.makeText(this, "Open this file in your browser to download.", Toast.LENGTH_LONG).show()
             } else {
+                val name = URLUtil.guessFileName(url, disposition, mime)
+                    .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120).ifBlank { "download" }
+                pendingDownload = url
+                val picker = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = mime?.takeIf { it.contains("/") } ?: "application/octet-stream"
+                    putExtra(Intent.EXTRA_TITLE, name)
+                }
                 try {
-                    val name = URLUtil.guessFileName(url, disposition, mime)
-                        .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120).ifBlank { "download" }
-                    val request = DownloadManager.Request(uri)
-                        .setTitle(name)
-                        .setMimeType(mime ?: "application/octet-stream")
-                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    if (android.os.Build.VERSION.SDK_INT >= 29) {
-                        request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-                    }
-                    CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
-                    request.addRequestHeader("User-Agent", userAgent ?: web.settings.userAgentString)
-                    (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(request)
-                    Toast.makeText(this, "Downloading file", Toast.LENGTH_SHORT).show()
-                } catch (_: Exception) {
-                    Toast.makeText(this, "Download failed. Retry from the document page.", Toast.LENGTH_LONG).show()
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(picker, DOWNLOAD_REQUEST)
+                } catch (_: ActivityNotFoundException) {
+                    pendingDownload = null
+                    Toast.makeText(this, "No document provider is installed.", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -244,10 +242,49 @@ class MainActivity : Activity() {
         }
     }
 
+    // Do not use DownloadManager with session cookies: redirects could carry
+    // credentials to another host. This downloader rejects every redirect.
+    private fun download(url: String, destination: Uri) {
+        if (!trusted(Uri.parse(url)) || destination.scheme != "content") return
+        val cookie = CookieManager.getInstance().getCookie(url)
+        val userAgent = web.settings.userAgentString
+        Thread {
+            var connection: HttpURLConnection? = null
+            val success = try {
+                val request = URL(url).openConnection() as HttpURLConnection
+                connection = request
+                request.instanceFollowRedirects = false
+                request.connectTimeout = 15000
+                request.readTimeout = 30000
+                request.setRequestProperty("User-Agent", userAgent)
+                if (!cookie.isNullOrEmpty()) request.setRequestProperty("Cookie", cookie)
+                check(request.responseCode in 200..299)
+                val mime = request.contentType.orEmpty().substringBefore(';').trim()
+                check(!mime.equals("text/html", ignoreCase = true))
+                contentResolver.openOutputStream(destination, "w")?.use { output ->
+                    request.inputStream.use { input -> input.copyTo(output) }
+                } ?: error("No output stream")
+                true
+            } catch (_: Exception) {
+                runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, destination) }
+                false
+            } finally {
+                connection?.disconnect()
+            }
+            runOnUiThread {
+                Toast.makeText(this, if (success) "File saved" else "Download failed. Sign in and retry.", Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
     @Deprecated("Activity result callback")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == FILE_REQUEST) {
+        if (requestCode == DOWNLOAD_REQUEST) {
+            val url = pendingDownload
+            pendingDownload = null
+            if (resultCode == RESULT_OK && url != null && data?.data != null) download(url, data.data!!)
+        } else if (requestCode == FILE_REQUEST) {
             val callback = fileResult
             fileResult = null
             val result = WebChromeClient.FileChooserParams.parseResult(resultCode, data)
@@ -278,5 +315,6 @@ class MainActivity : Activity() {
     companion object {
         private const val MIC_REQUEST = 101
         private const val FILE_REQUEST = 102
+        private const val DOWNLOAD_REQUEST = 103
     }
 }

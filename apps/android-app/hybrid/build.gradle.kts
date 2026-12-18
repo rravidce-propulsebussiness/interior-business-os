@@ -1,10 +1,12 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
 val origin = providers.gradleProperty("businessOsOrigin").orElse("https://sghomesinterior.in").get()
-val parsedOrigin = java.net.URI(origin)
+val parsedOrigin = URI(origin)
 require(parsedOrigin.scheme == "https" && parsedOrigin.host != null &&
     parsedOrigin.rawAuthority == parsedOrigin.host && parsedOrigin.rawPath.orEmpty().isEmpty() &&
     parsedOrigin.rawQuery == null && parsedOrigin.rawFragment == null) {
