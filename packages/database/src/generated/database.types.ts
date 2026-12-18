@@ -12858,6 +12858,10 @@ export interface Database {
         Args: { p_org: string; p_input: Json };
         Returns: string;
       };
+      gst_document_save_base: {
+        Args: { p_org: string; p_input: Json };
+        Returns: string;
+      };
       gst_document_with_template_save: {
         Args: { p_org: string; p_input: Json; p_template_id?: string };
         Returns: string;
