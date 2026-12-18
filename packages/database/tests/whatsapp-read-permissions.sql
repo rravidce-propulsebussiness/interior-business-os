@@ -37,3 +37,24 @@ begin
     raise exception 'Authenticated members must be able to record WhatsApp opt-in';
   end if;
 end $$;
+
+-- Meta call IDs are opaque Base64 tokens. Both ingest and claim must accept
+-- padding and non-URL-safe Base64 characters used by live Calling webhooks.
+do $$
+declare
+  fn regprocedure;
+  definition text;
+begin
+  foreach fn in array array[
+    'public.whatsapp_call_event_ingest(uuid,uuid,jsonb,text)'::regprocedure,
+    'public.whatsapp_call_claim(uuid,uuid,text)'::regprocedure
+  ] loop
+    select pg_get_functiondef(fn::oid) into definition;
+    if position(
+      '^[-A-Za-z0-9._:+/=]{5,255}[-A-Za-z0-9._:+/=]?$'
+      in definition
+    ) = 0 then
+      raise exception '% rejects valid Meta Base64 call IDs', fn;
+    end if;
+  end loop;
+end $$;

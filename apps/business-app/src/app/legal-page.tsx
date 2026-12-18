@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { PROPULSE_HEAD_OFFICE_ADDRESS } from './propulse-contact';
 
 export function LegalPage({
   title,
@@ -83,7 +84,8 @@ export function LegalPage({
             >
               info@propulsetechnologies.online
             </a>
-            .
+            .<br />
+            <strong>Head office:</strong> {PROPULSE_HEAD_OFFICE_ADDRESS}
           </footer>
         </article>
       </div>

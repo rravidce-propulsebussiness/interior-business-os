@@ -249,6 +249,32 @@ export function parseAreaAnswer(mode: AreaInputMode, answer: string) {
   return Math.round(sqft * 100) / 100;
 }
 
+/** Dimension replies give one footprint. Direct area replies give the entire built-up area. */
+export function quoteAreaFromMeasurement(
+  mode: AreaInputMode,
+  answer: string,
+  floors: number,
+) {
+  const measured = parseAreaAnswer(mode, answer);
+  if (!measured) return null;
+  const count =
+    mode === 'length_width' &&
+    Number.isInteger(floors) &&
+    floors >= 1 &&
+    floors <= 18
+      ? floors
+      : 1;
+  const total = Math.round(measured * count * 100) / 100;
+  if (total > 100000) return null;
+  return {
+    total,
+    breakdown:
+      count > 1
+        ? `${areaProjectSize(measured)} per floor × ${count} floors = ${areaProjectSize(total)}`
+        : '',
+  };
+}
+
 export function areaProjectSize(sqft: number) {
   return `${sqft.toLocaleString('en-IN', { maximumFractionDigits: 2 })} sq ft`;
 }

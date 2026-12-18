@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   areaProjectSize,
   parseAreaAnswer,
+  quoteAreaFromMeasurement,
   areaSqft,
   buildQuoteMessage,
   confirmationParameters,
@@ -248,6 +249,23 @@ describe('WhatsApp project area answers', () => {
     expect(parseAreaAnswer('sqft', '1,250 square feet')).toBe(1250);
     expect(parseAreaAnswer('sqyard', '150 sq yd')).toBe(1350);
     expect(areaProjectSize(1350)).toBe('1,350 sq ft');
+  });
+
+  it('multiplies a single-floor footprint for a G+1 quotation', () => {
+    expect(quoteAreaFromMeasurement('length_width', '30 x 40 ft', 2)).toEqual({
+      total: 2400,
+      breakdown: '1,200 sq ft per floor × 2 floors = 2,400 sq ft',
+    });
+  });
+
+  it('uses a combined area as the total even for multiple floors', () => {
+    expect(quoteAreaFromMeasurement('sqft', '2,100 sq ft', 2)).toEqual({
+      total: 2100,
+      breakdown: '',
+    });
+    expect(quoteAreaFromMeasurement('sqyard', '200 sq yd', 2)?.total).toBe(
+      1800,
+    );
   });
 
   it('rejects incomplete and unsafe measurements', () => {

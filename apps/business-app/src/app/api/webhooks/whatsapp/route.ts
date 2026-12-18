@@ -7,7 +7,10 @@ import { getConnection, graphRequest } from '@/lib/whatsapp-cloud';
 import { handleMetaLeadReply } from '@/lib/meta-leads';
 import { metaErrorLabel } from '@/lib/whatsapp-meta-error';
 import { routeWebhookChange } from '@/lib/whatsapp-webhook-routing';
-import { sendIncomingCallPushes } from '@/lib/whatsapp-call-push';
+import {
+  sendIncomingCallPushes,
+  sendIncomingMessagePushes,
+} from '@/lib/whatsapp-call-push';
 
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'no-store' };
@@ -215,6 +218,19 @@ export async function POST(request: Request) {
               '',
           );
           if (!/^\d{5,32}$/.test(waId) || !messageId) continue;
+          after(async () => {
+            try {
+              await sendIncomingMessagePushes({
+                organizationId: connection.organization_id,
+                connectionId: connection.id,
+                messageId,
+              });
+            } catch (error) {
+              console.warn('whatsapp.message_push_delivery_failed', {
+                error: error instanceof Error ? error.message : 'Unknown error',
+              });
+            }
+          });
           const normalized = messageText.trim().toUpperCase();
           if (
             [

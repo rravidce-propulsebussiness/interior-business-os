@@ -5355,6 +5355,7 @@ export interface Database {
           quote_follow_up_enabled: boolean;
           quote_construction_brochure_url: string;
           quote_interiors_brochure_url: string;
+          lead_service: string;
         };
         Insert: {
           id?: string;
@@ -5395,6 +5396,7 @@ export interface Database {
           quote_follow_up_enabled?: boolean;
           quote_construction_brochure_url?: string;
           quote_interiors_brochure_url?: string;
+          lead_service?: string;
         };
         Update: {
           id?: string;
@@ -5435,6 +5437,7 @@ export interface Database {
           quote_follow_up_enabled?: boolean;
           quote_construction_brochure_url?: string;
           quote_interiors_brochure_url?: string;
+          lead_service?: string;
         };
         Relationships: [
           {
@@ -11331,7 +11334,7 @@ export interface Database {
         };
         Relationships: [
           {
-            foreignKeyName: 'whatsapp_call_push_subscriptions_organization_id_connection_id_fkey';
+            foreignKeyName: 'whatsapp_call_push_subscripti_organization_id_connection_i_fkey';
             columns: ['organization_id', 'connection_id'];
             isOneToOne: false;
             referencedRelation: 'whatsapp_business_connections';
@@ -12841,6 +12844,11 @@ export interface Database {
         Args: { p_org: string; p_template_id: string; p_style?: Json };
         Returns: undefined;
       };
+      gst_compliance_settings_read: { Args: { p_org: string }; Returns: Json };
+      gst_compliance_settings_save: {
+        Args: { p_org: string; p_input: Json };
+        Returns: undefined;
+      };
       gst_customer_invoice_context: {
         Args: { p_org: string; p_invoice: string };
         Returns: string;
@@ -12862,6 +12870,10 @@ export interface Database {
         Args: { p_org: string; p_input: Json };
         Returns: string;
       };
+      gst_document_save_base: {
+        Args: { p_org: string; p_input: Json };
+        Returns: string;
+      };
       gst_document_with_template_save: {
         Args: { p_org: string; p_input: Json; p_template_id?: string };
         Returns: string;
@@ -12874,11 +12886,23 @@ export interface Database {
         Args: { p_org: string; p_from: string; p_to: string; p_kind?: string };
         Returns: Json;
       };
+      gst_gstr2b_import: {
+        Args: { p_org: string; p_period: string; p_rows: Json };
+        Returns: Json;
+      };
       gst_invoice_customer_options: { Args: { p_org: string }; Returns: Json };
       gst_profile_read: { Args: { p_org: string }; Returns: Json };
       gst_profile_save: {
         Args: { p_org: string; p_input: Json };
         Returns: undefined;
+      };
+      gst_return_period_mark_filed: {
+        Args: { p_org: string; p_period: string; p_arn?: string };
+        Returns: Json;
+      };
+      gst_return_preview: {
+        Args: { p_org: string; p_period: string };
+        Returns: Json;
       };
       gst_sales_invoice_save_and_issue: {
         Args: {
@@ -12917,6 +12941,10 @@ export interface Database {
       gst_template_set_status: {
         Args: { p_id: string; p_active: boolean };
         Returns: undefined;
+      };
+      gst_turnover_for_period: {
+        Args: { p_org: string; p_period: string };
+        Returns: Json;
       };
       gst_won_lead_invoice_context: {
         Args: { p_org: string; p_invoice: string };

@@ -1,3 +1,5 @@
+import { PROPULSE_HEAD_OFFICE_ADDRESS } from '../propulse-contact';
+
 const PROPULSE_HOST = 'propulsetechnologies.online';
 
 export function isPropulsePrivacyPage(host: string | undefined, path: string) {
@@ -127,8 +129,9 @@ export function PrivacyPolicyContent() {
         <a href="mailto:info@propulsetechnologies.online">
           info@propulsetechnologies.online
         </a>{' '}
-        or call <a href="tel:+919000360812">+91 90003 60812</a>. ProPulse is
-        based in Hyderabad, Telangana, India.
+        or call <a href="tel:+919000360812">+91 90003 60812</a>.
+        <br />
+        <strong>Head office:</strong> {PROPULSE_HEAD_OFFICE_ADDRESS}
       </p>
     </main>
   );

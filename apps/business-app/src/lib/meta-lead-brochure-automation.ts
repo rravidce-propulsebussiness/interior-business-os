@@ -34,27 +34,14 @@ export function brochureTemplateForInterest(interest: LeadServiceInterest) {
     : 'carousel';
 }
 
-/** Route a post-confirmation brochure using the submitted service or the form name. */
-export function confirmedLeadBrochureLinks(input: {
-  service: string;
-  formName: string;
-  constructionUrl: string;
-  interiorsUrl: string;
-}) {
-  const selected = classifyLeadServiceInterest(input.service);
+/** Use the form name when the customer did not specify a service. */
+export function confirmedLeadBrochureKinds(service: string, formName: string) {
+  const selected = classifyLeadServiceInterest(service);
   const interest =
-    selected === 'unknown'
-      ? classifyLeadServiceInterest(input.formName)
-      : selected;
-  const links = new Map<string, string>();
-  if (interest !== 'interiors' && isLeadBrochureUrl(input.constructionUrl))
-    links.set(input.constructionUrl, 'Construction brochure');
-  if (interest !== 'construction' && isLeadBrochureUrl(input.interiorsUrl))
-    links.set(
-      input.interiorsUrl,
-      links.has(input.interiorsUrl) ? 'Company brochure' : 'Interiors brochure',
-    );
-  return Array.from(links, ([url, label]) => ({ url, label }));
+    selected === 'unknown' ? classifyLeadServiceInterest(formName) : selected;
+  return interest === 'construction' || interest === 'interiors'
+    ? ([interest] as const)
+    : (['construction', 'interiors'] as const);
 }
 
 export function isLeadBrochureUrl(value: string) {

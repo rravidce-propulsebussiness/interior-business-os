@@ -1894,17 +1894,15 @@ function InboxPanel({
                 </span>
               </button>
               <div className="flex items-center gap-1">
-                {canManage && (
-                  <button
-                    type="button"
-                    className="wa-round-icon"
-                    onClick={() => onCallContact(contact.wa_id)}
-                    aria-label="Call this WhatsApp contact"
-                    title="Voice call"
-                  >
-                    <NavIcon kind="phone" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="wa-round-icon"
+                  onClick={() => onCallContact(contact.wa_id)}
+                  aria-label="Start WhatsApp call in Business OS"
+                  title="WhatsApp voice call"
+                >
+                  <NavIcon kind="phone" />
+                </button>
                 <div className="relative">
                   <button
                     type="button"
@@ -2608,10 +2606,10 @@ function MessageBody({
       <div className="wa-unsupported-message">
         <span aria-hidden="true">i</span>
         <span>
-          <strong>Unsupported message format</strong>
+          <strong>Content unavailable from Meta</strong>
           <small>
-            WhatsApp did not provide this message’s content to the Business
-            Platform.
+            WhatsApp did not send this item’s content to the Business Platform.
+            Ask the customer to resend it as text, photo, audio or document.
           </small>
         </span>
       </div>
@@ -2730,6 +2728,29 @@ function RichMessageBody({
       <pre>{JSON.stringify(payload, null, 2)}</pre>
     </details>
   );
+
+  if (type === 'unsupported') {
+    const errors = Array.isArray(payload.errors) ? payload.errors : [];
+    const firstError = richObject(errors[0]);
+    const reason =
+      richString(firstError.title) ||
+      richString(firstError.message) ||
+      richString(content.title) ||
+      richString(content.message);
+    return (
+      <div className="wa-unsupported-message">
+        <span aria-hidden="true">i</span>
+        <span>
+          <strong>Content unavailable from Meta</strong>
+          <small>
+            {reason ||
+              'Ask the customer to resend it as text, photo, audio or document.'}
+          </small>
+          {details}
+        </span>
+      </div>
+    );
+  }
 
   if (type === 'location') {
     const latitude = Number(content.latitude);

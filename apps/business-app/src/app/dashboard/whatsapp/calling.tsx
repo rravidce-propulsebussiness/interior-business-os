@@ -11,6 +11,7 @@ import {
   metaCallActionAllowed,
   type MetaCallPermission,
 } from '@/lib/whatsapp-calling-permission';
+import { requestWhatsAppMicrophone } from '@/lib/whatsapp-call-media';
 
 type Calling = {
   status?: string;
@@ -92,28 +93,51 @@ function errorText(error: unknown) {
     : 'WhatsApp calling could not complete the action.';
 }
 async function waitForIce(peer: RTCPeerConnection) {
-  if (peer.iceGatheringState === 'complete') return;
+  const sdpHasUsableCandidate = () => {
+    const sdp = peer.localDescription?.sdp ?? '';
+    return sdp.includes(' typ srflx ') || sdp.includes(' typ relay ');
+  };
+  const error = () =>
+    new Error(
+      'Could not gather a usable network candidate. Check that TURN is reachable on this network.',
+    );
+
+  if (peer.iceGatheringState === 'complete') {
+    if (sdpHasUsableCandidate()) return;
+    throw error();
+  }
+
   await new Promise<void>((resolve, reject) => {
-    const timeout = window.setTimeout(() => {
+    let settled = false;
+    let usableCandidateSeen = false;
+    const cleanup = () => {
+      window.clearTimeout(timeout);
       peer.removeEventListener('icegatheringstatechange', check);
-      reject(
-        new Error(
-          'Could not gather network candidates. Try another connection or configure TURN relay.',
-        ),
-      );
-    }, 12000);
+      peer.removeEventListener('icecandidate', candidate);
+    };
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (usableCandidateSeen || sdpHasUsableCandidate()) resolve();
+      else reject(error());
+    };
+    const timeout = window.setTimeout(finish, 15000);
     function check() {
-      if (peer.iceGatheringState === 'complete') {
-        window.clearTimeout(timeout);
-        peer.removeEventListener('icegatheringstatechange', check);
-        resolve();
-      }
+      if (peer.iceGatheringState === 'complete') finish();
+    }
+    function candidate(event: RTCPeerConnectionIceEvent) {
+      const type = event.candidate?.type;
+      if (type === 'srflx' || type === 'relay') usableCandidateSeen = true;
+      // A relay candidate is sufficient for Meta's non-trickle SDP. Do not
+      // wait for blocked transports to time out on Android cellular networks.
+      if (type === 'relay') finish();
     }
     peer.addEventListener('icegatheringstatechange', check);
+    peer.addEventListener('icecandidate', candidate);
     check();
   });
 }
-
 function applicationServerKey(value: string) {
   const padded = `${value}${'='.repeat((4 - (value.length % 4)) % 4)}`;
   const bytes = window.atob(padded.replace(/-/g, '+').replace(/_/g, '/'));
@@ -458,24 +482,26 @@ export function WhatsAppCalling({
   const beginAudio = useCallback(async () => {
     if (!navigator.mediaDevices?.getUserMedia)
       throw new Error('A secure browser and microphone access are required.');
-    const ice = (await get('ice')) as {
-      iceServers?: RTCIceServer[];
-      relayConfigured?: boolean;
-    };
-    if (!Array.isArray(ice.iceServers) || ice.iceServers.length === 0)
-      throw new Error('WebRTC network configuration is not available.');
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true },
-      video: false,
-    });
+    // Keep the microphone request directly attached to the user's tap. Mobile
+    // Chrome can lose device activation if ICE is fetched before getUserMedia.
+    const stream = await requestWhatsAppMicrophone(navigator.mediaDevices);
     let peer: RTCPeerConnection;
     try {
-      peer = new RTCPeerConnection({ iceServers: ice.iceServers });
+      const ice = (await get('ice')) as {
+        iceServers?: RTCIceServer[];
+        relayConfigured?: boolean;
+      };
+      if (!Array.isArray(ice.iceServers) || ice.iceServers.length === 0)
+        throw new Error('WebRTC network configuration is not available.');
+      peer = new RTCPeerConnection({
+        iceServers: ice.iceServers,
+        iceTransportPolicy: ice.relayConfigured === true ? 'relay' : 'all',
+      });
+      setRelayConfigured(ice.relayConfigured === true);
     } catch (error) {
       stream.getTracks().forEach((track) => track.stop());
       throw error;
     }
-    setRelayConfigured(ice.relayConfigured === true);
     stream.getAudioTracks().forEach((track) => peer.addTrack(track, stream));
     peer.ontrack = (event) => {
       if (audioRef.current) {
@@ -490,15 +516,20 @@ export function WhatsAppCalling({
       }
     };
     peer.onconnectionstatechange = () => {
-      if (peer.connectionState === 'failed')
-        setNotice(
-          'Audio connection failed. A TURN relay may be required on this network.',
-        );
+      if (peer.connectionState !== 'failed') return;
+      const callId = activeCallRef.current;
+      if (callId) {
+        // A failed peer connection is terminal. Release the Meta call
+        // immediately so the business number does not remain busy.
+        void post({ action: 'terminate', callId }).catch(() => undefined);
+      }
+      setNotice('Audio connection failed. The WhatsApp call was ended.');
+      closeMedia();
     };
     streamRef.current = stream;
     peerRef.current = peer;
     return peer;
-  }, [get]);
+  }, [closeMedia, get, post]);
 
   const poll = useCallback(async () => {
     if (!connectionId || !canManage) return;
@@ -816,9 +847,10 @@ export function WhatsAppCalling({
       if (permission !== 'granted')
         throw new Error('Notification permission was not granted.');
       const registration = await navigator.serviceWorker.register(
-        '/whatsapp-call-sw.js',
-        { scope: '/' },
+        '/whatsapp-call-sw.js?v=2',
+        { scope: '/', updateViaCache: 'none' },
       );
+      await registration.update();
       const existing = await registration.pushManager.getSubscription();
       const subscription =
         existing ??
@@ -839,7 +871,9 @@ export function WhatsAppCalling({
       if (!response.ok)
         throw new Error(result.message ?? 'Could not enable call alerts.');
       setPushSubscribed(true);
-      setNotice('Incoming-call alerts are enabled on this device.');
+      setNotice(
+        'Incoming-call alerts are enabled. On Android, keep this site notification channel set to Alert with sound and vibration.',
+      );
     } catch (error) {
       setNotice(errorText(error));
     } finally {
@@ -1122,6 +1156,11 @@ export function WhatsAppCalling({
             button without a tested answering workflow. Reliable audio across
             restrictive networks may require TURN relay.
           </p>
+          <p className="mt-2 text-xs text-stone-500">
+            On Android, allow Microphone for Chrome and this site before
+            calling. Business OS retries with standard audio when advanced
+            microphone processing is unavailable.
+          </p>
           {selectedWaId ? (
             <div className="rounded-xl border border-stone-200 p-4">
               <p className="text-sm font-semibold text-stone-800">
@@ -1134,24 +1173,32 @@ export function WhatsAppCalling({
               {permissionError && (
                 <p className="mt-1 text-xs text-red-700">{permissionError}</p>
               )}
-              <label className="mt-3 block text-xs font-medium text-stone-600">
-                Approved template for requests outside 24 hours
-                <select
-                  className={`${field} mt-1`}
-                  value={selectedTemplate}
-                  onChange={(event) => setSelectedTemplate(event.target.value)}
-                >
-                  <option value="">No approved template available</option>
-                  {permissionTemplates.map((template) => (
-                    <option
-                      key={`${template.id ?? template.name}-${template.language}`}
-                      value={`${template.name}|${template.language}`}
-                    >
-                      {template.name} · {template.language}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {canStartWhatsAppCall(permission) ? (
+                <p className="mt-3 text-xs font-medium text-emerald-700">
+                  Call approved by Meta. No permission template is required.
+                </p>
+              ) : (
+                <label className="mt-3 block text-xs font-medium text-stone-600">
+                  Approved template for permission requests outside 24 hours
+                  <select
+                    className={`${field} mt-1`}
+                    value={selectedTemplate}
+                    onChange={(event) =>
+                      setSelectedTemplate(event.target.value)
+                    }
+                  >
+                    <option value="">No approved template available</option>
+                    {permissionTemplates.map((template) => (
+                      <option
+                        key={`${template.id ?? template.name}-${template.language}`}
+                        value={`${template.name}|${template.language}`}
+                      >
+                        {template.name} · {template.language}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   className={button}
@@ -1160,21 +1207,23 @@ export function WhatsAppCalling({
                 >
                   Check permission
                 </button>
-                <button
-                  className={button}
-                  disabled={
-                    busy ||
-                    !isWhatsAppCallingEnabled(settings?.status) ||
-                    permissionFor !== selectedWaId ||
-                    !metaCallActionAllowed(
-                      permission,
-                      'send_call_permission_request',
-                    )
-                  }
-                  onClick={() => void requestPermission()}
-                >
-                  Request permission
-                </button>
+                {!canStartWhatsAppCall(permission) && (
+                  <button
+                    className={button}
+                    disabled={
+                      busy ||
+                      !isWhatsAppCallingEnabled(settings?.status) ||
+                      permissionFor !== selectedWaId ||
+                      !metaCallActionAllowed(
+                        permission,
+                        'send_call_permission_request',
+                      )
+                    }
+                    onClick={() => void requestPermission()}
+                  >
+                    Request permission
+                  </button>
+                )}
                 <button
                   className={primary}
                   disabled={
@@ -1275,8 +1324,9 @@ export function WhatsAppCalling({
               </p>
               <p className="mt-1 text-xs leading-5 text-stone-500">
                 Send an incoming-call notification to this device even when the
-                Business OS tab is closed. iPhone and iPad require the installed
-                web app.
+                Business OS tab is closed. Android notification sound and
+                vibration are controlled by Chrome's notification settings.
+                iPhone and iPad require the installed web app.
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <span

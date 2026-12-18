@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   brochureTemplateForInterest,
   classifyLeadServiceInterest,
-  confirmedLeadBrochureLinks,
+  confirmedLeadBrochureKinds,
+  isLeadBrochureUrl,
 } from './meta-lead-brochure-automation';
 
 describe('Meta lead brochure automation', () => {
@@ -28,54 +29,28 @@ describe('Meta lead brochure automation', () => {
 });
 
 describe('brochures with the confirmed quotation', () => {
-  const links = {
-    constructionUrl: 'https://example.com/construction.pdf',
-    interiorsUrl: 'https://example.com/interiors.pdf',
-  };
-
   it('prefers the submitted service over the form name', () => {
     expect(
-      confirmedLeadBrochureLinks({
-        ...links,
-        service: 'Interiors',
-        formName: 'Construction enquiry',
-      }),
-    ).toEqual([{ label: 'Interiors brochure', url: links.interiorsUrl }]);
+      confirmedLeadBrochureKinds('Interiors', 'Construction enquiry'),
+    ).toEqual(['interiors']);
   });
-
   it('uses the form for a blank service and sends both for a mixed enquiry', () => {
     expect(
-      confirmedLeadBrochureLinks({
-        ...links,
-        service: '',
-        formName: 'June Construction Form-copy',
-      }).map(({ url }) => url),
-    ).toEqual([links.constructionUrl]);
+      confirmedLeadBrochureKinds('', 'June Construction Form-copy'),
+    ).toEqual(['construction']);
     expect(
-      confirmedLeadBrochureLinks({
-        ...links,
-        service: 'Both',
-        formName: 'June Construction Form-copy',
-      }).map(({ url }) => url),
-    ).toEqual([links.constructionUrl, links.interiorsUrl]);
+      confirmedLeadBrochureKinds('Both', 'June Construction Form-copy'),
+    ).toEqual(['construction', 'interiors']);
+    expect(confirmedLeadBrochureKinds('', 'General enquiry')).toEqual([
+      'construction',
+      'interiors',
+    ]);
   });
-
-  it('shares a common brochure once and skips a missing or unusable link', () => {
+  it('requires HTTPS without embedded credentials', () => {
+    expect(isLeadBrochureUrl('https://example.com/interiors.pdf')).toBe(true);
+    expect(isLeadBrochureUrl('http://example.com/interiors.pdf')).toBe(false);
     expect(
-      confirmedLeadBrochureLinks({
-        ...links,
-        interiorsUrl: links.constructionUrl,
-        service: 'Both',
-        formName: '',
-      }),
-    ).toEqual([{ label: 'Company brochure', url: links.constructionUrl }]);
-    expect(
-      confirmedLeadBrochureLinks({
-        ...links,
-        interiorsUrl: 'http://example.com/interiors.pdf',
-        service: 'Interiors',
-        formName: '',
-      }),
-    ).toEqual([]);
+      isLeadBrochureUrl('https://private:secret@example.com/interiors.pdf'),
+    ).toBe(false);
   });
 });

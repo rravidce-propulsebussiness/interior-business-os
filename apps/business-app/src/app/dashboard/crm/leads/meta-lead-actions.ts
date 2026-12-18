@@ -39,6 +39,14 @@ export type MetaPageHealth = {
   webhookSubscribed: boolean;
 };
 
+const formService = z.enum([
+  '',
+  'construction',
+  'interiors',
+  'technology',
+  'both',
+]);
+
 const uuid = z.uuid();
 const metaId = z.string().regex(/^\d{5,32}$/);
 
@@ -186,8 +194,10 @@ export async function checkMetaLeadPage(
 export async function connectMetaLeadForm(
   pageRowId: string,
   formId: string,
+  leadService = '',
 ): Promise<Result> {
   try {
+    const classification = formService.parse(leadService);
     const { s, user, database } = await manager();
     const page = await pageWithToken(database, s.org, uuid.parse(pageRowId));
     const form = await metaGraph<{
@@ -214,6 +224,7 @@ export async function connectMetaLeadForm(
       page_id: page.page_id,
       form_id: form.id,
       form_name: (form.name ?? '').slice(0, 255),
+      lead_service: classification,
       created_by: user.id,
     });
     if (error)
@@ -860,6 +871,7 @@ const followUp = z
     templateName: z.string().max(512),
     templateLanguage: z.string().max(10),
     quoteEnabled: z.boolean(),
+    leadService: formService.optional(),
     quoteMessage: z.string().trim().max(1500),
     shareBrochuresAndAskForCall: z.boolean().optional(),
     constructionBrochureUrl: z.string().trim().max(2048).optional(),
@@ -916,6 +928,9 @@ export async function saveMetaLeadFollowUp(input: unknown): Promise<Result> {
         template_parameters: parameters,
         quote_enabled: value.confirmEnabled && value.quoteEnabled,
         quote_message: value.quoteMessage,
+        ...(value.leadService !== undefined
+          ? { lead_service: value.leadService }
+          : {}),
         default_country_code: value.countryCode,
         ...(value.confirmEnabled ? { brochure_automation_enabled: false } : {}),
         ...(value.shareBrochuresAndAskForCall !== undefined

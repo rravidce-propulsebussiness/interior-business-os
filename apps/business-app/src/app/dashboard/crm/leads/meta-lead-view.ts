@@ -7,6 +7,7 @@ export type MetaLeadFormView = {
   pageName: string;
   formId: string;
   formName: string;
+  leadService: string;
   connectionId: string;
   confirmEnabled: boolean;
   templateName: string;
@@ -90,7 +91,7 @@ export async function loadMetaLeadView(input: {
       database
         .from('meta_lead_forms')
         .select(
-          'id,page_row_id,form_id,form_name,whatsapp_connection_id,confirm_enabled,template_name,template_language,quote_enabled,quote_message,brochure_automation_enabled,quote_follow_up_enabled,quote_construction_brochure_url,quote_interiors_brochure_url,default_country_code,leads_received,leads_created,leads_duplicate,leads_failed,last_lead_at,last_error',
+          'id,page_row_id,form_id,form_name,lead_service,whatsapp_connection_id,confirm_enabled,template_name,template_language,quote_enabled,quote_message,brochure_automation_enabled,quote_follow_up_enabled,quote_construction_brochure_url,quote_interiors_brochure_url,default_country_code,leads_received,leads_created,leads_duplicate,leads_failed,last_lead_at,last_error',
         )
         .eq('organization_id', input.organizationId)
         .eq('status', 'active')
@@ -114,6 +115,7 @@ export async function loadMetaLeadView(input: {
       pageName: pageNames.get(form.page_row_id) ?? '',
       formId: form.form_id,
       formName: form.form_name,
+      leadService: form.lead_service,
       connectionId: form.whatsapp_connection_id ?? '',
       confirmEnabled: form.confirm_enabled,
       templateName: form.template_name,

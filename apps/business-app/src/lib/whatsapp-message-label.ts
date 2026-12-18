@@ -68,6 +68,19 @@ function richMessagePreview(message: WhatsAppRichMessage): string {
   const { type, content } = message;
   const text = (value: unknown) =>
     typeof value === 'string' ? value.trim() : '';
+  if (type === 'unsupported') {
+    const errors = Array.isArray(message.payload.errors)
+      ? message.payload.errors
+      : [];
+    const first =
+      errors[0] && typeof errors[0] === 'object' && !Array.isArray(errors[0])
+        ? (errors[0] as Record<string, unknown>)
+        : {};
+    const reason = text(first.title) || text(first.message);
+    return reason
+      ? `Content unavailable: ${reason}`
+      : (TYPE_LABELS.unsupported ?? 'Content unavailable from Meta');
+  }
   if (type === 'reaction')
     return text(content.emoji)
       ? `Reaction: ${text(content.emoji)}`
