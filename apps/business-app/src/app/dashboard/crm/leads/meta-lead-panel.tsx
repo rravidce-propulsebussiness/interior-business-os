@@ -22,6 +22,7 @@ import {
   type MetaTemplateOption,
 } from './meta-lead-actions';
 import type { MetaLeadFormView, MetaLeadView } from './meta-lead-view';
+import { META_LEAD_SERVICES } from '@/lib/meta-lead-service';
 
 type Run = (
   task: () => Promise<{ ok: boolean; message: string }>,
@@ -44,6 +45,34 @@ function requestTemplates(connectionId: string) {
   return request;
 }
 
+function LeadServiceField({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label>
+      <span>Lead service</span>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={disabled}
+      >
+        <option value="">From form answers or ask on WhatsApp</option>
+        {META_LEAD_SERVICES.map((service) => (
+          <option key={service.value} value={service.value}>
+            {service.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function FollowUp({
   form,
   view,
@@ -59,6 +88,7 @@ function FollowUp({
     form.connectionId || view.numbers[0]?.id || '',
   );
   const [confirm, setConfirm] = useState(form.confirmEnabled);
+  const [leadService, setLeadService] = useState(form.leadService);
   const [template, setTemplate] = useState(
     form.templateName ? `${form.templateName}|${form.templateLanguage}` : '',
   );
@@ -66,11 +96,41 @@ function FollowUp({
   const [message, setMessage] = useState(
     form.quoteMessage || DEFAULT_QUOTE_MESSAGE,
   );
+  const [shareBrochuresAndAskForCall, setShareBrochuresAndAskForCall] =
+    useState(form.confirmEnabled && form.brochureEnabled);
+  const [constructionBrochureUrl, setConstructionBrochureUrl] = useState(
+    form.constructionBrochureUrl,
+  );
+  const [interiorsBrochureUrl, setInteriorsBrochureUrl] = useState(
+    form.interiorsBrochureUrl,
+  );
   const [countryCode, setCountryCode] = useState(form.countryCode);
   const [templates, setTemplates] = useState<MetaTemplateOption[] | null>(null);
   const [templatesLoading, setTemplatesLoading] = useState(false);
   const [starterStatus, setStarterStatus] = useState('');
   const [note, setNote] = useState('');
+  const [uploadingBrochure, setUploadingBrochure] = useState(false);
+
+  async function uploadBrochure(
+    kind: 'construction' | 'interiors',
+    file: File,
+  ) {
+    setUploadingBrochure(true);
+    setNote('');
+    try {
+      const response = await fetch(`/api/whatsapp/lead-brochure?kind=${kind}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/pdf' },
+        body: file,
+      });
+      const result = (await response.json()) as { message?: string };
+      setNote(result.message ?? 'Could not upload the brochure.');
+    } catch {
+      setNote('Could not upload the brochure.');
+    } finally {
+      setUploadingBrochure(false);
+    }
+  }
 
   async function loadTemplates(id = connectionId) {
     if (!id) return;
@@ -134,6 +194,7 @@ function FollowUp({
       disabled={busy || !view.canAutomate}
     >
       <legend>WhatsApp follow-up</legend>
+      <LeadServiceField value={leadService} onChange={setLeadService} />
       <label className="crm-meta-check">
         <input
           type="checkbox"
@@ -259,6 +320,69 @@ function FollowUp({
               </small>
             </label>
           )}
+          {quote && (
+            <>
+              <label className="crm-meta-check">
+                <input
+                  type="checkbox"
+                  checked={shareBrochuresAndAskForCall}
+                  onChange={(event) =>
+                    setShareBrochuresAndAskForCall(event.target.checked)
+                  }
+                />
+                <span>
+                  Share brochures and ask when to call with the quotation
+                </span>
+              </label>
+              {shareBrochuresAndAskForCall && (
+                <>
+                  {(['construction', 'interiors'] as const).map((kind) => (
+                    <label key={kind}>
+                      <span>
+                        {kind === 'construction'
+                          ? 'Upload construction brochure PDF'
+                          : 'Upload interiors brochure PDF'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="application/pdf,.pdf"
+                        disabled={uploadingBrochure}
+                        onChange={(event) => {
+                          const file = event.currentTarget.files?.[0];
+                          if (file) void uploadBrochure(kind, file);
+                          event.currentTarget.value = '';
+                        }}
+                      />
+                    </label>
+                  ))}
+                  <label>
+                    <span>Construction PDF URL (optional)</span>
+                    <input
+                      type="url"
+                      value={constructionBrochureUrl}
+                      onChange={(event) =>
+                        setConstructionBrochureUrl(event.target.value)
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>Interiors PDF URL (optional)</span>
+                    <input
+                      type="url"
+                      value={interiorsBrochureUrl}
+                      onChange={(event) =>
+                        setInteriorsBrochureUrl(event.target.value)
+                      }
+                    />
+                  </label>
+                  <p className="crm-integration-caption">
+                    Add public HTTPS brochure links. Call preferences appear in
+                    the WhatsApp chat.
+                  </p>
+                </>
+              )}
+            </>
+          )}
           <label className="crm-meta-code">
             <span>Country code for numbers entered without one</span>
             <input
@@ -294,7 +418,11 @@ function FollowUp({
                   templateName,
                   templateLanguage,
                   quoteEnabled: confirm && quote,
+                  leadService,
                   quoteMessage: message,
+                  shareBrochuresAndAskForCall,
+                  constructionBrochureUrl,
+                  interiorsBrochureUrl,
                   countryCode: countryCode || '91',
                 }),
               true,
@@ -326,6 +454,7 @@ export function MetaLeadPanel({
   const [pageId, setPageId] = useState(view.pages[0]?.id ?? '');
   const [forms, setForms] = useState<MetaFormOption[] | null>(null);
   const [formId, setFormId] = useState('');
+  const [newLeadService, setNewLeadService] = useState('');
   const [pageHealth, setPageHealth] = useState<MetaPageHealth | null>(null);
   const [expandedFollowUp, setExpandedFollowUp] = useState<string | null>(null);
 
@@ -425,6 +554,28 @@ export function MetaLeadPanel({
                   >
                     Import last 30 days
                   </button>
+                  {view.canAutomate &&
+                    (form.confirmEnabled || form.brochureEnabled) && (
+                      <button
+                        type="button"
+                        className="crm-outline"
+                        disabled={busy}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              'Import leads from the last 30 days and message newly added contacts on WhatsApp?',
+                            )
+                          ) {
+                            void run(
+                              () => importRecentMetaLeads(form.id, true),
+                              true,
+                            );
+                          }
+                        }}
+                      >
+                        Import and send follow-up
+                      </button>
+                    )}
                   <button
                     type="button"
                     className="crm-outline"
@@ -566,7 +717,10 @@ export function MetaLeadPanel({
                     <select
                       value={formId}
                       disabled={busy}
-                      onChange={(event) => setFormId(event.target.value)}
+                      onChange={(event) => {
+                        setFormId(event.target.value);
+                        setNewLeadService('');
+                      }}
                     >
                       {forms.map((form) => (
                         <option key={form.formId} value={form.formId}>
@@ -579,12 +733,21 @@ export function MetaLeadPanel({
                       ))}
                     </select>
                   </label>
+                  <LeadServiceField
+                    value={newLeadService}
+                    onChange={setNewLeadService}
+                    disabled={busy}
+                  />
                   <button
                     type="button"
                     className="crm-primary"
                     disabled={busy || !formId}
                     onClick={() =>
-                      void run(() => connectMetaLeadForm(pageId, formId), true)
+                      void run(
+                        () =>
+                          connectMetaLeadForm(pageId, formId, newLeadService),
+                        true,
+                      )
                     }
                   >
                     Connect this form

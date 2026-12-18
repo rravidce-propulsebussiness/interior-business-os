@@ -11,6 +11,7 @@ export async function renderMetaLeadQuotePdf(input: {
   companyName: string;
   leadName: string;
   projectSize: string;
+  areaBreakdown?: string;
   packages: Package[];
 }) {
   const area = areaSqft(input.projectSize);
@@ -60,8 +61,12 @@ export async function renderMetaLeadQuotePdf(input: {
         ],
     terms:
       'Indicative pricing only. Final price depends on measurements, scope, specifications, taxes and site conditions.',
-    notes:
+    notes: [
+      input.areaBreakdown?.replaceAll('×', 'x'),
       'Reply on WhatsApp if you want our team to prepare a detailed quotation.',
+    ]
+      .filter(Boolean)
+      .join('\n'),
   });
 }
 

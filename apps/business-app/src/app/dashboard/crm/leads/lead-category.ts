@@ -3,16 +3,20 @@ import {
   type LeadService,
 } from './lead-service-options';
 
-export type LeadCategory = LeadService | null;
+type ClassifiedLeadService = LeadService | 'technology' | 'combined';
+export type LeadCategory = ClassifiedLeadService | null;
 export type IndustryIdentity = { id: string; key: string };
 
-const canonicalCategory = (value: unknown): LeadService | null => {
+const canonicalCategory = (value: unknown): ClassifiedLeadService | null => {
   if (typeof value !== 'string') return null;
   const normalized = value
     .trim()
     .toLowerCase()
     .replace(/[\s-]+/g, '_');
   if (normalized === 'construction') return 'construction';
+  if (normalized === 'technology') return 'technology';
+  if (['both', 'construction_and_interiors'].includes(normalized))
+    return 'combined';
   if (['interior', 'interiors', 'interior_design'].includes(normalized))
     return 'interior';
   return null;
@@ -55,12 +59,15 @@ export function resolveLeadCategory(
   return fromRequirements ?? fromServiceType;
 }
 
+const leadCategoryLabels: Record<ClassifiedLeadService, string> = {
+  construction: 'Construction',
+  interior: 'Interiors',
+  technology: 'Technology',
+  combined: 'Construction and interiors',
+};
+
 export const leadCategoryLabel = (category: LeadCategory): string =>
-  category === 'construction'
-    ? 'Construction'
-    : category === 'interior'
-      ? 'Interiors'
-      : 'Needs classification';
+  category ? leadCategoryLabels[category] : 'Needs classification';
 
 export const isLegacyRequirementText = (value: unknown): value is string =>
   typeof value === 'string' &&

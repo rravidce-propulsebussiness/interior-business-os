@@ -206,13 +206,15 @@ export async function POST(request: Request) {
           const messageId = String(message.id ?? '');
           const interactive = message.interactive as
             Record<string, Record<string, unknown> | undefined> | undefined;
+          const templateReply = message.button as
+            Record<string, unknown> | undefined;
           // Menu choices arrive as text ("2") or as a tapped list/button id.
           const messageText = String(
             (message.text as Record<string, unknown> | undefined)?.body ??
               interactive?.list_reply?.id ??
               interactive?.button_reply?.id ??
-              (message.button as Record<string, unknown> | undefined)
-                ?.payload ??
+              templateReply?.payload ??
+              templateReply?.text ??
               '',
           );
           if (!/^\d{5,32}$/.test(waId) || !messageId) continue;
@@ -268,7 +270,15 @@ export async function POST(request: Request) {
           // A lead-form contact confirming their details gets the quotation
           // message instead of the ordinary auto-reply rules.
           if (
-            await handleMetaLeadReply(database, connection, waId, messageText)
+            await handleMetaLeadReply(
+              database,
+              connection,
+              waId,
+              messageText,
+              typeof interactive?.button_reply?.id === 'string'
+                ? interactive.button_reply.id
+                : undefined,
+            )
           )
             continue;
           const match = await database.rpc('whatsapp_automation_match', {

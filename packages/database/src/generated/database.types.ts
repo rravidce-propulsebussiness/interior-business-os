@@ -5352,6 +5352,10 @@ export interface Database {
           interiors_brochure_url: string;
           construction_brochure_image_url: string;
           interiors_brochure_image_url: string;
+          quote_follow_up_enabled: boolean;
+          quote_construction_brochure_url: string;
+          quote_interiors_brochure_url: string;
+          lead_service: string;
         };
         Insert: {
           id?: string;
@@ -5389,6 +5393,10 @@ export interface Database {
           interiors_brochure_url?: string;
           construction_brochure_image_url?: string;
           interiors_brochure_image_url?: string;
+          quote_follow_up_enabled?: boolean;
+          quote_construction_brochure_url?: string;
+          quote_interiors_brochure_url?: string;
+          lead_service?: string;
         };
         Update: {
           id?: string;
@@ -5426,6 +5434,10 @@ export interface Database {
           interiors_brochure_url?: string;
           construction_brochure_image_url?: string;
           interiors_brochure_image_url?: string;
+          quote_follow_up_enabled?: boolean;
+          quote_construction_brochure_url?: string;
+          quote_interiors_brochure_url?: string;
+          lead_service?: string;
         };
         Relationships: [
           {

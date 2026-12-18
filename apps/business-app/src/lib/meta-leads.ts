@@ -16,11 +16,25 @@ import {
   confirmationParameters,
   areaProjectSize,
   mapMetaLead,
-  parseAreaAnswer,
+  quoteAreaFromMeasurement,
   type AreaInputMode,
   type MetaLead,
 } from './meta-lead-fields';
-import { classifyLeadServiceInterest } from './meta-lead-brochure-automation';
+import {
+  classifyLeadServiceInterest,
+  confirmedLeadBrochureKinds,
+  isLeadBrochureUrl,
+  LEAD_CALL_CHOICES,
+  LEAD_CALL_PROMPT,
+} from './meta-lead-brochure-automation';
+import { getLeadBrochure } from './meta-lead-brochure-storage';
+import {
+  type MetaLeadService,
+  isMetaLeadService,
+  META_LEAD_SERVICES,
+  metaLeadServiceFromAnswer,
+  metaLeadServiceLabel,
+} from './meta-lead-service';
 import {
   metaLeadQuoteFilename,
   renderMetaLeadQuotePdf,
@@ -473,11 +487,12 @@ export async function ensureMetaLeadForm(input: {
   const source = await database
     .from('meta_lead_forms')
     .select(
-      'whatsapp_connection_id,confirm_enabled,template_name,template_language,template_parameters,quote_enabled,quote_message,default_country_code,brochure_automation_enabled,brochure_automation_connection_id,brochure_service_template_name,brochure_service_template_language,brochure_carousel_template_name,brochure_carousel_template_language,construction_brochure_url,interiors_brochure_url,construction_brochure_image_url,interiors_brochure_image_url',
+      'whatsapp_connection_id,confirm_enabled,template_name,template_language,template_parameters,quote_enabled,quote_message,quote_follow_up_enabled,quote_construction_brochure_url,quote_interiors_brochure_url,default_country_code,brochure_automation_enabled,brochure_automation_connection_id,brochure_service_template_name,brochure_service_template_language,brochure_carousel_template_name,brochure_carousel_template_language,construction_brochure_url,interiors_brochure_url,construction_brochure_image_url,interiors_brochure_image_url',
     )
     .eq('organization_id', page.data.organization_id)
     .eq('page_row_id', page.data.id)
     .eq('status', 'active')
+    .order('confirm_enabled', { ascending: false })
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -519,6 +534,7 @@ type FormRow = {
   page_row_id: string;
   form_id: string;
   form_name: string;
+  lead_service: string;
   whatsapp_connection_id: string | null;
   confirm_enabled: boolean;
   template_name: string;
@@ -537,7 +553,7 @@ type FormRow = {
   interiors_brochure_image_url: string;
 };
 const FORM_COLUMNS =
-  'id,organization_id,page_row_id,form_id,form_name,whatsapp_connection_id,confirm_enabled,template_name,template_language,template_parameters,default_country_code,brochure_automation_enabled,brochure_automation_connection_id,brochure_service_template_name,brochure_service_template_language,brochure_carousel_template_name,brochure_carousel_template_language,construction_brochure_url,interiors_brochure_url,construction_brochure_image_url,interiors_brochure_image_url';
+  'id,organization_id,page_row_id,form_id,form_name,lead_service,whatsapp_connection_id,confirm_enabled,template_name,template_language,template_parameters,default_country_code,brochure_automation_enabled,brochure_automation_connection_id,brochure_service_template_name,brochure_service_template_language,brochure_carousel_template_name,brochure_carousel_template_language,construction_brochure_url,interiors_brochure_url,construction_brochure_image_url,interiors_brochure_image_url';
 
 async function noteFormError(
   database: Database,
@@ -555,8 +571,8 @@ async function noteFormError(
 
 /**
  * Import one Meta lead into the CRM. `lead` may be supplied by a catch-up
- * listing to avoid refetching. `notify` is false for catch-up imports so old
- * leads never receive an unexpected WhatsApp message.
+ * listing to avoid refetching. Manual imports may opt in to WhatsApp
+ * follow-up for newly imported leads.
  *
  * Throws only for failures worth a webhook retry (database or Meta outage).
  */
@@ -626,6 +642,11 @@ export async function processMetaLead(input: {
     defaultCountryCode: form.default_country_code,
   });
   const { details, ...fields } = mapped;
+  const service = isMetaLeadService(form.lead_service)
+    ? form.lead_service
+    : metaLeadServiceFromAnswer(fields.service_type);
+  const serviceLabel = metaLeadServiceLabel(service);
+  if (serviceLabel) fields.service_type = serviceLabel;
   const ingested = await database.rpc('meta_lead_ingest', {
     p_organization_id: form.organization_id,
     p_form_row_id: form.id,
@@ -693,6 +714,7 @@ async function sendLeadBrochure(
       .eq('connection_id', connectionId)
       .eq('wa_id', lead.waId)
       .maybeSingle();
+    if (contact.error) throw new Error('WHATSAPP_CONTACT_LOOKUP_FAILED');
     if (contact.data?.opted_out_at) {
       await log(false, 'This contact has opted out of WhatsApp messages');
       return 'skipped';
@@ -840,6 +862,7 @@ async function sendConfirmation(
       .eq('connection_id', form.whatsapp_connection_id)
       .eq('wa_id', lead.waId)
       .maybeSingle();
+    if (contact.error) throw new Error('WHATSAPP_CONTACT_LOOKUP_FAILED');
     if (contact.data?.opted_out_at) {
       await log(false, 'This contact has opted out of WhatsApp messages');
       return 'skipped';
@@ -908,8 +931,10 @@ export async function handleMetaLeadReply(
   connection: { id: string; organization_id: string },
   waId: string,
   text: string,
+  buttonId?: string,
 ): Promise<boolean> {
   try {
+    if (LEAD_CALL_CHOICES.some((choice) => choice.id === buttonId)) return true;
     const reply = await database.rpc('meta_lead_reply', {
       p_organization_id: connection.organization_id,
       p_connection_id: connection.id,
@@ -926,6 +951,8 @@ export async function handleMetaLeadReply(
       company_name?: string;
       packages?: Array<{ name: string; rate_per_sqft: number }>;
       area_mode?: AreaInputMode;
+      floor_count?: number;
+      service?: MetaLeadService;
     };
     let activeConnection: Awaited<ReturnType<typeof getConnection>> | null =
       null;
@@ -964,8 +991,54 @@ export async function handleMetaLeadReply(
         p_type: type,
       });
     };
+    if (result.action === 'ask_service') {
+      const body = 'Which service do you need for this enquiry?';
+      await send(
+        {
+          type: 'interactive',
+          interactive: {
+            type: 'list',
+            body: { text: body },
+            action: {
+              button: 'Choose a service',
+              sections: [
+                {
+                  title: 'Services',
+                  rows: META_LEAD_SERVICES.map(({ value, label }) => ({
+                    id: `lead_service:${value}`,
+                    title:
+                      value === 'both' ? 'Construction + Interiors' : label,
+                  })),
+                },
+              ],
+            },
+          },
+        },
+        body,
+        'interactive',
+      );
+      return true;
+    }
+    if (result.action === 'ask_floors') {
+      const body =
+        'How many floors are you building, including the ground floor? Reply with Ground, G+1, G+2, or the total number of floors.';
+      await send({ type: 'text', text: { preview_url: false, body } }, body);
+      return true;
+    }
+    if (
+      result.action === 'service_confirmed' ||
+      result.action === 'technology_confirmed'
+    ) {
+      const body =
+        'Thanks, we’ve saved your service choice. Our team can continue with you here on WhatsApp.';
+      await send({ type: 'text', text: { preview_url: false, body } }, body);
+      return true;
+    }
     if (result.action === 'ask_area_method') {
-      const body = 'How would you like to provide the project area?';
+      const body =
+        result.floor_count && result.floor_count > 1
+          ? `How would you like to provide the built-up area for ${result.floor_count} floors? Choose length × width for equal-sized floors, or enter the combined total across all floors.`
+          : 'How would you like to provide the project area?';
       await send(
         {
           type: 'interactive',
@@ -980,11 +1053,11 @@ export async function handleMetaLeadReply(
                 },
                 {
                   type: 'reply',
-                  reply: { id: 'area:sqft', title: 'Square feet' },
+                  reply: { id: 'area:sqft', title: 'Total square feet' },
                 },
                 {
                   type: 'reply',
-                  reply: { id: 'area:sqyard', title: 'Square yards' },
+                  reply: { id: 'area:sqyard', title: 'Total square yards' },
                 },
               ],
             },
@@ -998,24 +1071,47 @@ export async function handleMetaLeadReply(
     if (result.action === 'ask_area_value') {
       const prompts: Record<AreaInputMode, string> = {
         length_width:
-          'Please reply with length × width in feet, for example: 30 × 40 ft.',
-        sqft: 'Please reply with the total square feet, for example: 1200 sq ft.',
+          result.floor_count && result.floor_count > 1
+            ? `Reply with the built-up length × width of one floor in feet, for example 30 × 40 ft. I’ll use the same area for all ${result.floor_count} floors. If they differ, reply with the combined total and its unit, for example 2,100 sq ft.`
+            : 'Please reply with the built-up length × width in feet, for example 30 × 40 ft.',
+        sqft: 'Please reply with the total built-up square feet across all floors, for example 1,200 sq ft.',
         sqyard:
-          'Please reply with the total square yards, for example: 150 sq yd.',
+          'Please reply with the total built-up square yards across all floors, for example 150 sq yd.',
       };
       const body = prompts[result.area_mode ?? 'sqft'];
       await send({ type: 'text', text: { preview_url: false, body } }, body);
       return true;
     }
+    let areaBreakdown = '';
     if (result.action === 'area_value') {
-      const sqft = parseAreaAnswer(result.area_mode ?? 'sqft', text);
-      if (!sqft || !result.leadgen_id) {
+      let mode = result.area_mode ?? 'sqft';
+      if (
+        mode === 'length_width' &&
+        /^(?:total\s+)?[\d,.]+\s*(?:sq\.?\s*(?:ft|feet)|square feet)$/i.test(
+          text.trim(),
+        )
+      )
+        mode = 'sqft';
+      if (
+        mode === 'length_width' &&
+        /^(?:total\s+)?[\d,.]+\s*(?:sq\.?\s*(?:yd|yards?)|square yards?)$/i.test(
+          text.trim(),
+        )
+      )
+        mode = 'sqyard';
+      const area = quoteAreaFromMeasurement(
+        mode,
+        text,
+        result.floor_count ?? 1,
+      );
+      if (!area || !result.leadgen_id) {
         const body =
           'I could not read that measurement. Please enter only the measurement, such as 30 × 40 ft, 1200 sq ft, or 150 sq yd.';
         await send({ type: 'text', text: { preview_url: false, body } }, body);
         return true;
       }
-      const measured = areaProjectSize(sqft);
+      const measured = areaProjectSize(area.total);
+      areaBreakdown = area.breakdown;
       const saved = await database.rpc('meta_lead_area_confirmed', {
         p_organization_id: connection.organization_id,
         p_leadgen_id: result.leadgen_id,
@@ -1028,7 +1124,7 @@ export async function handleMetaLeadReply(
     if (result.action === 'confirmed') return true;
     if (result.action !== 'send_quote' || !result.leadgen_id) return false;
 
-    const body = buildQuoteMessage({
+    const quoteText = buildQuoteMessage({
       template: result.quote_message ?? '',
       name: result.lead_name ?? '',
       companyName: result.company_name ?? '',
@@ -1038,98 +1134,45 @@ export async function handleMetaLeadReply(
         rate_per_sqft: Number(item.rate_per_sqft),
       })),
     });
+    const quoteHeading =
+      result.service === 'both'
+        ? 'Construction estimate. Interiors will be priced separately.'
+        : '';
+    const body = [quoteHeading, areaBreakdown, quoteText]
+      .filter(Boolean)
+      .join('\n\n');
     try {
       const active = await connected();
-      // The lead has just written to us, so a normal text is allowed.
-      const sent = await graphRequest<{ messages?: Array<{ id?: string }> }>(
-        `${active.phone_number_id}/messages`,
-        active.accessToken,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            recipient_type: 'individual',
-            to: waId,
-            type: 'text',
-            text: { preview_url: true, body },
-          }),
-        },
-      );
-      const providerId = sent.messages?.[0]?.id ?? '';
-      if (!providerId) throw new Error('META_MESSAGE_ID_MISSING');
-      await database.rpc('whatsapp_message_log_outbound', {
-        p_organization_id: connection.organization_id,
-        p_connection_id: connection.id,
-        p_to: waId,
-        p_provider_id: providerId,
-        p_body: body,
-        p_type: 'text',
-      });
+      await send({ type: 'text', text: { preview_url: false, body } }, body);
 
       const pdf = await renderMetaLeadQuotePdf({
         companyName: result.company_name ?? '',
         leadName: result.lead_name ?? '',
         projectSize: result.project_size ?? '',
+        areaBreakdown: [quoteHeading, areaBreakdown].filter(Boolean).join(' '),
         packages: (result.packages ?? []).map((item) => ({
           name: String(item.name),
           rate_per_sqft: Number(item.rate_per_sqft),
         })),
       });
       const filename = metaLeadQuoteFilename(result.company_name ?? '');
-      const version = env('META_GRAPH_API_VERSION');
-      if (!/^v\d{1,3}\.\d{1,2}$/.test(version))
-        throw new Error('META_API_UNAVAILABLE');
-      const upload = new FormData();
-      upload.append('messaging_product', 'whatsapp');
-      upload.append('type', 'application/pdf');
-      const pdfBytes = new Uint8Array(pdf.byteLength);
-      pdfBytes.set(pdf);
-      upload.append(
-        'file',
-        new File([pdfBytes.buffer], filename, { type: 'application/pdf' }),
+      const uploadedId = await uploadWhatsAppPdf(
+        active,
+        new Blob([Uint8Array.from(pdf)], { type: 'application/pdf' }),
         filename,
       );
-      const uploadResponse = await fetch(
-        `${GRAPH_ORIGIN}/${version}/${active.phone_number_id}/media`,
+      await send(
         {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${active.accessToken}` },
-          body: upload,
-          cache: 'no-store',
-          signal: AbortSignal.timeout(30000),
-        },
-      );
-      const uploaded = (await uploadResponse.json().catch(() => null)) as {
-        id?: string;
-      } | null;
-      if (!uploadResponse.ok || !uploaded?.id)
-        throw new Error('MEDIA_UPLOAD_FAILED');
-      const document = await graphRequest<{
-        messages?: Array<{ id?: string }>;
-      }>(`${active.phone_number_id}/messages`, active.accessToken, {
-        method: 'POST',
-        body: JSON.stringify({
-          messaging_product: 'whatsapp',
-          recipient_type: 'individual',
-          to: waId,
           type: 'document',
           document: {
-            id: uploaded.id,
+            id: uploadedId,
             filename,
             caption: 'Your indicative quotation PDF',
           },
-        }),
-      });
-      const documentId = document.messages?.[0]?.id ?? '';
-      if (!documentId) throw new Error('META_MESSAGE_ID_MISSING');
-      await database.rpc('whatsapp_message_log_outbound', {
-        p_organization_id: connection.organization_id,
-        p_connection_id: connection.id,
-        p_to: waId,
-        p_provider_id: documentId,
-        p_body: `[[WA_MEDIA:${uploaded.id}:document]]\n${filename}`,
-        p_type: 'document',
-      });
+        },
+        `[[WA_MEDIA:${uploadedId}:document]]\n${filename}`,
+        'document',
+      );
       await database.rpc('meta_lead_quote_logged', {
         p_organization_id: connection.organization_id,
         p_leadgen_id: result.leadgen_id,
@@ -1144,10 +1187,182 @@ export async function handleMetaLeadReply(
         p_error: whatsappErrorText(error),
       });
     }
+    await sendConfirmedLeadFollowUp(database, {
+      organizationId: connection.organization_id,
+      leadgenId: result.leadgen_id,
+      connected,
+      send,
+    });
     return true;
   } catch {
     // Never let this optional step break ordinary WhatsApp handling.
     return false;
+  }
+}
+
+async function uploadWhatsAppPdf(
+  connection: Awaited<ReturnType<typeof getConnection>>,
+  file: Blob,
+  filename: string,
+) {
+  const version = env('META_GRAPH_API_VERSION');
+  if (!/^v\d{1,3}\.\d{1,2}$/.test(version))
+    throw new Error('META_API_UNAVAILABLE');
+  const upload = new FormData();
+  upload.append('messaging_product', 'whatsapp');
+  upload.append('type', 'application/pdf');
+  upload.append('file', file, filename);
+  const response = await fetch(
+    `${GRAPH_ORIGIN}/${version}/${connection.phone_number_id}/media`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${connection.accessToken}` },
+      body: upload,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(30000),
+    },
+  );
+  const uploaded = (await response.json().catch(() => null)) as {
+    id?: string;
+  } | null;
+  if (!response.ok || !uploaded?.id) throw new Error('MEDIA_UPLOAD_FAILED');
+  return uploaded.id;
+}
+
+async function sendConfirmedLeadFollowUp(
+  database: Database,
+  input: {
+    organizationId: string;
+    leadgenId: string;
+    connected: () => ReturnType<typeof getConnection>;
+    send: (
+      payload: Record<string, unknown>,
+      body: string,
+      type?: string,
+    ) => Promise<void>;
+  },
+) {
+  const { data: event, error } = await database
+    .from('meta_lead_events')
+    .select('form_row_id,lead_id')
+    .eq('organization_id', input.organizationId)
+    .eq('leadgen_id', input.leadgenId)
+    .maybeSingle();
+  if (error || !event?.lead_id) return;
+
+  const [form, lead] = await Promise.all([
+    database
+      .from('meta_lead_forms')
+      .select(
+        'form_name,lead_service,quote_follow_up_enabled,quote_construction_brochure_url,quote_interiors_brochure_url',
+      )
+      .eq('organization_id', input.organizationId)
+      .eq('id', event.form_row_id)
+      .eq('status', 'active')
+      .eq('confirm_enabled', true)
+      .eq('quote_enabled', true)
+      .maybeSingle(),
+    database
+      .from('leads')
+      .select('service_type')
+      .eq('organization_id', input.organizationId)
+      .eq('id', event.lead_id)
+      .is('archived_at', null)
+      .maybeSingle(),
+  ]);
+  if (
+    form.error ||
+    lead.error ||
+    !form.data?.quote_follow_up_enabled ||
+    !lead.data
+  )
+    return;
+
+  const kinds = confirmedLeadBrochureKinds(
+    metaLeadServiceLabel(
+      metaLeadServiceFromAnswer(lead.data.service_type) ||
+        (isMetaLeadService(form.data.lead_service)
+          ? form.data.lead_service
+          : null),
+    ),
+    form.data.form_name,
+  );
+  const urls = {
+    construction: form.data.quote_construction_brochure_url,
+    interiors: form.data.quote_interiors_brochure_url,
+  };
+  const sentLinks = new Set<string>();
+  for (const kind of kinds) {
+    const label =
+      kind === 'construction' ? 'Construction brochure' : 'Interiors brochure';
+    const filename = `${label}.pdf`;
+    try {
+      const pdf = await getLeadBrochure(database, input.organizationId, kind);
+      if (pdf) {
+        const id = await uploadWhatsAppPdf(
+          await input.connected(),
+          pdf,
+          filename,
+        );
+        await input.send(
+          { type: 'document', document: { id, filename, caption: label } },
+          `[[WA_MEDIA:${id}:document]]\n${filename}`,
+          'document',
+        );
+        continue;
+      }
+      const link = urls[kind];
+      if (!isLeadBrochureUrl(link)) {
+        await noteFormError(
+          database,
+          event.form_row_id,
+          `${label} PDF is missing. Upload it in WhatsApp follow-up.`,
+        );
+        continue;
+      }
+      if (sentLinks.has(link)) continue;
+      await input.send(
+        { type: 'document', document: { link, filename, caption: label } },
+        filename,
+        'document',
+      );
+      sentLinks.add(link);
+    } catch (error) {
+      await noteFormError(
+        database,
+        event.form_row_id,
+        `Could not send a brochure: ${whatsappErrorText(error)}`,
+      );
+    }
+  }
+  try {
+    await input.send(
+      {
+        type: 'interactive',
+        interactive: {
+          type: 'button',
+          body: {
+            text:
+              LEAD_CALL_PROMPT +
+              '\n\nIf you prefer a call later, reply with a convenient day and time.',
+          },
+          action: {
+            buttons: LEAD_CALL_CHOICES.map((reply) => ({
+              type: 'reply',
+              reply,
+            })),
+          },
+        },
+      },
+      LEAD_CALL_PROMPT,
+      'interactive',
+    );
+  } catch (error) {
+    await noteFormError(
+      database,
+      event.form_row_id,
+      `Could not ask about a callback: ${whatsappErrorText(error)}`,
+    );
   }
 }
 

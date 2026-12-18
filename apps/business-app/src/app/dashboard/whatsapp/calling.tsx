@@ -1325,7 +1325,7 @@ export function WhatsAppCalling({
               <p className="mt-1 text-xs leading-5 text-stone-500">
                 Send an incoming-call notification to this device even when the
                 Business OS tab is closed. Android notification sound and
-                vibration are controlled by Chrome's notification settings.
+                vibration are controlled by the Chrome notification settings.
                 iPhone and iPad require the installed web app.
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
