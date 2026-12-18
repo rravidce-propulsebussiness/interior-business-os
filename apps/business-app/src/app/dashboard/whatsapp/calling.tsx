@@ -847,9 +847,10 @@ export function WhatsAppCalling({
       if (permission !== 'granted')
         throw new Error('Notification permission was not granted.');
       const registration = await navigator.serviceWorker.register(
-        '/whatsapp-call-sw.js',
-        { scope: '/' },
+        '/whatsapp-call-sw.js?v=2',
+        { scope: '/', updateViaCache: 'none' },
       );
+      await registration.update();
       const existing = await registration.pushManager.getSubscription();
       const subscription =
         existing ??
@@ -870,7 +871,9 @@ export function WhatsAppCalling({
       if (!response.ok)
         throw new Error(result.message ?? 'Could not enable call alerts.');
       setPushSubscribed(true);
-      setNotice('Incoming-call alerts are enabled on this device.');
+      setNotice(
+        'Incoming-call alerts are enabled. On Android, keep this site notification channel set to Alert with sound and vibration.',
+      );
     } catch (error) {
       setNotice(errorText(error));
     } finally {
@@ -1321,8 +1324,9 @@ export function WhatsAppCalling({
               </p>
               <p className="mt-1 text-xs leading-5 text-stone-500">
                 Send an incoming-call notification to this device even when the
-                Business OS tab is closed. iPhone and iPad require the installed
-                web app.
+                Business OS tab is closed. Android notification sound and
+                vibration are controlled by Chrome's notification settings.
+                iPhone and iPad require the installed web app.
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <span
