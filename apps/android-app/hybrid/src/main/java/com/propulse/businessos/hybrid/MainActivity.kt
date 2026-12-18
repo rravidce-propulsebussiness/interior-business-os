@@ -1,7 +1,6 @@
 package com.propulse.businessos.hybrid
 
 import android.Manifest
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -37,12 +36,14 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 
 /**
  * The hosted application remains the source of truth. Never accept a new
  * origin from an intent, bypass TLS errors or grant arbitrary WebView permissions.
  */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private lateinit var progress: ProgressBar
     private lateinit var errorPanel: LinearLayout
@@ -103,6 +104,15 @@ class MainActivity : Activity() {
             }
         }
         setContentView(root)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (web.canGoBack()) web.goBack() else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            }
+        })
         web.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -480,11 +490,6 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         web.saveState(outState)
         super.onSaveInstanceState(outState)
-    }
-
-    @Deprecated("Platform back callback")
-    override fun onBackPressed() {
-        if (web.canGoBack()) web.goBack() else super.onBackPressed()
     }
 
     override fun onDestroy() {
