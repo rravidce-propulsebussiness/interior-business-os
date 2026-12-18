@@ -185,12 +185,10 @@ export async function sendIncomingMessagePushes({
   organizationId,
   connectionId,
   messageId,
-  customerWaId,
 }: {
   organizationId: string;
   connectionId: string;
   messageId: string;
-  customerWaId: string;
 }) {
   return sendWhatsAppPush({
     organizationId,
@@ -199,7 +197,7 @@ export async function sendIncomingMessagePushes({
     tag: `whatsapp-message-${messageId}`,
     url: `/dashboard/whatsapp?tab=chats&connectionId=${encodeURIComponent(
       connectionId,
-    )}&waId=${encodeURIComponent(customerWaId)}`,
+    )}`,
     eventId: messageId,
     ttl: 300,
   });
