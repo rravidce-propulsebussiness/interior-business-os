@@ -50,7 +50,10 @@ begin
     'public.whatsapp_call_claim(uuid,uuid,text)'::regprocedure
   ] loop
     select pg_get_functiondef(fn::oid) into definition;
-    if position('^[A-Za-z0-9._:+/=-]{5,256}$' in definition) = 0 then
+    if position(
+      '^[-A-Za-z0-9._:+/=]{5,255}[-A-Za-z0-9._:+/=]?$'
+      in definition
+    ) = 0 then
       raise exception '% rejects valid Meta Base64 call IDs', fn;
     end if;
   end loop;
