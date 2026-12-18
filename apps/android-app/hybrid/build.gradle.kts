@@ -66,6 +66,8 @@ dependencies {
     implementation("androidx.activity:activity:1.10.1")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.core:core-telecom:1.0.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.google.firebase:firebase-messaging:24.1.2")
     implementation("io.github.webrtc-sdk:android:150.7871.10")
 }

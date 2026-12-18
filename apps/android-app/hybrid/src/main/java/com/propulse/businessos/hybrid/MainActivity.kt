@@ -469,7 +469,7 @@ class MainActivity : ComponentActivity() {
         catch (_: ActivityNotFoundException) { openIntent(Intent(Intent.ACTION_VIEW, uri)) }
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, results: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, results)
         if (requestCode == CALL_PERMISSION_REQUEST) {
             val callback = callPermissionReply

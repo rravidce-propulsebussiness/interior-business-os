@@ -28,6 +28,11 @@ import java.util.concurrent.TimeUnit
 class NativeCallService : Service() {
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private var media: NativeCallMedia? = null
+    private var telecom: NativeTelecomCall? = null
+    private var systemMuted = false
+    private var userMuted = false
+    private var preAccepted = false
+    private var everStarted = false
     private var api: NativeCallApi? = null
     private var callId = ""
     private var claimed = false
@@ -56,6 +61,8 @@ class NativeCallService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             START -> {
+                if (everStarted) return START_NOT_STICKY
+                everStarted = true
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     finishCall("Microphone permission required")
                     return START_NOT_STICKY
@@ -74,19 +81,18 @@ class NativeCallService : Service() {
             }
             END -> {
                 ending = true
-                worker.execute { terminate("Call ended") }
+                if (!finishing) runCatching { worker.execute { terminate("Call ended") } }
             }
             MUTE -> worker.execute {
                 if (!finishing && media != null) {
-                    val muted = !snapshot.muted
-                    media?.mute(muted)
-                    snapshot = snapshot.copy(muted = muted)
+                    userMuted = !userMuted
+                    applyMute()
                 }
             }
             SPEAKER -> worker.execute {
                 if (!finishing && media != null) {
                     val target = !snapshot.speaker
-                    val applied = routeSpeaker(target)
+                    val applied = telecom?.speaker(target) ?: routeSpeaker(target)
                     if (applied) snapshot = snapshot.copy(speaker = target)
                 }
             }
@@ -117,6 +123,33 @@ class NativeCallService : Service() {
         if (finishing) return
         snapshot = snapshot.copy(phase = phase, message = message)
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+    }
+
+    private fun applyMute() {
+        val muted = systemMuted || userMuted
+        media?.mute(muted)
+        snapshot = snapshot.copy(muted = muted)
+    }
+
+    private fun openTelecom(inbound: Boolean) {
+        val integration = NativeTelecomCall(this, inbound,
+            onEnd = {
+                ending = true
+                if (!finishing) runCatching { worker.execute { terminate("Call ended by Android") } }
+            },
+            onMute = { muted ->
+                if (!finishing) runCatching { worker.execute {
+                    systemMuted = muted
+                    applyMute()
+                } }
+            },
+            onSpeaker = { speaker ->
+                if (!finishing) runCatching { worker.execute {
+                    snapshot = snapshot.copy(speaker = speaker)
+                } }
+            })
+        telecom = integration
+        integration.open()
     }
 
     @Suppress("DEPRECATION")
@@ -150,6 +183,7 @@ class NativeCallService : Service() {
             api = client
             started = System.currentTimeMillis()
             direction = if (inbound) "USER_INITIATED" else "BUSINESS_INITIATED"
+            val ice = client.get("ice") // Verify current company authorization before Telecom registration.
             check(!ending)
             if (inbound) {
                 require(recipient.matches(Regex("[A-Za-z0-9._:+/=\\-]{5,256}")))
@@ -164,14 +198,17 @@ class NativeCallService : Service() {
                     event.optString("id") == recipient && event.optString("event") == "terminate"
                 }) { "Incoming call already ended" }
                 check(!ending)
-                client.post("claim", "callId" to recipient)
+                check(client.post("claim", "callId" to recipient).optBoolean("claimed"))
                 claimed = true
                 callId = recipient
-                configureAudio()
-                val peer = NativeCallMedia(this, client.get("ice"))
+                openTelecom(true)
+                check(!ending)
+                val peer = NativeCallMedia(this, ice)
                 media = peer
+                applyMute()
                 val sdp = peer.answer(match.getJSONObject("session").getString("sdp"))
                 check(!ending)
+                preAccepted = true // Request may reach Meta even if its response is lost.
                 client.post("pre_accept", "callId" to callId, "sdp" to sdp)
                 check(!ending)
                 client.post("accept", "callId" to callId, "sdp" to sdp)
@@ -180,9 +217,11 @@ class NativeCallService : Service() {
                 updatePhase("connecting", "Waiting for audio")
             } else {
                 require(recipient.matches(Regex("[1-9][0-9]{7,14}")))
-                configureAudio()
-                val peer = NativeCallMedia(this, client.get("ice"))
+                openTelecom(false)
+                check(!ending)
+                val peer = NativeCallMedia(this, ice)
                 media = peer
+                applyMute()
                 val sdp = peer.offer()
                 check(!ending)
                 // Server independently verifies Meta customer call permission.
@@ -239,7 +278,15 @@ class NativeCallService : Service() {
                     }
                 }
             }
-            if (answerApplied && peer.connected && snapshot.phase != "connected") updatePhase("connected", "Call connected")
+            if (answerApplied && peer.connected && snapshot.phase != "connected") {
+                try {
+                    telecom?.active()
+                    updatePhase("connected", "Call connected")
+                } catch (_: Exception) {
+                    terminate("Android Telecom could not activate call audio")
+                    return
+                }
+            }
             if (now - lastHeartbeat >= 20_000) {
                 client.post("heartbeat", "status" to "busy")
                 lastHeartbeat = now
@@ -255,7 +302,11 @@ class NativeCallService : Service() {
         if (finishing) return
         var finalMessage = message
         if (callId.isNotBlank() && claimed) {
-            try { api?.post("terminate", "callId" to callId) }
+            try {
+                if (direction == "USER_INITIATED" && !preAccepted)
+                    api?.post("release", "callId" to callId)
+                else api?.post("terminate", "callId" to callId)
+            }
             catch (error: Exception) {
                 if (error !is NativeCallApi.Failure || error.status != 409) {
                     runCatching { api?.post("release", "callId" to callId) }
@@ -272,6 +323,8 @@ class NativeCallService : Service() {
         finishing = true
         media?.close()
         media = null
+        telecom?.close()
+        telecom = null
         if (audioConfigured) {
             if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice()
             else audio.isSpeakerphoneOn = previousSpeaker
