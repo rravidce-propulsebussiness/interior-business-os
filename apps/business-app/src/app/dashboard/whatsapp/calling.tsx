@@ -920,7 +920,8 @@ export function WhatsAppCalling({
       if (hasAndroidBridge()) {
         const result = await androidCommand('notification_enable');
         setPushSubscribed(result.subscribed === true);
-        if (result.subscribed !== true) throw new Error('Android alerts were not enabled.');
+        if (result.subscribed !== true)
+          throw new Error('Android alerts were not enabled.');
         setNotice('Android call and message alerts are enabled.');
         return;
       }

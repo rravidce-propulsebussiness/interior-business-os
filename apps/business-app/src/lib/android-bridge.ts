@@ -16,7 +16,10 @@ export function hasAndroidBridge() {
 let serial = 0;
 const pending = new Map<
   string,
-  { resolve: (result: Record<string, unknown>) => void; reject: (error: Error) => void }
+  {
+    resolve: (result: Record<string, unknown>) => void;
+    reject: (error: Error) => void;
+  }
 >();
 
 export async function androidCommand(

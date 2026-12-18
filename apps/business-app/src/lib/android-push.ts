@@ -74,7 +74,9 @@ export async function sendAndroidPush(event: AndroidEvent) {
         } | null;
         if (
           response.status === 404 &&
-          body?.error?.details?.some((detail) => detail.errorCode === 'UNREGISTERED')
+          body?.error?.details?.some(
+            (detail) => detail.errorCode === 'UNREGISTERED',
+          )
         ) {
           await database
             .from('android_push_devices')

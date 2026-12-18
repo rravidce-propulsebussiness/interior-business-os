@@ -58,8 +58,7 @@ export async function androidPushAccessToken(credentials: Credentials) {
     access_token?: string;
     expires_in?: number;
   };
-  if (!response.ok || !result.access_token)
-    throw new Error('FCM_AUTH_FAILED');
+  if (!response.ok || !result.access_token) throw new Error('FCM_AUTH_FAILED');
   cached = {
     project: credentials.projectId,
     token: result.access_token,

@@ -53,6 +53,16 @@ jobs:
       - name: Build and lint both debug applications
         run: |
           gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" :twa:assembleDebug :hybrid:assembleDebug :twa:lintDebug :hybrid:lintDebug
+      - name: Verify debug APK signatures and 16 KiB ZIP alignment
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          for apk in twa/build/outputs/apk/debug/*.apk hybrid/build/outputs/apk/debug/*.apk; do
+            test -f "$apk"
+            "$tools/apksigner" verify --verbose --print-certs "$apk"
+            "$tools/zipalign" -c -P 16 -v 4 "$apk"
+            sha256sum "$apk"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: business-os-lite-debug
@@ -83,6 +93,22 @@ jobs:
           trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
           gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsVersionCode="$VERSION_CODE" :twa:assembleRelease :twa:bundleRelease :hybrid:assembleRelease :hybrid:bundleRelease
+      - name: Verify release APK signatures, alignment and bundle signatures
+        if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          for apk in twa/build/outputs/apk/release/*.apk hybrid/build/outputs/apk/release/*.apk; do
+            test -f "$apk"
+            "$tools/apksigner" verify --verbose --print-certs "$apk"
+            "$tools/zipalign" -c -P 16 -v 4 "$apk"
+            sha256sum "$apk"
+          done
+          for bundle in twa/build/outputs/bundle/release/*.aab hybrid/build/outputs/bundle/release/*.aab; do
+            test -f "$bundle"
+            jarsigner -verify "$bundle"
+            sha256sum "$bundle"
+          done
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
         with:

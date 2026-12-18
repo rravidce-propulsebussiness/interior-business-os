@@ -1,11 +1,11 @@
 # Business OS Android applications
 
-Two installable Android applications share the existing hosted Next.js application, authorization and database. No database migrations or changes to Meta call authorization are needed for the initial wrappers.
+Two installable Android applications share the existing hosted Next.js application, authorization and database. The Android device migration is required for hybrid notifications; Meta call authorization is unchanged.
 
-| Target | Package | Behavior |
-| --- | --- | --- |
-| Lite / TWA | `com.propulse.businessos.lite` | Chrome/compatible browser session, existing web push and WebRTC |
-| Hybrid | `com.propulse.businessos` | Origin-restricted Android WebView, runtime microphone permission, native file picker, authenticated HTTPS downloads, native phone dialer, connectivity retry |
+| Target     | Package                        | Behavior                                                                                                                                                     |
+| ---------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Lite / TWA | `com.propulse.businessos.lite` | Chrome/compatible browser session, existing web push and WebRTC                                                                                              |
+| Hybrid     | `com.propulse.businessos`      | Origin-restricted Android WebView, runtime microphone permission, native file picker, authenticated HTTPS downloads, native phone dialer, connectivity retry |
 
 Both use Android API 36 and require Android 8 or newer. Default origin is `https://sghomesinterior.in`; override using the bare HTTPS `businessOsOrigin` Gradle property or repository variable `BUSINESS_OS_ANDROID_ORIGIN`. Build from this directory with JDK 17, Gradle 8.13, Android SDK platform 36 and build-tools 35.0.0:
 
@@ -35,7 +35,6 @@ Set repository variables FCM_ANDROID_APP_ID, FCM_ANDROID_PROJECT_ID, FCM_ANDROID
 ## Native calling (hybrid)
 
 The hybrid call controls now use the Android WebRTC SDK and a microphone foreground service, while Lite and ordinary browsers retain their existing browser WebRTC path. The service calls the same permission-checked signaling API, gets a short-lived ICE configuration, negotiates audio-only non-trickle SDP, claims incoming calls, polls for remote answers and termination, sends agent presence, and releases media on completion. The foreground notification includes an End Call control; the web page can show native status and mute/speaker controls. Incoming alerts still require an explicit user tap and a fresh authorized call lookup. Native calls are not started automatically by push or on boot. Test real incoming/outgoing calls, media, screen lock, app switching, device audio routing, remote hangup, and authorization on physical devices. Android Telecom is integrated using Core-Telecom for accepted incoming and user-initiated outgoing calls. The app is not a default SIM dialer. System audio endpoints, mute, and disconnect events are linked to the native call service. Incoming push alerts remain notification-based until the agent explicitly answers; no push can silently start microphone capture. Hold is not advertised, and simultaneous calls are not supported.
-
 
 ## Provider sign-in configuration
 
