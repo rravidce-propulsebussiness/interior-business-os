@@ -93,22 +93,23 @@ function errorText(error: unknown) {
     : 'WhatsApp calling could not complete the action.';
 }
 async function waitForIce(peer: RTCPeerConnection) {
-  const hasUsableCandidate = () =>
-    /^a=candidate:.*\\btyp (?:srflx|relay)\\b/im.test(
-      peer.localDescription?.sdp ?? '',
-    );
+  const sdpHasUsableCandidate = () => {
+    const sdp = peer.localDescription?.sdp ?? '';
+    return sdp.includes(' typ srflx ') || sdp.includes(' typ relay ');
+  };
   const error = () =>
     new Error(
       'Could not gather a usable network candidate. Check that TURN is reachable on this network.',
     );
 
   if (peer.iceGatheringState === 'complete') {
-    if (hasUsableCandidate()) return;
+    if (sdpHasUsableCandidate()) return;
     throw error();
   }
 
   await new Promise<void>((resolve, reject) => {
     let settled = false;
+    let usableCandidateSeen = false;
     const cleanup = () => {
       window.clearTimeout(timeout);
       peer.removeEventListener('icegatheringstatechange', check);
@@ -118,7 +119,7 @@ async function waitForIce(peer: RTCPeerConnection) {
       if (settled) return;
       settled = true;
       cleanup();
-      if (hasUsableCandidate()) resolve();
+      if (usableCandidateSeen || sdpHasUsableCandidate()) resolve();
       else reject(error());
     };
     const timeout = window.setTimeout(finish, 15000);
@@ -126,17 +127,17 @@ async function waitForIce(peer: RTCPeerConnection) {
       if (peer.iceGatheringState === 'complete') finish();
     }
     function candidate(event: RTCPeerConnectionIceEvent) {
-      // Android cellular networks can keep gathering because one configured
-      // transport is unreachable. A relay candidate is sufficient for Meta's
-      // non-trickle SDP, so do not abort an otherwise valid call.
-      if (/\\btyp relay\\b/i.test(event.candidate?.candidate ?? '')) finish();
+      const type = event.candidate?.type;
+      if (type === 'srflx' || type === 'relay') usableCandidateSeen = true;
+      // A relay candidate is sufficient for Meta's non-trickle SDP. Do not
+      // wait for blocked transports to time out on Android cellular networks.
+      if (type === 'relay') finish();
     }
     peer.addEventListener('icegatheringstatechange', check);
     peer.addEventListener('icecandidate', candidate);
     check();
   });
 }
-
 function applicationServerKey(value: string) {
   const padded = `${value}${'='.repeat((4 - (value.length % 4)) % 4)}`;
   const bytes = window.atob(padded.replace(/-/g, '+').replace(/_/g, '/'));
@@ -492,7 +493,10 @@ export function WhatsAppCalling({
       };
       if (!Array.isArray(ice.iceServers) || ice.iceServers.length === 0)
         throw new Error('WebRTC network configuration is not available.');
-      peer = new RTCPeerConnection({ iceServers: ice.iceServers });
+      peer = new RTCPeerConnection({
+        iceServers: ice.iceServers,
+        iceTransportPolicy: ice.relayConfigured === true ? 'relay' : 'all',
+      });
       setRelayConfigured(ice.relayConfigured === true);
     } catch (error) {
       stream.getTracks().forEach((track) => track.stop());
