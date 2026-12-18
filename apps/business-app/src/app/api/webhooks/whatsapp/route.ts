@@ -205,8 +205,7 @@ export async function POST(request: Request) {
           const waId = String(message.from ?? "");
           const messageId = String(message.id ?? "");
           const interactive = message.interactive as
-            | Record<string, Record<string, unknown> | undefined>
-            | undefined;
+            Record<string, Record<string, unknown> | undefined> | undefined;
           // Menu choices arrive as text ("2") or as a tapped list/button id.
           const messageText = String(
             (message.text as Record<string, unknown> | undefined)?.body ??
