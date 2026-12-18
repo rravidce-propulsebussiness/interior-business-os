@@ -1468,7 +1468,8 @@ export function WhatsAppCalling({
               </div>
               {pushConfigured === false && (
                 <p className="mt-2 text-xs text-amber-800">
-                  The server must configure push delivery before agents can subscribe.
+                  The server must configure push delivery before agents can
+                  subscribe.
                 </p>
               )}
             </div>
