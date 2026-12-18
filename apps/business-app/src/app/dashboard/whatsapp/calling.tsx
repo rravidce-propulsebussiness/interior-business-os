@@ -516,15 +516,20 @@ export function WhatsAppCalling({
       }
     };
     peer.onconnectionstatechange = () => {
-      if (peer.connectionState === 'failed')
-        setNotice(
-          'Audio connection failed. A TURN relay may be required on this network.',
-        );
+      if (peer.connectionState !== 'failed') return;
+      const callId = activeCallRef.current;
+      if (callId) {
+        // A failed peer connection is terminal. Release the Meta call
+        // immediately so the business number does not remain busy.
+        void post({ action: 'terminate', callId }).catch(() => undefined);
+      }
+      setNotice('Audio connection failed. The WhatsApp call was ended.');
+      closeMedia();
     };
     streamRef.current = stream;
     peerRef.current = peer;
     return peer;
-  }, [get]);
+  }, [closeMedia, get, post]);
 
   const poll = useCallback(async () => {
     if (!connectionId || !canManage) return;
@@ -1165,24 +1170,32 @@ export function WhatsAppCalling({
               {permissionError && (
                 <p className="mt-1 text-xs text-red-700">{permissionError}</p>
               )}
-              <label className="mt-3 block text-xs font-medium text-stone-600">
-                Approved template for requests outside 24 hours
-                <select
-                  className={`${field} mt-1`}
-                  value={selectedTemplate}
-                  onChange={(event) => setSelectedTemplate(event.target.value)}
-                >
-                  <option value="">No approved template available</option>
-                  {permissionTemplates.map((template) => (
-                    <option
-                      key={`${template.id ?? template.name}-${template.language}`}
-                      value={`${template.name}|${template.language}`}
-                    >
-                      {template.name} · {template.language}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              {canStartWhatsAppCall(permission) ? (
+                <p className="mt-3 text-xs font-medium text-emerald-700">
+                  Call approved by Meta. No permission template is required.
+                </p>
+              ) : (
+                <label className="mt-3 block text-xs font-medium text-stone-600">
+                  Approved template for permission requests outside 24 hours
+                  <select
+                    className={`${field} mt-1`}
+                    value={selectedTemplate}
+                    onChange={(event) =>
+                      setSelectedTemplate(event.target.value)
+                    }
+                  >
+                    <option value="">No approved template available</option>
+                    {permissionTemplates.map((template) => (
+                      <option
+                        key={`${template.id ?? template.name}-${template.language}`}
+                        value={`${template.name}|${template.language}`}
+                      >
+                        {template.name} · {template.language}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   className={button}
@@ -1191,21 +1204,23 @@ export function WhatsAppCalling({
                 >
                   Check permission
                 </button>
-                <button
-                  className={button}
-                  disabled={
-                    busy ||
-                    !isWhatsAppCallingEnabled(settings?.status) ||
-                    permissionFor !== selectedWaId ||
-                    !metaCallActionAllowed(
-                      permission,
-                      'send_call_permission_request',
-                    )
-                  }
-                  onClick={() => void requestPermission()}
-                >
-                  Request permission
-                </button>
+                {!canStartWhatsAppCall(permission) && (
+                  <button
+                    className={button}
+                    disabled={
+                      busy ||
+                      !isWhatsAppCallingEnabled(settings?.status) ||
+                      permissionFor !== selectedWaId ||
+                      !metaCallActionAllowed(
+                        permission,
+                        'send_call_permission_request',
+                      )
+                    }
+                    onClick={() => void requestPermission()}
+                  >
+                    Request permission
+                  </button>
+                )}
                 <button
                   className={primary}
                   disabled={
