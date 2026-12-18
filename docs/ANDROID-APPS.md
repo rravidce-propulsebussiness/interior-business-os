@@ -1,0 +1,29 @@
+# Business OS Android applications
+
+Two installable Android applications share the existing hosted Next.js application, authorization and database. No database migrations or changes to Meta call authorization are needed for the initial wrappers.
+
+| Target | Package | Behavior |
+| --- | --- | --- |
+| Lite / TWA | `com.propulse.businessos.lite` | Chrome/compatible browser session, existing web push and WebRTC |
+| Hybrid | `com.propulse.businessos` | Origin-restricted Android WebView, runtime microphone permission, native file picker, authenticated HTTPS downloads, native phone dialer, connectivity retry |
+
+Both use Android API 36 and require Android 8 or newer. Default origin is `https://sghomesinterior.in`; override using the bare HTTPS `businessOsOrigin` Gradle property or repository variable `BUSINESS_OS_ANDROID_ORIGIN`. Build from this directory with JDK 17, Gradle 8.13, Android SDK platform 36 and build-tools 35.0.0:
+
+```sh
+cd apps/android-app
+gradle :twa:assembleDebug :hybrid:assembleDebug :twa:lintDebug :hybrid:lintDebug
+```
+
+The Android APKs GitHub Actions workflow builds and uploads separate debug APKs on a PR touching the Android project. Debug APKs are for device testing, not distribution. Build signed APKs and AABs from main with the manual release input and a monotonically increasing version code. Configure GitHub Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Keep the release key protected and backed up. Do not commit keystores or credentials. If enabling Play App Signing, configure the app-signing certificate in addition to the upload certificate as needed.
+
+## Trusted Web Activity
+
+Configure Hostinger's existing server-side `APP_ORIGIN` and `ANDROID_TWA_SHA256_FINGERPRINTS` (comma-separated colon-delimited SHA-256 signing certificates of the Lite APK, not fingerprints of arbitrary debug builds). Redeploy and check that `/.well-known/assetlinks.json` returns JSON over HTTPS with no redirect. It fails closed without a valid fingerprint and must not be published on unrelated tenant domains. Until Digital Asset Links verifies the installed app, the browser will show its Custom Tab UI rather than a verified full-screen TWA.
+
+Existing web push requires the current VAPID configuration, notification permission and browser support. The browser controls notification delivery and background media lifetime.
+
+## Hybrid scope and release gates
+
+The hybrid wrapper uses existing browser WebRTC signaling and media, not a standalone native WebRTC or Telecom implementation. Meta permissions remain enforced by the website and API. Normal `tel:` links open the device dialer without requesting call-log or direct-call privileges. OAuth provider login opens a secure browser session; it does not silently transfer cookies to the WebView. Use password login in the hybrid app for now. Native Firebase token registration, background incoming call alerts, Android Telecom integration, native media, camera capture and cross-session OAuth handoff require further integration. Browser Web Push is not assumed to work in Android WebView. Blob URLs and cross-origin downloads are not supported by the native downloader.
+
+Before a production release, test on physical Android devices: signed Lite verification and browser fallback; password login and company switching; existing web push on Lite; normal dialer; incoming and outgoing WhatsApp audio with permission allowed and denied; Bluetooth/speaker and interruptions; app lifecycle/lock-screen behavior; invoice and BOQ downloads; file uploads; offline retry; and tenant isolation. Do not advertise native background calling or FCM delivery until implemented and verified. Backend/website updates are delivered from the existing origin; Android permission or shell changes require a new APK.
