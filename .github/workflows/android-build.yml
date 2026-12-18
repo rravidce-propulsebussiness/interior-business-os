@@ -26,6 +26,38 @@ permissions:
   contents: read
 
 jobs:
+  android-format:
+    name: Android integration formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Report exact formatter changes
+        run: |
+          set -euo pipefail
+          files=(
+            apps/business-app/src/app/api/whatsapp/calling/android-push/route.ts
+            apps/business-app/src/app/auth/android/start/route.ts
+            apps/business-app/src/app/auth/android/callback/route.ts
+            apps/business-app/src/app/dashboard/whatsapp/calling.tsx
+            apps/business-app/src/app/dashboard/whatsapp/hub.tsx
+            apps/business-app/src/app/dashboard/whatsapp/page.tsx
+            apps/business-app/src/app/.well-known/assetlinks.json/route.ts
+            apps/business-app/src/app/.well-known/assetlinks.json/route.test.ts
+            apps/business-app/src/lib/android-bridge.ts
+            apps/business-app/src/lib/android-push-config.ts
+            apps/business-app/src/lib/android-push.ts
+            apps/business-app/src/lib/whatsapp-call-push.ts
+            docs/ANDROID-APPS.md
+          )
+          pnpm exec prettier --write "${files[@]}"
+          git --no-pager diff --exit-code -- "${files[@]}"
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -83,6 +115,10 @@ jobs:
           VERSION_CODE: ${{ inputs.version_code }}
         run: |
           set -euo pipefail
+          test -n "$FCM_ANDROID_APP_ID"
+          test -n "$FCM_ANDROID_PROJECT_ID"
+          test -n "$FCM_ANDROID_SENDER_ID"
+          test -n "$FCM_ANDROID_API_KEY"
           test -n "$KEYSTORE_BASE64"
           test -n "$ANDROID_KEYSTORE_PASSWORD"
           test -n "$ANDROID_KEY_ALIAS"
