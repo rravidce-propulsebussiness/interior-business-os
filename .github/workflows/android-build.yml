@@ -116,6 +116,31 @@ jobs:
             "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 "$apk"
             unzip -tq "$module/build/outputs/bundle/release/$module-release.aab"
           done
+      - name: Prepare offline signing inputs
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          mkdir -p offline
+          for module in twa hybrid; do
+            cp "$module/build/outputs/apk/release/$module-release-unsigned.apk" offline/
+            cp "$module/build/outputs/bundle/release/$module-release.aab" offline/
+          done
+          # Include the open-source Android signing library used by this Gradle build.
+          lib=$(find "${GRADLE_USER_HOME:-$HOME/.gradle}/caches/modules-2/files-2.1/com.android.tools.build/apksig" -type f -name 'apksig-[0-9]*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | sort -V | tail -1)
+          test -s "$lib"
+          echo "$(basename "$(dirname "$lib")")  $lib" | sha1sum -c -
+          cp "$lib" offline/apksig.jar
+          cp /usr/share/common-licenses/Apache-2.0 offline/LICENSE-apksig.txt
+          echo "Android Open Source Project - $(basename "$lib")" > offline/NOTICE.txt
+          cd offline
+          sha256sum *.apk *.aab *.jar | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: business-os-unsigned-offline
+          path: apps/android-app/offline/
+          retention-days: 7
+          if-no-files-found: error
       - name: Build signed APKs and Play bundles
         if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
         env:
