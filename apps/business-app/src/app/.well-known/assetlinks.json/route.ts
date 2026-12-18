@@ -17,31 +17,43 @@ export function GET(request: Request) {
   if (request.headers.get('host')?.toLowerCase() !== host)
     return new Response(null, { status: 404 });
 
-  const fingerprints = [
-    ...new Set(
-      (process.env.ANDROID_TWA_SHA256_FINGERPRINTS ?? '')
-        .split(',')
-        .map((entry) => entry.trim().toUpperCase())
-        .filter(Boolean),
-    ),
-  ];
-  if (
-    fingerprints.length === 0 ||
-    fingerprints.some((entry) => !fingerprintPattern.test(entry))
-  )
-    return new Response(null, { status: 404 });
-
-  return Response.json(
-    [
+  const statements = [
+    {
+      packageName: 'com.propulse.businessos.lite',
+      value: process.env.ANDROID_TWA_SHA256_FINGERPRINTS,
+    },
+    {
+      packageName: 'com.propulse.businessos',
+      value: process.env.ANDROID_HYBRID_SHA256_FINGERPRINTS,
+    },
+  ].flatMap(({ packageName, value }) => {
+    const fingerprints = [
+      ...new Set(
+        (value ?? '')
+          .split(',')
+          .map((entry) => entry.trim().toUpperCase())
+          .filter(Boolean),
+      ),
+    ];
+    if (
+      fingerprints.length === 0 ||
+      fingerprints.some((entry) => !fingerprintPattern.test(entry))
+    )
+      return [];
+    return [
       {
         relation: ['delegate_permission/common.handle_all_urls'],
         target: {
           namespace: 'android_app',
-          package_name: 'com.propulse.businessos.lite',
+          package_name: packageName,
           sha256_cert_fingerprints: fingerprints,
         },
       },
-    ],
-    { headers: { 'Cache-Control': 'public, max-age=300' } },
-  );
+    ];
+  });
+  if (!statements.length) return new Response(null, { status: 404 });
+
+  return Response.json(statements, {
+    headers: { 'Cache-Control': 'public, max-age=300' },
+  });
 }

@@ -11,12 +11,14 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe('Android Digital Asset Links', () => {
   it('fails closed without a valid signing certificate', () => {
+    vi.stubEnv('ANDROID_HYBRID_SHA256_FINGERPRINTS', '');
     vi.stubEnv('APP_ORIGIN', 'https://sghomesinterior.in');
     vi.stubEnv('ANDROID_TWA_SHA256_FINGERPRINTS', 'invalid');
     expect(GET(request()).status).toBe(404);
   });
 
   it('publishes only the configured Lite package on the central host', async () => {
+    vi.stubEnv('ANDROID_HYBRID_SHA256_FINGERPRINTS', '');
     vi.stubEnv('APP_ORIGIN', 'https://sghomesinterior.in');
     vi.stubEnv('ANDROID_TWA_SHA256_FINGERPRINTS', fingerprint);
     expect(GET(request('other.sghomesinterior.in')).status).toBe(404);
@@ -28,6 +30,21 @@ describe('Android Digital Asset Links', () => {
         target: {
           namespace: 'android_app',
           package_name: 'com.propulse.businessos.lite',
+          sha256_cert_fingerprints: [fingerprint],
+        },
+      },
+    ]);
+  });
+  it('publishes a separate hybrid app-link statement', async () => {
+    vi.stubEnv('APP_ORIGIN', 'https://sghomesinterior.in');
+    vi.stubEnv('ANDROID_TWA_SHA256_FINGERPRINTS', '');
+    vi.stubEnv('ANDROID_HYBRID_SHA256_FINGERPRINTS', fingerprint);
+    expect(await GET(request()).json()).toEqual([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: 'com.propulse.businessos',
           sha256_cert_fingerprints: [fingerprint],
         },
       },

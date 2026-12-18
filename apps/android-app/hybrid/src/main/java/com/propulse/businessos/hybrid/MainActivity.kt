@@ -128,14 +128,8 @@ class MainActivity : Activity() {
                 if (!request.isForMainFrame) return false
                 val uri = request.url
                 if (trusted(uri)) {
-                    // OAuth PKCE must start in the browser, not in the WebView.
                     if (uri.path == "/auth/google" || uri.path == "/auth/propulse") {
-                        AlertDialog.Builder(this@MainActivity)
-                            .setTitle("Continue in browser")
-                            .setMessage("Provider sign-in uses your secure browser session. Use the browser for this session, or sign into the Android app with your email and password.")
-                            .setPositiveButton("Continue") { _, _ -> openBrowser(uri) }
-                            .setNegativeButton("Cancel", null)
-                            .show()
+                        if (request.hasGesture()) startProviderSignIn(uri)
                         return true
                     }
                     return false
@@ -229,13 +223,14 @@ class MainActivity : Activity() {
             }
         }
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
-            web.loadUrl(origin.toString() + (BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) ?: "/dashboard"))
+            if (!consumeProviderCallback(intent)) web.loadUrl(origin.toString() + (BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) ?: "/dashboard"))
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (consumeProviderCallback(intent)) return
         BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path"))?.let {
             // Do not interrupt a live WebRTC call by replacing its page.
             if (web.url?.contains("/dashboard/whatsapp") == true) {
@@ -244,6 +239,82 @@ class MainActivity : Activity() {
                     .setNegativeButton("Stay here", null).show()
             } else web.loadUrl(origin.toString() + it)
         }
+    }
+
+    private fun startProviderSignIn(uri: Uri) {
+        val provider = if (uri.path == "/auth/google") "google" else "propulse"
+        val audience = if (uri.getQueryParameter("audience") == "client") "client" else "business"
+        val endpoint = origin.toString() + "/auth/android/start"
+        val cookies = CookieManager.getInstance()
+        val cookie = cookies.getCookie(endpoint)
+        Thread {
+            val result = runCatching {
+                val connection = URL(endpoint).openConnection() as HttpURLConnection
+                try {
+                    connection.instanceFollowRedirects = false
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 15000
+                    connection.requestMethod = "POST"
+                    connection.doOutput = true
+                    connection.setRequestProperty("Origin", origin.toString())
+                    connection.setRequestProperty("Content-Type", "application/json")
+                    if (!cookie.isNullOrBlank()) connection.setRequestProperty("Cookie", cookie)
+                    connection.outputStream.use {
+                        it.write(JSONObject().put("provider", provider).toString().toByteArray(Charsets.UTF_8))
+                    }
+                    check(connection.responseCode == 200)
+                    val target = Uri.parse(JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).getString("url"))
+                    check(target.scheme == "https" && target.host != null && target.userInfo == null)
+                    val values = connection.headerFields.entries
+                        .filter { it.key?.equals("Set-Cookie", true) == true }
+                        .flatMap { it.value }
+                    check(values.isNotEmpty())
+                    Pair(target, values)
+                } finally { connection.disconnect() }
+            }
+            runOnUiThread {
+                result.onSuccess { (target, values) ->
+                    var remaining = values.size
+                    var stored = true
+                    values.forEach { value ->
+                        cookies.setCookie(endpoint, value) { success ->
+                            stored = stored && success
+                            remaining -= 1
+                            if (remaining == 0) {
+                                if (stored) {
+                                    cookies.flush()
+                                    getSharedPreferences("oauth", MODE_PRIVATE).edit()
+                                        .putLong("pending", System.currentTimeMillis())
+                                        .putString("audience", audience).apply()
+                                    openBrowser(target)
+                                } else Toast.makeText(this, "Could not save secure sign-in state.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }.onFailure {
+                    Toast.makeText(this, "Provider sign-in could not start. Check configuration or use password login.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun consumeProviderCallback(intent: Intent): Boolean {
+        val uri = intent.data ?: return false
+        if (!trusted(uri) || uri.path != "/auth/android/callback") return false
+        val prefs = getSharedPreferences("oauth", MODE_PRIVATE)
+        val age = System.currentTimeMillis() - prefs.getLong("pending", 0)
+        val audience = prefs.getString("audience", "business")
+        prefs.edit().clear().apply()
+        val code = uri.getQueryParameter("code")
+        if (age !in 0..600_000 || code.isNullOrBlank() || code.length > 1024) {
+            Toast.makeText(this, "Sign-in expired or cancelled. Please retry.", Toast.LENGTH_LONG).show()
+            web.loadUrl(origin.toString() + if (audience == "client") "/client/login" else "/login")
+            return true
+        }
+        val callback = origin.buildUpon().path("/auth/callback").appendQueryParameter("code", code)
+        if (audience == "client") callback.appendQueryParameter("audience", "client")
+        web.loadUrl(callback.build().toString())
+        return true
     }
 
     private fun disableLocalAlerts() {

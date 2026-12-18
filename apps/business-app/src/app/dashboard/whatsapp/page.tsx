@@ -87,7 +87,7 @@ export default async function WhatsAppPage({
     <main id="main-content" tabIndex={-1}>
       <WhatsAppHub
         key={services.context.organizationId}
-        initialConnectionId={query.connectionId}
+        initialConnectionId={query.connectionId ?? ''}
         initialTab={
           query.tab === 'settings'
             ? 'settings'
