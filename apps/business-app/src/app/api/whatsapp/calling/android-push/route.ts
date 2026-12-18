@@ -13,7 +13,11 @@ export const dynamic = 'force-dynamic';
 const payload = z
   .object({
     action: z.enum(['subscribe', 'unsubscribe', 'status']),
-    token: z.string().min(20).max(4096).regex(/^[A-Za-z0-9:_-]+$/),
+    token: z
+      .string()
+      .min(20)
+      .max(4096)
+      .regex(/^[A-Za-z0-9:_-]+$/),
   })
   .strict();
 
