@@ -11322,7 +11322,7 @@ export interface Database {
         };
         Relationships: [
           {
-            foreignKeyName: 'whatsapp_call_push_subscriptions_organization_id_connection_id_fkey';
+            foreignKeyName: 'whatsapp_call_push_subscripti_organization_id_connection_i_fkey';
             columns: ['organization_id', 'connection_id'];
             isOneToOne: false;
             referencedRelation: 'whatsapp_business_connections';
