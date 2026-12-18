@@ -34,6 +34,10 @@ insert into public.meta_lead_forms(id,organization_id,page_row_id,page_id,form_i
 insert into private.construction_quote_packages(organization_id,name,code,rate_per_sqft,created_by)
  values(:'org','Meta Test Standard','METASTD',1650,:'owner'),
        (:'org','Meta Test Premium','METAPRM',2100,:'owner');
+insert into private.quotation_packages(
+  organization_id,industry_key,name,code,pricing_basis,base_price,currency,created_by
+) values(:'org','interior','Meta Test Interiors','METAINT','per_sqft',1100,'INR',:'owner');
+
 
 -- Browser roles can neither read tokens nor forge leads.
 set local role authenticated;
@@ -130,11 +134,13 @@ select private.meta_lead_assert(
  (:'quotation'::jsonb->>'action')='send_quote'
  and (:'quotation'::jsonb->>'lead_name')='Asha Rao'
  and (:'quotation'::jsonb->>'project_size')='1,800 sq ft'
- and (:'quotation'::jsonb->'packages') @> '[{"name":"Meta Test Standard","rate_per_sqft":1650}]'
+ and (:'quotation'::jsonb->>'service')='interiors'
+ and (:'quotation'::jsonb->'packages') @> '[{"name":"Meta Test Interiors","rate_per_sqft":1100}]'
+ and not (:'quotation'::jsonb->'packages') @> '[{"name":"Meta Test Standard"}]'
  and (select whatsapp_status='confirmed' and confirmed_at is not null from public.meta_lead_events where leadgen_id='300000000000001')
  and exists(select 1 from public.lead_activities where lead_id=(:'first'::jsonb->>'lead_id')::uuid
    and body='Lead confirmed their form details on WhatsApp'),
- 'area confirmation returns quotation packages and preserves confirmation history');
+ 'area confirmation returns applicable interior packages and preserves confirmation history');
 select private.meta_lead_assert(:'second_area','area confirmation is consumed once');
 
 set local role service_role;
@@ -159,10 +165,28 @@ select private.meta_lead_assert(
    and body like '%My flat is 1200 sqft not 1800%'),
  'a correction is logged on the lead for a person to follow up');
 
+-- A new form with no classification asks for service and uses an exact submitted floor count.
+set local role service_role;
+select public.meta_lead_ingest(:'org',:'form','300000000000006',
+ '{"name":"New construction enquiry","phone":"+919000000006","wa_id":"919000000006","notes":"City: Hyderabad\nNo of floors: G+1\nBudget: Pending"}'
+) as unclassified \gset
+select public.meta_lead_confirmation_logged(:'org','300000000000006',:'wa',true,null);
+select public.meta_lead_reply(:'org',:'wa','919000000006','YES') as choose_service \gset
+select public.meta_lead_reply(:'org',:'wa','919000000006','lead_service:construction') as construction_reply \gset
+select public.meta_lead_reply(:'org',:'wa','919000000006','area:length_width') as dimensions \gset
+reset role;
+select private.meta_lead_assert(
+ (:'choose_service'::jsonb->>'action')='ask_service'
+ and (:'construction_reply'::jsonb->>'action')='ask_area_method'
+ and (:'dimensions'::jsonb->>'floor_count')::integer=2
+ and (select service_type='Construction' and requirements->>'floors'='2'
+      from public.leads where id=(:'unclassified'::jsonb->>'lead_id')::uuid),
+ 'unclassified leads choose a service and G+1 reaches the measurement flow as two floors');
+
 -- Confirmation-only forms must not start the quotation measurement flow.
 update public.meta_lead_forms set quote_enabled=false where id=:'form';
 set local role service_role;
-select public.meta_lead_ingest(:'org',:'form','300000000000005','{"name":"Confirmation Only","phone":"+919000000005","wa_id":"919000000005"}') as no_quote \gset
+select public.meta_lead_ingest(:'org',:'form','300000000000005','{"name":"Confirmation Only","phone":"+919000000005","wa_id":"919000000005","service_type":"Interiors"}') as no_quote \gset
 select public.meta_lead_confirmation_logged(:'org','300000000000005',:'wa',true,null);
 select public.meta_lead_reply(:'org',:'wa','919000000005','YES') as no_quote_reply \gset
 select public.meta_lead_reply(:'org',:'wa','919000000005','YES') is null as no_quote_repeat \gset
