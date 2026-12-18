@@ -1,6 +1,7 @@
 import 'server-only';
 
 import webpush from 'web-push';
+import { sendAndroidPush } from './android-push';
 import { createOwnerProvisioningDatabase } from '@business-os/database/server';
 import { isAllowedPushEndpoint } from './whatsapp-call-push-policy';
 
@@ -45,7 +46,7 @@ function pushTopic(value: string) {
   return value.replace(/[^A-Za-z0-9_-]/g, '').slice(-32) || 'whatsapp';
 }
 
-async function sendWhatsAppPush({
+async function sendBrowserPush({
   organizationId,
   title,
   body,
@@ -155,6 +156,19 @@ async function sendWhatsAppPush({
     }),
   );
   return { sent, configured: true };
+}
+
+async function sendWhatsAppPush(event: WhatsAppPush) {
+  const [browser, android] = await Promise.allSettled([
+    sendBrowserPush(event),
+    sendAndroidPush(event),
+  ]);
+  return {
+    sent:
+      (browser.status === 'fulfilled' ? browser.value.sent : 0) +
+      (android.status === 'fulfilled' ? android.value : 0),
+    configured: browser.status === 'fulfilled' && browser.value.configured,
+  };
 }
 
 export async function sendIncomingCallPushes({

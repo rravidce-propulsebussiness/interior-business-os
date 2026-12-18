@@ -453,11 +453,13 @@ export function WhatsAppHub({
   canManage,
   settingsPanel,
   initialTab = 'inbox',
+  initialConnectionId,
 }: {
   connections: Connection[];
   canManage: boolean;
   settingsPanel?: ReactNode;
   initialTab?: Tab;
+  initialConnectionId?: string;
 }) {
   // Disconnected rows are kept for message history but are not offered as
   // live numbers; fall back to them only when nothing is connected.
@@ -478,7 +480,11 @@ export function WhatsAppHub({
       document.body.style.overflow = previous;
     };
   }, []);
-  const [connectionId, setConnectionId] = useState(connections[0]?.id ?? '');
+  const [connectionId, setConnectionId] = useState(
+    connections.find((item) => item.id === initialConnectionId)?.id ??
+      connections[0]?.id ??
+      '',
+  );
   const [callTarget, setCallTarget] = useState('');
   const [callInProgress, setCallInProgress] = useState(false);
   const [templates, setTemplates] = useState<Template[]>([]);

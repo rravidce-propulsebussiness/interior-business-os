@@ -33,6 +33,10 @@ jobs:
       run:
         working-directory: apps/android-app
     env:
+      FCM_ANDROID_APP_ID: ${{ vars.FCM_ANDROID_APP_ID }}
+      FCM_ANDROID_PROJECT_ID: ${{ vars.FCM_ANDROID_PROJECT_ID }}
+      FCM_ANDROID_SENDER_ID: ${{ vars.FCM_ANDROID_SENDER_ID }}
+      FCM_ANDROID_API_KEY: ${{ vars.FCM_ANDROID_API_KEY }}
       BUSINESS_OS_ANDROID_ORIGIN: ${{ vars.BUSINESS_OS_ANDROID_ORIGIN || 'https://sghomesinterior.in' }}
     steps:
       - uses: actions/checkout@v4
@@ -40,10 +44,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install required packages using runner Android SDK
-        run: |
-          sdkmanager --list_installed
-          sdkmanager --install 'platforms;android-36' 'build-tools;35.0.0'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'

@@ -12,6 +12,7 @@ import {
   type MetaCallPermission,
 } from '@/lib/whatsapp-calling-permission';
 import { requestWhatsAppMicrophone } from '@/lib/whatsapp-call-media';
+import { androidCommand, hasAndroidBridge } from '@/lib/android-bridge';
 
 type Calling = {
   status?: string;
@@ -368,6 +369,12 @@ export function WhatsAppCalling({
 
   const refreshPush = useCallback(async () => {
     if (!canManage) return;
+    if (hasAndroidBridge()) {
+      const result = await androidCommand('notification_status');
+      setPushConfigured(result.configured === true);
+      setPushSubscribed(result.subscribed === true);
+      return;
+    }
     const response = await fetch('/api/whatsapp/calling/push', {
       cache: 'no-store',
     });
@@ -833,6 +840,13 @@ export function WhatsAppCalling({
   async function enablePush() {
     setBusy(true);
     try {
+      if (hasAndroidBridge()) {
+        const result = await androidCommand('notification_enable');
+        setPushSubscribed(result.subscribed === true);
+        if (result.subscribed !== true) throw new Error('Android alerts were not enabled.');
+        setNotice('Android call and message alerts are enabled.');
+        return;
+      }
       if (!pushConfigured || !pushPublicKey)
         throw new Error(
           'Call alerts are not configured on the server. Add the VAPID keys first.',
@@ -884,6 +898,12 @@ export function WhatsAppCalling({
   async function disablePush() {
     setBusy(true);
     try {
+      if (hasAndroidBridge()) {
+        await androidCommand('notification_disable');
+        setPushSubscribed(false);
+        setNotice('Android alerts are disabled.');
+        return;
+      }
       const registration = await navigator.serviceWorker.getRegistration(
         '/whatsapp-call-sw.js',
       );
@@ -1358,7 +1378,7 @@ export function WhatsAppCalling({
               </div>
               {pushConfigured === false && (
                 <p className="mt-2 text-xs text-amber-800">
-                  Server VAPID keys are required before agents can subscribe.
+                  The server must configure push delivery before agents can subscribe.
                 </p>
               )}
             </div>
