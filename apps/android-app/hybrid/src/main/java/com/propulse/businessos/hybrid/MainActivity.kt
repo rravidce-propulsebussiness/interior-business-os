@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
     private var microphoneRequest: PermissionRequest? = null
     private var pendingDownload: String? = null
     private var notificationPermissionReply: ((Boolean) -> Unit)? = null
+    private var callPermissionReply: ((Boolean) -> Unit)? = null
 
     private fun trusted(uri: Uri?): Boolean = uri != null &&
         uri.scheme.equals("https", ignoreCase = true) &&
@@ -328,6 +329,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun disableLocalAlerts() {
+        runCatching { NativeCallService.command(this, "native_call_end") }
         getSharedPreferences("alerts", MODE_PRIVATE).edit().clear().apply()
         if (FirebaseApp.getApps(this).isNotEmpty()) {
             FirebaseMessaging.getInstance().isAutoInitEnabled = false
@@ -343,6 +345,10 @@ class MainActivity : ComponentActivity() {
             runCatching { reply.postMessage(data.put("id", id).toString()) }
         }
         val action = request.optString("action")
+        if (action.startsWith("native_call_")) {
+            handleCallCommand(request, action, ::respond)
+            return
+        }
         if (action !in setOf("notification_status", "notification_enable", "notification_disable")) {
             respond(JSONObject().put("error", "Unsupported Android action"))
             return
@@ -408,6 +414,50 @@ class MainActivity : ComponentActivity() {
         } else register()
     }
 
+    private fun handleCallCommand(request: JSONObject, action: String, respond: (JSONObject) -> Unit) {
+        if (!trusted(Uri.parse(web.url.orEmpty())) || Uri.parse(web.url.orEmpty()).path?.contains("/dashboard/whatsapp") != true) {
+            respond(JSONObject().put("error", "Open WhatsApp Calling first"))
+            return
+        }
+        if (action == "native_call_status") {
+            respond(NativeCallService.snapshot.json())
+            return
+        }
+        if (action in setOf("native_call_end", "native_call_mute", "native_call_speaker")) {
+            respond(runCatching { NativeCallService.command(this, action) }
+                .getOrElse { JSONObject().put("error", "Call control unavailable") })
+            return
+        }
+        if (action !in setOf("native_call_start", "native_call_answer")) {
+            respond(JSONObject().put("error", "Unknown call action"))
+            return
+        }
+        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        fun begin() {
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                respond(JSONObject().put("error", "Return to Business OS to start a call"))
+                return
+            }
+            respond(runCatching {
+                NativeCallService.begin(this, request.getString("connectionId"),
+                    request.getString("recipient"), action == "native_call_answer")
+            }.getOrElse { JSONObject().put("error", it.message ?: "Could not start native call") })
+        }
+        if (missing.isEmpty()) begin()
+        else {
+            if (callPermissionReply != null) {
+                respond(JSONObject().put("error", "Permission request in progress"))
+                return
+            }
+            callPermissionReply = { granted ->
+                if (granted) begin() else respond(JSONObject().put("error", "Microphone and notification permissions are required"))
+            }
+            requestPermissions(missing.toTypedArray(), CALL_PERMISSION_REQUEST)
+        }
+    }
+
     private fun openIntent(intent: Intent) {
         try { startActivity(intent) } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, "No compatible app is installed.", Toast.LENGTH_SHORT).show()
@@ -421,7 +471,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, results)
-        if (requestCode == NOTIFICATION_REQUEST) {
+        if (requestCode == CALL_PERMISSION_REQUEST) {
+            val callback = callPermissionReply
+            callPermissionReply = null
+            callback?.invoke(results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED })
+        } else if (requestCode == NOTIFICATION_REQUEST) {
             val callback = notificationPermissionReply
             notificationPermissionReply = null
             callback?.invoke(results.firstOrNull() == PackageManager.PERMISSION_GRANTED)
@@ -507,5 +561,6 @@ class MainActivity : ComponentActivity() {
         private const val FILE_REQUEST = 102
         private const val DOWNLOAD_REQUEST = 103
         private const val NOTIFICATION_REQUEST = 104
+        private const val CALL_PERMISSION_REQUEST = 105
     }
 }

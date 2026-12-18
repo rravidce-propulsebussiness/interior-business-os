@@ -203,6 +203,9 @@ export function WhatsAppCalling({
   const [notice, setNotice] = useState('');
   const [incoming, setIncoming] = useState<CallEvent | null>(null);
   const [muted, setMuted] = useState(false);
+  const [nativeAudio, setNativeAudio] = useState(false);
+  const [speaker, setSpeaker] = useState(false);
+  const nativeActiveRef = useRef(false);
   const audioRef = useRef<HTMLAudioElement>(null);
   const peerRef = useRef<RTCPeerConnection | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -454,6 +457,7 @@ export function WhatsAppCalling({
 
   useEffect(() => {
     if (!connectionId || !canManage) return;
+    if (hasAndroidBridge()) return; // Native service owns active-call presence.
     const heartbeat = (status: 'available' | 'busy' | 'offline') =>
       post({ action: 'heartbeat', status }).catch(() => undefined);
     const report = () =>
@@ -485,6 +489,43 @@ export function WhatsAppCalling({
       offline();
     };
   }, [connectionId, canManage, post]);
+
+  useEffect(() => {
+    if (!connectionId || !canManage || !hasAndroidBridge()) return;
+    let disposed = false;
+    let pending = false;
+    const sync = async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const status = await androidCommand('native_call_status');
+        if (disposed) return;
+        setNativeAudio(true);
+        const next = String(status.phase ?? 'idle');
+        const running = next !== 'idle';
+        const changed = nativeActiveRef.current !== running;
+        nativeActiveRef.current = running;
+        if (changed) onCallActivityChange(running);
+        setPhase(next);
+        setMuted(status.muted === true);
+        setSpeaker(status.speaker === true);
+        if (running) setIncoming(null);
+        if (changed && typeof status.message === 'string' && status.message)
+          setNotice(status.message);
+      } catch {
+        // Do not start a second media engine if native status is unavailable.
+      } finally {
+        pending = false;
+      }
+    };
+    const first = window.setTimeout(() => void sync(), 0);
+    const timer = window.setInterval(() => void sync(), 1000);
+    return () => {
+      disposed = true;
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+    };
+  }, [connectionId, canManage, onCallActivityChange]);
 
   const beginAudio = useCallback(async () => {
     if (!navigator.mediaDevices?.getUserMedia)
@@ -545,6 +586,7 @@ export function WhatsAppCalling({
       const events = ((result.events as CallEvent[] | undefined) ?? []).filter(
         (event) => event.id,
       );
+      if (nativeActiveRef.current) return;
       const current = activeCallRef.current;
       if (current) {
         const updated = events.find(
@@ -707,6 +749,16 @@ export function WhatsAppCalling({
       return;
     setBusy(true);
     try {
+      if (hasAndroidBridge()) {
+        const status = await androidCommand('native_call_start', {
+          connectionId,
+          recipient: selectedWaId,
+        });
+        nativeActiveRef.current = true;
+        onCallActivityChange(true);
+        setPhase(String(status.phase ?? 'connecting'));
+        return;
+      }
       const peer = await beginAudio();
       const offer = await peer.createOffer();
       await peer.setLocalDescription(offer);
@@ -734,6 +786,17 @@ export function WhatsAppCalling({
     let claimed = false;
     setBusy(true);
     try {
+      if (hasAndroidBridge()) {
+        const status = await androidCommand('native_call_answer', {
+          connectionId,
+          recipient: callId,
+        });
+        nativeActiveRef.current = true;
+        onCallActivityChange(true);
+        setPhase(String(status.phase ?? 'connecting'));
+        setIncoming(null);
+        return;
+      }
       await post({ action: 'claim', callId });
       claimed = true;
       await refreshQueue();
@@ -790,6 +853,14 @@ export function WhatsAppCalling({
   }
 
   async function hangup() {
+    if (hasAndroidBridge()) {
+      try {
+        await androidCommand('native_call_end');
+      } catch (error) {
+        setNotice(errorText(error));
+      }
+      return;
+    }
     const id = activeCallRef.current;
     if (!id) return;
     setBusy(true);
@@ -810,6 +881,12 @@ export function WhatsAppCalling({
   }
 
   function toggleMute() {
+    if (hasAndroidBridge()) {
+      void androidCommand('native_call_mute').catch((error) =>
+        setNotice(errorText(error)),
+      );
+      return;
+    }
     const next = !muted;
     streamRef.current?.getAudioTracks().forEach((track) => {
       track.enabled = !next;
@@ -1084,6 +1161,18 @@ export function WhatsAppCalling({
           <button className={button} onClick={toggleMute}>
             {muted ? 'Unmute' : 'Mute'}
           </button>
+          {nativeAudio && (
+            <button
+              className={button}
+              onClick={() =>
+                void androidCommand('native_call_speaker').catch((error) =>
+                  setNotice(errorText(error)),
+                )
+              }
+            >
+              {speaker ? 'Speaker off' : 'Speaker on'}
+            </button>
+          )}
           <button
             className="rounded-xl bg-red-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40"
             disabled={busy}

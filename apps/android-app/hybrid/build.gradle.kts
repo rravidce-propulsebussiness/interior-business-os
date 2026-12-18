@@ -67,4 +67,5 @@ dependencies {
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("com.google.firebase:firebase-messaging:24.1.2")
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
 }

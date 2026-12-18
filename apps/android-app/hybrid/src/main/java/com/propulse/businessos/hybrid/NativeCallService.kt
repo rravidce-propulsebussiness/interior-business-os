@@ -1,0 +1,344 @@
+package com.propulse.businessos.hybrid
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.AudioManager
+import android.media.AudioDeviceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import org.json.JSONObject
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * One user-initiated native audio call at a time. The foreground service,
+ * not the WebView, owns the call, microphone, status polling and cleanup.
+ */
+class NativeCallService : Service() {
+    private val worker = Executors.newSingleThreadScheduledExecutor()
+    private var media: NativeCallMedia? = null
+    private var api: NativeCallApi? = null
+    private var callId = ""
+    private var claimed = false
+    private var direction = ""
+    private var started = 0L
+    private var lastHeartbeat = 0L
+    private var lastGoodPoll = 0L
+    private var answerApplied = false
+    private var negotiationSince = 0L
+    private var previousMode = AudioManager.MODE_NORMAL
+    private var previousSpeaker = false
+    private var audioConfigured = false
+    @Volatile private var ending = false
+    @Volatile private var finishing = false
+    private lateinit var audio: AudioManager
+
+    override fun onCreate() {
+        super.onCreate()
+        audio = getSystemService(AudioManager::class.java)
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "Ongoing Business OS calls", NotificationManager.IMPORTANCE_LOW))
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            START -> {
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    finishCall("Microphone permission required")
+                    return START_NOT_STICKY
+                }
+                try {
+                    ServiceCompat.startForeground(this, NOTIFICATION_ID, notification(),
+                        if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+                } catch (_: Exception) {
+                    finishCall("Android could not start the call service")
+                    return START_NOT_STICKY
+                }
+                val connection = intent.getStringExtra("connection") ?: ""
+                val recipient = intent.getStringExtra("recipient") ?: ""
+                val inbound = intent.getBooleanExtra("inbound", false)
+                worker.execute { startCall(connection, recipient, inbound) }
+            }
+            END -> {
+                ending = true
+                worker.execute { terminate("Call ended") }
+            }
+            MUTE -> worker.execute {
+                if (!finishing && media != null) {
+                    val muted = !snapshot.muted
+                    media?.mute(muted)
+                    snapshot = snapshot.copy(muted = muted)
+                }
+            }
+            SPEAKER -> worker.execute {
+                if (!finishing && media != null) {
+                    val target = !snapshot.speaker
+                    val applied = routeSpeaker(target)
+                    if (applied) snapshot = snapshot.copy(speaker = target)
+                }
+            }
+            else -> stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun notification(): android.app.Notification {
+        val open = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("notification_path", "/dashboard/whatsapp?tab=calling&connectionId=" + snapshot.connection)
+        }
+        val content = PendingIntent.getActivity(this, 791, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val end = PendingIntent.getService(this, 792, Intent(this, NativeCallService::class.java).setAction(END),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_launcher)
+            .setContentTitle("WhatsApp voice call")
+            .setContentText(if (snapshot.phase == "connected") "Call in progress" else "Connecting call")
+            .setContentIntent(content)
+            .setStyle(NotificationCompat.CallStyle.forOngoingCall(Person.Builder().setName("Business OS call").build(), end))
+            .setOngoing(true).setOnlyAlertOnce(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .build()
+    }
+
+    private fun updatePhase(phase: String, message: String = "") {
+        if (finishing) return
+        snapshot = snapshot.copy(phase = phase, message = message)
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+    }
+
+    @Suppress("DEPRECATION")
+    private fun configureAudio() {
+        previousMode = audio.mode
+        previousSpeaker = audio.isSpeakerphoneOn
+        audioConfigured = true
+        audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        routeSpeaker(false)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun routeSpeaker(on: Boolean): Boolean {
+        if (Build.VERSION.SDK_INT >= 31) {
+            if (!on) {
+                audio.clearCommunicationDevice()
+                return true
+            }
+            val speaker = audio.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            return speaker != null && audio.setCommunicationDevice(speaker)
+        }
+        audio.isSpeakerphoneOn = on
+        return true
+    }
+
+    private fun startCall(connection: String, recipient: String, inbound: Boolean) {
+        if (finishing) return
+        try {
+            require(connection.matches(Regex("[0-9a-fA-F-]{36}")))
+            val client = NativeCallApi(this, connection)
+            api = client
+            started = System.currentTimeMillis()
+            direction = if (inbound) "USER_INITIATED" else "BUSINESS_INITIATED"
+            check(!ending)
+            if (inbound) {
+                require(recipient.matches(Regex("[A-Za-z0-9._:+/=\\-]{5,256}")))
+                val events = client.get("events").getJSONArray("events")
+                val match = (0 until events.length()).map { events.getJSONObject(it) }.firstOrNull {
+                    it.optString("id") == recipient && it.optString("event") == "connect" &&
+                        it.optString("direction") == direction && it.optJSONObject("session")?.optString("sdp_type") == "offer" &&
+                        System.currentTimeMillis() - it.optLong("timestamp") * 1000 in 0..90_000
+                } ?: error("Incoming call expired or unavailable")
+                check((0 until events.length()).none {
+                    val event = events.getJSONObject(it)
+                    event.optString("id") == recipient && event.optString("event") == "terminate"
+                }) { "Incoming call already ended" }
+                check(!ending)
+                client.post("claim", "callId" to recipient)
+                claimed = true
+                callId = recipient
+                configureAudio()
+                val peer = NativeCallMedia(this, client.get("ice"))
+                media = peer
+                val sdp = peer.answer(match.getJSONObject("session").getString("sdp"))
+                check(!ending)
+                client.post("pre_accept", "callId" to callId, "sdp" to sdp)
+                check(!ending)
+                client.post("accept", "callId" to callId, "sdp" to sdp)
+                answerApplied = true
+                negotiationSince = System.currentTimeMillis()
+                updatePhase("connecting", "Waiting for audio")
+            } else {
+                require(recipient.matches(Regex("[1-9][0-9]{7,14}")))
+                configureAudio()
+                val peer = NativeCallMedia(this, client.get("ice"))
+                media = peer
+                val sdp = peer.offer()
+                check(!ending)
+                // Server independently verifies Meta customer call permission.
+                callId = client.post("connect", "waId" to recipient, "sdp" to sdp).getString("callId")
+                check(callId.isNotBlank())
+                claimed = true
+                updatePhase("dialing", "Waiting for customer")
+            }
+            if (ending) { terminate("Call ended"); return }
+            lastGoodPoll = System.currentTimeMillis()
+            worker.scheduleWithFixedDelay({ poll() }, 0, 2500, TimeUnit.MILLISECONDS)
+        } catch (error: Exception) {
+            val message = if (ending) "Call ended" else when (error) {
+                is NativeCallApi.Failure -> error.message ?: "Calling request failed"
+                is IllegalStateException, is IllegalArgumentException -> error.message?.take(180) ?: "Call setup failed"
+                else -> "Call setup failed. Check network and microphone."
+            }
+            terminate(message)
+        }
+    }
+
+    private fun poll() {
+        if (finishing) return
+        if (ending) { terminate("Call ended"); return }
+        val now = System.currentTimeMillis()
+        if (now - started > 110 * 60_000L || (!answerApplied && now - started > 90_000L) ||
+            (answerApplied && snapshot.phase == "connecting" && now - negotiationSince > 30_000L)) {
+            terminate("Call timed out")
+            return
+        }
+        val peer = media ?: return
+        if (peer.failed) { terminate("Audio connection failed"); return }
+        val client = api ?: return
+        try {
+            val events = client.get("events").getJSONArray("events")
+            for (i in 0 until events.length()) {
+                val event = events.getJSONObject(i)
+                if (event.optString("id") == callId && event.optString("event") == "terminate") {
+                    finishCall("Call ended")
+                    return
+                }
+            }
+            if (direction == "BUSINESS_INITIATED" && !answerApplied) {
+                for (i in 0 until events.length()) {
+                    val event = events.getJSONObject(i)
+                    val session = event.optJSONObject("session")
+                    if (event.optString("id") == callId && event.optString("event") == "connect" &&
+                        event.optString("direction") == direction && session?.optString("sdp_type") == "answer") {
+                        peer.applyAnswer(session.getString("sdp"))
+                        answerApplied = true
+                        negotiationSince = now
+                        updatePhase("connecting", "Waiting for audio")
+                        break
+                    }
+                }
+            }
+            if (answerApplied && peer.connected && snapshot.phase != "connected") updatePhase("connected", "Call connected")
+            if (now - lastHeartbeat >= 20_000) {
+                client.post("heartbeat", "status" to "busy")
+                lastHeartbeat = now
+            }
+            lastGoodPoll = now
+        } catch (error: Exception) {
+            if ((error is NativeCallApi.Failure && error.status in listOf(401, 403)) || now - lastGoodPoll > 30_000L)
+                terminate("Call signaling unavailable")
+        }
+    }
+
+    private fun terminate(message: String) {
+        if (finishing) return
+        var finalMessage = message
+        if (callId.isNotBlank() && claimed) {
+            try { api?.post("terminate", "callId" to callId) }
+            catch (error: Exception) {
+                if (error !is NativeCallApi.Failure || error.status != 409) {
+                    runCatching { api?.post("release", "callId" to callId) }
+                    finalMessage = "$message. Remote termination not confirmed."
+                }
+            }
+        }
+        finishCall(finalMessage)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun finishCall(message: String) {
+        if (finishing) return
+        finishing = true
+        media?.close()
+        media = null
+        if (audioConfigured) {
+            if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice()
+            else audio.isSpeakerphoneOn = previousSpeaker
+            audio.mode = previousMode
+            audioConfigured = false
+        }
+        runCatching { api?.post("heartbeat", "status" to "offline") }
+        snapshot = snapshot.copy(phase = "ending", message = message)
+        worker.shutdown()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        ending = true
+        if (!finishing) {
+            // Service teardown is best effort; never leave the microphone open.
+            worker.execute { terminate("Call stopped") }
+            worker.shutdown()
+        }
+        snapshot = Snapshot(message = snapshot.message)
+        super.onDestroy()
+    }
+
+    internal data class Snapshot(
+        val phase: String = "idle", val connection: String = "",
+        val muted: Boolean = false, val speaker: Boolean = false, val message: String = ""
+    ) {
+        fun json() = JSONObject().put("phase", phase).put("connectionId", connection)
+            .put("muted", muted).put("speaker", speaker).put("message", message)
+    }
+
+    companion object {
+        private const val START = "com.propulse.businessos.START_CALL"
+        private const val END = "com.propulse.businessos.END_CALL"
+        private const val MUTE = "com.propulse.businessos.MUTE_CALL"
+        private const val SPEAKER = "com.propulse.businessos.SPEAKER_CALL"
+        private const val CHANNEL = "business_os_ongoing_calls"
+        private const val NOTIFICATION_ID = 790
+        @Volatile internal var snapshot = Snapshot()
+            private set
+
+        @Synchronized internal fun begin(context: Context, connection: String, recipient: String, inbound: Boolean): JSONObject {
+            check(snapshot.phase == "idle") { "Another native call is in progress" }
+            require(connection.matches(Regex("[0-9a-fA-F-]{36}")))
+            snapshot = Snapshot(phase = "connecting", connection = connection)
+            try {
+                ContextCompat.startForegroundService(context, Intent(context, NativeCallService::class.java)
+                    .setAction(START).putExtra("connection", connection).putExtra("recipient", recipient).putExtra("inbound", inbound))
+            } catch (error: Exception) {
+                snapshot = Snapshot(message = "Could not start Android call")
+                throw error
+            }
+            return snapshot.json()
+        }
+
+        internal fun command(context: Context, action: String): JSONObject {
+            if (snapshot.phase != "idle") {
+                val operation = when (action) {
+                    "native_call_end" -> END
+                    "native_call_mute" -> MUTE
+                    "native_call_speaker" -> SPEAKER
+                    else -> return snapshot.json()
+                }
+                context.startService(Intent(context, NativeCallService::class.java).setAction(operation))
+            }
+            return snapshot.json()
+        }
+    }
+}

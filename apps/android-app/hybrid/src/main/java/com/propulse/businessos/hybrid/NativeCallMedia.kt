@@ -1,0 +1,150 @@
+package com.propulse.businessos.hybrid
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import org.webrtc.*
+import org.webrtc.audio.JavaAudioDeviceModule
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * Audio-only WebRTC peer. The service worker owns all media operations;
+ * SDK callbacks only complete the corresponding bounded wait.
+ */
+internal class NativeCallMedia(context: Context, ice: JSONObject) : AutoCloseable {
+    private val factory: PeerConnectionFactory
+    private val source: AudioSource
+    private val track: AudioTrack
+    private val peer: PeerConnection
+    private val gathered = CountDownLatch(1)
+    @Volatile var failed = false
+        private set
+    @Volatile var connected = false
+        private set
+
+    init {
+        synchronized(NativeCallMedia::class.java) {
+            if (!initialized) {
+                PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions
+                    .builder(context.applicationContext).createInitializationOptions())
+                initialized = true
+            }
+        }
+        val servers = mutableListOf<PeerConnection.IceServer>()
+        val entries = ice.getJSONArray("iceServers")
+        for (i in 0 until entries.length()) {
+            val entry = entries.getJSONObject(i)
+            val raw = entry.get("urls")
+            val urls = if (raw is JSONArray) (0 until raw.length()).map { raw.getString(it) } else listOf(raw.toString())
+            val safe = urls.filter { it.matches(Regex("^(stun|turns?):[A-Za-z0-9.-]+(:[0-9]{1,5})?(\\?transport=(udp|tcp))?$")) }
+            if (safe.isNotEmpty()) {
+                servers.add(PeerConnection.IceServer.builder(safe)
+                    .setUsername(entry.optString("username"))
+                    .setPassword(entry.optString("credential"))
+                    .createIceServer())
+            }
+        }
+        require(servers.isNotEmpty()) { "No usable ICE servers" }
+        val adm = JavaAudioDeviceModule.builder(context.applicationContext)
+            .setUseHardwareAcousticEchoCanceler(true)
+            .setUseHardwareNoiseSuppressor(true)
+            .createAudioDeviceModule()
+        factory = try {
+            PeerConnectionFactory.builder().setAudioDeviceModule(adm).createPeerConnectionFactory()
+        } finally { adm.release() }
+        source = factory.createAudioSource(MediaConstraints())
+        track = factory.createAudioTrack("business-os-audio", source)
+        val config = PeerConnection.RTCConfiguration(servers).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            iceTransportsType = if (ice.optBoolean("relayConfigured")) PeerConnection.IceTransportsType.RELAY else PeerConnection.IceTransportsType.ALL
+        }
+        try {
+            peer = factory.createPeerConnection(config, object : PeerConnection.Observer {
+                override fun onSignalingChange(state: PeerConnection.SignalingState) {}
+                override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
+                    connected = state == PeerConnection.IceConnectionState.CONNECTED || state == PeerConnection.IceConnectionState.COMPLETED
+                    if (state == PeerConnection.IceConnectionState.FAILED || state == PeerConnection.IceConnectionState.CLOSED) failed = true
+                }
+                override fun onIceConnectionReceivingChange(receiving: Boolean) {}
+                override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
+                    if (state == PeerConnection.IceGatheringState.COMPLETE) gathered.countDown()
+                }
+                override fun onIceCandidate(candidate: IceCandidate) {}
+                override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
+                override fun onAddStream(stream: MediaStream) {}
+                override fun onRemoveStream(stream: MediaStream) {}
+                override fun onDataChannel(channel: DataChannel) {}
+                override fun onRenegotiationNeeded() {}
+                override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>) {}
+            }) ?: error("Could not create native WebRTC peer")
+            check(peer.addTrack(track, listOf("business-os-audio-stream")) != null)
+        } catch (error: Throwable) {
+            track.dispose()
+            source.dispose()
+            factory.dispose()
+            throw error
+        }
+    }
+
+    private class SdpWait : SdpObserver {
+        private val completed = CountDownLatch(1)
+        private var result: SessionDescription? = null
+        private var error: String? = null
+        override fun onCreateSuccess(sdp: SessionDescription) { result = sdp; completed.countDown() }
+        override fun onSetSuccess() { completed.countDown() }
+        override fun onCreateFailure(message: String) { error = message; completed.countDown() }
+        override fun onSetFailure(message: String) { error = message; completed.countDown() }
+        fun await(): SessionDescription? {
+            check(completed.await(12, TimeUnit.SECONDS)) { "WebRTC SDP timed out" }
+            check(error == null) { "WebRTC negotiation failed" }
+            return result
+        }
+    }
+
+    private fun localDescription(offer: Boolean): String {
+        val created = SdpWait()
+        if (offer) peer.createOffer(created, MediaConstraints())
+        else peer.createAnswer(created, MediaConstraints())
+        val sdp = created.await() ?: error("Missing local SDP")
+        val applied = SdpWait()
+        peer.setLocalDescription(applied, sdp)
+        applied.await()
+        // Meta uses non-trickle SDP. Do not send a host-only candidate.
+        if (peer.iceGatheringState() != PeerConnection.IceGatheringState.COMPLETE)
+            gathered.await(15, TimeUnit.SECONDS)
+        val description = peer.localDescription?.description ?: error("Missing local SDP")
+        check(description.contains(" typ srflx ") || description.contains(" typ relay ")) {
+            "No usable network candidate; check TURN"
+        }
+        return description
+    }
+
+    fun offer(): String = localDescription(true)
+
+    fun answer(remote: String): String {
+        applyRemote(SessionDescription.Type.OFFER, remote)
+        return localDescription(false)
+    }
+
+    fun applyAnswer(remote: String) = applyRemote(SessionDescription.Type.ANSWER, remote)
+
+    private fun applyRemote(type: SessionDescription.Type, remote: String) {
+        require(remote.length in 40..150000)
+        val wait = SdpWait()
+        peer.setRemoteDescription(wait, SessionDescription(type, remote))
+        wait.await()
+    }
+
+    fun mute(value: Boolean) { track.setEnabled(!value) }
+
+    override fun close() {
+        runCatching { peer.close() }
+        runCatching { peer.dispose() }
+        runCatching { track.dispose() }
+        runCatching { source.dispose() }
+        runCatching { factory.dispose() }
+    }
+
+    companion object { private var initialized = false }
+}
