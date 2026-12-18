@@ -37,7 +37,9 @@ const callIdSchema = z
   .string()
   .min(5)
   .max(256)
-  .regex(/^[A-Za-z0-9._:-]+$/);
+  // Meta call IDs are opaque and currently use a `wacid.` prefix followed by
+  // standard Base64, including +, / and trailing = padding.
+  .regex(/^[A-Za-z0-9._:+/=\-]+$/);
 const sdpSchema = z.string().min(40).max(150000);
 const templateNameSchema = z.string().regex(/^[a-z0-9_]{3,512}$/);
 const templateLanguageSchema = z.string().regex(/^[a-z]{2}_[A-Z]{2}$/);
