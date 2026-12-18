@@ -10,6 +10,21 @@ const request = (host = 'sghomesinterior.in') =>
 afterEach(() => vi.unstubAllEnvs());
 
 describe('Android Digital Asset Links', () => {
+  it('binds both production apps only to the configured release host', async () => {
+    vi.stubEnv('APP_ORIGIN', 'https://sghomesinterior.in');
+    vi.stubEnv('ANDROID_TWA_SHA256_FINGERPRINTS', undefined);
+    vi.stubEnv('ANDROID_HYBRID_SHA256_FINGERPRINTS', undefined);
+    const links = await GET(request()).json();
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      expect(link.target.sha256_cert_fingerprints).toEqual([
+        'AC:9A:03:85:8A:FA:09:3E:6D:12:86:42:78:D1:CD:2D:DC:96:2F:76:B4:5F:F9:72:8D:C2:BA:21:C7:BF:69:47',
+      ]);
+    }
+    vi.stubEnv('APP_ORIGIN', 'https://staging.example.com');
+    expect(GET(request('staging.example.com')).status).toBe(404);
+  });
+
   it('fails closed without a valid signing certificate', () => {
     vi.stubEnv('ANDROID_HYBRID_SHA256_FINGERPRINTS', '');
     vi.stubEnv('APP_ORIGIN', 'https://sghomesinterior.in');

@@ -1,5 +1,7 @@
-// The certificate fingerprints are public, but must be supplied by the
-// release operator. Never authorize a placeholder or a debug signing key.
+// Public certificate of the signed Business OS apps. Explicit environment
+// values override it, including an empty string to disable an association.
+const releaseCertificate =
+  'AC:9A:03:85:8A:FA:09:3E:6D:12:86:42:78:D1:CD:2D:DC:96:2F:76:B4:5F:F9:72:8D:C2:BA:21:C7:BF:69:47';
 export const dynamic = 'force-dynamic';
 
 const fingerprintPattern = /^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/;
@@ -17,14 +19,17 @@ export function GET(request: Request) {
   if (request.headers.get('host')?.toLowerCase() !== host)
     return new Response(null, { status: 404 });
 
+  const production = new URL(origin).origin === 'https://sghomesinterior.in';
+  const fallback = production ? releaseCertificate : '';
+
   const statements = [
     {
       packageName: 'com.propulse.businessos.lite',
-      value: process.env.ANDROID_TWA_SHA256_FINGERPRINTS,
+      value: process.env.ANDROID_TWA_SHA256_FINGERPRINTS ?? fallback,
     },
     {
       packageName: 'com.propulse.businessos',
-      value: process.env.ANDROID_HYBRID_SHA256_FINGERPRINTS,
+      value: process.env.ANDROID_HYBRID_SHA256_FINGERPRINTS ?? fallback,
     },
   ].flatMap(({ packageName, value }) => {
     const fingerprints = [

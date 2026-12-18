@@ -255,6 +255,19 @@ class MainActivity : ComponentActivity() {
     private fun startProviderSignIn(uri: Uri) {
         val provider = if (uri.path == "/auth/google") "google" else "propulse"
         val audience = if (uri.getQueryParameter("audience") == "client") "client" else "business"
+        // Keep the entire web flow (including the verifier and session) in a
+        // browser when Android cannot route the native callback to this app.
+        fun browserLogin() {
+            val start = origin.buildUpon().path("/auth/$provider")
+            if (audience == "client") start.appendQueryParameter("audience", "client")
+            getSharedPreferences("oauth", MODE_PRIVATE).edit().clear().apply()
+            Toast.makeText(this, "Continue in your browser. Your session will stay there.", Toast.LENGTH_LONG).show()
+            openBrowser(start.build())
+        }
+        if (Build.VERSION.SDK_INT >= 31 && !canReceiveAppLinks()) {
+            browserLogin()
+            return
+        }
         val endpoint = origin.toString() + "/auth/android/start"
         val cookies = CookieManager.getInstance()
         val cookie = cookies.getCookie(endpoint)
@@ -298,16 +311,24 @@ class MainActivity : ComponentActivity() {
                                         .putLong("pending", System.currentTimeMillis())
                                         .putString("audience", audience).apply()
                                     openBrowser(target)
-                                } else Toast.makeText(this, "Could not save secure sign-in state.", Toast.LENGTH_LONG).show()
+                                } else browserLogin()
                             }
                         }
                     }
                 }.onFailure {
-                    Toast.makeText(this, "Provider sign-in could not start. Check configuration or use password login.", Toast.LENGTH_LONG).show()
+                    if (!isFinishing && !isDestroyed) browserLogin()
                 }
             }
         }.start()
     }
+
+    @android.annotation.TargetApi(31)
+    private fun canReceiveAppLinks(): Boolean = runCatching {
+        val manager = getSystemService(android.content.pm.verify.domain.DomainVerificationManager::class.java)
+        val state = manager?.getDomainVerificationUserState(packageName) ?: return@runCatching false
+        val host = origin.host ?: return@runCatching false
+        state.isLinkHandlingAllowed && (state.hostToStateMap[host] ?: 0) != 0
+    }.getOrDefault(false)
 
     private fun consumeProviderCallback(intent: Intent): Boolean {
         val uri = intent.data ?: return false
