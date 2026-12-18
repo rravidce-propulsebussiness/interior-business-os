@@ -1896,9 +1896,11 @@ function InboxPanel({
               <div className="flex items-center gap-1">
                 <a
                   className="wa-round-icon"
-                  href={`tel:+${contact.wa_id}`}
-                  aria-label="Call customer by phone"
-                  title="Phone call — opens your device dialer"
+                  href={`https://wa.me/${contact.wa_id}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label="Open customer in WhatsApp to call"
+                  title="WhatsApp call — open the chat, then tap the call icon"
                 >
                   <NavIcon kind="phone" />
                 </a>
