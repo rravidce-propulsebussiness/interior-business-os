@@ -31,6 +31,27 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.project_live_updates WHERE organization_id=org) THEN
     RAISE EXCEPTION 'FAIL: project refresh signal fixture missing'; END IF;
 
+  -- GST compliance tables arrived after the original reset allowlist. Seed the
+  -- tenant-owned tables so FK safety and cleanup remain covered permanently.
+  INSERT INTO private.gst_compliance_settings(
+    organization_id,filing_frequency,hsn_digits)
+  VALUES(org,'quarterly',6)
+  ON CONFLICT(organization_id) DO UPDATE SET
+    filing_frequency=excluded.filing_frequency,hsn_digits=excluded.hsn_digits;
+  INSERT INTO private.gst_gstr2b_documents(
+    organization_id,filing_period,supplier_gstin,supplier_name,invoice_number,
+    invoice_date,taxable,cgst,sgst,igst,cess,total,itc_available)
+  VALUES(org,date '2026-11-01','36ABCDE1234F1Z5','Reset supplier','RESET-GSTR2B-1',
+    date '2026-11-15',100,9,9,0,0,118,true)
+  ON CONFLICT(organization_id,filing_period,supplier_gstin,invoice_number,invoice_date)
+  DO NOTHING;
+  INSERT INTO private.gst_return_periods(
+    organization_id,filing_period,output_tax,eligible_itc,opening_itc,utilized_itc,
+    reverse_charge_cash,cash_payable,closing_itc,arn,filed_by)
+  VALUES(org,date '2026-11-01',18,18,0,18,0,0,0,'RESETARN1234',
+    '11111111-1111-4111-8111-111111111111')
+  ON CONFLICT(organization_id,filing_period) DO NOTHING;
+
   preview:=public.owner_test_data_reset_preview(org);
   IF (preview->>'total')::bigint<1 THEN
     RAISE EXCEPTION 'FAIL: expected seeded operational test records'; END IF;
@@ -65,6 +86,11 @@ BEGIN
     RAISE EXCEPTION 'FAIL: reset left project refresh signals behind'; END IF;
   IF EXISTS (SELECT 1 FROM public.lead_activities WHERE organization_id=org) THEN
     RAISE EXCEPTION 'FAIL: reset left lead activity history behind'; END IF;
+  IF EXISTS (SELECT 1 FROM private.gst_document_compliance WHERE organization_id=org)
+    OR EXISTS (SELECT 1 FROM private.gst_compliance_settings WHERE organization_id=org)
+    OR EXISTS (SELECT 1 FROM private.gst_gstr2b_documents WHERE organization_id=org)
+    OR EXISTS (SELECT 1 FROM private.gst_return_periods WHERE organization_id=org) THEN
+    RAISE EXCEPTION 'FAIL: reset left GST compliance records behind'; END IF;
   IF (SELECT count(*) FROM public.organizations WHERE id<>org)<>other_count
     OR NOT EXISTS(SELECT 1 FROM public.organizations WHERE id=org)
     OR (SELECT count(*) FROM public.organization_memberships WHERE organization_id=org)<>member_count THEN
