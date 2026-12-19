@@ -16,7 +16,7 @@ import javax.crypto.spec.GCMParameterSpec
 internal object LocalWork {
     val queueIO = Executors.newSingleThreadExecutor()
     val io = Executors.newSingleThreadExecutor()
-    private fun digest(value: String) = MessageDigest.getInstance("SHA-256")
+    fun digest(value: String) = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
     fun session(c: Context): String {
         val raw = CookieManager.getInstance().getCookie(c.getString(R.string.business_os_origin)+"/api/mobile/workspace")
@@ -32,6 +32,7 @@ internal object LocalWork {
         java.io.File(c.cacheDir,"chat-view").deleteRecursively()
         c.getSystemService(JobScheduler::class.java).cancel(7284)
         c.getSystemService(JobScheduler::class.java).cancel(7285)
+        c.getSystemService(JobScheduler::class.java).cancel(HybridSync.JOB)
         io.execute { folder(c).deleteRecursively() }
         queueIO.execute { file(c,"queue").delete() }
     }

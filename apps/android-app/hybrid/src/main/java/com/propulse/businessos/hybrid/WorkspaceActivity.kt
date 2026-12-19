@@ -23,6 +23,7 @@ class WorkspaceActivity : ComponentActivity() {
     private lateinit var scroll: ScrollView
     private var data=JSONObject()
     private var section=""
+    private var startPath:String?=null
     private var ticket=0
     private var resumed=false
     private val connectivity by lazy { getSystemService(android.net.ConnectivityManager::class.java) }
@@ -58,6 +59,7 @@ class WorkspaceActivity : ComponentActivity() {
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
+        startPath=intent.getStringExtra("path")
         val root=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
             setBackgroundColor(Color.rgb(248,244,241))
@@ -108,7 +110,7 @@ class WorkspaceActivity : ComponentActivity() {
         root.addView(tabs)
         setContentView(root)
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
-            override fun handleOnBackPressed() { if(section.isEmpty())moveTaskToBack(true) else show("") }
+            override fun handleOnBackPressed() { if(section.isEmpty())finish() else show("") }
         })
     }
     override fun onResume(){
@@ -179,8 +181,8 @@ class WorkspaceActivity : ComponentActivity() {
         LocalWork.io.execute {
             if(before.isNotEmpty()){
                 val cached=runCatching { LocalWork.read(this,"snapshot") }.getOrNull()
-                if(cached!=null && cached.has("menu") && (cached.optString("session")==before || cached.optString("scope")==ChatFiles.scope(this))) {
-                    runOnUiThread { if(ticket==id && !isDestroyed && LocalWork.session(this)==before){ data=cached;show(section);status.text="Syncing…" } }
+                if(cached!=null && cached.has("menu") && cached.optString("scope")==ChatFiles.scope(this) && ChatFiles.scope(this).isNotEmpty()) {
+                    runOnUiThread { if(ticket==id && !isDestroyed && LocalWork.session(this)==before && cached.optString("scope")==ChatFiles.scope(this)){ data=cached;show(section);status.text="Syncing…" } }
                 }
             }
             // Enqueue the phone snapshot first, even if the network fails immediately.
@@ -194,7 +196,7 @@ class WorkspaceActivity : ComponentActivity() {
                 if(ticket!=id || isDestroyed)return@runOnUiThread
                 session=LocalWork.session(this)
                 response.onSuccess { result ->
-                    if(session.isBlank()){reset();return@onSuccess}
+                    if(session.isBlank()||session!=before){reset();return@onSuccess}
                     if(data.optString("scope")!=result.optString("scope"))reset()
                     ChatFiles.bind(applicationContext,result.getString("scope"))
                     val lines=result.getJSONObject("records").optJSONArray("WhatsApp")
@@ -220,7 +222,7 @@ class WorkspaceActivity : ComponentActivity() {
                     status.text=if(unavailable.length()>0)"Retry sync" else "Synced"
                     LocalWork.io.execute {
                         runCatching {
-                            LocalWork.save(this,"snapshot",result)
+                            if(before==LocalWork.session(this) && ChatFiles.scope(this)==result.optString("scope"))LocalWork.save(this,"snapshot",result)
                             LocalWork.queueIO.execute { runCatching { if(LocalWork.queue(this).length()>0) LocalWork.schedule(this) } }
                         }.onFailure { runOnUiThread { if(ticket==id)status.text="Storage full" } }
                     }
@@ -242,7 +244,14 @@ class WorkspaceActivity : ComponentActivity() {
     private fun show(name:String){
         val menu=data.optJSONArray("menu") ?: return
         val modules=(0 until menu.length()).map { menu.getJSONObject(it) }
-        val module=modules.find { it.getString("label")==name }
+        val selected=startPath?.let { path ->
+            modules.filter {
+                val root=it.optString("href")
+                root!="/dashboard" && (path==root||path.startsWith("$root/"))
+            }.maxByOrNull { it.optString("href").length }?.optString("label")
+        }
+        startPath=null
+        val module=modules.find { it.getString("label")== (selected?:name) }
         if(section!=name)scroll.scrollTo(0,0)
         section=module?.getString("label").orEmpty()
         list.removeAllViews()

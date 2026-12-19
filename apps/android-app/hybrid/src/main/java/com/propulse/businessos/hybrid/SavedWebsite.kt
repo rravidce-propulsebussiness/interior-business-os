@@ -34,9 +34,12 @@ internal object SavedWebsite {
     private fun same(c:Context,u:Uri)=u.scheme=="https" && u.encodedAuthority==Uri.parse(c.getString(R.string.business_os_origin)).encodedAuthority
     private fun asset(c:Context,u:Uri)=same(c,u)&&staticPath.matches(u.encodedPath.orEmpty())&&!u.path.orEmpty().contains("..") && !u.path.orEmpty().contains('\\')
     private fun page(c:Context,u:Uri)=same(c,u)&&pagePath.matches(u.encodedPath.orEmpty())&&u.toString().length<=500&&
-        u.queryParameterNames.all { it in listOf("tab","kind","page","view","status","section") && u.getQueryParameter(it).orEmpty().matches(Regex("[a-zA-Z0-9_-]{1,60}")) }
+        u.queryParameterNames.all { it in listOf("tab","kind","page","view","status","section","activity","queue","range","lifecycle","sort","priority","stage_id","source_id","branch_id","from","until","due") && u.getQueryParameter(it).orEmpty().matches(Regex("[a-zA-Z0-9_-]{1,60}")) }
     private fun key(u:Uri)=u.encodedPath.orEmpty()+u.encodedQuery?.let{"?$it"}.orEmpty()
-    private fun saved(scope:String,u:Uri)="website:$scope:"+key(u)
+    private fun saved(c:Context,scope:String,u:Uri):String {
+        val menu=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).getString("menu","")
+        return "website:$scope:$menu:"+key(u)
+    }
     private fun active(c:Context,scope:String)=scope.length==73&&ChatFiles.scope(c)==scope
     private data class Content(val body:ByteArray,val mime:String,val headers:Map<String,String>)
     private fun get(c:Context,u:Uri,html:Boolean,agent:String):Content {
@@ -51,7 +54,8 @@ internal object SavedWebsite {
                 con.setRequestProperty("Cookie",CookieManager.getInstance().getCookie(u.toString())?:error("Session unavailable"))
                 con.setRequestProperty("Accept","text/html")
             }
-            require(con.responseCode==200)
+            val status=con.responseCode
+            if(status!=200)throw NativeCallApi.Failure(status,"Page unavailable")
             val mime=con.contentType?.substringBefore(';')?.trim().orEmpty()
             require(if(html)mime=="text/html" else mime.isNotEmpty() && mime!="text/html")
             val bytes=con.inputStream.use { input->
@@ -100,16 +104,116 @@ internal object SavedWebsite {
     }
     private fun snapshot(c:Context,u:Uri,scope:String,agent:String){
         if(!page(c,u)||!active(c,scope)||!connected(c))return
-        val k=saved(scope,u)
+        val k=saved(c,scope,u)
         val now=android.os.SystemClock.elapsedRealtime()
         if(LocalWork.exists(c,k)&&now-(last[k]?:-300000L)<120000L)return
-        val result=get(c,u,true,agent)
+        val session=LocalWork.session(c)
+        val result=try { get(c,u,true,agent) } catch(e:NativeCallApi.Failure){
+            if(e.status in listOf(301,302,303,307,308,401,403,404,410))LocalWork.forget(c,k)
+            throw e
+        }
         val html=String(result.body,Charsets.UTF_8)
         require(html.contains("/_next/static/") && html.contains("</html>") && !html.contains("NEXT_REDIRECT") && !html.contains("NEXT_HTTP_ERROR_FALLBACK"))
-        if(!active(c,scope))return
+        if(!active(c,scope)||LocalWork.session(c)!=session||saved(c,scope,u)!=k)return
         assetTags.findAll(html).forEach { cacheAsset(c,Uri.parse(c.getString(R.string.business_os_origin)+it.groupValues[1].replace("&amp;","&")),agent) }
         save(c,k,result)
         last[k]=now
+    }
+    private val warmer=Executors.newSingleThreadExecutor()
+    private fun warm(c:Context,target:Uri,scope:String,agent:String,force:Boolean=false){
+        if(!page(c,target))return
+        val k=saved(c,scope,target)
+        if(!pending.add("warm:$k"))return
+        warmer.execute {
+            try {
+                if(!active(c,scope)||!connected(c))return@execute
+                if(force)last.remove(k)
+                if(force||!LocalWork.exists(c,k))snapshot(c,target,scope,agent)
+            }catch(_:Exception){}finally{pending.remove("warm:$k")}
+        }
+    }
+    /** Refresh the active document first. Cache the remaining menu in the
+     * background so a slow module never delays the next user's sync. */
+    private fun pull(c:Context,u:Uri,agent:String,force:Boolean,activeJob:()->Boolean):Boolean {
+        val session=LocalWork.session(c)
+        if(session.isBlank()||!activeJob()||!connected(c))return false
+        val workspace=try { NativeCallApi(c,"").workspace() } catch(e:NativeCallApi.Failure){
+            if(e.status in listOf(401,403)&&session==LocalWork.session(c)){
+                c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().apply()
+                LocalWork.io.execute { LocalWork.forget(c,"snapshot") }
+            }
+            throw e
+        }
+        val scope=workspace.getString("scope")
+        val menu=workspace.getJSONArray("menu")
+        val records=workspace.getJSONObject("records")
+        if(scope.length!=73||session!=LocalWork.session(c)||!activeJob())return false
+        ChatFiles.bind(c,scope)
+        if(!active(c,scope))return false
+        runCatching { HybridSync.schedule(c) }
+        val previous=runCatching { LocalWork.read(c,"website-state:$scope") }.getOrNull()?:JSONObject()
+        val state=JSONObject()
+        val origin=c.getString(R.string.business_os_origin)
+        val paths=linkedMapOf<String,Boolean>()
+        var changed=false
+        fun add(path:String,refresh:Boolean) {
+            if(path.startsWith("/dashboard"))paths[path]=paths[path]==true||refresh
+        }
+        val unavailable=workspace.optJSONArray("unavailable")?:JSONArray()
+        val missing=(0 until unavailable.length()).map { unavailable.optString(it) }.toSet()
+        for(i in 0 until menu.length()){
+            val module=menu.getJSONObject(i)
+            val label=module.getString("label")
+            val children=module.optJSONArray("children")?:JSONArray()
+            val labels=listOf(label)+(0 until children.length()).map {children.getJSONObject(it).getString("label")}
+            val data=labels.joinToString { records.optJSONArray(it)?.toString().orEmpty() }
+            val fingerprint=LocalWork.digest(data+module.toString())
+            val dirty=previous.has(label)&&previous.optString(label)!=fingerprint && labels.none { it in missing }
+            if(dirty)changed=true
+            state.put(label,if(labels.any {it in missing})previous.optString(label) else fingerprint)
+            val href=module.getString("href")
+            add(href,dirty||force)
+            if(href=="/dashboard/finance"){
+                add("/dashboard/finance?tab=invoices",dirty||force)
+                add("/dashboard/finance?tab=expenses",dirty||force)
+            }
+            for(j in 0 until children.length())add(children.getJSONObject(j).getString("href"),dirty||force)
+            // Warm a bounded number of recent detail forms in addition to visited pages.
+            if(label=="Leads" || label=="Projects"){
+                val rows=records.optJSONArray(label)?:continue
+                val kind=if(label=="Leads")"leads" else "projects"
+                for(j in 0 until minOf(3,rows.length())){
+                    val edit=rows.getJSONObject(j).optJSONObject("edit")?:continue
+                    val id=edit.optString("id")
+                    if(edit.optString("kind")==kind&&id.matches(Regex("[0-9a-fA-F-]{36}")))
+                        add("$href/$id",dirty||force)
+                }
+            }
+        }
+        if(!activeJob()||!active(c,scope))return false
+        // A changed menu retires pages created under previous module permissions.
+        val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
+        prefs.edit().putString("menu",LocalWork.digest(menu.toString())).apply()
+        val lines=records.optJSONArray("WhatsApp")?:JSONArray()
+        for(i in 0 until lines.length())ChatSync.start(c,scope,lines.getJSONObject(i).optString("connection"))
+        ReplyPump.kick(c)
+        last[session]=android.os.SystemClock.elapsedRealtime()
+        val copy=workspace.put("session",session).put("time",System.currentTimeMillis())
+        LocalWork.io.execute {
+            if(session==LocalWork.session(c)&&active(c,scope))runCatching {
+                LocalWork.save(c,"snapshot",copy)
+                LocalWork.save(c,"website-state:$scope",state)
+            }
+        }
+        if(force||changed)last.remove(saved(c,scope,u))
+        runCatching { snapshot(c,u,scope,agent) }
+        if(!activeJob()||!active(c,scope))return false
+        add("/dashboard",changed||force)
+        for((path,refresh) in paths)if(path!=key(u))warm(c,Uri.parse(origin+path),scope,agent,refresh)
+        return changed
+    }
+    fun update(c:Context,u:Uri,agent:String,activeJob:()->Boolean,done:(Boolean)->Unit){
+        pages.execute { done(runCatching { pull(c,u,agent,false,activeJob) }.getOrDefault(false)) }
     }
     fun visit(c:Context,u:Uri,agent:String,refresh:Boolean=false){
         if(!page(c,u)||!connected(c))return
@@ -122,47 +226,9 @@ internal object SavedWebsite {
                 if(session!=LocalWork.session(c))return@execute
                 val now=android.os.SystemClock.elapsedRealtime()
                 val owner=ChatFiles.scope(c)
-                if(!refresh&&owner.isNotEmpty()&&now-(last[session]?:-300000L)<90000L){
+                if(!refresh&&owner.isNotEmpty()&&now-(last[session]?:-300000L)<90000L)
                     snapshot(c,u,owner,agent)
-                    return@execute
-                }
-                val workspace=NativeCallApi(c,"").workspace()
-                val scope=workspace.getString("scope")
-                val menu=workspace.getJSONArray("menu")
-                if(scope.length!=73||session!=LocalWork.session(c))return@execute
-                ChatFiles.bind(c,scope)
-                if(!active(c,scope))return@execute
-                LocalWork.io.execute {
-                    if(active(c,scope))runCatching {LocalWork.save(c,"snapshot",workspace.put("session",session).put("time",System.currentTimeMillis()))}
-                }
-                val lines=workspace.getJSONObject("records").optJSONArray("WhatsApp")?:JSONArray()
-                for(i in 0 until lines.length())ChatSync.start(c,scope,lines.getJSONObject(i).optString("connection"))
-                ReplyPump.kick(c)
-                last[session]=now
-                val origin=c.getString(R.string.business_os_origin)
-                val paths=linkedSetOf("/dashboard",key(u))
-                for(i in 0 until menu.length()){
-                    val module=menu.getJSONObject(i)
-                    paths.add(module.getString("href"))
-                }
-                if("/dashboard/finance" in paths){
-                    paths.add("/dashboard/finance?tab=invoices")
-                    paths.add("/dashboard/finance?tab=expenses")
-                }
-                for(i in 0 until menu.length()){
-                    val children=menu.getJSONObject(i).optJSONArray("children")?:continue
-                    for(j in 0 until children.length())paths.add(children.getJSONObject(j).getString("href"))
-                }
-                for(path in paths){
-                    if(!active(c,scope)||!connected(c))break
-                    val target=Uri.parse(origin+path)
-                    if(refresh)last.remove(saved(scope,target))
-                    if(refresh||path==key(u)||path=="/dashboard"||!LocalWork.exists(c,saved(scope,target)))
-                        runCatching {snapshot(c,target,scope,agent)}
-                }
-            }catch(e:NativeCallApi.Failure){
-                if(e.status in listOf(401,403)&&session==LocalWork.session(c))
-                    c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().apply()
+                else pull(c,u,agent,refresh){session==LocalWork.session(c)}
             }catch(_:Exception){}finally{pending.remove(token)}
         }
     }
@@ -219,7 +285,7 @@ internal object SavedWebsite {
             val scope=ChatFiles.scope(c)
             if(scope.isEmpty())return null
             val response=when{
-                r.isForMainFrame && page(c,u)->read(c,saved(scope,u))
+                r.isForMainFrame && page(c,u)->read(c,saved(c,scope,u))
                 u.path=="/api/whatsapp/inbox"->inbox(c,scope,u)
                 else->null
             }

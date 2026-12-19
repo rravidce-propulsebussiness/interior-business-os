@@ -39,7 +39,7 @@ internal object Edits {
         LocalWork.save(c,FILE,all)
         notifyScreen(false)
         if(!remove) {
-            schedule(c)
+            runCatching { schedule(c) }
             network.execute { runCatching { drain(c) {true} } }
         }
     }
@@ -53,12 +53,14 @@ internal object Edits {
     fun drain(c:Context,active:()->Boolean):Boolean {
         val all=read(c)
         if(all.length()==0)return false
+        val startSession=LocalWork.session(c)
+        if(startSession.isBlank())return false
         val api=NativeCallApi(c,"")
         var changed=false
         try {
             val scope=api.editScope()
             for(id in all.keys()){
-                if(!active())return true
+                if(!active() || startSession!=LocalWork.session(c))return true
                 val item=all.getJSONObject(id)
                 val body=item.getJSONObject("body")
                 if(item.has("error") || body.getString("scope")!=scope)continue
@@ -78,11 +80,11 @@ internal object Edits {
                 finish(c,id,token,problem)
                 changed=true
             }
-            if(changed && listener==null && active()){
+            if(changed && listener==null && active() && startSession==LocalWork.session(c)){
                 // A background upload should be visible even if the next launch is offline.
                 val fresh=api.workspace()
                 val session=LocalWork.session(c)
-                if(session.isNotBlank() && fresh.optString("scope")==scope && fresh.has("menu")){
+                if(session==startSession && fresh.optString("scope")==scope && fresh.has("menu")){
                     LocalWork.io.execute {
                         if(listener==null && session==LocalWork.session(c))runCatching {
                             LocalWork.save(c,"snapshot",fresh.put("session",session).put("time",System.currentTimeMillis()))
