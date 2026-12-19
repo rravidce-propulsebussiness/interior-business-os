@@ -1,0 +1,47 @@
+name: Business OS mobile production verification
+on:
+  push:
+    branches: ['verify/business-os-production-1da6e0c']
+permissions: {}
+jobs:
+  production-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check the deployed build and public service contracts without user data
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          const root='https://sghomesinterior.in';
+          const expected='1da6e0cac509';
+          const results=[];
+          async function check(path,validate){
+            try{
+              const response=await fetch(root+path,{redirect:'manual',headers:{'Cache-Control':'no-cache'},signal:AbortSignal.timeout(15000)});
+              const valid=await validate(response);
+              results.push(valid);
+              console.log(path,response.status,valid?'PASS':'CHECK');
+            }catch{
+              console.log(path,'UNAVAILABLE');
+              results.push(false);
+            }
+          }
+          for(const [path,state] of [['/api/health','alive'],['/api/ready','ready']])
+            await check(path,async r=>r.status===200&&(await r.json()).status===state);
+          await check('/login',async r=>{
+            const html=await r.text();
+            const revisions=[...new Set([...html.matchAll(/business-os-([0-9a-f]{12}|unknown)-[0-9a-f]{24}/g)].map(m=>m[1]))];
+            console.log('Production revision(s)',revisions.length?revisions.join(','):'unavailable');
+            console.log('Expected revision',expected);
+            return r.status===200&&revisions.length===1&&revisions[0]===expected;
+          });
+          for(const path of ['/api/mobile/workspace','/api/mobile/sync'])
+            await check(path,async r=>[401,403].includes(r.status)&&r.headers.get('cache-control')?.includes('no-store'));
+          await check('/.well-known/assetlinks.json',async r=>{
+            const entries=await r.json();
+            return r.status===200 && r.headers.get('content-type')?.includes('application/json') &&
+              entries.some(e=>e.target.package_name==='com.propulse.businessos'&&e.relation.includes('delegate_permission/common.handle_all_urls')&&
+              e.target.sha256_cert_fingerprints.includes('AC:9A:03:85:8A:FA:09:3E:6D:12:86:42:78:D1:CD:2D:DC:96:2F:76:B4:5F:F9:72:8D:C2:BA:21:C7:BF:69:47'));
+          });
+          if(!results.every(Boolean))process.exitCode=1;
+          NODE
