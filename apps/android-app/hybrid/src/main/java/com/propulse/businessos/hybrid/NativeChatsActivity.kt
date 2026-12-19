@@ -31,10 +31,12 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
     private lateinit var text: EditText
     private lateinit var send: Button
     private lateinit var call: Button
-    private val requestCallPermissions = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        Toast.makeText(this, if(result.values.all { it }) "Tap Call to start" else "Allow microphone and notifications to call", Toast.LENGTH_SHORT).show()
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray) {
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults)
+        if(requestCode==7301){
+            val allowed=grantResults.isNotEmpty() && grantResults.all { it==android.content.pm.PackageManager.PERMISSION_GRANTED }
+            Toast.makeText(this,if(allowed)"Tap Call to start" else "Allow microphone and notifications to call",Toast.LENGTH_SHORT).show()
+        }
     }
     private fun confirmCall() {
         if(!live || recipient.isBlank() || sessionScope()!=cacheScope){
@@ -44,7 +46,7 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
         val permissions=mutableListOf(android.Manifest.permission.RECORD_AUDIO)
         if(android.os.Build.VERSION.SDK_INT>=33)permissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
         if(permissions.any { checkSelfPermission(it)!=android.content.pm.PackageManager.PERMISSION_GRANTED }){
-            requestCallPermissions.launch(permissions.toTypedArray())
+            requestPermissions(permissions.toTypedArray(),7301)
             return
         }
         val target=recipient
