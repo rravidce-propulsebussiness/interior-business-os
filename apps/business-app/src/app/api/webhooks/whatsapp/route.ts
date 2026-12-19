@@ -59,13 +59,15 @@ export async function POST(request: Request) {
   } catch {
     return new Response('Invalid payload', { status: 400, headers });
   }
+  if (!body || typeof body !== 'object')
+    return new Response('Invalid payload', { status: 400, headers });
   if (body.object !== 'whatsapp_business_account' || !Array.isArray(body.entry))
     return Response.json({ received: true }, { status: 200, headers });
 
   try {
     const database = createOwnerProvisioningDatabase();
     for (const entry of body.entry) {
-      const wabaId = entry.id ?? '';
+      const wabaId = entry?.id ?? '';
       if (!/^[0-9]{5,32}$/.test(wabaId) || !Array.isArray(entry.changes))
         continue;
       // Disconnected rows are excluded. A database failure returns 503 so Meta retries.
@@ -273,21 +275,25 @@ export async function POST(request: Request) {
               'QUIT',
             ].includes(normalized)
           ) {
-            await database.rpc('whatsapp_contact_state', {
+            const contact = await database.rpc('whatsapp_contact_state', {
               p_organization_id: connection.organization_id,
               p_connection_id: connection.id,
               p_wa_id: waId,
               p_action: 'opt_out',
             });
+            if (contact.error)
+              throw new Error('WHATSAPP_CONTACT_STATE_FAILED');
             continue;
           }
           if (normalized === 'START') {
-            await database.rpc('whatsapp_contact_state', {
+            const contact = await database.rpc('whatsapp_contact_state', {
               p_organization_id: connection.organization_id,
               p_connection_id: connection.id,
               p_wa_id: waId,
               p_action: 'opt_in',
             });
+            if (contact.error)
+              throw new Error('WHATSAPP_CONTACT_STATE_FAILED');
             continue;
           }
           // Reactions and system notices never get an automatic reply; other
@@ -328,7 +334,8 @@ export async function POST(request: Request) {
             p_wa_id: waId,
             p_text: messageText.slice(0, 4000),
           });
-          if (match.error || !match.data) continue;
+          if (match.error) throw new Error('WHATSAPP_AUTOMATION_MATCH_FAILED');
+          if (!match.data) continue;
           const rule = match.data as {
             run_id?: string;
             rule_id?: string;
