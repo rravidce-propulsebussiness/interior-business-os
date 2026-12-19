@@ -32,11 +32,16 @@ internal object ChatHistory {
         }else{
             if(older){add(saved);add(incoming)}else{add(incoming);add(saved)}
         }
-        val out=JSONObject().put("mobileScope",scope).put("rows",JSONArray(index.values))
+        // A phone can miss more than a page while disconnected. Keep old rows
+        // visible and backfill the gap from the new page's cursor.
+        val ordered:Collection<JSONObject> = if(chat) index.values.sortedWith(compareBy<JSONObject> {
+            it.optString("occurred_at").substringBefore('+').removeSuffix("Z").let { t -> if(t.contains('.'))t.padEnd(26,'0') else t+".000000" }
+        }.thenBy { it.getString("id") }) else index.values
+        val out=JSONObject().put("mobileScope",scope).put("rows",JSONArray(ordered))
             .put("contact",page.optJSONObject("contact"))
         if(chat){
             out.put("stamp",page.optString("stamp",prior.optString("stamp")))
-            val anchor=if(older||saved.length()==0)page.optString("older") else prior.optString("older")
+            val anchor=if(older||saved.length()==0||index.size==saved.length()+incoming.length())page.optString("older") else prior.optString("older")
             out.put("older",anchor)
         }else{
             out.put("page",maxOf(prior.optInt("page",1),page.optInt("page",1)))
@@ -60,27 +65,57 @@ internal object ChatSync {
                 val now=android.os.SystemClock.elapsedRealtime()
                 if(now-(last[key]?:-120000L)<90000L)return@execute
                 val api=NativeCallApi(c,line)
-                val inbox=api.inbox("")
-                if(inbox.optString("mobileScope")!=scope||ChatFiles.scope(c)!=scope)return@execute
-                ChatHistory.merge(c,scope,line,"",inbox,false)
-                val rows=inbox.getJSONArray("rows")
-                for(i in 0 until rows.length()){
-                    if(ChatFiles.scope(c)!=scope)return@execute
-                    val from=rows.getJSONObject(i).optString("wa_id")
-                    if(!from.matches(Regex("[1-9][0-9]{7,14}")))continue
-                    val previous=ChatHistory.read(c,scope,line,from)
-                    val contact=rows.getJSONObject(i)
-                    val stamp=contact.optString("last_message_at")
-                    if(stamp.isNotBlank()&&previous.optString("stamp")==stamp)continue
-                    val history=api.inbox(from)
-                    if(history.optString("mobileScope")!=scope)return@execute
-                    ChatHistory.merge(c,scope,line,from,history.put("stamp",stamp),false)
-                    val messages=history.getJSONArray("rows")
+                val backlog=java.util.ArrayDeque<String>()
+                fun documents(messages:JSONArray){
                     for(j in 0 until messages.length()){
                         val msg=messages.getJSONObject(j)
                         if(msg.optString("type")=="document" && msg.has("attachment"))
                             ChatFiles.fetch(c,scope,line,msg.getString("id"),msg.getString("attachment"),false){}
                     }
+                }
+                fun savePage(from:String,cursor:String,stamp:String):JSONObject {
+                    val history=api.inbox(from,cursor)
+                    require(history.optString("mobileScope")==scope && history.getJSONObject("contact").getString("wa_id")==from)
+                    if(stamp.isNotBlank())history.put("stamp",stamp)
+                    val merged=ChatHistory.merge(c,scope,line,from,history,cursor.isNotEmpty())
+                    if(cursor.isNotEmpty())documents(history.getJSONArray("rows"))
+                    return merged
+                }
+                var page=1
+                while(page<=10000 && ChatFiles.scope(c)==scope){
+                    val inbox=api.inbox("",page=page)
+                    if(inbox.optString("mobileScope")!=scope||ChatFiles.scope(c)!=scope)return@execute
+                    ChatHistory.merge(c,scope,line,"",inbox.put("page",page),page>1)
+                    val rows=inbox.getJSONArray("rows")
+                    for(i in 0 until rows.length()){
+                        if(ChatFiles.scope(c)!=scope)return@execute
+                        val contact=rows.getJSONObject(i)
+                        val from=contact.optString("wa_id")
+                        if(!from.matches(Regex("[1-9][0-9]{7,14}")))continue
+                        val previous=ChatHistory.read(c,scope,line,from)
+                        val stamp=contact.optString("last_message_at")
+                        val current=try {
+                            if(stamp.isNotBlank() && previous.optString("stamp")==stamp)previous
+                            else savePage(from,"",stamp)
+                        }catch(e:NativeCallApi.Failure){
+                            if(e.status==404)continue else throw e
+                        }
+                        documents(current.getJSONArray("rows"))
+                        if(current.optString("older").isNotEmpty())backlog.add(from)
+                    }
+                    if(rows.length()<25)break
+                    page++
+                }
+                // One older page per chat per round so a large thread cannot starve others.
+                while(backlog.isNotEmpty() && ChatFiles.scope(c)==scope){
+                    val from=backlog.removeFirst()
+                    val cursor=ChatHistory.read(c,scope,line,from).optString("older")
+                    if(cursor.isEmpty())continue
+                    val current=try { savePage(from,cursor,"") }catch(e:NativeCallApi.Failure){
+                        if(e.status==404)continue else throw e
+                    }
+                    val next=current.optString("older")
+                    if(next.isNotEmpty() && next!=cursor)backlog.add(from)
                 }
                 last[key]=now
             }catch(_:Exception){

@@ -185,7 +185,15 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
         cacheScope=sessionScope()
         val scope=owner
         if(scope.isNotEmpty())LocalWork.io.execute {
-            val copy=runCatching {ChatHistory.read(applicationContext,scope,connection,number)}.getOrNull()
+            val copy=runCatching {
+                val thread=ChatHistory.read(applicationContext,scope,connection,number)
+                if(number.isNotBlank() && !thread.has("rows")){
+                    val inbox=ChatHistory.read(applicationContext,scope,connection,"").getJSONArray("rows")
+                    val contact=(0 until inbox.length()).map { inbox.getJSONObject(it) }.find { it.optString("wa_id")==number }
+                    if(contact!=null)thread.put("contact",contact).put("rows",JSONArray())
+                }
+                thread
+            }.getOrNull()
             main.post {
                 if(generation!=ticket||live||isDestroyed||isFinishing||scope!=ChatFiles.scope(this))return@post
                 if(copy?.has("rows")==true){
