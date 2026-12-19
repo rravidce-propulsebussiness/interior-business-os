@@ -1,0 +1,244 @@
+import { activeOrganization, serverServices } from '@business-os/auth/server';
+import { canAccess } from '@business-os/auth';
+import { DomainError } from '@business-os/shared';
+import { ownerWorkspaceNavigation } from '../../../dashboard/owner-workspace-navigation';
+import {
+  privateHeaders as headers,
+  validSameOrigin,
+} from '@/lib/whatsapp-cloud';
+import {
+  editors,
+  template,
+  sameFields,
+  websiteDraft,
+  type Entity,
+} from '../../../../lib/mobile-fields';
+import { z } from 'zod';
+
+const input = z
+  .object({
+    scope: z.string().max(100),
+    kind: z.string().max(64),
+    id: z.string().uuid(),
+    section: z.string().max(80),
+    version: z.number().int().nonnegative(),
+    fields: z.record(z.string(), z.string().max(4000)),
+  })
+  .strict();
+const reply = (status: number) =>
+  Response.json({ saved: status === 200 }, { status, headers });
+function failure(code: string) {
+  if (code === '40001' || code === '23505') return reply(409);
+  if (code === '42501') return reply(403);
+  if (code.startsWith('22') || code.startsWith('23') || code === 'P0001')
+    return reply(422);
+  return reply(503);
+}
+export async function POST(request: Request) {
+  try {
+    if (!validSameOrigin(request)) return reply(403);
+    const raw = await request.text();
+    if (raw.length > 26000) return reply(413);
+    const parsed = input.safeParse(JSON.parse(raw));
+    if (!parsed.success) return reply(400);
+    const { scope, section, id, version, kind, fields } = parsed.data;
+    const context = await activeOrganization();
+    if (!context || scope !== context.userId + ':' + context.organizationId)
+      return reply(403);
+    const org = context.organizationId;
+    const menu = ownerWorkspaceNavigation(context);
+    if (
+      !menu.some(
+        (m) =>
+          m.label === section || m.children?.some((c) => c.label === section),
+      )
+    )
+      return reply(403);
+    const { client } = await serverServices();
+    if (kind === 'draft') {
+      const keys = template(section);
+      if (
+        !fields[keys[0]!]?.trim() ||
+        Object.keys(fields).length !== keys.length ||
+        keys.some((k) => typeof fields[k] !== 'string')
+      )
+        return reply(422);
+      const table = client.from('mobile_workspace_drafts');
+      const existing = await table
+        .select('fields,version')
+        .eq('organization_id', org)
+        .eq('user_id', context.userId)
+        .eq('module', section)
+        .eq('id', id)
+        .maybeSingle();
+      if (existing.error) return failure(existing.error.code);
+      if (existing.data && sameFields(existing.data.fields, fields))
+        return reply(200);
+      if ((existing.data?.version ?? 0) !== version) return reply(409);
+      const write =
+        version === 0
+          ? table.insert({
+              organization_id: org,
+              user_id: context.userId,
+              module: section,
+              id,
+              fields,
+            })
+          : table
+              .update({
+                fields,
+                version: version + 1,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('organization_id', org)
+              .eq('user_id', context.userId)
+              .eq('module', section)
+              .eq('id', id)
+              .eq('version', version);
+      const result = await write.select('version').maybeSingle();
+      return result.error
+        ? failure(result.error.code)
+        : reply(result.data ? 200 : 409);
+    }
+    if (!Object.hasOwn(editors, kind) || !version) return reply(400);
+    const entity = kind as Entity;
+    const spec = editors[entity];
+    if (
+      spec.section !== section ||
+      !canAccess(context, {
+        organizationId: org,
+        permission: spec.permission,
+        moduleKey: spec.moduleKey,
+      })
+    )
+      return reply(403);
+    const valid = spec.schema.safeParse(fields);
+    if (!valid.success) return reply(422);
+    const changes: Record<string, string> = valid.data;
+    if (entity === 'websites') {
+      const read = await client.rpc('website_read', {
+        p_organization_id: org,
+        p_website_id: id,
+      });
+      if (read.error) return failure(read.error.code);
+      const website = websiteDraft(read.data);
+      if (!website) return reply(403);
+      if (sameFields(website.settings, changes)) return reply(200);
+      if (website.version !== version) return reply(409);
+      const result = await client.rpc('website_save', {
+        p_organization_id: org,
+        p_website_id: id,
+        p_version: version,
+        p_section: 'settings',
+        p_value: JSON.parse(
+          JSON.stringify({ ...website.settings, ...changes }),
+        ),
+      });
+      return result.error
+        ? failure(result.error.code)
+        : reply(result.data === version + 1 ? 200 : 409);
+    }
+    const selection =
+      Object.keys(changes).join(',') +
+      ',version' +
+      (entity === 'leads'
+        ? ',lifecycle'
+        : entity === 'projects'
+          ? ',removed_from_workspace'
+          : entity === 'construction_boq_documents'
+            ? ',status'
+            : entity === 'interior_cutlist_projects'
+              ? ',document'
+              : '');
+    const current = await client
+      .from(entity)
+      .select(selection)
+      .eq('organization_id', org)
+      .eq('id', id)
+      .maybeSingle();
+    if (current.error) return failure(current.error.code);
+    const row = current.data as unknown as Record<string, unknown> | null;
+    if (
+      !row ||
+      row.removed_from_workspace ||
+      row.lifecycle === 'archived' ||
+      (entity === 'construction_boq_documents' && row.status !== 'draft')
+    )
+      return reply(403);
+    if (sameFields(row, changes)) return reply(200);
+    if (row.version !== version) return reply(409);
+    if (
+      entity === 'construction_boq_documents' ||
+      entity === 'interior_cutlist_projects'
+    ) {
+      const title = changes.title!;
+      const result =
+        entity === 'construction_boq_documents'
+          ? await client
+              .from(entity)
+              .update({ title, version: version + 1 })
+              .eq('id', id)
+              .eq('organization_id', org)
+              .eq('status', 'draft')
+              .eq('version', version)
+              .select('id')
+              .maybeSingle()
+          : await client
+              .from(entity)
+              .update({
+                title,
+                document: { ...(row.document as object), projectName: title },
+                version: version + 1,
+              })
+              .eq('id', id)
+              .eq('organization_id', org)
+              .eq('version', version)
+              .select('id')
+              .maybeSingle();
+      return result.error
+        ? failure(result.error.code)
+        : reply(result.data ? 200 : 409);
+    }
+    const patch = Object.fromEntries(
+      Object.entries(changes).filter(([k, v]) => (row[k] ?? '') !== v),
+    );
+    const result = await client.rpc(
+      entity === 'leads'
+        ? 'crm_save'
+        : entity === 'projects'
+          ? 'save_commercial_entity'
+          : 'operations_save',
+      {
+        p_organization_id: org,
+        p_entity: entity,
+        p_input: { ...patch, id, version },
+      },
+    );
+    return result.error
+      ? failure(result.error.code)
+      : reply(result.data === id ? 200 : 409);
+  } catch (e) {
+    return reply(
+      e instanceof SyntaxError
+        ? 400
+        : e instanceof DomainError
+          ? e.code === 'UNAUTHENTICATED'
+            ? 401
+            : 403
+          : 503,
+    );
+  }
+}
+
+export async function GET() {
+  try {
+    const context = await activeOrganization();
+    if (!context) return reply(403);
+    return Response.json(
+      { scope: context.userId + ':' + context.organizationId },
+      { headers },
+    );
+  } catch (error) {
+    return reply(error instanceof DomainError ? 401 : 503);
+  }
+}

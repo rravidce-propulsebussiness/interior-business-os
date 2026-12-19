@@ -99,11 +99,14 @@ class WorkspaceActivity : ComponentActivity() {
     override fun onResume(){
         super.onResume()
         resumed=true
+        Edits.listener={refresh->pendingEdits(refresh)}
+        pendingEdits(false)
         if(connectivity.activeNetwork==null)sync()
         connectivity.registerDefaultNetworkCallback(onConnected)
     }
     override fun onPause(){
         resumed=false
+        Edits.listener=null
         connectivity.unregisterNetworkCallback(onConnected)
         ticket++
         super.onPause()
@@ -134,6 +137,10 @@ class WorkspaceActivity : ComponentActivity() {
                     if(data.optString("scope")!=result.optString("scope"))reset()
                     data=result.put("session",session).put("time",System.currentTimeMillis())
                     show(section)
+                    if(mine().any { !it.has("error") }) {
+                        Edits.schedule(this)
+                        Edits.network.execute { runCatching { Edits.drain(applicationContext){true} } }
+                    }
                     status.text="Updated · tap to refresh"
                     LocalWork.io.execute {
                         runCatching {
@@ -166,6 +173,11 @@ class WorkspaceActivity : ComponentActivity() {
         heading.text=if(module==null)data.optString("company") else "‹  $section"
         val records=data.getJSONObject("records")
         if(module==null) {
+            val changes=mine()
+            if(changes.isNotEmpty()){
+                card("Changes on this phone", "Tap a change to review · sign-out clears pending edits")
+                changes.forEach { pendingCard(it) }
+            }
             for(m in modules){
                 val title=m.getString("label")
                 val rows=records.optJSONArray(title)
@@ -175,6 +187,19 @@ class WorkspaceActivity : ComponentActivity() {
         }
         val scope=data.getString("scope")
         val current=section
+        val names=fieldsFor(current)
+        if(names.isNotEmpty()){
+            card("New $current draft","Save offline and sync privately to the cloud"){newDraft(current)}
+            mine().filter { it.getJSONObject("body").optString("section") in listOf(current,"Construction BOQ","Interior BOQ") &&
+                (it.getJSONObject("body").optString("section")==current || current=="BOQ & Estimating") }.forEach { pendingCard(it) }
+            val drafts=data.optJSONArray("drafts")
+            if(!data.optBoolean("draftsAvailable"))card("Cloud drafts unavailable","Tap refresh to try again")
+            if(drafts!=null)for(i in 0 until drafts.length()){
+                val draft=drafts.getJSONObject(i)
+                if(draft.optString("section")==current && pendingFor(draft)==null)
+                    card(draft.getJSONObject("fields").optString(names.first()),"Cloud draft · edit"){editor(draft)}
+            }
+        }
         card("My offline note","Private to this phone · cleared on sign-out"){note(scope,current)}
         if(section=="WhatsApp")card("Queued replies","Review or remove unsent messages"){pending(scope)}
         card("Open $section online"){full(module.getString("href"))}
@@ -187,6 +212,15 @@ class WorkspaceActivity : ComponentActivity() {
                 val row=items.getJSONObject(i)
                 if(row.has("connection"))card(row.optString("title"),"Open chats"){
                     startActivity(Intent(this,NativeChatsActivity::class.java).putExtra("connection",row.getString("connection")))
+                } else if(row.has("edit")){
+                    val edit=row.getJSONObject("edit")
+                    val hint=when {
+                        pendingFor(edit)!=null -> "Review pending edit"
+                        edit.optString("kind")=="websites" -> "Edit site details · draft only"
+                        edit.optString("kind").endsWith("_projects") || edit.optString("kind")=="construction_boq_documents" -> "Rename offline"
+                        else -> "Edit offline"
+                    }
+                    card(row.optString("title"),row.optString("detail")+" · "+hint){editor(edit)}
                 } else card(row.optString("title"),row.optString("detail"))
             }
         }
@@ -198,6 +232,111 @@ class WorkspaceActivity : ComponentActivity() {
                 rows(child.getString("label"))
             }
         }
+    }
+    private var edits=JSONObject()
+    private fun pendingEdits(refresh:Boolean){
+        LocalWork.io.execute {
+            val result=runCatching { Edits.read(this) }
+            runOnUiThread {
+                if(!resumed || isDestroyed)return@runOnUiThread
+                result.onSuccess { edits=it;show(section) }.onFailure { toast("Unable to read pending edits") }
+                if(refresh)sync()
+            }
+        }
+    }
+    private fun mine():List<JSONObject> {
+        val scope=data.optString("scope")
+        return edits.keys().asSequence().map { edits.getJSONObject(it) }
+            .filter { it.getJSONObject("body").getString("scope")==scope }.toList()
+    }
+    private fun pendingFor(edit:JSONObject)=edits.optJSONObject(data.optString("scope")+":"+Edits.key(edit))
+    private fun fieldsFor(sectionName:String):List<String>{
+        val names=data.optJSONObject("draftTemplates")?.optJSONArray(sectionName) ?: return emptyList()
+        return (0 until names.length()).map { names.getString(it) }
+    }
+    private fun newDraft(name:String){
+        val fields=JSONObject()
+        fieldsFor(name).forEach { fields.put(it,"") }
+        editor(JSONObject().put("id",java.util.UUID.randomUUID().toString()).put("section",name)
+            .put("kind","draft").put("fields",fields).put("version",0))
+    }
+    private fun cloudVersion(body:JSONObject):JSONObject? {
+        val drafts=data.optJSONArray("drafts")
+        val rows=data.optJSONObject("records")?.optJSONArray(body.getString("section"))
+        val draft=body.getString("kind")=="draft"
+        val items=(if(draft)drafts else rows) ?: return null
+        for(i in 0 until items.length()){
+            val row=items.getJSONObject(i)
+            val edit=if(draft)row else (row.optJSONObject("edit")?:continue)
+            if(Edits.key(edit)==Edits.key(body))return edit
+        }
+        return null
+    }
+    private fun editor(original:JSONObject){
+        val scope=data.getString("scope")
+        val pending=pendingFor(original)
+        val edit=pending?.getJSONObject("body")?:original
+        val module=edit.getString("section")
+        val draft=edit.getString("kind")=="draft"
+        val fields=edit.getJSONObject("fields")
+        val keys=if(draft)fieldsFor(module) else fields.keys().asSequence().toList()
+        if(keys.isEmpty())return toast("Refresh to load this form")
+        val latest=cloudVersion(edit)
+        val conflict=pending!=null && latest!=null && latest.getInt("version")!=edit.getInt("version")
+        val form=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(12),dp(20),dp(8)) }
+        form.addView(label(when {
+            draft -> "Private cloud draft · no transaction or message will be sent"
+            edit.optString("kind")=="websites" -> "Syncs site details to Website Studio. Publish online when ready."
+            else -> "Changes sync to the business record when online"
+        },14f,accent))
+        if(conflict)form.addView(label("The cloud copy changed. Compare each field before replacing it.",15f,accent))
+        val inputs=keys.associateWith { key ->
+            form.addView(label(key.replace('_',' ').replaceFirstChar { it.uppercase() },14f).apply { setPadding(0,dp(14),0,0) })
+            if(conflict)form.addView(label("Cloud · "+latest!!.getJSONObject("fields").optString(key),13f,accent))
+            EditText(this).apply {
+                setText(fields.optString(key))
+                setTextColor(ink)
+                minLines=if(key.lowercase() in setOf("notes","details","message","description","content"))3 else 1
+                form.addView(this)
+            }
+        }
+        val builder=AlertDialog.Builder(this).setTitle(if(draft)"$module draft" else "Edit $module")
+            .setView(ScrollView(this).apply { addView(form) }).setNegativeButton("Cancel",null)
+            .setPositiveButton(if(conflict)"Replace cloud copy" else "Save & sync",null)
+        if(pending!=null)builder.setNeutralButton("Discard",null)
+        val d=builder.show()
+        dialog=d
+        fun commit(remove:Boolean){
+            if(scope!=data.optString("scope") || session!=LocalWork.session(this))return toast("Please refresh your session")
+            val updated=JSONObject(edit.toString())
+            if(!remove){
+                val values=JSONObject()
+                inputs.forEach { (key,input)->values.put(key,input.text.toString().trim()) }
+                if(draft && values.optString(keys.first()).isBlank())return toast("Enter "+keys.first())
+                if(keys.any { values.getString(it).length>4000 })return toast("Maximum 4000 characters per field")
+                updated.put("fields",values)
+                if(conflict)updated.put("version",latest!!.getInt("version"))
+            }
+            d.getButton(-1).isEnabled=false
+            LocalWork.io.execute {
+                val result=runCatching { Edits.change(applicationContext,scope,updated,remove) }
+                runOnUiThread {
+                    if(result.isSuccess){d.dismiss();toast(if(remove)"Pending edit removed" else "Saved on phone · sync pending")}
+                    else { d.getButton(-1).isEnabled=true;toast("Storage unavailable · edit not saved") }
+                }
+            }
+        }
+        d.getButton(-1).setOnClickListener { commit(false) }
+        if(pending!=null)d.getButton(-3).setOnClickListener {
+            AlertDialog.Builder(this).setMessage("Discard the local change? This cannot undo an upload already in progress.")
+                .setNegativeButton("Keep",null).setPositiveButton("Discard"){_,_->commit(true)}.show()
+        }
+    }
+    private fun pendingCard(item:JSONObject){
+        val edit=item.getJSONObject("body")
+        val fields=edit.getJSONObject("fields")
+        val summary=fields.keys().asSequence().map { fields.optString(it) }.filter { it.isNotBlank() }.joinToString(" · ").take(130)
+        card(edit.getString("section")+" · "+item.optString("error","Sync pending"),summary){editor(edit)}
     }
     private fun search(){
         val records=data.optJSONObject("records") ?: return toast("Open the workspace online once")

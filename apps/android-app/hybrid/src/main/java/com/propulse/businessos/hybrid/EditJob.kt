@@ -1,0 +1,109 @@
+package com.propulse.businessos.hybrid
+
+import android.app.job.*
+import android.content.ComponentName
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import org.json.JSONObject
+import java.util.UUID
+import java.util.concurrent.Executors
+
+/** Each item retains its original version until the server confirms the write.
+ * Delivery runs outside the file lock. A later edit cannot be removed by an older response. */
+internal object Edits {
+    private const val FILE="edits"
+    val network=Executors.newSingleThreadExecutor()
+    private val main=Handler(Looper.getMainLooper())
+    @Volatile var listener: ((Boolean)->Unit)?=null
+    private fun notifyScreen(refresh:Boolean){main.post { listener?.invoke(refresh) }}
+    fun key(edit:JSONObject)=edit.getString("kind")+":"+edit.getString("id")
+    @Synchronized fun read(c:Context)=LocalWork.read(c,FILE)
+    fun schedule(c:Context){
+        val jobs=c.getSystemService(JobScheduler::class.java)
+        if(jobs.getPendingJob(7285)==null) {
+            jobs.schedule(JobInfo.Builder(7285,ComponentName(c,EditJob::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setBackoffCriteria(15000L,JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+                .setPersisted(true).build())
+        }
+    }
+    @Synchronized fun change(c:Context,scope:String,edit:JSONObject,remove:Boolean=false){
+        val all=read(c)
+        val id=scope+":"+key(edit)
+        if(remove)all.remove(id) else {
+            require(all.length()<250 || all.has(id))
+            val body=JSONObject(edit.toString()).put("scope",scope)
+            all.put(id,JSONObject().put("body",body).put("token",UUID.randomUUID().toString()))
+        }
+        LocalWork.save(c,FILE,all)
+        notifyScreen(false)
+        if(!remove) {
+            schedule(c)
+            network.execute { runCatching { drain(c) {true} } }
+        }
+    }
+    @Synchronized private fun finish(c:Context,id:String,token:String,error:String?) {
+        val all=read(c)
+        val item=all.optJSONObject(id) ?: return
+        if(item.optString("token")!=token)return
+        if(error==null)all.remove(id) else item.put("error",error)
+        LocalWork.save(c,FILE,all)
+    }
+    fun drain(c:Context,active:()->Boolean):Boolean {
+        val all=read(c)
+        if(all.length()==0)return false
+        val api=NativeCallApi(c,"")
+        var changed=false
+        try {
+            val scope=api.editScope()
+            for(id in all.keys()){
+                if(!active())return true
+                val item=all.getJSONObject(id)
+                val body=item.getJSONObject("body")
+                if(item.has("error") || body.getString("scope")!=scope)continue
+                val token=item.getString("token")
+                if(read(c).optJSONObject(id)?.optString("token")!=token)continue
+                val problem=try {
+                    if(!api.uploadEdit(body))return true
+                    null
+                }catch(e:NativeCallApi.Failure){
+                    when(e.status){
+                        409 -> "Cloud record changed · compare versions"
+                        403 -> "Access changed · review permissions"
+                        400,413,422 -> "Check fields and record status"
+                        else -> return true
+                    }
+                }
+                finish(c,id,token,problem)
+                changed=true
+            }
+            if(changed && listener==null && active()){
+                // A background upload should be visible even if the next launch is offline.
+                val fresh=api.workspace()
+                val session=LocalWork.session(c)
+                if(session.isNotBlank() && fresh.optString("scope")==scope && fresh.has("menu")){
+                    LocalWork.io.execute {
+                        if(listener==null && session==LocalWork.session(c))runCatching {
+                            LocalWork.save(c,"snapshot",fresh.put("session",session).put("time",System.currentTimeMillis()))
+                        }
+                    }
+                }
+            }
+            return false
+        }finally{if(changed)notifyScreen(true)}
+    }
+}
+
+class EditJob:JobService(){
+    @Volatile private var current: JobParameters?=null
+    override fun onStopJob(params:JobParameters):Boolean {current=null;return true}
+    override fun onStartJob(params:JobParameters):Boolean {
+        current=params
+        Edits.network.execute {
+            val retry=runCatching { Edits.drain(this){current===params} }.getOrDefault(true)
+            if(current===params)jobFinished(params,retry)
+        }
+        return true
+    }
+}
