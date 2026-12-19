@@ -30,6 +30,35 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
     private lateinit var composer: LinearLayout
     private lateinit var text: EditText
     private lateinit var send: Button
+    private lateinit var call: Button
+    private val requestCallPermissions = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { result ->
+        Toast.makeText(this, if(result.values.all { it }) "Tap Call to start" else "Allow microphone and notifications to call", Toast.LENGTH_SHORT).show()
+    }
+    private fun confirmCall() {
+        if(!live || recipient.isBlank() || sessionScope()!=cacheScope){
+            Toast.makeText(this,"Connect and refresh this chat first",Toast.LENGTH_SHORT).show()
+            return
+        }
+        val permissions=mutableListOf(android.Manifest.permission.RECORD_AUDIO)
+        if(android.os.Build.VERSION.SDK_INT>=33)permissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
+        if(permissions.any { checkSelfPermission(it)!=android.content.pm.PackageManager.PERMISSION_GRANTED }){
+            requestCallPermissions.launch(permissions.toTypedArray())
+            return
+        }
+        val target=recipient
+        android.app.AlertDialog.Builder(this).setTitle("WhatsApp voice call")
+            .setMessage("Call +$target from Business OS?")
+            .setNegativeButton("Cancel",null).setPositiveButton("Call"){_,_->
+                if(visible && live && recipient==target && cacheScope==sessionScope()){
+                    runCatching {
+                        NativeCallService.begin(this,connection,target,false)
+                        startActivity(Intent(this,ActiveCallActivity::class.java))
+                    }.onFailure { Toast.makeText(this,"Unable to start call",Toast.LENGTH_SHORT).show() }
+                }
+            }.show()
+    }
     private var recipient = ""
     private var generation = 0
     private var sequence = 0
@@ -91,6 +120,8 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
         title = label("Chats",20f,true).apply { setTextColor(Color.WHITE); maxLines=2 }
         top.addView(button("‹") { back() }.apply { textSize=26f; contentDescription="Back" },dp(48),dp(48))
         top.addView(title,weight())
+        call=button("Call"){ confirmCall() }
+        top.addView(call,dp(60),dp(48))
         top.addView(button("Full app") {
             val path = "/dashboard/whatsapp?tab=chats&connectionId=$connection"
             startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -125,6 +156,8 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
     private fun back() { if (recipient.isEmpty()) finish() else if (!sending) open("") }
     private fun open(number: String) {
         recipient=number
+        call.visibility=if(number.isEmpty()) View.GONE else View.VISIBLE
+        call.isEnabled=false
         generation++
         val ticket=generation
         live=false
@@ -163,6 +196,7 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
                 if(isDestroyed || isFinishing || ticket!=generation || requestId!=sequence || !visible || sending) return@post
                 response.onSuccess { result ->
                     if (number.isNotBlank() && result.optJSONObject("contact")?.optString("wa_id") != number) {
+                        call.isEnabled=false
                         status.text="Conversation unavailable · open Full app"
                         send.isEnabled=false
                         list.removeAllViews()
@@ -171,6 +205,7 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
                         return@onSuccess
                     }
                     live=true
+                    call.isEnabled=number.isNotBlank()
                     owner=result.optString("mobileScope")
                     send.text="Send"
                     render(result)
@@ -191,6 +226,7 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
                         InboxPreview.access(applicationContext,cacheScope,snapshot.toString()) {}
                     }
                 }.onFailure { error ->
+                    call.isEnabled=false
                     if(error is NativeCallApi.Failure && error.status in listOf(401,403)){
                         live=true
                         InboxPreview.clear(applicationContext)

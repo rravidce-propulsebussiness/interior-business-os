@@ -1,6 +1,7 @@
 package com.propulse.businessos.hybrid
 
 import android.app.AlertDialog
+import androidx.core.widget.doAfterTextChanged
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -79,6 +80,10 @@ class WorkspaceActivity : ComponentActivity() {
             setPadding(dp(18),dp(14),dp(18),dp(14));setOnClickListener { sync() }
         }
         root.addView(status)
+        root.addView(Button(this).apply {
+            text="Search saved records";isAllCaps=false;setTextColor(accent)
+            setOnClickListener { search() }
+        })
         list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(14),0,dp(14),dp(16)) }
         scroll=ScrollView(this).apply { addView(list) }
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
@@ -193,6 +198,34 @@ class WorkspaceActivity : ComponentActivity() {
                 rows(child.getString("label"))
             }
         }
+    }
+    private fun search(){
+        val records=data.optJSONObject("records") ?: return toast("Open the workspace online once")
+        val input=EditText(this).apply { hint="Name, phone, invoice or project";setSingleLine() }
+        val matches=ListView(this)
+        val box=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            addView(input);addView(matches,-1,dp(310))
+        }
+        val entries=mutableListOf<Pair<String,String>>()
+        for(module in records.keys()){
+            if(module=="Dashboard" || module=="Reports")continue
+            val rows=records.getJSONArray(module)
+            for(i in 0 until rows.length()){
+                val row=rows.getJSONObject(i)
+                val line=listOf(module,row.optString("title"),row.optString("detail")).filter { it.isNotBlank() }.joinToString(" · ")
+                entries.add(line to module)
+            }
+        }
+        val adapter=ArrayAdapter(this,android.R.layout.simple_list_item_1,entries.map { it.first })
+        matches.adapter=adapter
+        input.doAfterTextChanged { adapter.filter.filter(it.toString().trim()) }
+        matches.setOnItemClickListener { _,_,pos,_ ->
+            val module=entries.find { it.first==adapter.getItem(pos) }?.second ?: return@setOnItemClickListener
+            dialog?.dismiss()
+            show(if(module=="Interior BOQ" || module=="Construction BOQ")"BOQ & Estimating" else module)
+        }
+        dialog=AlertDialog.Builder(this).setView(box).setNegativeButton("Close",null).show()
     }
     private fun note(scope:String,name:String){
         val key="note:$scope:$name"
