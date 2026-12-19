@@ -16,6 +16,7 @@ import { androidCommand, hasAndroidBridge } from '@/lib/android-bridge';
 import { createRecentCache } from './recent-cache';
 import { playIncomingTone } from './alert-audio';
 import { WhatsAppCalling } from './calling';
+import { CallTimelineCard, type ConversationCall } from './call-view';
 import { readApiResponse } from '@/lib/whatsapp-response';
 import { createLatestRequest } from '@/lib/latest-request';
 import {
@@ -49,6 +50,9 @@ type Contact = {
   last_message: string;
   last_direction: string;
   last_status: string;
+  conversation_updated_at?: string;
+  last_type?: string;
+  last_call?: ConversationCall | null;
 };
 type Message = {
   id: string;
@@ -59,6 +63,7 @@ type Message = {
   status: string;
   error_code: string;
   occurred_at: string;
+  call?: ConversationCall;
   /** Optimistic outbound message shown before Meta accepts it. */
   local?: boolean;
   waId?: string;
@@ -471,6 +476,7 @@ export function WhatsAppHub({
       '',
   );
   const [callTarget, setCallTarget] = useState('');
+  const [callRequest, setCallRequest] = useState(0);
   const [callInProgress, setCallInProgress] = useState(false);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [notice, setNotice] = useState('');
@@ -690,12 +696,14 @@ export function WhatsAppHub({
           connectionId={connectionId}
           selectedWaId={callTarget}
           active={tab === 'calling'}
+          settingsActive={tab === 'settings'}
+          callRequest={callRequest}
           canManage={canManage}
-          onOpen={() => setTab('calling')}
+          onOpenSettings={() => setTab('settings')}
           onCallActivityChange={setCallInProgress}
         />
         <div
-          className={`wa-section-heading${tab === 'inbox' ? ' wa-hidden-on-inbox' : ''}`}
+          className={`wa-section-heading${tab === 'inbox' || tab === 'calling' ? ' wa-hidden-on-inbox' : ''}`}
         >
           <div>
             <span className="wa-eyebrow">PROPULSE MESSAGING</span>
@@ -765,6 +773,7 @@ export function WhatsAppHub({
             onNavigate={setTab}
             onCallContact={(waId) => {
               setCallTarget(waId);
+              setCallRequest((value) => value + 1);
               setTab('calling');
             }}
           />
@@ -1223,6 +1232,9 @@ function useWorkspaceRows(
                 last_direction: row.last_direction,
                 last_status: row.last_status,
                 last_message_at: row.last_message_at,
+                conversation_updated_at: row.conversation_updated_at,
+                last_type: row.last_type,
+                last_call: row.last_call,
                 last_message: whatsappMessagePreview(row.last_message).slice(
                   0,
                   120,
@@ -2080,7 +2092,7 @@ function InboxPanel({
               {thread.length === 0 &&
                 !pending.some((item) => item.waId === contact.wa_id) && (
                   <p className="rounded-xl bg-white p-4 text-sm text-stone-500">
-                    No messages in this conversation yet.
+                    No messages or calls in this conversation yet.
                   </p>
                 )}
               {[
@@ -2106,14 +2118,20 @@ function InboxPanel({
                         <MessageBody
                           message={item}
                           connectionId={connectionId}
+                          onCall={
+                            canManage
+                              ? () => onCallContact(contact.wa_id)
+                              : undefined
+                          }
                         />
                         <p className="wa-message-meta">
                           <span>{clockTime(item.occurred_at)}</span>
-                          {item.direction === 'outbound' && (
-                            <StatusTicks status={item.status} />
-                          )}
+                          {item.direction === 'outbound' &&
+                            item.type !== 'call' && (
+                              <StatusTicks status={item.status} />
+                            )}
                         </p>
-                        {item.status === 'failed' && (
+                        {item.status === 'failed' && item.type !== 'call' && (
                           <p className="wa-message-error">
                             Not sent
                             {(() => {
@@ -2677,10 +2695,15 @@ function setStateSearch(set: (value: string) => void, value: string) {
 function MessageBody({
   message,
   connectionId,
+  onCall,
 }: {
   message: Message;
   connectionId: string;
+  onCall?: (() => void) | undefined;
 }) {
+  if (message.type === 'call' && message.call) {
+    return <CallTimelineCard call={message.call} onCall={onCall} />;
+  }
   if (message.body.trim() === '[unsupported message]') {
     return (
       <div className="wa-unsupported-message">

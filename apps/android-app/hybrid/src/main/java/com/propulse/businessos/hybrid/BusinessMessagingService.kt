@@ -13,6 +13,7 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
@@ -48,6 +49,9 @@ class BusinessMessagingService : FirebaseMessagingService() {
         val isCall = kind == "call"
         val connection = Uri.parse(path).getQueryParameter("connectionId") ?: return
         val eventId = data["eventId"].orEmpty()
+        if (isCall && (!NativeCallUiPolicy.validConnection(connection) || !NativeCallUiPolicy.validCall(eventId) ||
+                Uri.parse(path).getQueryParameter("call") != eventId)) return
+        val callExpiry = minOf(expiry, now + 60_000L)
         val preview = runCatching { NativeCallApi(this, connection).preview(kind, eventId) }.getOrNull()
         if (expiry <= System.currentTimeMillis() || !getSharedPreferences("alerts", MODE_PRIVATE).getBoolean("enabled", false)) return
         val contact = preview?.optString("contactId").orEmpty()
@@ -55,7 +59,9 @@ class BusinessMessagingService : FirebaseMessagingService() {
         val targetPath = if (!isCall && contact.isNotBlank()) Uri.parse(path).buildUpon()
             .appendQueryParameter("contactId", contact).build().toString() else path
         val direct = !isCall && recipient.matches(Regex("[1-9][0-9]{7,14}"))
-        val intent = Intent(this, if (direct) NativeChatsActivity::class.java else MainActivity::class.java).apply {
+        val caller = NativeCallUiPolicy.caller(preview?.optString("title").orEmpty(), recipient)
+        val intent = if (isCall) IncomingCallActivity.open(this, path, callExpiry, caller, recipient)
+        else Intent(this, if (direct) NativeChatsActivity::class.java else MainActivity::class.java).apply {
             if (direct) {
                 putExtra("connection", connection)
                 putExtra("recipient", recipient)
@@ -66,13 +72,14 @@ class BusinessMessagingService : FirebaseMessagingService() {
         val open = PendingIntent.getActivity(this, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, if (isCall) CALLS else MESSAGES)
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle(preview?.optString("title") ?: if (isCall) "Incoming WhatsApp call" else "New WhatsApp message")
+            .setContentTitle(if (isCall) caller else preview?.optString("title")?.takeIf { it.isNotBlank() } ?: "New WhatsApp message")
             .setContentText(preview?.optString("body") ?: if (isCall) "Open Business OS to answer" else "Open Business OS to view")
             .setContentIntent(open)
             .setCategory(if (isCall) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(if (isCall) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setAutoCancel(true)
+            .setAutoCancel(!isCall)
+            .setOngoing(isCall)
             .setTimeoutAfter(expiry - now)
         if (!isCall && preview != null) {
             notification.setStyle(NotificationCompat.BigTextStyle().bigText(preview.optString("body")))
@@ -96,17 +103,28 @@ class BusinessMessagingService : FirebaseMessagingService() {
             val dismiss = Intent(this, SilenceReceiver::class.java).putExtra("alert", id)
             notification.setDeleteIntent(PendingIntent.getBroadcast(this, id, dismiss, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             fun action(name: String): PendingIntent {
-                val target = Intent(this, CallActionActivity::class.java).setAction(name)
-                    .putExtra("path", path).putExtra("expires", expiry)
+                val target = if (name == "answer") IncomingCallActivity.open(this, path, callExpiry, caller, recipient).setAction(name)
+                else Intent(this, CallActionActivity::class.java).setAction(name)
+                    .setData(Uri.Builder().scheme("businessos").authority("call-action").appendPath(connection).appendPath(eventId).build())
+                    .putExtra("path", path).putExtra("expires", callExpiry)
+                    .putExtra("caller", caller).putExtra("number", recipient)
                 return PendingIntent.getActivity(this, id, target, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             }
-            // FirebaseMessagingService is not a foreground service. Android can reject
-            // CallStyle here before the channel even gets a chance to play sound.
-            // Use an actionable CATEGORY_CALL alert until the user answers and
-            // NativeCallService starts its foreground call notification.
+            val decline = action("decline")
+            val answer = action("answer")
+            if (IncomingCallActivity.fullScreenAllowed(this)) {
+                // The system decides whether to show the lock-screen Activity or
+                // a heads-up alert. Never start an Activity from FCM directly.
+                notification.setFullScreenIntent(open, true)
+                    .setStyle(NotificationCompat.CallStyle.forIncomingCall(
+                        Person.Builder().setName(caller).build(), decline, answer))
+            } else {
+                // CallStyle without a foreground service or full-screen intent
+                // can be rejected. Keep working actions when special access is off.
+                notification.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Decline", decline)
+                    .addAction(android.R.drawable.ic_menu_call, "Answer", answer)
+            }
             notification
-                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Decline", action("decline"))
-                .addAction(android.R.drawable.ic_menu_call, "Answer", action("answer"))
                 .setTimeoutAfter(minOf(expiry - now, 60_000L))
                 .setOnlyAlertOnce(true)
         }
@@ -116,7 +134,7 @@ class BusinessMessagingService : FirebaseMessagingService() {
             // Avoid two concurrent sound sources. Retain the ordinary notification
             // if the system cannot start a short service from this FCM delivery.
             val service = Intent(this, IncomingRingService::class.java)
-                .putExtra("alert", id).putExtra("expires", expiry)
+                .putExtra("alert", id).putExtra("expires", callExpiry)
                 .putExtra("notification", notification.setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE).setSilent(true).build())
                 .putExtra("fallback", alert)
             if (runCatching { startForegroundService(service) }.getOrNull() != null) return

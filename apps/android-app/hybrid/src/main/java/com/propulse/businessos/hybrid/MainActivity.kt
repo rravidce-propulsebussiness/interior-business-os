@@ -288,6 +288,8 @@ class MainActivity : ComponentActivity() {
                 return true
             }
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                // A permission result from a previous page cannot answer a call.
+                callPermissionReply = null
                 // A password login or any other navigation supersedes the
                 // picker/network request. Never replace that newer session.
                 if (nativeGooglePage != null) cancelNativeGoogleSignIn()
@@ -1021,15 +1023,26 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleCallCommand(request: JSONObject, action: String, respond: (JSONObject) -> Unit) {
+        // Cancellation also works during navigation away from WhatsApp. Drop
+        // an outstanding permission continuation before it can start audio.
+        if (action == "native_call_end" && trusted(Uri.parse(web.url.orEmpty()))) {
+            callPermissionReply = null
+            ActiveCallActivity.cancelPending()
+            respond(runCatching { NativeCallService.command(this, action) }
+                .getOrElse { JSONObject().put("error", "Call control unavailable") })
+            return
+        }
         if (!trusted(Uri.parse(web.url.orEmpty())) || Uri.parse(web.url.orEmpty()).path?.contains("/dashboard/whatsapp") != true) {
             respond(JSONObject().put("error", "Open WhatsApp Calling first"))
             return
         }
         if (action == "native_call_status") {
-            respond(NativeCallService.snapshot.json())
+            val active = NativeCallService.snapshot
+            respond(if (active.phase != "idle") active.json()
+                else ActiveCallActivity.pendingStatus(this) ?: active.json())
             return
         }
-        if (action in setOf("native_call_end", "native_call_mute", "native_call_speaker")) {
+        if (action in setOf("native_call_mute", "native_call_speaker")) {
             respond(runCatching { NativeCallService.command(this, action) }
                 .getOrElse { JSONObject().put("error", "Call control unavailable") })
             return
@@ -1038,17 +1051,36 @@ class MainActivity : ComponentActivity() {
             respond(JSONObject().put("error", "Unknown call action"))
             return
         }
-        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        fun begin() {
+        if (action == "native_call_start") {
+            callPermissionReply = null
             if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 respond(JSONObject().put("error", "Return to Business OS to start a call"))
                 return
             }
             respond(runCatching {
+                ActiveCallActivity.startOutgoing(this, request.getString("connectionId"),
+                    request.getString("recipient"), request.optString("displayName"))
+            }.getOrElse { JSONObject().put("error", it.message ?: "Could not open native call") })
+            return
+        }
+        val answerPage = web.url.orEmpty()
+        val answerSession = LocalWork.session(this)
+        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        fun begin() {
+            val current = Uri.parse(web.url.orEmpty())
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
+                answerSession.isBlank() || LocalWork.session(this) != answerSession ||
+                web.url.orEmpty() != answerPage || !trusted(current) ||
+                current.path?.contains("/dashboard/whatsapp") != true) {
+                respond(JSONObject().put("error", "Return to WhatsApp Calling and tap Answer again"))
+                return
+            }
+            respond(runCatching {
                 NativeCallService.begin(this, request.getString("connectionId"),
-                    request.getString("recipient"), action == "native_call_answer").also {
+                    request.getString("recipient"), action == "native_call_answer",
+                    request.optString("displayName")).also {
                     startActivity(Intent(this, ActiveCallActivity::class.java))
                 }
             }.getOrElse { JSONObject().put("error", it.message ?: "Could not start native call") })

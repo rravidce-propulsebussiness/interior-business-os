@@ -1,0 +1,466 @@
+.wa-calls-page {
+  min-height: 100%;
+  padding: 24px clamp(16px, 4vw, 36px);
+  background: #fff;
+  color: #182825;
+}
+.wa-calls-heading,
+.wa-calls-heading > div,
+.wa-calls-toolbar,
+.wa-call-row,
+.wa-call-row-detail,
+.wa-call-row small,
+.wa-call-details header,
+.wa-call-message,
+.wa-call-dial,
+.wa-call-mini {
+  display: flex;
+  align-items: center;
+}
+.wa-calls-heading,
+.wa-call-row,
+.wa-calls-toolbar {
+  justify-content: space-between;
+  gap: 14px;
+}
+.wa-calls-heading h2 {
+  margin: 0;
+  font-size: clamp(25px, 4vw, 32px);
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+.wa-call-icon-button {
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #166b58;
+  cursor: pointer;
+}
+.wa-call-icon-button:hover {
+  background: #ecf5f1;
+}
+.wa-call-icon-button:disabled,
+.wa-call-new:disabled,
+.wa-call-control:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.wa-call-icon-button svg,
+.wa-call-new svg,
+.wa-call-search svg,
+.wa-call-mini > svg {
+  width: 23px;
+  height: 23px;
+  flex-shrink: 0;
+}
+.wa-calls-toolbar {
+  margin: 24px 0;
+}
+.wa-call-search {
+  display: flex;
+  min-width: 0;
+  max-width: 480px;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  border-radius: 16px;
+  padding: 11px 15px;
+  background: #f1f5f3;
+  color: #63756d;
+}
+.wa-call-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 14px;
+}
+.wa-call-new {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border: 0;
+  border-radius: 14px;
+  padding: 10px 16px;
+  background: #128c60;
+  color: #fff;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.wa-calls-recent-title {
+  margin: 24px 0 10px;
+  font-size: 21px;
+  font-weight: 650;
+}
+.wa-calls-list {
+  display: grid;
+  gap: 3px;
+}
+.wa-call-row {
+  min-height: 88px;
+}
+.wa-call-row-detail {
+  min-width: 0;
+  flex: 1;
+  gap: 16px;
+  border: 0;
+  border-radius: 14px;
+  padding: 10px 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.wa-call-row-detail > span:last-child {
+  min-width: 0;
+}
+.wa-call-row-detail strong {
+  display: block;
+  overflow: hidden;
+  color: #20322b;
+  font-size: 16px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-call-row small {
+  gap: 6px;
+  margin-top: 5px;
+  color: #75827d;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.wa-call-row small svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  color: #1a9c67;
+}
+.wa-call-missed .wa-call-row-detail strong,
+.wa-call-missed small svg,
+.wa-call-message.wa-call-missed .wa-call-message-icon {
+  color: #c52e4b;
+}
+.wa-call-avatar {
+  display: inline-flex;
+  width: 54px;
+  height: 54px;
+  flex: 0 0 54px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #f4dfcf;
+  color: #8b5a36;
+  font-size: 18px;
+  font-weight: 700;
+}
+.wa-call-avatar svg {
+  width: 55%;
+  height: 55%;
+}
+.wa-call-notice,
+.wa-calls-empty {
+  border-radius: 14px;
+  padding: 14px 16px;
+  background: #f2f7f4;
+  color: #52645d;
+  font-size: 14px;
+  line-height: 1.6;
+}
+.wa-call-dial {
+  align-items: flex-end;
+  gap: 14px;
+  border: 1px solid #e2eae6;
+  border-radius: 18px;
+  padding: 16px;
+}
+.wa-call-dial label {
+  flex: 1;
+  font-size: 13px;
+}
+.wa-call-dial input {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  border: 1px solid #dce5df;
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 16px;
+}
+.wa-call-template-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 16px 24px;
+  border: 1px solid #e2eae6;
+  border-radius: 16px;
+  padding: 16px;
+  font-size: 13px;
+}
+.wa-call-template-choice label {
+  flex: 1 1 200px;
+}
+.wa-call-template-choice select {
+  margin-top: 8px;
+}
+.wa-call-dialog-backdrop {
+  position: fixed;
+  z-index: 100;
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  overflow: auto;
+  padding: 20px;
+  background: rgb(10 25 20 / 50%);
+  inset: 0;
+}
+.wa-call-details {
+  width: min(100%, 480px);
+  max-height: 90dvh;
+  overflow: auto;
+  border-radius: 24px;
+  padding: 20px;
+  background: #fff;
+  outline: 0;
+}
+.wa-call-details header {
+  gap: 10px;
+}
+.wa-call-details h3 {
+  font-size: 20px;
+  font-weight: 650;
+}
+.wa-call-contact {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px 10px;
+}
+.wa-call-contact .wa-call-avatar {
+  width: 80px;
+  height: 80px;
+  flex-basis: 80px;
+}
+.wa-call-contact strong {
+  font-size: 20px;
+}
+.wa-call-details dl > div {
+  display: grid;
+  gap: 5px;
+  border-top: 1px solid #edf1ee;
+  padding: 14px 0;
+}
+.wa-call-details dt {
+  color: #607169;
+  font-size: 13px;
+}
+.wa-call-details dd {
+  margin: 0;
+  font-size: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wa-call-surface {
+  position: fixed;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  overflow: auto;
+  padding: max(22px, env(safe-area-inset-top)) 24px
+    max(28px, env(safe-area-inset-bottom));
+  background: radial-gradient(ellipse at 50% 48%, #18312f, #0a181c 72%);
+  color: #f4f8f6;
+  inset: 0;
+}
+.wa-call-surface header {
+  display: grid;
+  width: min(100%, 680px);
+  align-items: start;
+  grid-template-columns: 58px minmax(0, 1fr) 58px;
+  gap: 12px;
+  text-align: center;
+}
+.wa-call-surface header strong {
+  display: block;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+  font-size: clamp(21px, 4vw, 30px);
+  font-weight: 650;
+}
+.wa-call-surface header p {
+  margin-top: 7px;
+  color: #afbebc;
+  font-size: 16px;
+}
+.wa-call-portrait {
+  display: flex;
+  min-height: 200px;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 24px;
+  padding: 35px 0;
+}
+.wa-call-avatar-large {
+  width: clamp(180px, 45vw, 300px);
+  height: clamp(180px, 45vw, 300px);
+  flex: 0 0 auto;
+  font-size: 75px;
+}
+.wa-call-portrait > span:last-child {
+  color: #9eafaa;
+  font-size: 13px;
+}
+.wa-call-control {
+  display: inline-flex;
+  width: 64px;
+  height: 64px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: #243739;
+  color: #fff;
+  cursor: pointer;
+}
+.wa-call-control svg {
+  width: 28px;
+  height: 28px;
+}
+.wa-call-surface header .wa-call-control {
+  width: 48px;
+  height: 48px;
+}
+.wa-call-control.is-on {
+  background: #e6eee9;
+  color: #19342b;
+}
+.wa-call-control.wa-call-end {
+  background: #e4114c;
+}
+.wa-call-control.wa-call-answer {
+  background: #159966;
+}
+.wa-call-surface footer {
+  display: flex;
+  width: min(100%, 420px);
+  justify-content: space-evenly;
+  gap: 22px;
+  border: 1px solid #253838;
+  border-radius: 35px;
+  padding: 20px;
+  background: rgb(7 18 22 / 60%);
+}
+.wa-call-surface footer > div {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 12px;
+}
+.wa-call-surface-notice {
+  max-width: 520px;
+  margin-bottom: 22px;
+  color: #c5d2cd;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+.wa-call-sound {
+  margin-bottom: 15px;
+  color: #c1f1d9;
+  text-decoration: underline;
+}
+.wa-call-mini {
+  position: fixed;
+  z-index: 110;
+  right: 20px;
+  bottom: 90px;
+  gap: 14px;
+  border: 1px solid #2f7760;
+  border-radius: 20px;
+  padding: 15px 20px;
+  background: #153f33;
+  color: #fff;
+  box-shadow: 0 8px 30px #0003;
+}
+.wa-call-mini small {
+  display: block;
+  color: #bdd6ca;
+}
+.wa-call-message {
+  min-width: 210px;
+  gap: 12px;
+  padding: 5px 0;
+}
+.wa-call-message-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 50%;
+  background: rgb(77 108 91 / 9%);
+  color: #198c61;
+}
+.wa-call-message-icon svg {
+  width: 22px;
+  height: 22px;
+}
+.wa-call-message strong,
+.wa-call-message small {
+  display: block;
+}
+.wa-call-message strong {
+  font-size: 14px;
+}
+.wa-call-message small {
+  margin-top: 4px;
+  color: #7b8981;
+  font-size: 12px;
+}
+.wa-call-message > div {
+  flex: 1;
+}
+@media (max-width: 480px) {
+  .wa-calls-toolbar {
+    gap: 10px;
+  }
+  .wa-call-new {
+    padding-inline: 12px;
+    font-size: 12px;
+  }
+  .wa-call-row-detail {
+    gap: 12px;
+  }
+  .wa-call-row small {
+    font-size: 12px;
+  }
+  .wa-call-dial {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .wa-call-dialog-backdrop {
+    padding: 12px;
+  }
+  .wa-call-mini {
+    right: 12px;
+    left: 12px;
+    justify-content: center;
+  }
+}

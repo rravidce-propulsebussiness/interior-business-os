@@ -93,7 +93,7 @@ internal object ChatSync {
                         val from=contact.optString("wa_id")
                         if(!from.matches(Regex("[1-9][0-9]{7,14}")))continue
                         val previous=ChatHistory.read(c,scope,line,from)
-                        val stamp=contact.optString("last_message_at")
+                        val stamp=contact.optString("conversation_updated_at").ifBlank { contact.optString("last_message_at") }
                         val current=try {
                             if(stamp.isNotBlank() && previous.optString("stamp")==stamp)previous
                             else savePage(from,"",stamp)

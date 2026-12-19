@@ -1,10 +1,7 @@
 package com.propulse.businessos.hybrid
 
-import android.Manifest
 import android.app.Activity
-import android.app.NotificationManager
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
@@ -36,27 +33,16 @@ class CallActionActivity : Activity() {
         if (!connection.matches(Regex("[0-9a-fA-F-]{36}")) || call.length !in 5..256 ||
             !getSharedPreferences("alerts", MODE_PRIVATE).getBoolean("enabled", false) ||
             intent.getLongExtra("expires", 0L) <= System.currentTimeMillis()) return finish()
-        IncomingRingService.stop(call.hashCode())
-        getSystemService(NotificationManager::class.java).cancel(call.hashCode())
         when (intent.action) {
             "answer" -> {
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                    runCatching { NativeCallService.begin(this, connection, call, true) }
-                        .onSuccess {
-                            startActivity(Intent(this, ActiveCallActivity::class.java))
-                            finish()
-                            return
-                        }
-                        .onFailure { Toast.makeText(this, "Open Business OS to answer", Toast.LENGTH_SHORT).show() }
-                } else {
-                    Toast.makeText(this, "Tap Answer to allow microphone access", Toast.LENGTH_SHORT).show()
-                }
-                startActivity(Intent(this, MainActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    .putExtra("notification_path", path))
+                startActivity(IncomingCallActivity.open(this, path,
+                    minOf(intent.getLongExtra("expires", 0), System.currentTimeMillis() + 60_000),
+                    intent.getStringExtra("caller").orEmpty(), intent.getStringExtra("number").orEmpty())
+                    .setAction("answer"))
                 finish()
             }
             "decline" -> {
+                IncomingCallActivity.silence(this, call, ended = true)
                 Thread {
                     val result = runCatching { NativeCallApi(applicationContext, connection).post("reject", "callId" to call) }
                     runOnUiThread {
