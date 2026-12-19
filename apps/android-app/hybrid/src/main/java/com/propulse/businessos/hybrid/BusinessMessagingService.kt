@@ -13,7 +13,6 @@ import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
-import androidx.core.app.Person
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 
@@ -67,8 +66,13 @@ class BusinessMessagingService : FirebaseMessagingService() {
                     .putExtra("path", path).putExtra("expires", expiry)
                 return PendingIntent.getActivity(this, id, target, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             }
-            val caller = Person.Builder().setName("WhatsApp caller").setImportant(true).build()
-            notification.setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, action("decline"), action("answer")))
+            // FirebaseMessagingService is not a foreground service. Android can reject
+            // CallStyle here before the channel even gets a chance to play sound.
+            // Use an actionable CATEGORY_CALL alert until the user answers and
+            // NativeCallService starts its foreground call notification.
+            notification
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Decline", action("decline"))
+                .addAction(android.R.drawable.ic_menu_call, "Answer", action("answer"))
                 .setTimeoutAfter(minOf(expiry - now, 60_000L))
                 .setOnlyAlertOnce(true)
         }
