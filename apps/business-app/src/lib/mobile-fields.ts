@@ -26,6 +26,76 @@ export function template(module: string) {
 const name = z.string().trim().min(1).max(120);
 const details = z.string().trim().max(2000);
 export const editors = {
+  quotation_revisions: {
+    section: 'Quotations',
+    permission: 'quotation.edit',
+    moduleKey: 'quotation',
+    schema: z
+      .object({
+        valid_until: z.iso.date(),
+        customer_notes: z.string().max(10000),
+        internal_notes: z.string().max(10000),
+      })
+      .strict(),
+  },
+  invoices: {
+    section: 'Finance',
+    permission: 'invoice.manage',
+    moduleKey: 'billing',
+    schema: z.record(z.string(), z.string().max(10000)),
+  },
+  customers: {
+    section: 'Finance',
+    permission: 'customer.manage',
+    moduleKey: 'customers',
+    schema: z
+      .object({
+        display_name: name,
+        legal_name: z.string().max(200),
+        phone: z.string().max(32),
+        email: z.union([z.literal(''), z.email()]),
+        notes: details,
+      })
+      .strict(),
+  },
+  customer_contacts: {
+    section: 'Finance',
+    permission: 'customer.manage',
+    moduleKey: 'customers',
+    schema: z
+      .object({
+        name,
+        role: z.string().max(120),
+        phone: z.string().max(32),
+        email: z.union([z.literal(''), z.email()]),
+      })
+      .strict(),
+  },
+  project_areas: {
+    section: 'Projects',
+    permission: 'project.manage',
+    moduleKey: 'projects',
+    schema: z.object({ name, notes: details }).strict(),
+  },
+  project_milestones: {
+    section: 'Projects',
+    permission: 'milestone.manage',
+    moduleKey: 'projects',
+    schema: z.object({ name, description: details, notes: details }).strict(),
+  },
+  organization_quotation_settings: {
+    section: 'Settings',
+    permission: 'settings.manage',
+    moduleKey: 'quotation',
+    schema: z
+      .object({
+        prefix: z.string().trim().min(1).max(20),
+        validity_days: z.string().regex(/^[1-9]\d{0,2}$/),
+        default_customer_notes: z.string().max(10000),
+      })
+      .strict(),
+  },
+
   websites: {
     section: 'Website Studio',
     permission: 'website.seo.manage',
@@ -83,7 +153,7 @@ export const editors = {
     section: 'Interior BOQ',
     permission: 'estimate.edit',
     moduleKey: 'projects',
-    schema: z.object({ title: name }).strict(),
+    schema: z.record(z.string(), z.string().max(2000)),
   },
 };
 export type Entity = keyof typeof editors;

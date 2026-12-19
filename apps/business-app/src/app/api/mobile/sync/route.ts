@@ -1,3 +1,12 @@
+import { createQuotationRepository } from '@business-os/database/quotations';
+import { quotationCommandSchema } from '@business-os/core/commercial';
+import {
+  invoiceFields,
+  invoiceUpdate,
+  invoiceLineColumns,
+  cutlistFields,
+  updateCutlist,
+} from '../../../../lib/mobile-documents';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
 import { canAccess } from '@business-os/auth';
 import { DomainError } from '@business-os/shared';
@@ -22,7 +31,7 @@ const input = z
     id: z.string().uuid(),
     section: z.string().max(80),
     version: z.number().int().nonnegative(),
-    fields: z.record(z.string(), z.string().max(4000)),
+    fields: z.record(z.string(), z.string().max(10000)),
   })
   .strict();
 const reply = (status: number) =>
@@ -38,7 +47,7 @@ export async function POST(request: Request) {
   try {
     if (!validSameOrigin(request)) return reply(403);
     const raw = await request.text();
-    if (raw.length > 26000) return reply(413);
+    if (raw.length > 120000) return reply(413);
     const parsed = input.safeParse(JSON.parse(raw));
     if (!parsed.success) return reply(400);
     const { scope, section, id, version, kind, fields } = parsed.data;
@@ -115,6 +124,77 @@ export async function POST(request: Request) {
     const valid = spec.schema.safeParse(fields);
     if (!valid.success) return reply(422);
     const changes: Record<string, string> = valid.data;
+    if (entity === 'quotation_revisions') {
+      const read = await client
+        .from(entity)
+        .select(
+          'id,version,status,valid_until,customer_notes,internal_notes,terms,discount',
+        )
+        .eq('organization_id', org)
+        .eq('id', id)
+        .maybeSingle();
+      if (read.error) return failure(read.error.code);
+      const revision = read.data;
+      if (!revision || revision.status !== 'draft') return reply(403);
+      if (sameFields(revision, changes)) return reply(200);
+      if (revision.version !== version) return reply(409);
+      const command = quotationCommandSchema.safeParse({
+        action: 'edit_revision',
+        revision_id: id,
+        version,
+        terms: revision.terms,
+        discount: revision.discount,
+        ...changes,
+      });
+      if (!command.success) return reply(422);
+      const result = await createQuotationRepository(client).commit(
+        org,
+        command.data,
+      );
+      return reply(result === id ? 200 : 409);
+    }
+    if (entity === 'invoices') {
+      if (
+        !canAccess(context, {
+          organizationId: org,
+          permission: 'invoice.create',
+          moduleKey: 'billing',
+        })
+      )
+        return reply(403);
+      const read = await client
+        .from(entity)
+        .select(
+          'id,contract_id,status,version,invoice_type,issue_date,due_date,tax_mode,tax_application,tax_code_id,place_of_supply,billing_state,notes,terms',
+        )
+        .eq('organization_id', org)
+        .eq('id', id)
+        .maybeSingle();
+      if (read.error) return failure(read.error.code);
+      const invoice = read.data;
+      if (!invoice || invoice.status !== 'draft') return reply(403);
+      const items = await client
+        .from('invoice_items')
+        .select(invoiceLineColumns)
+        .eq('organization_id', org)
+        .eq('invoice_id', id)
+        .order('sort_order')
+        .limit(201);
+      if (items.error) return failure(items.error.code);
+      const payload = invoiceUpdate(invoice, items.data, changes);
+      if (!payload) return reply(422);
+      if (sameFields(invoiceFields(invoice, items.data), changes))
+        return reply(200);
+      if (invoice.version !== version) return reply(409);
+      const result = await client.rpc('invoice_save', {
+        p_organization_id: org,
+        p_contract_id: invoice.contract_id,
+        p_input: payload,
+      });
+      return result.error
+        ? failure(result.error.code)
+        : reply(result.data === id ? 200 : 409);
+    }
     if (entity === 'websites') {
       const read = await client.rpc('website_read', {
         p_organization_id: org,
@@ -139,7 +219,9 @@ export async function POST(request: Request) {
         : reply(result.data === version + 1 ? 200 : 409);
     }
     const selection =
-      Object.keys(changes).join(',') +
+      (entity === 'interior_cutlist_projects'
+        ? 'title'
+        : Object.keys(changes).join(',')) +
       ',version' +
       (entity === 'leads'
         ? ',lifecycle'
@@ -165,7 +247,18 @@ export async function POST(request: Request) {
       (entity === 'construction_boq_documents' && row.status !== 'draft')
     )
       return reply(403);
-    if (sameFields(row, changes)) return reply(200);
+    const cut =
+      entity === 'interior_cutlist_projects'
+        ? updateCutlist(row.document, changes)
+        : null;
+    if (entity === 'interior_cutlist_projects' && !cut) return reply(422);
+    const previous =
+      entity === 'interior_cutlist_projects'
+        ? cutlistFields(String(row.title), row.document)
+        : entity === 'organization_quotation_settings'
+          ? { ...row, validity_days: String(row.validity_days) }
+          : row;
+    if (sameFields(previous, changes)) return reply(200);
     if (row.version !== version) return reply(409);
     if (
       entity === 'construction_boq_documents' ||
@@ -187,7 +280,7 @@ export async function POST(request: Request) {
               .from(entity)
               .update({
                 title,
-                document: { ...(row.document as object), projectName: title },
+                document: JSON.parse(JSON.stringify(cut)),
                 version: version + 1,
               })
               .eq('id', id)
@@ -205,7 +298,13 @@ export async function POST(request: Request) {
     const result = await client.rpc(
       entity === 'leads'
         ? 'crm_save'
-        : entity === 'projects'
+        : [
+              'projects',
+              'customers',
+              'customer_contacts',
+              'project_areas',
+              'organization_quotation_settings',
+            ].includes(entity)
           ? 'save_commercial_entity'
           : 'operations_save',
       {
@@ -218,6 +317,9 @@ export async function POST(request: Request) {
       ? failure(result.error.code)
       : reply(result.data === id ? 200 : 409);
   } catch (e) {
+    if (e instanceof DomainError && e.code === 'CONFLICT') return reply(409);
+    if (e instanceof DomainError && e.code === 'VALIDATION_FAILED')
+      return reply(422);
     return reply(
       e instanceof SyntaxError
         ? 400
