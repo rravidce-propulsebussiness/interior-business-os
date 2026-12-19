@@ -26,6 +26,20 @@ export function template(module: string) {
 const name = z.string().trim().min(1).max(120);
 const details = z.string().trim().max(2000);
 export const editors = {
+  websites: {
+    section: 'Website Studio',
+    permission: 'website.seo.manage',
+    moduleKey: 'website',
+    schema: z
+      .object({
+        name: z.string().trim().min(1).max(160),
+        description: z.string().max(320),
+        phone: z.string().max(50),
+        email: z.string().max(254),
+        address: z.string().max(500),
+      })
+      .strict(),
+  },
   leads: {
     section: 'Leads',
     permission: 'lead.manage',
@@ -81,4 +95,20 @@ export function sameFields(a: unknown, b: Record<string, string>) {
       ([k, v]) => ((a as Record<string, unknown>)[k] ?? '') === v,
     )
   );
+}
+
+export function websiteDraft(value: unknown) {
+  const result = z
+    .object({
+      version: z.number().int(),
+      status: z.string(),
+      document: z.object({ settings: editors.websites.schema.passthrough() }),
+    })
+    .safeParse(value);
+  if (!result.success || ['archived', 'suspended'].includes(result.data.status))
+    return null;
+  return {
+    version: result.data.version,
+    settings: result.data.document.settings,
+  };
 }

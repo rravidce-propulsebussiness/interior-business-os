@@ -105,6 +105,14 @@ class MainActivity : ComponentActivity() {
                 textSize = 16f
             })
             addView(Button(context).apply {
+                text = "Open offline workspace"
+                setOnClickListener {
+                    startActivity(Intent(this@MainActivity,WorkspaceActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                    finish()
+                }
+            })
+            addView(Button(context).apply {
                 text = "Retry"
                 setOnClickListener {
                     val url = failedUrl?.takeIf { trusted(Uri.parse(it)) }

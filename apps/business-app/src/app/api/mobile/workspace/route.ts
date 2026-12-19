@@ -1,5 +1,11 @@
+import { createOwnerProvisioningDatabase } from '@business-os/database/server';
 import { canAccess } from '@business-os/auth';
-import { editors, template, type Entity } from '../../../../lib/mobile-fields';
+import {
+  editors,
+  template,
+  websiteDraft,
+  type Entity,
+} from '../../../../lib/mobile-fields';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
 import { createMarketplaceRepository } from '@business-os/database/marketplace';
 import { employeeRepository } from '../../../dashboard/employees/service';
@@ -67,6 +73,19 @@ export async function GET() {
     async function sample<T>(load: () => Promise<T[]>) {
       return { data: (await load()).slice(0, 30), error: null };
     }
+    // Meta form data uses the same server-only source as the dashboard.
+    // Require both permissions before opening that client.
+    const metaForms = () => {
+      if (
+        !permitted('crm.source.manage', 'crm') ||
+        !canAccess(context, {
+          organizationId: org,
+          permission: 'automation.view',
+        })
+      )
+        throw new DomainError('FORBIDDEN');
+      return createOwnerProvisioningDatabase();
+    };
     const [company, drafts] = await Promise.all([
       client.from('organizations').select('name').eq('id', org).maybeSingle(),
       client
@@ -199,10 +218,14 @@ export async function GET() {
         () =>
           client
             .from('websites')
-            .select('name,status,slug')
+            .select('id,name,status,slug,version')
             .eq('organization_id', org)
             .limit(20),
-        (r) => ({ title: line(r.name), detail: line(r.status, r.slug) }),
+        (r) => ({
+          id: r.id,
+          title: line(r.name),
+          detail: line(r.status, r.slug),
+        }),
       ),
       read(
         'Marketplace',
@@ -234,11 +257,12 @@ export async function GET() {
       read(
         'Meta Lead Ads',
         () =>
-          client
+          metaForms()
             .from('meta_lead_forms')
             .select(
               'form_name,status,leads_received,leads_created,leads_failed',
             )
+            .eq('status', 'active')
             .eq('organization_id', org)
             .limit(30),
         (r) => ({
@@ -261,6 +285,30 @@ export async function GET() {
         (r) => r.status,
       ),
     ]);
+    const sites = records['Website Studio'];
+    if (sites && permitted('website.seo.manage', 'website')) {
+      // Avoid downloading full website documents for all sites at launch.
+      await Promise.all(
+        sites.slice(0, 3).map(async (item) => {
+          const site = item as { id: string };
+          const result = await client.rpc('website_read', {
+            p_organization_id: org,
+            p_website_id: site.id,
+          });
+          const draft = websiteDraft(result.data);
+          if (!draft) return;
+          const { name, description, phone, email, address } = draft.settings;
+          Object.assign(
+            site,
+            edit(
+              'websites',
+              { id: site.id, version: draft.version },
+              { name, description, phone, email, address },
+            ),
+          );
+        }),
+      );
+    }
     if (allowed.has('Projects') && permitted('task.view', 'projects')) {
       const tasks = await client
         .from('project_tasks')

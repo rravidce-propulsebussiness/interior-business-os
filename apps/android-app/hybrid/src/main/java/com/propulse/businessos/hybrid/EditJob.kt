@@ -15,7 +15,7 @@ internal object Edits {
     private const val FILE="edits"
     val network=Executors.newSingleThreadExecutor()
     private val main=Handler(Looper.getMainLooper())
-    var listener: ((Boolean)->Unit)?=null
+    @Volatile var listener: ((Boolean)->Unit)?=null
     private fun notifyScreen(refresh:Boolean){main.post { listener?.invoke(refresh) }}
     fun key(edit:JSONObject)=edit.getString("kind")+":"+edit.getString("id")
     @Synchronized fun read(c:Context)=LocalWork.read(c,FILE)
@@ -77,6 +77,18 @@ internal object Edits {
                 }
                 finish(c,id,token,problem)
                 changed=true
+            }
+            if(changed && listener==null && active()){
+                // A background upload should be visible even if the next launch is offline.
+                val fresh=api.workspace()
+                val session=LocalWork.session(c)
+                if(session.isNotBlank() && fresh.optString("scope")==scope && fresh.has("menu")){
+                    LocalWork.io.execute {
+                        if(listener==null && session==LocalWork.session(c))runCatching {
+                            LocalWork.save(c,"snapshot",fresh.put("session",session).put("time",System.currentTimeMillis()))
+                        }
+                    }
+                }
             }
             return false
         }finally{if(changed)notifyScreen(true)}

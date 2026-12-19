@@ -10,6 +10,7 @@ import {
   editors,
   template,
   sameFields,
+  websiteDraft,
   type Entity,
 } from '../../../../lib/mobile-fields';
 import { z } from 'zod';
@@ -114,6 +115,29 @@ export async function POST(request: Request) {
     const valid = spec.schema.safeParse(fields);
     if (!valid.success) return reply(422);
     const changes: Record<string, string> = valid.data;
+    if (entity === 'websites') {
+      const read = await client.rpc('website_read', {
+        p_organization_id: org,
+        p_website_id: id,
+      });
+      if (read.error) return failure(read.error.code);
+      const website = websiteDraft(read.data);
+      if (!website) return reply(403);
+      if (sameFields(website.settings, changes)) return reply(200);
+      if (website.version !== version) return reply(409);
+      const result = await client.rpc('website_save', {
+        p_organization_id: org,
+        p_website_id: id,
+        p_version: version,
+        p_section: 'settings',
+        p_value: JSON.parse(
+          JSON.stringify({ ...website.settings, ...changes }),
+        ),
+      });
+      return result.error
+        ? failure(result.error.code)
+        : reply(result.data === version + 1 ? 200 : 409);
+    }
     const selection =
       Object.keys(changes).join(',') +
       ',version' +

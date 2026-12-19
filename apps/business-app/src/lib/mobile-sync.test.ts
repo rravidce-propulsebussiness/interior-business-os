@@ -25,6 +25,7 @@ vi.mock('../app/dashboard/owner-workspace-navigation', () => ({
     { label: 'Finance' },
     { label: 'Projects' },
     { label: 'Interior BOQ' },
+    { label: 'Website Studio' },
   ],
 }));
 const id = '214dda3f-28d3-4330-beb8-286276012067';
@@ -128,4 +129,41 @@ it('renames a cutlist without erasing its units', async () => {
     document: { units: [1], projectName: 'New' },
   });
   expect(db.eq).toHaveBeenCalledWith('version', 3);
+});
+it('preserves website settings without publishing a site', async () => {
+  const settings = {
+    name: 'Home',
+    description: 'Before',
+    phone: '',
+    email: '',
+    address: '',
+  };
+  db.rpc
+    .mockResolvedValueOnce({
+      data: {
+        version: 3,
+        status: 'published',
+        document: { settings: { ...settings, locale: 'en', noindex: true } },
+      },
+    })
+    .mockResolvedValueOnce({ data: 4 });
+  expect(
+    (
+      await send({
+        section: 'Website Studio',
+        kind: 'websites',
+        fields: { ...settings, description: 'After' },
+      })
+    ).status,
+  ).toBe(200);
+  expect(db.rpc.mock.calls.map((c) => c[0])).toEqual([
+    'website_read',
+    'website_save',
+  ]);
+  expect(db.rpc.mock.calls[1]?.[1].p_value).toEqual({
+    ...settings,
+    locale: 'en',
+    noindex: true,
+    description: 'After',
+  });
 });

@@ -137,7 +137,10 @@ class WorkspaceActivity : ComponentActivity() {
                     if(data.optString("scope")!=result.optString("scope"))reset()
                     data=result.put("session",session).put("time",System.currentTimeMillis())
                     show(section)
-                    if(mine().any { !it.has("error") })Edits.schedule(this)
+                    if(mine().any { !it.has("error") }) {
+                        Edits.schedule(this)
+                        Edits.network.execute { runCatching { Edits.drain(applicationContext){true} } }
+                    }
                     status.text="Updated · tap to refresh"
                     LocalWork.io.execute {
                         runCatching {
@@ -211,7 +214,12 @@ class WorkspaceActivity : ComponentActivity() {
                     startActivity(Intent(this,NativeChatsActivity::class.java).putExtra("connection",row.getString("connection")))
                 } else if(row.has("edit")){
                     val edit=row.getJSONObject("edit")
-                    val hint=if(pendingFor(edit)!=null)"Review pending edit" else "Edit offline"
+                    val hint=when {
+                        pendingFor(edit)!=null -> "Review pending edit"
+                        edit.optString("kind")=="websites" -> "Edit site details · draft only"
+                        edit.optString("kind").endsWith("_projects") || edit.optString("kind")=="construction_boq_documents" -> "Rename offline"
+                        else -> "Edit offline"
+                    }
                     card(row.optString("title"),row.optString("detail")+" · "+hint){editor(edit)}
                 } else card(row.optString("title"),row.optString("detail"))
             }
@@ -276,7 +284,11 @@ class WorkspaceActivity : ComponentActivity() {
         val latest=cloudVersion(edit)
         val conflict=pending!=null && latest!=null && latest.getInt("version")!=edit.getInt("version")
         val form=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(12),dp(20),dp(8)) }
-        form.addView(label(if(draft)"Private cloud draft · no transaction or message will be sent" else "Changes sync to the business record when online",14f,accent))
+        form.addView(label(when {
+            draft -> "Private cloud draft · no transaction or message will be sent"
+            edit.optString("kind")=="websites" -> "Syncs site details to Website Studio. Publish online when ready."
+            else -> "Changes sync to the business record when online"
+        },14f,accent))
         if(conflict)form.addView(label("The cloud copy changed. Compare each field before replacing it.",15f,accent))
         val inputs=keys.associateWith { key ->
             form.addView(label(key.replace('_',' ').replaceFirstChar { it.uppercase() },14f).apply { setPadding(0,dp(14),0,0) })
