@@ -38,6 +38,7 @@ import android.widget.Toast
 import androidx.browser.auth.AuthTabIntent
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.browser.customtabs.CustomTabsService
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 
@@ -419,19 +420,13 @@ class MainActivity : ComponentActivity() {
         if (providerStarting) return
         val provider = if (uri.path == "/auth/google") "google" else "propulse"
         val audience = if (uri.getQueryParameter("audience") == "client") "client" else "business"
-        if (Build.VERSION.SDK_INT >= 31 && !canReceiveAppLinks()) {
+        val route = providerSignInRoute(forceBrowser)
+        if (route === ProviderSignInPolicy.Route.AppLinksRequired) {
             providerSignInHelp(links = true)
             return
         }
         providerStarting = true
-        // A user-selected App Link is sufficient for the existing browser
-        // route, but Auth Tab additionally requires verified Digital Asset
-        // Links. Preserve working manually enabled links on test APKs.
-        val authBrowser = if (!forceBrowser && Build.VERSION.SDK_INT >= 31 && canReceiveAppLinks(verifiedOnly = true))
-            runCatching {
-                CustomTabsClient.getPackageName(this, null)?.takeIf { CustomTabsClient.isAuthTabSupported(this, it) }
-            }.getOrNull()
-        else null
+        val authBrowser = (route as? ProviderSignInPolicy.Route.AuthTab)?.browserPackage
         val endpoint = origin.toString() + "/auth/android/start"
         val cookies = CookieManager.getInstance()
         val cookie = cookies.getCookie(endpoint)
@@ -495,15 +490,41 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    @Suppress("DEPRECATION")
+    private fun providerSignInRoute(forceBrowser: Boolean): ProviderSignInPolicy.Route {
+        val preferred = if (forceBrowser) null else runCatching {
+            CustomTabsClient.getPackageName(this, null)
+        }.getOrNull()
+        // A default browser may support Custom Tabs without supporting Auth
+        // Tab. Discover installed providers through the documented service
+        // action, then let AndroidX check each provider's Auth Tab capability.
+        val installed = if (forceBrowser) emptyList() else runCatching {
+            packageManager.queryIntentServices(Intent(CustomTabsService.ACTION_CUSTOM_TABS_CONNECTION), 0)
+                .mapNotNull { it.serviceInfo?.packageName }.distinct()
+        }.getOrDefault(emptyList())
+        return ProviderSignInPolicy.choose(preferred, installed, forceBrowser,
+            supportsAuthTab = { browser ->
+                runCatching {
+                    val https = Intent(Intent.ACTION_VIEW, origin)
+                        .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(browser)
+                    packageManager.resolveActivity(https, PackageManager.MATCH_DEFAULT_ONLY)
+                        ?.activityInfo?.packageName == browser &&
+                        CustomTabsClient.isAuthTabSupported(this, browser)
+                }.getOrDefault(false)
+            },
+            legacyLinksAllowed = { Build.VERSION.SDK_INT < 31 || canReceiveAppLinks() })
+    }
+
     @android.annotation.TargetApi(31)
-    private fun canReceiveAppLinks(verifiedOnly: Boolean = false): Boolean = runCatching {
+    private fun canReceiveAppLinks(): Boolean = runCatching {
         val manager = getSystemService(android.content.pm.verify.domain.DomainVerificationManager::class.java)
         val state = manager?.getDomainVerificationUserState(packageName) ?: return@runCatching false
         val host = origin.host ?: return@runCatching false
         val domainState = state.hostToStateMap[host] ?: 0
-        state.isLinkHandlingAllowed && if (verifiedOnly)
-            domainState == android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_VERIFIED
-        else domainState != android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_NONE
+        state.isLinkHandlingAllowed && domainState in setOf(
+            android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_VERIFIED,
+            android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_SELECTED,
+        )
     }.getOrDefault(false)
 
     private fun consumeProviderCallback(intent: Intent): Boolean {
