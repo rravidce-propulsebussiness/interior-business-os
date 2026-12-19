@@ -12,6 +12,8 @@ import {
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import './whatsapp-inbox.css';
+import { androidCommand, hasAndroidBridge } from '@/lib/android-bridge';
+import { createRecentCache } from './recent-cache';
 import { playIncomingTone } from './alert-audio';
 import { WhatsAppCalling } from './calling';
 import { readApiResponse } from '@/lib/whatsapp-response';
@@ -422,12 +424,14 @@ function businessDisplayName(value: string) {
 }
 
 export function WhatsAppHub({
+  cacheScope,
   connections: allConnections,
   canManage,
   settingsPanel,
   initialTab = 'inbox',
   initialConnectionId,
 }: {
+  cacheScope: string;
   connections: Connection[];
   canManage: boolean;
   settingsPanel?: ReactNode;
@@ -731,6 +735,8 @@ export function WhatsAppHub({
         )}
         {tab === 'inbox' && (
           <InboxPanel
+            key={cacheScope + connectionId}
+            cacheKey={cacheScope + connectionId}
             connectionId={connectionId}
             canManage={canManage}
             refreshKey={contactRefresh}
@@ -1101,19 +1107,55 @@ function NavIcon({ kind }: { kind: string }) {
   );
 }
 
+type InboxSnapshot = { rows: Contact[]; total: number; unread: number };
+const inboxCache = createRecentCache<InboxSnapshot>(4);
+const recentThreads = createRecentCache<{ rows: Message[]; contact: Contact }>(
+  12,
+);
+
 function useWorkspaceRows(
   section: 'inbox' | 'contacts',
   connectionId: string,
   refreshKey = 0,
+  cacheKey = '',
 ) {
-  const [rows, setRows] = useState<Contact[]>([]);
-  const [total, setTotal] = useState(0);
-  const [unread, setUnread] = useState(0);
+  const [seed] = useState(() =>
+    cacheKey ? inboxCache.read(cacheKey) : undefined,
+  );
+  const [rows, setRows] = useState<Contact[]>(seed?.rows ?? []);
+  const [total, setTotal] = useState(seed?.total ?? 0);
+  const [unread, setUnread] = useState(seed?.unread ?? 0);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const requests = useRef(createLatestRequest());
   const queued = useRef(false);
+  const receivedLive = useRef(false);
+  useEffect(() => {
+    if (
+      !cacheKey ||
+      !connectionId ||
+      seed ||
+      search ||
+      receivedLive.current ||
+      !hasAndroidBridge()
+    )
+      return;
+    let active = true;
+    void androidCommand('inbox_read', { scope: cacheKey })
+      .then((result) => {
+        const preview = result.preview as InboxSnapshot | undefined;
+        if (!active || receivedLive.current || !Array.isArray(preview?.rows))
+          return;
+        setRows(preview.rows);
+        setTotal(preview.total);
+        setUnread(preview.unread);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [cacheKey, connectionId, search, seed]);
   const load = useCallback(
     async (quiet = false) => {
       if (!connectionId) return;
@@ -1142,6 +1184,34 @@ function useWorkspaceRows(
           if (!response.ok)
             throw new Error(data.message ?? 'Could not load contacts.');
           if (!requests.current.isCurrent(request)) return;
+          receivedLive.current = true;
+          if (cacheKey && !search) {
+            const snapshot = {
+              rows: (data.rows ?? []).slice(0, 80),
+              total: data.total ?? 0,
+              unread: data.unread ?? 0,
+            };
+            inboxCache.save(cacheKey, snapshot);
+            if (hasAndroidBridge()) {
+              const rows = snapshot.rows.slice(0, 40).map((row) => ({
+                id: row.id,
+                name: row.name,
+                wa_id: row.wa_id,
+                unread: row.unread,
+                last_direction: row.last_direction,
+                last_status: row.last_status,
+                last_message_at: row.last_message_at,
+                last_message: whatsappMessagePreview(row.last_message).slice(
+                  0,
+                  120,
+                ),
+              }));
+              void androidCommand('inbox_save', {
+                scope: cacheKey,
+                preview: { ...snapshot, rows },
+              }).catch(() => undefined);
+            }
+          }
           setRows(data.rows ?? []);
           setTotal(data.total ?? 0);
           setUnread(data.unread ?? 0);
@@ -1163,7 +1233,7 @@ function useWorkspaceRows(
         }
       }
     },
-    [connectionId, search, section],
+    [connectionId, search, section, cacheKey],
   );
   useEffect(() => {
     const pending = requests.current;
@@ -1178,6 +1248,7 @@ function useWorkspaceRows(
 }
 
 function InboxPanel({
+  cacheKey,
   connectionId,
   canManage,
   refreshKey,
@@ -1185,6 +1256,7 @@ function InboxPanel({
   onNavigate,
   onCallContact,
 }: {
+  cacheKey: string;
   connectionId: string;
   canManage: boolean;
   refreshKey: number;
@@ -1192,7 +1264,7 @@ function InboxPanel({
   onNavigate: (tab: Tab) => void;
   onCallContact: (waId: string) => void;
 }) {
-  const state = useWorkspaceRows('inbox', connectionId, refreshKey);
+  const state = useWorkspaceRows('inbox', connectionId, refreshKey, cacheKey);
   const [selected, setSelected] = useState('');
   const [thread, setThread] = useState<Message[]>([]);
   const historyRef = useRef<HTMLDivElement | null>(null);
@@ -1239,6 +1311,19 @@ function InboxPanel({
   const [showProfile, setShowProfile] = useState(false);
   const [newLabel, setNewLabel] = useState('');
   const selectedRef = useRef('');
+  const threadRequest = useRef(0);
+  const selectChat = useCallback(
+    (waId: string) => {
+      threadRequest.current++;
+      selectedRef.current = waId;
+      const snapshot = recentThreads.read(cacheKey + ':' + waId);
+      setThread(snapshot?.rows ?? []);
+      setContact(snapshot?.contact ?? null);
+      setSelected(waId);
+      setShowProfile(false);
+    },
+    [cacheKey],
+  );
   const lastReceiptRef = useRef('');
   const lastTypingRef = useRef(0);
   const newestInboundRef = useRef<string | null>(null);
@@ -1263,7 +1348,8 @@ function InboxPanel({
 
   const loadThread = useCallback(
     async (waId: string) => {
-      if (!waId) return;
+      if (!waId || selectedRef.current !== waId) return;
+      const request = ++threadRequest.current;
       const params = new URLSearchParams({
         section: 'thread',
         connectionId,
@@ -1280,7 +1366,13 @@ function InboxPanel({
       if (!response.ok)
         throw new Error(data.message ?? 'Could not open conversation.');
       // Ignore a late response for a chat the user has already left.
-      if (selectedRef.current && selectedRef.current !== waId) return;
+      if (selectedRef.current !== waId || request !== threadRequest.current)
+        return;
+      if (data.contact && data.contact.wa_id === waId)
+        recentThreads.save(cacheKey + ':' + waId, {
+          rows: (data.rows ?? []).slice(-50),
+          contact: data.contact,
+        });
       const rows = data.rows ?? [];
       setThread(rows);
       setContact(data.contact ?? null);
@@ -1297,7 +1389,7 @@ function InboxPanel({
         sendReceipt(waId);
       }
     },
-    [connectionId, sendReceipt],
+    [connectionId, sendReceipt, cacheKey],
   );
 
   useEffect(() => {
@@ -1307,11 +1399,11 @@ function InboxPanel({
       window.innerWidth;
     if (!selected && first && appWidth > 680) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Select the first chat after the inbox rows arrive on desktop.
-      setSelected(first.wa_id);
+      selectChat(first.wa_id);
     }
     if (selected && !state.rows.some((row) => row.wa_id === selected))
-      setSelected('');
-  }, [selected, state.rows]);
+      selectChat('');
+  }, [selected, state.rows, selectChat]);
   useEffect(() => {
     if (selected)
       void loadThread(selected).catch((error: unknown) =>
@@ -1321,7 +1413,12 @@ function InboxPanel({
   useEffect(() => {
     // Scroll only the chat box, never the whole page (WhatsApp behaviour).
     const box = historyRef.current;
-    if (box) box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
+    if (!box) return;
+    if (
+      box.scrollTop === 0 ||
+      box.scrollHeight - box.scrollTop - box.clientHeight < 180
+    )
+      box.scrollTop = box.scrollHeight;
   }, [thread, pending]);
 
   useRealtimeRefresh({
@@ -1711,7 +1808,7 @@ function InboxPanel({
           </div>
         </div>
         <div className="wa-conversation-list">
-          {state.busy && (
+          {state.busy && state.rows.length === 0 && (
             <p className="p-5 text-sm text-stone-500">Loading conversations…</p>
           )}
           {!state.busy && state.rows.length === 0 && (
@@ -1734,7 +1831,7 @@ function InboxPanel({
                 key={row.id}
                 type="button"
                 onClick={() => {
-                  setSelected(row.wa_id);
+                  if (selected !== row.wa_id) selectChat(row.wa_id);
                   if (canManage) void markRead(row.wa_id);
                 }}
                 className={`wa-chat-row${selected === row.wa_id ? ' wa-chat-row-active' : ''}`}
@@ -1794,7 +1891,7 @@ function InboxPanel({
               ✉
             </div>
             <h3 className="mt-4 font-bold text-stone-900">
-              Select a conversation
+              {selected ? 'Opening conversation…' : 'Select a conversation'}
             </h3>
             <p className="mt-1 text-sm leading-6 text-stone-500">
               Choose a customer on the left to read messages and reply.
@@ -1808,7 +1905,7 @@ function InboxPanel({
                 className="wa-mobile-back"
                 aria-label="Back to chats"
                 onClick={() => {
-                  setSelected('');
+                  selectChat('');
                   setContact(null);
                   setShowProfile(false);
                 }}

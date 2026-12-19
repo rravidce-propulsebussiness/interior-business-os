@@ -1,3 +1,4 @@
+import { stopAndroidRing } from '@/lib/android-push';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { after } from 'next/server';
 import { whatsappMenuMessage } from '@/lib/whatsapp-menu';
@@ -142,7 +143,36 @@ export async function POST(request: Request) {
             notify?: boolean;
             id?: string;
           } | null;
-          if (result?.notify === true) {
+          const eventName = String(
+            call.event ?? call.status ?? '',
+          ).toLowerCase();
+          if (
+            typeof call.id === 'string' &&
+            [
+              'terminate',
+              'terminated',
+              'end',
+              'ended',
+              'reject',
+              'rejected',
+              'decline',
+              'declined',
+              'failed',
+              'failure',
+              'accept',
+              'accepted',
+              'connected',
+            ].includes(eventName)
+          ) {
+            const id = call.id;
+            after(async () => {
+              await stopAndroidRing(
+                connection.organization_id,
+                connection.id,
+                id,
+              ).catch(() => console.warn('whatsapp.stop_push_failed'));
+            });
+          } else if (result?.notify === true) {
             const direction = String(call.direction ?? '').toUpperCase();
             const from = String(call.from ?? '').replace(/^\+/, '');
             after(async () => {
