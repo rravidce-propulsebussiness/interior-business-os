@@ -41,6 +41,19 @@ import androidx.browser.customtabs.CustomTabsIntent
 import androidx.browser.customtabs.CustomTabsService
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 /**
  * The hosted application remains the source of truth. Never accept a new
@@ -59,7 +72,16 @@ class MainActivity : ComponentActivity() {
     private var notificationPermissionReply: ((Boolean) -> Unit)? = null
     private var callPermissionReply: ((Boolean) -> Unit)? = null
     private var providerStarting = false
+    private val nativeGoogleScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var nativeGoogleJob: Job? = null
+    private var nativeGoogleClearJob: Job? = null
+    private val nativeGoogleNavigation = NativeGoogleSignInPolicy.SessionNavigation()
+    private var nativeGoogleAttempt = 0L
+    private var nativeGooglePage: String? = null
+    private val nativeGoogle by lazy { NativeGoogleSignIn(this, origin.toString()) }
     private val providerLauncher = AuthTabIntent.registerActivityResultLauncher(this) { result ->
+        // A previous browser attempt cannot replace an active native picker.
+        if (nativeGooglePage != null) return@registerActivityResultLauncher
         if (!isFinishing && !isDestroyed && ::web.isInitialized) {
             providerStarting = false
             when (result.resultCode) {
@@ -95,6 +117,12 @@ class MainActivity : ComponentActivity() {
         val page = Uri.parse(url)
         if (!trusted(page)) return
         val path = page.path?.trimEnd('/') ?: return
+        // Next.js can redirect a Server Action through history without a new
+        // document load. Observe both history and page-finished callbacks.
+        if (nativeGooglePage != null && url != nativeGooglePage) cancelNativeGoogleSignIn()
+        if (errorPanel.visibility != View.VISIBLE && nativeGoogleNavigation.finished(path)) {
+            clearNativeGoogleCredentialState()
+        }
         if (path == "/login" || path == "/client/login" || path == "/auth/signout") {
             resumePrefs.edit().clear().apply()
             LocalWork.clear(applicationContext)
@@ -260,6 +288,9 @@ class MainActivity : ComponentActivity() {
                 return true
             }
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                // A password login or any other navigation supersedes the
+                // picker/network request. Never replace that newer session.
+                if (nativeGooglePage != null) cancelNativeGoogleSignIn()
                 stopRing()
                 progress.visibility = View.VISIBLE
                 errorPanel.visibility = View.GONE
@@ -417,6 +448,114 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startProviderSignIn(uri: Uri, forceBrowser: Boolean = false) {
+        if (providerStarting || nativeGoogleJob?.isActive == true) return
+        val provider = if (uri.path == "/auth/google") "google" else "propulse"
+        if (NativeGoogleSignInPolicy.shouldTryNative(provider, forceBrowser)) {
+            val audience = if (uri.getQueryParameter("audience") == "client") "client" else "business"
+            startNativeGoogleSignIn(audience)
+        } else startBrowserProviderSignIn(uri, forceBrowser)
+    }
+
+    private fun startNativeGoogleSignIn(audience: String) {
+        val page = web.url?.takeIf { trusted(Uri.parse(it)) } ?: return
+        val cookies = CookieManager.getInstance()
+        val cookie = cookies.getCookie(nativeGoogle.endpoint)
+        val attempt = ++nativeGoogleAttempt
+        nativeGooglePage = page
+        // A new explicit attempt supersedes any old browser callback.
+        getSharedPreferences("oauth", MODE_PRIVATE).edit().clear().apply()
+        val retry = origin.buildUpon().path("/auth/google").appendQueryParameter("audience", audience).build()
+        fun live(checkSession: Boolean = true): Boolean = attempt == nativeGoogleAttempt &&
+            !isFinishing && !isDestroyed && web.url == page &&
+            (!checkSession || cookies.getCookie(nativeGoogle.endpoint) == cookie)
+
+        nativeGoogleJob = nativeGoogleScope.launch {
+            var storingSession = false
+            try {
+                val config = nativeGoogle.configuration(cookie)
+                if (!live()) return@launch
+                if (config === NativeGoogleSignInPolicy.Configuration.Disabled) {
+                    // Until the server explicitly enables registered OAuth
+                    // clients, keep the working v14 browser sign-in route.
+                    nativeGooglePage = null
+                    startBrowserProviderSignIn(retry)
+                    return@launch
+                }
+                nativeGoogleClearJob?.join()
+                if (!live() || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+                val nonce = NativeGoogleSignInPolicy.newNonce()
+                val idToken = nativeGoogle.idToken((config as NativeGoogleSignInPolicy.Configuration.Enabled).clientId, nonce)
+                if (!live()) return@launch
+                val session = nativeGoogle.exchange(idToken, nonce, audience, cookie)
+                if (!live()) return@launch
+                storingSession = true
+                storeNativeGoogleCookies(session.cookies) { live(checkSession = false) }
+                if (!live(checkSession = false)) return@launch
+                nativeGooglePage = null
+                web.loadUrl(origin.toString() + session.destination)
+            } catch (_: GetCredentialCancellationException) {
+                // Dismissing Google's picker leaves this exact page untouched.
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (live(checkSession = !storingSession)) {
+                    AlertDialog.Builder(this@MainActivity).setTitle("Sign in to Business OS")
+                        .setMessage("Google sign-in could not finish. Retry here or continue with your browser.")
+                        .setPositiveButton("Try again") { _, _ -> startProviderSignIn(retry) }
+                        .setNeutralButton("Continue in browser") { _, _ -> startBrowserProviderSignIn(retry) }
+                        .setNegativeButton("Back", null).show()
+                }
+            } finally {
+                if (attempt == nativeGoogleAttempt) {
+                    nativeGooglePage = null
+                    nativeGoogleJob = null
+                }
+            }
+        }
+    }
+
+    private suspend fun storeNativeGoogleCookies(values: List<String>, live: () -> Boolean) {
+        val cookies = CookieManager.getInstance()
+        // Preserve every SSR cookie, including chunks/deletions/attributes,
+        // and wait for every write before opening an authenticated page.
+        for (value in values) {
+            currentCoroutineContext().ensureActive()
+            if (!live()) throw CancellationException("Sign-in superseded.")
+            val stored = suspendCancellableCoroutine<Boolean> { continuation ->
+                cookies.setCookie(nativeGoogle.endpoint, value) { success ->
+                    if (continuation.isActive) continuation.resume(success)
+                }
+            }
+            check(stored) { "Could not store sign-in session." }
+        }
+        currentCoroutineContext().ensureActive()
+        if (!live()) throw CancellationException("Sign-in superseded.")
+        cookies.flush()
+    }
+
+    private fun cancelNativeGoogleSignIn() {
+        nativeGoogleAttempt += 1
+        nativeGooglePage = null
+        nativeGoogleJob?.cancel()
+        nativeGoogleJob = null
+    }
+
+    private fun clearNativeGoogleCredentialState() {
+        val previous = nativeGoogleClearJob
+        nativeGoogleClearJob = nativeGoogleScope.launch {
+            previous?.join()
+            try {
+                nativeGoogle.clearCredentialState()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Provider hints are best-effort; the website has already
+                // ended its session. The next picker is always explicit.
+            }
+        }
+    }
+
+    private fun startBrowserProviderSignIn(uri: Uri, forceBrowser: Boolean = false) {
         if (providerStarting) return
         val provider = if (uri.path == "/auth/google") "google" else "propulse"
         val audience = if (uri.getQueryParameter("audience") == "client") "client" else "business"
@@ -536,6 +675,7 @@ class MainActivity : ComponentActivity() {
 
     private fun consumeProviderCallback(uri: Uri): Boolean {
         if (!ProviderCallback.isCallback(origin.toString(), uri.toString())) return false
+        if (nativeGooglePage != null) return true
         val prefs = getSharedPreferences("oauth", MODE_PRIVATE)
         val startedAt = prefs.getLong("pending", 0)
         val audience = prefs.getString("audience", "business")
@@ -1039,6 +1179,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        cancelNativeGoogleSignIn()
+        nativeGoogleScope.cancel()
         microphoneRequest?.deny()
         microphoneRequest = null
         fileResult?.onReceiveValue(null)
