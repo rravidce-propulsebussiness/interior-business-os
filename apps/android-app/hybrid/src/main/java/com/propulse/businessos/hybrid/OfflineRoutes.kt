@@ -1,0 +1,86 @@
+package com.propulse.businessos.hybrid
+
+/** Route aliases mirror the website's redirect-only pages. Never follow an
+ * arbitrary HTTP redirect or grab every href from a user's document. */
+internal object OfflineRoutes {
+    private const val uuid="[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
+    private const val document="operations/documents/(?:material_issue|inventory_movement|inspection|handover|work_order)/$uuid"
+    private val media=Regex("/dashboard/(?:projects/$uuid/site/media/$uuid|(?:quotations|billing|finance/requests)/$uuid/pdf|$document/pdf)")
+    fun cacheMedia(path:String,query:String?):Boolean =
+        media.matches(path) && (query==null || query=="view=1" && path.endsWith("/pdf"))
+    // Compare displayed content, ignoring per-request nonces, CSS and Next's
+    // script payloads. This covers changes outside the recent-record sample.
+    private val markup=Regex("""(?is)<(?:script|style)\b[^>]*>.*?</(?:script|style)>|<[^>]*>""")
+    private val whitespace=Regex("""\s+""")
+    fun displayText(html:String):String {
+        val start=html.indexOf("<body",ignoreCase=true)
+        val body=if(start<0)html else html.substring(start)
+        return whitespace.replace(markup.replace(body," ")," ").trim()
+    }
+    private val account=Regex("/dashboard/customers/($uuid)")
+    private val gallery=Regex("/dashboard/website/$uuid")
+    private val link=Regex("""<a\s[^>]{0,2048}?\bhref="(/dashboard[^"#]{0,480})(?:#[^"]*)?"""")
+    private val project=Regex("/dashboard/projects/$uuid")
+    private val detail=Regex(
+        "/dashboard/(?:crm/leads/$uuid|projects/$uuid(?:/(?:timeline|milestones|overview|procurement|designs|documents|payments|labour|execution|team|checks|site))?"+
+        "|quotations/$uuid/(?:preview|studio)|billing/$uuid|reports/(?:[a-z_]+|snapshots/$uuid)"+
+        "|website/$uuid/(?:layout|settings)|execution/(?:boq|cutlist|purchase_orders)/$uuid"+
+        "|$document/preview|operations/command/[a-z_]{3,60}"+
+        "|operations/(?:stock|scope|materials|closure|work_packages)"+
+        "|operations/(?:project_tasks|project_milestones|project_inspections|handover_records|project_snags|inventory_lots|material_issue_requests|inventory_transactions|execution_plans|execution_plan_revisions)(?:/$uuid)?)"
+    )
+    private val filters=setOf("industry","month","payment_page","tab","kind","page","view","predecessor","plan","status","section","activity","queue","range","lifecycle",
+        "sort","priority","stage_id","source_id","branch_id","from","until","due","step","project","projectId",
+        "project_id","contract_id","period","customer","to","mode","group","package","floors","source","category")
+    private val value=Regex("[a-zA-Z0-9_-]{1,64}")
+    fun filter(name:String,values:List<String>):Boolean =
+        values.size==1 && when(name) {
+            "id" -> Regex(uuid).matches(values.first())
+            "version" -> values.first().toIntOrNull()?.let { it>0 }==true
+            else -> name in filters && value.matches(values.first())
+        }
+
+    fun resolve(route:String):String {
+        val path=route.substringBefore('?').trimEnd('/')
+        if(path=="/dashboard/site-projects" || path=="/dashboard/customers")return "/dashboard/projects"
+        if(path.endsWith("/site") && project.matches(path.removeSuffix("/site")))
+            return path.removeSuffix("/site")
+        if(path=="/dashboard/execution/interior")return "/dashboard/execution/cutlist"
+        if(gallery.matches(path))return "/dashboard/website"
+        account.matchEntire(path)?.let { return "/dashboard/projects?customer="+it.groupValues[1] }
+        return route
+    }
+
+    // Only links actually rendered for this user, one level deep. Client
+    // filters, external links, download/export and action URLs are excluded.
+    fun related(source:String,html:String):List<String>{
+        val path=source.substringBefore('?')
+        val family=path.split('/').getOrNull(2)?:return emptyList()
+        return link.findAll(html).map { it.groupValues[1].replace("&amp;","&") }
+            .filter { target ->
+                val next=target.substringBefore('?')
+                val same=next==path && target!=source && '?' in target
+                val child=detail.matches(next) && (
+                    next.startsWith("/dashboard/$family/") ||
+                    family=="finance" && next.startsWith("/dashboard/billing/") ||
+                    family=="project-management" && next.startsWith("/dashboard/operations/")
+                )
+                (same||child) && (!project.matches(path)||next==path||next.startsWith("$path/"))
+            }.distinct().take(10).toList()
+    }
+    fun sectionFor(path:String,links:List<Pair<String,String>>):String? {
+        val resolved=resolve(path).substringBefore('?')
+        val selected=links.filter { (_,url) ->
+            val root=resolve(url).substringBefore('?')
+            root!="/dashboard" && (resolved==root||resolved.startsWith("$root/"))
+        }.maxByOrNull { it.second.length }
+        if(selected!=null)return selected.first
+        val fallback=when {
+            resolved.startsWith("/dashboard/billing")->"Finance"
+            resolved.startsWith("/dashboard/operations/") -> "Projects"
+            resolved=="/dashboard" -> "Dashboard"
+            else -> return null
+        }
+        return links.firstOrNull {it.first==fallback}?.first
+    }
+}

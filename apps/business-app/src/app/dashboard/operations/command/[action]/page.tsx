@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import { headers } from 'next/headers';
+import { offlineOperations } from '../../../../../lib/mobile-form';
 import { notFound } from 'next/navigation';
 import {
   operationDefinitions,
@@ -70,6 +72,29 @@ export default async function CommandPage({
   }
   if (definition.fields.some((f) => f.key === 'id') && !q.id) notFound();
   const project = text(initial.project_id) || q.project;
+  const choices: Record<string, { id: string; label: string }[]> = {};
+  if (
+    (await headers()).get('x-business-snapshot') === 'android' &&
+    s.allowed('execution.view') &&
+    offlineOperations.some((op) => op === action)
+  ) {
+    const names = new Set<string>();
+    for (const field of definition.fields) {
+      if (field.reference) names.add(field.reference);
+      for (const child of field.children ?? [])
+        if (child.reference) names.add(child.reference);
+    }
+    await Promise.all(
+      Array.from(names, async (name) => {
+        try {
+          const list = await s.operations.options(name, project, '', 1);
+          choices[name] = list.rows;
+        } catch {
+          // A lookup failure must not prevent reopening a saved form.
+        }
+      }),
+    );
+  }
   return (
     <section className="bos-stack">
       <OperationsHeader
@@ -114,6 +139,7 @@ export default async function CommandPage({
       <OperationForm
         action={action}
         initial={record(initial)}
+        choices={choices}
         project={project}
       />
     </section>

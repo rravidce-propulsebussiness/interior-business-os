@@ -1,5 +1,7 @@
 'use client';
 
+import { queueOnPhone } from '../../../../lib/mobile-form';
+
 import { useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { logLeadUpdate } from './lead-update-actions';
@@ -68,13 +70,19 @@ export function LeadUpdateComposer({
         setFeedback('Choose a future follow-up date.');
         return;
       }
-      const result = await logLeadUpdate({
+      const input = {
         leadId,
         activityType: type,
         outcome,
         note,
         nextFollowUpAt: date?.toISOString() ?? null,
-      });
+      };
+      const phone = queueOnPhone('log_contact', input);
+      if (phone) {
+        setFeedback(await phone);
+        return;
+      }
+      const result = await logLeadUpdate(input);
       setFeedback(result.message);
       if (result.ok) {
         setNote('');

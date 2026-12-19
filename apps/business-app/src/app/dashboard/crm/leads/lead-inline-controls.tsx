@@ -1,5 +1,7 @@
 'use client';
 
+import { queueOnPhone } from '../../../../lib/mobile-form';
+
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { runCrmCommand } from '../actions';
@@ -241,11 +243,17 @@ export function LeadPrioritySelect({
           setPendingPriority(next);
           setError('');
           try {
-            const result = await changeLeadPriority({
+            const input = {
               leadId: lead.id,
               version: lead.version,
               priority: next,
-            });
+            };
+            const phone = queueOnPhone('priority', input);
+            if (phone) {
+              setError(await phone);
+              return;
+            }
+            const result = await changeLeadPriority(input);
             if (result.ok) router.refresh();
             else {
               setPendingPriority(null);
@@ -378,11 +386,17 @@ export function LeadFollowUpSetter({
           setPending(true);
           setError('');
           try {
-            const r = await scheduleLeadFollowUp({
+            const input = {
               leadId: lead.id,
               dueAt: stamp.toISOString(),
               assignedTo: lead.assignedTo || null,
-            });
+            };
+            const phone = queueOnPhone('follow_up', input);
+            if (phone) {
+              setError(await phone);
+              return;
+            }
+            const r = await scheduleLeadFollowUp(input);
             if (r.ok) router.refresh();
             else setError(r.message);
           } catch {

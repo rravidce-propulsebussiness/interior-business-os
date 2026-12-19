@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var errorPanel: LinearLayout
     private lateinit var origin: Uri
     private var failedUrl: String? = null
+    private var retryGet = false
     private var fileResult: ValueCallback<Array<Uri>>? = null
     private var microphoneRequest: PermissionRequest? = null
     private var pendingDownload: String? = null
@@ -176,6 +177,22 @@ class MainActivity : ComponentActivity() {
         }
         val agent=web.settings.userAgentString
         if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){
+            WebViewCompat.addWebMessageListener(web,"BusinessRecordQueue",setOf(origin.toString())) { _,message,source,main,reply ->
+                val current=Uri.parse(web.url.orEmpty())
+                if(main && trusted(source) && trusted(current) && dashboard(current)){
+                    val app=applicationContext
+                    val scope=ChatFiles.scope(app)
+                    val raw=message.data.orEmpty()
+                    LocalWork.io.execute {
+                        val result=PhoneForms.enqueue(app,scope,current,raw)
+                        runOnUiThread {
+                            if(!isDestroyed && scope==ChatFiles.scope(app))runCatching {
+                                reply.postMessage(result.toString())
+                            }
+                        }
+                    }
+                }
+            }
             WebViewCompat.addWebMessageListener(web,"BusinessPhoneQueue",setOf(origin.toString())) { _,message,source,main,reply ->
                 val current=Uri.parse(web.url.orEmpty())
                 if(main && trusted(source) && trusted(current) && current.path?.trimEnd('/')=="/dashboard/whatsapp")
@@ -189,8 +206,11 @@ class MainActivity : ComponentActivity() {
             val page=Uri.parse(web.url.orEmpty())
             if(trusted(page) && dashboard(page) && web.hitTestResult.type==WebView.HitTestResult.UNKNOWN_TYPE){
                 AlertDialog.Builder(this).setItems(arrayOf("Saved records and pending changes","Sync pages now")){_,which->
-                    if(which==0)startActivity(Intent(this,WorkspaceActivity::class.java))
-                    else SavedWebsite.visit(applicationContext,page,agent,true)
+                    if(which==0)startActivity(Intent(this,WorkspaceActivity::class.java).putExtra("path",page.path))
+                    else {
+                        syncVisiblePage(true)
+                        SavedWebsite.visit(applicationContext,page,agent,true)
+                    }
                 }.show()
                 true
             }else false
@@ -233,6 +253,10 @@ class MainActivity : ComponentActivity() {
                 val page=Uri.parse(url)
                 if(trusted(page)&&dashboard(page)){
                     if(!early)web.evaluateJavascript(script,null)
+                    if(errorPanel.visibility!=View.VISIBLE){
+                        web.evaluateJavascript("window.__businessNetwork?.("+SavedWebsite.connected(this@MainActivity)+")",null)
+                        syncVisiblePage(false)
+                    }
                     SavedWebsite.visit(applicationContext,page,agent)
                 }
                 if (trusted(Uri.parse(url)) && Uri.parse(url).path == "/login") {
@@ -243,6 +267,7 @@ class MainActivity : ComponentActivity() {
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame && trusted(request.url)) {
                     failedUrl = request.url.toString()
+                    retryGet = request.method=="GET"
                     progress.visibility = View.GONE
                     errorPanel.visibility = View.VISIBLE
                 }
@@ -464,20 +489,66 @@ class MainActivity : ComponentActivity() {
     }
 
     private val connectivity by lazy { getSystemService(android.net.ConnectivityManager::class.java) }
-    private val onConnected=object:android.net.ConnectivityManager.NetworkCallback(){
-        override fun onAvailable(network:android.net.Network){
+    private var foreground=false
+    private var validated=false
+    private var disconnected=false
+    private val syncTick=object:Runnable {
+        override fun run(){
+            if(!foreground)return
+            syncVisiblePage(false)
+            web.postDelayed(this,120000L)
+        }
+    }
+    private fun syncVisiblePage(reconnect:Boolean){
+        if(!foreground||isFinishing||isDestroyed)return
+        val page=Uri.parse(web.url.orEmpty())
+        if(!trusted(page)||!dashboard(page))return
+        val recover=failedUrl?.takeIf { retryGet && errorPanel.visibility==View.VISIBLE && it==web.url }
+        val address=web.url
+        HybridSync.refresh(applicationContext,page,web.settings.userAgentString,reconnect){ changed ->
             runOnUiThread {
-                if(isDestroyed || isFinishing)return@runOnUiThread
-                val page=Uri.parse(web.url.orEmpty())
-                if(trusted(page)&&dashboard(page))SavedWebsite.visit(applicationContext,page,web.settings.userAgentString)
+                if(!foreground||isFinishing||isDestroyed||web.url!=address||
+                    !SavedWebsite.connected(this)||NativeCallService.snapshot.phase!="idle")return@runOnUiThread
+                if(recover!=null&&reconnect&&errorPanel.visibility==View.VISIBLE){
+                    // Never resubmit a POST. Only retry an interrupted dashboard GET.
+                    web.loadUrl(recover)
+                }else if((changed||reconnect)&&errorPanel.visibility!=View.VISIBLE){
+                    web.evaluateJavascript("window.__businessRefresh?.("+JSONObject.quote(address.orEmpty())+")",null)
+                }
             }
+        }
+    }
+    private fun networkState(online:Boolean){
+        if(!foreground || isDestroyed || isFinishing)return
+        val page=Uri.parse(web.url.orEmpty())
+        if(trusted(page)&&dashboard(page))
+            web.evaluateJavascript("window.__businessNetwork?.($online)",null)
+        if(!online)disconnected=true
+        if(online&&!validated){
+            syncVisiblePage(disconnected)
+            disconnected=false
+        }
+        validated=online
+    }
+    private val onConnected=object:android.net.ConnectivityManager.NetworkCallback(){
+        override fun onCapabilitiesChanged(network:android.net.Network,caps:android.net.NetworkCapabilities){
+            runOnUiThread { networkState(SavedWebsite.connected(this@MainActivity)) }
+        }
+        override fun onLost(network:android.net.Network){
+            runOnUiThread { networkState(SavedWebsite.connected(this@MainActivity)) }
         }
     }
     override fun onStart(){
         super.onStart()
+        foreground=true
+        validated=false
         connectivity.registerDefaultNetworkCallback(onConnected)
+        networkState(SavedWebsite.connected(this))
+        web.postDelayed(syncTick,120000L)
     }
     override fun onStop(){
+        foreground=false
+        web.removeCallbacks(syncTick)
         connectivity.unregisterNetworkCallback(onConnected)
         super.onStop()
     }
@@ -787,9 +858,18 @@ class MainActivity : ComponentActivity() {
         if (!trusted(Uri.parse(url)) || destination.scheme != "content") return
         val cookie = CookieManager.getInstance().getCookie(url)
         val userAgent = web.settings.userAgentString
+        val uri=Uri.parse(url)
+        val mediaKey=SavedMedia.key(applicationContext,uri)
         Thread {
             var connection: HttpURLConnection? = null
             val success = try {
+                if(mediaKey!=null && !SavedWebsite.connected(applicationContext)){
+                    check(mediaKey==SavedMedia.key(applicationContext,uri))
+                    val offline=checkNotNull(SavedMedia.offline(applicationContext,uri))
+                    checkNotNull(contentResolver.openOutputStream(destination,"w")).use { output->
+                        offline.data.use { it.copyTo(output) }
+                    }
+                }else{
                 val request = URL(url).openConnection() as HttpURLConnection
                 connection = request
                 request.instanceFollowRedirects = false
@@ -801,8 +881,23 @@ class MainActivity : ComponentActivity() {
                 val mime = request.contentType.orEmpty().substringBefore(';').trim()
                 check(!mime.equals("text/html", ignoreCase = true))
                 contentResolver.openOutputStream(destination, "w")?.use { output ->
-                    request.inputStream.use { input -> input.copyTo(output) }
+                    request.inputStream.use { input ->
+                        if(mediaKey!=null && mime=="application/pdf" && request.contentLengthLong<=8388608L){
+                            val buffer=java.io.ByteArrayOutputStream()
+                            val chunk=ByteArray(16384)
+                            while(true){
+                                val n=input.read(chunk)
+                                if(n<0)break
+                                output.write(chunk,0,n)
+                                if(buffer.size()<=8388608)buffer.write(chunk,0,n)
+                            }
+                            if(buffer.size()<=8388608)runCatching {
+                                SavedMedia.remember(applicationContext,uri,mediaKey,mime,buffer.toByteArray())
+                            }
+                        }else input.copyTo(output)
+                    }
                 } ?: error("No output stream")
+                }
                 true
             } catch (_: Exception) {
                 runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, destination) }

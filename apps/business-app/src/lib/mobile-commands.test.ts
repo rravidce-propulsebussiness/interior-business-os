@@ -1,0 +1,189 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+import { POST } from '../app/api/mobile/sync/route';
+
+const state = vi.hoisted(() => ({
+  permitted: vi.fn(),
+  lead: vi.fn(),
+  site: vi.fn(),
+  project: vi.fn(),
+  operation: vi.fn(),
+  quote: vi.fn(),
+}));
+vi.mock('@business-os/auth', () => ({ canAccess: state.permitted }));
+vi.mock('@business-os/auth/server', () => ({
+  activeOrganization: async () => ({
+    organizationId: 'org',
+    userId: 'user',
+    entitlements: ['projects', 'purchasing'],
+  }),
+}));
+vi.mock('../app/dashboard/owner-workspace-navigation', () => ({
+  ownerWorkspaceNavigation: () => [
+    { label: 'Leads' },
+    { label: 'Projects' },
+    { label: 'Quotations' },
+  ],
+}));
+vi.mock('@/lib/whatsapp-cloud', () => ({
+  privateHeaders: { 'Cache-Control': 'no-store' },
+  validSameOrigin: () => true,
+}));
+vi.mock('@business-os/database/quotations', () => ({}));
+vi.mock('../app/dashboard/crm/leads/quick-add-action', () => ({
+  createQuickLead: state.lead,
+}));
+vi.mock('../app/dashboard/crm/leads/lead-update-actions', () => ({
+  logLeadUpdate: state.lead,
+  scheduleLeadFollowUp: state.lead,
+  changeLeadPriority: state.lead,
+}));
+vi.mock('../app/dashboard/crm/leads/lead-activity-actions', () => ({
+  scheduleLeadActivity: state.lead,
+}));
+vi.mock('../app/dashboard/operations/actions', () => ({
+  operationCommand: state.operation,
+  siteCommand: state.site,
+}));
+vi.mock('../app/dashboard/quotations/[id]/conditions/route', () => ({
+  POST: state.quote,
+}));
+vi.mock('../app/dashboard/projects/[id]/site/actions', () => ({
+  saveProjectSite: state.project,
+}));
+vi.mock('../app/dashboard/projects/[id]/site/stage-checklist-actions', () => ({
+  saveProjectMaterials: state.project,
+}));
+const id = '214dda3f-28d3-4330-beb8-286276012067';
+const send = (kind: string, payload: object, extra: object = {}) =>
+  POST(
+    new Request('https://example.test/api/mobile/sync', {
+      method: 'POST',
+      body: JSON.stringify({
+        scope: 'user:org',
+        section: 'Leads',
+        version: 0,
+        kind,
+        id,
+        fields: { payload: JSON.stringify(payload) },
+        ...extra,
+      }),
+    }),
+  );
+beforeEach(() => {
+  vi.resetAllMocks();
+  state.permitted.mockReturnValue(true);
+  state.lead.mockResolvedValue({ ok: true });
+  state.site.mockResolvedValue({ saved: true });
+});
+it.each([
+  'cmd_create_lead',
+  'cmd_priority',
+  'cmd_appointment',
+  'cmd_log_contact',
+  'cmd_follow_up',
+])('routes %s through the existing authorized action', async (kind) => {
+  const payload = { leadId: id };
+  expect((await send(kind, payload)).status).toBe(200);
+  expect(state.lead).toHaveBeenCalledExactlyOnceWith(payload);
+});
+it.each(['snag', 'task', 'stock'])('checks the %s operation', async (kind) => {
+  const payload = { kind, idempotency_key: id };
+  const response = await send('cmd_' + kind, payload, { section: 'Projects' });
+  expect(response.status).toBe(200);
+  expect(state.site).toHaveBeenCalledExactlyOnceWith(payload);
+});
+it('rechecks scope, grants, command type and stock identity', async () => {
+  const project = { section: 'Projects' };
+  for (const fields of [
+    { scope: 'someone:org' },
+    { scope: 'user:other' },
+    { version: 1 },
+    project,
+  ]) {
+    expect((await send('cmd_create_lead', {}, fields)).status).toBe(403);
+  }
+  expect((await send('cmd_publish', {})).status).toBe(403);
+  for (const kind of ['task', 'stock']) {
+    const response = await send('cmd_stock', { kind }, project);
+    expect(response.status).toBe(422);
+  }
+  state.permitted.mockReturnValue(false);
+  expect((await send('cmd_priority', {})).status).toBe(403);
+  expect(state.site).not.toHaveBeenCalled();
+  expect(state.lead).not.toHaveBeenCalled();
+});
+it('never acknowledges rejected work', async () => {
+  state.lead.mockResolvedValue({ ok: false });
+  const response = await send('cmd_create_lead', {});
+  expect(response.status).toBe(422);
+  expect(await response.json()).toEqual({ saved: false });
+});
+
+it('keeps the draft quotation base version and reports conflicts', async () => {
+  const options = { section: 'Quotations' };
+  const conditions = { kind: 'terms', warranty: '1 year' };
+  const data = { conditions, version: 7 };
+  state.quote.mockResolvedValue(new Response(null, { status: 409 }));
+  const result = await send('cmd_quote', data, options);
+  expect(result.status).toBe(409);
+  const [request, params] = state.quote.mock.calls[0]!;
+  expect(request.headers.get('x-mobile-revision')).toBe('7');
+  expect(await request.json()).toEqual(conditions);
+  expect(await params.params).toEqual({ id });
+  expect((await send('cmd_quote', { conditions }, options)).status).toBe(422);
+  expect(state.quote).toHaveBeenCalledTimes(1);
+});
+
+it.each(['inspection_save', 'handover_save', 'milestone_progress'])(
+  'permits %s with the original version but never substitutes an approval',
+  async (action) => {
+    const options = { section: 'Projects' };
+    const payload = { action, input: { id, version: 9 } };
+    const kind = 'cmd_op_' + action;
+    state.operation.mockResolvedValue({ id });
+    expect((await send(kind, payload, options)).status).toBe(200);
+    expect(state.operation).toHaveBeenCalledExactlyOnceWith(payload);
+    const approve = { ...payload, action: 'inspection_approve' };
+    expect((await send(kind, approve, options)).status).toBe(422);
+    const denied = await send('cmd_op_inspection_approve', approve, options);
+    expect(denied.status).toBe(403);
+    const missing = await send(kind, { action, input: { id } }, options);
+    expect(missing.status).toBe(422);
+    state.permitted.mockReturnValue(false);
+    expect((await send(kind, payload, options)).status).toBe(403);
+    expect(state.operation).toHaveBeenCalledTimes(1);
+  },
+);
+
+it('uses project role checks and rejects approvals', async () => {
+  const options = { section: 'Projects' };
+  const report = { projectId: id, values: { completed_work: 'Tiling' } };
+  state.project.mockResolvedValue({ saved: true });
+  expect((await send('cmd_report_add', report, options)).status).toBe(200);
+  const [project, action, form] = state.project.mock.calls[0]!;
+  expect(project).toBe(id);
+  expect(action).toBe('report_add');
+  expect(form.get('completed_work')).toBe('Tiling');
+  const invalid = { projectId: id, values: { status: 'approved' } };
+  expect((await send('cmd_report_add', invalid, options)).status).toBe(422);
+  const denied = await send('cmd_material_update', invalid, options);
+  expect(denied.status).toBe(403);
+  state.project.mockResolvedValue({ saved: false });
+  const check = { projectId: id, values: { title: 'Check tiles' } };
+  expect((await send('cmd_check_add', check, options)).status).toBe(422);
+});
+
+it('keeps material requests tied to the stage and activity', async () => {
+  const options = { section: 'Projects' };
+  const data = { projectId: id, items: '[]', stageId: id, activityIndex: 0 };
+  state.project.mockResolvedValue({ saved: true });
+  const response = await send('cmd_request_materials', data, options);
+  expect(response.status).toBe(200);
+  const [project, form, stage, activity] = state.project.mock.calls[0]!;
+  expect([project, form.get('items'), stage, activity]).toEqual([
+    id,
+    '[]',
+    id,
+    0,
+  ]);
+});

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import type { CommercialEntity } from '@business-os/core/commercial';
 import { Button } from '@business-os/ui';
+import { saveOnPhone } from '../../../lib/mobile-form';
 import { saveCommercial } from './actions';
 
 async function photoDataUrl(file: File, limit: number): Promise<string> {
@@ -71,6 +72,7 @@ export interface Field {
 }
 export function MasterForm({
   entity,
+  offlineKind,
   initial,
   fields,
   title,
@@ -78,6 +80,7 @@ export function MasterForm({
   successPath,
 }: {
   entity?: CommercialEntity;
+  offlineKind?: { kind: 'leads'; id: string; version: number };
   initial: Record<string, unknown>;
   fields: Field[];
   title: string;
@@ -92,7 +95,7 @@ export function MasterForm({
     setValue,
     reset,
     handleSubmit,
-    formState: { isSubmitting },
+    formState: { isSubmitting, dirtyFields },
   } = useForm<Record<string, unknown>>({ values: initial });
   const [message, setMessage] = useState(''),
     router = useRouter();
@@ -113,6 +116,16 @@ export function MasterForm({
           return;
         }
         try {
+          const local = saveOnPhone(
+            offlineKind?.kind ?? entity ?? '',
+            offlineKind ?? initial,
+            dirtyFields,
+            values,
+          );
+          if (local) {
+            setMessage(await local);
+            return;
+          }
           const result = submitAction
             ? await submitAction({ ...initial, ...values })
             : await saveCommercial(entity!, {

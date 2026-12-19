@@ -84,7 +84,7 @@ jobs:
           gradle-version: '8.13'
       - name: Build and lint both debug applications
         run: |
-          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" :twa:assembleDebug :hybrid:assembleDebug :twa:lintDebug :hybrid:lintDebug
+          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" :twa:assembleDebug :hybrid:assembleDebug :hybrid:testDebugUnitTest :twa:lintDebug :hybrid:lintDebug
       - name: Verify debug APK signatures and 16 KiB ZIP alignment
         run: |
           set -euo pipefail

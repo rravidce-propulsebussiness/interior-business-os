@@ -16,22 +16,41 @@ import javax.crypto.spec.GCMParameterSpec
 internal object LocalWork {
     val queueIO = Executors.newSingleThreadExecutor()
     val io = Executors.newSingleThreadExecutor()
-    private fun digest(value: String) = MessageDigest.getInstance("SHA-256")
+    fun digest(value: String) = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
     fun session(c: Context): String {
         val raw = CookieManager.getInstance().getCookie(c.getString(R.string.business_os_origin)+"/api/mobile/workspace")
         return if (raw.isNullOrBlank()) "" else digest(raw)
     }
     private fun folder(c: Context) = File(c.noBackupFilesDir,"workspace")
-    private fun file(c: Context,id: String) =
-        AtomicFile(File(if (id=="queue") c.noBackupFilesDir else folder(c),digest(id)))
+    private fun media(c:Context)=File(folder(c),"media")
+    private fun file(c: Context,id: String):AtomicFile {
+        val parent=when {
+            id=="queue" -> c.noBackupFilesDir
+            id.startsWith("media:") -> media(c)
+            else -> folder(c)
+        }
+        return AtomicFile(File(parent,digest(id)))
+    }
+    fun trimMedia(c:Context){
+        var bytes=0L
+        media(c).listFiles()?.sortedByDescending { it.lastModified() }?.forEach {
+            bytes+=it.length()
+            if(bytes>64L*1024*1024)it.delete()
+        }
+    }
     fun exists(c:Context,id:String)=file(c,id).baseFile.exists()
+    fun olderThan(c:Context,id:String,age:Long):Boolean {
+        val elapsed=System.currentTimeMillis()-file(c,id).baseFile.lastModified()
+        return elapsed !in 0L..age
+    }
     fun forget(c:Context,id:String)=file(c,id).delete()
     fun clear(c: Context) {
         c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().apply()
         java.io.File(c.cacheDir,"chat-view").deleteRecursively()
         c.getSystemService(JobScheduler::class.java).cancel(7284)
         c.getSystemService(JobScheduler::class.java).cancel(7285)
+        c.getSystemService(JobScheduler::class.java).cancel(HybridSync.JOB)
         io.execute { folder(c).deleteRecursively() }
         queueIO.execute { file(c,"queue").delete() }
     }
