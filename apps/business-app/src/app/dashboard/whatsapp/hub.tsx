@@ -12,6 +12,7 @@ import {
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import './whatsapp-inbox.css';
+import { playIncomingTone } from './alert-audio';
 import { WhatsAppCalling } from './calling';
 import { readApiResponse } from '@/lib/whatsapp-response';
 import { createLatestRequest } from '@/lib/latest-request';
@@ -391,34 +392,6 @@ function StatusTicks({ status }: { status: string }) {
       {status === 'read' || status === 'delivered' ? '✓✓' : '✓'}
     </span>
   );
-}
-
-let incomingAudio: AudioContext | null = null;
-/** Short two-note chime; no audio file needed. */
-function playIncomingTone() {
-  try {
-    const AudioCtor =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtor) return;
-    incomingAudio ??= new AudioCtor();
-    const ctx = incomingAudio;
-    [880, 1320].forEach((frequency, index) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      const at = ctx.currentTime + index * 0.12;
-      osc.frequency.value = frequency;
-      gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(0.18, at + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.18);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(at);
-      osc.stop(at + 0.2);
-    });
-  } catch {
-    // Audio can be blocked until the user interacts with the page.
-  }
 }
 
 function readableDate(value?: string) {
@@ -1269,14 +1242,9 @@ function InboxPanel({
   const lastReceiptRef = useRef('');
   const lastTypingRef = useRef(0);
   const newestInboundRef = useRef<string | null>(null);
-  const [alertsEnabled, setAlertsEnabled] = useState(true);
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- This effect synchronizes browser, server, or event state with the component.
-    setAlertsEnabled(
-      typeof Notification === 'undefined' ||
-        Notification.permission === 'granted',
-    );
-  }, []);
+    newestInboundRef.current = new Date().toISOString();
+  }, [connectionId]);
   useEffect(() => {
     selectedRef.current = selected;
   }, [selected]);
@@ -1370,7 +1338,7 @@ function InboxPanel({
     },
   });
 
-  // New-message alert: sound, tab title and optional desktop notification.
+  // New-message alert: sound and tab title.
   useEffect(() => {
     const newest = state.rows
       .filter((row) => row.last_direction === 'inbound')
@@ -1379,22 +1347,10 @@ function InboxPanel({
       .at(-1);
     if (!newest) return;
     const previous = newestInboundRef.current;
+    if (!previous || Date.parse(newest) <= Date.parse(previous)) return;
     newestInboundRef.current = newest;
-    if (!previous || newest <= previous) return;
-    const row = state.rows.find((item) => item.last_message_at === newest);
+    // Background notifications are delivered by the worker or Firebase.
     playIncomingTone();
-    if (
-      document.visibilityState !== 'visible' &&
-      typeof Notification !== 'undefined' &&
-      Notification.permission === 'granted' &&
-      row
-    ) {
-      new Notification(row.name || `+${row.wa_id}`, {
-        body:
-          whatsappMessagePreview(row.last_message) || 'New WhatsApp message',
-        tag: `wa-${row.wa_id}`,
-      });
-    }
   }, [state.rows]);
   useEffect(() => {
     const base = document.title.replace(/^\(\d+\) /, '');
@@ -1663,21 +1619,6 @@ function InboxPanel({
           <div className="wa-chats-head">
             <h3>Chats</h3>
             <div className="flex items-center gap-1">
-              {!alertsEnabled && (
-                <button
-                  type="button"
-                  className="wa-round-icon"
-                  title="Turn on desktop alerts for new messages"
-                  aria-label="Turn on desktop alerts"
-                  onClick={() =>
-                    void Notification.requestPermission().then((result) =>
-                      setAlertsEnabled(result === 'granted'),
-                    )
-                  }
-                >
-                  <NavIcon kind="bell" />
-                </button>
-              )}
               <button
                 type="button"
                 className="wa-round-icon"

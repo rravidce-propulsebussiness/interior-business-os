@@ -358,6 +358,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var incomingTone: android.media.Ringtone? = null
+    private val ringHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val silence = Runnable { incomingTone?.stop() }
+
+    private fun stopRing() {
+        ringHandler.removeCallbacks(silence)
+        incomingTone?.stop()
+        incomingTone = null
+    }
+
+    override fun onPause() {
+        stopRing()
+        super.onPause()
+    }
+
     private fun handleBridge(raw: String, reply: JavaScriptReplyProxy) {
         if (raw.length > 4096) return
         val request = runCatching { JSONObject(raw) }.getOrNull() ?: return
@@ -366,6 +381,29 @@ class MainActivity : ComponentActivity() {
             runCatching { reply.postMessage(data.put("id", id).toString()) }
         }
         val action = request.optString("action")
+        if (action == "ring_stop") {
+            stopRing()
+            respond(JSONObject())
+            return
+        }
+        if (action == "ring_start") {
+            val page = Uri.parse(web.url.orEmpty())
+            if (!trusted(page) || page.path != "/dashboard/whatsapp" || !hasWindowFocus()) {
+                respond(JSONObject())
+                return
+            }
+            runCatching {
+                val tone = incomingTone ?: android.media.RingtoneManager.getRingtone(
+                    this, android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE)
+                ) ?: error("Ringtone unavailable")
+                incomingTone = tone
+                if (!tone.isPlaying) tone.play()
+                ringHandler.removeCallbacks(silence)
+                ringHandler.postDelayed(silence, 3200L)
+                respond(JSONObject())
+            }.onFailure { respond(JSONObject().put("error", "Ringtone unavailable")) }
+            return
+        }
         if (action.startsWith("native_call_")) {
             handleCallCommand(request, action, ::respond)
             return
@@ -424,7 +462,8 @@ class MainActivity : ComponentActivity() {
                 }.start()
             }
         }
-        if (action == "notification_status" && !prefs.getBoolean("enabled", false)) {
+        val notificationsAllowed = getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
+        if (action == "notification_status" && (!notificationsAllowed || !prefs.getBoolean("enabled", false))) {
             respond(JSONObject().put("configured", true).put("subscribed", false))
         } else if (action == "notification_enable" && Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {

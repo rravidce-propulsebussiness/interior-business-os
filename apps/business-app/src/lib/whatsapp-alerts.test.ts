@@ -1,0 +1,71 @@
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ringUntil } from '../app/dashboard/whatsapp/alert-audio';
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+it('rings immediately and stops on cleanup or offer expiry', () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('window', globalThis);
+  const ring = vi.fn();
+  const stop = ringUntil(Date.now() + 60000, ring);
+  vi.advanceTimersByTime(2500);
+  expect(ring).toHaveBeenCalledTimes(2);
+  stop();
+  vi.advanceTimersByTime(10000);
+  expect(ring).toHaveBeenCalledTimes(2);
+  ringUntil(Date.now() + 5000, ring);
+  vi.advanceTimersByTime(10000);
+  expect(ring).toHaveBeenCalledTimes(4);
+  ringUntil(Date.now() - 1, ring);
+  expect(ring).toHaveBeenCalledTimes(4);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([
+  ['message', 'chats', 'open'],
+  ['call', 'calling', 'answer'],
+])('routes a %s push to the right tab', async (kind, tab, action) => {
+  const showNotification = vi.fn();
+  const openWindow = vi.fn();
+  const handlers = new Map<string, (event: unknown) => void>();
+  const origin = 'https://example.org';
+  runInNewContext(
+    readFileSync(
+      new URL('../../public/whatsapp-call-sw.js', import.meta.url),
+      'utf8',
+    ),
+    {
+      URL,
+      self: {
+        addEventListener: handlers.set.bind(handlers),
+        registration: { showNotification },
+        location: { origin },
+        clients: { matchAll: async () => [], openWindow },
+      },
+    },
+  );
+  const url = '/dashboard/whatsapp?tab=' + tab;
+  const waitUntil = vi.fn();
+  handlers.get('push')!({
+    data: {
+      json: () => ({ title: kind, tag: 'whatsapp-' + kind + '-123', url }),
+    },
+    waitUntil,
+  });
+  const options = showNotification.mock.calls[0]?.[1];
+  expect(options.actions[0].action).toBe(action);
+  expect(options.requireInteraction).toBe(kind === 'call');
+  expect(options.silent).toBe(false);
+  handlers.get('notificationclick')!({
+    action,
+    notification: { close: vi.fn(), data: options.data },
+    waitUntil,
+  });
+  await waitUntil.mock.calls.at(-1)?.[0];
+  expect(openWindow).toHaveBeenCalledWith(origin + url);
+});
