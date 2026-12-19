@@ -76,7 +76,13 @@ type Rule = {
   menu?: MenuOption[];
 };
 type TriggerType = 'any_message' | 'keyword' | 'greeting' | 'away' | 'menu';
-type MenuOption = { key: string; title: string; reply: string };
+type MenuOption = {
+  key: string;
+  title: string;
+  reply: string;
+  flow?: 'construction_estimate' | undefined;
+  brochure_brand?: string;
+};
 const DEFAULT_MENU: MenuOption[] = [
   {
     key: '1',
@@ -4603,6 +4609,47 @@ function AutomationsPanel({
                         )
                       }
                     />
+                    <label className="flex items-center gap-2 text-xs font-medium text-stone-700">
+                      <input
+                        type="checkbox"
+                        checked={option.flow === 'construction_estimate'}
+                        onChange={(event) => {
+                          const enabled = event.target.checked;
+                          setMenu((list) =>
+                            list.map((item, i) =>
+                              i === index
+                                ? {
+                                    ...item,
+                                    flow: enabled
+                                      ? 'construction_estimate'
+                                      : undefined,
+                                  }
+                                : item,
+                            ),
+                          );
+                        }}
+                      />
+                      Guide customer through a construction estimate
+                    </label>
+                    {option.flow === 'construction_estimate' && (
+                      <input
+                        className={field}
+                        aria-label="Brochure brand (optional)"
+                        maxLength={80}
+                        placeholder="Brochure brand (optional)"
+                        value={option.brochure_brand ?? ''}
+                        onChange={(event) => {
+                          const brand = event.target.value;
+                          setMenu((list) =>
+                            list.map((item, i) =>
+                              i === index
+                                ? { ...item, brochure_brand: brand }
+                                : item,
+                            ),
+                          );
+                        }}
+                      />
+                    )}
                   </div>
                   <button
                     type="button"

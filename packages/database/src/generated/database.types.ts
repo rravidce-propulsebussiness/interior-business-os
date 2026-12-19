@@ -14444,6 +14444,17 @@ export interface Database {
         };
         Returns: boolean;
       };
+      whatsapp_construction_enquiry: {
+        Args: {
+          p_organization_id: string;
+          p_connection_id: string;
+          p_message_id: string;
+          p_wa_id: string;
+          p_text: string;
+          p_checkpoint?: number;
+        };
+        Returns: Json;
+      };
       whatsapp_contact_state: {
         Args: {
           p_organization_id: string;
