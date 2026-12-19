@@ -192,7 +192,7 @@ export async function sendIncomingCallPushes({
       connectionId,
     )}&call=${encodeURIComponent(callId)}`,
     eventId: callId,
-    ttl: 90,
+    ttl: 60,
   });
 }
 

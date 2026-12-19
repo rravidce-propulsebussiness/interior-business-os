@@ -1,3 +1,4 @@
+import { createRecentCache } from '../app/dashboard/whatsapp/recent-cache';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -68,4 +69,17 @@ it.each([
   });
   await waitUntil.mock.calls.at(-1)?.[0];
   expect(openWindow).toHaveBeenCalledWith(origin + url);
+});
+
+it('isolates recent chats, evicts older threads and expires inactive data', () => {
+  vi.useFakeTimers();
+  const cache = createRecentCache<string>(2);
+  cache.save('owner-a:company-a:inbox', 'first');
+  expect(cache.read('owner-b:company-a:inbox')).toBeUndefined();
+  cache.save('owner-a:company-b:inbox', 'second');
+  cache.save('owner-a:company-b:thread', 'third');
+  expect(cache.read('owner-a:company-a:inbox')).toBeUndefined();
+  expect(cache.read('owner-a:company-b:thread')).toBe('third');
+  vi.advanceTimersByTime(300000);
+  expect(cache.read('owner-a:company-b:thread')).toBeUndefined();
 });

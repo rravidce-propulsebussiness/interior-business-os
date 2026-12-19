@@ -153,6 +153,7 @@ class MainActivity : ComponentActivity() {
                 return true
             }
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                stopRing()
                 progress.visibility = View.VISIBLE
                 errorPanel.visibility = View.GONE
             }
@@ -160,6 +161,7 @@ class MainActivity : ComponentActivity() {
                 progress.visibility = View.GONE
                 CookieManager.getInstance().flush()
                 if (trusted(Uri.parse(url)) && Uri.parse(url).path == "/login") {
+                    InboxPreview.clear(applicationContext)
                     disableLocalAlerts()
                 }
             }
@@ -243,6 +245,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (consumeProviderCallback(intent)) return
         BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path"))?.let {
+            if (NativeCallService.snapshot.phase != "idle" && web.url?.contains("/dashboard/whatsapp") == true) return
             // Do not interrupt a live WebRTC call by replacing its page.
             if (web.url?.contains("/dashboard/whatsapp") == true) {
                 AlertDialog.Builder(this).setMessage("Open the WhatsApp notification? This may end a current call.")
@@ -374,13 +377,28 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleBridge(raw: String, reply: JavaScriptReplyProxy) {
-        if (raw.length > 4096) return
+        if (raw.length > 100000) return
         val request = runCatching { JSONObject(raw) }.getOrNull() ?: return
         val id = request.optString("id").take(32)
         fun respond(data: JSONObject) {
             runCatching { reply.postMessage(data.put("id", id).toString()) }
         }
         val action = request.optString("action")
+        if (action == "inbox_read" || action == "inbox_save") {
+            val page = Uri.parse(web.url.orEmpty())
+            if (!trusted(page) || page.path?.trimEnd('/') != "/dashboard/whatsapp") {
+                respond(JSONObject())
+                return
+            }
+            InboxPreview.access(applicationContext, request.optString("scope"),
+                if (action == "inbox_save") request.optJSONObject("preview")?.toString() ?: "{}" else null) { result ->
+                runOnUiThread {
+                    if (!isDestroyed && web.url == page.toString()) respond(result)
+                }
+            }
+            return
+        }
+        if (raw.length > 4096) return
         if (action == "ring_stop") {
             stopRing()
             respond(JSONObject())
@@ -388,16 +406,24 @@ class MainActivity : ComponentActivity() {
         }
         if (action == "ring_start") {
             val page = Uri.parse(web.url.orEmpty())
-            if (!trusted(page) || page.path != "/dashboard/whatsapp" || !hasWindowFocus()) {
-                respond(JSONObject())
+            if (!trusted(page) || page.path?.trimEnd('/') != "/dashboard/whatsapp" || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                respond(JSONObject().put("error", "WhatsApp is not visible"))
                 return
             }
             runCatching {
                 val tone = incomingTone ?: android.media.RingtoneManager.getRingtone(
                     this, android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE)
                 ) ?: error("Ringtone unavailable")
+                if (incomingTone == null) {
+                    tone.audioAttributes = android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+                    if (Build.VERSION.SDK_INT >= 28) tone.isLooping = true
+                }
                 incomingTone = tone
                 if (!tone.isPlaying) tone.play()
+                val callId = request.optString("callId")
+                if (callId.isNotEmpty()) getSystemService(android.app.NotificationManager::class.java).cancel(callId.hashCode())
                 ringHandler.removeCallbacks(silence)
                 ringHandler.postDelayed(silence, 3200L)
                 respond(JSONObject())

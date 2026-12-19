@@ -1,3 +1,5 @@
+import { after } from 'next/server';
+import { stopAndroidRing } from '@/lib/android-push';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { createOwnerProvisioningDatabase } from '@business-os/database/server';
@@ -817,6 +819,18 @@ export async function POST(request: Request) {
         }),
       },
     );
+    if (
+      data.action === 'accept' ||
+      data.action === 'reject' ||
+      data.action === 'terminate'
+    ) {
+      const id = data.callId;
+      after(async () => {
+        await stopAndroidRing(organizationId, connection.id, id).catch(() =>
+          console.warn('whatsapp.stop_push_failed'),
+        );
+      });
+    }
     const source = inboundConnect ?? callEvents[0];
     await persistCallEvent(organizationId, connection.id, {
       id: data.callId,

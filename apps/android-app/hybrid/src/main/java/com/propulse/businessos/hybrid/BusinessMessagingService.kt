@@ -26,7 +26,7 @@ class BusinessMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data
         val kind = data["kind"] ?: return
-        if (kind != "call" && kind != "message") return
+        if (kind !in setOf("call", "message", "stop")) return
         val expiry = data["expires"]?.toLongOrNull() ?: return
         val now = System.currentTimeMillis()
         if (expiry <= now || expiry > now + 360_000) return
@@ -34,6 +34,17 @@ class BusinessMessagingService : FirebaseMessagingService() {
         if (!getSharedPreferences("alerts", MODE_PRIVATE).getBoolean("enabled", false)) return
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val id = (data["eventId"] ?: path).hashCode()
+        val manager = getSystemService(NotificationManager::class.java)
+        val ended = getSharedPreferences("ended_calls", MODE_PRIVATE)
+        val key = id.toString()
+        if (kind == "stop") {
+            manager.cancel(id)
+            val edit = ended.edit()
+            ended.all.filterValues { it !is Long || it < now }.keys.forEach { edit.remove(it) }
+            edit.putLong(key, now + 120_000L).apply()
+            return
+        }
+        if (kind == "call" && (ended.getLong(key, 0L) > now || NativeCallService.snapshot.phase != "idle")) return
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("notification_path", path)
@@ -51,9 +62,19 @@ class BusinessMessagingService : FirebaseMessagingService() {
             .setAutoCancel(true)
             .setTimeoutAfter(expiry - now)
         if (isCall) {
-            notification.addAction(0, "Open call", open)
+            fun action(name: String): PendingIntent {
+                val target = Intent(this, CallActionActivity::class.java).setAction(name)
+                    .putExtra("path", path).putExtra("expires", expiry)
+                return PendingIntent.getActivity(this, id, target, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            }
+            val caller = Person.Builder().setName("WhatsApp caller").setImportant(true).build()
+            notification.setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, action("decline"), action("answer")))
+                .setTimeoutAfter(minOf(expiry - now, 60_000L))
+                .setOnlyAlertOnce(true)
         }
-        getSystemService(NotificationManager::class.java).notify(id, notification.build())
+        val alert = notification.build()
+        if (isCall) alert.flags = alert.flags or Notification.FLAG_INSISTENT
+        manager.notify(id, alert)
     }
 
     companion object {

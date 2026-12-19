@@ -34,7 +34,12 @@ export async function sendAndroidPush(event: AndroidEvent) {
   if (memberships.error) return 0;
   const active = new Set(memberships.data.map((member) => member.user_id));
   const accessToken = await androidPushAccessToken(config);
-  const kind = event.tag.startsWith('whatsapp-call-') ? 'call' : 'message';
+  const kind =
+    event.tag === 'stop'
+      ? 'stop'
+      : event.tag.startsWith('whatsapp-call-')
+        ? 'call'
+        : 'message';
   let sent = 0;
   // Bound concurrent network calls; never include customer identity or text.
   for (let i = 0; i < devices.data.length; i += 20) {
@@ -89,4 +94,22 @@ export async function sendAndroidPush(event: AndroidEvent) {
     );
   }
   return sent;
+}
+
+export function stopAndroidRing(
+  organizationId: string,
+  connectionId: string,
+  callId: string,
+) {
+  return sendAndroidPush({
+    organizationId,
+    eventId: callId,
+    tag: 'stop',
+    ttl: 90,
+    url:
+      '/dashboard/whatsapp?tab=calling&connectionId=' +
+      encodeURIComponent(connectionId) +
+      '&call=' +
+      encodeURIComponent(callId),
+  });
 }

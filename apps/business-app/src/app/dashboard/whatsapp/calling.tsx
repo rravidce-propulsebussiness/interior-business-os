@@ -474,11 +474,14 @@ export function WhatsAppCalling({
   const ringingAt = incoming?.timestamp;
   useEffect(() => {
     if (!ringingId || !ringingAt || phase !== 'idle' || busy) return;
+    unlockAudio();
     const native = hasAndroidBridge();
     const stop = ringUntil(ringingAt * 1000 + 60000, () => {
       if (native) {
         if (!document.hidden)
-          void androidCommand('ring_start').catch(playIncomingTone);
+          void androidCommand('ring_start', { callId: ringingId }).catch(
+            playIncomingTone,
+          );
       } else playIncomingTone();
     });
     return () => {

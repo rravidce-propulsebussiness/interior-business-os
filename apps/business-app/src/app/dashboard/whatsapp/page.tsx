@@ -13,18 +13,27 @@ export default async function WhatsAppPage({
 }) {
   const query = await searchParams;
   const services = await automationServices('automation.view', true);
-  const { data: workspace } = await services.client
-    .from('organizations')
-    .select('name')
-    .eq('id', services.context.organizationId)
-    .maybeSingle();
-  const { data, error } = await services.client
-    .from('whatsapp_business_connections')
-    .select(
-      'id,waba_id,business_name,phone_number_id,display_phone_number,verified_name,status,last_connected_at',
-    )
-    .eq('organization_id', services.context.organizationId)
-    .order('created_at', { ascending: false });
+  const [{ data: workspace }, { data, error }, canUseMetaTestSender] =
+    await Promise.all([
+      services.client
+        .from('organizations')
+        .select('name')
+        .eq('id', services.context.organizationId)
+        .maybeSingle(),
+      services.client
+        .from('whatsapp_business_connections')
+        .select(
+          'id,waba_id,business_name,phone_number_id,display_phone_number,verified_name,status,last_connected_at',
+        )
+        .eq('organization_id', services.context.organizationId)
+        .order('created_at', { ascending: false }),
+      serverServices()
+        .then(({ authorization }) =>
+          authorization.requirePlatformRole('platform_super_admin'),
+        )
+        .then(() => true)
+        .catch(() => false),
+    ]);
 
   const configured = Boolean(
     process.env.META_APP_ID &&
@@ -32,15 +41,6 @@ export default async function WhatsAppPage({
     process.env.META_GRAPH_API_VERSION,
   );
   const connections = error ? [] : (data ?? []);
-  let canUseMetaTestSender = false;
-  try {
-    const { authorization } = await serverServices();
-    await authorization.requirePlatformRole('platform_super_admin');
-    canUseMetaTestSender = true;
-  } catch {
-    // The developer test sender is platform-admin-only.
-  }
-
   const settingsPanel = (
     <div className="space-y-5">
       <WhatsAppSetup
@@ -87,6 +87,10 @@ export default async function WhatsAppPage({
     <main id="main-content" tabIndex={-1}>
       <WhatsAppHub
         key={services.context.organizationId}
+        cacheScope={JSON.stringify([
+          services.context.organizationId,
+          services.context.userId,
+        ])}
         initialConnectionId={query.connectionId ?? ''}
         initialTab={
           query.tab === 'settings'
