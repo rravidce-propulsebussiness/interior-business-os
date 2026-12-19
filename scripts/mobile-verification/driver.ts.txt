@@ -1,0 +1,104 @@
+// This driver only runs against the local, disposable verification database.
+// Auth is supplied by demo fixtures. Route logic, grants, CRM RPC and RLS are real.
+import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
+import {once} from 'node:events';
+import {expect,it,vi} from 'vitest';
+import {psql} from '../../../../packages/database/scripts/postgres.mjs';
+import {POST,GET as scope} from '../app/api/mobile/sync/route';
+import {GET as workspace} from '../app/api/mobile/workspace/route';
+import {canAccess} from '@business-os/auth';
+const demo=vi.hoisted(()=>({current:null,client:null}));
+vi.mock('@business-os/database/quotations',()=>({}));
+vi.mock('@business-os/database/marketplace',()=>({}));
+vi.mock('../app/dashboard/employees/service',()=>({}));
+vi.mock('@business-os/database/server',()=>({}));
+vi.mock('@business-os/auth/server',()=>({
+  activeOrganization:async()=>demo.current,
+  serverServices:async()=>({client:demo.client}),
+}));
+vi.mock('../app/dashboard/owner-workspace-navigation',()=>({
+  ownerWorkspaceNavigation:(ctx)=>canAccess(ctx,{organizationId:ctx.organizationId,permission:'lead.view',moduleKey:'crm'})?[{label:'Leads',href:'/dashboard/crm/leads'}]:[],
+}));
+vi.mock('@/lib/whatsapp-cloud',async()=>({
+  privateHeaders:{'Cache-Control':'private, no-store'},
+  validSameOrigin:(await import('./whatsapp-origin')).validSameOrigin,
+}));
+const org='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const demoIds={owner:'11111111-1111-4111-8111-111111111111',sales:'22222222-2222-4222-8222-222222222222',designer:'33333333-3333-4333-8333-333333333333',accountant:'44444444-4444-4444-8444-444444444444'};
+function run(device,sql,extra={}){
+  const uid=demoIds[device];
+  if(!uid||process.env.TEST_DATABASE_URL!=='postgresql://postgres@127.0.0.1:5432/business_os_test')throw Error('Only disposable CI fixtures permitted');
+  return psql(['-qAt','-v','u='+uid,'-v','org='+org,...Object.entries(extra).flatMap(([k,v])=>['-v',k+'='+v])],
+    "begin; set local role authenticated; set local request.jwt.claim.sub=:'u'; "+sql+"; commit;");
+}
+function session(device){
+  demo.current=JSON.parse(run(device,"select public.organization_context(:'org')"));
+  expect(demo.current.userId).toEqual(demoIds[device]);
+  demo.client={
+    from(table){
+      const eq={};
+      const query={
+        select(){return query},
+        eq(key,value){eq[key]=value;return query},
+        order(){return query},
+        async limit(){
+          expect(eq.organization_id).toBe(org);
+          if(table==='mobile_workspace_drafts'){
+            expect(eq.user_id).toBe(demoIds[device]);
+            return {data:JSON.parse(run(device,"select coalesce(json_agg(d),'[]') from public.mobile_workspace_drafts d where d.organization_id=:'org' and d.user_id=:'u'"))};
+          }
+          expect(table).toBe('leads');
+          return {data:JSON.parse(run(device,"select coalesce(json_agg(t),'[]') from (select id,version,lead_number,name,location,lifecycle,phone,notes from public.leads where organization_id=:'org' order by updated_at desc limit 30)t"))};
+        },
+        async maybeSingle(){
+          if(table==='organizations')return {data:JSON.parse(run(device,"select json_build_object('name',name) from public.organizations where id=:'org'"))};
+          expect(table).toBe('leads');expect(eq.organization_id).toBe(org);
+          const row=run(device,"select row_to_json(t) from (select version,name,location,lifecycle,phone,notes from public.leads where organization_id=:'org' and id=:'id')t",{id:eq.id});
+          return {data:row?JSON.parse(row):null};
+        },
+      };
+      return query;
+    },
+    async rpc(name,params){
+      expect(name).toBe('crm_save');expect(params.p_entity).toBe('leads');expect(params.p_organization_id).toBe(org);
+      const data=run(device,"select public.crm_save(:'org','leads',:'change'::jsonb)",{change:JSON.stringify(params.p_input)});
+      return {data};
+    },
+  };
+}
+function send(body){
+  return POST(new Request('https://test.invalid/api/mobile/sync',{method:'POST',headers:{origin:'https://test.invalid','Content-Type':'application/json'},body:JSON.stringify(body)}));
+}
+it('two offline queues, two authorized users and two restricted roles on an isolated company',async()=>{
+  run('owner',"select public.crm_command(:'org','assign',jsonb_build_object('id',id,'version',version,'assigned_to',:'sales')) from public.leads where organization_id=:'org' and lead_number='DEMO-L-RAHUL'",{sales:demoIds.sales});
+  for(const user of ['owner','sales','designer','accountant']){
+    session(user);
+    const response=await workspace();
+    expect(response.status).toBe(200);
+    const snapshot=await response.json();
+    expect(snapshot.scope).toBe(demoIds[user]+':'+org);
+    const editable=canAccess(demo.current,{organizationId:org,moduleKey:'crm',permission:'lead.manage'});
+    console.log('Role:',user,'lead edit permission:',editable);
+    if(['owner','sales'].includes(user)) expect(editable).toBe(true);
+    if(!editable)expect((snapshot.records.Leads??[]).every(row=>!row.edit)).toBe(true);
+  }
+  const proc=spawn('java',['-cp','/tmp/hybrid-test.jar:/tmp/json.jar','com.propulse.businessos.hybrid.HarnessKt'],{stdio:['pipe','pipe','inherit']});
+  const end=once(proc,'close');
+  let writes=0;
+  try{
+    for await (const line of createInterface({input:proc.stdout})){
+      const {device,op,body}=JSON.parse(line);
+      session(device);
+      const reply=op==='workspace'?await workspace():op==='scope'?await scope():await send(body);
+      if(op==='save'){
+        writes++;
+        console.log('Upload',device,reply.status);
+        expect(reply.status).toBe(writes===3?409:200);
+      }
+      proc.stdin.write(JSON.stringify({status:reply.status,data:await reply.json()})+'\n');
+    }
+    expect((await end)[0]).toBe(0);
+    expect(writes).toBe(5);
+  }finally{proc.kill();}
+},75000);

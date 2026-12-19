@@ -45,3 +45,53 @@ jobs:
           });
           if(!results.every(Boolean))process.exitCode=1;
           NODE
+  sync-verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: business_os_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/business_os_test
+      BUSINESS_OS_SKIP_AUTOBUILD: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Compile unchanged Android queue and refresh logic with simulated device services
+        run: |
+          set -euo pipefail
+          dir=apps/android-app/hybrid/src/main/java/com/propulse/businessos/hybrid
+          kotlinc -version
+          curl -fsSL --retry 2 https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar -o /tmp/json.jar
+          kotlinc -nowarn -cp /tmp/json.jar "$dir"/{PhoneForms,HybridSync,EditJob}.kt scripts/mobile-verification/*.kt -include-runtime -d /tmp/hybrid-test.jar
+      - run: pnpm install --frozen-lockfile
+      - name: Prepare independent migrated database and synthetic company
+        run: node packages/database/scripts/verify.mjs --initialize-only
+        env:
+          ALLOW_TEST_DATABASE_RESET: 'yes'
+      - name: Run device reconnect through mobile routes, real CRM and row policies
+        run: |
+          cp scripts/mobile-verification/driver.ts.txt apps/business-app/src/lib/mobile-roundtrip.test.ts
+          pnpm exec vitest run apps/business-app/src/lib/mobile-roundtrip.test.ts --reporter=verbose
