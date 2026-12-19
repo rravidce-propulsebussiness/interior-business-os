@@ -38,6 +38,7 @@ jobs:
             apps/business-app/src/lib/mobile-{form,commands,commands.test,sync.test,fields}.ts
             apps/business-app/src/app/api/mobile/{sync,workspace}/route.ts
             apps/business-app/src/app/dashboard/crm/leads/{quick-add-lead,lead-activity-scheduler,lead-inline-controls,lead-update-composer}.tsx
+            apps/business-app/src/app/dashboard/projects/project-v2-forms.tsx
             apps/business-app/src/app/dashboard/operations/{site-form,command-form}.tsx
             'apps/business-app/src/app/dashboard/operations/command/[action]/page.tsx'
             'apps/business-app/src/app/dashboard/quotations/[id]/conditions/route.ts'

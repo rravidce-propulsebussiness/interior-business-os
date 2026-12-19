@@ -6,6 +6,7 @@ import {
   useRef,
   type ReactNode,
 } from 'react';
+import { queueOnPhone } from '../../../lib/mobile-form';
 import { useRouter } from 'next/navigation';
 import { saveProjectSite, uploadProjectSiteMedia } from './[id]/site/actions';
 import {
@@ -44,6 +45,24 @@ export function ProjectForm({
   const router = useRouter();
   const [state, action, pending] = useActionState(
     async (_prev: Result, form: FormData): Promise<Result> => {
+      if (!media && (operation === 'report_add' || operation === 'check_add')) {
+        const values = Object.fromEntries(
+          Array.from(form).filter(([name]) => !name.startsWith('$ACTION_')),
+        );
+        let saved = false;
+        const phone = queueOnPhone(
+          operation,
+          { projectId, values },
+          undefined,
+          () => {
+            saved = true;
+          },
+        );
+        if (phone) {
+          const message = await phone;
+          return { saved, message };
+        }
+      }
       const result = media
         ? await uploadProjectSiteMedia(projectId, form)
         : await saveProjectSite(projectId, operation, form);
@@ -882,6 +901,20 @@ export function MaterialRequestForm({
   const [items, setItems] = useState<MaterialLine[]>([newMaterial()]);
   const [state, submit, pending] = useActionState(
     async (_prev: Result, form: FormData) => {
+      let saved = false;
+      const phone = queueOnPhone(
+        'request_materials',
+        { projectId: id, items: form.get('items'), stageId, activityIndex },
+        undefined,
+        () => {
+          saved = true;
+          setItems([newMaterial()]);
+        },
+      );
+      if (phone) {
+        const message = await phone;
+        return { saved, message };
+      }
       const result = await saveProjectMaterials(
         id,
         form,

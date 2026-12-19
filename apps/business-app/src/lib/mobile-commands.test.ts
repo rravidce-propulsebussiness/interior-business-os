@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   permitted: vi.fn(),
   lead: vi.fn(),
   site: vi.fn(),
+  project: vi.fn(),
   operation: vi.fn(),
   quote: vi.fn(),
 }));
@@ -45,6 +46,12 @@ vi.mock('../app/dashboard/operations/actions', () => ({
 }));
 vi.mock('../app/dashboard/quotations/[id]/conditions/route', () => ({
   POST: state.quote,
+}));
+vi.mock('../app/dashboard/projects/[id]/site/actions', () => ({
+  saveProjectSite: state.project,
+}));
+vi.mock('../app/dashboard/projects/[id]/site/stage-checklist-actions', () => ({
+  saveProjectMaterials: state.project,
 }));
 const id = '214dda3f-28d3-4330-beb8-286276012067';
 const send = (kind: string, payload: object, extra: object = {}) =>
@@ -147,3 +154,36 @@ it.each(['inspection_save', 'handover_save', 'milestone_progress'])(
     expect(state.operation).toHaveBeenCalledTimes(1);
   },
 );
+
+it('uses project role checks and rejects approvals', async () => {
+  const options = { section: 'Projects' };
+  const report = { projectId: id, values: { completed_work: 'Tiling' } };
+  state.project.mockResolvedValue({ saved: true });
+  expect((await send('cmd_report_add', report, options)).status).toBe(200);
+  const [project, action, form] = state.project.mock.calls[0]!;
+  expect(project).toBe(id);
+  expect(action).toBe('report_add');
+  expect(form.get('completed_work')).toBe('Tiling');
+  const invalid = { projectId: id, values: { status: 'approved' } };
+  expect((await send('cmd_report_add', invalid, options)).status).toBe(422);
+  const denied = await send('cmd_material_update', invalid, options);
+  expect(denied.status).toBe(403);
+  state.project.mockResolvedValue({ saved: false });
+  const check = { projectId: id, values: { title: 'Check tiles' } };
+  expect((await send('cmd_check_add', check, options)).status).toBe(422);
+});
+
+it('keeps material requests tied to the stage and activity', async () => {
+  const options = { section: 'Projects' };
+  const data = { projectId: id, items: '[]', stageId: id, activityIndex: 0 };
+  state.project.mockResolvedValue({ saved: true });
+  const response = await send('cmd_request_materials', data, options);
+  expect(response.status).toBe(200);
+  const [project, form, stage, activity] = state.project.mock.calls[0]!;
+  expect([project, form.get('items'), stage, activity]).toEqual([
+    id,
+    '[]',
+    id,
+    0,
+  ]);
+});

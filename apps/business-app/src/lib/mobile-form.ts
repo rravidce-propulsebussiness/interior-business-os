@@ -139,6 +139,9 @@ export function queueOperation(action: string, input: unknown) {
 
 type Command =
   | 'quote'
+  | 'report_add'
+  | 'check_add'
+  | 'request_materials'
   | `op_${(typeof offlineOperations)[number]}`
   | 'create_lead'
   | 'log_contact'

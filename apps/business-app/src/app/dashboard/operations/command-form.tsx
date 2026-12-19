@@ -34,7 +34,9 @@ function Reference({
         const cached = choices[field.reference!];
         if (cached) {
           const term = query.trim().toLowerCase();
-          setRows(cached.filter((row) => row.label.toLowerCase().includes(term)));
+          setRows(
+            cached.filter((row) => row.label.toLowerCase().includes(term)),
+          );
           setMore(false);
           setError('');
         } else setError('Connect to load more choices.');

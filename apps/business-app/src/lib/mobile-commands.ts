@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { operationDefinitions } from '@business-os/core/operations-command';
 import { offlineOperations } from './mobile-form';
 import { canAccess } from '@business-os/auth';
@@ -37,6 +38,13 @@ export function mobileCommands(context: Context, labels: Set<string>) {
     labels.has(label),
   );
   if (site) {
+    // The Projects page checks per-site membership. Its existing RPCs
+    // authorize the member's current role on this exact project at delivery.
+    if (site === 'Projects' || site === 'My Sites') {
+      allowed.cmd_report_add = site;
+      allowed.cmd_check_add = site;
+      allowed.cmd_request_materials = site;
+    }
     for (const action of offlineOperations) {
       const definition = operationDefinitions[action];
       if (definition && canUseOperations(context, definition.permission))
@@ -69,6 +77,60 @@ export async function deliverMobileCommand(
     return !!(await operationCommand(data)).id;
   }
   switch (kind) {
+    case 'cmd_report_add':
+    case 'cmd_check_add': {
+      const result = z
+        .object({
+          projectId: z.uuid(),
+          values: z.record(z.string(), z.string().max(6000)),
+        })
+        .strict()
+        .safeParse(data);
+      if (!result.success) return false;
+      const keys =
+        kind === 'cmd_check_add'
+          ? ['title', 'due_date', 'notes']
+          : [
+              'report_date',
+              'worker_count',
+              'completed_work',
+              'tomorrow_plan',
+              'tomorrow_workers',
+              'blockers',
+              'checks_done',
+              'checks_required',
+            ];
+      const form = new FormData();
+      for (const [name, value] of Object.entries(result.data.values)) {
+        if (!keys.includes(name)) return false;
+        form.append(name, value);
+      }
+      const { saveProjectSite } =
+        await import('../app/dashboard/projects/[id]/site/actions');
+      return (
+        await saveProjectSite(result.data.projectId, kind.slice(4), form)
+      ).saved;
+    }
+    case 'cmd_request_materials': {
+      const result = z
+        .object({
+          projectId: z.uuid(),
+          items: z.string(),
+          stageId: z.uuid().optional(),
+          activityIndex: z.number().int().min(0).max(300).optional(),
+        })
+        .strict()
+        .safeParse(data);
+      if (!result.success) return false;
+      const { projectId, items, stageId, activityIndex } = result.data;
+      const form = new FormData();
+      form.set('items', items);
+      const { saveProjectMaterials } =
+        await import('../app/dashboard/projects/[id]/site/stage-checklist-actions');
+      return (
+        await saveProjectMaterials(projectId, form, stageId, activityIndex)
+      ).saved;
+    }
     case 'cmd_create_lead': {
       const { createQuickLead } =
         await import('../app/dashboard/crm/leads/quick-add-action');

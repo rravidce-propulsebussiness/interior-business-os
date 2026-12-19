@@ -17,6 +17,7 @@ internal object PhoneForms {
         "project_areas" to Form("Projects",setOf("/dashboard/projects"),setOf("name","notes"))
     )
     private val crm=setOf("cmd_create_lead","cmd_log_contact","cmd_priority","cmd_follow_up","cmd_appointment")
+    private val projects=setOf("cmd_report_add","cmd_check_add","cmd_request_materials")
     private val site=setOf("cmd_task","cmd_snag","cmd_stock")
     private val uuid=Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
     private fun command(snapshot:JSONObject,path:String,kind:String,id:String,fields:JSONObject):JSONObject {
@@ -24,6 +25,7 @@ internal object PhoneForms {
         fun under(root:String)=path==root||path.startsWith("$root/")
         val operation=kind.startsWith("cmd_op_") && path=="/dashboard/operations/command/"+kind.removePrefix("cmd_op_")
         require(
+            (kind in projects && section in setOf("Projects","My Sites") && under("/dashboard/projects")) ||
             (kind=="cmd_quote" && section=="Quotations" && path=="/dashboard/quotations/$id/studio") ||
             (kind in crm && section=="Leads" && under("/dashboard/crm/leads")) ||
             ((kind in site || operation) && section in setOf("Projects","My Sites","Project Management") &&
@@ -33,6 +35,10 @@ internal object PhoneForms {
         val raw=fields.getString("payload")
         require(raw.length in 2..10000)
         val input=JSONObject(raw)
+        if(kind in projects){
+            val project=input.getString("projectId")
+            require(uuid.matches(project) && under("/dashboard/projects/$project"))
+        }
         if(operation)require(input.getString("action")==kind.removePrefix("cmd_op_") && input.has("input"))
         if(kind=="cmd_quote")require(input.getInt("version")>0 && input.getJSONObject("conditions").getString("kind") in setOf("terms","payments"))
         if(kind in site)require(input.getString("kind")==kind.removePrefix("cmd_"))
@@ -59,7 +65,7 @@ internal object PhoneForms {
             val patch=request.getJSONObject("patch")
             val version=request.getInt("version")
             val all=Edits.read(c)
-            val edit=if(kind in crm || kind in site || kind=="cmd_quote" || kind.startsWith("cmd_op_")){
+            val edit=if(kind in crm || kind in site || kind in projects || kind=="cmd_quote" || kind.startsWith("cmd_op_")){
                 require(version==0)
                 val next=command(snapshot,path,kind,id,patch)
                 val duplicate=all.keys().asSequence().any { key ->

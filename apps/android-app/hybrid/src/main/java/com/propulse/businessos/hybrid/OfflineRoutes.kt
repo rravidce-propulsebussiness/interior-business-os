@@ -22,14 +22,14 @@ internal object OfflineRoutes {
     private val link=Regex("""<a\s[^>]{0,2048}?\bhref="(/dashboard[^"#]{0,480})(?:#[^"]*)?"""")
     private val project=Regex("/dashboard/projects/$uuid")
     private val detail=Regex(
-        "/dashboard/(?:crm/leads/$uuid|projects/$uuid(?:/(?:procurement|designs|documents|payments|labour|execution|team|checks|site))?"+
+        "/dashboard/(?:crm/leads/$uuid|projects/$uuid(?:/(?:timeline|milestones|overview|procurement|designs|documents|payments|labour|execution|team|checks|site))?"+
         "|quotations/$uuid/(?:preview|studio)|billing/$uuid|reports/(?:[a-z_]+|snapshots/$uuid)"+
         "|website/$uuid/(?:layout|settings)|execution/(?:boq|cutlist|purchase_orders)/$uuid"+
         "|$document/preview|operations/command/[a-z_]{3,60}"+
         "|operations/(?:stock|scope|materials|closure|work_packages)"+
         "|operations/(?:project_tasks|project_milestones|project_inspections|handover_records|project_snags|inventory_lots|material_issue_requests|inventory_transactions|execution_plans|execution_plan_revisions)(?:/$uuid)?)"
     )
-    private val filters=setOf("tab","kind","page","view","predecessor","plan","status","section","activity","queue","range","lifecycle",
+    private val filters=setOf("industry","month","payment_page","tab","kind","page","view","predecessor","plan","status","section","activity","queue","range","lifecycle",
         "sort","priority","stage_id","source_id","branch_id","from","until","due","step","project","projectId",
         "project_id","contract_id","period","customer","to","mode","group","package","floors","source","category")
     private val value=Regex("[a-zA-Z0-9_-]{1,64}")
@@ -43,6 +43,8 @@ internal object OfflineRoutes {
     fun resolve(route:String):String {
         val path=route.substringBefore('?').trimEnd('/')
         if(path=="/dashboard/site-projects" || path=="/dashboard/customers")return "/dashboard/projects"
+        if(path.endsWith("/site") && project.matches(path.removeSuffix("/site")))
+            return path.removeSuffix("/site")
         if(path=="/dashboard/execution/interior")return "/dashboard/execution/cutlist"
         if(gallery.matches(path))return "/dashboard/website"
         account.matchEntire(path)?.let { return "/dashboard/projects?customer="+it.groupValues[1] }
