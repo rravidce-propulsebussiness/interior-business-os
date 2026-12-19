@@ -15,7 +15,7 @@ vi.mock('@business-os/database/server', () => ({
 }));
 vi.mock('@/lib/whatsapp-cloud', () => ({
   privateHeaders: { 'Cache-Control': 'private, no-store' },
-  whatsappContext: async () => ({ organizationId: 'org' }),
+  whatsappContext: async () => ({ organizationId: 'org', userId: 'user' }),
 }));
 vi.mock('@/lib/whatsapp-meta-error', () => ({
   whatsappFailure: () => ({ status: 500, body: {} }),
@@ -48,6 +48,7 @@ it('scopes inbound text and the recipient to the active business and connection'
     body: 'Hello there',
     waId: contact.wa_id,
     contactId: 'contact',
+    mobileScope: 'user:org',
   });
   expect(
     query.eq.mock.calls.filter(

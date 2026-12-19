@@ -52,6 +52,7 @@ class BusinessMessagingService : FirebaseMessagingService() {
         if (expiry <= System.currentTimeMillis() || !getSharedPreferences("alerts", MODE_PRIVATE).getBoolean("enabled", false)) return
         val contact = preview?.optString("contactId").orEmpty()
         val recipient = preview?.optString("waId").orEmpty()
+        val replyScope = preview?.optString("mobileScope").orEmpty()
         val targetPath = if (!isCall && contact.isNotBlank()) Uri.parse(path).buildUpon()
             .appendQueryParameter("contactId", contact).build().toString() else path
         val direct = !isCall && recipient.matches(Regex("[1-9][0-9]{7,14}"))
@@ -76,12 +77,13 @@ class BusinessMessagingService : FirebaseMessagingService() {
             .setTimeoutAfter(expiry - now)
         if (!isCall && preview != null) {
             notification.setStyle(NotificationCompat.BigTextStyle().bigText(preview.optString("body")))
-            if (recipient.matches(Regex("[1-9][0-9]{7,14}"))) {
+            if (recipient.matches(Regex("[1-9][0-9]{7,14}")) && replyScope.length == 73) {
                 val reply = Intent(this, ReplyReceiver::class.java).apply {
                     this.data = Uri.Builder().scheme("businessos").authority("reply").appendPath(eventId).build()
                     putExtra("alert", id)
                     putExtra("connection", connection)
                     putExtra("recipient", recipient)
+                    putExtra("scope", replyScope)
                     putExtra("expires", expiry)
                 }
                 val pending = PendingIntent.getBroadcast(this, id, reply, PendingIntent.FLAG_UPDATE_CURRENT or

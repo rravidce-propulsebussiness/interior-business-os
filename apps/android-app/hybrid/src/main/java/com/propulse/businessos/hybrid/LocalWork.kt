@@ -85,7 +85,7 @@ class ReplyJob : JobService() {
     private fun drain(params: JobParameters): Boolean {
         val rows=LocalWork.queue(this)
         if(rows.length()==0) return false
-        val scope=NativeCallApi(this,"").workspace().getString("scope")
+        val scope=NativeCallApi(this,"").editScope()
         val blocked=mutableSetOf<String>()
         var i=0
         while(i<rows.length() && current===params) {
@@ -101,9 +101,17 @@ class ReplyJob : JobService() {
             // Persist before the POST. A timeout or process death must never cause a duplicate.
             row.put("check",true)
             LocalWork.store(this,rows)
-            val ok=runCatching {
+            val ok=try {
                 NativeCallApi(this,row.getString("line")).reply(row.getString("to"),row.getString("body"),scope)
-            }.getOrDefault(false)
+            } catch(e:RequestNotSubmitted) {
+                // No request body was written. It is safe to try after reconnection.
+                row.put("check",false)
+                LocalWork.store(this,rows)
+                return true
+            } catch(e:Exception) {
+                // Delivery might already have reached Meta. Never send again automatically.
+                false
+            }
             if(ok) {
                 rows.remove(i)
                 LocalWork.store(this,rows)

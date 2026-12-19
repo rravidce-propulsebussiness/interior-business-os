@@ -48,10 +48,11 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
     fun editScope() = request("$origin/api/mobile/sync",null,8000).getString("scope")
     fun uploadEdit(edit: JSONObject) = request("$origin/api/mobile/sync", edit, 14000,edit.getString("scope")).optBoolean("saved")
 
-    fun reply(to: String, body: String, scope: String? = null): Boolean {
+    fun reply(to: String, body: String, scope: String, timeout: Int = 25000): Boolean {
+        require(scope.length == 73)
         val data = JSONObject().put("connectionId", connectionId).put("messageType", "text")
             .put("to", "+$to").put("body", body)
-        return request("$origin/api/whatsapp/messages", data, 4000, scope).optBoolean("sent")
+        return request("$origin/api/whatsapp/messages", data, timeout, scope).optBoolean("sent")
     }
 
     private fun request(target: String, data: JSONObject?, timeout: Int? = null, scope: String? = null): JSONObject {
@@ -61,20 +62,21 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
         val connection = URL(target).openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
-            connection.connectTimeout = timeout ?: 12000
+            connection.connectTimeout = minOf(timeout ?: 12000, 12000)
             connection.readTimeout = timeout ?: 20000
             connection.setRequestProperty("Cookie", session)
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Origin", origin)
             if (data != null) {
                 connection.requestMethod = "POST"
+                val body = data.toString().toByteArray(Charsets.UTF_8)
                 if (scope != null) {
                     connection.setRequestProperty("X-Workspace-Scope", scope)
-                    connection.setFixedLengthStreamingMode(data.toString().toByteArray().size)
+                    connection.setFixedLengthStreamingMode(body.size)
                 }
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(data.toString().toByteArray(Charsets.UTF_8)) }
+                writeRequestBody({ connection.outputStream }, body)
             }
             val status = connection.responseCode
             val input = if (status in 200..299) connection.inputStream else connection.errorStream

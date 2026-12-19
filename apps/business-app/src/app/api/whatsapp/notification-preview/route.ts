@@ -26,7 +26,7 @@ export async function GET(request: Request) {
       Object.fromEntries(new URL(request.url).searchParams),
     );
     if (!parsed.success) return missing();
-    const { organizationId } = await whatsappContext();
+    const { organizationId, userId } = await whatsappContext();
     const { kind, connectionId, eventId } = parsed.data;
     const db = createOwnerProvisioningDatabase();
     const contacts = db
@@ -87,6 +87,7 @@ export async function GET(request: Request) {
         body,
         waId,
         contactId: contact?.id ?? '',
+        mobileScope: userId + ':' + organizationId,
       },
       { headers: privateHeaders },
     );

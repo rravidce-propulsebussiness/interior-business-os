@@ -14,6 +14,8 @@ class ReplyReceiver : BroadcastReceiver() {
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence("reply")?.toString()?.trim().orEmpty()
         val connection = intent.getStringExtra("connection") ?: return
         val to = intent.getStringExtra("recipient") ?: return
+        val scope = intent.getStringExtra("scope") ?: return
+        if (scope.length != 73) return
         val id = intent.getIntExtra("alert", 0)
         if (!connection.matches(Regex("[0-9a-fA-F-]{36}")) || !to.matches(Regex("[1-9][0-9]{7,14}"))) return
         val result = goAsync()
@@ -25,7 +27,7 @@ class ReplyReceiver : BroadcastReceiver() {
                 val locked = context.getSystemService(KeyguardManager::class.java).isDeviceLocked
                 val allowed = enabled && !locked && text.length in 1..4096 &&
                     intent.getLongExtra("expires", 0) > System.currentTimeMillis()
-                val sent = allowed && runCatching { NativeCallApi(context, connection).reply(to, text) }.getOrDefault(false)
+                val sent = allowed && runCatching { NativeCallApi(context, connection).reply(to, text, scope, timeout = 4000) }.getOrDefault(false)
                 val update = NotificationCompat.Builder(context, BusinessMessagingService.MESSAGES)
                     .setSmallIcon(R.drawable.ic_launcher).setContentIntent(original.contentIntent)
                     .setContentTitle(if (sent) "Reply sent" else "Reply not confirmed")
