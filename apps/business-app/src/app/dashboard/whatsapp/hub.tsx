@@ -458,13 +458,6 @@ export function WhatsAppHub({
     'lead-forms' | 'replies'
   >('lead-forms');
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, []);
   const [connectionId, setConnectionId] = useState(
     connections.find((item) => item.id === initialConnectionId)?.id ??
       connections[0]?.id ??
@@ -595,22 +588,28 @@ export function WhatsAppHub({
     }
   }
 
+  const connection = connections.find((item) => item.id === connectionId);
+  const businessName = businessDisplayName(
+    connection?.name || 'WhatsApp Business',
+  );
+
   return (
     <section className="wa-skin wa-app-frame">
       <header className="wa-app-header">
         <div className="wa-business-identity">
           <span className="wa-business-avatar" aria-hidden="true">
-            SG
+            {businessName.slice(0, 2).toUpperCase()}
           </span>
           <span className="wa-business-name">
-            <strong>
-              {businessDisplayName(
-                connections.find((item) => item.id === connectionId)?.name ??
-                  'SG Homes',
-              )}
-            </strong>
+            <strong>{businessName}</strong>
             <small>
-              <i /> Connected
+              {connection?.status === 'connected' ? (
+                <>
+                  <i /> Connected
+                </>
+              ) : (
+                'Disconnected'
+              )}
             </small>
           </span>
         </div>
@@ -880,6 +879,7 @@ export function WhatsAppHub({
             aria-current={tab === id ? 'page' : undefined}
             onClick={() => {
               setTab(id as Tab);
+              setToolsMenuOpen(false);
               setNotice('');
               if (
                 id === 'inbox' &&
@@ -1310,7 +1310,12 @@ function InboxPanel({
   >(null);
   const [locating, setLocating] = useState(false);
   const [contact, setContact] = useState<Contact | null>(null);
-  const [body, setBody] = useState('');
+  // Keep unsent text with its recipient while browsing the desktop list.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const body = drafts[selected] ?? '';
+  function setBody(value: string) {
+    setDrafts((current) => ({ ...current, [selected]: value }));
+  }
   const [attachment, setAttachment] = useState<File | null>(null);
   const attachmentUrl = useMemo(
     () => (attachment ? URL.createObjectURL(attachment) : ''),
@@ -1335,6 +1340,7 @@ function InboxPanel({
   const [labelMenuOpen, setLabelMenuOpen] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [newLabel, setNewLabel] = useState('');
+  const lastTypingRef = useRef(0);
   const selectedRef = useRef('');
   const threadRequest = useRef(0);
   const selectChat = useCallback(
@@ -1345,12 +1351,17 @@ function InboxPanel({
       setThread(snapshot?.rows ?? []);
       setContact(snapshot?.contact ?? null);
       setSelected(waId);
+      setAttachment(null);
+      setAttachMenu(false);
+      setRichForm(null);
+      setLabelMenuOpen(false);
+      setNotice('');
+      lastTypingRef.current = 0;
       setShowProfile(false);
     },
     [cacheKey],
   );
   const lastReceiptRef = useRef('');
-  const lastTypingRef = useRef(0);
   const newestInboundRef = useRef<string | null>(null);
   useEffect(() => {
     newestInboundRef.current = new Date().toISOString();
@@ -1418,27 +1429,14 @@ function InboxPanel({
   );
 
   useEffect(() => {
-    if (pendingContact.current) {
-      const target = state.rows.find(
-        (row) => row.id === pendingContact.current,
-      );
-      if (target && !selected) {
-        pendingContact.current = undefined;
-        selectChat(target.wa_id);
-        return;
-      }
-      if (selected) pendingContact.current = undefined;
-      else return;
+    // Only explicit notification links should open a chat automatically.
+    // Searching the list must never switch the recipient or send a receipt.
+    if (!pendingContact.current || selected) return;
+    const target = state.rows.find((row) => row.id === pendingContact.current);
+    if (target) {
+      pendingContact.current = undefined;
+      selectChat(target.wa_id);
     }
-    const first = state.rows.at(0);
-    const appWidth =
-      document.querySelector('.wa-app-frame')?.getBoundingClientRect().width ??
-      window.innerWidth;
-    if (!selected && first && appWidth > 680) {
-      selectChat(first.wa_id);
-    }
-    if (selected && !state.rows.some((row) => row.wa_id === selected))
-      selectChat('');
   }, [selected, state.rows, selectChat]);
   useEffect(() => {
     if (selected)
@@ -1754,6 +1752,15 @@ function InboxPanel({
             <div className="flex items-center gap-1">
               <button
                 type="button"
+                className="wa-round-icon wa-new-chat"
+                aria-label="Start a new chat"
+                title="Start a new chat"
+                onClick={() => onNavigate('contacts')}
+              >
+                <NavIcon kind="compose" />
+              </button>
+              <button
+                type="button"
                 className="wa-round-icon"
                 title="Refresh"
                 aria-label="Refresh chats"
@@ -1867,9 +1874,11 @@ function InboxPanel({
                 key={row.id}
                 type="button"
                 onClick={() => {
+                  pendingContact.current = undefined;
                   if (selected !== row.wa_id) selectChat(row.wa_id);
                   if (canManage) void markRead(row.wa_id);
                 }}
+                aria-current={selected === row.wa_id ? 'true' : undefined}
                 className={`wa-chat-row${selected === row.wa_id ? ' wa-chat-row-active' : ''}`}
               >
                 <span
@@ -1908,30 +1917,28 @@ function InboxPanel({
             );
           })}
         </div>
-        {!selected && (
-          <button
-            type="button"
-            className="wa-floating-compose"
-            aria-label="Start a new chat"
-            title="Start a new chat"
-            onClick={() => onNavigate('contacts')}
-          >
-            <NavIcon kind="compose" />
-          </button>
-        )}
       </aside>
       <div className="wa-thread-column">
         {!selected || !contact ? (
-          <div className="m-auto max-w-sm px-6 text-center">
-            <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#f8e9e3] text-2xl">
-              ✉
-            </div>
-            <h3 className="mt-4 font-bold text-stone-900">
-              {selected ? 'Opening conversation…' : 'Select a conversation'}
-            </h3>
-            <p className="mt-1 text-sm leading-6 text-stone-500">
-              Choose a customer on the left to read messages and reply.
-            </p>
+          <div className="wa-thread-placeholder">
+            {selected ? (
+              <>
+                <p role="status">
+                  {notice
+                    ? 'Conversation unavailable'
+                    : 'Opening conversation…'}
+                </p>
+                <button type="button" onClick={() => selectChat('')}>
+                  Back to chats
+                </button>
+              </>
+            ) : (
+              <>
+                <NavIcon kind="message" />
+                <h3>WhatsApp Business</h3>
+                <p>Select a chat to read messages and reply.</p>
+              </>
+            )}
           </div>
         ) : (
           <>
@@ -2377,7 +2384,7 @@ function InboxPanel({
                       type="button"
                       className="wa-composer-emoji"
                       aria-label="Insert smile emoji"
-                      onClick={() => setBody((value) => `${value}🙂`)}
+                      onClick={() => setBody(`${body}🙂`)}
                     >
                       <NavIcon kind="smile" />
                     </button>
