@@ -20,7 +20,7 @@ on:
       version_code:
         description: Monotonically increasing Android version code
         type: string
-        default: '13'
+        default: '14'
 
 permissions:
   contents: read
