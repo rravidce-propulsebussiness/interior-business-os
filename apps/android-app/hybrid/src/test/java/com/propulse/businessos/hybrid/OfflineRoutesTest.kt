@@ -11,6 +11,21 @@ class OfflineRoutesTest {
         assertFalse(OfflineRoutes.cacheMedia("/dashboard/quotations/$id/pdf","access_token=test"))
         assertFalse(OfflineRoutes.cacheMedia("/dashboard/settings/company/export",null))
     }
+    @Test fun formUrlsAcceptRecordIdsAndPositiveVersions(){
+        val path="/dashboard/operations/command/inspection_save?id=$id"
+        assertEquals(listOf(path),OfflineRoutes.related("/dashboard/operations/project_inspections/$id","""<a href="$path">Edit</a>"""))
+        assertTrue(OfflineRoutes.filter("id",listOf(id)))
+        assertTrue(OfflineRoutes.filter("version",listOf("7")))
+        assertFalse(OfflineRoutes.filter("id",listOf("other")))
+        assertFalse(OfflineRoutes.filter("version",listOf("-1")))
+        assertTrue(OfflineRoutes.cacheMedia("/dashboard/operations/documents/inspection/$id/pdf",null))
+    }
+    @Test fun activePageComparisonIgnoresNextScriptsAndAttributes(){
+        val old="<body><style>body{}</style><b>Report</b> 40<script nonce='abc'>first()</script></body>"
+        val same="<body><b id='x'>Report</b> 40<script>second()</script></body>"
+        assertEquals(OfflineRoutes.displayText(old),OfflineRoutes.displayText(same))
+        assertNotEquals(OfflineRoutes.displayText(old),OfflineRoutes.displayText(same.replace("40","41")))
+    }
     @Test fun redirectsAndModuleSelection(){
         assertEquals("/dashboard/execution/cutlist", OfflineRoutes.resolve("/dashboard/execution/interior"))
         assertEquals("/dashboard/projects",OfflineRoutes.resolve("/dashboard/site-projects"))

@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import {
   phonePatch,
   queueOnPhone,
+  queueOperation,
   saveOnPhone,
 } from '../../business-app/src/lib/mobile-form.ts';
 import {
@@ -237,4 +238,30 @@ test('reject oversized offline commands and unsaved branding images', async () =
     phonePatch(kind, { branding: true }, { branding: 'image' }),
     null,
   );
+});
+
+test('only draft inspection changes can be saved offline', async () => {
+  const p = android();
+  assert.equal(queueOperation('inspection_save', record), null);
+  p.window.__businessNetwork(false);
+  const denied = await queueOperation('inspection_approve', record);
+  assert.match(denied, /Connect/);
+  assert.equal(p.sent.length, 0);
+  const saving = queueOperation('inspection_save', record);
+  assert.equal(p.sent[0].kind, 'cmd_op_inspection_save');
+  assert.deepEqual(JSON.parse(p.sent[0].patch.payload).input, record);
+  p.reply(0, { queued: true });
+  assert.match(await saving, /Pending sync/);
+});
+
+test('release the stock retry key only after a confirmed save', async () => {
+  const p = android();
+  p.window.__businessNetwork(false);
+  let releases = 0;
+  for (const queued of [false, true]) {
+    const result = queueOnPhone('stock', {}, record.id, () => releases++);
+    p.reply(p.sent.length - 1, { queued });
+    await result;
+    assert.equal(releases, queued ? 1 : 0);
+  }
 });

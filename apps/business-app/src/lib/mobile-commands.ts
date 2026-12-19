@@ -1,3 +1,5 @@
+import { operationDefinitions } from '@business-os/core/operations-command';
+import { offlineOperations } from './mobile-form';
 import { canAccess } from '@business-os/auth';
 import { canUseOperations } from '../app/dashboard/operations/access';
 
@@ -22,10 +24,24 @@ export function mobileCommands(context: Context, labels: Set<string>) {
     if (crm('crm.followup.manage') || crm('crm.site_visit.manage'))
       allowed.cmd_appointment = 'Leads';
   }
+  if (
+    labels.has('Quotations') &&
+    canAccess(context, {
+      organizationId: context.organizationId,
+      permission: 'quotation.edit',
+      moduleKey: 'quotation',
+    })
+  )
+    allowed.cmd_quote = 'Quotations';
   const site = ['Projects', 'Project Management', 'My Sites'].find((label) =>
     labels.has(label),
   );
   if (site) {
+    for (const action of offlineOperations) {
+      const definition = operationDefinitions[action];
+      if (definition && canUseOperations(context, definition.permission))
+        allowed['cmd_op_' + action] = site;
+    }
     if (canUseOperations(context, 'task.manage')) allowed.cmd_task = site;
     if (canUseOperations(context, 'snag.create')) allowed.cmd_snag = site;
     if (canUseOperations(context, 'inventory.consume'))
@@ -42,6 +58,16 @@ export async function deliverMobileCommand(
   if (Object.keys(fields).length !== 1 || !fields.payload) return false;
   const data: unknown = JSON.parse(fields.payload);
   if (!data || typeof data !== 'object' || Array.isArray(data)) return false;
+  if (kind.startsWith('cmd_op_')) {
+    const action = offlineOperations.find((op) => 'cmd_op_' + op === kind);
+    if (!action || !('action' in data) || data.action !== action) return false;
+    if (!('input' in data) || !data.input || typeof data.input !== 'object')
+      return false;
+    if ('id' in data.input && !('version' in data.input)) return false;
+    const { operationCommand } =
+      await import('../app/dashboard/operations/actions');
+    return !!(await operationCommand(data)).id;
+  }
   switch (kind) {
     case 'cmd_create_lead': {
       const { createQuickLead } =

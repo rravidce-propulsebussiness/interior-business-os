@@ -21,6 +21,7 @@ internal object SavedWebsite {
     private val pages=Executors.newSingleThreadExecutor()
     private val assets=Executors.newFixedThreadPool(3)
     private val pending=ConcurrentHashMap.newKeySet<String>()
+    private val rendered=ConcurrentHashMap<String,String>()
     private val last=ConcurrentHashMap<String,Long>()
     private val pagePath=Regex("/dashboard(?:/[A-Za-z0-9_-]+)*/?")
     private val staticPath=Regex("/_next/static/[a-zA-Z0-9_./%()@+~-]+[.](?:js|css|woff2?|svg|webp|png|jpg)")
@@ -53,6 +54,7 @@ internal object SavedWebsite {
             if(html){
                 con.setRequestProperty("Cookie",CookieManager.getInstance().getCookie(u.toString())?:error("Session unavailable"))
                 con.setRequestProperty("Accept","text/html")
+                con.setRequestProperty("X-Business-Snapshot","android")
             }
             val status=con.responseCode
             if(status!=200)throw NativeCallApi.Failure(status,"Page unavailable")
@@ -102,7 +104,7 @@ internal object SavedWebsite {
             }catch(_:Exception){}finally{pending.remove(k)}
         }
     }
-    private fun snapshot(c:Context,u:Uri,scope:String,agent:String,discover:Boolean=true){
+    private fun snapshot(c:Context,u:Uri,scope:String,agent:String,discover:Boolean=true,observe:Boolean=true){
         if(!page(c,u)||!active(c,scope)||!connected(c))return
         val k=saved(c,scope,u)
         if(!pending.add("save:$k"))return
@@ -119,6 +121,7 @@ internal object SavedWebsite {
         if(!active(c,scope)||LocalWork.session(c)!=session||saved(c,scope,u)!=k)return
         assetTags.findAll(html).forEach { cacheAsset(c,Uri.parse(c.getString(R.string.business_os_origin)+it.groupValues[1].replace("&amp;","&")),agent) }
         save(c,k,result)
+        if(observe)rendered[k]=LocalWork.digest(OfflineRoutes.displayText(html))
         last[k]=now
         if(discover){
             val origin=c.getString(R.string.business_os_origin)
@@ -138,7 +141,7 @@ internal object SavedWebsite {
                 if(!active(c,scope)||!connected(c)||k!=saved(c,scope,target))return@execute
                 if(force)last.remove(k)
                 if(force||!LocalWork.exists(c,k)||LocalWork.olderThan(c,k,1800000L))
-                    snapshot(c,target,scope,agent,discover)
+                    snapshot(c,target,scope,agent,discover,false)
             }catch(_:Exception){}finally{pending.remove("warm:$k")}
         }
     }
@@ -218,8 +221,11 @@ internal object SavedWebsite {
                 LocalWork.save(c,"website-state:$scope",state)
             }
         }
-        if(force||changed)last.remove(saved(c,scope,u))
+        val currentKey=saved(c,scope,u)
+        val before=rendered[currentKey]
+        if(force||changed)last.remove(currentKey)
         runCatching { snapshot(c,u,scope,agent) }
+        if(before!=null && before!=rendered[currentKey])changed=true
         if(!activeJob()||!active(c,scope))return false
         add("/dashboard",changed||force)
         for((path,refresh) in paths)if(path!=key(u))warm(c,Uri.parse(origin+path),scope,agent,refresh)
@@ -292,7 +298,10 @@ internal object SavedWebsite {
         return runCatching {
             if(connected(c)){
                 if(asset(c,u))cacheAsset(c,u,agent)
-                else if(!r.isForMainFrame)SavedMedia.photo(c,u,agent)
+                else if(!r.isForMainFrame){
+                    if(u.path.orEmpty().endsWith("/preview"))visit(c,u,agent)
+                    else SavedMedia.photo(c,u,agent)
+                }
                 return null
             }
             if(asset(c,u))return read(c,"web-static:"+key(u))

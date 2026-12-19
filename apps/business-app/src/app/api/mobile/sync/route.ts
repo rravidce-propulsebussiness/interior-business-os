@@ -75,6 +75,34 @@ export async function POST(request: Request) {
       const labels = new Set(menu.map((item) => item.label));
       if (version !== 0 || mobileCommands(context, labels)[kind] !== section)
         return reply(403);
+      if (kind === 'cmd_quote') {
+        if (!fields.payload || Object.keys(fields).length !== 1)
+          return reply(400);
+        const value = z
+          .object({
+            version: z.number().int().positive(),
+            conditions: z.record(z.string(), z.unknown()),
+          })
+          .strict()
+          .safeParse(JSON.parse(fields.payload));
+        if (!value.success) return reply(422);
+        // Reuse the website's conditions validator and versioned commit in
+        // this request's authenticated context. No external request is made.
+        const { POST: save } =
+          await import('../../../dashboard/quotations/[id]/conditions/route');
+        const headers = new Headers(request.headers);
+        headers.delete('content-length');
+        headers.set('x-mobile-revision', String(value.data.version));
+        const result = await save(
+          new Request(request.url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(value.data.conditions),
+          }),
+          { params: Promise.resolve({ id }) },
+        );
+        return reply(result.status === 404 ? 403 : result.status);
+      }
       return reply((await deliverMobileCommand(kind, id, fields)) ? 200 : 422);
     }
     const { client } = await serverServices();

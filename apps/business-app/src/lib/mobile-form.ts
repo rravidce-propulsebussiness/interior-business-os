@@ -109,7 +109,37 @@ export function saveOnPhone(
   });
 }
 
+// Avoid automatically approving, publishing, billing or reversing anything.
+export const offlineOperations = [
+  'save_inventory_locations',
+  'save_work_packages',
+  'save_project_milestones',
+  'save_project_tasks',
+  'save_vendor_execution_profiles',
+  'save_inspection_templates',
+  'save_handover_templates',
+  'milestone_progress',
+  'site_note',
+  'request_create',
+  'inspection_create',
+  'inspection_save',
+  'snag_assign',
+  'snag_in_progress',
+  'snag_ready_for_review',
+  'handover_create',
+  'handover_save',
+] as const;
+
+export function queueOperation(action: string, input: unknown) {
+  if (!window.businessPhoneOffline?.()) return null;
+  const operation = offlineOperations.find((key) => key === action);
+  if (!operation) return Promise.resolve('Connect to complete this action.');
+  return queueOnPhone(`op_${operation}`, { action, input });
+}
+
 type Command =
+  | 'quote'
+  | `op_${(typeof offlineOperations)[number]}`
   | 'create_lead'
   | 'log_contact'
   | 'priority'
@@ -144,7 +174,8 @@ export function queueOnPhone(
       onQueued?.();
       return 'Saved on phone. Pending sync and server approval.';
     }
-    if (reason === 'pending') return 'This change is already pending.';
+    if (reason === 'pending')
+      return 'A change is pending. Review it before saving again.';
     if (reason === 'unknown')
       return 'Check pending changes before submitting again.';
     return 'Not saved. Connect and refresh your access before retrying.';

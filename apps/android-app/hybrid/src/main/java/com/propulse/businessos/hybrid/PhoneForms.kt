@@ -22,15 +22,19 @@ internal object PhoneForms {
     private fun command(snapshot:JSONObject,path:String,kind:String,id:String,fields:JSONObject):JSONObject {
         val section=snapshot.getJSONObject("offlineCommands").getString(kind)
         fun under(root:String)=path==root||path.startsWith("$root/")
+        val operation=kind.startsWith("cmd_op_") && path=="/dashboard/operations/command/"+kind.removePrefix("cmd_op_")
         require(
+            (kind=="cmd_quote" && section=="Quotations" && path=="/dashboard/quotations/$id/studio") ||
             (kind in crm && section=="Leads" && under("/dashboard/crm/leads")) ||
-            (kind in site && section in setOf("Projects","My Sites","Project Management") &&
+            ((kind in site || operation) && section in setOf("Projects","My Sites","Project Management") &&
                 listOf("operations","projects","project-management","site-projects").any { under("/dashboard/$it") })
         )
         require(fields.length()==1 && fields.get("payload") is String)
         val raw=fields.getString("payload")
         require(raw.length in 2..10000)
         val input=JSONObject(raw)
+        if(operation)require(input.getString("action")==kind.removePrefix("cmd_op_") && input.has("input"))
+        if(kind=="cmd_quote")require(input.getInt("version")>0 && input.getJSONObject("conditions").getString("kind") in setOf("terms","payments"))
         if(kind in site)require(input.getString("kind")==kind.removePrefix("cmd_"))
         if(kind=="cmd_stock")require(input.getString("idempotency_key")==id)
         return JSONObject().put("section",section).put("version",0).put("kind",kind)
@@ -55,7 +59,7 @@ internal object PhoneForms {
             val patch=request.getJSONObject("patch")
             val version=request.getInt("version")
             val all=Edits.read(c)
-            val edit=if(kind in crm || kind in site){
+            val edit=if(kind in crm || kind in site || kind=="cmd_quote" || kind.startsWith("cmd_op_")){
                 require(version==0)
                 val next=command(snapshot,path,kind,id,patch)
                 val duplicate=all.keys().asSequence().any { key ->
