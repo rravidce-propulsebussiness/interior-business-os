@@ -84,7 +84,11 @@ jobs:
           set -euo pipefail
           dir=apps/android-app/hybrid/src/main/java/com/propulse/businessos/hybrid
           kotlinc -version
-          curl -fsSL --retry 2 https://repo.maven.apache.org/maven2/org/json/json/20250517/json-20250517.jar -o /tmp/json.jar
+          if ! curl -fsSL --retry 1 https://maven-central.storage-download.googleapis.com/maven2/org/json/json/20250517/json-20250517.jar -o /tmp/json.jar; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libandroid-json-java
+            cp /usr/share/java/com.android.json.jar /tmp/json.jar
+          fi
           kotlinc -nowarn -cp /tmp/json.jar "$dir"/{PhoneForms,HybridSync,EditJob}.kt scripts/mobile-verification/*.kt -include-runtime -d /tmp/hybrid-test.jar
       - run: pnpm install --frozen-lockfile
       - name: Prepare independent migrated database and synthetic company
