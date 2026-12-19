@@ -1259,19 +1259,6 @@
   display: none;
 }
 
-/* Two panes like WhatsApp Web; contact info slides in as a third */
-.wa-skin .wa-inbox-grid {
-  grid-template-columns: minmax(280px, 32%) minmax(0, 1fr);
-  gap: 0;
-  border: 0;
-  border-radius: 0;
-  background: #fff;
-  box-shadow: none;
-}
-.wa-skin .wa-inbox-grid.wa-inbox-with-profile {
-  grid-template-columns: minmax(260px, 28%) minmax(0, 1fr) minmax(300px, 30%);
-}
-
 /* Chat list */
 .wa-skin .wa-conversation-panel {
   background: #fff;
@@ -1649,13 +1636,6 @@
 .wa-profile-drawer .wa-contact-profile {
   border: 0;
   background: #fff;
-}
-
-@media (max-width: 1050px) {
-  .wa-skin .wa-inbox-grid,
-  .wa-skin .wa-inbox-grid.wa-inbox-with-profile {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* Override the app-wide !important button/input styles inside the WhatsApp skin */
@@ -2158,10 +2138,11 @@
   transform: none;
 }
 
-/* Keep the full-screen inbox usable on narrow phones. The app shell's mobile
-   two-column navigation caused the icon rail to become a tall panel above the
-   chat list; use a compact horizontal rail and show one inbox pane at a time. */
-@media (max-width: 680px) {
+.wa-mobile-back {
+  display: none;
+}
+
+@media (width < 760px) {
   .wa-mobile-back {
     display: grid;
     width: 38px;
@@ -2333,10 +2314,6 @@
   }
 }
 
-.wa-mobile-back {
-  display: none;
-}
-
 .wa-unsupported-message {
   display: flex;
   max-width: 320px;
@@ -2370,7 +2347,24 @@
   color: var(--wa-muted, #667781);
 }
 
-/* Native WhatsApp-style app shell */
+/* Use the dashboard grid's remaining row, including when the mobile browser
+   changes height. Keep the shared header and company menu outside the inbox. */
+.owner-layout.owner-layout-unified:has(.wa-app-frame) {
+  height: 100dvh;
+  min-height: 0;
+}
+
+.owner-layout.owner-layout-unified .owner-workspace:has(.wa-app-frame),
+.owner-workspace > main:has(> .wa-app-frame) {
+  min-height: 0;
+}
+
+.owner-layout.owner-layout-unified
+  main:has(> .wa-app-frame)
+  + .owner-global-footer {
+  display: none;
+}
+
 .wa-skin.wa-app-frame {
   --wa-green: #00a884;
   --wa-green-dark: #008069;
@@ -2382,12 +2376,9 @@
   --wa-icon: #54656f;
   --wa-chat-bg: #efeae2;
   --wa-wine: #008069;
-  position: fixed;
-  z-index: 100;
-  inset: 0;
   display: flex;
-  width: 100vw;
-  height: 100dvh;
+  width: 100%;
+  height: 100%;
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
@@ -2669,44 +2660,88 @@
 }
 
 .wa-app-content .wa-inbox-grid {
-  min-height: 0;
-  height: 100%;
+  position: relative;
   flex: 1;
-  grid-template-columns: minmax(0, 1fr);
-  overflow: visible;
+  min-height: 0;
+  height: auto;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: clamp(300px, 34%, 420px) minmax(0, 1fr);
   border: 0;
   border-radius: 0;
   box-shadow: none;
 }
 
-.wa-app-content .wa-conversation-panel {
-  position: relative;
-  min-height: 0;
-  height: 100%;
-  max-height: none;
-  overflow: hidden;
-  border: 0;
-}
-
+.wa-app-content .wa-conversation-panel,
 .wa-app-content .wa-thread-column {
-  display: none;
   min-height: 0;
-  height: 100%;
-  border: 0;
-  background-color: var(--wa-chat-bg);
+  overflow: hidden;
 }
 
-.wa-app-content .wa-inbox-grid.wa-mobile-thread-open .wa-conversation-panel {
-  display: none;
+.wa-thread-placeholder {
+  margin: auto;
+  padding: 20px;
+  text-align: center;
+  color: var(--wa-muted);
+  font-size: 14px;
 }
 
-.wa-app-content .wa-inbox-grid.wa-mobile-thread-open .wa-thread-column {
-  display: flex;
-  grid-column: 1;
+.wa-thread-placeholder svg {
+  width: 52px;
+  margin: 0 auto 12px;
+  color: var(--wa-green-dark);
 }
 
-.wa-app-content .wa-mobile-back {
-  display: grid;
+.wa-thread-placeholder h3 {
+  margin-bottom: 6px;
+  font-size: 23px;
+  font-weight: 600;
+  color: var(--wa-text);
+}
+
+.wa-thread-placeholder button {
+  color: var(--wa-green-dark);
+  padding: 10px;
+}
+
+@media (min-width: 1280px) {
+  .wa-app-content .wa-inbox-with-profile {
+    grid-template-columns: clamp(300px, 28%, 400px) minmax(0, 1fr) clamp(
+        290px,
+        26%,
+        360px
+      );
+  }
+}
+
+@media (width < 1280px) {
+  .wa-profile-drawer {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(100%, 350px);
+    z-index: 4;
+    box-shadow: -8px 0 24px rgb(17 27 33 / 10%);
+  }
+
+  .wa-profile-drawer .wa-contact-profile {
+    display: block;
+  }
+}
+
+@media (width < 760px) {
+  .wa-app-content .wa-inbox-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wa-inbox-grid:not(.wa-mobile-thread-open) .wa-thread-column,
+  .wa-inbox-grid.wa-mobile-thread-open .wa-conversation-panel,
+  .wa-inbox-with-profile .wa-thread-column {
+    display: none;
+  }
+
+  .wa-inbox-grid .wa-profile-drawer {
+    position: static;
+    width: 100%;
+  }
 }
 
 .wa-app-content .wa-conversation-toolbar {
@@ -2836,27 +2871,9 @@
   font-weight: 700;
 }
 
-.wa-floating-compose {
-  position: absolute;
-  z-index: 2;
-  right: 18px;
-  bottom: 18px;
-  display: grid;
-  width: 56px;
-  height: 56px;
-  flex: none;
-  place-items: center;
-  margin: 0;
-  border: 0;
-  border-radius: 18px;
-  background: #00a884;
+.wa-app-content .wa-new-chat {
+  background: var(--wa-green-dark);
   color: #fff;
-  box-shadow: 0 4px 14px rgb(0 104 80 / 25%);
-}
-
-.wa-floating-compose svg {
-  width: 24px;
-  height: 24px;
 }
 
 .wa-app-bottom-nav {
@@ -2939,26 +2956,110 @@
   color: var(--wa-green-dark);
 }
 
-@media (min-width: 700px) {
-  .wa-skin.wa-app-frame {
-    right: auto;
-    left: 50%;
-    width: min(620px, 100vw);
-    border-right: 1px solid var(--wa-line);
-    border-left: 1px solid var(--wa-line);
-    box-shadow: 0 0 0 100vmax #f0f2f5;
-    transform: translateX(-50%);
+/* The same navigation moves from the bottom of a phone to the desktop toolbar. */
+@media (min-width: 760px) {
+  .wa-skin.wa-app-frame:not(.wa-first-connect-frame) {
+    display: grid;
+    grid-template-columns: minmax(148px, 1fr) auto minmax(160px, 300px) 44px;
+    grid-template-rows: 62px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 12px;
   }
 
-  .wa-app-content .wa-inbox-grid {
-    grid-template-columns: minmax(0, 1fr);
+  .wa-app-header:not(.wa-first-connect-header) {
+    display: contents;
+  }
+
+  .wa-business-identity {
+    margin-left: 16px;
+  }
+
+  .wa-top-automation {
+    display: none;
+  }
+
+  .wa-app-bottom-nav {
+    grid-area: 1 / 2;
+    display: flex;
+    min-height: 0;
+    padding: 0;
+    gap: 4px;
+    border: 0;
+  }
+
+  .wa-app-bottom-nav button {
+    flex-direction: row;
+    height: 38px;
+    padding: 0 10px;
+    gap: 6px;
+    font-size: 13px;
+    border-radius: 20px;
+  }
+
+  .wa-app-bottom-nav button svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .wa-app-bottom-nav button:hover {
+    background: var(--wa-panel);
+  }
+
+  .wa-app-bottom-nav button.is-active {
+    background: #d9fdd3;
+    color: var(--wa-green-dark);
+  }
+
+  .wa-app-bottom-nav button.is-active::after {
+    display: none;
+  }
+
+  .wa-app-content {
+    grid-area: 2 / 1 / 3 / -1;
+    align-self: stretch;
+    border-top: 1px solid var(--wa-line);
+  }
+
+  .wa-app-content .wa-conversation-toolbar {
+    padding: 10px 12px;
+  }
+
+  .wa-app-content .wa-search {
+    margin-top: 0;
+    height: 38px;
+  }
+
+  .wa-app-content .wa-chips {
+    gap: 5px;
+    margin-top: 8px;
+  }
+
+  .wa-app-content .wa-chips button {
+    padding: 0 9px;
+    font-size: 12px;
+    min-height: 30px;
+  }
+
+  .wa-app-content .wa-chat-row {
+    min-height: 70px;
+    padding: 0 0 0 12px;
+  }
+
+  .wa-app-content .wa-chat-row-active {
+    background: #e9edef;
+  }
+
+  .wa-app-content .wa-avatar {
+    width: 42px;
+    height: 42px;
+    font-size: 16px;
   }
 }
 
-/* The WhatsApp shell stays phone-width on desktop. Keep its pages single
-   column even when the browser viewport activates Tailwind's xl utilities. */
-.wa-app-frame .wa-automations-grid {
-  grid-template-columns: minmax(0, 1fr);
+@media (760px <= width < 925px) {
+  .wa-app-bottom-nav button svg {
+    display: none;
+  }
 }
 
 @media (max-width: 390px) {
