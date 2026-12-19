@@ -17,6 +17,22 @@ export const draftTemplates: Record<string, string[]> = {
   Employees: ['Name', 'Department', 'Role'],
   Team: ['Name', 'Role', 'Responsibilities'],
   Settings: ['Setting', 'Proposed change'],
+  'Create Quote': ['Customer', 'Scope', 'Price', 'Terms'],
+  'My Quotes': ['Quote', 'Customer', 'Revision', 'Next step'],
+  Packages: ['Package', 'Description', 'Unit price'],
+  'Construction Pricing': ['Work', 'Unit', 'Rate', 'Notes'],
+  'Task Board': ['Project', 'Task', 'Assignee', 'Due date'],
+  'Task Register': ['Project', 'Task', 'Status', 'Progress'],
+  Milestones: ['Project', 'Milestone', 'Target date', 'Notes'],
+  'ERP: Site Execution': ['Site', 'Work', 'Progress', 'Issue'],
+  'Construction BOQ': ['Project', 'Item', 'Unit', 'Quantity', 'Rate'],
+  'Interior BOQ': ['Project', 'Room', 'Material', 'Size', 'Quantity'],
+  'BOQ Rates': ['Item', 'Unit', 'Rate', 'Source'],
+  'ERP: Procurement': ['Project', 'Vendor', 'Item', 'Quantity'],
+  'ERP: Inventory & Stock': ['Store', 'Item', 'Lot', 'Quantity'],
+  'ERP: Quality Inspections': ['Site', 'Check', 'Result', 'Issue'],
+  'ERP: Handover': ['Project', 'Checklist', 'Pending work', 'Notes'],
+  Automations: ['Trigger', 'Recipient', 'Message', 'Timing'],
 };
 export function template(module: string) {
   return Object.hasOwn(draftTemplates, module)

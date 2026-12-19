@@ -858,9 +858,18 @@ class MainActivity : ComponentActivity() {
         if (!trusted(Uri.parse(url)) || destination.scheme != "content") return
         val cookie = CookieManager.getInstance().getCookie(url)
         val userAgent = web.settings.userAgentString
+        val uri=Uri.parse(url)
+        val mediaKey=SavedMedia.key(applicationContext,uri)
         Thread {
             var connection: HttpURLConnection? = null
             val success = try {
+                if(mediaKey!=null && !SavedWebsite.connected(applicationContext)){
+                    check(mediaKey==SavedMedia.key(applicationContext,uri))
+                    val offline=checkNotNull(SavedMedia.offline(applicationContext,uri))
+                    checkNotNull(contentResolver.openOutputStream(destination,"w")).use { output->
+                        offline.data.use { it.copyTo(output) }
+                    }
+                }else{
                 val request = URL(url).openConnection() as HttpURLConnection
                 connection = request
                 request.instanceFollowRedirects = false
@@ -872,8 +881,23 @@ class MainActivity : ComponentActivity() {
                 val mime = request.contentType.orEmpty().substringBefore(';').trim()
                 check(!mime.equals("text/html", ignoreCase = true))
                 contentResolver.openOutputStream(destination, "w")?.use { output ->
-                    request.inputStream.use { input -> input.copyTo(output) }
+                    request.inputStream.use { input ->
+                        if(mediaKey!=null && mime=="application/pdf" && request.contentLengthLong<=8388608L){
+                            val buffer=java.io.ByteArrayOutputStream()
+                            val chunk=ByteArray(16384)
+                            while(true){
+                                val n=input.read(chunk)
+                                if(n<0)break
+                                output.write(chunk,0,n)
+                                if(buffer.size()<=8388608)buffer.write(chunk,0,n)
+                            }
+                            if(buffer.size()<=8388608)runCatching {
+                                SavedMedia.remember(applicationContext,uri,mediaKey,mime,buffer.toByteArray())
+                            }
+                        }else input.copyTo(output)
+                    }
                 } ?: error("No output stream")
+                }
                 true
             } catch (_: Exception) {
                 runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, destination) }

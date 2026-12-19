@@ -292,12 +292,14 @@ internal object SavedWebsite {
         return runCatching {
             if(connected(c)){
                 if(asset(c,u))cacheAsset(c,u,agent)
+                else if(!r.isForMainFrame)SavedMedia.photo(c,u,agent)
                 return null
             }
             if(asset(c,u))return read(c,"web-static:"+key(u))
             val scope=ChatFiles.scope(c)
             if(scope.isEmpty())return null
             val response=when{
+                OfflineRoutes.cacheMedia(u.encodedPath.orEmpty(),u.encodedQuery)->SavedMedia.offline(c,u)
                 (r.isForMainFrame || u.path.orEmpty().endsWith("/preview")) && page(c,u)->{
                     val target=Uri.parse(c.getString(R.string.business_os_origin)+OfflineRoutes.resolve(key(u)))
                     if(page(c,target))read(c,saved(c,scope,target)) else null

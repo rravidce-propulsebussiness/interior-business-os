@@ -4,15 +4,19 @@ package com.propulse.businessos.hybrid
  * arbitrary HTTP redirect or grab every href from a user's document. */
 internal object OfflineRoutes {
     private const val uuid="[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
+    private val media=Regex("/dashboard/(?:projects/$uuid/site/media/$uuid|(?:quotations|billing|finance/requests)/$uuid/pdf)")
+    fun cacheMedia(path:String,query:String?):Boolean =
+        media.matches(path) && (query==null || query=="view=1" && path.endsWith("/pdf"))
     private val account=Regex("/dashboard/customers/($uuid)")
     private val gallery=Regex("/dashboard/website/$uuid")
     private val link=Regex("""<a\s[^>]{0,2048}?\bhref="(/dashboard[^"#]{0,480})(?:#[^"]*)?"""")
     private val project=Regex("/dashboard/projects/$uuid")
     private val detail=Regex(
-        "/dashboard/(?:crm/leads/$uuid|projects/$uuid(?:/(?:procurement|designs|documents|payments|labour|execution|team|checks))?"+
+        "/dashboard/(?:crm/leads/$uuid|projects/$uuid(?:/(?:procurement|designs|documents|payments|labour|execution|team|checks|site))?"+
         "|quotations/$uuid/(?:preview|studio)|billing/$uuid|reports/(?:[a-z_]+|snapshots/$uuid)"+
         "|website/$uuid/(?:layout|settings)|execution/(?:boq|cutlist|purchase_orders)/$uuid"+
-        "|operations/(?:project_tasks|project_milestones|project_inspections|handover_records|project_snags)/$uuid)"
+        "|operations/(?:stock|scope|materials|closure|work_packages)"+
+        "|operations/(?:project_tasks|project_milestones|project_inspections|handover_records|project_snags)(?:/$uuid)?)"
     )
     private val filters=setOf("tab","kind","page","view","status","section","activity","queue","range","lifecycle",
         "sort","priority","stage_id","source_id","branch_id","from","until","due","step","project","projectId",

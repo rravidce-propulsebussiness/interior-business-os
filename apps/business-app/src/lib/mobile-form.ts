@@ -125,6 +125,7 @@ export function queueOnPhone(
   command: Command,
   input: unknown,
   requestId?: string,
+  onQueued?: () => void,
 ) {
   if (!window.businessPhoneOffline?.() || !window.businessPhoneEdit)
     return null;
@@ -139,7 +140,10 @@ export function queueOnPhone(
   });
   if (!request) return null;
   return request.then(({ queued, reason }) => {
-    if (queued) return 'Saved on phone. Pending sync and server approval.';
+    if (queued) {
+      onQueued?.();
+      return 'Saved on phone. Pending sync and server approval.';
+    }
     if (reason === 'pending') return 'This change is already pending.';
     if (reason === 'unknown')
       return 'Check pending changes before submitting again.';

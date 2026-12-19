@@ -223,9 +223,9 @@ export function QuickAddLead({
                 }),
               ),
             };
-            const phone = queueOnPhone('create_lead', input);
-            if (phone) {
-              setFeedback(await phone);
+            const pendingSave = queueOnPhone('create_lead', input);
+            if (pendingSave) {
+              setFeedback(await pendingSave);
               return;
             }
             const result = await createQuickLead(input);

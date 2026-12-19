@@ -57,7 +57,9 @@ export function SiteForm(props: Props) {
               idempotency_key: key,
             };
           }
-          const phone = queueOnPhone(props.kind, input, requestId);
+          const phone = queueOnPhone(props.kind, input, requestId, () =>
+            setRetryKey(null),
+          );
           if (phone) {
             setMessage(await phone);
             return;

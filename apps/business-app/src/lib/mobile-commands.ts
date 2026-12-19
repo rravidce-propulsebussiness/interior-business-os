@@ -28,7 +28,8 @@ export function mobileCommands(context: Context, labels: Set<string>) {
   if (site) {
     if (canUseOperations(context, 'task.manage')) allowed.cmd_task = site;
     if (canUseOperations(context, 'snag.create')) allowed.cmd_snag = site;
-    if (canUseOperations(context, 'inventory.consume')) allowed.cmd_stock = site;
+    if (canUseOperations(context, 'inventory.consume'))
+      allowed.cmd_stock = site;
   }
   return allowed;
 }
@@ -74,7 +75,8 @@ export async function deliverMobileCommand(
         (!('idempotency_key' in data) || data.idempotency_key !== id)
       )
         return false;
-      const { siteCommand } = await import('../app/dashboard/operations/actions');
+      const { siteCommand } =
+        await import('../app/dashboard/operations/actions');
       return (await siteCommand(data)).saved;
     }
     default:

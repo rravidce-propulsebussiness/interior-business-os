@@ -5,6 +5,12 @@ import org.junit.Test
 
 class OfflineRoutesTest {
     private val id="214dda3f-28d3-4330-beb8-286276012067"
+    @Test fun privateMediaUsesOnlyCanonicalUrls(){
+        assertTrue(OfflineRoutes.cacheMedia("/dashboard/quotations/$id/pdf","view=1"))
+        assertTrue(OfflineRoutes.cacheMedia("/dashboard/projects/$id/site/media/$id",null))
+        assertFalse(OfflineRoutes.cacheMedia("/dashboard/quotations/$id/pdf","access_token=test"))
+        assertFalse(OfflineRoutes.cacheMedia("/dashboard/settings/company/export",null))
+    }
     @Test fun redirectsAndModuleSelection(){
         assertEquals("/dashboard/execution/cutlist", OfflineRoutes.resolve("/dashboard/execution/interior"))
         assertEquals("/dashboard/projects",OfflineRoutes.resolve("/dashboard/site-projects"))

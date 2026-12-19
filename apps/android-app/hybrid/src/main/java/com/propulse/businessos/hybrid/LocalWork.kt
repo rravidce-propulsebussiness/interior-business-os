@@ -23,8 +23,22 @@ internal object LocalWork {
         return if (raw.isNullOrBlank()) "" else digest(raw)
     }
     private fun folder(c: Context) = File(c.noBackupFilesDir,"workspace")
-    private fun file(c: Context,id: String) =
-        AtomicFile(File(if (id=="queue") c.noBackupFilesDir else folder(c),digest(id)))
+    private fun media(c:Context)=File(folder(c),"media")
+    private fun file(c: Context,id: String):AtomicFile {
+        val parent=when {
+            id=="queue" -> c.noBackupFilesDir
+            id.startsWith("media:") -> media(c)
+            else -> folder(c)
+        }
+        return AtomicFile(File(parent,digest(id)))
+    }
+    fun trimMedia(c:Context){
+        var bytes=0L
+        media(c).listFiles()?.sortedByDescending { it.lastModified() }?.forEach {
+            bytes+=it.length()
+            if(bytes>64L*1024*1024)it.delete()
+        }
+    }
     fun exists(c:Context,id:String)=file(c,id).baseFile.exists()
     fun olderThan(c:Context,id:String,age:Long):Boolean {
         val elapsed=System.currentTimeMillis()-file(c,id).baseFile.lastModified()
