@@ -173,7 +173,6 @@ class WorkspaceActivity : ComponentActivity() {
     }
     private fun sync(){
         val id=++ticket
-        var settled=false
         val before=LocalWork.session(this)
         if(session!=before){if(data.has("menu"))reset();session=before}
         status.text="Syncing…"
@@ -181,15 +180,18 @@ class WorkspaceActivity : ComponentActivity() {
             if(before.isNotEmpty()){
                 val cached=runCatching { LocalWork.read(this,"snapshot") }.getOrNull()
                 if(cached!=null && cached.has("menu") && (cached.optString("session")==before || cached.optString("scope")==ChatFiles.scope(this))) {
-                    runOnUiThread { if(!settled && ticket==id && !isDestroyed){ data=cached;show(section);status.text="Syncing…" } }
+                    runOnUiThread { if(ticket==id && !isDestroyed && LocalWork.session(this)==before){ data=cached;show(section);status.text="Syncing…" } }
                 }
             }
+            // Enqueue the phone snapshot first, even if the network fails immediately.
+            refreshWorkspace(id,before)
         }
+    }
+    private fun refreshWorkspace(id:Int,before:String){
         Thread {
             val response=runCatching { NativeCallApi(this,"").workspace().also { it.getJSONArray("menu");it.getString("scope") } }
             runOnUiThread {
                 if(ticket!=id || isDestroyed)return@runOnUiThread
-                settled=true
                 session=LocalWork.session(this)
                 response.onSuccess { result ->
                     if(session.isBlank()){reset();return@onSuccess}
