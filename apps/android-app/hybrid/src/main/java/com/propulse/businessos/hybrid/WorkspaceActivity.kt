@@ -245,10 +245,14 @@ class WorkspaceActivity : ComponentActivity() {
         val menu=data.optJSONArray("menu") ?: return
         val modules=(0 until menu.length()).map { menu.getJSONObject(it) }
         val selected=startPath?.let { path ->
-            modules.filter {
-                val root=it.optString("href")
-                root!="/dashboard" && (path==root||path.startsWith("$root/"))
-            }.maxByOrNull { it.optString("href").length }?.optString("label")
+            val links=modules.flatMap { item->
+                val label=item.getString("label")
+                val children=item.optJSONArray("children")?:JSONArray()
+                listOf(label to item.getString("href"))+(0 until children.length()).map {
+                    label to children.getJSONObject(it).getString("href")
+                }
+            }
+            OfflineRoutes.sectionFor(path,links)
         }
         startPath=null
         val module=modules.find { it.getString("label")== (selected?:name) }
@@ -279,19 +283,22 @@ class WorkspaceActivity : ComponentActivity() {
         }
         val scope=data.getString("scope")
         val current=section
-        val names=fieldsFor(current)
-        if(names.isNotEmpty()){
-            if(current!="WhatsApp")card("New $current draft"){newDraft(current)}
-            mine().filter { it.getJSONObject("body").optString("section") in listOf(current,"Construction BOQ","Interior BOQ") &&
-                (it.getJSONObject("body").optString("section")==current || current=="BOQ & Estimating") }.forEach { pendingCard(it) }
-            val drafts=data.optJSONArray("drafts")
-            if(!data.optBoolean("draftsAvailable"))card("Cloud drafts unavailable","Tap refresh to try again")
+        val children=module.optJSONArray("children")?:JSONArray()
+        val sections=listOf(current)+(0 until children.length()).map{children.getJSONObject(it).getString("label")}
+        mine().filter { it.getJSONObject("body").optString("section") in sections }.forEach { pendingCard(it) }
+        val drafts=data.optJSONArray("drafts")
+        if(!data.optBoolean("draftsAvailable"))card("Cloud drafts unavailable","Tap refresh to try again")
+        fun draftCards(label:String){
+            val names=fieldsFor(label)
+            if(names.isEmpty())return
+            if(label!="WhatsApp")card("New $label draft","Private · syncs to your account"){newDraft(label)}
             if(drafts!=null)for(i in 0 until drafts.length()){
                 val draft=drafts.getJSONObject(i)
-                if(draft.optString("section")==current && pendingFor(draft)==null)
+                if(draft.optString("section")==label && pendingFor(draft)==null)
                     card(draft.getJSONObject("fields").optString(names.first()),"Cloud draft · edit"){editor(draft)}
             }
         }
+        draftCards(current)
         fun rows(label:String){
             val unavailable=data.optJSONArray("unavailable") ?: JSONArray()
             if((0 until unavailable.length()).any { unavailable.optString(it)==label })card("Unable to load $label")
@@ -322,6 +329,7 @@ class WorkspaceActivity : ComponentActivity() {
             for(i in 0 until children.length()){
                 val child=children.getJSONObject(i)
                 if(records.has(child.getString("label")))list.addView(label(child.getString("label"),18f,accent).apply{setPadding(dp(4),dp(12),0,dp(12))})
+                draftCards(child.getString("label"))
                 rows(child.getString("label"))
             }
         }
@@ -499,6 +507,26 @@ class WorkspaceActivity : ComponentActivity() {
     private fun pendingCard(item:JSONObject){
         val edit=item.getJSONObject("body")
         val fields=edit.getJSONObject("fields")
+        val kind=edit.optString("kind")
+        if(kind.startsWith("cmd_")){
+            val payload=JSONObject(fields.getString("payload"))
+            val label=kind.removePrefix("cmd_").replace('_',' ').replaceFirstChar { it.uppercase() }
+            val summary=payload.keys().asSequence().filter { it!="idempotency_key" }
+                .joinToString("\n") { key->key.replace('_',' ')+": "+payload.optString(key) }
+            val status=item.optString("error","Sync pending")
+            card("$label · $status",summary.take(130)){
+                val view=AlertDialog.Builder(this).setTitle(label)
+                    .setMessage(status+"\n\n"+summary).setNegativeButton("Close",null)
+                if(item.has("error"))view.setPositiveButton("Remove local copy"){_,_->
+                    val scope=edit.optString("scope")
+                    if(scope.length==73 && scope==ChatFiles.scope(this))LocalWork.io.execute {
+                        runCatching { Edits.change(applicationContext,scope,edit,true) }
+                    }
+                }
+                dialog=view.show()
+            }
+            return
+        }
         val summary=fields.keys().asSequence().map { fields.optString(it) }.filter { it.isNotBlank() }.joinToString(" · ").take(130)
         card(edit.getString("section")+" · "+item.optString("error","Sync pending"),summary){editor(edit)}
     }

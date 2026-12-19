@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import {
   phonePatch,
+  queueOnPhone,
   saveOnPhone,
 } from '../../business-app/src/lib/mobile-form.ts';
 import {
@@ -206,4 +207,34 @@ test('typing after submit protects the newer changes even after acknowledgement'
   p.window.__businessNetwork(true);
   p.refresh();
   assert.equal(p.reloads(), 0);
+});
+
+test('site stock uses the same operation id on delivery and is never auto-issued online', async () => {
+  const p = android();
+  const input = { kind: 'stock', idempotency_key: record.id };
+  assert.equal(queueOnPhone('stock', input, record.id), null);
+  p.window.__businessNetwork(false);
+  const result = queueOnPhone('stock', input, record.id);
+  assert.equal(p.sent[0].record, record.id);
+  assert.equal(p.sent[0].kind, 'cmd_stock');
+  assert.deepEqual(JSON.parse(p.sent[0].patch.payload), input);
+  p.reply(0, { queued: true });
+  assert.match(await result, /Pending sync/);
+});
+
+test('reject oversized offline commands and unsaved branding images', async () => {
+  const p = android();
+  p.window.__businessNetwork(false);
+  const result = await queueOnPhone('create_lead', { name: 'x'.repeat(11000) });
+  assert.match(result, /Connect/);
+  assert.equal(p.sent.length, 0);
+  const kind = 'organization_quotation_settings';
+  assert.deepEqual(
+    phonePatch(kind, { validity_days: true }, { validity_days: 12 }),
+    { validity_days: '12' },
+  );
+  assert.equal(
+    phonePatch(kind, { branding: true }, { branding: 'image' }),
+    null,
+  );
 });

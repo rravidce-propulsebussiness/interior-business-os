@@ -27,9 +27,16 @@ jobs:
           cache: pnpm
       - run: node --test apps/android-app/tests/*.mjs
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec vitest run apps/business-app/src/lib/mobile-sync.test.ts apps/business-app/src/lib/mobile-workspace.test.ts
+      - run: pnpm exec vitest run apps/business-app/src/lib/mobile-sync.test.ts apps/business-app/src/lib/mobile-workspace.test.ts apps/business-app/src/lib/mobile-commands.test.ts
       - name: Check phone form and sync test formatting
         run: |
-          files=(apps/android-app/tests/hybrid-sync.mjs apps/business-app/src/lib/mobile-form.ts apps/business-app/src/lib/mobile-sync.test.ts)
+          files=(
+            apps/android-app/tests/hybrid-sync.mjs
+            apps/android-app/hybrid/src/main/assets/offline.js
+            apps/business-app/src/lib/mobile-{form,commands,commands.test,sync.test,fields}.ts
+            apps/business-app/src/app/api/mobile/{sync,workspace}/route.ts
+            apps/business-app/src/app/dashboard/crm/leads/{quick-add-lead,lead-activity-scheduler,lead-inline-controls,lead-update-composer}.tsx
+            apps/business-app/src/app/dashboard/operations/site-form.tsx
+          )
           pnpm exec prettier --write "${files[@]}"
           git diff --exit-code -- "${files[@]}"

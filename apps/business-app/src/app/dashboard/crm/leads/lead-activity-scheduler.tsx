@@ -1,5 +1,7 @@
 'use client';
 
+import { queueOnPhone } from '../../../../lib/mobile-form';
+
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { scheduleLeadActivity } from './lead-activity-actions';
@@ -50,14 +52,20 @@ export function LeadActivityScheduler({
     setBusy(true);
     setError('');
     try {
-      const result = await scheduleLeadActivity({
+      const input = {
         leadId,
         kind,
         dueAt: due.toISOString(),
         assignedTo: assignee || null,
         location: kind === 'call' ? '' : location,
         notes,
-      });
+      };
+      const phone = queueOnPhone('appointment', input);
+      if (phone) {
+        setError(await phone);
+        return;
+      }
+      const result = await scheduleLeadActivity(input);
       if (!result.ok) {
         setError(result.message);
       } else {

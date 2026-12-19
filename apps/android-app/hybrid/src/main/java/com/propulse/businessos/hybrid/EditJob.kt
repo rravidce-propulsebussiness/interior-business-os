@@ -34,13 +34,13 @@ internal object Edits {
         if(remove)all.remove(id) else {
             require(all.length()<250 || all.has(id))
             val body=JSONObject(edit.toString()).put("scope",scope)
-            all.put(id,JSONObject().put("body",body).put("token",UUID.randomUUID().toString()))
+            all.put(id,JSONObject().put("created",System.currentTimeMillis()).put("body",body).put("token",UUID.randomUUID().toString()))
         }
         LocalWork.save(c,FILE,all)
         notifyScreen(false)
         if(!remove) {
             runCatching { schedule(c) }
-            network.execute { runCatching { drain(c) {true} } }
+            if(SavedWebsite.connected(c))network.execute { runCatching { drain(c) {true} } }
         }
     }
     @Synchronized private fun finish(c:Context,id:String,token:String,error:String?) {
@@ -53,29 +53,46 @@ internal object Edits {
     fun drain(c:Context,active:()->Boolean):Boolean {
         val all=read(c)
         if(all.length()==0)return false
+        if(!SavedWebsite.connected(c))return true
         val startSession=LocalWork.session(c)
         if(startSession.isBlank())return false
         val api=NativeCallApi(c,"")
         var changed=false
         try {
             val scope=api.editScope()
-            for(id in all.keys()){
+            val ordered=all.keys().asSequence().toList().sortedBy { all.getJSONObject(it).optLong("created") }
+            var retry=false
+            for(id in ordered){
                 if(!active() || startSession!=LocalWork.session(c))return true
                 val item=all.getJSONObject(id)
                 val body=item.getJSONObject("body")
                 if(item.has("error") || body.getString("scope")!=scope)continue
                 val token=item.getString("token")
                 if(read(c).optJSONObject(id)?.optString("token")!=token)continue
+                // A create/log action has no server idempotency key. Persist the
+                // review state BEFORE delivery, even across process death.
+                val kind=body.getString("kind")
+                val once=kind.startsWith("cmd_") && kind!="cmd_stock"
+                val uncertain="Delivery unconfirmed · check the website before resubmitting"
+                if(!SavedWebsite.connected(c))return true
+                if(once){
+                    finish(c,id,token,uncertain)
+                    changed=true
+                    if(!active() || startSession!=LocalWork.session(c))return true
+                    if(read(c).optJSONObject(id)?.optString("token")!=token)continue
+                }
                 val problem=try {
-                    if(!api.uploadEdit(body))return true
-                    null
+                    if(api.uploadEdit(body))null
+                    else if(once)uncertain else { retry=true;continue }
                 }catch(e:NativeCallApi.Failure){
                     when(e.status){
                         409 -> "Cloud record changed · compare versions"
                         403 -> "Access changed · review permissions"
                         400,413,422 -> "Check fields and record status"
-                        else -> return true
+                        else -> if(once)uncertain else { retry=true;continue }
                     }
+                }catch(_:Exception){
+                    if(once)uncertain else { retry=true;continue }
                 }
                 finish(c,id,token,problem)
                 changed=true
@@ -92,7 +109,7 @@ internal object Edits {
                     }
                 }
             }
-            return false
+            return retry
         }finally{if(changed)notifyScreen(true)}
     }
 }

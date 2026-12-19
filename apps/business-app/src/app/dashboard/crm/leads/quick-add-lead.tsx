@@ -1,5 +1,7 @@
 'use client';
 
+import { queueOnPhone } from '../../../../lib/mobile-form';
+
 import { useState } from 'react';
 import { createQuickLead } from './quick-add-action';
 import { initializeCrmForImports } from './import/actions';
@@ -191,7 +193,7 @@ export function QuickAddLead({
           setBusy(true);
           setFeedback('');
           try {
-            const result = await createQuickLead({
+            const input = {
               name,
               phone,
               email,
@@ -220,7 +222,13 @@ export function QuickAddLead({
                   ];
                 }),
               ),
-            });
+            };
+            const phone = queueOnPhone('create_lead', input);
+            if (phone) {
+              setFeedback(await phone);
+              return;
+            }
+            const result = await createQuickLead(input);
             setFeedback(result.message);
             if (result.ok) window.location.reload();
           } catch {

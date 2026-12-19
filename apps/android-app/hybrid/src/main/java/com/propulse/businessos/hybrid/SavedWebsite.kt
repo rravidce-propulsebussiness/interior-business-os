@@ -34,7 +34,7 @@ internal object SavedWebsite {
     private fun same(c:Context,u:Uri)=u.scheme=="https" && u.encodedAuthority==Uri.parse(c.getString(R.string.business_os_origin)).encodedAuthority
     private fun asset(c:Context,u:Uri)=same(c,u)&&staticPath.matches(u.encodedPath.orEmpty())&&!u.path.orEmpty().contains("..") && !u.path.orEmpty().contains('\\')
     private fun page(c:Context,u:Uri)=same(c,u)&&pagePath.matches(u.encodedPath.orEmpty())&&u.toString().length<=500&&
-        u.queryParameterNames.all { it in listOf("tab","kind","page","view","status","section","activity","queue","range","lifecycle","sort","priority","stage_id","source_id","branch_id","from","until","due") && u.getQueryParameter(it).orEmpty().matches(Regex("[a-zA-Z0-9_-]{1,60}")) }
+        u.queryParameterNames.all { OfflineRoutes.filter(it,u.getQueryParameters(it)) }
     private fun key(u:Uri)=u.encodedPath.orEmpty()+u.encodedQuery?.let{"?$it"}.orEmpty()
     private fun saved(c:Context,scope:String,u:Uri):String {
         val menu=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).getString("menu","")
@@ -102,9 +102,11 @@ internal object SavedWebsite {
             }catch(_:Exception){}finally{pending.remove(k)}
         }
     }
-    private fun snapshot(c:Context,u:Uri,scope:String,agent:String){
+    private fun snapshot(c:Context,u:Uri,scope:String,agent:String,discover:Boolean=true){
         if(!page(c,u)||!active(c,scope)||!connected(c))return
         val k=saved(c,scope,u)
+        if(!pending.add("save:$k"))return
+        try {
         val now=android.os.SystemClock.elapsedRealtime()
         if(LocalWork.exists(c,k)&&now-(last[k]?:-300000L)<120000L)return
         val session=LocalWork.session(c)
@@ -118,17 +120,25 @@ internal object SavedWebsite {
         assetTags.findAll(html).forEach { cacheAsset(c,Uri.parse(c.getString(R.string.business_os_origin)+it.groupValues[1].replace("&amp;","&")),agent) }
         save(c,k,result)
         last[k]=now
+        if(discover){
+            val origin=c.getString(R.string.business_os_origin)
+            for(path in OfflineRoutes.related(key(u),html)){
+                warm(c,Uri.parse(origin+OfflineRoutes.resolve(path)),scope,agent,false,false)
+            }
+        }
+        } finally { pending.remove("save:$k") }
     }
     private val warmer=Executors.newSingleThreadExecutor()
-    private fun warm(c:Context,target:Uri,scope:String,agent:String,force:Boolean=false){
+    private fun warm(c:Context,target:Uri,scope:String,agent:String,force:Boolean=false,discover:Boolean=true){
         if(!page(c,target))return
         val k=saved(c,scope,target)
         if(!pending.add("warm:$k"))return
         warmer.execute {
             try {
-                if(!active(c,scope)||!connected(c))return@execute
+                if(!active(c,scope)||!connected(c)||k!=saved(c,scope,target))return@execute
                 if(force)last.remove(k)
-                if(force||!LocalWork.exists(c,k))snapshot(c,target,scope,agent)
+                if(force||!LocalWork.exists(c,k)||LocalWork.olderThan(c,k,1800000L))
+                    snapshot(c,target,scope,agent,discover)
             }catch(_:Exception){}finally{pending.remove("warm:$k")}
         }
     }
@@ -157,7 +167,8 @@ internal object SavedWebsite {
         val paths=linkedMapOf<String,Boolean>()
         var changed=false
         fun add(path:String,refresh:Boolean) {
-            if(path.startsWith("/dashboard"))paths[path]=paths[path]==true||refresh
+            val route=OfflineRoutes.resolve(path)
+            if(route.startsWith("/dashboard"))paths[route]=paths[route]==true||refresh
         }
         val unavailable=workspace.optJSONArray("unavailable")?:JSONArray()
         val missing=(0 until unavailable.length()).map { unavailable.optString(it) }.toSet()
@@ -174,9 +185,11 @@ internal object SavedWebsite {
             val href=module.getString("href")
             add(href,dirty||force)
             if(href=="/dashboard/finance"){
-                add("/dashboard/finance?tab=invoices",dirty||force)
-                add("/dashboard/finance?tab=expenses",dirty||force)
+                for(tab in listOf("invoices","expenses","payments","gst","salaries"))
+                    add("/dashboard/finance?tab=$tab",dirty||force)
             }
+            if(href=="/dashboard/quotations")add("$href?status=shared",dirty||force)
+            if(href=="/dashboard/crm/leads")add("$href?view=board",dirty||force)
             for(j in 0 until children.length())add(children.getJSONObject(j).getString("href"),dirty||force)
             // Warm a bounded number of recent detail forms in addition to visited pages.
             if(label=="Leads" || label=="Projects"){
@@ -285,7 +298,10 @@ internal object SavedWebsite {
             val scope=ChatFiles.scope(c)
             if(scope.isEmpty())return null
             val response=when{
-                r.isForMainFrame && page(c,u)->read(c,saved(c,scope,u))
+                (r.isForMainFrame || u.path.orEmpty().endsWith("/preview")) && page(c,u)->{
+                    val target=Uri.parse(c.getString(R.string.business_os_origin)+OfflineRoutes.resolve(key(u)))
+                    if(page(c,target))read(c,saved(c,scope,target)) else null
+                }
                 u.path=="/api/whatsapp/inbox"->inbox(c,scope,u)
                 else->null
             }

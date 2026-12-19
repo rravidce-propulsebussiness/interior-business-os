@@ -26,6 +26,10 @@ internal object LocalWork {
     private fun file(c: Context,id: String) =
         AtomicFile(File(if (id=="queue") c.noBackupFilesDir else folder(c),digest(id)))
     fun exists(c:Context,id:String)=file(c,id).baseFile.exists()
+    fun olderThan(c:Context,id:String,age:Long):Boolean {
+        val elapsed=System.currentTimeMillis()-file(c,id).baseFile.lastModified()
+        return elapsed !in 0L..age
+    }
     fun forget(c:Context,id:String)=file(c,id).delete()
     fun clear(c: Context) {
         c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().apply()

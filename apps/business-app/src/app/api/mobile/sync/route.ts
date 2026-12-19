@@ -1,4 +1,8 @@
 import {
+  deliverMobileCommand,
+  mobileCommands,
+} from '../../../../lib/mobile-commands';
+import {
   projectAddressFields,
   projectPatch,
 } from '../../../../lib/mobile-address';
@@ -67,6 +71,12 @@ export async function POST(request: Request) {
       )
     )
       return reply(403);
+    if (kind.startsWith('cmd_')) {
+      const labels = new Set(menu.map((item) => item.label));
+      if (version !== 0 || mobileCommands(context, labels)[kind] !== section)
+        return reply(403);
+      return reply((await deliverMobileCommand(kind, id, fields)) ? 200 : 422);
+    }
     const { client } = await serverServices();
     if (kind === 'draft') {
       const keys = template(section);

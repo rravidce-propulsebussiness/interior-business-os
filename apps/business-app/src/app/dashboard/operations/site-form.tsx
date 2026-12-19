@@ -1,6 +1,7 @@
 'use client';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { queueOnPhone } from '../../../lib/mobile-form';
 import { siteCommand } from './actions';
 type Props =
   | {
@@ -23,6 +24,7 @@ export function SiteForm(props: Props) {
       action={(form) => {
         start(async () => {
           let input: unknown;
+          let requestId: string | undefined;
           if (props.kind === 'task')
             input = {
               kind: 'task',
@@ -42,6 +44,7 @@ export function SiteForm(props: Props) {
             };
           else {
             const key = retryKey ?? crypto.randomUUID();
+            requestId = key;
             setRetryKey(key);
             input = {
               kind: 'stock',
@@ -53,6 +56,11 @@ export function SiteForm(props: Props) {
               reason: form.get('reason'),
               idempotency_key: key,
             };
+          }
+          const phone = queueOnPhone(props.kind, input, requestId);
+          if (phone) {
+            setMessage(await phone);
+            return;
           }
           const result = await siteCommand(input);
           setMessage(result.message);
