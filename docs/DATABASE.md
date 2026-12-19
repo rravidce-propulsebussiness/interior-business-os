@@ -1,5 +1,9 @@
 # Database design and migration standards
 
+## Migration filename integrity
+
+New migrations require a unique 14-digit timestamp. The fresh database verifier and CI reject new duplicate versions and malformed filenames. The historical baseline permits only the exact existing 30 colliding filenames and one short timestamp filename. Production migration history uses different timestamps for some of these files; reconcile deployed schema and migration history separately before any historical rename or repair. Do not use the exception list to permit new collisions.
+
 Phase 11 adds only the data-free invoker `deployment_readiness()` RPC. Its anonymous execution grant exposes no tenant table or privileged mutation. The fresh verifier protects all 89 Phase 0–9 migration hashes and tests readiness execution/grants separately. See [Phase 11 verification](PHASE11-VERIFICATION.md) for local versus hosted acceptance.
 
 Phase 10 adds automation settings/rules/immutable revisions, reference-only events, executions/jobs, notifications/preferences, templates/consents/email delivery metadata and immutable report snapshots. Private registries, scheduler cursors, worker heartbeats and transient email payloads support the shared worker. All new public tenant tables force RLS and use composite tenant references. Canonical CRM, quotation, finance, procurement and execution tables remain the source of truth. Read-only work/report RPCs aggregate those sources. See [security](AUTOMATION-SECURITY.md) and [verification](PHASE10-VERIFICATION.md).

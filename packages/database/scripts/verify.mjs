@@ -1,7 +1,12 @@
 import { readdirSync } from 'node:fs';
 import { psql, file, ensureTooling } from './postgres.mjs';
 import './check-preserved-migrations.mjs';
+import { assertMigrationFilenames } from './check-migration-filenames.mjs';
 ensureTooling();
+const migrations = readdirSync(file('supabase/migrations'))
+  .filter((name) => name.endsWith('.sql'))
+  .sort();
+assertMigrationFilenames(migrations);
 // Race fixtures need the same fresh schema/seeds, not a nested copy of every regression.
 // The default db:verify command still executes the full canonical assertion suite.
 const initializeOnly = process.argv.includes('--initialize-only');
@@ -22,9 +27,7 @@ if (
     'Refusing to initialize a nonempty database. Create a new disposable database.',
   );
 psql(['-f', file('tests/bootstrap.sql')]);
-for (const migration of readdirSync(file('supabase/migrations'))
-  .filter((x) => x.endsWith('.sql'))
-  .sort()) {
+for (const migration of migrations) {
   psql(['-f', file(`supabase/migrations/${migration}`)]);
   console.log(`Applied ${migration}`);
 }
