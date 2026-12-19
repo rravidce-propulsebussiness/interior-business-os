@@ -373,5 +373,9 @@ it('updates a project city without removing the rest of its address', async () =
   });
   expect((await send(patch)).status).toBe(200);
   expect(db.rpc).toHaveBeenCalledTimes(1);
-  expect((await send({ ...patch, fields: { ...patch.fields, notes: 'Another change' } })).status).toBe(409);
+  const conflicting = {
+    ...patch,
+    fields: { ...patch.fields, notes: 'Another change' },
+  };
+  expect((await send(conflicting)).status).toBe(409);
 });

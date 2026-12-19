@@ -36,7 +36,8 @@ export function phonePatch(
     if (changes === false || changes == null) return true;
     if (changes === true) {
       const keys = fields[kind]!;
-      if (!Object.hasOwn(keys, prefix) || typeof data !== 'string') return false;
+      if (!Object.hasOwn(keys, prefix) || typeof data !== 'string')
+        return false;
       patch[keys[prefix]!] = data;
       return true;
     }
@@ -80,7 +81,7 @@ export function saveOnPhone(
   return request.then(({ queued, reason }) => {
     if (queued) return 'Saved on this phone. Sync will start when connected.';
     if (reason === 'pending')
-      return 'Already pending. Long-press a blank area and review saved changes.';
+      return 'Pending. Long-press a blank area to review saved changes.';
     if (reason === 'unknown')
       return 'Save unconfirmed. Check pending changes before trying again.';
     return 'Not saved. Reconnect to reload the latest record and try again.';

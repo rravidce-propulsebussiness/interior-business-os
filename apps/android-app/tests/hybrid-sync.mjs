@@ -2,7 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
-import { phonePatch, saveOnPhone } from '../../business-app/src/lib/mobile-form.ts';
+import {
+  phonePatch,
+  saveOnPhone,
+} from '../../business-app/src/lib/mobile-form.ts';
 import {
   projectAddressFields,
   projectPatch,
@@ -57,7 +60,10 @@ function android() {
 }
 test('online web form falls through to the real website', () => {
   const p = android();
-  assert.equal(saveOnPhone('projects', record, { name: true }, { name: 'Office' }), null);
+  assert.equal(
+    saveOnPhone('projects', record, { name: true }, { name: 'Office' }),
+    null,
+  );
   assert.equal(p.sent.length, 0);
 });
 test('unvalidated Wi-Fi queues only changed fields with the original version', async () => {
@@ -84,20 +90,35 @@ test('unvalidated Wi-Fi queues only changed fields with the original version', a
 test('an existing pending edit or stale version never reports success', async () => {
   const p = android();
   p.window.__businessNetwork(false);
-  const edit = () => saveOnPhone('leads', record, { notes: true }, { notes: '' });
+  const edit = () =>
+    saveOnPhone('leads', record, { notes: true }, { notes: '' });
   const first = edit();
   const second = edit();
   p.reply(1, { queued: false, reason: 'stale' });
   p.reply(0, { queued: false, reason: 'pending' });
-  assert.match(await first, /Already pending/);
+  assert.match(await first, /Pending/);
   assert.match(await second, /Not saved/);
 });
 test('do not partly save a form, create records, issue invoices or accept foreign fields', async () => {
   const p = android();
   p.window.__businessNetwork(false);
-  assert.equal(phonePatch('leads', { name: true, stage_id: true }, { name: 'A', stage_id: '2' }), null);
-  for (const [kind, row] of [['leads', {}], ['payments', record], ['invoices', record]]) {
-    assert.match(await saveOnPhone(kind, row, { name: true }, { name: 'A' }), /Connect/);
+  assert.equal(
+    phonePatch(
+      'leads',
+      { name: true, stage_id: true },
+      { name: 'A', stage_id: '2' },
+    ),
+    null,
+  );
+  for (const [kind, row] of [
+    ['leads', {}],
+    ['payments', record],
+    ['invoices', record],
+  ]) {
+    assert.match(
+      await saveOnPhone(kind, row, { name: true }, { name: 'A' }),
+      /Connect/,
+    );
   }
   assert.equal(p.sent.length, 0);
 });
@@ -127,9 +148,16 @@ test('project address merge preserves unedited address fields and accepts repeat
     postal_code: '500001',
   };
   const row = { name: 'Site', notes: 'Test', site_address };
-  const change = { name: row.name, notes: row.notes, ...projectAddressFields(site_address), city: 'Hyderabad' };
+  const change = {
+    name: row.name,
+    notes: row.notes,
+    ...projectAddressFields(site_address),
+    city: 'Hyderabad',
+  };
   const patch = projectPatch(row, change);
-  assert.deepEqual(patch, { site_address: { ...site_address, city: 'Hyderabad' } });
+  assert.deepEqual(patch, {
+    site_address: { ...site_address, city: 'Hyderabad' },
+  });
   assert.deepEqual(projectPatch({ ...row, ...patch }, change), {});
 });
 
