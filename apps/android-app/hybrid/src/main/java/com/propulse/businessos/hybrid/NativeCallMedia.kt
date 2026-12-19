@@ -136,9 +136,29 @@ internal class NativeCallMedia(context: Context, ice: JSONObject) : AutoCloseabl
         wait.await()
     }
 
-    fun mute(value: Boolean) { track.setEnabled(!value) }
+    private var paused = false
+    private var muted = false
+    private var disposed = false
 
-    override fun close() {
+    @Synchronized fun mute(value: Boolean) {
+        if (disposed) return
+        muted = value
+        track.setEnabled(!paused && !muted)
+    }
+
+    // Telecom callbacks must silence both directions before returning, even
+    // when the signaling worker is blocked in a network request.
+    @Synchronized fun hold(value: Boolean) {
+        if (disposed || paused == value) return
+        paused = value
+        track.setEnabled(!paused && !muted)
+        peer.setAudioRecording(!paused)
+        peer.setAudioPlayout(!paused)
+    }
+
+    @Synchronized override fun close() {
+        if (disposed) return
+        disposed = true
         runCatching { peer.close() }
         runCatching { peer.dispose() }
         runCatching { track.dispose() }

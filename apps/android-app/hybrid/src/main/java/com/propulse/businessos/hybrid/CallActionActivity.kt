@@ -42,6 +42,11 @@ class CallActionActivity : Activity() {
             "answer" -> {
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                     runCatching { NativeCallService.begin(this, connection, call, true) }
+                        .onSuccess {
+                            startActivity(Intent(this, ActiveCallActivity::class.java))
+                            finish()
+                            return
+                        }
                         .onFailure { Toast.makeText(this, "Open Business OS to answer", Toast.LENGTH_SHORT).show() }
                 } else {
                     Toast.makeText(this, "Tap Answer to allow microphone access", Toast.LENGTH_SHORT).show()

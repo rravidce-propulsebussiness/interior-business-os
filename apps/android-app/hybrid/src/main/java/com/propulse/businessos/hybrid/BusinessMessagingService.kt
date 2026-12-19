@@ -54,8 +54,13 @@ class BusinessMessagingService : FirebaseMessagingService() {
         val recipient = preview?.optString("waId").orEmpty()
         val targetPath = if (!isCall && contact.isNotBlank()) Uri.parse(path).buildUpon()
             .appendQueryParameter("contactId", contact).build().toString() else path
-        val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+        val direct = !isCall && recipient.matches(Regex("[1-9][0-9]{7,14}"))
+        val intent = Intent(this, if (direct) NativeChatsActivity::class.java else MainActivity::class.java).apply {
+            if (direct) {
+                putExtra("connection", connection)
+                putExtra("recipient", recipient)
+            }
+            if (!direct) flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("notification_path", targetPath)
         }
         val open = PendingIntent.getActivity(this, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

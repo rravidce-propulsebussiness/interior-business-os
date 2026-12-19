@@ -27,6 +27,15 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
         return request(endpoint, data)
     }
 
+    fun inbox(number: String, search: String = ""): JSONObject {
+        val url = Uri.parse("$origin/api/whatsapp/inbox").buildUpon()
+            .appendQueryParameter("connectionId", connectionId)
+            .appendQueryParameter("section", if (number.isBlank()) "inbox" else "thread")
+        if (number.isNotBlank()) url.appendQueryParameter("waId", number)
+        if (search.isNotBlank()) url.appendQueryParameter("search", search)
+        return request(url.build().toString(), null, 8000)
+    }
+
     fun preview(kind: String, eventId: String): JSONObject {
         val url = Uri.parse("$origin/api/whatsapp/notification-preview").buildUpon()
             .appendQueryParameter("connectionId", connectionId)

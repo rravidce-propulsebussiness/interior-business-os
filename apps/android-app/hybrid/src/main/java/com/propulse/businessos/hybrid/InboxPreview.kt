@@ -12,7 +12,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** One encrypted inbox preview for the most recent signed-in company and number. */
+/** Bounded encrypted inbox and thread previews. Scope includes company, user and business number. */
 internal object InboxPreview {
     private const val ALIAS = "business_os_inbox_v1"
     private val worker = Executors.newSingleThreadExecutor()
@@ -36,20 +36,36 @@ internal object InboxPreview {
             val prefs = context.getSharedPreferences(ALIAS, Context.MODE_PRIVATE)
             val result = runCatching {
                 require(scope.length in 1..256)
+                val now = System.currentTimeMillis()
+                val slot = Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(scope.toByteArray()), Base64.NO_WRAP)
+                val edit = prefs.edit().remove("rows").remove("until")
+                val live = prefs.all.entries.filter { it.key.startsWith("until:") }.mapNotNull { entry ->
+                    val expiry = entry.value as? Long ?: 0L
+                    val id = entry.key.removePrefix("until:")
+                    if (expiry > now) id to expiry else {
+                        edit.remove(entry.key).remove("rows:$id")
+                        null
+                    }
+                }
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding")
                 if (preview != null) {
                     require(preview.length <= 80000)
                     cipher.init(Cipher.ENCRYPT_MODE, key())
                     cipher.updateAAD(scope.toByteArray())
                     val bytes = cipher.iv + cipher.doFinal(preview.toByteArray())
-                    prefs.edit().putString("rows", Base64.encodeToString(bytes, Base64.NO_WRAP))
-                        .putLong("until", System.currentTimeMillis() + 900000L).apply()
+                    live.filter { it.first != slot }.sortedByDescending { it.second }.drop(11).forEach {
+                        edit.remove("until:${it.first}").remove("rows:${it.first}")
+                    }
+                    edit.putString("rows:$slot", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                        .putLong("until:$slot", now + 86400000L).apply()
                     JSONObject()
-                } else if (prefs.getLong("until", 0) <= System.currentTimeMillis()) {
-                    prefs.edit().clear().apply()
+                } else if (live.none { it.first == slot }) {
+                    edit.apply()
                     JSONObject()
                 } else {
-                    val bytes = Base64.decode(prefs.getString("rows", "")!!, Base64.NO_WRAP)
+                    edit.apply()
+                    val bytes = Base64.decode(prefs.getString("rows:$slot", "")!!, Base64.NO_WRAP)
                     cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
                     cipher.updateAAD(scope.toByteArray())
                     JSONObject().put("preview", JSONObject(String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8)))
