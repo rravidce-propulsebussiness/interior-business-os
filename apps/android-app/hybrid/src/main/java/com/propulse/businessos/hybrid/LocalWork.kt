@@ -14,6 +14,7 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 
 internal object LocalWork {
+    val queueIO = Executors.newSingleThreadExecutor()
     val io = Executors.newSingleThreadExecutor()
     private fun digest(value: String) = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
@@ -22,10 +23,12 @@ internal object LocalWork {
         return if (raw.isNullOrBlank()) "" else digest(raw)
     }
     private fun folder(c: Context) = File(c.noBackupFilesDir,"workspace")
-    private fun file(c: Context,id: String) = AtomicFile(File(folder(c), digest(id)))
+    private fun file(c: Context,id: String) =
+        AtomicFile(File(if (id=="queue") c.noBackupFilesDir else folder(c),digest(id)))
     fun clear(c: Context) {
         c.getSystemService(JobScheduler::class.java).cancel(7284)
         io.execute { folder(c).deleteRecursively() }
+        queueIO.execute { file(c,"queue").delete() }
     }
     fun read(c: Context,id: String): JSONObject {
         val f = file(c,id)
@@ -52,6 +55,7 @@ internal object LocalWork {
         val scheduler = c.getSystemService(JobScheduler::class.java)
         if (scheduler.getPendingJob(7284)==null)
             scheduler.schedule(JobInfo.Builder(7284,ComponentName(c,ReplyJob::class.java))
+                .setBackoffCriteria(10000L,JobInfo.BACKOFF_POLICY_LINEAR)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
     }
     fun queue(c: Context) = read(c,"queue").optJSONArray("rows") ?: JSONArray()
@@ -71,7 +75,7 @@ class ReplyJob : JobService() {
     override fun onStopJob(params: JobParameters): Boolean { current=null;return true }
     override fun onStartJob(params: JobParameters): Boolean {
         current=params
-        LocalWork.io.execute {
+        LocalWork.queueIO.execute {
             val retry=runCatching { drain(params) }.getOrDefault(true)
             if(current===params) jobFinished(params,retry)
         }
@@ -99,7 +103,12 @@ class ReplyJob : JobService() {
             val ok=runCatching {
                 NativeCallApi(this,row.getString("line")).reply(row.getString("to"),row.getString("body"),scope)
             }.getOrDefault(false)
-            if(ok) { rows.remove(i);LocalWork.store(this,rows) }
+            if(ok) {
+                rows.remove(i)
+                LocalWork.store(this,rows)
+                // Release the queue between deliveries for cancellation and sign-out.
+                return (0 until rows.length()).any { rows.getJSONObject(it).getString("scope")==scope }
+            }
             else { blocked.add(key);i++ }
         }
         return false

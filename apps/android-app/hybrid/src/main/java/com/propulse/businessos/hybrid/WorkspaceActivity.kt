@@ -23,6 +23,13 @@ class WorkspaceActivity : ComponentActivity() {
     private var data=JSONObject()
     private var section=""
     private var ticket=0
+    private var resumed=false
+    private val connectivity by lazy { getSystemService(android.net.ConnectivityManager::class.java) }
+    private val onConnected=object:android.net.ConnectivityManager.NetworkCallback(){
+        override fun onAvailable(network:android.net.Network){
+            runOnUiThread { if(resumed)sync() }
+        }
+    }
     private var session=""
     private var dialog: AlertDialog?=null
     private val accent=Color.rgb(136,53,43)
@@ -84,8 +91,18 @@ class WorkspaceActivity : ComponentActivity() {
             override fun handleOnBackPressed() { if(section.isEmpty())moveTaskToBack(true) else show("") }
         })
     }
-    override fun onResume(){ super.onResume();sync() }
-    override fun onPause(){ ticket++;super.onPause() }
+    override fun onResume(){
+        super.onResume()
+        resumed=true
+        if(connectivity.activeNetwork==null)sync()
+        connectivity.registerDefaultNetworkCallback(onConnected)
+    }
+    override fun onPause(){
+        resumed=false
+        connectivity.unregisterNetworkCallback(onConnected)
+        ticket++
+        super.onPause()
+    }
     private fun sync(){
         val id=++ticket
         var settled=false
@@ -116,13 +133,13 @@ class WorkspaceActivity : ComponentActivity() {
                     LocalWork.io.execute {
                         runCatching {
                             LocalWork.save(this,"snapshot",result)
-                            if(LocalWork.queue(this).length()>0) LocalWork.schedule(this)
+                            LocalWork.queueIO.execute { runCatching { if(LocalWork.queue(this).length()>0) LocalWork.schedule(this) } }
                         }.onFailure { runOnUiThread { if(ticket==id)status.text="Online · could not save offline" } }
                     }
                 }.onFailure { e ->
                     val denied=e is NativeCallApi.Failure && e.status in listOf(401,403)
                     if(denied || session!=before || System.currentTimeMillis()-data.optLong("time") !in 0L..86400000L)reset()
-                    if(denied)LocalWork.io.execute { LocalWork.save(this,"snapshot",JSONObject()) }
+                    if(denied)LocalWork.io.execute { runCatching { LocalWork.save(this,"snapshot",JSONObject()) } }
                     status.text=if(data.has("menu")) "Saved "+java.text.DateFormat.getDateTimeInstance(3,3).format(java.util.Date(data.optLong("time")))+" · retry"
                         else "Sync unavailable · tap to retry"
                 }
@@ -200,8 +217,8 @@ class WorkspaceActivity : ComponentActivity() {
     }
     private fun toast(msg:String)=Toast.makeText(this,msg,Toast.LENGTH_SHORT).show()
     private fun pending(scope:String){
-        LocalWork.io.execute {
-            val rows=LocalWork.queue(this)
+        LocalWork.queueIO.execute {
+            val rows=runCatching { LocalWork.queue(this) }.getOrElse { runOnUiThread { toast("Cannot read queue") };return@execute }
             val mine=(0 until rows.length()).map { rows.getJSONObject(it) }.filter { it.getString("scope")==scope }
             runOnUiThread {
                 if(isDestroyed || scope!=data.optString("scope"))return@runOnUiThread
@@ -211,7 +228,7 @@ class WorkspaceActivity : ComponentActivity() {
                 }.toTypedArray()
                 dialog=AlertDialog.Builder(this).setTitle("Tap to remove a reply").setItems(labels){_,index->
                     val selected=mine[index].getString("id")
-                    LocalWork.io.execute {
+                    LocalWork.queueIO.execute {
                         val latest=LocalWork.queue(this)
                         val pos=(0 until latest.length()).find { latest.getJSONObject(it).getString("id")==selected }
                         if(pos!=null){latest.remove(pos);LocalWork.store(this,latest);LocalWork.schedule(this)}

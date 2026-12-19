@@ -1,4 +1,6 @@
 import { activeOrganization, serverServices } from '@business-os/auth/server';
+import { createMarketplaceRepository } from '@business-os/database/marketplace';
+import { employeeRepository } from '../../../dashboard/employees/service';
 import { DomainError } from '@business-os/shared';
 import { ownerWorkspaceNavigation } from '../../../dashboard/owner-workspace-navigation';
 import { privateHeaders as headers } from '@/lib/whatsapp-cloud';
@@ -39,6 +41,9 @@ export async function GET() {
         .filter((x) => x != null && x !== '')
         .join(' · ')
         .slice(0, 180);
+    async function sample<T>(load: () => Promise<T[]>) {
+      return { data: (await load()).slice(0, 30), error: null };
+    }
     const [company] = await Promise.all([
       client.from('organizations').select('name').eq('id', org).maybeSingle(),
       read(
@@ -151,6 +156,52 @@ export async function GET() {
         (r) => ({ title: line(r.name), detail: line(r.status, r.slug) }),
       ),
       read(
+        'Marketplace',
+        () => sample(() => createMarketplaceRepository(client).catalog(org)),
+        (r) => ({
+          title: line(r.name, r.sku),
+          detail: line(r.currency, r.price, r.unit, r.seller),
+        }),
+      ),
+      read(
+        'Purchases',
+        () =>
+          sample(() =>
+            createMarketplaceRepository(client).orders(org, 'buyer'),
+          ),
+        (r) => ({
+          title: line(r.productName, r.status),
+          detail: line(r.currency, r.total, r.sellerName),
+        }),
+      ),
+      read(
+        'Employees',
+        () => sample(() => employeeRepository(client).list(org)),
+        (r) => ({
+          title: line(r.name, r.code),
+          detail: line(r.department, r.role, r.status),
+        }),
+      ),
+      read(
+        'Meta Lead Ads',
+        () =>
+          client
+            .from('meta_lead_forms')
+            .select(
+              'form_name,status,leads_received,leads_created,leads_failed',
+            )
+            .eq('organization_id', org)
+            .limit(30),
+        (r) => ({
+          title: line(r.form_name, r.status),
+          detail: line(
+            r.leads_received + ' received',
+            r.leads_created + ' created',
+            r.leads_failed + ' failed',
+          ),
+        }),
+      ),
+      read(
         'Team',
         () =>
           client
@@ -169,6 +220,25 @@ export async function GET() {
             ' members (sample up to 100)',
         ),
       }));
+    if (allowed.has('Settings'))
+      records.Settings = [
+        {
+          title: line(company.data?.name),
+          detail: line(...(context.industryKeys ?? [])),
+        },
+      ];
+    const counts = menu.flatMap((m) =>
+      records[m.label]
+        ? [
+            {
+              title: m.label,
+              detail: records[m.label]!.length + ' saved entries',
+            },
+          ]
+        : [],
+    );
+    records.Dashboard = counts;
+    if (allowed.has('Reports')) records.Reports = counts;
     return Response.json(
       {
         scope: context.userId + ':' + org,

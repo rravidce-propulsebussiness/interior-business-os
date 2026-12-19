@@ -270,7 +270,7 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
         if(!live){
             val scope=owner
             status.text="Saving reply…"
-            LocalWork.io.execute {
+            LocalWork.queueIO.execute {
                 val ok=runCatching { LocalWork.add(applicationContext,scope,connection,number,body) }.isSuccess
                 main.post {
                     if(isDestroyed || isFinishing)return@post
