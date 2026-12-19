@@ -2362,7 +2362,14 @@
 .owner-layout.owner-layout-unified
   main:has(> .wa-app-frame)
   + .owner-global-footer {
-  display: none;
+  min-height: 30px;
+  padding: 4px 10px;
+}
+
+@media (max-width: 540px) {
+  .owner-workspace main:has(> .wa-app-frame) + .owner-global-footer span {
+    display: none;
+  }
 }
 
 .wa-skin.wa-app-frame {
@@ -2675,6 +2682,30 @@
 .wa-app-content .wa-thread-column {
   min-height: 0;
   overflow: hidden;
+}
+
+.wa-app-content .wa-thread-column {
+  container-type: inline-size;
+}
+
+/* Keep room for the text field when contact details narrow the conversation. */
+@container (width < 440px) {
+  .wa-skin .wa-composer {
+    padding-inline: 6px;
+  }
+
+  .wa-skin .wa-composer-row {
+    gap: 2px;
+  }
+
+  .wa-skin .wa-composer-template {
+    padding-inline: 5px;
+    font-size: 11px;
+  }
+
+  .wa-skin .wa-composer-input {
+    padding-inline: 6px;
+  }
 }
 
 .wa-thread-placeholder {
@@ -3045,7 +3076,7 @@
     padding: 0 0 0 12px;
   }
 
-  .wa-app-content .wa-chat-row-active {
+  .wa-app-content .wa-chat-row.wa-chat-row-active {
     background: #e9edef;
   }
 

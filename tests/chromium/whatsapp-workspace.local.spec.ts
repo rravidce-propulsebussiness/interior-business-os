@@ -108,6 +108,7 @@ test('desktop chat switching keeps the workspace menu, recipient and drafts sepa
   await page.setViewportSize({ width: 1280, height: 640 });
   await expect(page.locator('.wa-thread-placeholder')).toBeVisible();
   await page
+    .locator('.owner-sidebar')
     .getByRole('link', { name: 'Dashboard', exact: true })
     .click({ trial: true });
   const chats = page.locator('.wa-chat-row');
@@ -126,6 +127,12 @@ test('desktop chat switching keeps the workspace menu, recipient and drafts sepa
   await expect(reply).toHaveValue('Draft for first customer');
   for (const width of [760, 1024, 1200, 1280, 1920]) {
     await page.setViewportSize({ width, height: 640 });
+    await expect(page.getByLabel('More WhatsApp tools')).toBeInViewport({
+      ratio: 1,
+    });
+    await expect(page.getByLabel('Start a new chat')).toBeInViewport({
+      ratio: 1,
+    });
     const list = (await page.locator('.wa-conversation-panel').boundingBox())!;
     const thread = (await page.locator('.wa-thread-column').boundingBox())!;
     expect(list.x + list.width).toBeLessThanOrEqual(thread.x + 1);
@@ -151,6 +158,7 @@ test('phone shows one pane and can return to the company menu', async ({
   await expect(page.locator('.wa-conversation-panel')).toBeVisible();
   await page.getByLabel('Open navigation').click();
   await page
+    .locator('.owner-sidebar')
     .getByRole('link', { name: 'Dashboard', exact: true })
     .click({ trial: true });
 });
