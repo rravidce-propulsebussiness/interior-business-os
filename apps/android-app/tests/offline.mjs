@@ -14,8 +14,8 @@ function phone(online, ok = true) {
   location.assign = (url) => destinations.push(url);
   const bridge = {
     postMessage(data) {
-      const { id, payload } = JSON.parse(data);
-      queued.push(payload);
+      const { id, payload, action } = JSON.parse(data);
+      queued.push(payload ?? action);
       bridge.onmessage({ data: JSON.stringify({ id, queued: ok }) });
     },
   };
@@ -89,4 +89,12 @@ test('no payment, media, or cross-origin request is replayed', async () => {
   await p.post('text', 'https://other.invalid/api/whatsapp/messages');
   assert.equal(p.requests.length, 3);
   assert.deepEqual(p.queued, []);
+});
+test('saved document cards open the phone copy without a network request', () => {
+  const p = phone(false);
+  p.click(
+    '/api/whatsapp/media?connectionId=214dda3f-28d3-4330-beb8-286276012067&mediaId=phone-214dda3f-28d3-4330-beb8-286276012068',
+  );
+  assert.deepEqual(p.queued, ['document']);
+  assert.deepEqual(p.requests, []);
 });

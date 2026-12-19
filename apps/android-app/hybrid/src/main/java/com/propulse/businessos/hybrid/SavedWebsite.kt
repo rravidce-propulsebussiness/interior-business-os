@@ -111,7 +111,7 @@ internal object SavedWebsite {
         save(c,k,result)
         last[k]=now
     }
-    fun visit(c:Context,u:Uri,agent:String){
+    fun visit(c:Context,u:Uri,agent:String,refresh:Boolean=false){
         if(!page(c,u)||!connected(c))return
         val session=LocalWork.session(c)
         if(session.isEmpty())return
@@ -122,7 +122,7 @@ internal object SavedWebsite {
                 if(session!=LocalWork.session(c))return@execute
                 val now=android.os.SystemClock.elapsedRealtime()
                 val owner=ChatFiles.scope(c)
-                if(owner.isNotEmpty()&&now-(last[session]?:-300000L)<90000L){
+                if(!refresh&&owner.isNotEmpty()&&now-(last[session]?:-300000L)<90000L){
                     snapshot(c,u,owner,agent)
                     return@execute
                 }
@@ -141,11 +141,23 @@ internal object SavedWebsite {
                 last[session]=now
                 val origin=c.getString(R.string.business_os_origin)
                 val paths=linkedSetOf("/dashboard",key(u))
-                for(i in 0 until menu.length())paths.add(menu.getJSONObject(i).getString("href"))
+                for(i in 0 until menu.length()){
+                    val module=menu.getJSONObject(i)
+                    paths.add(module.getString("href"))
+                }
+                if("/dashboard/finance" in paths){
+                    paths.add("/dashboard/finance?tab=invoices")
+                    paths.add("/dashboard/finance?tab=expenses")
+                }
+                for(i in 0 until menu.length()){
+                    val children=menu.getJSONObject(i).optJSONArray("children")?:continue
+                    for(j in 0 until children.length())paths.add(children.getJSONObject(j).getString("href"))
+                }
                 for(path in paths){
                     if(!active(c,scope)||!connected(c))break
                     val target=Uri.parse(origin+path)
-                    if(path==key(u)||path=="/dashboard"||!LocalWork.exists(c,saved(scope,target)))
+                    if(refresh)last.remove(saved(scope,target))
+                    if(refresh||path==key(u)||path=="/dashboard"||!LocalWork.exists(c,saved(scope,target)))
                         runCatching {snapshot(c,target,scope,agent)}
                 }
             }catch(e:NativeCallApi.Failure){
@@ -177,7 +189,15 @@ internal object SavedWebsite {
             val contact=(0 until index.length()).map{index.getJSONObject(it)}.find{it.optString("wa_id")==to}?:return null
             out.put("contact",contact)
             val history=ChatHistory.read(c,scope,line,to).optJSONArray("rows")?:JSONArray()
-            for(i in 0 until history.length())rows.put(history.getJSONObject(i).put("provider_id","").put("error_code",""))
+            for(i in 0 until history.length()){
+                val item=history.getJSONObject(i).put("provider_id","").put("error_code","")
+                // Let the website render its existing document card. This identifier
+                // addresses a message in the phone cache, never a Meta media URL.
+                if(item.optString("type")=="document" && item.has("attachment")){
+                    item.put("body","[[WA_MEDIA:phone-"+item.getString("id")+":document]]\n"+item.getString("attachment"))
+                }
+                rows.put(item)
+            }
             val queue=LocalWork.queueIO.submit(java.util.concurrent.Callable{LocalWork.queue(c)}).get()
             for(i in 0 until queue.length()){
                 val item=queue.getJSONObject(i)

@@ -190,7 +190,7 @@ class MainActivity : ComponentActivity() {
             if(trusted(page) && dashboard(page) && web.hitTestResult.type==WebView.HitTestResult.UNKNOWN_TYPE){
                 AlertDialog.Builder(this).setItems(arrayOf("Saved records and pending changes","Sync pages now")){_,which->
                     if(which==0)startActivity(Intent(this,WorkspaceActivity::class.java))
-                    else SavedWebsite.visit(applicationContext,page,agent)
+                    else SavedWebsite.visit(applicationContext,page,agent,true)
                 }.show()
                 true
             }else false
@@ -463,6 +463,24 @@ class MainActivity : ComponentActivity() {
         incomingTone = null
     }
 
+    private val connectivity by lazy { getSystemService(android.net.ConnectivityManager::class.java) }
+    private val onConnected=object:android.net.ConnectivityManager.NetworkCallback(){
+        override fun onAvailable(network:android.net.Network){
+            runOnUiThread {
+                if(isDestroyed || isFinishing)return@runOnUiThread
+                val page=Uri.parse(web.url.orEmpty())
+                if(trusted(page)&&dashboard(page))SavedWebsite.visit(applicationContext,page,web.settings.userAgentString)
+            }
+        }
+    }
+    override fun onStart(){
+        super.onStart()
+        connectivity.registerDefaultNetworkCallback(onConnected)
+    }
+    override fun onStop(){
+        connectivity.unregisterNetworkCallback(onConnected)
+        super.onStop()
+    }
     override fun onPause() {
         stopRing()
         super.onPause()
@@ -475,6 +493,19 @@ class MainActivity : ComponentActivity() {
         val request=runCatching {JSONObject(raw)}.getOrNull()?:return
         val id=request.optString("id").take(32)
         val scope=ChatFiles.scope(applicationContext)
+        if(request.optString("action")=="document"){
+            val line=request.optString("line")
+            val message=request.optString("message")
+            if(scope.length!=73 || !listOf(line,message).all {it.matches(Regex("[0-9a-fA-F-]{36}"))})return
+            ChatFiles.fetch(applicationContext,scope,line,message,"Document",true){result->
+                if(!isDestroyed && scope==ChatFiles.scope(this)){
+                    runCatching {startActivity(requireNotNull(result.getOrThrow()))}.onFailure {
+                        Toast.makeText(this,"Download this document while connected or check your document viewer",Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            return
+        }
         LocalWork.queueIO.execute {
             val queued=runCatching {
                 require(raw.length<=30000 && scope.length==73 && scope==ChatFiles.scope(applicationContext))

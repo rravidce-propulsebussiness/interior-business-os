@@ -6,8 +6,29 @@
   document.addEventListener(
     'click',
     (event) => {
-      if (navigator.onLine || event.defaultPrevented || event.button !== 0)
-        return;
+      if (event.defaultPrevented || event.button !== 0) return;
+      const doc = event.target.closest?.('a.wa-doc-card');
+      if (doc && bridge) {
+        const url = new URL(doc.href, location.href);
+        const media = url.searchParams.get('mediaId') || '';
+        if (
+          url.origin === location.origin &&
+          url.pathname === '/api/whatsapp/media' &&
+          /^phone-[a-f0-9-]{36}$/i.test(media)
+        ) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          bridge.postMessage(
+            JSON.stringify({
+              action: 'document',
+              line: url.searchParams.get('connectionId'),
+              message: media.slice(6),
+            }),
+          );
+          return;
+        }
+      }
+      if (navigator.onLine) return;
       const anchor = event.target.closest?.('a[href]');
       if (
         !anchor ||
