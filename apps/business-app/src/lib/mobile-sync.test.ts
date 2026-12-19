@@ -6,9 +6,15 @@ const db = vi.hoisted(() => ({
   eq: vi.fn(),
   maybeSingle: vi.fn(),
   rpc: vi.fn(),
+  commit: vi.fn(),
+  order: vi.fn(),
+  limit: vi.fn(),
   insert: vi.fn(),
   update: vi.fn(),
   can: vi.fn(),
+}));
+vi.mock('@business-os/database/quotations', () => ({
+  createQuotationRepository: () => ({ commit: db.commit }),
 }));
 vi.mock('@business-os/auth/server', () => ({
   activeOrganization: async () => ({ organizationId: 'org', userId: 'user' }),
@@ -22,6 +28,8 @@ vi.mock('@/lib/whatsapp-cloud', () => ({
 vi.mock('../app/dashboard/owner-workspace-navigation', () => ({
   ownerWorkspaceNavigation: () => [
     { label: 'Leads' },
+    { label: 'Quotations' },
+    { label: 'Settings' },
     { label: 'Finance' },
     { label: 'Projects' },
     { label: 'Interior BOQ' },
@@ -166,4 +174,167 @@ it('preserves website settings without publishing a site', async () => {
     noindex: true,
     description: 'After',
   });
+});
+it('edits quote notes without accepting a replacement discount or payment plan', async () => {
+  const proposal = {
+    valid_until: '2027-02-01',
+    customer_notes: 'Changed',
+    internal_notes: '',
+  };
+  const row = {
+    ...proposal,
+    customer_notes: 'Old',
+    discount: { kind: 'none', value: '0' },
+    terms: 'preserved payment schedule',
+    version: 3,
+    status: 'draft',
+  };
+  db.maybeSingle.mockResolvedValue({ data: row });
+  db.commit.mockResolvedValue(id);
+  const patch = {
+    section: 'Quotations',
+    kind: 'quotation_revisions',
+    fields: proposal,
+  };
+  expect((await send(patch)).status).toBe(200);
+  expect(db.commit).toHaveBeenCalledWith('org', {
+    action: 'edit_revision',
+    revision_id: id,
+    version: 3,
+    discount: row.discount,
+    terms: row.terms,
+    ...proposal,
+  });
+  expect(
+    (await send({ ...patch, fields: { ...proposal, terms: 'replace' } }))
+      .status,
+  ).toBe(422);
+  db.maybeSingle.mockResolvedValue({ data: { ...row, status: 'issued' } });
+  expect((await send(patch)).status).toBe(403);
+  expect(db.commit).toHaveBeenCalledTimes(1);
+});
+it('saves a draft via the invoice service while preserving linked rates and tax references', async () => {
+  const header = {
+    id,
+    version: 3,
+    contract_id: id,
+    status: 'draft',
+    invoice_type: 'proforma',
+    issue_date: '2026-12-19',
+    due_date: null,
+    tax_mode: 'exclusive',
+    tax_application: 'line',
+    tax_code_id: null,
+    notes: '',
+    terms: '',
+    billing_state: '',
+    place_of_supply: '',
+  };
+  const item = {
+    source_type: 'manual',
+    source_id: null,
+    description: 'Tile',
+    quantity: '1',
+    unit: 'ft',
+    unit_rate: '60',
+    discount: '0',
+    tax_code_id: id,
+    hsn_sac: '1234',
+  };
+  const fixed = {
+    ...item,
+    source_type: 'milestone',
+    source_id: id,
+    description: 'Stage',
+  };
+  db.maybeSingle.mockResolvedValue({ data: header });
+  db.order.mockReturnThis();
+  db.limit.mockResolvedValue({ data: [item, fixed] });
+  const values = {
+    issue_date: header.issue_date,
+    due_date: '',
+    place_of_supply: '',
+    billing_state: '',
+    notes: '',
+    terms: '',
+    line_1_description: 'Tile',
+    line_1_quantity: '5',
+    line_1_unit: 'ft',
+    line_1_unit_rate: '60',
+    line_1_discount: '0',
+    line_2_description: 'Stage',
+  };
+  const patch = { section: 'Finance', kind: 'invoices', fields: values };
+  expect((await send(patch)).status).toBe(200);
+  expect(db.rpc.mock.calls[0]?.[0]).toBe('invoice_save');
+  expect(db.rpc.mock.calls[0]?.[1].p_input.items).toEqual([
+    { ...item, quantity: '5' },
+    fixed,
+  ]);
+  for (const fields of [
+    { ...values, line_2_unit_rate: '0' },
+    { ...values, line_1_unit_rate: '-100' },
+    { ...values, due_date: '2026-01-01' },
+  ])
+    expect((await send({ ...patch, fields })).status).toBe(422);
+  db.maybeSingle.mockResolvedValue({ data: { ...header, status: 'issued' } });
+  expect((await send(patch)).status).toBe(403);
+  expect(db.rpc).toHaveBeenCalledTimes(1);
+});
+it('keeps dimensions, machining and omitted panels intact when changing laminate and quantity', async () => {
+  const panel = {
+    item: 'Wardrobe',
+    panel: 'Side',
+    quantity: 1,
+    innerLaminate: 'A',
+    outerLaminate: 'B',
+    matchLaminateSides: false,
+    length: 2000,
+    width: 520,
+    material: 'Ply',
+    machining: [{ operation: 'drill' }],
+  };
+  const document = {
+    projectName: 'Room',
+    customerName: 'Client',
+    contactPhone: '',
+    projectCode: '',
+    siteAddress: '',
+    panels: [panel],
+  };
+  db.maybeSingle.mockResolvedValue({
+    data: { title: 'Room', version: 3, document },
+  });
+  const patch = {
+    section: 'Interior BOQ',
+    kind: 'interior_cutlist_projects',
+    fields: {
+      title: 'Room',
+      customer_name: 'Client',
+      contact_phone: '',
+      project_code: '',
+      site_address: '',
+      panel_1_item: 'Wardrobe',
+      panel_1_panel: 'Side',
+      panel_1_quantity: '3',
+      panel_1_inner_laminate: 'A',
+      panel_1_outer_laminate: 'C',
+    },
+  };
+  expect((await send(patch)).status).toBe(200);
+  expect(db.update.mock.calls[0]?.[0].document.panels).toEqual([
+    { ...panel, outerLaminate: 'C', quantity: 3 },
+  ]);
+  expect(
+    (
+      await send({
+        ...patch,
+        fields: { ...patch.fields, panel_1_quantity: '0' },
+      })
+    ).status,
+  ).toBe(422);
+  expect(
+    (await send({ ...patch, fields: { ...patch.fields, panel_1_length: '1' } }))
+      .status,
+  ).toBe(422);
 });

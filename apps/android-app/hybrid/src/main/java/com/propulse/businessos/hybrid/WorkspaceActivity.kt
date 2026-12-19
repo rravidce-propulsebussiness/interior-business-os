@@ -202,7 +202,7 @@ class WorkspaceActivity : ComponentActivity() {
         }
         card("My offline note","Private to this phone · cleared on sign-out"){note(scope,current)}
         if(section=="WhatsApp")card("Queued replies","Review or remove unsent messages"){pending(scope)}
-        card("Open $section online"){full(module.getString("href"))}
+        val fullPage=module.getString("href")
         fun rows(label:String){
             val unavailable=data.optJSONArray("unavailable") ?: JSONArray()
             if((0 until unavailable.length()).any { unavailable.optString(it)==label })card("Unable to load $label")
@@ -217,6 +217,9 @@ class WorkspaceActivity : ComponentActivity() {
                     val hint=when {
                         pendingFor(edit)!=null -> "Review pending edit"
                         edit.optString("kind")=="websites" -> "Edit site details · draft only"
+                        edit.optString("kind")=="invoices" -> "Edit draft invoice"
+                        edit.optString("kind")=="quotation_revisions" -> "Edit quote dates and notes"
+                        edit.optString("kind")=="interior_cutlist_projects" && edit.getJSONObject("fields").has("customer_name") -> "Edit cutlist"
                         edit.optString("kind").endsWith("_projects") || edit.optString("kind")=="construction_boq_documents" -> "Rename offline"
                         else -> "Edit offline"
                     }
@@ -232,6 +235,7 @@ class WorkspaceActivity : ComponentActivity() {
                 rows(child.getString("label"))
             }
         }
+        card("Open $section online"){full(fullPage)}
     }
     private var edits=JSONObject()
     private fun pendingEdits(refresh:Boolean){
@@ -287,17 +291,84 @@ class WorkspaceActivity : ComponentActivity() {
         form.addView(label(when {
             draft -> "Private cloud draft · no transaction or message will be sent"
             edit.optString("kind")=="websites" -> "Syncs site details to Website Studio. Publish online when ready."
+            edit.optString("kind")=="invoices" -> "Tap a line to edit. Totals and taxes recalculate on sync. This does not issue an invoice."
+            edit.optString("kind")=="quotation_revisions" -> "Changes sync to your quotation draft. The payment plan and terms stay unchanged."
+            edit.optString("kind")=="interior_cutlist_projects" && fields.has("customer_name") -> "Edit project details and the first 30 panels. Review machining before cutting."
             else -> "Changes sync to the business record when online"
         },14f,accent))
         if(conflict)form.addView(label("The cloud copy changed. Compare each field before replacing it.",15f,accent))
-        val inputs=keys.associateWith { key ->
-            form.addView(label(key.replace('_',' ').replaceFirstChar { it.uppercase() },14f).apply { setPadding(0,dp(14),0,0) })
-            if(conflict)form.addView(label("Cloud · "+latest!!.getJSONObject("fields").optString(key),13f,accent))
-            EditText(this).apply {
-                setText(fields.optString(key))
-                setTextColor(ink)
-                minLines=if(key.lowercase() in setOf("notes","details","message","description","content"))3 else 1
-                form.addView(this)
+        val inputs=linkedMapOf<String,EditText>()
+        val grouped=Regex("^(line|panel)_([0-9]+)_(.+)$")
+        val groups=keys.groupBy { key ->
+            val match=grouped.matchEntire(key)
+            if(match==null)"" else match.groupValues[1]+"_"+match.groupValues[2]
+        }
+        val expanded=mutableSetOf<String>()
+        fun display(key:String)=key.replace('_',' ').replaceFirstChar { it.uppercase() }
+        fun renderFields(parent:LinearLayout,groupKeys:List<String>){
+            for(key in groupKeys){
+                val shortKey=grouped.matchEntire(key)?.groupValues?.get(3)?:key
+                parent.addView(label(display(shortKey),14f).apply { setPadding(0,dp(14),0,0) })
+                if(conflict)parent.addView(label("Cloud · "+latest!!.getJSONObject("fields").optString(key),13f,accent))
+                val input=EditText(this).apply {
+                    setTextColor(ink)
+                    if(shortKey in setOf("unit_rate","quantity","discount","validity_days")){
+                        inputType=android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                    }
+                    if(shortKey in setOf("issue_date","due_date","valid_until")){
+                        hint="YYYY-MM-DD"
+                        setOnClickListener {
+                            val seed=runCatching { java.time.LocalDate.parse(text.toString()) }.getOrElse { java.time.LocalDate.now() }
+                            android.app.DatePickerDialog(this@WorkspaceActivity,{ _,year,month,day ->
+                                setText(java.time.LocalDate.of(year,month+1,day).toString())
+                            },seed.year,seed.monthValue-1,seed.dayOfMonth).show()
+                        }
+                    }
+                    setText(fields.optString(key))
+                    minLines=if(shortKey.lowercase().endsWith("notes") || shortKey in setOf("details","message","description","content","terms"))3 else 1
+                }
+                inputs[key]=input
+                parent.addView(input)
+            }
+        }
+        for((group,groupKeys) in groups){
+            if(group.isEmpty()){renderFields(form,groupKeys);continue}
+            val line=group.startsWith("line_")
+            val caption=if(line)fields.optString(group+"_description") else listOf(fields.optString(group+"_item"),fields.optString(group+"_panel")).joinToString(" · ")
+            val toggle=Button(this).apply {
+                isAllCaps=false
+                text=display(group)+" · "+caption.take(72)
+                setTextColor(accent)
+            }
+            val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;visibility=android.view.View.GONE }
+            toggle.setOnClickListener {
+                if(expanded.add(group))renderFields(panel,groupKeys)
+                panel.visibility=if(panel.visibility==android.view.View.GONE)android.view.View.VISIBLE else android.view.View.GONE
+            }
+            form.addView(toggle);form.addView(panel)
+            if(line && fields.has(group+"_quantity")){
+                val amount=label("",14f,accent)
+                fun calculate(){
+                    fun value(suffix:String):java.math.BigDecimal? {
+                        val k=group+"_"+suffix
+                        val raw=inputs[k]?.text?.toString()?:fields.optString(k)
+                        return raw.takeIf { it.matches(Regex("[0-9]{1,18}([.][0-9]{1,6})?")) }?.toBigDecimalOrNull()
+                    }
+                    val qty=value("quantity")
+                    val price=value("unit_rate")
+                    val discount=value("discount")
+                    amount.text=if(qty==null||price==null||discount==null)"Check quantity, rate and discount"
+                        else "Line estimate · "+(qty*price-discount).stripTrailingZeros().toPlainString()+" before tax adjustment"
+                }
+                calculate()
+                form.addView(amount)
+                toggle.setOnClickListener {
+                    if(expanded.add(group)){
+                        renderFields(panel,groupKeys)
+                        groupKeys.forEach { key->inputs[key]?.doAfterTextChanged { calculate() } }
+                    }
+                    panel.visibility=if(panel.visibility==android.view.View.GONE)android.view.View.VISIBLE else android.view.View.GONE
+                }
             }
         }
         val builder=AlertDialog.Builder(this).setTitle(if(draft)"$module draft" else "Edit $module")
@@ -310,12 +381,15 @@ class WorkspaceActivity : ComponentActivity() {
             if(scope!=data.optString("scope") || session!=LocalWork.session(this))return toast("Please refresh your session")
             val updated=JSONObject(edit.toString())
             if(!remove){
-                val values=JSONObject()
-                inputs.forEach { (key,input)->values.put(key,input.text.toString().trim()) }
+                val values=JSONObject(fields.toString())
+                inputs.forEach { (key,input)->values.put(key,input.text.toString()) }
                 if(draft && values.optString(keys.first()).isBlank())return toast("Enter "+keys.first())
                 if(keys.any { values.getString(it).length>4000 })return toast("Maximum 4000 characters per field")
                 updated.put("fields",values)
-                if(conflict)updated.put("version",latest!!.getInt("version"))
+                if(conflict){
+                    if(groups.keys.any { it.isNotEmpty() })return toast("Line items changed. Review the cloud document before reapplying edits.")
+                    updated.put("version",latest!!.getInt("version"))
+                }
             }
             d.getButton(-1).isEnabled=false
             LocalWork.io.execute {
