@@ -301,12 +301,13 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
         if(body.isEmpty() || sending || recipient.isBlank() || sessionScope()!=cacheScope) return
         if(body.length>4096){ status.text="Message is too long"; return }
         val number=recipient
+        val scope=owner
+        if(scope.length!=73){ status.text="Refresh your workspace before sending"; return }
         sending=true
         generation++
         send.isEnabled=false
         text.isEnabled=false
         if(!live){
-            val scope=owner
             status.text="Saving reply…"
             LocalWork.queueIO.execute {
                 val ok=runCatching { LocalWork.add(applicationContext,scope,connection,number,body) }.isSuccess
@@ -324,7 +325,7 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
         }
         status.text="Sending…"
         network.execute {
-            val sent=runCatching { api.reply(number,body) }.getOrDefault(false)
+            val sent=runCatching { api.reply(number,body,scope) }.getOrDefault(false)
             main.post {
                 if(isDestroyed || isFinishing) return@post
                 sending=false
