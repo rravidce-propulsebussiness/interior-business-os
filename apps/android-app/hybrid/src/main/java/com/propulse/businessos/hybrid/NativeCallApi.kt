@@ -44,13 +44,15 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
         return request(url.toString(), null, if (kind == "call") 2500 else 4000)
     }
 
-    fun reply(to: String, body: String): Boolean {
+    fun workspace() = request("$origin/api/mobile/workspace", null, 10000)
+
+    fun reply(to: String, body: String, scope: String? = null): Boolean {
         val data = JSONObject().put("connectionId", connectionId).put("messageType", "text")
             .put("to", "+$to").put("body", body)
-        return request("$origin/api/whatsapp/messages", data, 4000).optBoolean("sent")
+        return request("$origin/api/whatsapp/messages", data, 4000, scope).optBoolean("sent")
     }
 
-    private fun request(target: String, data: JSONObject?, timeout: Int? = null): JSONObject {
+    private fun request(target: String, data: JSONObject?, timeout: Int? = null, scope: String? = null): JSONObject {
         val cookies = CookieManager.getInstance()
         val session = cookies.getCookie(endpoint)
         if (session.isNullOrBlank()) throw Failure(401, "Sign in again")
@@ -64,6 +66,10 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
             connection.setRequestProperty("Origin", origin)
             if (data != null) {
                 connection.requestMethod = "POST"
+                if (scope != null) {
+                    connection.setRequestProperty("X-Workspace-Scope", scope)
+                    connection.setFixedLengthStreamingMode(data.toString().toByteArray().size)
+                }
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.outputStream.use { it.write(data.toString().toByteArray(Charsets.UTF_8)) }

@@ -15,7 +15,11 @@ export async function whatsappContext(permission = 'automation.manage') {
   if (!context) throw new DomainError('FORBIDDEN');
   const { authorization, client } = await serverServices();
   await authorization.requirePermission(context.organizationId, permission);
-  return { organizationId: context.organizationId, client };
+  return {
+    organizationId: context.organizationId,
+    userId: context.userId,
+    client,
+  };
 }
 
 export async function getConnection(organizationId: string, id?: string) {

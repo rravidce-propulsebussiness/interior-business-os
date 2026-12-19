@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
         val path = page.path?.trimEnd('/') ?: return
         if (path == "/login" || path == "/client/login" || path == "/auth/signout") {
             resumePrefs.edit().clear().apply()
+            LocalWork.clear(applicationContext)
             InboxPreview.clear(applicationContext)
         } else if (dashboard(page)) {
             val section = sections.filter { it != "/dashboard" && (path == it || path.startsWith("$it/")) }
@@ -133,6 +134,7 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (web.canGoBack()) web.goBack()
+                else if (!isTaskRoot) finish()
                 else if (!moveTaskToBack(true)) {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
@@ -269,9 +271,10 @@ class MainActivity : ComponentActivity() {
             if (!consumeProviderCallback(intent)) {
                 val notification = if (savedInstanceState == null)
                     BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) else null
-                val section = launchSection()
+                val module = WorkspaceActivity.nextPage.getAndSet(null)
+                val section = module ?: launchSection()
                 val savedNumber = resumePrefs.getString("connection", null)
-                if (notification == null && savedInstanceState == null && section == "/dashboard/whatsapp" && savedNumber != null) {
+                if (module == null && notification == null && savedInstanceState == null && section == "/dashboard/whatsapp" && savedNumber != null) {
                     startActivity(Intent(this, NativeChatsActivity::class.java).putExtra("connection", savedNumber))
                 }
                 web.loadUrl(origin.toString() + (notification ?: section))
