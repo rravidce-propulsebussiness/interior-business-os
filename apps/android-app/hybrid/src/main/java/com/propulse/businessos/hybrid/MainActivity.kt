@@ -258,17 +258,19 @@ class MainActivity : ComponentActivity() {
     private fun startProviderSignIn(uri: Uri) {
         val provider = if (uri.path == "/auth/google") "google" else "propulse"
         val audience = if (uri.getQueryParameter("audience") == "client") "client" else "business"
-        // Keep the entire web flow (including the verifier and session) in a
-        // browser when Android cannot route the native callback to this app.
-        fun browserLogin() {
-            val start = origin.buildUpon().path("/auth/$provider")
-            if (audience == "client") start.appendQueryParameter("audience", "client")
+        fun loginHelp(links: Boolean = false) {
             getSharedPreferences("oauth", MODE_PRIVATE).edit().clear().apply()
-            Toast.makeText(this, "Continue in your browser. Your session will stay there.", Toast.LENGTH_LONG).show()
-            openBrowser(start.build())
+            val dialog = AlertDialog.Builder(this).setTitle("Sign in to the Android app")
+                .setMessage(if (links) "Enable Open supported links for ${origin.host}, then retry sign-in here. Browser sign-in alone cannot enable Android calls."
+                    else "Could not start app sign-in. Retry here or use email and password in the app.")
+                .setNegativeButton("Back", null)
+            if (links) dialog.setPositiveButton("Open settings") { _, _ ->
+                openIntent(Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Uri.parse("package:$packageName")))
+            }
+            dialog.show()
         }
         if (Build.VERSION.SDK_INT >= 31 && !canReceiveAppLinks()) {
-            browserLogin()
+            loginHelp(true)
             return
         }
         val endpoint = origin.toString() + "/auth/android/start"
@@ -314,12 +316,12 @@ class MainActivity : ComponentActivity() {
                                         .putLong("pending", System.currentTimeMillis())
                                         .putString("audience", audience).apply()
                                     openBrowser(target)
-                                } else browserLogin()
+                                } else loginHelp()
                             }
                         }
                     }
                 }.onFailure {
-                    if (!isFinishing && !isDestroyed) browserLogin()
+                    if (!isFinishing && !isDestroyed) loginHelp()
                 }
             }
         }.start()
@@ -376,6 +378,9 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    private fun dashboard(page: Uri): Boolean =
+        page.path == "/dashboard" || page.path?.startsWith("/dashboard/") == true
+
     private fun handleBridge(raw: String, reply: JavaScriptReplyProxy) {
         if (raw.length > 100000) return
         val request = runCatching { JSONObject(raw) }.getOrNull() ?: return
@@ -406,7 +411,7 @@ class MainActivity : ComponentActivity() {
         }
         if (action == "ring_start") {
             val page = Uri.parse(web.url.orEmpty())
-            if (!trusted(page) || page.path?.trimEnd('/') != "/dashboard/whatsapp" || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+            if (!trusted(page) || !dashboard(page) || NativeCallService.snapshot.phase != "idle" || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 respond(JSONObject().put("error", "WhatsApp is not visible"))
                 return
             }
@@ -434,7 +439,18 @@ class MainActivity : ComponentActivity() {
             handleCallCommand(request, action, ::respond)
             return
         }
-        if (action !in setOf("notification_status", "notification_enable", "notification_disable")) {
+        val page = Uri.parse(web.url.orEmpty())
+        if (!trusted(page) || !dashboard(page)) {
+            respond(JSONObject().put("error", "Open the signed-in dashboard"))
+            return
+        }
+        if (action == "notification_settings") {
+            openIntent(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+            respond(JSONObject())
+            return
+        }
+        if (action !in setOf("notification_prepare", "notification_status", "notification_enable", "notification_disable")) {
             respond(JSONObject().put("error", "Unsupported Android action"))
             return
         }
@@ -443,6 +459,14 @@ class MainActivity : ComponentActivity() {
             return
         }
         val prefs = getSharedPreferences("alerts", MODE_PRIVATE)
+        val manager = getSystemService(android.app.NotificationManager::class.java)
+        val notificationsAllowed = manager.areNotificationsEnabled()
+        val setup = action == "notification_prepare"
+        val enabling = action == "notification_enable" || setup
+        if (setup && !prefs.getBoolean("enabled", false) && prefs.getBoolean("asked", false)) {
+            respond(JSONObject().put("configured", true).put("subscribed", false))
+            return
+        }
         fun register() {
             FirebaseMessaging.getInstance().isAutoInitEnabled = true
             FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
@@ -452,7 +476,7 @@ class MainActivity : ComponentActivity() {
                 }
                 val token = task.result
                 val operation = when (action) {
-                    "notification_enable" -> "subscribe"
+                    "notification_enable", "notification_prepare" -> "subscribe"
                     "notification_disable" -> "unsubscribe"
                     else -> if (prefs.getBoolean("enabled", false)) "subscribe" else "status"
                 }
@@ -473,14 +497,23 @@ class MainActivity : ComponentActivity() {
                             if (!cookie.isNullOrBlank()) connection.setRequestProperty("Cookie", cookie)
                             connection.outputStream.use { it.write(JSONObject().put("action", operation).put("token", token).toString().toByteArray(Charsets.UTF_8)) }
                             val status = connection.responseCode
-                            if (status !in 200..299) error("Device registration failed ($status)")
+                            if (status !in 200..299) return@runCatching JSONObject().put("error",
+                                when (status) {
+                                    401, 403 -> "Sign in again in the Android app ($status)"
+                                    503 -> "Android push is unavailable on the server (503)"
+                                    else -> "Device registration failed ($status)"
+                                })
                             JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
                         } finally { connection.disconnect() }
                     }.getOrElse { JSONObject().put("error", "Device registration failed. Check server configuration and sign-in.") }
                     runOnUiThread {
                         if (action == "notification_disable") {
                             disableLocalAlerts()
+                            prefs.edit().putBoolean("asked", true).apply()
                         } else if (result.optBoolean("subscribed")) {
+                            val channel = manager.getNotificationChannel(BusinessMessagingService.CALLS)
+                            if (channel == null || channel.sound == null || channel.importance < android.app.NotificationManager.IMPORTANCE_DEFAULT)
+                                result.put("warning", "Turn on sound for Incoming WhatsApp calls in Android settings.")
                             prefs.edit().putBoolean("enabled", true).putString("registered_token", token).apply()
                         }
                         respond(result)
@@ -488,15 +521,22 @@ class MainActivity : ComponentActivity() {
                 }.start()
             }
         }
-        val notificationsAllowed = getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()
         if (action == "notification_status" && (!notificationsAllowed || !prefs.getBoolean("enabled", false))) {
             respond(JSONObject().put("configured", true).put("subscribed", false))
-        } else if (action == "notification_enable" && Build.VERSION.SDK_INT >= 33 &&
+        } else if (enabling && Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (notificationPermissionReply != null) {
+                respond(JSONObject().put("error", "Notification permission request in progress"))
+                return
+            }
+            prefs.edit().putBoolean("asked", true).apply()
             notificationPermissionReply = { granted ->
-                if (granted) register() else respond(JSONObject().put("error", "Notification permission denied"))
+                if (granted && web.url == page.toString()) register()
+                else respond(JSONObject().put("error", "Allow notifications in Android settings and retry"))
             }
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
+        } else if (enabling && !notificationsAllowed) {
+            respond(JSONObject().put("error", "Allow notifications in Android settings and retry"))
         } else register()
     }
 

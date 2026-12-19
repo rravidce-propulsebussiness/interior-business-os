@@ -1,3 +1,4 @@
+import { WhatsAppAlerts } from './whatsapp-alerts';
 import type { ReactNode } from 'react';
 import { activeOrganization } from '@business-os/auth/server';
 import { DomainError } from '@business-os/shared';
@@ -56,6 +57,15 @@ export default async function DashboardLayout({
           }}
         />
       )}
+      {context &&
+        canAccess(context, {
+          organizationId: context.organizationId,
+          permission: 'automation.manage',
+        }) && (
+          <WhatsAppAlerts
+            key={`alerts-${context.organizationId}-${context.userId}`}
+          />
+        )}
       <div className="dashboard-visual-root">{children}</div>
     </CompanyNavigationProvider>
   );
