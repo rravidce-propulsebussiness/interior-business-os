@@ -138,7 +138,10 @@ export async function POST(request: Request) {
         { message: 'Enter a valid recipient and approved template.' },
         { status: 400, headers: privateHeaders },
       );
-    const { organizationId, client } = await whatsappContext();
+    const { organizationId, client, userId } = await whatsappContext();
+    const expected = request.headers.get('X-Workspace-Scope');
+    if (expected !== null && expected !== userId + ':' + organizationId)
+      return Response.json({}, { status: 403, headers: privateHeaders });
     const connection = await getConnection(
       organizationId,
       parsed.data.connectionId,

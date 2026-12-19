@@ -57,7 +57,14 @@ export async function GET(request: Request) {
       }
       return Response.json(data, { headers: privateHeaders });
     }
-    return Response.json(result.data ?? {}, { headers: privateHeaders });
+    return Response.json(
+      {
+        ...(result.data as object),
+        mobileScope:
+          services.context.userId + ':' + services.context.organizationId,
+      },
+      { headers: privateHeaders },
+    );
   } catch (error) {
     const failure = safeFailure(error);
     return Response.json(failure, {

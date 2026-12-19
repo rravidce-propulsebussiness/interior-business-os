@@ -34,6 +34,7 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
     private var generation = 0
     private var sequence = 0
     private var live = false
+    private var owner = ""
     private var sending = false
     private var visible = false
     private var rendered = ""
@@ -127,6 +128,8 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
         generation++
         val ticket=generation
         live=false
+        owner=""
+        send.text="Send"
         rendered=""
         list.removeAllViews()
         title.text=if(number.isEmpty()) "Chats" else "+$number"
@@ -139,7 +142,11 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
         if(cacheScope.isNotBlank()) InboxPreview.access(applicationContext,cacheScope,null) { result ->
             main.post {
                 if(!isDestroyed && !isFinishing && generation==ticket && !live && sessionScope()==cacheScope)
-                    result.optJSONObject("preview")?.let { render(it); status.text="Saved on device · syncing" }
+                    result.optJSONObject("preview")?.let { render(it)
+                        owner=it.optString("mobileScope")
+                        send.text="Queue"
+                        send.isEnabled=owner.length==73
+                        status.text="Saved · queued replies send when connected" }
             }
         }
         if(visible) load()
@@ -164,6 +171,8 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
                         return@onSuccess
                     }
                     live=true
+                    owner=result.optString("mobileScope")
+                    send.text="Send"
                     render(result)
                     status.text=if(number.isEmpty()) "Recent chats  ·  Tap to refresh" else "+$number"
                     send.isEnabled=true
@@ -178,7 +187,7 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
                                 .put("unread",row.optBoolean("unread")).put("last_message",row.optString("last_message").take(140))
                                 .put("body",row.optString("body").take(800)).put("type",row.optString("type")))
                         }
-                        val snapshot=JSONObject().put("rows",saved).put("contact",result.optJSONObject("contact"))
+                        val snapshot=JSONObject().put("mobileScope",owner).put("rows",saved).put("contact",result.optJSONObject("contact"))
                         InboxPreview.access(applicationContext,cacheScope,snapshot.toString()) {}
                     }
                 }.onFailure { error ->
@@ -192,7 +201,12 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
                         status.text="Open Full app to sign in again"
                         return@post
                     }
-                    status.text="Could not sync · tap to retry"
+                    if(error is java.io.IOException && owner.length==73 && sessionScope()==cacheScope && cacheScope.isNotBlank()){
+                        live=false
+                        send.text="Queue"
+                        send.isEnabled=true
+                        status.text="Offline · queued replies send when connected"
+                    }else status.text="Could not sync · tap to retry"
                 }
                 main.postDelayed(refresh, 6000L)
             }
@@ -246,13 +260,30 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
     }
     private fun sendReply() {
         val body=text.text.toString().trim()
-        if(body.isEmpty() || sending || !live || recipient.isBlank()) return
+        if(body.isEmpty() || sending || recipient.isBlank() || sessionScope()!=cacheScope) return
         if(body.length>4096){ status.text="Message is too long"; return }
         val number=recipient
         sending=true
         generation++
         send.isEnabled=false
         text.isEnabled=false
+        if(!live){
+            val scope=owner
+            status.text="Saving reply…"
+            LocalWork.io.execute {
+                val ok=runCatching { LocalWork.add(applicationContext,scope,connection,number,body) }.isSuccess
+                main.post {
+                    if(isDestroyed || isFinishing)return@post
+                    sending=false
+                    text.isEnabled=true
+                    send.isEnabled=true
+                    if(ok)text.setText("")
+                    status.text=if(ok)"Queued · review in WhatsApp on Home" else "Could not queue reply"
+                    main.postDelayed(refresh,6000L)
+                }
+            }
+            return
+        }
         status.text="Sending…"
         network.execute {
             val sent=runCatching { api.reply(number,body) }.getOrDefault(false)

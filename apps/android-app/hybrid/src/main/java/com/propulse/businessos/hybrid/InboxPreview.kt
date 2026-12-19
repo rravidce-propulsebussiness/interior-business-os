@@ -17,7 +17,7 @@ internal object InboxPreview {
     private const val ALIAS = "business_os_inbox_v1"
     private val worker = Executors.newSingleThreadExecutor()
 
-    private fun key(): SecretKey {
+    @Synchronized internal fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
         val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
