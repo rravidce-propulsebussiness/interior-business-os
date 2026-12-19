@@ -26,6 +26,8 @@
         <receiver android:name=".ReplyReceiver" android:exported="false"/>
         <receiver android:name=".SilenceReceiver" android:exported="false"/>
         <service android:name=".IncomingRingService" android:exported="false" android:foregroundServiceType="shortService"/>
+        <activity android:name=".NativeChatsActivity" android:exported="false" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden"/>
+        <activity android:name=".ActiveCallActivity" android:exported="false" android:launchMode="singleTop"/>
         <activity android:name=".CallActionActivity" android:exported="false" android:excludeFromRecents="true"/>
         <service android:name=".NativeCallService" android:exported="false" android:foregroundServiceType="microphone"/>
         <service android:name=".BusinessMessagingService" android:exported="false">

@@ -27,7 +27,8 @@ import java.util.concurrent.TimeUnit
  */
 class NativeCallService : Service() {
     private val worker = Executors.newSingleThreadScheduledExecutor()
-    private var media: NativeCallMedia? = null
+    @Volatile private var held = false
+    @Volatile private var media: NativeCallMedia? = null
     private var telecom: NativeTelecomCall? = null
     private var systemMuted = false
     private var userMuted = false
@@ -89,6 +90,13 @@ class NativeCallService : Service() {
                     applyMute()
                 }
             }
+            HOLD -> worker.execute {
+                if (!finishing && snapshot.phase == "connected") {
+                    val target = !held
+                    if (telecom?.hold(target) == true) setHeld(target)
+                    else updatePhase("connected", "Android could not switch calls")
+                }
+            }
             SPEAKER -> worker.execute {
                 if (!finishing && media != null) {
                     val target = !snapshot.speaker
@@ -102,17 +110,15 @@ class NativeCallService : Service() {
     }
 
     private fun notification(): android.app.Notification {
-        val open = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra("notification_path", "/dashboard/whatsapp?tab=calling&connectionId=" + snapshot.connection)
-        }
+        val open = Intent(this, ActiveCallActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
         val content = PendingIntent.getActivity(this, 791, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val end = PendingIntent.getService(this, 792, Intent(this, NativeCallService::class.java).setAction(END),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle("WhatsApp voice call")
-            .setContentText(if (snapshot.phase == "connected") "Call in progress" else "Connecting call")
+            .setContentText(if (held) "On hold" else if (snapshot.phase == "connected") "Call in progress" else "Connecting call")
             .setContentIntent(content)
             .setStyle(NotificationCompat.CallStyle.forOngoingCall(Person.Builder().setName("Business OS call").build(), end))
             .setOngoing(true).setOnlyAlertOnce(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -131,12 +137,21 @@ class NativeCallService : Service() {
         snapshot = snapshot.copy(muted = muted)
     }
 
+    @Synchronized private fun setHeld(value: Boolean) {
+        if (finishing || held == value) return
+        held = value
+        media?.hold(value)
+        snapshot = snapshot.copy(held = value, message = if (value) "On hold" else "Call resumed")
+        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification()) }
+    }
+
     private fun openTelecom(inbound: Boolean) {
         val integration = NativeTelecomCall(this, inbound,
             onEnd = {
                 ending = true
                 if (!finishing) runCatching { worker.execute { terminate("Call ended by Android") } }
             },
+            onHold = ::setHeld,
             onMute = { muted ->
                 if (!finishing) runCatching { worker.execute {
                     systemMuted = muted
@@ -205,6 +220,7 @@ class NativeCallService : Service() {
                 check(!ending)
                 val peer = NativeCallMedia(this, ice)
                 media = peer
+                peer.hold(held)
                 applyMute()
                 val sdp = peer.answer(match.getJSONObject("session").getString("sdp"))
                 check(!ending)
@@ -221,6 +237,7 @@ class NativeCallService : Service() {
                 check(!ending)
                 val peer = NativeCallMedia(this, ice)
                 media = peer
+                peer.hold(held)
                 applyMute()
                 val sdp = peer.offer()
                 check(!ending)
@@ -278,7 +295,7 @@ class NativeCallService : Service() {
                     }
                 }
             }
-            if (answerApplied && peer.connected && snapshot.phase != "connected") {
+            if (!held && answerApplied && peer.connected && snapshot.phase != "connected") {
                 try {
                     telecom?.active()
                     updatePhase("connected", "Call connected")
@@ -351,15 +368,16 @@ class NativeCallService : Service() {
 
     internal data class Snapshot(
         val phase: String = "idle", val connection: String = "",
-        val muted: Boolean = false, val speaker: Boolean = false, val message: String = ""
+        val held: Boolean = false, val muted: Boolean = false, val speaker: Boolean = false, val message: String = ""
     ) {
         fun json() = JSONObject().put("phase", phase).put("connectionId", connection)
-            .put("muted", muted).put("speaker", speaker).put("message", message)
+            .put("held", held).put("muted", muted).put("speaker", speaker).put("message", message)
     }
 
     companion object {
         private const val START = "com.propulse.businessos.START_CALL"
         private const val END = "com.propulse.businessos.END_CALL"
+        private const val HOLD = "com.propulse.businessos.HOLD_CALL"
         private const val MUTE = "com.propulse.businessos.MUTE_CALL"
         private const val SPEAKER = "com.propulse.businessos.SPEAKER_CALL"
         private const val CHANNEL = "business_os_ongoing_calls"
@@ -385,6 +403,7 @@ class NativeCallService : Service() {
             if (snapshot.phase != "idle") {
                 val operation = when (action) {
                     "native_call_end" -> END
+                    "native_call_hold" -> HOLD
                     "native_call_mute" -> MUTE
                     "native_call_speaker" -> SPEAKER
                     else -> return snapshot.json()

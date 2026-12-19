@@ -875,6 +875,15 @@ export function WhatsAppHub({
             onClick={() => {
               setTab(id as Tab);
               setNotice('');
+              if (
+                id === 'inbox' &&
+                hasAndroidBridge() &&
+                connectionId &&
+                !callInProgress
+              )
+                void androidCommand('open_chats', { connectionId }).catch(
+                  () => undefined,
+                );
             }}
           >
             <NavIcon kind={icon ?? 'message'} />

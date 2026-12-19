@@ -28,6 +28,7 @@ internal class NativeTelecomCall(
     context: Context,
     private val inbound: Boolean,
     private val onEnd: () -> Unit,
+    private val onHold: (Boolean) -> Unit,
     private val onMute: (Boolean) -> Unit,
     private val onSpeaker: (Boolean) -> Unit,
 ) : AutoCloseable {
@@ -47,7 +48,7 @@ internal class NativeTelecomCall(
             direction = if (inbound) CallAttributesCompat.DIRECTION_INCOMING
                 else CallAttributesCompat.DIRECTION_OUTGOING,
             callType = CallAttributesCompat.CALL_TYPE_AUDIO_CALL,
-            callCapabilities = 0,
+            callCapabilities = CallAttributesCompat.SUPPORTS_SET_INACTIVE,
         )
         scope.launch {
             try {
@@ -61,12 +62,8 @@ internal class NativeTelecomCall(
                         systemAnswered = true
                     },
                     onDisconnect = { if (!closed) onEnd() },
-                    onSetActive = { check(!closed) },
-                    onSetInactive = {
-                        // No hold capability is advertised; end safely if the
-                        // platform nevertheless removes this call from active use.
-                        if (!closed) onEnd()
-                    },
+                    onSetActive = { check(!closed); onHold(false) },
+                    onSetInactive = { check(!closed); onHold(true) },
                 ) {
                     val current = this
                     control = current
@@ -108,6 +105,15 @@ internal class NativeTelecomCall(
         }
         check(result is CallControlResult.Success) { "Android Telecom could not activate the call" }
         systemAnswered = true
+    }
+
+    fun hold(held: Boolean): Boolean {
+        val call = control ?: return false
+        return runCatching {
+            runBlocking { withTimeout(4_000) {
+                if (held) call.setInactive() else call.setActive()
+            } } is CallControlResult.Success
+        }.getOrDefault(false)
     }
 
     fun speaker(on: Boolean): Boolean {

@@ -60,6 +60,31 @@ class MainActivity : ComponentActivity() {
         uri.host.equals(origin.host, ignoreCase = true) &&
         (uri.port == -1 || uri.port == 443) && uri.userInfo == null
 
+    // Remember only section names. Never restore OAuth codes, query strings,
+    // customer identifiers, unsaved forms or a previous incoming call.
+    private val sections = setOf("/dashboard", "/dashboard/whatsapp", "/dashboard/projects",
+        "/dashboard/finance", "/dashboard/crm/leads", "/dashboard/quotations",
+        "/dashboard/company/team", "/dashboard/notifications")
+    private val resumePrefs by lazy { getSharedPreferences("workspace_resume", MODE_PRIVATE) }
+
+    private fun rememberPage(url: String) {
+        val page = Uri.parse(url)
+        if (!trusted(page)) return
+        val path = page.path?.trimEnd('/') ?: return
+        if (path == "/login" || path == "/client/login" || path == "/auth/signout") {
+            resumePrefs.edit().clear().apply()
+            InboxPreview.clear(applicationContext)
+        } else if (dashboard(page)) {
+            val section = sections.filter { it != "/dashboard" && (path == it || path.startsWith("$it/")) }
+                .maxByOrNull { it.length } ?: "/dashboard"
+            if (resumePrefs.getString("section", null) != section)
+                resumePrefs.edit().putString("section", section).apply()
+        }
+    }
+
+    private fun launchSection(): String =
+        resumePrefs.getString("section", null)?.takeIf { it in sections } ?: "/dashboard"
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         origin = Uri.parse(getString(R.string.business_os_origin))
@@ -107,7 +132,8 @@ class MainActivity : ComponentActivity() {
         setContentView(root)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (web.canGoBack()) web.goBack() else {
+                if (web.canGoBack()) web.goBack()
+                else if (!moveTaskToBack(true)) {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
                     isEnabled = true
@@ -157,7 +183,11 @@ class MainActivity : ComponentActivity() {
                 progress.visibility = View.VISIBLE
                 errorPanel.visibility = View.GONE
             }
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                rememberPage(url)
+            }
             override fun onPageFinished(view: WebView, url: String) {
+                rememberPage(url)
                 progress.visibility = View.GONE
                 CookieManager.getInstance().flush()
                 if (trusted(Uri.parse(url)) && Uri.parse(url).path == "/login") {
@@ -236,7 +266,16 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
-            if (!consumeProviderCallback(intent)) web.loadUrl(origin.toString() + (BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) ?: "/dashboard"))
+            if (!consumeProviderCallback(intent)) {
+                val notification = if (savedInstanceState == null)
+                    BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) else null
+                val section = launchSection()
+                val savedNumber = resumePrefs.getString("connection", null)
+                if (notification == null && savedInstanceState == null && section == "/dashboard/whatsapp" && savedNumber != null) {
+                    startActivity(Intent(this, NativeChatsActivity::class.java).putExtra("connection", savedNumber))
+                }
+                web.loadUrl(origin.toString() + (notification ?: section))
+            }
         }
     }
 
@@ -244,6 +283,9 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (consumeProviderCallback(intent)) return
+        if (intent.action == Intent.ACTION_MAIN) return
+        if (intent.getBooleanExtra("return_to_inbox", false) &&
+            web.url?.contains("/dashboard/whatsapp") == true) return
         BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path"))?.let {
             if (NativeCallService.snapshot.phase != "idle" && web.url?.contains("/dashboard/whatsapp") == true) return
             // Do not interrupt a live WebRTC call by replacing its page.
@@ -391,14 +433,29 @@ class MainActivity : ComponentActivity() {
             runCatching { reply.postMessage(data.put("id", id).toString()) }
         }
         val action = request.optString("action")
-        if (action == "inbox_read" || action == "inbox_save") {
+        if (action == "open_chats") {
+            val page = Uri.parse(web.url.orEmpty())
+            val connection = request.optString("connectionId")
+            if (!trusted(page) || !dashboard(page) || !connection.matches(Regex("[a-fA-F0-9-]{36}"))) {
+                respond(JSONObject().put("error", "Open WhatsApp first"))
+                return
+            }
+            resumePrefs.edit().putString("connection", connection).apply()
+            startActivity(Intent(this, NativeChatsActivity::class.java).putExtra("connection", connection))
+            respond(JSONObject())
+            return
+        }
+        if (action in setOf("inbox_read", "inbox_save")) {
             val page = Uri.parse(web.url.orEmpty())
             if (!trusted(page) || page.path?.trimEnd('/') != "/dashboard/whatsapp") {
                 respond(JSONObject())
                 return
             }
-            InboxPreview.access(applicationContext, request.optString("scope"),
-                if (action == "inbox_save") request.optJSONObject("preview")?.toString() ?: "{}" else null) { result ->
+            val connection = request.optString("scope").takeLast(36)
+            if (action == "inbox_save" && connection.matches(Regex("[a-fA-F0-9-]{36}")))
+                resumePrefs.edit().putString("connection", connection).apply()
+            InboxPreview.access(applicationContext, action.substringBefore('_') + ":" + request.optString("scope"),
+                if (action.endsWith("_save")) request.optJSONObject("preview")?.toString() ?: "{}" else null) { result ->
                 runOnUiThread {
                     if (!isDestroyed && web.url == page.toString()) respond(result)
                 }
@@ -571,7 +628,9 @@ class MainActivity : ComponentActivity() {
             }
             respond(runCatching {
                 NativeCallService.begin(this, request.getString("connectionId"),
-                    request.getString("recipient"), action == "native_call_answer")
+                    request.getString("recipient"), action == "native_call_answer").also {
+                    startActivity(Intent(this, ActiveCallActivity::class.java))
+                }
             }.getOrElse { JSONObject().put("error", it.message ?: "Could not start native call") })
         }
         if (missing.isEmpty()) begin()
