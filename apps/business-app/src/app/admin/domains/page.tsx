@@ -53,7 +53,7 @@ export default async function DomainManagement() {
         </div>
         <Link
           className="os-action os-domain-top-action"
-          href="/dashboard/plans"
+          href="/admin/plans"
         >
           <OsIcon name="crown" size={18} />
           Membership plans
