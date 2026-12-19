@@ -25,26 +25,32 @@ internal object LocalWork {
     private fun folder(c: Context) = File(c.noBackupFilesDir,"workspace")
     private fun file(c: Context,id: String) =
         AtomicFile(File(if (id=="queue") c.noBackupFilesDir else folder(c),digest(id)))
+    fun forget(c:Context,id:String)=file(c,id).delete()
     fun clear(c: Context) {
+        c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().apply()
+        java.io.File(c.cacheDir,"chat-view").deleteRecursively()
         c.getSystemService(JobScheduler::class.java).cancel(7284)
         c.getSystemService(JobScheduler::class.java).cancel(7285)
         io.execute { folder(c).deleteRecursively() }
         queueIO.execute { file(c,"queue").delete() }
     }
-    fun read(c: Context,id: String): JSONObject {
+    fun read(c:Context,id:String): JSONObject =
+        bytes(c,id)?.let { JSONObject(String(it,Charsets.UTF_8)) } ?: JSONObject()
+    fun bytes(c: Context,id: String): ByteArray? {
         val f = file(c,id)
-        if (!f.baseFile.exists()) return JSONObject()
+        if (!f.baseFile.exists()) return null
         val bytes = f.readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE,InboxPreview.key(),GCMParameterSpec(128,bytes,0,12))
         cipher.updateAAD(id.toByteArray())
-        return JSONObject(String(cipher.doFinal(bytes,12,bytes.size-12),Charsets.UTF_8))
+        return cipher.doFinal(bytes,12,bytes.size-12)
     }
-    fun save(c: Context,id: String,value: JSONObject) {
+    fun save(c: Context,id: String,value: JSONObject) = saveBytes(c,id,value.toString().toByteArray())
+    fun saveBytes(c:Context,id:String,value:ByteArray) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE,InboxPreview.key())
         cipher.updateAAD(id.toByteArray())
-        val bytes = cipher.iv + cipher.doFinal(value.toString().toByteArray())
+        val bytes = cipher.iv + cipher.doFinal(value)
         val f = file(c,id)
         val out = f.startWrite()
         try {
@@ -68,6 +74,7 @@ internal object LocalWork {
             .put("body",body).put("created",System.currentTimeMillis()).put("id",java.util.UUID.randomUUID().toString()))
         store(c,rows)
         schedule(c)
+        ReplyPump.kick(c)
     }
 }
 
@@ -76,42 +83,10 @@ class ReplyJob : JobService() {
     override fun onStopJob(params: JobParameters): Boolean { current=null;return true }
     override fun onStartJob(params: JobParameters): Boolean {
         current=params
-        LocalWork.queueIO.execute {
-            val retry=runCatching { drain(params) }.getOrDefault(true)
-            if(current===params) jobFinished(params,retry)
+        ReplyPump.worker.execute {
+            val retry=runCatching { ReplyPump.drain(this){current===params} }.getOrDefault(true)
+            if(current===params)jobFinished(params,retry)
         }
         return true
-    }
-    private fun drain(params: JobParameters): Boolean {
-        val rows=LocalWork.queue(this)
-        if(rows.length()==0) return false
-        val scope=NativeCallApi(this,"").workspace().getString("scope")
-        val blocked=mutableSetOf<String>()
-        var i=0
-        while(i<rows.length() && current===params) {
-            val row=rows.getJSONObject(i)
-            val key=row.getString("line")+":"+row.getString("to")
-            if(row.getString("scope")!=scope || key in blocked){ i++;continue }
-            val expired=System.currentTimeMillis()-row.getLong("created") !in 0L..86400000L
-            if(row.optBoolean("check") || expired) {
-                row.put("check",true)
-                LocalWork.store(this,rows)
-                blocked.add(key);i++;continue
-            }
-            // Persist before the POST. A timeout or process death must never cause a duplicate.
-            row.put("check",true)
-            LocalWork.store(this,rows)
-            val ok=runCatching {
-                NativeCallApi(this,row.getString("line")).reply(row.getString("to"),row.getString("body"),scope)
-            }.getOrDefault(false)
-            if(ok) {
-                rows.remove(i)
-                LocalWork.store(this,rows)
-                // Release the queue between deliveries for cancellation and sign-out.
-                return (0 until rows.length()).any { rows.getJSONObject(it).getString("scope")==scope }
-            }
-            else { blocked.add(key);i++ }
-        }
-        return false
     }
 }

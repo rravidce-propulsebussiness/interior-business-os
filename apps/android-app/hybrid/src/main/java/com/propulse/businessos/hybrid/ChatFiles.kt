@@ -1,0 +1,80 @@
+package com.propulse.businessos.hybrid
+
+import android.content.Context
+import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.Executors
+
+internal object ChatFiles {
+    data class Download(val bytes:ByteArray,val type:String,val backed:Boolean)
+    val worker=Executors.newSingleThreadExecutor()
+    private val main=Handler(Looper.getMainLooper())
+    private val pending=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    fun scope(c:Context):String {
+        val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
+        val session=LocalWork.session(c)
+        if(session.isEmpty()||session!=prefs.getString("session",null))return ""
+        return prefs.getString("scope","").orEmpty()
+    }
+    fun bind(c:Context,owner:String) {
+        if(owner.length!=73)return
+        val session=LocalWork.session(c)
+        if(session.isEmpty())return
+        c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit()
+            .putString("scope",owner).putString("session",session).apply()
+    }
+    fun key(scope:String,line:String,id:String)="attachment:$scope:$line:$id"
+    fun label(c:Context,key:String):String {
+        val meta=LocalWork.read(c,key)
+        return when{
+            meta.optBoolean("removed")->"Restore from cloud"
+            meta.optBoolean("backed")->"Open · phone and cloud"
+            meta.has("mime")->"Open · on phone"
+            else->"Download"
+        }
+    }
+    fun remove(c:Context,key:String){
+        val meta=LocalWork.read(c,key)
+        require(meta.optBoolean("backed"))
+        LocalWork.forget(c,"data:$key")
+        LocalWork.save(c,key,meta.put("removed",true))
+    }
+    fun fetch(c:Context,owner:String,line:String,id:String,name:String,open:Boolean,done:(Result<Intent?>)->Unit){
+        val key=key(owner,line,id)
+        if(!open && !pending.add(key))return
+        worker.execute {
+            val result=runCatching {
+                require(scope(c)==owner)
+                var meta=LocalWork.read(c,key)
+                if(!open && (meta.optBoolean("removed")||meta.optBoolean("backed")))return@runCatching null
+                var bytes=if(open)LocalWork.bytes(c,"data:$key")else null
+                if(bytes==null){
+                    if(!open && meta.has("mime"))return@runCatching null
+                    val file=NativeCallApi(c,line).download(owner,id)
+                    require(scope(c)==owner)
+                    LocalWork.saveBytes(c,"data:$key",file.bytes)
+                    meta=JSONObject().put("mime",file.type).put("backed",file.backed)
+                    LocalWork.save(c,key,meta)
+                    bytes=file.bytes
+                }
+                if(!open)return@runCatching null
+                val type=meta.getString("mime")
+                val ext=MimeTypeMap.getSingleton().getExtensionFromMimeType(type)?.takeIf{it.matches(Regex("[a-zA-Z0-9]{1,10}"))} ?: "bin"
+                val dir=File(c.cacheDir,"chat-view").apply{mkdirs()}
+                val base=name.substringBeforeLast('.').replace(Regex("[^a-zA-Z0-9 _-]"),"_").take(55).ifBlank{"Document"}
+                val temp=File.createTempFile("OS-$base-","."+ext,dir)
+                temp.writeBytes(bytes)
+                val uri=FileProvider.getUriForFile(c,c.packageName+".chatfiles",temp)
+                main.postDelayed({temp.delete()},300000)
+                Intent(Intent.ACTION_VIEW).setDataAndType(uri,type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            if(!open)pending.remove(key)
+            main.post{done(result)}
+        }
+    }
+}
