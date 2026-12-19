@@ -1,3 +1,7 @@
+import {
+  projectAddressFields,
+  projectPatch,
+} from '../../../../lib/mobile-address';
 import { createQuotationRepository } from '@business-os/database/quotations';
 import { quotationCommandSchema } from '@business-os/core/commercial';
 import {
@@ -123,7 +127,11 @@ export async function POST(request: Request) {
       return reply(403);
     const valid = spec.schema.safeParse(fields);
     if (!valid.success) return reply(422);
-    const changes: Record<string, string> = valid.data;
+    const changes: Record<string, string> = Object.fromEntries(
+      Object.entries(valid.data).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string',
+      ),
+    );
     if (entity === 'quotation_revisions') {
       const read = await client
         .from(entity)
@@ -221,7 +229,9 @@ export async function POST(request: Request) {
     const selection =
       (entity === 'interior_cutlist_projects'
         ? 'title'
-        : Object.keys(changes).join(',')) +
+        : entity === 'projects'
+          ? 'name,notes,site_address'
+          : Object.keys(changes).join(',')) +
       ',version' +
       (entity === 'leads'
         ? ',lifecycle'
@@ -257,7 +267,9 @@ export async function POST(request: Request) {
         ? cutlistFields(String(row.title), row.document)
         : entity === 'organization_quotation_settings'
           ? { ...row, validity_days: String(row.validity_days) }
-          : row;
+          : entity === 'projects'
+            ? { ...row, ...projectAddressFields(row.site_address) }
+            : row;
     if (sameFields(previous, changes)) return reply(200);
     if (row.version !== version) return reply(409);
     if (
@@ -292,9 +304,12 @@ export async function POST(request: Request) {
         ? failure(result.error.code)
         : reply(result.data ? 200 : 409);
     }
-    const patch = Object.fromEntries(
-      Object.entries(changes).filter(([k, v]) => (row[k] ?? '') !== v),
-    );
+    const patch =
+      entity === 'projects'
+        ? projectPatch(row, changes)
+        : Object.fromEntries(
+            Object.entries(changes).filter(([k, v]) => (row[k] ?? '') !== v),
+          );
     const result = await client.rpc(
       entity === 'leads'
         ? 'crm_save'

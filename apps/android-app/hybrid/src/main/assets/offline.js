@@ -5,7 +5,7 @@
   // An unvalidated Wi-Fi connection can still report onLine=true.
   let validated;
   let dirty = false;
-  const online = () => validated ?? navigator.onLine;
+  const online = () => validated !== false && navigator.onLine;
   window.__businessNetwork = (value) => {
     validated = value === true;
   };
@@ -25,24 +25,31 @@
     location.reload();
   };
 
+  let generation = 0;
+  const changed = () => {
+    generation++;
+    dirty = true;
+  };
+  document.addEventListener('input', changed, true);
+  document.addEventListener('change', changed, true);
+  document.addEventListener('submit', changed, true);
   const records = window.BusinessRecordQueue;
   if (records) {
     const waiting = new Map();
     const page = crypto.randomUUID();
     let sequence = 0;
-    const changed = () => { dirty = true; };
-    document.addEventListener('input', changed, true);
-    document.addEventListener('change', changed, true);
-    document.addEventListener('submit', changed, true);
     records.onmessage = (event) => {
       const result = JSON.parse(event.data);
       waiting.get(result.id)?.(result);
     };
+    window.businessPhoneOffline = () => !online();
     window.businessPhoneEdit = (change) => {
       if (online()) return null;
+      const atSave = generation;
       const id = page + '-' + ++sequence;
       return new Promise((resolve) => {
         const finish = (result) => {
+          if (result.queued && generation === atSave) dirty = false;
           clearTimeout(timer);
           waiting.delete(id);
           resolve(result);

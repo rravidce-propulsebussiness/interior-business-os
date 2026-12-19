@@ -130,7 +130,9 @@ export const editors = {
     schema: z
       .object({
         name,
-        site_address: z.string().trim().max(500),
+        site_address: z.string().trim().max(200),
+        city: z.string().trim().max(200).optional(),
+        region: z.string().trim().max(200).optional(),
         notes: details,
       })
       .strict(),

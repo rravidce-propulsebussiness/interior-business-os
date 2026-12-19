@@ -427,6 +427,7 @@ export default async function LeadDetail({
                 <MasterForm
                   title="Save customer details"
                   submitAction={saveCrm.bind(null, 'leads')}
+                  offlineKind={{ kind: 'leads', id, version: l.version }}
                   initial={editing}
                   fields={[
                     ...leadFields(choices, true).filter(

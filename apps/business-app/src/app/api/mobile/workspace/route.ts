@@ -1,3 +1,4 @@
+import { projectAddressFields } from '../../../../lib/mobile-address';
 import {
   invoiceFields,
   invoiceLineColumns,
@@ -151,11 +152,14 @@ export async function GET() {
         (r) => ({
           ...edit('projects', r, {
             name: r.name,
-            site_address: r.site_address,
+            ...projectAddressFields(r.site_address),
             notes: r.notes,
           }),
           title: line(r.name, r.code),
-          detail: line(r.status, r.site_address),
+          detail: line(
+            r.status,
+            ...Object.values(projectAddressFields(r.site_address)),
+          ),
         }),
       ),
       read(
