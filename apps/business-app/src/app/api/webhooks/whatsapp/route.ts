@@ -281,8 +281,7 @@ export async function POST(request: Request) {
               p_wa_id: waId,
               p_action: 'opt_out',
             });
-            if (contact.error)
-              throw new Error('WHATSAPP_CONTACT_STATE_FAILED');
+            if (contact.error) throw new Error('WHATSAPP_CONTACT_STATE_FAILED');
             continue;
           }
           if (normalized === 'START') {
@@ -292,8 +291,7 @@ export async function POST(request: Request) {
               p_wa_id: waId,
               p_action: 'opt_in',
             });
-            if (contact.error)
-              throw new Error('WHATSAPP_CONTACT_STATE_FAILED');
+            if (contact.error) throw new Error('WHATSAPP_CONTACT_STATE_FAILED');
             continue;
           }
           // Reactions and system notices never get an automatic reply; other
