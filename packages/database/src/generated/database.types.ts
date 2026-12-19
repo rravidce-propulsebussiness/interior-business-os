@@ -14510,6 +14510,15 @@ export interface Database {
         };
         Returns: boolean;
       };
+      whatsapp_conversation_history: {
+        Args: {
+          p_organization_id: string;
+          p_connection_id: string;
+          p_wa_id: string;
+          p_before?: string;
+        };
+        Returns: Json;
+      };
       whatsapp_message_ingest: {
         Args: {
           p_organization_id: string;

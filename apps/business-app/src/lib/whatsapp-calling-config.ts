@@ -4,7 +4,7 @@ export type CallPermissionTemplate = {
   language: string;
   status?: string;
   category?: string;
-  components?: Array<{ type?: string; text?: string }>;
+  components?: Array<{ type?: string; text?: string; format?: string }>;
 };
 
 export function isApprovedCallPermissionTemplate(
@@ -17,6 +17,49 @@ export function isApprovedCallPermissionTemplate(
         component.type?.toUpperCase() === 'CALL_PERMISSION_REQUEST',
     ) === true
   );
+}
+
+/** Automatic requests must not guess variable values or media attachments. */
+export function isFixedCallPermissionTemplate(
+  template: CallPermissionTemplate,
+) {
+  return (
+    isApprovedCallPermissionTemplate(template) &&
+    template.components?.every((component) => {
+      const type = component.type?.toUpperCase();
+      if (
+        !type ||
+        !['HEADER', 'BODY', 'FOOTER', 'CALL_PERMISSION_REQUEST'].includes(type)
+      )
+        return false;
+      if (component.text && /\{\{[^}]*\}\}/.test(component.text)) return false;
+      return (
+        type !== 'HEADER' ||
+        !component.format ||
+        component.format.toUpperCase() === 'TEXT'
+      );
+    }) === true
+  );
+}
+
+export function selectCallPermissionTemplate(
+  templates: CallPermissionTemplate[],
+  preferred?: { name?: string; language?: string },
+) {
+  const available = templates.filter(isFixedCallPermissionTemplate);
+  if (preferred?.name || preferred?.language) {
+    return (
+      available.find(
+        (item) =>
+          item.name === preferred.name && item.language === preferred.language,
+      ) ?? null
+    );
+  }
+  const standard = available.find(
+    (item) =>
+      item.name === 'call_permission_request' && item.language === 'en_US',
+  );
+  return standard ?? (available.length === 1 ? available[0]! : null);
 }
 
 export function callPermissionMessage({

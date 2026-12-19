@@ -13,6 +13,7 @@ import android.media.AudioManager
 import android.media.AudioDeviceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.ServiceCompat
@@ -80,10 +81,7 @@ class NativeCallService : Service() {
                 val inbound = intent.getBooleanExtra("inbound", false)
                 worker.execute { startCall(connection, recipient, inbound) }
             }
-            END -> {
-                ending = true
-                if (!finishing) runCatching { worker.execute { terminate("Call ended") } }
-            }
+            END -> requestEnd("Call ended")
             MUTE -> worker.execute {
                 if (!finishing && media != null) {
                     userMuted = !userMuted
@@ -117,28 +115,43 @@ class NativeCallService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("WhatsApp voice call")
+            .setContentTitle(snapshot.displayName)
             .setContentText(if (held) "On hold" else if (snapshot.phase == "connected") "Call in progress" else "Connecting call")
             .setContentIntent(content)
-            .setStyle(NotificationCompat.CallStyle.forOngoingCall(Person.Builder().setName("Business OS call").build(), end))
+            .setStyle(NotificationCompat.CallStyle.forOngoingCall(Person.Builder().setName(snapshot.displayName).build(), end))
+            .setUsesChronometer(snapshot.phase == "connected" && snapshot.connectedAtElapsed > 0)
+            .setWhen(if (snapshot.connectedAtElapsed > 0)
+                System.currentTimeMillis() - (SystemClock.elapsedRealtime() - snapshot.connectedAtElapsed) else System.currentTimeMillis())
             .setOngoing(true).setOnlyAlertOnce(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .build()
     }
 
     private fun updatePhase(phase: String, message: String = "") {
-        if (finishing) return
-        snapshot = snapshot.copy(phase = phase, message = message)
+        if (finishing || ending) return
+        snapshot = snapshot.copy(phase = phase, message = message,
+            connectedAtElapsed = if (phase == "connected" && snapshot.connectedAtElapsed == 0L)
+                SystemClock.elapsedRealtime() else snapshot.connectedAtElapsed)
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
     }
 
     private fun applyMute() {
-        val muted = systemMuted || userMuted
+        val muted = systemMuted || userMuted || ending
         media?.mute(muted)
         snapshot = snapshot.copy(muted = muted)
     }
 
+    private fun requestEnd(message: String) {
+        ending = true
+        // Signaling can be waiting on a network timeout. Stop recording and
+        // playout immediately; the worker still owns remote termination/cleanup.
+        runCatching { media?.stopAudio() }
+        snapshot = snapshot.copy(phase = "ending", muted = true, message = message)
+        runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification()) }
+        if (!finishing) runCatching { worker.execute { terminate(message) } }
+    }
+
     @Synchronized private fun setHeld(value: Boolean) {
-        if (finishing || held == value) return
+        if (finishing || ending || held == value) return
         held = value
         media?.hold(value)
         snapshot = snapshot.copy(held = value, message = if (value) "On hold" else "Call resumed")
@@ -147,10 +160,7 @@ class NativeCallService : Service() {
 
     private fun openTelecom(inbound: Boolean) {
         val integration = NativeTelecomCall(this, inbound,
-            onEnd = {
-                ending = true
-                if (!finishing) runCatching { worker.execute { terminate("Call ended by Android") } }
-            },
+            onEnd = { requestEnd("Call ended by Android") },
             onHold = ::setHeld,
             onMute = { muted ->
                 if (!finishing) runCatching { worker.execute {
@@ -192,6 +202,7 @@ class NativeCallService : Service() {
 
     private fun startCall(connection: String, recipient: String, inbound: Boolean) {
         if (finishing) return
+        if (ending) { terminate("Call ended"); return }
         try {
             require(connection.matches(Regex("[0-9a-fA-F-]{36}")))
             val client = NativeCallApi(this, connection)
@@ -212,6 +223,9 @@ class NativeCallService : Service() {
                     val event = events.getJSONObject(it)
                     event.optString("id") == recipient && event.optString("event") == "terminate"
                 }) { "Incoming call already ended" }
+                val phone = match.optString("from").takeIf(NativeCallUiPolicy::validNumber).orEmpty()
+                snapshot = snapshot.copy(number = phone,
+                    displayName = NativeCallUiPolicy.caller(snapshot.displayName.takeUnless { it == "WhatsApp caller" }.orEmpty(), phone))
                 check(!ending)
                 check(client.post("claim", "callId" to recipient).optBoolean("claimed"))
                 claimed = true
@@ -220,7 +234,7 @@ class NativeCallService : Service() {
                 check(!ending)
                 val peer = NativeCallMedia(this, ice)
                 media = peer
-                peer.hold(held)
+                if (ending) peer.stopAudio() else peer.hold(held)
                 applyMute()
                 val sdp = peer.answer(match.getJSONObject("session").getString("sdp"))
                 check(!ending)
@@ -237,7 +251,7 @@ class NativeCallService : Service() {
                 check(!ending)
                 val peer = NativeCallMedia(this, ice)
                 media = peer
-                peer.hold(held)
+                if (ending) peer.stopAudio() else peer.hold(held)
                 applyMute()
                 val sdp = peer.offer()
                 check(!ending)
@@ -274,6 +288,7 @@ class NativeCallService : Service() {
         val client = api ?: return
         try {
             val events = client.get("events").getJSONArray("events")
+            if (ending) { terminate("Call ended"); return }
             for (i in 0 until events.length()) {
                 val event = events.getJSONObject(i)
                 if (event.optString("id") == callId && event.optString("event") == "terminate") {
@@ -357,6 +372,7 @@ class NativeCallService : Service() {
 
     override fun onDestroy() {
         ending = true
+        runCatching { media?.stopAudio() }
         if (!finishing) {
             // Service teardown is best effort; never leave the microphone open.
             worker.execute { terminate("Call stopped") }
@@ -368,10 +384,14 @@ class NativeCallService : Service() {
 
     internal data class Snapshot(
         val phase: String = "idle", val connection: String = "",
-        val held: Boolean = false, val muted: Boolean = false, val speaker: Boolean = false, val message: String = ""
+        val held: Boolean = false, val muted: Boolean = false, val speaker: Boolean = false, val message: String = "",
+        val displayName: String = "WhatsApp caller", val number: String = "", val inbound: Boolean = false,
+        val connectedAtElapsed: Long = 0L
     ) {
         fun json() = JSONObject().put("phase", phase).put("connectionId", connection)
             .put("held", held).put("muted", muted).put("speaker", speaker).put("message", message)
+            .put("displayName", displayName).put("number", number).put("inbound", inbound)
+            .put("connectedSeconds", if (connectedAtElapsed > 0) (SystemClock.elapsedRealtime() - connectedAtElapsed).coerceAtLeast(0) / 1000 else 0)
     }
 
     companion object {
@@ -385,10 +405,14 @@ class NativeCallService : Service() {
         @Volatile internal var snapshot = Snapshot()
             private set
 
-        @Synchronized internal fun begin(context: Context, connection: String, recipient: String, inbound: Boolean): JSONObject {
+        @Synchronized internal fun begin(context: Context, connection: String, recipient: String, inbound: Boolean,
+                                         displayName: String = ""): JSONObject {
             check(snapshot.phase == "idle") { "Another native call is in progress" }
             require(connection.matches(Regex("[0-9a-fA-F-]{36}")))
-            snapshot = Snapshot(phase = "connecting", connection = connection)
+            if (inbound) ActiveCallActivity.cancelPending()
+            snapshot = Snapshot(phase = "connecting", connection = connection,
+                displayName = NativeCallUiPolicy.caller(displayName, if (inbound) "" else recipient),
+                number = if (inbound) "" else recipient, inbound = inbound)
             try {
                 ContextCompat.startForegroundService(context, Intent(context, NativeCallService::class.java)
                     .setAction(START).putExtra("connection", connection).putExtra("recipient", recipient).putExtra("inbound", inbound))

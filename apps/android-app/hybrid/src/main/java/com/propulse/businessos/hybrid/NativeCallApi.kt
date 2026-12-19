@@ -14,11 +14,12 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
 
     class Failure(val status: Int, message: String) : Exception(message)
 
-    fun get(action: String): JSONObject {
+    fun get(action: String, vararg params: Pair<String, String>): JSONObject {
         val target = Uri.parse(endpoint).buildUpon()
             .appendQueryParameter("connectionId", connectionId)
-            .appendQueryParameter("action", action).build().toString()
-        return request(target, null)
+            .appendQueryParameter("action", action)
+        params.forEach { (key, value) -> target.appendQueryParameter(key, value) }
+        return request(target.build().toString(), null)
     }
 
     fun post(action: String, vararg params: Pair<String, String>): JSONObject {
@@ -112,6 +113,9 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
             }
             val status = connection.responseCode
             val input = if (status in 200..299) connection.inputStream else connection.errorStream
+            // A cancelled request from the previous account must not replace a
+            // newer WebView login with its refreshed cookies or call response.
+            if (cookies.getCookie(endpoint) != session) throw Failure(409, "Your session changed. Refresh the conversation.")
             // The trusted server may refresh the existing session cookie.
             connection.headerFields.entries
                 .filter { it.key?.equals("Set-Cookie", true) == true }

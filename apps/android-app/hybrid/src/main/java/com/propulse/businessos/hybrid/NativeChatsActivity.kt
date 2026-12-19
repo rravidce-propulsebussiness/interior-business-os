@@ -31,35 +31,19 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
     private lateinit var text: EditText
     private lateinit var send: Button
     private lateinit var call: Button
-    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<String>,grantResults:IntArray) {
-        super.onRequestPermissionsResult(requestCode,permissions,grantResults)
-        if(requestCode==7301){
-            val allowed=grantResults.isNotEmpty() && grantResults.all { it==android.content.pm.PackageManager.PERMISSION_GRANTED }
-            Toast.makeText(this,if(allowed)"Tap Call to start" else "Allow microphone and notifications to call",Toast.LENGTH_SHORT).show()
-        }
-    }
     private fun confirmCall() {
         if(!live || recipient.isBlank() || sessionScope()!=cacheScope){
             Toast.makeText(this,"Connect and refresh this chat first",Toast.LENGTH_SHORT).show()
             return
         }
-        val permissions=mutableListOf(android.Manifest.permission.RECORD_AUDIO)
-        if(android.os.Build.VERSION.SDK_INT>=33)permissions.add(android.Manifest.permission.POST_NOTIFICATIONS)
-        if(permissions.any { checkSelfPermission(it)!=android.content.pm.PackageManager.PERMISSION_GRANTED }){
-            requestPermissions(permissions.toTypedArray(),7301)
+        if (!visible) return
+        if (NativeCallService.snapshot.phase != "idle") {
+            startActivity(Intent(this, ActiveCallActivity::class.java))
             return
         }
-        val target=recipient
-        android.app.AlertDialog.Builder(this).setTitle("WhatsApp voice call")
-            .setMessage("Call +$target from Business OS?")
-            .setNegativeButton("Cancel",null).setPositiveButton("Call"){_,_->
-                if(visible && live && recipient==target && cacheScope==sessionScope()){
-                    runCatching {
-                        NativeCallService.begin(this,connection,target,false)
-                        startActivity(Intent(this,ActiveCallActivity::class.java))
-                    }.onFailure { Toast.makeText(this,"Unable to start call",Toast.LENGTH_SHORT).show() }
-                }
-            }.show()
+        val name=current.optJSONObject("contact")?.optString("name").orEmpty()
+        runCatching { ActiveCallActivity.startOutgoing(this, connection, recipient, name) }
+            .onFailure { toast(it.message ?: "Could not open the call") }
     }
     private var recipient = ""
     @Volatile private var generation = 0
@@ -125,8 +109,15 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
         call=button("Call"){ confirmCall() }
         top.addView(call,dp(60),dp(48))
         top.addView(button("⋮") {
-            android.app.AlertDialog.Builder(this).setItems(arrayOf("Refresh","Business tools")){_,option->
-                if(option==0)load() else {
+            android.app.AlertDialog.Builder(this).setItems(arrayOf("Refresh","Call notifications","Business tools")){_,option->
+                if(option==0)load() else if (option == 1) {
+                    val settings = if (android.os.Build.VERSION.SDK_INT >= 34 && !IncomingCallActivity.fullScreenAllowed(this))
+                        Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                            android.net.Uri.parse("package:$packageName"))
+                    else Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+                    runCatching { startActivity(settings) }.onFailure { toast("Open call notifications in Android settings") }
+                } else {
                     val path="/dashboard/whatsapp?tab=chats&connectionId=$connection"
                     startActivity(Intent(this,MainActivity::class.java).putExtra("return_to_inbox",true).putExtra("notification_path",path))
                 }
@@ -352,6 +343,13 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
             if(chat){
                 val outgoing=row.optString("direction")=="outbound"
                 val type=row.optString("type","text")
+                if (type == "call" && row.optJSONObject("call") != null) {
+                    list.addView(callCard(row), LinearLayout.LayoutParams(-2,-2).apply {
+                        gravity=if(outgoing) Gravity.END else Gravity.START
+                        bottomMargin=dp(7)
+                    })
+                    continue
+                }
                 val body=row.optString("body").ifBlank {type.replace('_',' ')}
                 val bubble=label(body,16f).apply {
                     background=rounded(if(outgoing) Color.rgb(207,244,226) else Color.WHITE)
@@ -399,6 +397,43 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
             list.addView(bubble,LinearLayout.LayoutParams(-2,-2).apply {gravity=Gravity.END;bottomMargin=dp(7)})
         }
         if(chat && bottom && start==maxOf(0,rows.length()-100))scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun callCard(row: JSONObject): View {
+        val call = requireNotNull(row.optJSONObject("call"))
+        val direction = row.optString("direction")
+        val state = call.optString("status", row.optString("status"))
+        val heading = NativeCallUiPolicy.historyLabel(direction, state)
+        val duration = NativeCallUiPolicy.duration(call.optLong("duration_seconds"))
+        val time = call.optString("started_at", row.optString("occurred_at"))
+        val date = runCatching {
+            java.time.format.DateTimeFormatter.ofPattern("d MMM, h:mm a")
+                .withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.parse(time))
+        }.getOrDefault(NativeCallUiPolicy.clean(time, 40))
+        val missed = direction == "inbound" && state in setOf("missed", "unanswered", "no_answer", "declined", "rejected")
+        val color = if (missed) Color.rgb(185, 47, 70) else green
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            background = rounded(if (direction == "outbound") Color.rgb(207,244,226) else Color.WHITE)
+            setPadding(dp(16),dp(15),dp(18),dp(15))
+            addView(ImageView(this@NativeChatsActivity).apply {
+                setImageDrawable(CallControlIcon("phone", color)); importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            },LinearLayout.LayoutParams(dp(28),dp(28)).apply {rightMargin=dp(14)})
+            addView(LinearLayout(this@NativeChatsActivity).apply {
+                orientation=LinearLayout.VERTICAL
+                addView(label(heading,16f,true).apply {setTextColor(color)})
+                addView(label(if(call.optLong("duration_seconds")>0) "$date · $duration" else date,13f))
+            })
+            contentDescription="$heading, $date, $duration"
+            setOnClickListener {
+                val name=NativeCallUiPolicy.caller(current.optJSONObject("contact")?.optString("name").orEmpty(),recipient)
+                val dialog=android.app.AlertDialog.Builder(this@NativeChatsActivity).setTitle(name)
+                    .setMessage("$heading\n$date\nDuration $duration").setNegativeButton("Close",null)
+                if(live && recipient.isNotBlank() && sessionScope()==cacheScope)
+                    dialog.setPositiveButton(if(direction=="inbound")"Call back" else "Call again"){_,_->confirmCall()}
+                dialog.show()
+            }
+        }
     }
     private fun sendReply() {
         val body=text.text.toString().trim()

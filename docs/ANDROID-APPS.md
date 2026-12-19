@@ -42,6 +42,14 @@ Set `ANDROID_HYBRID_SHA256_FINGERPRINTS` to the hybrid APK or Play app-signing c
 
 Version 1.0.14 selects Auth Tab by browser capability before checking Android's supported-links setting. It prefers the default browser when supported, then checks other installed Custom Tabs providers. Auth Tab verifies the HTTPS domain association in the browser and returns the authorization result directly to the Activity; it does not depend on Android routing an App Link. The legacy Custom Tab flow still requires supported links on Android 12 and newer. A failed Auth Tab verification does not grant a session or silently switch to that legacy flow. PKCE and the exact callback origin, path and pending-flow checks apply to both paths.
 
+### Native call screens (1.0.16)
+
+Incoming, outgoing and active native calls use a dedicated caller screen with a large default avatar, caller name, status or connected duration, and mute/speaker/end controls. Incoming notification actions open the native answer/decline screen; microphone access begins only after Answer and the existing authorized offer checks. Android decides whether an incoming call may appear over the lock screen. When full-screen call access is unavailable, the actionable notification still opens the same screen. The native chat menu provides Call notifications settings.
+
+An outgoing Call tap first invokes the server's `prepare` operation. The app creates no media until the server returns both `state: ready` and `ready: true`; the existing connect operation independently checks Meta again. Waiting uses read-only permission checks, never automatic repeat permission messages. Cancelling, leaving the screen, a changed session, or the two-minute continuation deadline prevents a late response from starting audio. Readiness can reflect Meta's applicable calling eligibility and does not always mean a customer explicitly approved a request. Call records in native conversations show actual direction, outcome and duration and support an explicit call-back action through the same readiness flow.
+
+Physical-device acceptance remains required for incoming calls while locked/unlocked, Android full-screen access allowed/denied, microphone allowed/denied, cancel during preparation, late permission responses, call duration, mute/speaker/Bluetooth, and call termination. No automated test places a real customer call.
+
 ### Native Google account picker (1.0.15)
 
 The hybrid implementation can use Android Credential Manager for an explicit Google sign-in tap. The hosted `/auth/android/google` endpoint advertises this capability only when `ANDROID_GOOGLE_WEB_CLIENT_ID` is configured. Keep that setting empty until the Google registration below is complete. An absent or disabled endpoint preserves the released browser sign-in flow. Cancelling the native picker stays in the app; a native error offers an explicit browser alternative. The ProPulse OAuth provider continues to use Auth Tab.

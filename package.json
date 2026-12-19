@@ -15,6 +15,7 @@
     "security:secrets": "node scripts/scan-secrets.mjs",
     "security:dependency": "node --test scripts/security-dependency.test.mjs",
     "test:recovery": "node scripts/test-recovery.mjs",
+    "test:whatsapp-calls-ui": "playwright test -c tests/calling/playwright.config.ts",
     "acceptance:hosted": "node scripts/acceptance/hosted.mjs",
     "acceptance:preflight": "node scripts/acceptance/hosted.mjs --preflight",
     "acceptance:provision": "node scripts/acceptance/hosted.mjs --provision",

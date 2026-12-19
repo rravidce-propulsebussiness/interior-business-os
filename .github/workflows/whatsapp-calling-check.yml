@@ -1,0 +1,27 @@
+name: WhatsApp calling regression checks
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/whatsapp-calling-check.yml'
+      - 'apps/business-app/src/app/api/whatsapp/calling/**'
+      - 'apps/business-app/src/app/dashboard/whatsapp/**'
+      - 'apps/business-app/src/lib/whatsapp-call*.ts'
+      - 'tests/calling/**'
+      - 'package.json'
+permissions:
+  contents: read
+jobs:
+  calls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run apps/business-app/src/lib/whatsapp
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:whatsapp-calls-ui

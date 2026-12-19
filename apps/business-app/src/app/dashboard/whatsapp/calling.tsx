@@ -12,13 +12,10 @@ import {
   canRequestWhatsAppCallingEnable,
   isWhatsAppCallingEnabled,
 } from '@/lib/whatsapp-calling-status';
-import {
-  canStartWhatsAppCall,
-  metaCallActionAllowed,
-  type MetaCallPermission,
-} from '@/lib/whatsapp-calling-permission';
 import { requestWhatsAppMicrophone } from '@/lib/whatsapp-call-media';
 import { androidCommand, hasAndroidBridge } from '@/lib/android-bridge';
+import { CallSurface, RecentCalls, type CallRecord } from './call-view';
+import './call-view.css';
 
 type Calling = {
   status?: string;
@@ -36,7 +33,6 @@ type Calling = {
     sip_user_password?: string;
   } | null;
 };
-type Permission = MetaCallPermission;
 type PermissionTemplate = {
   id?: string;
   name: string;
@@ -58,6 +54,7 @@ type QueueCall = {
   callId: string;
   direction: string;
   waId: string;
+  customerName?: string;
   signaling: 'graph' | 'sip';
   status: string;
   assignedUserId?: string | null;
@@ -77,6 +74,7 @@ type CallHistory = {
   callId: string;
   direction: string;
   waId: string;
+  customerName?: string;
   signaling: 'graph' | 'sip';
   status: string;
   agentName?: string;
@@ -152,37 +150,37 @@ function applicationServerKey(value: string) {
     .buffer as ArrayBuffer;
 }
 
-function durationLabel(seconds: number) {
-  const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
-  const minutes = Math.floor(safe / 60);
-  return `${minutes}:${String(Math.floor(safe % 60)).padStart(2, '0')}`;
-}
-
 export function WhatsAppCalling({
   connectionId,
   selectedWaId,
   active,
+  settingsActive,
+  callRequest,
   canManage,
-  onOpen,
+  onOpenSettings,
   onCallActivityChange,
 }: {
   connectionId: string;
   selectedWaId: string;
   active: boolean;
+  settingsActive: boolean;
+  callRequest: number;
   canManage: boolean;
-  onOpen: () => void;
+  onOpenSettings: () => void;
   onCallActivityChange: (active: boolean) => void;
 }) {
   const [settings, setSettings] = useState<Calling | null>(null);
   const [settingsError, setSettingsError] = useState('');
   const [relayConfigured, setRelayConfigured] = useState<boolean | null>(null);
-  const [permission, setPermission] = useState<Permission | null>(null);
-  const [permissionFor, setPermissionFor] = useState('');
-  const [permissionError, setPermissionError] = useState('');
   const [permissionTemplates, setPermissionTemplates] = useState<
     PermissionTemplate[]
   >([]);
+  const [templateChoice, setTemplateChoice] = useState<{
+    waId: string;
+    templates: PermissionTemplate[];
+  } | null>(null);
   const [selectedTemplate, setSelectedTemplate] = useState('');
+  const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const [templateName, setTemplateName] = useState('call_permission_request');
   const [templateLanguage, setTemplateLanguage] = useState('en_US');
   const [templateBody, setTemplateBody] = useState(
@@ -191,6 +189,17 @@ export function WhatsAppCalling({
   const [queue, setQueue] = useState<QueueCall[]>([]);
   const [agents, setAgents] = useState<CallAgent[]>([]);
   const [history, setHistory] = useState<CallHistory[]>([]);
+  const [detail, setDetail] = useState<CallRecord | null>(null);
+  const [callIdentity, setCallIdentity] = useState('');
+  const [pendingCall, setPendingCall] = useState<{
+    waId: string;
+    until: number;
+    attempt: number;
+  } | null>(null);
+  const attemptRef = useRef(0);
+  const handledRequestRef = useRef(callRequest);
+  const preparingRef = useRef(false);
+  const nativeStartInFlightRef = useRef(false);
   const [historyDraft, setHistoryDraft] = useState<{
     callId: string;
     disposition: string;
@@ -199,6 +208,7 @@ export function WhatsAppCalling({
   const [pushConfigured, setPushConfigured] = useState<boolean | null>(null);
   const [pushPublicKey, setPushPublicKey] = useState('');
   const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushNotice, setPushNotice] = useState('');
   const [sipHostname, setSipHostname] = useState('');
   const [sipPort, setSipPort] = useState('5061');
   const [sipTgrp, setSipTgrp] = useState('');
@@ -222,6 +232,9 @@ export function WhatsAppCalling({
   const queueRef = useRef<QueueCall[]>([]);
 
   const closeMedia = useCallback(() => {
+    attemptRef.current += 1;
+    preparingRef.current = false;
+    setPendingCall(null);
     peerRef.current?.close();
     peerRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -232,6 +245,8 @@ export function WhatsAppCalling({
     appliedAnswerRef.current = '';
     setPhase('idle');
     setMuted(false);
+    setBusy(false);
+    setPlaybackBlocked(false);
     onCallActivityChange(false);
   }, [onCallActivityChange]);
 
@@ -242,6 +257,7 @@ export function WhatsAppCalling({
     const stream = streamRef;
     const callId = activeCallRef;
     const terminateOnExit = () => {
+      attemptRef.current += 1;
       const id = callId.current;
       if (!id) return;
       callId.current = '';
@@ -329,20 +345,6 @@ export function WhatsAppCalling({
     return next;
   }, [connectionId, canManage, get]);
 
-  const refreshPermission = useCallback(async () => {
-    if (!connectionId || !canManage || !selectedWaId) return;
-    try {
-      const result = await get('permissions', selectedWaId);
-      setPermission((result.permission as Permission | null) ?? null);
-      setPermissionFor(selectedWaId);
-      setPermissionError('');
-    } catch (error) {
-      setPermissionError(errorText(error));
-      setPermission(null);
-      setPermissionFor('');
-    }
-  }, [connectionId, canManage, selectedWaId, get]);
-
   const refreshQueue = useCallback(async () => {
     if (!connectionId || !canManage) return;
     const result = await get('queue');
@@ -364,20 +366,11 @@ export function WhatsAppCalling({
     const templates =
       (result.templates as PermissionTemplate[] | undefined) ?? [];
     setPermissionTemplates(templates);
-    setSelectedTemplate((current) =>
-      current &&
-      templates.some(
-        (template) => `${template.name}|${template.language}` === current,
-      )
-        ? current
-        : templates[0]
-          ? `${templates[0].name}|${templates[0].language}`
-          : '',
-    );
   }, [connectionId, canManage, get]);
 
   const refreshPush = useCallback(async () => {
     if (!canManage) return;
+    setPushNotice('');
     if (hasAndroidBridge()) {
       const result = await androidCommand('notification_status');
       const server = await fetch('/api/whatsapp/calling/android-push', {
@@ -411,7 +404,7 @@ export function WhatsAppCalling({
       !('PushManager' in window) ||
       !('Notification' in window)
     ) {
-      setNotice('This browser does not support background notifications.');
+      setPushNotice('This browser does not support background notifications.');
       setPushSubscribed(false);
       return;
     }
@@ -444,16 +437,6 @@ export function WhatsAppCalling({
     const handle = window.requestAnimationFrame(() => void refreshSettings());
     return () => window.cancelAnimationFrame(handle);
   }, [refreshSettings]);
-  useEffect(() => {
-    const handle = window.requestAnimationFrame(() => {
-      setPermission(null);
-      setPermissionFor('');
-      setPermissionError('');
-      if (active && selectedWaId && isWhatsAppCallingEnabled(settings?.status))
-        void refreshPermission();
-    });
-    return () => window.cancelAnimationFrame(handle);
-  }, [active, selectedWaId, refreshPermission, settings?.status]);
 
   useEffect(() => {
     if (!connectionId || !canManage) return;
@@ -461,7 +444,7 @@ export function WhatsAppCalling({
       void refreshPush().catch((error) => {
         setPushSubscribed(false);
         setPushConfigured(null);
-        setNotice(errorText(error));
+        setPushNotice(errorText(error));
       });
     const first = window.setTimeout(refresh, 0);
     window.addEventListener('focus', refresh);
@@ -502,7 +485,7 @@ export function WhatsAppCalling({
   }, [ringingId, ringingAt, phase]);
 
   useEffect(() => {
-    if (!active || !connectionId || !canManage) return;
+    if ((!active && !settingsActive) || !connectionId || !canManage) return;
     const refresh = () => {
       void refreshQueue().catch(() => undefined);
       void refreshHistory().catch(() => undefined);
@@ -518,6 +501,7 @@ export function WhatsAppCalling({
     };
   }, [
     active,
+    settingsActive,
     connectionId,
     canManage,
     refreshHistory,
@@ -568,8 +552,9 @@ export function WhatsAppCalling({
       if (pending) return;
       pending = true;
       try {
+        const attempt = attemptRef.current;
         const status = await androidCommand('native_call_status');
-        if (disposed) return;
+        if (disposed || attemptRef.current !== attempt) return;
         setNativeAudio(true);
         const next = String(status.phase ?? 'idle');
         const running = next !== 'idle';
@@ -597,57 +582,61 @@ export function WhatsAppCalling({
     };
   }, [connectionId, canManage, onCallActivityChange]);
 
-  const beginAudio = useCallback(async () => {
-    if (!navigator.mediaDevices?.getUserMedia)
-      throw new Error('A secure browser and microphone access are required.');
-    // Keep the microphone request directly attached to the user's tap. Mobile
-    // Chrome can lose device activation if ICE is fetched before getUserMedia.
-    const stream = await requestWhatsAppMicrophone(navigator.mediaDevices);
-    let peer: RTCPeerConnection;
-    try {
-      const ice = (await get('ice')) as {
-        iceServers?: RTCIceServer[];
-        relayConfigured?: boolean;
+  const beginAudio = useCallback(
+    async (isCurrent: () => boolean = () => true) => {
+      if (!navigator.mediaDevices?.getUserMedia)
+        throw new Error('A secure browser and microphone access are required.');
+      // Request media only after the server confirms that this attempt can call.
+      const stream = await requestWhatsAppMicrophone(navigator.mediaDevices);
+      let peer: RTCPeerConnection;
+      try {
+        if (!isCurrent()) throw new Error('Call request cancelled.');
+        const ice = (await get('ice')) as {
+          iceServers?: RTCIceServer[];
+          relayConfigured?: boolean;
+        };
+        if (!Array.isArray(ice.iceServers) || ice.iceServers.length === 0)
+          throw new Error('WebRTC network configuration is not available.');
+        peer = new RTCPeerConnection({
+          iceServers: ice.iceServers,
+          iceTransportPolicy: ice.relayConfigured === true ? 'relay' : 'all',
+        });
+        if (!isCurrent()) {
+          peer.close();
+          throw new Error('Call request cancelled.');
+        }
+        setRelayConfigured(ice.relayConfigured === true);
+      } catch (error) {
+        stream.getTracks().forEach((track) => track.stop());
+        throw error;
+      }
+      stream.getAudioTracks().forEach((track) => peer.addTrack(track, stream));
+      peer.ontrack = (event) => {
+        if (audioRef.current) {
+          remoteStreamRef.current =
+            event.streams[0] ?? new MediaStream([event.track]);
+          audioRef.current.srcObject = remoteStreamRef.current;
+          void audioRef.current.play().catch(() => setPlaybackBlocked(true));
+        }
       };
-      if (!Array.isArray(ice.iceServers) || ice.iceServers.length === 0)
-        throw new Error('WebRTC network configuration is not available.');
-      peer = new RTCPeerConnection({
-        iceServers: ice.iceServers,
-        iceTransportPolicy: ice.relayConfigured === true ? 'relay' : 'all',
-      });
-      setRelayConfigured(ice.relayConfigured === true);
-    } catch (error) {
-      stream.getTracks().forEach((track) => track.stop());
-      throw error;
-    }
-    stream.getAudioTracks().forEach((track) => peer.addTrack(track, stream));
-    peer.ontrack = (event) => {
-      if (audioRef.current) {
-        remoteStreamRef.current =
-          event.streams[0] ?? new MediaStream([event.track]);
-        audioRef.current.srcObject = remoteStreamRef.current;
-        void audioRef.current
-          .play()
-          .catch(() =>
-            setNotice('Tap the audio player to allow call playback.'),
-          );
-      }
-    };
-    peer.onconnectionstatechange = () => {
-      if (peer.connectionState !== 'failed') return;
-      const callId = activeCallRef.current;
-      if (callId) {
-        // A failed peer connection is terminal. Release the Meta call
-        // immediately so the business number does not remain busy.
-        void post({ action: 'terminate', callId }).catch(() => undefined);
-      }
-      setNotice('Audio connection failed. The WhatsApp call was ended.');
-      closeMedia();
-    };
-    streamRef.current = stream;
-    peerRef.current = peer;
-    return peer;
-  }, [closeMedia, get, post]);
+      peer.onconnectionstatechange = () => {
+        if (peer.connectionState !== 'failed' || peerRef.current !== peer)
+          return;
+        const callId = activeCallRef.current;
+        if (callId) {
+          // A failed peer connection is terminal. Release the Meta call
+          // immediately so the business number does not remain busy.
+          void post({ action: 'terminate', callId }).catch(() => undefined);
+        }
+        setNotice('Audio connection failed. The WhatsApp call was ended.');
+        closeMedia();
+      };
+      streamRef.current = stream;
+      peerRef.current = peer;
+      return peer;
+    },
+    [closeMedia, get, post],
+  );
 
   const poll = useCallback(async () => {
     if (!connectionId || !canManage) return;
@@ -733,29 +722,6 @@ export function WhatsAppCalling({
     void audioRef.current.play().catch(() => undefined);
   }, [active, phase, incoming]);
 
-  async function requestPermission() {
-    if (!selectedWaId) return;
-    setBusy(true);
-    try {
-      const [name, language] = selectedTemplate.split('|');
-      await post({
-        action: 'request_permission',
-        waId: selectedWaId,
-        ...(name && language
-          ? { templateName: name, templateLanguage: language }
-          : {}),
-      });
-      setNotice(
-        'WhatsApp call permission request sent. The customer must approve it.',
-      );
-      await refreshPermission();
-    } catch (error) {
-      setNotice(errorText(error));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   async function enable() {
     if (
       !window.confirm(
@@ -806,93 +772,349 @@ export function WhatsAppCalling({
     }
   }
 
-  async function call() {
-    if (
-      !selectedWaId ||
-      permissionFor !== selectedWaId ||
-      !canStartWhatsAppCall(permission)
-    )
-      return;
-    setBusy(true);
-    try {
-      if (hasAndroidBridge()) {
-        const status = await androidCommand('native_call_start', {
-          connectionId,
-          recipient: selectedWaId,
+  const connectPreparedCall = useCallback(
+    async (waId: string, attempt: number) => {
+      if (attemptRef.current !== attempt) return;
+      setPendingCall(null);
+      setPhase('connecting');
+      try {
+        const peer = await beginAudio(() => attemptRef.current === attempt);
+        if (attemptRef.current !== attempt) {
+          peer.close();
+          peer.getSenders().forEach((sender) => sender.track?.stop());
+          return;
+        }
+        const offer = await peer.createOffer();
+        await peer.setLocalDescription(offer);
+        await waitForIce(peer);
+        if (attemptRef.current !== attempt) return;
+        const result = await post({
+          action: 'connect',
+          waId,
+          sdp: peer.localDescription?.sdp,
         });
-        nativeActiveRef.current = true;
-        onCallActivityChange(true);
-        setPhase(String(status.phase ?? 'connecting'));
+        const callId = String(result.callId ?? '');
+        if (attemptRef.current !== attempt) {
+          if (callId) await post({ action: 'terminate', callId });
+          return;
+        }
+        if (!callId)
+          throw new Error('The call could not be started. Please retry.');
+        activeCallRef.current = callId;
+        setPhase('dialing');
+        setNotice('');
+      } catch (error) {
+        if (attemptRef.current === attempt) {
+          setNotice(errorText(error));
+          closeMedia();
+        }
+      } finally {
+        if (attemptRef.current === attempt) {
+          preparingRef.current = false;
+          setBusy(false);
+        }
+      }
+    },
+    [beginAudio, closeMedia, post],
+  );
+
+  const call = useCallback(
+    async (
+      waId = selectedWaId,
+      template?: { name: string; language: string },
+    ) => {
+      if (
+        !waId ||
+        preparingRef.current ||
+        nativeStartInFlightRef.current ||
+        activeCallRef.current ||
+        nativeActiveRef.current ||
+        pendingCall ||
+        incoming
+      )
+        return;
+      preparingRef.current = true;
+      setBusy(true);
+      setNotice('');
+      setTemplateChoice(null);
+      setCallIdentity(waId);
+      const attempt = ++attemptRef.current;
+      onCallActivityChange(true);
+      setPhase('checking');
+      try {
+        if (hasAndroidBridge()) {
+          // The Android service owns preparation, permission waiting and media.
+          nativeStartInFlightRef.current = true;
+          const status = await androidCommand('native_call_start', {
+            connectionId,
+            recipient: waId,
+            displayName:
+              history.find((item) => item.waId === waId)?.customerName ?? '',
+          });
+          if (attemptRef.current !== attempt) {
+            await androidCommand('native_call_end');
+            return;
+          }
+          nativeActiveRef.current = true;
+          setPhase(String(status.phase ?? 'connecting'));
+          return;
+        }
+        const result = await post({
+          action: 'prepare',
+          waId,
+          ...(template
+            ? {
+                templateName: template.name,
+                templateLanguage: template.language,
+              }
+            : {}),
+        });
+        if (attemptRef.current !== attempt) return;
+        if (result.ready === true && result.state === 'ready') {
+          await connectPreparedCall(waId, attempt);
+        } else if (
+          result.state === 'permission_requested' ||
+          result.state === 'permission_pending'
+        ) {
+          setPendingCall({ waId, until: Date.now() + 120_000, attempt });
+          setPhase('permission_pending');
+          setNotice(
+            String(
+              result.message ??
+                'Waiting for the customer to approve this call.',
+            ),
+          );
+        } else {
+          if (
+            result.state === 'template_required' &&
+            Array.isArray(result.templates)
+          ) {
+            setTemplateChoice({
+              waId,
+              templates: result.templates as PermissionTemplate[],
+            });
+            setSelectedTemplate('');
+          }
+          setNotice(
+            String(
+              result.message ??
+                'This contact cannot be called yet. Open call settings for details.',
+            ),
+          );
+          closeMedia();
+        }
+      } catch (error) {
+        if (attemptRef.current === attempt) {
+          setNotice(errorText(error));
+          closeMedia();
+        }
+      } finally {
+        nativeStartInFlightRef.current = false;
+        if (attemptRef.current === attempt) {
+          preparingRef.current = false;
+          setBusy(false);
+        }
+      }
+    },
+    [
+      selectedWaId,
+      history,
+      pendingCall,
+      incoming,
+      connectionId,
+      onCallActivityChange,
+      post,
+      connectPreparedCall,
+      closeMedia,
+    ],
+  );
+
+  useEffect(() => {
+    if (!pendingCall) return;
+    let disposed = false;
+    let checking = false;
+    const check = async () => {
+      if (disposed || checking || attemptRef.current !== pendingCall.attempt)
+        return;
+      if (
+        !active ||
+        document.hidden ||
+        incoming ||
+        Date.now() >= pendingCall.until
+      ) {
+        setNotice(
+          incoming
+            ? ''
+            : 'Call request stopped. Tap Call again when you are ready.',
+        );
+        closeMedia();
         return;
       }
-      const peer = await beginAudio();
-      const offer = await peer.createOffer();
-      await peer.setLocalDescription(offer);
-      await waitForIce(peer);
-      const result = await post({
-        action: 'connect',
-        waId: selectedWaId,
-        sdp: peer.localDescription?.sdp,
-      });
-      activeCallRef.current = String(result.callId ?? '');
-      onCallActivityChange(true);
-      setPhase('dialing');
-      setNotice('Calling customer. Waiting for their answer…');
-    } catch (error) {
-      setNotice(errorText(error));
+      checking = true;
+      try {
+        const result = await get('permissions', pendingCall.waId);
+        if (disposed || attemptRef.current !== pendingCall.attempt) return;
+        if (result.ready === true && result.state === 'ready') {
+          await connectPreparedCall(pendingCall.waId, pendingCall.attempt);
+        } else if (result.state === 'call_limited') {
+          setNotice(
+            String(
+              result.message ??
+                'Calling is temporarily unavailable for this contact.',
+            ),
+          );
+          closeMedia();
+        }
+      } catch (error) {
+        if (!disposed && attemptRef.current === pendingCall.attempt) {
+          setNotice(errorText(error));
+          closeMedia();
+        }
+      } finally {
+        checking = false;
+      }
+    };
+    const first = window.setTimeout(() => void check(), 0);
+    const timer = window.setInterval(() => void check(), 3000);
+    return () => {
+      disposed = true;
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+    };
+  }, [pendingCall, active, incoming, closeMedia, connectPreparedCall, get]);
+
+  useEffect(() => {
+    if (!callRequest || handledRequestRef.current === callRequest) return;
+    const timer = window.setTimeout(() => {
+      handledRequestRef.current = callRequest;
+      if (active && canManage && selectedWaId) void call(selectedWaId);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [active, callRequest, canManage, selectedWaId, call]);
+
+  useEffect(() => {
+    if (
+      active ||
+      incoming ||
+      hasAndroidBridge() ||
+      phase === 'idle' ||
+      activeCallRef.current
+    )
+      return;
+    const timer = window.setTimeout(() => {
       closeMedia();
-    } finally {
-      setBusy(false);
-    }
-  }
+      setNotice('Call request cancelled.');
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [active, incoming, phase, closeMedia]);
+
+  useEffect(() => {
+    if (hasAndroidBridge() || phase === 'idle' || activeCallRef.current) return;
+    const cancelHiddenAttempt = () => {
+      if (!document.hidden || activeCallRef.current) return;
+      closeMedia();
+      setNotice('Call request cancelled. Return here and tap Call when ready.');
+    };
+    document.addEventListener('visibilitychange', cancelHiddenAttempt);
+    return () =>
+      document.removeEventListener('visibilitychange', cancelHiddenAttempt);
+  }, [phase, closeMedia]);
 
   async function answer() {
-    if (!incoming?.session?.sdp) return;
-    const callId = incoming.id;
+    const offer = incoming;
+    if (
+      !offer?.session?.sdp ||
+      preparingRef.current ||
+      nativeStartInFlightRef.current
+    )
+      return;
+    const callId = offer.id;
+    const attempt = ++attemptRef.current;
+    const current = () => attemptRef.current === attempt;
     let claimed = false;
+    let preAccepted = false;
+    const release = async () => {
+      if (preAccepted) {
+        await post({ action: 'terminate', callId }).catch(() => undefined);
+        preAccepted = false;
+      } else if (claimed) {
+        await post({ action: 'release', callId }).catch(() => undefined);
+      }
+      claimed = false;
+    };
+    preparingRef.current = true;
+    setCallIdentity(offer.from);
     setBusy(true);
+    setPhase('connecting');
+    onCallActivityChange(true);
     try {
       if (hasAndroidBridge()) {
+        nativeStartInFlightRef.current = true;
         const status = await androidCommand('native_call_answer', {
           connectionId,
           recipient: callId,
+          displayName:
+            history.find((item) => item.waId === offer.from)?.customerName ??
+            '',
         });
+        if (!current()) {
+          await androidCommand('native_call_end');
+          return;
+        }
         nativeActiveRef.current = true;
-        onCallActivityChange(true);
         setPhase(String(status.phase ?? 'connecting'));
         setIncoming(null);
         return;
       }
       await post({ action: 'claim', callId });
       claimed = true;
-      await refreshQueue();
-      const peer = await beginAudio();
+      if (!current()) {
+        await release();
+        return;
+      }
+      const peer = await beginAudio(current);
       await peer.setRemoteDescription({
         type: 'offer',
-        sdp: incoming.session.sdp,
+        sdp: offer.session.sdp,
       });
       const answerSdp = await peer.createAnswer();
       await peer.setLocalDescription(answerSdp);
       await waitForIce(peer);
-      // Meta Calling API negotiates inbound media with pre_accept followed
-      // by accept; the SDP answer includes all non-trickle ICE candidates.
+      if (!current()) {
+        await release();
+        return;
+      }
       const sdp = peer.localDescription?.sdp;
-      if (!sdp) throw new Error('WebRTC did not create an SDP answer.');
+      if (!sdp)
+        throw new Error('Could not prepare call audio. Please try again.');
       await post({ action: 'pre_accept', callId, sdp });
+      preAccepted = true;
+      if (!current()) {
+        await release();
+        return;
+      }
       await post({ action: 'accept', callId, sdp });
+      if (!current()) {
+        await release();
+        return;
+      }
       activeCallRef.current = callId;
-      onCallActivityChange(true);
       dismissedCallsRef.current.add(callId);
       setIncoming(null);
       setPhase('connected');
-      setNotice('Call connected.');
+      setNotice('');
     } catch (error) {
-      if (claimed)
-        await post({ action: 'release', callId }).catch(() => undefined);
-      setNotice(errorText(error));
-      closeMedia();
+      await release();
+      if (current()) {
+        setNotice(errorText(error));
+        closeMedia();
+      }
     } finally {
-      setBusy(false);
+      nativeStartInFlightRef.current = false;
+      if (current()) {
+        preparingRef.current = false;
+        setBusy(false);
+      }
     }
   }
 
@@ -920,11 +1142,19 @@ export function WhatsAppCalling({
 
   async function hangup() {
     if (hasAndroidBridge()) {
+      attemptRef.current += 1;
       try {
         await androidCommand('native_call_end');
+        closeMedia();
+        setNotice('Call ended.');
       } catch (error) {
         setNotice(errorText(error));
       }
+      return;
+    }
+    if (!activeCallRef.current) {
+      closeMedia();
+      setNotice('Call request cancelled.');
       return;
     }
     const id = activeCallRef.current;
@@ -1162,6 +1392,15 @@ export function WhatsAppCalling({
     setBusy(true);
     try {
       await post({ action: 'disposition', ...historyDraft });
+      setDetail((current) =>
+        current?.callId === historyDraft.callId
+          ? {
+              ...current,
+              disposition: historyDraft.disposition,
+              notes: historyDraft.notes,
+            }
+          : current,
+      );
       setHistoryDraft(null);
       setNotice('Call outcome saved.');
       await refreshHistory();
@@ -1182,131 +1421,165 @@ export function WhatsAppCalling({
     ) : null;
   }
 
-  if (!active && !incoming && phase === 'idle')
-    return (
-      <>
-        <audio ref={audioRef} autoPlay playsInline className="hidden" />
-        {connectionId && !pushSubscribed && (
-          <div
-            className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 px-3 py-2 text-xs text-stone-800"
-            role="status"
-          >
-            <span>
-              {pushConfigured === false
-                ? hasAndroidBridge()
-                  ? 'Background alerts need Firebase setup on the server and APK.'
-                  : 'Background alerts need Web Push setup.'
-                : 'Get WhatsApp calls and messages when Business OS is closed.'}
-            </span>
-            {pushConfigured === true && (
-              <button
-                className={primary}
-                disabled={busy}
-                onClick={() => void enablePush()}
-              >
-                Enable alerts
-              </button>
-            )}
-            {notice && <span>{notice}</span>}
-          </div>
-        )}
-      </>
-    );
+  const currentNumber = incoming?.from || callIdentity || selectedWaId;
+  const currentName =
+    history.find((item) => item.waId === currentNumber)?.customerName ||
+    `+${currentNumber}`;
   return (
-    <section
-      className={
-        active
-          ? 'mb-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm'
-          : 'fixed bottom-5 right-5 z-[80] max-w-sm rounded-2xl border border-[#BD5C3F] bg-white p-4 shadow-xl'
-      }
-      aria-label="WhatsApp voice calling"
-    >
-      <audio
-        ref={audioRef}
-        autoPlay
-        playsInline
-        controls={phase === 'connected'}
-        className="mb-2 w-full"
-      />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="font-bold text-[#88352B]">WhatsApp voice calling</h3>
-          <p className="mt-1 text-xs text-stone-500">
-            {phase === 'idle'
-              ? 'Meta Cloud API · live readiness checks'
-              : `Call status: ${phase}`}
-          </p>
-        </div>
-        {!active && (
-          <button className={button} onClick={onOpen}>
-            Open calls
-          </button>
-        )}
-      </div>
-      {incoming && (
-        <div
-          role="alert"
-          className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"
+    <section aria-label="WhatsApp voice calling">
+      <audio ref={audioRef} autoPlay playsInline className="hidden" />
+      {active && (
+        <RecentCalls
+          rows={history}
+          busy={busy}
+          notice={notice}
+          disabled={busy || phase !== 'idle' || Boolean(incoming) || sipEnabled}
+          onCall={(waId) => void call(waId)}
+          onRefresh={() =>
+            void refreshHistory().catch((error) => setNotice(errorText(error)))
+          }
+          onSettings={onOpenSettings}
+          onDetails={(item) => {
+            setDetail(item);
+            setHistoryDraft(null);
+          }}
+          detail={detail}
         >
-          <p className="font-semibold">
-            Incoming WhatsApp call · +{incoming.from}
-          </p>
-          {soundBlocked && (
-            <button
-              className={button}
-              onClick={() => {
-                unlockAudio();
-                window.setTimeout(() => playIncomingTone(true), 100);
-              }}
-            >
-              Turn on ringtone
-            </button>
-          )}
-          <div className="mt-3 flex gap-2">
-            <button
-              className={primary}
-              onClick={() => void answer()}
-              disabled={busy}
-            >
-              Answer
-            </button>
-            <button
-              className={button}
-              onClick={() => void reject()}
-              disabled={busy}
-            >
-              Decline
-            </button>
-          </div>
-        </div>
-      )}
-      {phase !== 'idle' && (
-        <div className="mt-3 flex gap-2">
-          <button className={button} onClick={toggleMute}>
-            {muted ? 'Unmute' : 'Mute'}
-          </button>
-          {nativeAudio && (
+          {detail && !historyDraft && (
             <button
               className={button}
               onClick={() =>
-                void androidCommand('native_call_speaker').catch((error) =>
-                  setNotice(errorText(error)),
-                )
+                setHistoryDraft({
+                  callId: detail.callId,
+                  disposition: detail.disposition ?? '',
+                  notes: detail.notes ?? '',
+                })
               }
             >
-              {speaker ? 'Speaker off' : 'Speaker on'}
+              Add outcome / notes
             </button>
           )}
+          {historyDraft && (
+            <div className="mt-3 rounded-lg bg-stone-50 p-3">
+              <div className="grid gap-2 md:grid-cols-2">
+                <label className="text-xs text-stone-600">
+                  Outcome
+                  <input
+                    className={`${field} mt-1`}
+                    placeholder="Qualified, follow-up, no answer…"
+                    value={historyDraft.disposition}
+                    onChange={(event) =>
+                      setHistoryDraft({
+                        ...historyDraft,
+                        disposition: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+                <label className="text-xs text-stone-600">
+                  Notes
+                  <input
+                    className={`${field} mt-1`}
+                    value={historyDraft.notes}
+                    onChange={(event) =>
+                      setHistoryDraft({
+                        ...historyDraft,
+                        notes: event.target.value,
+                      })
+                    }
+                  />
+                </label>
+              </div>
+              <div className="mt-2 flex gap-2">
+                <button
+                  className={primary}
+                  disabled={busy}
+                  onClick={() => void saveDisposition()}
+                >
+                  Save outcome
+                </button>
+                <button
+                  className={button}
+                  onClick={() => setHistoryDraft(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+        </RecentCalls>
+      )}
+      {active && templateChoice && (
+        <div className="wa-call-template-choice">
+          <label>
+            Choose the approved call request
+            <select
+              className={field}
+              value={selectedTemplate}
+              onChange={(event) => setSelectedTemplate(event.target.value)}
+            >
+              <option value="">Select template</option>
+              {templateChoice.templates.map((template) => (
+                <option
+                  key={`${template.name}|${template.language}`}
+                  value={`${template.name}|${template.language}`}
+                >
+                  {template.name} · {template.language}
+                </option>
+              ))}
+            </select>
+          </label>
           <button
-            className="rounded-xl bg-red-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-40"
-            disabled={busy}
-            onClick={() => void hangup()}
+            className={primary}
+            disabled={busy || !selectedTemplate}
+            onClick={() => {
+              const [name, language] = selectedTemplate.split('|');
+              if (name && language)
+                void call(templateChoice.waId, { name, language });
+            }}
           >
-            End call
+            Request and wait
+          </button>
+          <button className={button} onClick={() => setTemplateChoice(null)}>
+            Cancel
           </button>
         </div>
       )}
-      {active && (
+      {(incoming || phase !== 'idle') && (
+        <CallSurface
+          key={incoming?.id || callIdentity}
+          name={currentName}
+          phase={phase}
+          incoming={Boolean(incoming) && phase === 'idle'}
+          muted={muted}
+          speaker={speaker}
+          nativeAudio={nativeAudio}
+          busy={busy}
+          notice={notice}
+          onAnswer={() => void answer()}
+          onDecline={() => void reject()}
+          onEnd={() => void hangup()}
+          onMute={toggleMute}
+          onSpeaker={() =>
+            void androidCommand('native_call_speaker').catch((error) =>
+              setNotice(errorText(error)),
+            )
+          }
+          soundBlocked={soundBlocked}
+          playbackBlocked={playbackBlocked}
+          onPlayback={() => {
+            void audioRef.current
+              ?.play()
+              .then(() => setPlaybackBlocked(false))
+              .catch(() => setPlaybackBlocked(true));
+          }}
+          onSound={() => {
+            unlockAudio();
+            window.setTimeout(() => playIncomingTone(true), 100);
+          }}
+        />
+      )}
+      {settingsActive && (
         <div className="mt-4 space-y-3">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-sm text-stone-700">
@@ -1394,96 +1667,6 @@ export function WhatsAppCalling({
             calling. Business OS retries with standard audio when advanced
             microphone processing is unavailable.
           </p>
-          {selectedWaId ? (
-            <div className="rounded-xl border border-stone-200 p-4">
-              <p className="text-sm font-semibold text-stone-800">
-                Customer +{selectedWaId}
-              </p>
-              <p className="mt-1 text-xs text-stone-500">
-                Meta call permission:{' '}
-                {permission?.permission?.status ?? 'Unknown'}
-              </p>
-              {permissionError && (
-                <p className="mt-1 text-xs text-red-700">{permissionError}</p>
-              )}
-              {canStartWhatsAppCall(permission) ? (
-                <p className="mt-3 text-xs font-medium text-emerald-700">
-                  Call approved by Meta. No permission template is required.
-                </p>
-              ) : (
-                <label className="mt-3 block text-xs font-medium text-stone-600">
-                  Approved template for permission requests outside 24 hours
-                  <select
-                    className={`${field} mt-1`}
-                    value={selectedTemplate}
-                    onChange={(event) =>
-                      setSelectedTemplate(event.target.value)
-                    }
-                  >
-                    <option value="">No approved template available</option>
-                    {permissionTemplates.map((template) => (
-                      <option
-                        key={`${template.id ?? template.name}-${template.language}`}
-                        value={`${template.name}|${template.language}`}
-                      >
-                        {template.name} · {template.language}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  className={button}
-                  disabled={busy || !isWhatsAppCallingEnabled(settings?.status)}
-                  onClick={() => void refreshPermission()}
-                >
-                  Check permission
-                </button>
-                {!canStartWhatsAppCall(permission) && (
-                  <button
-                    className={button}
-                    disabled={
-                      busy ||
-                      !isWhatsAppCallingEnabled(settings?.status) ||
-                      permissionFor !== selectedWaId ||
-                      !metaCallActionAllowed(
-                        permission,
-                        'send_call_permission_request',
-                      )
-                    }
-                    onClick={() => void requestPermission()}
-                  >
-                    Request permission
-                  </button>
-                )}
-                <button
-                  className={primary}
-                  disabled={
-                    busy ||
-                    phase !== 'idle' ||
-                    sipEnabled ||
-                    !isWhatsAppCallingEnabled(settings?.status) ||
-                    permissionFor !== selectedWaId ||
-                    !canStartWhatsAppCall(permission)
-                  }
-                  onClick={() => void call()}
-                >
-                  Call customer
-                </button>
-              </div>
-              {sipEnabled && (
-                <p className="mt-2 text-xs text-amber-800">
-                  Browser calling is unavailable while SIP/PBX mode is enabled.
-                </p>
-              )}
-            </div>
-          ) : (
-            <p className="text-xs text-stone-500">
-              Open a conversation and select Call to check that contact&apos;s
-              permissions.
-            </p>
-          )}
 
           <div className="grid gap-3 lg:grid-cols-2">
             <div className="rounded-xl border border-stone-200 p-4">
@@ -1560,6 +1743,9 @@ export function WhatsAppCalling({
                 sound and vibration in your device notification settings. iPhone
                 and iPad require the installed web app.
               </p>
+              {pushNotice && (
+                <p className="mt-2 text-xs text-stone-600">{pushNotice}</p>
+              )}
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <span
                   className={`rounded-full px-2.5 py-1 text-xs ${
@@ -1609,6 +1795,10 @@ export function WhatsAppCalling({
             <summary className="cursor-pointer text-sm font-semibold text-stone-800">
               Call-permission template setup
             </summary>
+            <p className="mt-3 text-xs text-stone-600">
+              {permissionTemplates.length} approved call request templates
+              available.
+            </p>
             <p className="mt-2 text-xs leading-5 text-stone-500">
               Create the special Meta template used when the customer has not
               messaged within 24 hours. Meta must approve it before use.
@@ -1747,115 +1937,9 @@ export function WhatsAppCalling({
               </div>
             )}
           </details>
-
-          <div className="rounded-xl border border-stone-200 p-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-stone-800">
-                  Call history
-                </p>
-                <p className="mt-1 text-xs text-stone-500">
-                  Durable records for browser and SIP calls.
-                </p>
-              </div>
-              <button className={button} onClick={() => void refreshHistory()}>
-                Refresh
-              </button>
-            </div>
-            <div className="mt-3 space-y-2">
-              {history.length ? (
-                history.slice(0, 25).map((item) => (
-                  <div
-                    key={item.id}
-                    className="rounded-lg border border-stone-100 p-3 text-xs"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-medium text-stone-800">
-                        {item.direction === 'USER_INITIATED'
-                          ? 'Incoming'
-                          : 'Outgoing'}{' '}
-                        · +{item.waId || 'unknown'}
-                      </span>
-                      <span className="text-stone-500">
-                        {item.status} · {durationLabel(item.durationSeconds)} ·{' '}
-                        {item.signaling.toUpperCase()}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-stone-500">
-                      {new Date(item.startedAt).toLocaleString()} ·{' '}
-                      {item.agentName || 'Unassigned'}
-                      {item.disposition ? ` · ${item.disposition}` : ''}
-                    </p>
-                    <button
-                      className="mt-2 text-xs font-semibold text-[#88352B]"
-                      onClick={() =>
-                        setHistoryDraft({
-                          callId: item.callId,
-                          disposition: item.disposition ?? '',
-                          notes: item.notes ?? '',
-                        })
-                      }
-                    >
-                      Add outcome / notes
-                    </button>
-                  </div>
-                ))
-              ) : (
-                <p className="text-xs text-stone-500">No calls recorded yet.</p>
-              )}
-            </div>
-            {historyDraft && (
-              <div className="mt-3 rounded-lg bg-stone-50 p-3">
-                <div className="grid gap-2 md:grid-cols-2">
-                  <label className="text-xs text-stone-600">
-                    Outcome
-                    <input
-                      className={`${field} mt-1`}
-                      placeholder="Qualified, follow-up, no answer…"
-                      value={historyDraft.disposition}
-                      onChange={(event) =>
-                        setHistoryDraft({
-                          ...historyDraft,
-                          disposition: event.target.value,
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="text-xs text-stone-600">
-                    Notes
-                    <input
-                      className={`${field} mt-1`}
-                      value={historyDraft.notes}
-                      onChange={(event) =>
-                        setHistoryDraft({
-                          ...historyDraft,
-                          notes: event.target.value,
-                        })
-                      }
-                    />
-                  </label>
-                </div>
-                <div className="mt-2 flex gap-2">
-                  <button
-                    className={primary}
-                    disabled={busy}
-                    onClick={() => void saveDisposition()}
-                  >
-                    Save outcome
-                  </button>
-                  <button
-                    className={button}
-                    onClick={() => setHistoryDraft(null)}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
         </div>
       )}
-      {notice && (
+      {notice && settingsActive && (
         <p
           role="status"
           className="mt-3 rounded-xl bg-stone-50 p-3 text-xs text-stone-700"

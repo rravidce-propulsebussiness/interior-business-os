@@ -3,7 +3,10 @@ import {
   callPermissionMessage,
   disableSipPayload,
   isApprovedCallPermissionTemplate,
+  isFixedCallPermissionTemplate,
+  selectCallPermissionTemplate,
   sipCallingPayload,
+  type CallPermissionTemplate,
 } from './whatsapp-calling-config';
 
 describe('WhatsApp calling configuration', () => {
@@ -80,5 +83,71 @@ describe('WhatsApp calling configuration', () => {
     expect(disableSipPayload()).toEqual({
       calling: { sip: { status: 'DISABLED' } },
     });
+  });
+});
+
+describe('automatic call permission template selection', () => {
+  const template: CallPermissionTemplate = {
+    name: 'call_permission_request',
+    language: 'en_US',
+    status: 'APPROVED',
+    components: [
+      { type: 'HEADER', format: 'TEXT', text: 'Request a call' },
+      { type: 'BODY', text: 'May our team call you on WhatsApp?' },
+      { type: 'CALL_PERMISSION_REQUEST' },
+    ],
+  };
+
+  it('chooses the conventional approved default before ambiguous alternatives', () => {
+    const other = { ...template, name: 'sales_callback', language: 'hi' };
+    expect(selectCallPermissionTemplate([other, template])).toBe(template);
+    expect(
+      selectCallPermissionTemplate([other, template], {
+        name: other.name,
+        language: other.language,
+      }),
+    ).toBe(other);
+  });
+
+  it('uses an unambiguous approved template if there is no conventional default', () => {
+    const only = { ...template, name: 'customer_callback', language: 'en' };
+    expect(selectCallPermissionTemplate([only])).toBe(only);
+    expect(
+      selectCallPermissionTemplate([only, { ...only, language: 'hi' }]),
+    ).toBeNull();
+  });
+
+  it('does not guess a missing configured name or language', () => {
+    expect(
+      selectCallPermissionTemplate([template], { name: template.name }),
+    ).toBeNull();
+    expect(
+      selectCallPermissionTemplate([template], { language: template.language }),
+    ).toBeNull();
+  });
+
+  it.each([
+    { type: 'BODY', text: 'Hello {{1}}' },
+    { type: 'HEADER', format: 'TEXT', text: 'For {{customer_name}}' },
+    { type: 'HEADER', format: 'VIDEO' },
+    { type: 'HEADER', format: 'DOCUMENT' },
+    { type: 'BUTTONS' },
+  ])('excludes templates requiring additional components: %j', (component) => {
+    expect(
+      isFixedCallPermissionTemplate({
+        ...template,
+        components: [component, { type: 'CALL_PERMISSION_REQUEST' }],
+      }),
+    ).toBe(false);
+  });
+
+  it('never selects a rejected or ordinary messaging template', () => {
+    expect(
+      selectCallPermissionTemplate([
+        { ...template, status: 'REJECTED' },
+        { ...template, components: [{ type: 'BODY', text: 'Hello' }] },
+      ]),
+    ).toBeNull();
+    expect(isFixedCallPermissionTemplate(template)).toBe(true);
   });
 });
