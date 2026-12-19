@@ -107,9 +107,8 @@ export async function deliverMobileCommand(
       }
       const { saveProjectSite } =
         await import('../app/dashboard/projects/[id]/site/actions');
-      return (
-        await saveProjectSite(result.data.projectId, kind.slice(4), form)
-      ).saved;
+      return (await saveProjectSite(result.data.projectId, kind.slice(4), form))
+        .saved;
     }
     case 'cmd_request_materials': {
       const result = z
