@@ -540,6 +540,7 @@ export function OwnerShell({
             ·
           </span>
           <span>Secure business workspace</span>
+          <a href="/dashboard/mobile-drafts">Mobile drafts</a>
           <a href="/dashboard" className="owner-global-footer-home">
             Dashboard
           </a>

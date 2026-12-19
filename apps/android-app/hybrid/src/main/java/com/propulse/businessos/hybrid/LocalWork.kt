@@ -27,6 +27,7 @@ internal object LocalWork {
         AtomicFile(File(if (id=="queue") c.noBackupFilesDir else folder(c),digest(id)))
     fun clear(c: Context) {
         c.getSystemService(JobScheduler::class.java).cancel(7284)
+        c.getSystemService(JobScheduler::class.java).cancel(7285)
         io.execute { folder(c).deleteRecursively() }
         queueIO.execute { file(c,"queue").delete() }
     }

@@ -5535,6 +5535,44 @@ export interface Database {
           },
         ];
       };
+      mobile_workspace_drafts: {
+        Row: {
+          organization_id: string;
+          user_id: string;
+          id: string;
+          module: string;
+          fields: Json;
+          version: number;
+          updated_at: string;
+        };
+        Insert: {
+          organization_id: string;
+          user_id: string;
+          id: string;
+          module: string;
+          fields: Json;
+          version?: number;
+          updated_at?: string;
+        };
+        Update: {
+          organization_id?: string;
+          user_id?: string;
+          id?: string;
+          module?: string;
+          fields?: Json;
+          version?: number;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'mobile_workspace_drafts_organization_id_user_id_fkey';
+            columns: ['organization_id', 'user_id'];
+            isOneToOne: false;
+            referencedRelation: 'organization_memberships';
+            referencedColumns: ['organization_id', 'user_id'];
+          },
+        ];
+      };
       modules: {
         Row: {
           id: string;

@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   eq: vi.fn(),
   getConnection: vi.fn(),
 }));
+vi.mock('@business-os/auth', () => ({ canAccess: () => true }));
 vi.mock('@business-os/auth/server', () => ({
   activeOrganization: state.context,
   serverServices: async () => ({ client: { from: state.from } }),
@@ -63,6 +64,7 @@ it('uses only accessible modules, tenant filters and display fields', async () =
   expect(data.records.Leads).toEqual([{ title: 'A', detail: '123' }]);
   expect(state.from.mock.calls.map((c) => c[0])).toEqual([
     'organizations',
+    'mobile_workspace_drafts',
     'leads',
   ]);
   expect(state.eq).toHaveBeenCalledWith('organization_id', 'org');

@@ -45,6 +45,8 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
     }
 
     fun workspace() = request("$origin/api/mobile/workspace", null, 10000)
+    fun editScope() = request("$origin/api/mobile/sync",null,8000).getString("scope")
+    fun uploadEdit(edit: JSONObject) = request("$origin/api/mobile/sync", edit, 14000,edit.getString("scope")).optBoolean("saved")
 
     fun reply(to: String, body: String, scope: String? = null): Boolean {
         val data = JSONObject().put("connectionId", connectionId).put("messageType", "text")
