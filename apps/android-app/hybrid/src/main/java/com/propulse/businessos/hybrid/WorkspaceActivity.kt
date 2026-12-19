@@ -28,7 +28,7 @@ class WorkspaceActivity : ComponentActivity() {
     private val connectivity by lazy { getSystemService(android.net.ConnectivityManager::class.java) }
     private val onConnected=object:android.net.ConnectivityManager.NetworkCallback(){
         override fun onAvailable(network:android.net.Network){
-            runOnUiThread { if(resumed)sync() }
+            runOnUiThread { if(resumed && data.has("menu"))sync() }
         }
     }
     private var session=""
@@ -71,26 +71,41 @@ class WorkspaceActivity : ComponentActivity() {
                 };w
             }
         }
-        heading=label("Business OS",23f,Color.WHITE).apply {
-            setBackgroundColor(accent);setPadding(dp(20),dp(20),dp(20),dp(18))
+        val top=LinearLayout(this).apply {
+            gravity=android.view.Gravity.CENTER_VERTICAL
+            background=GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,intArrayOf(accent,Color.rgb(175,77,51)))
+            setPadding(dp(18),dp(12),dp(10),dp(12))
+        }
+        heading=label("Business OS",20f,Color.WHITE).apply {
+            maxLines=2
+            ellipsize=android.text.TextUtils.TruncateAt.END
             setOnClickListener { show("") }
         }
-        root.addView(heading)
-        status=label("Opening saved workspace…",14f,accent).apply {
-            setPadding(dp(18),dp(14),dp(18),dp(14));setOnClickListener { sync() }
+        top.addView(heading,LinearLayout.LayoutParams(0,-2,1f))
+        top.addView(label("⋮",26f,Color.WHITE).apply {
+            contentDescription="More"
+            gravity=android.view.Gravity.CENTER
+            setOnClickListener { tools() }
+        },dp(44),dp(48))
+        root.addView(top)
+        val toolbar=LinearLayout(this).apply {
+            gravity=android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(14),dp(12),dp(14),dp(12))
         }
-        root.addView(status)
-        root.addView(Button(this).apply {
-            text="Search saved records";isAllCaps=false;setTextColor(accent)
-            setOnClickListener { search() }
-        })
+        toolbar.addView(label("Search business records",15f,Color.DKGRAY).apply {
+            background=GradientDrawable().apply {setColor(Color.WHITE);cornerRadius=dp(13).toFloat()}
+            setPadding(dp(15),dp(14),dp(8),dp(14));setOnClickListener {search()}
+        },LinearLayout.LayoutParams(0,-2,1f))
+        status=label("Syncing…",12f,accent).apply {
+            setPadding(dp(10),dp(12),dp(4),dp(12));setOnClickListener { sync() }
+        }
+        toolbar.addView(status)
+        root.addView(toolbar)
         list=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(14),0,dp(14),dp(16)) }
         scroll=ScrollView(this).apply { addView(list) }
         root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-        root.addView(Button(this).apply {
-            text="Open full workspace online";isAllCaps=false;setTextColor(accent)
-            setOnClickListener { full("/dashboard") }
-        })
+        tabs=LinearLayout(this).apply {setBackgroundColor(Color.WHITE)}
+        root.addView(tabs)
         setContentView(root)
         onBackPressedDispatcher.addCallback(this,object:OnBackPressedCallback(true){
             override fun handleOnBackPressed() { if(section.isEmpty())moveTaskToBack(true) else show("") }
@@ -101,7 +116,7 @@ class WorkspaceActivity : ComponentActivity() {
         resumed=true
         Edits.listener={refresh->pendingEdits(refresh)}
         pendingEdits(false)
-        if(connectivity.activeNetwork==null)sync()
+        sync()
         connectivity.registerDefaultNetworkCallback(onConnected)
     }
     override fun onPause(){
@@ -111,18 +126,62 @@ class WorkspaceActivity : ComponentActivity() {
         ticket++
         super.onPause()
     }
+    private lateinit var tabs:LinearLayout
+    private fun tools(){
+        val menu=data.optJSONArray("menu") ?: return full("/dashboard")
+        val active=(0 until menu.length()).map {menu.getJSONObject(it)}.find{it.getString("label")==section}
+        val actions=linkedMapOf<String,()->Unit>()
+        actions["Sync now"]={sync()}
+        if(section.isNotBlank()){
+            val current=section
+            val scope=data.getString("scope")
+            actions["Private note"]={note(scope,current)}
+            if(current=="WhatsApp")actions["Pending messages"]={pending(scope)}
+        }
+        active?.optJSONArray("children")?.let {children->
+            for(i in 0 until children.length()){
+                val child=children.getJSONObject(i)
+                actions[child.getString("label")]={full(child.getString("href"))}
+            }
+        }
+        actions["Web tools"]={full(active?.getString("href")?:"/dashboard")}
+        actions["Account and settings"]={full("/dashboard/settings")}
+        dialog=AlertDialog.Builder(this).setItems(actions.keys.toTypedArray()){_,i->actions.values.elementAt(i).invoke()}.show()
+    }
+    private fun navigate(name:String){
+        if(name=="WhatsApp"){
+            val lines=data.optJSONObject("records")?.optJSONArray("WhatsApp")
+            val saved=getSharedPreferences("workspace_resume",MODE_PRIVATE).getString("connection",null)
+            val line=lines?.let { rows->(0 until rows.length()).map{rows.getJSONObject(it).getString("connection")}.firstOrNull{it==saved||rows.length()==1} }
+            if(line!=null){
+                startActivity(Intent(this,NativeChatsActivity::class.java).putExtra("connection",line))
+                return
+            }
+        }
+        show(name)
+    }
+    private fun navigation(modules:List<JSONObject>){
+        tabs.removeAllViews()
+        for((target,title) in listOf("" to "Home","WhatsApp" to "Chats","Leads" to "Leads","Projects" to "Projects","Finance" to "Finance")){
+            if(target.isNotBlank()&&modules.none{it.optString("label")==target})continue
+            tabs.addView(label(title,13f,if(target==section)accent else Color.DKGRAY).apply {
+                gravity=android.view.Gravity.CENTER
+                if(target==section)setTypeface(null,Typeface.BOLD)
+                setOnClickListener {navigate(target)}
+            },LinearLayout.LayoutParams(0,dp(56),1f))
+        }
+    }
     private fun sync(){
         val id=++ticket
         var settled=false
         val before=LocalWork.session(this)
-        if(session!=before){reset();session=before}
-        status.text="Refreshing…"
+        if(session!=before){if(data.has("menu"))reset();session=before}
+        status.text="Syncing…"
         LocalWork.io.execute {
             if(before.isNotEmpty()){
                 val cached=runCatching { LocalWork.read(this,"snapshot") }.getOrNull()
-                if(cached!=null && cached.optString("session")==before &&
-                    System.currentTimeMillis()-cached.optLong("time") in 0L..86400000L) {
-                    runOnUiThread { if(!settled && ticket==id && !isDestroyed){ data=cached;show(section);status.text="Saved on phone · refreshing…" } }
+                if(cached!=null && cached.has("menu") && (cached.optString("session")==before || cached.optString("scope")==ChatFiles.scope(this))) {
+                    runOnUiThread { if(!settled && ticket==id && !isDestroyed){ data=cached;show(section);status.text="Syncing…" } }
                 }
             }
         }
@@ -135,33 +194,48 @@ class WorkspaceActivity : ComponentActivity() {
                 response.onSuccess { result ->
                     if(session.isBlank()){reset();return@onSuccess}
                     if(data.optString("scope")!=result.optString("scope"))reset()
+                    ChatFiles.bind(applicationContext,result.getString("scope"))
+                    val lines=result.getJSONObject("records").optJSONArray("WhatsApp")
+                    if(lines!=null)for(i in 0 until lines.length()){
+                        ChatSync.start(applicationContext,result.getString("scope"),lines.getJSONObject(i).optString("connection"))
+                    }
+                    val unavailable=result.optJSONArray("unavailable")?:JSONArray()
+                    val records=result.getJSONObject("records")
+                    if(data.optString("scope")==result.optString("scope")){
+                        val previous=data.optJSONObject("records")
+                        for(i in 0 until unavailable.length()){
+                            val name=unavailable.optString(i)
+                            if(!records.has(name))previous?.optJSONArray(name)?.let{records.put(name,it)}
+                        }
+                        if(!result.optBoolean("draftsAvailable"))result.put("drafts",data.optJSONArray("drafts"))
+                    }
                     data=result.put("session",session).put("time",System.currentTimeMillis())
                     show(section)
                     if(mine().any { !it.has("error") }) {
                         Edits.schedule(this)
                         Edits.network.execute { runCatching { Edits.drain(applicationContext){true} } }
                     }
-                    status.text="Updated · tap to refresh"
+                    status.text=if(unavailable.length()>0)"Retry sync" else "Synced"
                     LocalWork.io.execute {
                         runCatching {
                             LocalWork.save(this,"snapshot",result)
                             LocalWork.queueIO.execute { runCatching { if(LocalWork.queue(this).length()>0) LocalWork.schedule(this) } }
-                        }.onFailure { runOnUiThread { if(ticket==id)status.text="Online · could not save offline" } }
+                        }.onFailure { runOnUiThread { if(ticket==id)status.text="Storage full" } }
                     }
                 }.onFailure { e ->
                     val denied=e is NativeCallApi.Failure && e.status in listOf(401,403)
-                    if(denied || session!=before || System.currentTimeMillis()-data.optLong("time") !in 0L..86400000L)reset()
+                    if(denied || session!=before || before.isEmpty())reset()
                     if(denied)LocalWork.io.execute { runCatching { LocalWork.save(this,"snapshot",JSONObject()) } }
-                    status.text=if(data.has("menu")) "Saved "+java.text.DateFormat.getDateTimeInstance(3,3).format(java.util.Date(data.optLong("time")))+" · retry"
-                        else "Sync unavailable · tap to retry"
+                    status.text=if(data.has("menu")) "Sync paused" else "Retry"
+                    if(!data.has("menu") && list.childCount==0) reset()
                 }
             }
         }.start()
     }
     private fun reset(){
         dialog?.dismiss()
-        data=JSONObject();section="";heading.text="Business OS";list.removeAllViews()
-        card("Sign in or open dashboard","Connect once to save recent records on this phone."){full("/dashboard")}
+        data=JSONObject();section="";heading.text="Business OS";list.removeAllViews();tabs.removeAllViews()
+        card("Sign in","Restore your workspace on this phone"){full("/dashboard")}
     }
     private fun show(name:String){
         val menu=data.optJSONArray("menu") ?: return
@@ -170,6 +244,7 @@ class WorkspaceActivity : ComponentActivity() {
         if(section!=name)scroll.scrollTo(0,0)
         section=module?.getString("label").orEmpty()
         list.removeAllViews()
+        navigation(modules)
         heading.text=if(module==null)data.optString("company") else "‹  $section"
         val records=data.getJSONObject("records")
         if(module==null) {
@@ -181,7 +256,13 @@ class WorkspaceActivity : ComponentActivity() {
             for(m in modules){
                 val title=m.getString("label")
                 val rows=records.optJSONArray(title)
-                card(title,rows?.let { it.optJSONObject(0)?.optString("title").orEmpty() }.orEmpty()){show(title)}
+                val detail=when(title){
+                    "Dashboard"->"Business overview"
+                    "WhatsApp"->"Chats and calls"
+                    "BOQ & Estimating"->"Construction and interiors"
+                    else->rows?.let{it.optJSONObject(0)?.optString("title").orEmpty()}.orEmpty()
+                }
+                card(title,detail){show(title)}
             }
             return
         }
@@ -189,7 +270,7 @@ class WorkspaceActivity : ComponentActivity() {
         val current=section
         val names=fieldsFor(current)
         if(names.isNotEmpty()){
-            card("New $current draft","Save offline and sync privately to the cloud"){newDraft(current)}
+            if(current!="WhatsApp")card("New $current draft"){newDraft(current)}
             mine().filter { it.getJSONObject("body").optString("section") in listOf(current,"Construction BOQ","Interior BOQ") &&
                 (it.getJSONObject("body").optString("section")==current || current=="BOQ & Estimating") }.forEach { pendingCard(it) }
             val drafts=data.optJSONArray("drafts")
@@ -200,9 +281,6 @@ class WorkspaceActivity : ComponentActivity() {
                     card(draft.getJSONObject("fields").optString(names.first()),"Cloud draft · edit"){editor(draft)}
             }
         }
-        card("My offline note","Private to this phone · cleared on sign-out"){note(scope,current)}
-        if(section=="WhatsApp")card("Queued replies","Review or remove unsent messages"){pending(scope)}
-        val fullPage=module.getString("href")
         fun rows(label:String){
             val unavailable=data.optJSONArray("unavailable") ?: JSONArray()
             if((0 until unavailable.length()).any { unavailable.optString(it)==label })card("Unable to load $label")
@@ -211,6 +289,7 @@ class WorkspaceActivity : ComponentActivity() {
             for(i in 0 until items.length()){
                 val row=items.getJSONObject(i)
                 if(row.has("connection"))card(row.optString("title"),"Open chats"){
+                    getSharedPreferences("workspace_resume",MODE_PRIVATE).edit().putString("connection",row.getString("connection")).apply()
                     startActivity(Intent(this,NativeChatsActivity::class.java).putExtra("connection",row.getString("connection")))
                 } else if(row.has("edit")){
                     val edit=row.getJSONObject("edit")
@@ -220,8 +299,8 @@ class WorkspaceActivity : ComponentActivity() {
                         edit.optString("kind")=="invoices" -> "Edit draft invoice"
                         edit.optString("kind")=="quotation_revisions" -> "Edit quote dates and notes"
                         edit.optString("kind")=="interior_cutlist_projects" && edit.getJSONObject("fields").has("customer_name") -> "Edit cutlist"
-                        edit.optString("kind").endsWith("_projects") || edit.optString("kind")=="construction_boq_documents" -> "Rename offline"
-                        else -> "Edit offline"
+                        edit.optString("kind").endsWith("_projects") || edit.optString("kind")=="construction_boq_documents" -> "Rename"
+                        else -> "Edit"
                     }
                     card(row.optString("title"),row.optString("detail")+" · "+hint){editor(edit)}
                 } else card(row.optString("title"),row.optString("detail"))
@@ -231,11 +310,11 @@ class WorkspaceActivity : ComponentActivity() {
         module.optJSONArray("children")?.let { children ->
             for(i in 0 until children.length()){
                 val child=children.getJSONObject(i)
-                card(child.getString("label"),"Open online"){full(child.getString("href"))}
+                if(records.has(child.getString("label")))list.addView(label(child.getString("label"),18f,accent).apply{setPadding(dp(4),dp(12),0,dp(12))})
                 rows(child.getString("label"))
             }
         }
-        card("Open $section online"){full(fullPage)}
+        if(current=="WhatsApp")card("Pending messages"){pending(scope)}
     }
     private var edits=JSONObject()
     private fun pendingEdits(refresh:Boolean){
@@ -294,7 +373,7 @@ class WorkspaceActivity : ComponentActivity() {
             edit.optString("kind")=="invoices" -> "Tap a line to edit. Totals and taxes recalculate on sync. This does not issue an invoice."
             edit.optString("kind")=="quotation_revisions" -> "Changes sync to your quotation draft. The payment plan and terms stay unchanged."
             edit.optString("kind")=="interior_cutlist_projects" && fields.has("customer_name") -> "Edit project details and the first 30 panels. Review machining before cutting."
-            else -> "Changes sync to the business record when online"
+            else -> "Changes save on this phone and sync automatically"
         },14f,accent))
         if(conflict)form.addView(label("The cloud copy changed. Compare each field before replacing it.",15f,accent))
         val inputs=linkedMapOf<String,EditText>()
@@ -413,7 +492,7 @@ class WorkspaceActivity : ComponentActivity() {
         card(edit.getString("section")+" · "+item.optString("error","Sync pending"),summary){editor(edit)}
     }
     private fun search(){
-        val records=data.optJSONObject("records") ?: return toast("Open the workspace online once")
+        val records=data.optJSONObject("records") ?: return toast("Sign in to load your records")
         val input=EditText(this).apply { hint="Name, phone, invoice or project";setSingleLine() }
         val matches=ListView(this)
         val box=LinearLayout(this).apply {
@@ -477,8 +556,8 @@ class WorkspaceActivity : ComponentActivity() {
                     LocalWork.queueIO.execute {
                         val latest=LocalWork.queue(this)
                         val pos=(0 until latest.length()).find { latest.getJSONObject(it).getString("id")==selected }
-                        if(pos!=null){latest.remove(pos);LocalWork.store(this,latest);LocalWork.schedule(this)}
-                        runOnUiThread { toast(if(pos==null)"Already processed" else "Removed from queue") }
+                        if(pos!=null && selected!=ReplyPump.inFlight){latest.remove(pos);LocalWork.store(this,latest);LocalWork.schedule(this)}
+                        runOnUiThread { toast(if(pos==null||selected==ReplyPump.inFlight)"Already processing" else "Removed from queue") }
                     }
                 }.show()
             }

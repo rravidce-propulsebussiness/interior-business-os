@@ -27,13 +27,47 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
         return request(endpoint, data)
     }
 
-    fun inbox(number: String, search: String = ""): JSONObject {
+    fun inbox(number: String, before:String="",page:Int=1): JSONObject {
+        if(number.isNotBlank()){
+            val url=Uri.parse("$origin/api/mobile/history").buildUpon()
+                .appendQueryParameter("connectionId",connectionId).appendQueryParameter("waId",number)
+            if(before.isNotEmpty())url.appendQueryParameter("before",before)
+            return request(url.build().toString(),null,12000)
+        }
         val url = Uri.parse("$origin/api/whatsapp/inbox").buildUpon()
             .appendQueryParameter("connectionId", connectionId)
             .appendQueryParameter("section", if (number.isBlank()) "inbox" else "thread")
         if (number.isNotBlank()) url.appendQueryParameter("waId", number)
-        if (search.isNotBlank()) url.appendQueryParameter("search", search)
+        url.appendQueryParameter("page",page.toString())
         return request(url.build().toString(), null, 8000)
+    }
+
+    fun download(scope:String,id:String):ChatFiles.Download {
+        val url=Uri.parse("$origin/api/mobile/attachment").buildUpon()
+            .appendQueryParameter("connectionId",connectionId).appendQueryParameter("messageId",id)
+        val http=URL(url.toString()).openConnection() as HttpURLConnection
+        try {
+            http.instanceFollowRedirects=false
+            http.connectTimeout=10000
+            http.readTimeout=45000
+            http.setRequestProperty("Cookie",CookieManager.getInstance().getCookie(endpoint)?:throw Failure(401,"Sign in"))
+            http.setRequestProperty("X-Workspace-Scope",scope)
+            if(http.responseCode!=200)throw Failure(http.responseCode,"File unavailable")
+            val type=http.contentType?.substringBefore(';')?:"application/octet-stream"
+            require(type!="text/html" && type!="application/json")
+            val out=java.io.ByteArrayOutputStream()
+            http.inputStream.use { input ->
+                val buf=ByteArray(32768)
+                while(true){
+                    val n=input.read(buf)
+                    if(n<0)break
+                    require(out.size()+n<=16*1024*1024)
+                    out.write(buf,0,n)
+                }
+            }
+            require(out.size()>0)
+            return ChatFiles.Download(out.toByteArray(),type,http.getHeaderField("X-Cloud-Copy")=="yes")
+        }finally{http.disconnect()}
     }
 
     fun preview(kind: String, eventId: String): JSONObject {
