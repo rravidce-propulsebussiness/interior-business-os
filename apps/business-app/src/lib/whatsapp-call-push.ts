@@ -98,8 +98,7 @@ async function sendBrowserPush({
   );
 
   webpush.setVapidDetails(config.subject, config.publicKey, config.privateKey);
-  // Keep lock-screen pushes generic. Customer identity and message content are
-  // shown only after the signed-in agent opens Business OS.
+  // Keep transport payloads generic. Signed-in clients fetch previews separately.
   const payload = JSON.stringify({
     title,
     body,

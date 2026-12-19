@@ -429,6 +429,7 @@ export function WhatsAppHub({
   canManage,
   settingsPanel,
   initialTab = 'inbox',
+  initialContactId,
   initialConnectionId,
 }: {
   cacheScope: string;
@@ -436,6 +437,7 @@ export function WhatsAppHub({
   canManage: boolean;
   settingsPanel?: ReactNode;
   initialTab?: Tab;
+  initialContactId?: string;
   initialConnectionId?: string;
 }) {
   // Disconnected rows are kept for message history but are not offered as
@@ -735,6 +737,11 @@ export function WhatsAppHub({
         )}
         {tab === 'inbox' && (
           <InboxPanel
+            initialContactId={
+              connectionId === initialConnectionId
+                ? initialContactId
+                : undefined
+            }
             key={cacheScope + connectionId}
             cacheKey={cacheScope + connectionId}
             connectionId={connectionId}
@@ -1248,6 +1255,7 @@ function useWorkspaceRows(
 }
 
 function InboxPanel({
+  initialContactId,
   cacheKey,
   connectionId,
   canManage,
@@ -1256,6 +1264,7 @@ function InboxPanel({
   onNavigate,
   onCallContact,
 }: {
+  initialContactId?: string | undefined;
   cacheKey: string;
   connectionId: string;
   canManage: boolean;
@@ -1265,6 +1274,7 @@ function InboxPanel({
   onCallContact: (waId: string) => void;
 }) {
   const state = useWorkspaceRows('inbox', connectionId, refreshKey, cacheKey);
+  const pendingContact = useRef(initialContactId);
   const [selected, setSelected] = useState('');
   const [thread, setThread] = useState<Message[]>([]);
   const historyRef = useRef<HTMLDivElement | null>(null);
@@ -1393,12 +1403,23 @@ function InboxPanel({
   );
 
   useEffect(() => {
+    if (pendingContact.current) {
+      const target = state.rows.find(
+        (row) => row.id === pendingContact.current,
+      );
+      if (target && !selected) {
+        pendingContact.current = undefined;
+        selectChat(target.wa_id);
+        return;
+      }
+      if (selected) pendingContact.current = undefined;
+      else return;
+    }
     const first = state.rows.at(0);
     const appWidth =
       document.querySelector('.wa-app-frame')?.getBoundingClientRect().width ??
       window.innerWidth;
     if (!selected && first && appWidth > 680) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Select the first chat after the inbox rows arrive on desktop.
       selectChat(first.wa_id);
     }
     if (selected && !state.rows.some((row) => row.wa_id === selected))

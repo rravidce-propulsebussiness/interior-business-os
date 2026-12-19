@@ -37,6 +37,7 @@ class BusinessMessagingService : FirebaseMessagingService() {
         val ended = getSharedPreferences("ended_calls", MODE_PRIVATE)
         val key = id.toString()
         if (kind == "stop") {
+            IncomingRingService.stop(id)
             manager.cancel(id)
             val edit = ended.edit()
             ended.all.filterValues { it !is Long || it < now }.keys.forEach { edit.remove(it) }
@@ -44,23 +45,51 @@ class BusinessMessagingService : FirebaseMessagingService() {
             return
         }
         if (kind == "call" && (ended.getLong(key, 0L) > now || NativeCallService.snapshot.phase != "idle")) return
+        val isCall = kind == "call"
+        val connection = Uri.parse(path).getQueryParameter("connectionId") ?: return
+        val eventId = data["eventId"].orEmpty()
+        val preview = runCatching { NativeCallApi(this, connection).preview(kind, eventId) }.getOrNull()
+        if (expiry <= System.currentTimeMillis() || !getSharedPreferences("alerts", MODE_PRIVATE).getBoolean("enabled", false)) return
+        val contact = preview?.optString("contactId").orEmpty()
+        val recipient = preview?.optString("waId").orEmpty()
+        val targetPath = if (!isCall && contact.isNotBlank()) Uri.parse(path).buildUpon()
+            .appendQueryParameter("contactId", contact).build().toString() else path
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra("notification_path", path)
+            putExtra("notification_path", targetPath)
         }
         val open = PendingIntent.getActivity(this, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val isCall = kind == "call"
         val notification = NotificationCompat.Builder(this, if (isCall) CALLS else MESSAGES)
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle(if (isCall) "Incoming WhatsApp call" else "New WhatsApp message")
-            .setContentText(if (isCall) "Open Business OS to answer" else "Open Business OS to view")
+            .setContentTitle(preview?.optString("title") ?: if (isCall) "Incoming WhatsApp call" else "New WhatsApp message")
+            .setContentText(preview?.optString("body") ?: if (isCall) "Open Business OS to answer" else "Open Business OS to view")
             .setContentIntent(open)
             .setCategory(if (isCall) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(if (isCall) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setTimeoutAfter(expiry - now)
+        if (!isCall && preview != null) {
+            notification.setStyle(NotificationCompat.BigTextStyle().bigText(preview.optString("body")))
+            if (recipient.matches(Regex("[1-9][0-9]{7,14}"))) {
+                val reply = Intent(this, ReplyReceiver::class.java).apply {
+                    this.data = Uri.Builder().scheme("businessos").authority("reply").appendPath(eventId).build()
+                    putExtra("alert", id)
+                    putExtra("connection", connection)
+                    putExtra("recipient", recipient)
+                    putExtra("expires", expiry)
+                }
+                val pending = PendingIntent.getBroadcast(this, id, reply, PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE)
+                val input = androidx.core.app.RemoteInput.Builder("reply").setLabel("Reply").build()
+                notification.addAction(NotificationCompat.Action.Builder(android.R.drawable.ic_menu_send, "Reply", pending)
+                    .addRemoteInput(input).setAuthenticationRequired(true)
+                    .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).build())
+            }
+        }
         if (isCall) {
+            val dismiss = Intent(this, SilenceReceiver::class.java).putExtra("alert", id)
+            notification.setDeleteIntent(PendingIntent.getBroadcast(this, id, dismiss, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             fun action(name: String): PendingIntent {
                 val target = Intent(this, CallActionActivity::class.java).setAction(name)
                     .putExtra("path", path).putExtra("expires", expiry)
@@ -78,6 +107,15 @@ class BusinessMessagingService : FirebaseMessagingService() {
         }
         val alert = notification.build()
         if (isCall) alert.flags = alert.flags or Notification.FLAG_INSISTENT
+        if (isCall && id != 0 && message.priority == RemoteMessage.PRIORITY_HIGH && IncomingRingService.audible(this)) {
+            // Avoid two concurrent sound sources. Retain the ordinary notification
+            // if the system cannot start a short service from this FCM delivery.
+            val service = Intent(this, IncomingRingService::class.java)
+                .putExtra("alert", id).putExtra("expires", expiry)
+                .putExtra("notification", notification.setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE).setSilent(true).build())
+                .putExtra("fallback", alert)
+            if (runCatching { startForegroundService(service) }.getOrNull() != null) return
+        }
         manager.notify(id, alert)
     }
 

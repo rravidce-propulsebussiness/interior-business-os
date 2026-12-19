@@ -42,6 +42,14 @@ it.each([
     ),
     {
       URL,
+      URLSearchParams,
+      AbortController,
+      setTimeout,
+      clearTimeout,
+      fetch: async () => ({
+        ok: kind === 'message',
+        json: async () => ({ title: 'Alex', body: 'Hello', contactId: 'abc' }),
+      }),
       self: {
         addEventListener: handlers.set.bind(handlers),
         registration: { showNotification },
@@ -58,7 +66,11 @@ it.each([
     },
     waitUntil,
   });
+  await Promise.all(waitUntil.mock.calls.map(([promise]) => promise));
   const options = showNotification.mock.calls[0]?.[1];
+  expect(showNotification.mock.calls[0]?.[0]).toBe(
+    kind === 'message' ? 'Alex' : 'call',
+  );
   expect(options.actions[0].action).toBe(action);
   expect(options.requireInteraction).toBe(kind === 'call');
   expect(options.silent).toBe(false);
@@ -68,7 +80,9 @@ it.each([
     waitUntil,
   });
   await waitUntil.mock.calls.at(-1)?.[0];
-  expect(openWindow).toHaveBeenCalledWith(origin + url);
+  expect(openWindow).toHaveBeenCalledWith(
+    origin + url + (kind === 'message' ? '&contactId=abc' : ''),
+  );
 });
 
 it('isolates recent chats, evicts older threads and expires inactive data', () => {

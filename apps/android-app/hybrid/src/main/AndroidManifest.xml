@@ -23,6 +23,9 @@
                 <data android:scheme="https" android:host="${businessOsHost}" android:path="/auth/android/callback"/>
             </intent-filter>
         </activity>
+        <receiver android:name=".ReplyReceiver" android:exported="false"/>
+        <receiver android:name=".SilenceReceiver" android:exported="false"/>
+        <service android:name=".IncomingRingService" android:exported="false" android:foregroundServiceType="shortService"/>
         <activity android:name=".CallActionActivity" android:exported="false" android:excludeFromRecents="true"/>
         <service android:name=".NativeCallService" android:exported="false" android:foregroundServiceType="microphone"/>
         <service android:name=".BusinessMessagingService" android:exported="false">

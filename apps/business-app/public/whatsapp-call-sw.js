@@ -18,27 +18,68 @@ self.addEventListener('push', (event) => {
         }),
     );
   event.waitUntil(
-    self.registration.showNotification(String(data.title), {
-      body: String(data.body || 'A customer is calling.'),
-      icon: String(data.icon || '/icon.svg'),
-      badge: String(data.badge || '/icon.svg'),
-      tag: String(data.tag || 'whatsapp-call'),
-      renotify: true,
-      requireInteraction: call,
-      silent: false,
-      timestamp: Date.now(),
-      vibrate: [250, 120, 250, 120, 400],
-      data: {
-        url: String(data.url || '/dashboard/whatsapp?tab=calling'),
-        eventId: String(data.eventId || ''),
-      },
-      actions: [
-        call
-          ? { action: 'answer', title: 'Answer in Business OS' }
-          : { action: 'open', title: 'Open chats' },
-        { action: 'dismiss', title: 'Dismiss' },
-      ],
-    }),
+    (async () => {
+      const url = new URL(
+        data.url || '/dashboard/whatsapp?tab=calling',
+        self.location.origin,
+      );
+      if (
+        url.origin !== self.location.origin ||
+        url.pathname !== '/dashboard/whatsapp'
+      )
+        return;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), call ? 1800 : 4500);
+      try {
+        const query = new URLSearchParams({
+          kind: call ? 'call' : 'message',
+          connectionId: url.searchParams.get('connectionId') || '',
+          eventId: String(data.eventId || ''),
+        });
+        const result = await fetch(
+          '/api/whatsapp/notification-preview?' + query,
+          {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            signal: controller.signal,
+          },
+        );
+        if (result.ok) {
+          const preview = await result.json();
+          if (preview.title && preview.body) {
+            data.title = preview.title;
+            data.body = preview.body;
+            if (!call && preview.contactId)
+              url.searchParams.set('contactId', preview.contactId);
+          }
+        }
+      } catch {
+        /* Generic alert when offline or signed out. */
+      } finally {
+        clearTimeout(timeout);
+      }
+      return self.registration.showNotification(String(data.title), {
+        body: String(data.body || 'A customer is calling.'),
+        icon: String(data.icon || '/icon.svg'),
+        badge: String(data.badge || '/icon.svg'),
+        tag: String(data.tag || 'whatsapp-call'),
+        renotify: true,
+        requireInteraction: call,
+        silent: false,
+        timestamp: Date.now(),
+        vibrate: [250, 120, 250, 120, 400],
+        data: {
+          url: url.href,
+          eventId: String(data.eventId || ''),
+        },
+        actions: [
+          call
+            ? { action: 'answer', title: 'Answer in Business OS' }
+            : { action: 'open', title: 'Reply in Business OS' },
+          { action: 'dismiss', title: 'Dismiss' },
+        ],
+      });
+    })(),
   );
 });
 

@@ -355,6 +355,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun disableLocalAlerts() {
+        IncomingRingService.stop()
+        getSystemService(android.app.NotificationManager::class.java).cancelAll()
         runCatching { NativeCallService.command(this, "native_call_end") }
         getSharedPreferences("alerts", MODE_PRIVATE).edit().clear().apply()
         if (FirebaseApp.getApps(this).isNotEmpty()) {
@@ -428,6 +430,7 @@ class MainActivity : ComponentActivity() {
                 incomingTone = tone
                 if (!tone.isPlaying) tone.play()
                 val callId = request.optString("callId")
+                if (callId.isNotEmpty()) IncomingRingService.stop(callId.hashCode())
                 if (callId.isNotEmpty()) getSystemService(android.app.NotificationManager::class.java).cancel(callId.hashCode())
                 ringHandler.removeCallbacks(silence)
                 ringHandler.postDelayed(silence, 3200L)

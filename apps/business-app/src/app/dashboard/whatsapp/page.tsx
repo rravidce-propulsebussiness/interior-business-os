@@ -9,7 +9,11 @@ export const dynamic = 'force-dynamic';
 export default async function WhatsAppPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; connectionId?: string }>;
+  searchParams: Promise<{
+    tab?: string;
+    connectionId?: string;
+    contactId?: string;
+  }>;
 }) {
   const query = await searchParams;
   const services = await automationServices('automation.view', true);
@@ -91,6 +95,9 @@ export default async function WhatsAppPage({
           services.context.organizationId,
           services.context.userId,
         ])}
+        initialContactId={
+          typeof query.contactId === 'string' ? query.contactId : ''
+        }
         initialConnectionId={query.connectionId ?? ''}
         initialTab={
           query.tab === 'settings'
