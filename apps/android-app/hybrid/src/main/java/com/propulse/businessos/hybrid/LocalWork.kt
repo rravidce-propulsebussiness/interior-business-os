@@ -25,6 +25,7 @@ internal object LocalWork {
     private fun folder(c: Context) = File(c.noBackupFilesDir,"workspace")
     private fun file(c: Context,id: String) =
         AtomicFile(File(if (id=="queue") c.noBackupFilesDir else folder(c),digest(id)))
+    fun exists(c:Context,id:String)=file(c,id).baseFile.exists()
     fun forget(c:Context,id:String)=file(c,id).delete()
     fun clear(c: Context) {
         c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().apply()

@@ -100,12 +100,16 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(Color.rgb(250, 250, 249))
             visibility = View.GONE
             addView(TextView(context).apply {
-                text = "Business OS is unavailable. Check your connection and try again."
+                text = "This page is unavailable. Open your dashboard or try again."
                 gravity = android.view.Gravity.CENTER
                 textSize = 16f
             })
             addView(Button(context).apply {
-                text = "Open offline workspace"
+                text = "Dashboard"
+                setOnClickListener { web.loadUrl(origin.toString()+"/dashboard") }
+            })
+            addView(Button(context).apply {
+                text = "Saved records and pending changes"
                 setOnClickListener {
                     startActivity(Intent(this@MainActivity,WorkspaceActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
@@ -170,7 +174,31 @@ class MainActivity : ComponentActivity() {
                 if (main && trusted(source)) handleBridge(message.data.orEmpty(), reply)
             }
         }
+        val agent=web.settings.userAgentString
+        if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){
+            WebViewCompat.addWebMessageListener(web,"BusinessPhoneQueue",setOf(origin.toString())) { _,message,source,main,reply ->
+                val current=Uri.parse(web.url.orEmpty())
+                if(main && trusted(source) && trusted(current) && current.path?.trimEnd('/')=="/dashboard/whatsapp")
+                    enqueueOffline(message.data.orEmpty(),reply)
+            }
+        }
+        val script=assets.open("offline.js").bufferedReader().use { it.readText() }
+        val early=WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        if(early)WebViewCompat.addDocumentStartJavaScript(web,script,setOf(origin.toString()))
+        web.setOnLongClickListener {
+            val page=Uri.parse(web.url.orEmpty())
+            if(trusted(page) && dashboard(page) && web.hitTestResult.type==WebView.HitTestResult.UNKNOWN_TYPE){
+                AlertDialog.Builder(this).setItems(arrayOf("Saved records and pending changes","Sync pages now")){_,which->
+                    if(which==0)startActivity(Intent(this,WorkspaceActivity::class.java))
+                    else SavedWebsite.visit(applicationContext,page,agent,true)
+                }.show()
+                true
+            }else false
+        }
         web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view:WebView,request:WebResourceRequest):android.webkit.WebResourceResponse? =
+                SavedWebsite.intercept(applicationContext,request,agent)
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
                 val uri = request.url
@@ -195,11 +223,18 @@ class MainActivity : ComponentActivity() {
             }
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                 rememberPage(url)
+                val page=Uri.parse(url)
+                if(trusted(page)&&dashboard(page))SavedWebsite.visit(applicationContext,page,agent)
             }
             override fun onPageFinished(view: WebView, url: String) {
                 rememberPage(url)
                 progress.visibility = View.GONE
                 CookieManager.getInstance().flush()
+                val page=Uri.parse(url)
+                if(trusted(page)&&dashboard(page)){
+                    if(!early)web.evaluateJavascript(script,null)
+                    SavedWebsite.visit(applicationContext,page,agent)
+                }
                 if (trusted(Uri.parse(url)) && Uri.parse(url).path == "/login") {
                     InboxPreview.clear(applicationContext)
                     disableLocalAlerts()
@@ -280,11 +315,7 @@ class MainActivity : ComponentActivity() {
                 val notification = if (savedInstanceState == null)
                     BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) else null
                 val module = WorkspaceActivity.nextPage.getAndSet(null)
-                val section = module ?: launchSection()
-                val savedNumber = resumePrefs.getString("connection", null)
-                if (module == null && notification == null && savedInstanceState == null && section == "/dashboard/whatsapp" && savedNumber != null) {
-                    startActivity(Intent(this, NativeChatsActivity::class.java).putExtra("connection", savedNumber))
-                }
+                val section = module ?: "/dashboard"
                 web.loadUrl(origin.toString() + (notification ?: section))
             }
         }
@@ -294,7 +325,11 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (consumeProviderCallback(intent)) return
-        if (intent.action == Intent.ACTION_MAIN) return
+        if (intent.action == Intent.ACTION_MAIN) {
+            WorkspaceActivity.nextPage.getAndSet(null)?.let {web.loadUrl(origin.toString()+it)}
+            return
+        }
+        WorkspaceActivity.nextPage.getAndSet(null)?.let {web.loadUrl(origin.toString()+it);return}
         if (intent.getBooleanExtra("return_to_inbox", false) &&
             web.url?.contains("/dashboard/whatsapp") == true) return
         BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path"))?.let {
@@ -428,6 +463,24 @@ class MainActivity : ComponentActivity() {
         incomingTone = null
     }
 
+    private val connectivity by lazy { getSystemService(android.net.ConnectivityManager::class.java) }
+    private val onConnected=object:android.net.ConnectivityManager.NetworkCallback(){
+        override fun onAvailable(network:android.net.Network){
+            runOnUiThread {
+                if(isDestroyed || isFinishing)return@runOnUiThread
+                val page=Uri.parse(web.url.orEmpty())
+                if(trusted(page)&&dashboard(page))SavedWebsite.visit(applicationContext,page,web.settings.userAgentString)
+            }
+        }
+    }
+    override fun onStart(){
+        super.onStart()
+        connectivity.registerDefaultNetworkCallback(onConnected)
+    }
+    override fun onStop(){
+        connectivity.unregisterNetworkCallback(onConnected)
+        super.onStop()
+    }
     override fun onPause() {
         stopRing()
         super.onPause()
@@ -435,6 +488,44 @@ class MainActivity : ComponentActivity() {
 
     private fun dashboard(page: Uri): Boolean =
         page.path == "/dashboard" || page.path?.startsWith("/dashboard/") == true
+
+    private fun enqueueOffline(raw:String,reply:JavaScriptReplyProxy){
+        val request=runCatching {JSONObject(raw)}.getOrNull()?:return
+        val id=request.optString("id").take(32)
+        val scope=ChatFiles.scope(applicationContext)
+        if(request.optString("action")=="document"){
+            val line=request.optString("line")
+            val message=request.optString("message")
+            if(scope.length!=73 || !listOf(line,message).all {it.matches(Regex("[0-9a-fA-F-]{36}"))})return
+            ChatFiles.fetch(applicationContext,scope,line,message,"Document",true){result->
+                if(!isDestroyed && scope==ChatFiles.scope(this)){
+                    runCatching {startActivity(requireNotNull(result.getOrThrow()))}.onFailure {
+                        Toast.makeText(this,"Download this document while connected or check your document viewer",Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            return
+        }
+        LocalWork.queueIO.execute {
+            val queued=runCatching {
+                require(raw.length<=30000 && scope.length==73 && scope==ChatFiles.scope(applicationContext))
+                val payload=request.getJSONObject("payload")
+                val line=payload.getString("connectionId")
+                val number=payload.getString("to").removePrefix("+")
+                val body=payload.getString("body").trim()
+                require(payload.optString("messageType")=="text" && number.matches(Regex("[1-9][0-9]{7,14}")) && body.length in 1..4096)
+                val rows=ChatHistory.read(applicationContext,scope,line,"").getJSONArray("rows")
+                require((0 until rows.length()).any {rows.getJSONObject(it).optString("wa_id")==number})
+                LocalWork.add(applicationContext,scope,line,number,body)
+            }.isSuccess
+            runOnUiThread {
+                if(!isDestroyed)runCatching {
+                    reply.postMessage(JSONObject().put("id",id).put("queued",queued).toString())
+                    if(queued)Toast.makeText(this,"Saved on phone · waiting to send",Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     private fun handleBridge(raw: String, reply: JavaScriptReplyProxy) {
         if (raw.length > 100000) return
