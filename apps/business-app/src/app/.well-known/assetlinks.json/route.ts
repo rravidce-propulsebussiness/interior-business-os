@@ -1,7 +1,11 @@
-// Public certificate of the signed Business OS apps. Explicit environment
-// values override it, including an empty string to disable an association.
+// Public certificates of the signed Business OS apps. Explicit environment
+// values override the defaults, including an empty string to disable an association.
 const releaseCertificate =
   'AC:9A:03:85:8A:FA:09:3E:6D:12:86:42:78:D1:CD:2D:DC:96:2F:76:B4:5F:F9:72:8D:C2:BA:21:C7:BF:69:47';
+// The issued 1.0.13 APK uses this certificate for com.propulse.businessos.
+// It must not grant the same association to the separate Lite package.
+const hybridCertificate13 =
+  '9A:A8:AB:6F:DC:73:56:42:3E:18:DA:B3:E7:4E:5C:DE:F2:BB:83:D9:03:3A:18:53:67:97:81:01:73:74:5F:9D';
 export const dynamic = 'force-dynamic';
 
 const fingerprintPattern = /^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/;
@@ -30,7 +34,9 @@ export function GET(request: Request) {
     },
     {
       packageName: 'com.propulse.businessos',
-      value: process.env.ANDROID_HYBRID_SHA256_FINGERPRINTS ?? fallback,
+      value:
+        process.env.ANDROID_HYBRID_SHA256_FINGERPRINTS ??
+        (production ? `${releaseCertificate},${hybridCertificate13}` : ''),
     },
   ].flatMap(({ packageName, value }) => {
     const fingerprints = [
