@@ -37,10 +37,7 @@ export function WebsitePlatformControls({
   plans: WebsitePlan[];
   allowedEmbeds: string[];
   disabledComponents: string[];
-  saveAction: (
-    operation: string,
-    input: unknown,
-  ) => Promise<{ message: string }>;
+  saveAction: (operation: string, input: unknown) => Promise<{ message: string }>;
   Icon: ComponentType<{ name: 'domain' | 'check' | 'crown'; size?: number }>;
 }) {
   const [message, setMessage] = useState('');

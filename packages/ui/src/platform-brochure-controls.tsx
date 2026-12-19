@@ -42,9 +42,7 @@ export function BrochurePlatformControls({
               'analytics',
             ])
               values[k] = f.get(k) === 'on';
-            setMessage(
-              (await saveAction('plan', plan, values)).message,
-            );
+            setMessage((await saveAction('plan', plan, values)).message);
           })
         }
       >
