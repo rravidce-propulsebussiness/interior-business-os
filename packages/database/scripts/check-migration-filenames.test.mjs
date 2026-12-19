@@ -25,8 +25,7 @@ test('new migrations cannot share a version', () => {
 
 test('an existing historical collision does not allow a third file', () => {
   assert.throws(
-    () =>
-      assertMigrationFilenames([...current, '20261010000600_new.sql']),
+    () => assertMigrationFilenames([...current, '20261010000600_new.sql']),
     /Duplicate migration version 20261010000600/,
   );
 });
