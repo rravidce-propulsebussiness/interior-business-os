@@ -36,6 +36,7 @@ class CallActionActivity : Activity() {
         if (!connection.matches(Regex("[0-9a-fA-F-]{36}")) || call.length !in 5..256 ||
             !getSharedPreferences("alerts", MODE_PRIVATE).getBoolean("enabled", false) ||
             intent.getLongExtra("expires", 0L) <= System.currentTimeMillis()) return finish()
+        IncomingRingService.stop(call.hashCode())
         getSystemService(NotificationManager::class.java).cancel(call.hashCode())
         when (intent.action) {
             "answer" -> {

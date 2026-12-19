@@ -27,15 +27,29 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
         return request(endpoint, data)
     }
 
-    private fun request(target: String, data: JSONObject?): JSONObject {
+    fun preview(kind: String, eventId: String): JSONObject {
+        val url = Uri.parse("$origin/api/whatsapp/notification-preview").buildUpon()
+            .appendQueryParameter("connectionId", connectionId)
+            .appendQueryParameter("kind", kind)
+            .appendQueryParameter("eventId", eventId).build()
+        return request(url.toString(), null, if (kind == "call") 2500 else 4000)
+    }
+
+    fun reply(to: String, body: String): Boolean {
+        val data = JSONObject().put("connectionId", connectionId).put("messageType", "text")
+            .put("to", "+$to").put("body", body)
+        return request("$origin/api/whatsapp/messages", data, 4000).optBoolean("sent")
+    }
+
+    private fun request(target: String, data: JSONObject?, timeout: Int? = null): JSONObject {
         val cookies = CookieManager.getInstance()
         val session = cookies.getCookie(endpoint)
         if (session.isNullOrBlank()) throw Failure(401, "Sign in again")
         val connection = URL(target).openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
-            connection.connectTimeout = 12000
-            connection.readTimeout = 20000
+            connection.connectTimeout = timeout ?: 12000
+            connection.readTimeout = timeout ?: 20000
             connection.setRequestProperty("Cookie", session)
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Origin", origin)
