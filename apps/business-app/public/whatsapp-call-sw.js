@@ -8,6 +8,15 @@ self.addEventListener('push', (event) => {
   }
   if (!data || typeof data !== 'object' || !data.title) return;
   const call = !String(data.tag).startsWith('whatsapp-message-');
+  if (call)
+    event.waitUntil(
+      self.clients
+        .matchAll({ type: 'window', includeUncontrolled: true })
+        .then((windows) => {
+          for (const client of windows)
+            client.postMessage({ type: 'whatsapp-call-check' });
+        }),
+    );
   event.waitUntil(
     self.registration.showNotification(String(data.title), {
       body: String(data.body || 'A customer is calling.'),

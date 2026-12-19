@@ -1,7 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { playIncomingTone, ringUntil, unlockAudio } from './alert-audio';
+import {
+  playIncomingTone,
+  ringUntil,
+  unlockAudio,
+  soundReady,
+} from './alert-audio';
 import { readApiResponse } from '@/lib/whatsapp-response';
 import {
   canRequestWhatsAppCallingEnable,
@@ -460,35 +465,41 @@ export function WhatsAppCalling({
       });
     const first = window.setTimeout(refresh, 0);
     window.addEventListener('focus', refresh);
+    window.addEventListener('android-alerts-ready', refresh);
     window.addEventListener('pointerdown', unlockAudio);
     window.addEventListener('keydown', unlockAudio);
     return () => {
       window.clearTimeout(first);
       window.removeEventListener('focus', refresh);
+      window.removeEventListener('android-alerts-ready', refresh);
       window.removeEventListener('pointerdown', unlockAudio);
       window.removeEventListener('keydown', unlockAudio);
     };
   }, [connectionId, canManage, refreshPush]);
 
+  const [soundBlocked, setSoundBlocked] = useState(false);
   const ringingId = incoming?.id;
   const ringingAt = incoming?.timestamp;
   useEffect(() => {
-    if (!ringingId || !ringingAt || phase !== 'idle' || busy) return;
+    if (!ringingId || !ringingAt || phase !== 'idle') return;
     unlockAudio();
     const native = hasAndroidBridge();
     const stop = ringUntil(ringingAt * 1000 + 60000, () => {
       if (native) {
         if (!document.hidden)
-          void androidCommand('ring_start', { callId: ringingId }).catch(
-            playIncomingTone,
+          void androidCommand('ring_start', { callId: ringingId }).catch(() =>
+            playIncomingTone(true),
           );
-      } else playIncomingTone();
+      } else {
+        setSoundBlocked(!soundReady());
+        playIncomingTone(true);
+      }
     });
     return () => {
       stop();
       if (native) void androidCommand('ring_stop').catch(() => undefined);
     };
-  }, [ringingId, ringingAt, phase, busy]);
+  }, [ringingId, ringingAt, phase]);
 
   useEffect(() => {
     if (!active || !connectionId || !canManage) return;
@@ -706,19 +717,15 @@ export function WhatsAppCalling({
   }, [connectionId, canManage, closeMedia, get]);
 
   useEffect(() => {
-    if (
-      !connectionId ||
-      !canManage ||
-      !isWhatsAppCallingEnabled(settings?.status)
-    )
-      return;
+    // A transient Meta settings error must not suppress webhook offers.
+    if (!connectionId || !canManage) return;
     const first = window.setTimeout(() => void poll(), 0);
     const handle = window.setInterval(() => void poll(), 2500);
     return () => {
       window.clearTimeout(first);
       window.clearInterval(handle);
     };
-  }, [connectionId, canManage, poll, settings?.status]);
+  }, [connectionId, canManage, poll]);
 
   useEffect(() => {
     if (!audioRef.current || !remoteStreamRef.current) return;
@@ -998,6 +1005,7 @@ export function WhatsAppCalling({
         setPushSubscribed(result.subscribed === true);
         if (result.subscribed !== true)
           throw new Error('Android alerts were not enabled.');
+        window.dispatchEvent(new Event('android-enabled'));
         setNotice('Android call and message alerts are enabled.');
         return;
       }
@@ -1243,6 +1251,17 @@ export function WhatsAppCalling({
           <p className="font-semibold">
             Incoming WhatsApp call · +{incoming.from}
           </p>
+          {soundBlocked && (
+            <button
+              className={button}
+              onClick={() => {
+                unlockAudio();
+                window.setTimeout(() => playIncomingTone(true), 100);
+              }}
+            >
+              Turn on ringtone
+            </button>
+          )}
           <div className="mt-3 flex gap-2">
             <button
               className={primary}
