@@ -79,4 +79,33 @@ export async function graphRequest<T>(
   return result;
 }
 
+export async function uploadWhatsAppPdf(
+  connection: Awaited<ReturnType<typeof getConnection>>,
+  file: Blob,
+  filename: string,
+) {
+  const version = process.env.META_GRAPH_API_VERSION?.trim() ?? '';
+  if (!/^v\d{1,3}\.\d{1,2}$/.test(version))
+    throw new Error('META_API_UNAVAILABLE');
+  const upload = new FormData();
+  upload.append('messaging_product', 'whatsapp');
+  upload.append('type', 'application/pdf');
+  upload.append('file', file, filename);
+  const response = await fetch(
+    `https://graph.facebook.com/${version}/${connection.phone_number_id}/media`,
+    {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${connection.accessToken}` },
+      body: upload,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(30000),
+    },
+  );
+  const uploaded = (await response.json().catch(() => null)) as {
+    id?: string;
+  } | null;
+  if (!response.ok || !uploaded?.id) throw new Error('MEDIA_UPLOAD_FAILED');
+  return uploaded.id;
+}
+
 export { validSameOrigin } from './whatsapp-origin';

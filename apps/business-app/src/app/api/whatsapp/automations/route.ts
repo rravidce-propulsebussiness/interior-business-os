@@ -31,6 +31,8 @@ const ruleSchema = z
             key: z.string().regex(/^[0-9]{1,2}$/),
             title: z.string().trim().min(1).max(24),
             reply: z.string().trim().min(1).max(1000),
+            flow: z.literal('construction_estimate').optional(),
+            brochure_brand: z.string().trim().max(80).optional(),
           })
           .strict(),
       )

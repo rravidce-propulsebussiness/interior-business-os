@@ -616,3 +616,5 @@ export async function renderConstructionPackageSamplePdf(input: {
 
 export { renderQuotationFallbackPdf } from './quotation-pdf-fallback';
 export type { QuotationPdfFallbackInput } from './quotation-pdf-fallback';
+
+export { renderConstructionGuidePdf } from './construction-guide-pdf';

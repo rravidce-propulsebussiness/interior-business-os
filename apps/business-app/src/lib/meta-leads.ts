@@ -9,7 +9,11 @@ import {
 } from 'node:crypto';
 import { createOwnerProvisioningDatabase } from '@business-os/database/server';
 import type { Json } from '@business-os/database';
-import { getConnection, graphRequest } from './whatsapp-cloud';
+import {
+  getConnection,
+  graphRequest,
+  uploadWhatsAppPdf,
+} from './whatsapp-cloud';
 import { MetaApiError, metaErrorMessage } from './whatsapp-meta-error';
 import {
   buildQuoteMessage,
@@ -1198,35 +1202,6 @@ export async function handleMetaLeadReply(
     // Never let this optional step break ordinary WhatsApp handling.
     return false;
   }
-}
-
-async function uploadWhatsAppPdf(
-  connection: Awaited<ReturnType<typeof getConnection>>,
-  file: Blob,
-  filename: string,
-) {
-  const version = env('META_GRAPH_API_VERSION');
-  if (!/^v\d{1,3}\.\d{1,2}$/.test(version))
-    throw new Error('META_API_UNAVAILABLE');
-  const upload = new FormData();
-  upload.append('messaging_product', 'whatsapp');
-  upload.append('type', 'application/pdf');
-  upload.append('file', file, filename);
-  const response = await fetch(
-    `${GRAPH_ORIGIN}/${version}/${connection.phone_number_id}/media`,
-    {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${connection.accessToken}` },
-      body: upload,
-      cache: 'no-store',
-      signal: AbortSignal.timeout(30000),
-    },
-  );
-  const uploaded = (await response.json().catch(() => null)) as {
-    id?: string;
-  } | null;
-  if (!response.ok || !uploaded?.id) throw new Error('MEDIA_UPLOAD_FAILED');
-  return uploaded.id;
 }
 
 async function sendConfirmedLeadFollowUp(

@@ -6,6 +6,7 @@ import { createOwnerProvisioningDatabase } from '@business-os/database/server';
 import type { Json } from '@business-os/database';
 import { getConnection, graphRequest } from '@/lib/whatsapp-cloud';
 import { handleMetaLeadReply } from '@/lib/meta-leads';
+import { handleConstructionEnquiry } from '@/lib/whatsapp-construction-enquiry';
 import { metaErrorLabel } from '@/lib/whatsapp-meta-error';
 import { routeWebhookChange } from '@/lib/whatsapp-webhook-routing';
 import {
@@ -295,6 +296,15 @@ export async function POST(request: Request) {
             ['reaction', 'system', 'unsupported', 'request_welcome'].includes(
               String(message.type ?? ''),
             )
+          )
+            continue;
+          if (
+            !/^(AREA|LEAD_SERVICE|LEAD_CALL):/.test(normalized) &&
+            (await handleConstructionEnquiry(database, connection, {
+              waId,
+              messageId,
+              text: messageText,
+            }))
           )
             continue;
           // A lead-form contact confirming their details gets the quotation
