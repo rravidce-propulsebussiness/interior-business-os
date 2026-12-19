@@ -132,3 +132,50 @@ test('project address merge preserves unedited address fields and accepts repeat
   assert.deepEqual(patch, { site_address: { ...site_address, city: 'Hyderabad' } });
   assert.deepEqual(projectPatch({ ...row, ...patch }, change), {});
 });
+
+test('two phone sessions keep edits isolated and preserve unsaved work on refresh', async () => {
+  const a = android();
+  const b = android();
+  a.window.__businessNetwork(false);
+  a.listeners.input();
+  b.listeners.input();
+  const change = {
+    kind: 'leads',
+    record: record.id,
+    version: record.version,
+    patch: { notes: 'Visit completed' },
+  };
+  const saving = a.window.businessPhoneEdit(change);
+  assert.equal(a.sent.length, 1);
+  assert.equal(b.sent.length, 0);
+  b.window.BusinessRecordQueue.onmessage({
+    data: JSON.stringify({ id: a.sent[0].id, queued: true }),
+  });
+  assert.equal(a.reloads(), 0);
+  a.reply(0, { queued: true });
+  assert.equal((await saving).queued, true);
+  a.window.__businessNetwork(true);
+  a.refresh();
+  b.refresh();
+  assert.equal(a.reloads(), 1);
+  assert.equal(b.reloads(), 0);
+  assert.equal(b.window.businessPhoneEdit(change), null);
+  assert.equal(b.sent.length, 0);
+});
+
+test('typing after submit protects the newer changes even after acknowledgement', async () => {
+  const p = android();
+  p.window.__businessNetwork(false);
+  const save = p.window.businessPhoneEdit({
+    kind: 'leads',
+    record: record.id,
+    version: record.version,
+    patch: { notes: 'Original' },
+  });
+  p.listeners.input();
+  p.reply(0, { queued: true });
+  await save;
+  p.window.__businessNetwork(true);
+  p.refresh();
+  assert.equal(p.reloads(), 0);
+});

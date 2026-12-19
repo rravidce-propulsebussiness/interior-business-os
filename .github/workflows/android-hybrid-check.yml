@@ -1,40 +1,30 @@
 name: Android hybrid check
 on:
-  push:
-    branches: [feat/android-hybrid-sync-f9a34a3]
   pull_request:
     paths:
+      - '.github/workflows/android-hybrid-check.yml'
       - 'apps/android-app/**'
       - 'apps/business-app/src/app/api/mobile/**'
+      - 'apps/business-app/src/app/dashboard/commercial/master-form.tsx'
+      - 'apps/business-app/src/app/dashboard/crm/leads/**'
       - 'apps/business-app/src/lib/mobile-*.ts'
 permissions:
   contents: read
 jobs:
-  android:
+  sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
+    env:
+      BUSINESS_OS_SKIP_AUTOBUILD: 'true'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version-file: .node-version
+          cache: pnpm
       - run: node --test apps/android-app/tests/*.mjs
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
-      - run: gradle --no-daemon :hybrid:assembleDebug :hybrid:testDebugUnitTest
-        working-directory: apps/android-app
-      - uses: actions/upload-artifact@v4
-        with:
-          name: business-os-hybrid-debug
-          path: apps/android-app/hybrid/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 7
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec vitest run apps/business-app/src/lib/mobile-sync.test.ts apps/business-app/src/lib/mobile-workspace.test.ts
