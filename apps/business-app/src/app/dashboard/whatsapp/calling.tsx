@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { playIncomingTone, ringUntil, unlockAudio } from './alert-audio';
 import { readApiResponse } from '@/lib/whatsapp-response';
 import {
   canRequestWhatsAppCallingEnable,
@@ -374,8 +375,18 @@ export function WhatsAppCalling({
     if (!canManage) return;
     if (hasAndroidBridge()) {
       const result = await androidCommand('notification_status');
-      setPushConfigured(result.configured === true);
-      setPushSubscribed(result.subscribed === true);
+      const server = await fetch('/api/whatsapp/calling/android-push', {
+        cache: 'no-store',
+      });
+      if (!server.ok)
+        throw new Error('Could not check Android alert settings.');
+      const config = await server.json();
+      setPushConfigured(
+        result.configured === true && config.configured === true,
+      );
+      setPushSubscribed(
+        config.configured === true && result.subscribed === true,
+      );
       return;
     }
     const response = await fetch('/api/whatsapp/calling/push', {
@@ -390,7 +401,12 @@ export function WhatsAppCalling({
       throw new Error(result.message ?? 'Could not check call alerts.');
     setPushConfigured(result.configured === true);
     setPushPublicKey(result.publicKey ?? '');
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    if (
+      !('serviceWorker' in navigator) ||
+      !('PushManager' in window) ||
+      !('Notification' in window)
+    ) {
+      setNotice('This browser does not support background notifications.');
       setPushSubscribed(false);
       return;
     }
@@ -398,7 +414,12 @@ export function WhatsAppCalling({
       '/whatsapp-call-sw.js',
     );
     const subscription = await registration?.pushManager.getSubscription();
-    if (subscription && result.configured === true && connectionId) {
+    if (
+      subscription &&
+      Notification.permission === 'granted' &&
+      result.configured === true &&
+      connectionId
+    ) {
       const synced = await fetch('/api/whatsapp/calling/push', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -430,6 +451,43 @@ export function WhatsAppCalling({
   }, [active, selectedWaId, refreshPermission, settings?.status]);
 
   useEffect(() => {
+    if (!connectionId || !canManage) return;
+    const refresh = () =>
+      void refreshPush().catch((error) => {
+        setPushSubscribed(false);
+        setPushConfigured(null);
+        setNotice(errorText(error));
+      });
+    const first = window.setTimeout(refresh, 0);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('pointerdown', unlockAudio);
+    window.addEventListener('keydown', unlockAudio);
+    return () => {
+      window.clearTimeout(first);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+  }, [connectionId, canManage, refreshPush]);
+
+  const ringingId = incoming?.id;
+  const ringingAt = incoming?.timestamp;
+  useEffect(() => {
+    if (!ringingId || !ringingAt || phase !== 'idle' || busy) return;
+    const native = hasAndroidBridge();
+    const stop = ringUntil(ringingAt * 1000 + 60000, () => {
+      if (native) {
+        if (!document.hidden)
+          void androidCommand('ring_start').catch(playIncomingTone);
+      } else playIncomingTone();
+    });
+    return () => {
+      stop();
+      if (native) void androidCommand('ring_stop').catch(() => undefined);
+    };
+  }, [ringingId, ringingAt, phase, busy]);
+
+  useEffect(() => {
     if (!active || !connectionId || !canManage) return;
     const refresh = () => {
       void refreshQueue().catch(() => undefined);
@@ -438,7 +496,6 @@ export function WhatsAppCalling({
     const first = window.setTimeout(() => {
       refresh();
       void refreshTemplates().catch(() => undefined);
-      void refreshPush().catch(() => undefined);
     }, 0);
     const handle = window.setInterval(refresh, 5000);
     return () => {
@@ -450,7 +507,6 @@ export function WhatsAppCalling({
     connectionId,
     canManage,
     refreshHistory,
-    refreshPush,
     refreshQueue,
     refreshTemplates,
   ]);
@@ -914,6 +970,23 @@ export function WhatsAppCalling({
     }
   }
 
+  async function testRing() {
+    try {
+      if (hasAndroidBridge()) {
+        await androidCommand('ring_start');
+        window.setTimeout(
+          () => void androidCommand('ring_stop').catch(() => undefined),
+          2000,
+        );
+      } else {
+        unlockAudio();
+        window.setTimeout(playIncomingTone, 100);
+      }
+    } catch {
+      playIncomingTone();
+    }
+  }
+
   async function enablePush() {
     setBusy(true);
     try {
@@ -939,10 +1012,10 @@ export function WhatsAppCalling({
       if (permission !== 'granted')
         throw new Error('Notification permission was not granted.');
       const registration = await navigator.serviceWorker.register(
-        '/whatsapp-call-sw.js?v=2',
+        '/whatsapp-call-sw.js?v=3',
         { scope: '/', updateViaCache: 'none' },
       );
-      await registration.update();
+      await navigator.serviceWorker.ready;
       const existing = await registration.pushManager.getSubscription();
       const subscription =
         existing ??
@@ -964,7 +1037,7 @@ export function WhatsAppCalling({
         throw new Error(result.message ?? 'Could not enable call alerts.');
       setPushSubscribed(true);
       setNotice(
-        'Incoming-call alerts are enabled. On Android, keep this site notification channel set to Alert with sound and vibration.',
+        'Call and message alerts are enabled. On Android, keep this site notification channel set to Alert with sound and vibration.',
       );
     } catch (error) {
       setNotice(errorText(error));
@@ -1004,7 +1077,7 @@ export function WhatsAppCalling({
         await subscription.unsubscribe();
       }
       setPushSubscribed(false);
-      setNotice('Incoming-call alerts are disabled on this device.');
+      setNotice('Call and message alerts are disabled on this device.');
     } catch (error) {
       setNotice(errorText(error));
     } finally {
@@ -1099,7 +1172,35 @@ export function WhatsAppCalling({
   }
 
   if (!active && !incoming && phase === 'idle')
-    return <audio ref={audioRef} autoPlay playsInline className="hidden" />;
+    return (
+      <>
+        <audio ref={audioRef} autoPlay playsInline className="hidden" />
+        {connectionId && !pushSubscribed && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 px-3 py-2 text-xs text-stone-800"
+            role="status"
+          >
+            <span>
+              {pushConfigured === false
+                ? hasAndroidBridge()
+                  ? 'Background alerts need Firebase setup on the server and APK.'
+                  : 'Background alerts need Web Push setup.'
+                : 'Get WhatsApp calls and messages when Business OS is closed.'}
+            </span>
+            {pushConfigured === true && (
+              <button
+                className={primary}
+                disabled={busy}
+                onClick={() => void enablePush()}
+              >
+                Enable alerts
+              </button>
+            )}
+            {notice && <span>{notice}</span>}
+          </div>
+        )}
+      </>
+    );
   return (
     <section
       className={
@@ -1430,13 +1531,12 @@ export function WhatsAppCalling({
 
             <div className="rounded-xl border border-stone-200 p-4">
               <p className="text-sm font-semibold text-stone-800">
-                Closed-app call alerts
+                Call and message alerts
               </p>
               <p className="mt-1 text-xs leading-5 text-stone-500">
-                Send an incoming-call notification to this device even when the
-                Business OS tab is closed. Android notification sound and
-                vibration are controlled by the Chrome notification settings.
-                iPhone and iPad require the installed web app.
+                Receive calls and messages when Business OS is closed. Check
+                sound and vibration in your device notification settings. iPhone
+                and iPad require the installed web app.
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <span
@@ -1448,6 +1548,13 @@ export function WhatsAppCalling({
                 >
                   {pushSubscribed ? 'Enabled on this device' : 'Not enabled'}
                 </span>
+                <button
+                  className={button}
+                  disabled={busy || !!incoming || phase !== 'idle'}
+                  onClick={() => void testRing()}
+                >
+                  Test ringtone
+                </button>
                 {pushSubscribed ? (
                   <button
                     className={button}
@@ -1468,8 +1575,9 @@ export function WhatsAppCalling({
               </div>
               {pushConfigured === false && (
                 <p className="mt-2 text-xs text-amber-800">
-                  The server must configure push delivery before agents can
-                  subscribe.
+                  {hasAndroidBridge()
+                    ? 'Check Firebase configuration on the server and in the APK.'
+                    : 'Web Push needs to be configured on the server.'}
                 </p>
               )}
             </div>

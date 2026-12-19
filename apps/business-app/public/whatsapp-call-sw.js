@@ -7,6 +7,7 @@ self.addEventListener('push', (event) => {
     return;
   }
   if (!data || typeof data !== 'object' || !data.title) return;
+  const call = !String(data.tag).startsWith('whatsapp-message-');
   event.waitUntil(
     self.registration.showNotification(String(data.title), {
       body: String(data.body || 'A customer is calling.'),
@@ -14,16 +15,18 @@ self.addEventListener('push', (event) => {
       badge: String(data.badge || '/icon.svg'),
       tag: String(data.tag || 'whatsapp-call'),
       renotify: true,
-      requireInteraction: true,
+      requireInteraction: call,
       silent: false,
       timestamp: Date.now(),
       vibrate: [250, 120, 250, 120, 400],
       data: {
         url: String(data.url || '/dashboard/whatsapp?tab=calling'),
-        callId: String(data.callId || ''),
+        eventId: String(data.eventId || ''),
       },
       actions: [
-        { action: 'answer', title: 'Answer in Business OS' },
+        call
+          ? { action: 'answer', title: 'Answer in Business OS' }
+          : { action: 'open', title: 'Open chats' },
         { action: 'dismiss', title: 'Dismiss' },
       ],
     }),
