@@ -31,7 +31,7 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
     private lateinit var text: EditText
     private lateinit var send: Button
     private lateinit var call: Button
-    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray) {
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<String>,grantResults:IntArray) {
         super.onRequestPermissionsResult(requestCode,permissions,grantResults)
         if(requestCode==7301){
             val allowed=grantResults.isNotEmpty() && grantResults.all { it==android.content.pm.PackageManager.PERMISSION_GRANTED }
