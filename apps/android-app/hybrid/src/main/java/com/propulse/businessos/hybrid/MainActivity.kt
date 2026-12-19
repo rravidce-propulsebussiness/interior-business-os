@@ -35,6 +35,8 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.browser.auth.AuthTabIntent
+import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -55,6 +57,26 @@ class MainActivity : ComponentActivity() {
     private var pendingDownload: String? = null
     private var notificationPermissionReply: ((Boolean) -> Unit)? = null
     private var callPermissionReply: ((Boolean) -> Unit)? = null
+    private var providerStarting = false
+    private val providerLauncher = AuthTabIntent.registerActivityResultLauncher(this) { result ->
+        if (!isFinishing && !isDestroyed && ::web.isInitialized) {
+            providerStarting = false
+            when (result.resultCode) {
+                AuthTabIntent.RESULT_OK -> {
+                    val callback = result.resultUri
+                    if (callback == null || !consumeProviderCallback(callback)) providerSignInHelp()
+                }
+                AuthTabIntent.RESULT_CANCELED -> {
+                    // Keep the bounded pending record: a browser that fell back
+                    // to Custom Tabs can still deliver the existing App Link.
+                    // An explicit new attempt replaces it with a new verifier.
+                }
+                AuthTabIntent.RESULT_VERIFICATION_FAILED,
+                AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT -> providerSignInHelp(browserRetry = true)
+                else -> providerSignInHelp()
+            }
+        }
+    }
 
     private fun trusted(uri: Uri?): Boolean = uri != null &&
         uri.scheme.equals("https", ignoreCase = true) &&
@@ -335,14 +357,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
-            if (!consumeProviderCallback(intent)) {
-                val notification = if (savedInstanceState == null)
-                    BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) else null
-                val module = WorkspaceActivity.nextPage.getAndSet(null)
-                val section = module ?: "/dashboard"
-                web.loadUrl(origin.toString() + (notification ?: section))
-            }
+        val restored = savedInstanceState != null && web.restoreState(savedInstanceState) != null
+        // A new sign-in callback takes precedence over a restored login page
+        // when Android recreates the Activity after the authentication window.
+        if (!consumeProviderCallback(intent) && !restored) {
+            val notification = if (savedInstanceState == null)
+                BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) else null
+            val module = WorkspaceActivity.nextPage.getAndSet(null)
+            val section = module ?: "/dashboard"
+            web.loadUrl(origin.toString() + (notification ?: section))
         }
     }
 
@@ -368,24 +391,47 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startProviderSignIn(uri: Uri) {
+    private fun providerSignInHelp(links: Boolean = false, browserRetry: Boolean = false) {
+        providerStarting = false
+        if (isFinishing || isDestroyed) return
+        val prefs = getSharedPreferences("oauth", MODE_PRIVATE)
+        val provider = if (prefs.getString("provider", null) == "propulse") "propulse" else "google"
+        val audience = if (prefs.getString("audience", null) == "client") "client" else "business"
+        prefs.edit().clear().apply()
+        val dialog = AlertDialog.Builder(this).setTitle("Sign in to Business OS")
+            .setMessage(when {
+                links -> "Enable Open supported links for ${origin.host}, then retry sign-in here. This lets Google return you to Business OS."
+                browserRetry -> "The sign-in window could not verify its return to Business OS. You can retry with your browser, then return through the app's supported link."
+                else -> "Could not complete app sign-in. Retry here or use email and password in the app."
+            })
+            .setNegativeButton("Back", null)
+        if (links) dialog.setPositiveButton("Open settings") { _, _ ->
+            openIntent(Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Uri.parse("package:$packageName")))
+        }
+        else if (browserRetry) dialog.setPositiveButton("Continue in browser") { _, _ ->
+            val retry = origin.buildUpon().path("/auth/$provider").appendQueryParameter("audience", audience).build()
+            startProviderSignIn(retry, forceBrowser = true)
+        }
+        dialog.show()
+    }
+
+    private fun startProviderSignIn(uri: Uri, forceBrowser: Boolean = false) {
+        if (providerStarting) return
         val provider = if (uri.path == "/auth/google") "google" else "propulse"
         val audience = if (uri.getQueryParameter("audience") == "client") "client" else "business"
-        fun loginHelp(links: Boolean = false) {
-            getSharedPreferences("oauth", MODE_PRIVATE).edit().clear().apply()
-            val dialog = AlertDialog.Builder(this).setTitle("Sign in to the Android app")
-                .setMessage(if (links) "Enable Open supported links for ${origin.host}, then retry sign-in here. Browser sign-in alone cannot enable Android calls."
-                    else "Could not start app sign-in. Retry here or use email and password in the app.")
-                .setNegativeButton("Back", null)
-            if (links) dialog.setPositiveButton("Open settings") { _, _ ->
-                openIntent(Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Uri.parse("package:$packageName")))
-            }
-            dialog.show()
-        }
         if (Build.VERSION.SDK_INT >= 31 && !canReceiveAppLinks()) {
-            loginHelp(true)
+            providerSignInHelp(links = true)
             return
         }
+        providerStarting = true
+        // A user-selected App Link is sufficient for the existing browser
+        // route, but Auth Tab additionally requires verified Digital Asset
+        // Links. Preserve working manually enabled links on test APKs.
+        val authBrowser = if (!forceBrowser && Build.VERSION.SDK_INT >= 31 && canReceiveAppLinks(verifiedOnly = true))
+            runCatching {
+                CustomTabsClient.getPackageName(this, null)?.takeIf { CustomTabsClient.isAuthTabSupported(this, it) }
+            }.getOrNull()
+        else null
         val endpoint = origin.toString() + "/auth/android/start"
         val cookies = CookieManager.getInstance()
         val cookie = cookies.getCookie(endpoint)
@@ -415,6 +461,7 @@ class MainActivity : ComponentActivity() {
                 } finally { connection.disconnect() }
             }
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess { (target, values) ->
                     var remaining = values.size
                     var stored = true
@@ -423,40 +470,64 @@ class MainActivity : ComponentActivity() {
                             stored = stored && success
                             remaining -= 1
                             if (remaining == 0) {
+                                if (isFinishing || isDestroyed) return@setCookie
                                 if (stored) {
                                     cookies.flush()
                                     getSharedPreferences("oauth", MODE_PRIVATE).edit()
                                         .putLong("pending", System.currentTimeMillis())
-                                        .putString("audience", audience).apply()
-                                    openBrowser(target)
-                                } else loginHelp()
+                                        .putString("audience", audience)
+                                        .putString("provider", provider).apply()
+                                    providerStarting = false
+                                    if (authBrowser != null) {
+                                        runCatching {
+                                            AuthTabIntent.Builder().build().apply { intent.setPackage(authBrowser) }
+                                                .launch(providerLauncher, target, requireNotNull(origin.host), ProviderCallback.PATH)
+                                        }.onFailure { providerSignInHelp(browserRetry = true) }
+                                    } else openBrowser(target)
+                                } else providerSignInHelp()
                             }
                         }
                     }
                 }.onFailure {
-                    if (!isFinishing && !isDestroyed) loginHelp()
+                    providerSignInHelp()
                 }
             }
         }.start()
     }
 
     @android.annotation.TargetApi(31)
-    private fun canReceiveAppLinks(): Boolean = runCatching {
+    private fun canReceiveAppLinks(verifiedOnly: Boolean = false): Boolean = runCatching {
         val manager = getSystemService(android.content.pm.verify.domain.DomainVerificationManager::class.java)
         val state = manager?.getDomainVerificationUserState(packageName) ?: return@runCatching false
         val host = origin.host ?: return@runCatching false
-        state.isLinkHandlingAllowed && (state.hostToStateMap[host] ?: 0) != 0
+        val domainState = state.hostToStateMap[host] ?: 0
+        state.isLinkHandlingAllowed && if (verifiedOnly)
+            domainState == android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_VERIFIED
+        else domainState != android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_NONE
     }.getOrDefault(false)
 
     private fun consumeProviderCallback(intent: Intent): Boolean {
         val uri = intent.data ?: return false
-        if (!trusted(uri) || uri.path != "/auth/android/callback") return false
+        if (!ProviderCallback.isCallback(origin.toString(), uri.toString())) return false
+        intent.data = null
+        return consumeProviderCallback(uri)
+    }
+
+    private fun consumeProviderCallback(uri: Uri): Boolean {
+        if (!ProviderCallback.isCallback(origin.toString(), uri.toString())) return false
         val prefs = getSharedPreferences("oauth", MODE_PRIVATE)
-        val age = System.currentTimeMillis() - prefs.getLong("pending", 0)
+        val startedAt = prefs.getLong("pending", 0)
         val audience = prefs.getString("audience", "business")
+        val code = ProviderCallback.code(origin.toString(), uri.toString(), startedAt, System.currentTimeMillis())
         prefs.edit().clear().apply()
-        val code = uri.getQueryParameter("code")
-        if (age !in 0..600_000 || code.isNullOrBlank() || code.length > 1024) {
+        providerStarting = false
+        if (code == null) {
+            // A duplicate/unrequested link must not sign an existing dashboard
+            // out or clear its offline records by navigating to /login.
+            if (startedAt == 0L) {
+                if (web.url == null) web.loadUrl(origin.toString() + "/dashboard")
+                return true
+            }
             Toast.makeText(this, "Sign-in expired or cancelled. Please retry.", Toast.LENGTH_LONG).show()
             web.loadUrl(origin.toString() + if (audience == "client") "/client/login" else "/login")
             return true
@@ -687,8 +758,12 @@ class MainActivity : ComponentActivity() {
             respond(JSONObject().put("error", "Unsupported Android action"))
             return
         }
+        if (FirebaseApp.getApps(this).isEmpty()) runCatching { FirebaseApp.initializeApp(applicationContext) }
         if (FirebaseApp.getApps(this).isEmpty()) {
-            respond(JSONObject().put("configured", false).put("subscribed", false))
+            @Suppress("DEPRECATION")
+            val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
+            respond(JSONObject().put("nativeConfigured", false).put("subscribed", false)
+                .put("error", "Notifications could not start in Business OS $version. Close and reopen the app, then retry."))
             return
         }
         val prefs = getSharedPreferences("alerts", MODE_PRIVATE)
@@ -736,7 +811,18 @@ class MainActivity : ComponentActivity() {
                                     503 -> "Android push is unavailable on the server (503)"
                                     else -> "Device registration failed ($status)"
                                 })
-                            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                            JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).apply {
+                                put("nativeConfigured", true)
+                                if (has("configured") && !optBoolean("configured")) {
+                                    // Older website builds interpret configured:false
+                                    // as an APK installation problem, even when it
+                                    // came from the server's credentials check.
+                                    put("configured", true)
+                                    put("serverConfigured", false)
+                                    put("subscribed", false)
+                                    put("error", "Notifications are not configured on the server.")
+                                }
+                            }
                         } finally { connection.disconnect() }
                     }.getOrElse { JSONObject().put("error", "Device registration failed. Check server configuration and sign-in.") }
                     runOnUiThread {

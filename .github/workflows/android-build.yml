@@ -20,7 +20,7 @@ on:
       version_code:
         description: Monotonically increasing Android version code
         type: string
-        default: '1'
+        default: '13'
 
 permissions:
   contents: read
@@ -68,7 +68,7 @@ jobs:
       FCM_ANDROID_APP_ID: ${{ vars.FCM_ANDROID_APP_ID }}
       FCM_ANDROID_PROJECT_ID: ${{ vars.FCM_ANDROID_PROJECT_ID }}
       FCM_ANDROID_SENDER_ID: ${{ vars.FCM_ANDROID_SENDER_ID }}
-      FCM_ANDROID_API_KEY: ${{ vars.FCM_ANDROID_API_KEY }}
+      FCM_ANDROID_API_KEY: ${{ secrets.FCM_ANDROID_API_KEY || vars.FCM_ANDROID_API_KEY }}
       BUSINESS_OS_ANDROID_ORIGIN: ${{ vars.BUSINESS_OS_ANDROID_ORIGIN || 'https://sghomesinterior.in' }}
     steps:
       - uses: actions/checkout@v4
@@ -82,9 +82,38 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - name: Select configured app or isolated build check
+        id: firebase
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+          RELEASE_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.release }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          config = os.environ.get('GOOGLE_SERVICES_JSON', '').strip()
+          if config:
+              target = Path('hybrid/google-services.json')
+              target.write_text(config)
+              target.chmod(0o600)
+          names = ('FCM_ANDROID_APP_ID', 'FCM_ANDROID_PROJECT_ID', 'FCM_ANDROID_SENDER_ID', 'FCM_ANDROID_API_KEY')
+          supplied = [bool(os.environ.get(name, '').strip()) for name in names]
+          if any(supplied) and not all(supplied):
+              raise SystemExit('Configure all four FCM_ANDROID_* values together, or remove them and set ANDROID_GOOGLE_SERVICES_JSON.')
+          configured = bool(config) or all(supplied)
+          if not configured and os.environ.get('RELEASE_REQUESTED') == 'true':
+              raise SystemExit('A signed Business OS release requires Firebase Android configuration.')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write(f'compile_only={str(not configured).lower()}\n')
+              output.write(f'artifact_suffix={"debug" if configured else "build-check"}\n')
+          if not configured:
+              print('Firebase is not configured. Building only the separate Business OS Build Check app.')
+          PY
       - name: Build and lint both debug applications
         run: |
-          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" :twa:assembleDebug :hybrid:assembleDebug :hybrid:testDebugUnitTest :twa:lintDebug :hybrid:lintDebug
+          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsCompileOnly=${{ steps.firebase.outputs.compile_only }} :twa:assembleDebug :hybrid:assembleDebug :hybrid:testDebugUnitTest :twa:lintDebug :hybrid:lintDebug
+      - name: Test Firebase packaging guard
+        run: node checks/firebase-build.mjs
       - name: Verify debug APK signatures and 16 KiB ZIP alignment
         run: |
           set -euo pipefail
@@ -102,14 +131,14 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: business-os-native-debug
+          name: business-os-native-${{ steps.firebase.outputs.artifact_suffix }}
           path: apps/android-app/hybrid/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Check unsigned release APKs and bundles before signing
         if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
-          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" :twa:assembleRelease :hybrid:assembleRelease :twa:bundleRelease :hybrid:bundleRelease :twa:lintRelease :hybrid:lintRelease
+          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsCompileOnly=${{ steps.firebase.outputs.compile_only }} :twa:assembleRelease :hybrid:assembleRelease :twa:bundleRelease :hybrid:bundleRelease :twa:lintRelease :hybrid:lintRelease
           for module in twa hybrid; do
             apk="$module/build/outputs/apk/release/$module-release-unsigned.apk"
             test -s "$apk"
@@ -137,7 +166,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'pull_request'
         with:
-          name: business-os-unsigned-offline
+          name: business-os-unsigned-${{ steps.firebase.outputs.compile_only == 'true' && 'build-check' || 'offline' }}
           path: apps/android-app/offline/
           retention-days: 7
           if-no-files-found: error
@@ -151,10 +180,6 @@ jobs:
           VERSION_CODE: ${{ inputs.version_code }}
         run: |
           set -euo pipefail
-          test -n "$FCM_ANDROID_APP_ID"
-          test -n "$FCM_ANDROID_PROJECT_ID"
-          test -n "$FCM_ANDROID_SENDER_ID"
-          test -n "$FCM_ANDROID_API_KEY"
           test -n "$KEYSTORE_BASE64"
           test -n "$ANDROID_KEYSTORE_PASSWORD"
           test -n "$ANDROID_KEY_ALIAS"
