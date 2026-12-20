@@ -26,9 +26,13 @@ export async function POST(request: Request) {
     !/^https?:/.test(origin) ||
     request.headers.get('x-business-editor') !== '1' ||
     !request.headers.get('content-type')?.startsWith('application/json') ||
-    ![request.headers.get('host'), new URL(request.url).host].includes(
-      new URL(origin).host,
-    )
+    ![
+      request.headers.get('host'),
+      new URL(request.url).host,
+      request.headers.get('sec-fetch-site') === 'same-origin'
+        ? request.headers.get('x-forwarded-host')?.split(',')[0]?.trim()
+        : null,
+    ].includes(new URL(origin).host)
   )
     return reply({ ok: false }, 403);
   if (Number(request.headers.get('content-length')) > 6000000)

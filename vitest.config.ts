@@ -17,6 +17,8 @@ export default defineConfig({
       'apps/business-app/src/app/.well-known/assetlinks.json/route.test.ts',
       'apps/business-app/src/*.test.ts',
       'apps/business-app/src/app/dashboard/layout-auth.test.ts',
+      'apps/business-app/src/app/dashboard/phone-editor.test.ts',
+      'apps/business-app/src/app/dashboard/quotations/quotations-list-recovery.test.ts',
       'apps/business-app/src/app/dashboard/live-workspace.test.ts',
       'apps/business-app/src/app/dashboard/quotations/quotation-editor-regressions.test.ts',
       'apps/business-app/src/app/dashboard/quotations/package-spec-refresh.test.ts',

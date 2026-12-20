@@ -93,6 +93,8 @@ export async function storeQuote(row: PhoneRow) {
     const old = rows.find((item) => item.key === row.key);
     if (old) {
       writable(old);
+      if (old.state !== 'draft')
+        throw Error('Already saved. Open Quotations to review this document.');
       Object.assign(old, row);
     } else rows.push(row);
   });

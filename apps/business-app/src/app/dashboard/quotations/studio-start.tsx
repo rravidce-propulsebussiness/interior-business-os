@@ -9,7 +9,7 @@ import {
 import { ConstructionSelector } from './construction-selector';
 import type { ConstructionRate } from '@business-os/database/construction-rates';
 import type { ConstructionPackage } from '@business-os/database/construction-packages';
-import { useState, useTransition, useEffect } from 'react';
+import { useState, useTransition, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createStudioQuotation } from './studio-actions';
@@ -62,6 +62,7 @@ export function QuotationStudioStart({
   canPrepareWithoutLead?: boolean;
 }) {
   const router = useRouter();
+  const draftKey = useRef('');
   const [savedPhone, setSavedPhone] = useState<PhoneRow | null>(null);
 
   const initialLead = leads.find((entry) => entry.id === initialLeadId);
@@ -196,7 +197,7 @@ export function QuotationStudioStart({
                   !initialCustomizedQuote &&
                   pricing?.packages.some((p) => p.status === 'active');
                 const row: PhoneRow = {
-                  key: crypto.randomUUID(),
+                  key: (draftKey.current ||= crypto.randomUUID()),
                   kind: 'quote',
                   label: data.clientName,
                   input: payload,
