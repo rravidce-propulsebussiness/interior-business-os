@@ -12,6 +12,7 @@ import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.FutureTask
 import java.util.concurrent.Executors
 import java.util.concurrent.ConcurrentHashMap
 
@@ -25,7 +26,6 @@ internal object SavedWebsite {
     private val last=ConcurrentHashMap<String,Long>()
     private val pagePath=Regex("/dashboard(?:/[A-Za-z0-9_-]+)*/?")
     private val staticPath=Regex("/_next/static/[a-zA-Z0-9_./%()@+~-]+[.](?:js|css|woff2?|svg|webp|png|jpg)")
-    private val assetTags=Regex("""(?:src|href)="(/_next/static/[^"]+)"""")
     private val fontUrls=Regex("""url\(["']?([^"')]+\.woff2?)["']?\)""")
     private val keys=listOf("Content-Security-Policy","Referrer-Policy","Permissions-Policy","X-Content-Type-Options","Cross-Origin-Opener-Policy","Cross-Origin-Resource-Policy","X-Frame-Options")
     fun connected(c:Context):Boolean {
@@ -91,20 +91,25 @@ internal object SavedWebsite {
         val mime=info.getString("mime")
         return WebResourceResponse(mime,if(mime.startsWith("text/")||mime.contains("javascript"))"UTF-8" else null,200,"OK",headers,ByteArrayInputStream(raw,2+size,raw.size-size-2))
     }
-    fun cacheAsset(c:Context,u:Uri,agent:String){
-        if(!asset(c,u))return
+    private val downloads=ConcurrentHashMap<String,FutureTask<Boolean>>()
+    private fun cacheAsset(c:Context,u:Uri,agent:String):FutureTask<Boolean>? {
+        if(!asset(c,u))return null
         val k="web-static:"+key(u)
-        if(!pending.add(k))return
-        assets.execute {
-            try{
-                if(LocalWork.exists(c,k)||!connected(c))return@execute
-                val content=get(c,u,false,agent)
-                save(c,k,content)
-                if(content.mime=="text/css")fontUrls.findAll(String(content.body,Charsets.UTF_8)).forEach{
-                    cacheAsset(c,Uri.parse(URL(URL(u.toString()),it.groupValues[1]).toString()),agent)
-                }
-            }catch(_:Exception){}finally{pending.remove(k)}
+        val task=FutureTask<Boolean> {
+            if(LocalWork.exists(c,k))return@FutureTask true
+            if(!connected(c))return@FutureTask false
+            val content=get(c,u,false,agent)
+            save(c,k,content)
+            if(content.mime=="text/css")fontUrls.findAll(String(content.body,Charsets.UTF_8)).forEach{
+                cacheAsset(c,Uri.parse(URL(URL(u.toString()),it.groupValues[1]).toString()),agent)
+            }
+            true
         }
+        downloads.putIfAbsent(k,task)?.let { return it }
+        assets.execute {
+            try { task.run() } finally { downloads.remove(k,task) }
+        }
+        return task
     }
     private fun snapshot(c:Context,u:Uri,scope:String,agent:String,discover:Boolean=true,observe:Boolean=true){
         if(!page(c,u)||!active(c,scope)||!connected(c))return
@@ -121,7 +126,15 @@ internal object SavedWebsite {
         val html=String(result.body,Charsets.UTF_8)
         require(OfflineRoutes.cacheDocument(html))
         if(!active(c,scope)||LocalWork.session(c)!=session||saved(c,scope,u)!=k)return
-        assetTags.findAll(html).forEach { cacheAsset(c,Uri.parse(c.getString(R.string.business_os_origin)+it.groupValues[1].replace("&amp;","&")),agent) }
+        // Publish only after the scripts and styles required for hydration
+        // are on disk. Keep the previous working copy on interrupted downloads.
+        val required=OfflineRoutes.assets(html).mapNotNull { path ->
+            val uri=Uri.parse(c.getString(R.string.business_os_origin)+path)
+            val download=cacheAsset(c,uri,agent)
+            if(uri.path.orEmpty().endsWith(".js") || uri.path.orEmpty().endsWith(".css"))download else null
+        }
+        if(required.isEmpty() || required.any { !it.get() })return
+        if(!active(c,scope)||LocalWork.session(c)!=session||saved(c,scope,u)!=k)return
         save(c,k,result)
         if(observe)rendered[k]=LocalWork.digest(OfflineRoutes.displayText(html))
         last[k]=now
@@ -133,16 +146,19 @@ internal object SavedWebsite {
         }
         } finally { pending.remove("save:$k") }
     }
+    private val primaryPages=Executors.newFixedThreadPool(2)
     private val warmer=Executors.newSingleThreadExecutor()
     private fun warm(c:Context,target:Uri,scope:String,agent:String,force:Boolean=false,discover:Boolean=true){
         if(!page(c,target))return
         val k=saved(c,scope,target)
         if(!pending.add("warm:$k"))return
-        warmer.execute {
+        val executor=if(OfflineRoutes.isPrimary(key(target)))primaryPages else warmer
+        executor.execute {
             try {
                 if(!active(c,scope)||!connected(c)||k!=saved(c,scope,target))return@execute
                 if(force)last.remove(k)
-                if(force||!LocalWork.exists(c,k)||LocalWork.olderThan(c,k,1800000L))
+                if(force||!LocalWork.exists(c,k)||LocalWork.olderThan(c,k,1800000L)||
+                    (OfflineRoutes.isPrimary(key(target)) && !last.containsKey(k)))
                     snapshot(c,target,scope,agent,discover,false)
             }catch(_:Exception){}finally{pending.remove("warm:$k")}
         }
@@ -213,10 +229,17 @@ internal object SavedWebsite {
             if(href=="/dashboard/crm/leads")add("$href?view=board",dirty||force)
             for(j in 0 until children.length())add(children.getJSONObject(j).getString("href"),dirty||force)
             // Warm a bounded number of recent detail forms in addition to visited pages.
+            if(label=="Quotations"){
+                val rows=records.optJSONArray(label)?:continue
+                for(j in 0 until minOf(5,rows.length())){
+                    val id=rows.getJSONObject(j).optString("id")
+                    if(OfflineRoutes.filter("id",listOf(id)))add("$href/$id/preview",dirty||force)
+                }
+            }
             if(label=="Leads" || label=="Projects"){
                 val rows=records.optJSONArray(label)?:continue
                 val kind=if(label=="Leads")"leads" else "projects"
-                for(j in 0 until minOf(3,rows.length())){
+                for(j in 0 until minOf(5,rows.length())){
                     val edit=rows.getJSONObject(j).optJSONObject("edit")?:continue
                     val id=edit.optString("id")
                     if(edit.optString("kind")==kind&&id.matches(Regex("[0-9a-fA-F-]{36}")))
@@ -239,14 +262,15 @@ internal object SavedWebsite {
                 LocalWork.save(c,"website-state:$scope",state)
             }
         }
+        add("/dashboard",changed||force)
+        for((path,refresh) in paths.entries.sortedBy { OfflineRoutes.priority(it.key) })
+            if(path!=key(u))warm(c,Uri.parse(origin+path),scope,agent,refresh)
         val currentKey=saved(c,scope,u)
         val before=rendered[currentKey]
         if(force||changed)last.remove(currentKey)
         runCatching { snapshot(c,u,scope,agent) }
         if(before!=null && before!=rendered[currentKey])changed=true
         if(!activeJob()||!active(c,scope))return false
-        add("/dashboard",changed||force)
-        for((path,refresh) in paths)if(path!=key(u))warm(c,Uri.parse(origin+path),scope,agent,refresh)
         return changed
     }
     fun update(c:Context,u:Uri,agent:String,activeJob:()->Boolean,done:(Boolean)->Unit){

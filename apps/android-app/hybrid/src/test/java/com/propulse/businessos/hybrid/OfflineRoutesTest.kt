@@ -62,4 +62,17 @@ class OfflineRoutesTest {
         assertFalse(OfflineRoutes.filter("token",listOf("abc")))
         assertFalse(OfflineRoutes.filter("project",listOf("a","b")))
     }
+    @Test fun menuRootsPrecedeDetailsAndFilters(){
+        val other=OfflineRoutes.priority("/dashboard/finance?tab=payments")
+        for(path in listOf("crm/leads","projects","quotations","whatsapp","execution/boq","finance"))
+            assertTrue(OfflineRoutes.priority("/dashboard/$path")<other)
+    }
+    @Test fun includesChunksFromStreamAndDeduplicatesTags(){
+        val html="""<script src="/_next/static/chunks/main.js"></script>
+            <link href="/_next/static/chunks/base.css">
+            <script>self.__next_f.push([1,"[\"static/chunks/main.js\",\"static/chunks/projects.js\"]"])</script>
+            <a href="https://elsewhere.test/file.js">Other</a>"""
+        assertEquals(setOf("/_next/static/chunks/main.js","/_next/static/chunks/base.css",
+            "/_next/static/chunks/projects.js"),OfflineRoutes.assets(html))
+    }
 }

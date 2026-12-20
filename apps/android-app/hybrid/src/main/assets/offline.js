@@ -17,6 +17,37 @@
         }),
       );
   };
+  // A streamed page can mount the Next error boundary after Android
+  // reported a successful HTTP load. Recover once, only while disconnected.
+  if (window.BusinessSavedPage && typeof MutationObserver === 'function') {
+    let recovered = false;
+    const recover = () => {
+      if (
+        recovered ||
+        online() ||
+        !/^\/dashboard(?:\/|$)/.test(location.pathname) ||
+        document.visibilityState !== 'visible'
+      )
+        return;
+      const title = document.querySelector(
+        'main.status-screen .status-card h1',
+      );
+      if (
+        !['Unable to load this page', 'Connection interrupted'].includes(
+          title?.textContent?.trim(),
+        )
+      )
+        return;
+      recovered = true;
+      window.BusinessSavedPage.postMessage(location.href);
+      observer.disconnect();
+    };
+    const observer = new MutationObserver(recover);
+    observer.observe(document, { childList: true, subtree: true });
+    document.addEventListener('visibilitychange', recover);
+    window.addEventListener('business-network-changed', recover);
+    recover();
+  }
   window.__businessRefresh = (url) => {
     if (
       !online() ||
@@ -243,17 +274,20 @@
       return savedDocument();
     }
     const fallback = () => {
-      const request = network(input, options);
       if (
         bridge &&
         method === 'GET' &&
         sameOrigin &&
-        url.pathname === '/api/whatsapp/inbox'
-      )
-        return request.catch((error) => {
+        url.pathname === '/api/whatsapp/inbox' &&
+        location.pathname.replace(/\/$/, '') === '/dashboard/whatsapp'
+      ) {
+        if (!online()) return savedInbox(url);
+        return network(input, options).catch((error) => {
           if (error?.name === 'TypeError') return savedInbox(url);
           throw error;
         });
+      }
+      const request = network(input, options);
       if (!flight || prefetch) return request;
       // Some proxies return a 503/504 (or an HTML error document) rather than
       // rejecting fetch when connectivity fails. Next cannot parse that as

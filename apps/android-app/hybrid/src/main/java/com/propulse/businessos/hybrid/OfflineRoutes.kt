@@ -23,6 +23,21 @@ internal object OfflineRoutes {
         val text=displayText(html)
         return !text.contains("Unable to load this page") && !text.contains("Connection interrupted")
     }
+    private val primary=listOf("/dashboard","/dashboard/crm/leads","/dashboard/quotations",
+        "/dashboard/projects","/dashboard/whatsapp","/dashboard/execution/boq","/dashboard/finance")
+    fun isPrimary(route:String)=route in primary
+    fun priority(route:String)=primary.indexOf(route).takeIf { it>=0 }?:primary.size
+
+    // Next can reference a page chunk only in the embedded Flight stream.
+    private val assetTags=Regex("""(?:src|href)="(/_next/static/[^"]+)"""")
+    private val chunks=Regex("""(?:^|["'])(?:/_next/)?(static/chunks/[a-zA-Z0-9_./%()@+~-]+[.](?:js|css)(?:[?][a-zA-Z0-9_=&.-]+)?)["']""")
+    fun assets(html:String):Set<String> {
+        val paths=assetTags.findAll(html).map { it.groupValues[1].replace("&amp;","&") }.toMutableSet()
+        val stream=html.replace("\\\"","\"")
+        chunks.findAll(stream).forEach { paths.add("/_next/"+it.groupValues[1]) }
+        return paths
+    }
+
     private val account=Regex("/dashboard/customers/($uuid)")
     private val gallery=Regex("/dashboard/website/$uuid")
     private val link=Regex("""<a\s[^>]{0,2048}?\bhref="(/dashboard[^"#]{0,480})(?:#[^"]*)?"""")

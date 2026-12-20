@@ -39,6 +39,8 @@ function phone(online, ok = true, options = {}) {
   };
   const window = {
     BusinessPhoneQueue: bridge,
+    BusinessSavedPage: options.savedPage,
+    addEventListener() {},
     dispatchEvent: (event) => events.push(event),
     fetch: async (url) => {
       requests.push(url);
@@ -46,8 +48,11 @@ function phone(online, ok = true, options = {}) {
     },
   };
   window.top = window;
+  if (options.path) location.pathname = options.path;
   let handler;
   const document = {
+    visibilityState: 'visible',
+    querySelector: () => ({ textContent: options.title }),
     addEventListener(_, cb) {
       handler = cb;
     },
@@ -56,6 +61,15 @@ function phone(online, ok = true, options = {}) {
     window,
     location,
     navigator: { onLine: online },
+    MutationObserver: class {
+      constructor(callback) {
+        this.callback = callback;
+      }
+      observe() {
+        options.check = this.callback;
+      }
+      disconnect() {}
+    },
     document,
     URL,
     Response,
@@ -289,4 +303,42 @@ test('a missing queue acknowledgement retains its durable id and uncertain deliv
   assert.equal(p.bridgeRequests[0].localId, id);
   p.timers[0]();
   await checked;
+});
+
+test('offline error boundary opens the matching saved module once', () => {
+  for (const name of ['projects', 'quotations', 'crm/leads', 'whatsapp']) {
+    const saved = [];
+    const options = {
+      path: '/dashboard/' + name,
+      savedPage: { postMessage: (url) => saved.push(url) },
+    };
+    phone(false, true, options);
+    assert.deepEqual(saved, []);
+    options.title = 'Unable to load this page';
+    options.check();
+    options.check();
+    assert.deepEqual(saved, ['https://sghomesinterior.in' + options.path]);
+  }
+});
+
+test('saved recovery ignores online errors and authentication screens', () => {
+  const saved = [];
+  const options = {
+    title: 'Connection interrupted',
+    savedPage: { postMessage: (url) => saved.push(url) },
+  };
+  phone(true, true, options);
+  phone(false, true, { ...options, path: '/login' });
+  phone(false, true, { ...options, title: 'Sign in' });
+  assert.deepEqual(saved, []);
+});
+
+test('disconnected WhatsApp reads phone storage without a network request', async () => {
+  const p = phone(false);
+  const response = await p.window.fetch(
+    '/api/whatsapp/inbox?section=thread&connectionId=line&waId=customer',
+  );
+  assert.equal((await response.json()).rows[0].id, 'saved-thread-row');
+  assert.deepEqual(p.requests, []);
+  assert.deepEqual(p.queued, ['inbox']);
 });

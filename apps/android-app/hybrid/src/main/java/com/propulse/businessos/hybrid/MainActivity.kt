@@ -230,6 +230,12 @@ class MainActivity : ComponentActivity() {
         }
         val agent=web.settings.userAgentString
         if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){
+            WebViewCompat.addWebMessageListener(web,"BusinessSavedPage",setOf(origin.toString())) { _,message,source,main,_ ->
+                val current=Uri.parse(web.url.orEmpty())
+                if(main && trusted(source) && trusted(current) && dashboard(current) &&
+                    message.data==current.toString() && !SavedWebsite.connected(this))
+                    openSavedSection(current)
+            }
             WebViewCompat.addWebMessageListener(web,"BusinessRecordQueue",setOf(origin.toString())) { _,message,source,main,reply ->
                 val current=Uri.parse(web.url.orEmpty())
                 if(main && trusted(source) && trusted(current) && dashboard(current)){
@@ -341,6 +347,8 @@ class MainActivity : ComponentActivity() {
                                     if (available) {
                                         savedRecoveryUrl = address
                                         web.loadUrl(checkNotNull(address))
+                                    } else if(!SavedWebsite.connected(this@MainActivity)) {
+                                        openSavedSection(request.url)
                                     } else errorPanel.visibility = View.VISIBLE
                                 }
                             }
@@ -899,6 +907,24 @@ class MainActivity : ComponentActivity() {
                 .show()
         }
         web.evaluateJavascript("window.dispatchEvent(new Event('android-call-setup-completed'));", null)
+    }
+
+    private fun openSavedSection(page:Uri) {
+        val scope=ChatFiles.scope(applicationContext)
+        errorPanel.visibility=View.VISIBLE
+        if(scope.length!=73)return
+        LocalWork.io.execute {
+            val ready=runCatching {
+                val copy=LocalWork.read(applicationContext,"snapshot")
+                copy.optString("scope")==scope && copy.has("menu") && copy.has("records")
+            }.getOrDefault(false)
+            runOnUiThread {
+                if(ready && !isDestroyed && !isFinishing && web.url==page.toString() &&
+                    foreground && !SavedWebsite.connected(this) && ChatFiles.scope(this)==scope &&
+                    errorPanel.visibility==View.VISIBLE)
+                    startActivity(Intent(this,WorkspaceActivity::class.java).putExtra("path",page.path))
+            }
+        }
     }
 
     private fun dashboard(page: Uri): Boolean =
