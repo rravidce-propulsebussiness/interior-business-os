@@ -66,7 +66,7 @@ internal object SavedWebsite {
                 while(true){
                     val n=input.read(buffer)
                     if(n<0)break
-                    require(out.size()+n<=6*1024*1024)
+                    require(out.size()+n<=(if(html)16 else 6)*1024*1024)
                     out.write(buffer,0,n)
                 }
                 out.toByteArray()
@@ -136,6 +136,7 @@ internal object SavedWebsite {
         if(required.isEmpty() || required.any { !it.get() })return
         if(!active(c,scope)||LocalWork.session(c)!=session||saved(c,scope,u)!=k)return
         save(c,k,result)
+        editorReady(c,scope,u,html)
         if(observe)rendered[k]=LocalWork.digest(OfflineRoutes.displayText(html))
         last[k]=now
         if(discover){
@@ -145,6 +146,24 @@ internal object SavedWebsite {
             }
         }
         } finally { pending.remove("save:$k") }
+    }
+    private val editorRoots=listOf("/dashboard","/dashboard/quotations","/dashboard/quotations/new","/dashboard/execution/boq")
+    @Synchronized private fun editorReady(c:Context,scope:String,u:Uri,html:String){
+        if(key(u) !in editorRoots || !active(c,scope) || !html.contains("data-editor-owner=\"$scope\""))return
+        val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
+        val menu=prefs.getString("menu",null)?:return
+        val mark="editors22:$scope:$menu"
+        if(prefs.getBoolean(mark,false))return
+        val ready=prefs.getStringSet(mark+":pages",emptySet()).orEmpty()+key(u)
+        prefs.edit().putStringSet(mark+":pages",ready).apply()
+        if(ready.containsAll(editorRoots) && editorRoots.all { path->
+                LocalWork.exists(c,saved(c,scope,Uri.parse(c.getString(R.string.business_os_origin)+path)))
+            }){
+            prefs.edit().putBoolean(mark,true).apply()
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if(active(c,scope))android.widget.Toast.makeText(c,"BOQ and quotation pages saved for offline use",android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
     }
     private val primaryPages=Executors.newFixedThreadPool(2)
     private val warmer=Executors.newSingleThreadExecutor()
@@ -226,14 +245,24 @@ internal object SavedWebsite {
                     add("/dashboard/finance?tab=$tab",dirty||force)
             }
             if(href=="/dashboard/quotations")add("$href?status=shared",dirty||force)
+            if(href=="/dashboard/execution/boq")add("$href/new",dirty||force)
             if(href=="/dashboard/crm/leads")add("$href?view=board",dirty||force)
-            for(j in 0 until children.length())add(children.getJSONObject(j).getString("href"),dirty||force)
+            for(j in 0 until children.length()){
+                val child=children.getJSONObject(j).getString("href")
+                add(child,dirty||force)
+                if(child=="/dashboard/execution/boq")add("$child/new",dirty||force)
+            }
             // Warm a bounded number of recent detail forms in addition to visited pages.
             if(label=="Quotations"){
                 val rows=records.optJSONArray(label)?:continue
                 for(j in 0 until minOf(5,rows.length())){
-                    val id=rows.getJSONObject(j).optString("id")
-                    if(OfflineRoutes.filter("id",listOf(id)))add("$href/$id/preview",dirty||force)
+                    val edit=rows.getJSONObject(j).optJSONObject("edit")?:continue
+                    val id=edit.optString("id")
+                    if(edit.optString("kind")=="quotation_revisions" && OfflineRoutes.filter("id",listOf(id))){
+                        add("$href/$id/studio",dirty||force)
+                        add("$href/$id/studio?step=quote",dirty||force)
+                        add("$href/$id/preview",dirty||force)
+                    }
                 }
             }
             if(label=="Leads" || label=="Projects"){
@@ -356,6 +385,12 @@ internal object SavedWebsite {
         if(!page(c,u))return null
         val target=Uri.parse(c.getString(R.string.business_os_origin)+OfflineRoutes.resolve(key(u)))
         if(!page(c,target))return null
+        val shell=OfflineRoutes.editorShell(target.path.orEmpty(),
+            target.queryParameterNames.associateWith {target.getQueryParameter(it).orEmpty()})
+        if(shell!=null){
+            val root=Uri.parse(c.getString(R.string.business_os_origin)+shell)
+            read(c,saved(c,scope,root))?.let{return it}
+        }
         read(c,saved(c,scope,target))?.let{return it}
         // Selection lives in the URL and is applied by the same web component.
         // Reuse the saved workspace shell rather than requiring one HTML copy

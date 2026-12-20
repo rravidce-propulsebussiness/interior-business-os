@@ -1,6 +1,15 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import {
+  phoneOffline,
+  phoneRows,
+  storeQuote,
+  type PhoneRow,
+} from '../phone-editor';
+import { ConstructionSelector } from './construction-selector';
+import type { ConstructionRate } from '@business-os/database/construction-rates';
+import type { ConstructionPackage } from '@business-os/database/construction-packages';
+import { useState, useTransition, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createStudioQuotation } from './studio-actions';
@@ -27,6 +36,7 @@ type ExistingCustomer = {
 };
 
 export function QuotationStudioStart({
+  pricing,
   leads,
   industries,
   defaultCurrency,
@@ -37,6 +47,10 @@ export function QuotationStudioStart({
   existingCustomer,
   canPrepareWithoutLead = false,
 }: {
+  pricing?: {
+    rates: ConstructionRate[];
+    packages: ConstructionPackage[];
+  } | null;
   leads: QuoteLead[];
   industries: Industry[];
   defaultCurrency: string;
@@ -48,6 +62,8 @@ export function QuotationStudioStart({
   canPrepareWithoutLead?: boolean;
 }) {
   const router = useRouter();
+  const [savedPhone, setSavedPhone] = useState<PhoneRow | null>(null);
+
   const initialLead = leads.find((entry) => entry.id === initialLeadId);
   const [leadId, setLeadId] = useState(initialLead?.id ?? '');
   const quoteWithoutLead =
@@ -69,7 +85,8 @@ export function QuotationStudioStart({
         : '';
   const industryName =
     industries.find((entry) => entry.key === industry)?.name ?? '';
-  const [pending, start] = useTransition();
+  const [creating, start] = useTransition();
+  const pending = creating || Boolean(savedPhone);
   const [feedback, setFeedback] = useState('');
   const [data, setData] = useState({
     clientName: existingCustomer?.name ?? initialLead?.name ?? '',
@@ -98,6 +115,52 @@ export function QuotationStudioStart({
     setFeedback('');
   };
 
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const requested = url.searchParams.get('lead');
+    if (
+      requested &&
+      !initialLeadId &&
+      phoneOffline() &&
+      leads.some((l) => l.id === requested)
+    )
+      queueMicrotask(() => chooseLead(requested));
+    if (!url.hash.startsWith('#phone-')) return;
+    const key = url.hash.slice(7);
+    void phoneRows()
+      .then((rows) => {
+        const row = rows.find(
+          (item) =>
+            item.key === key && item.kind === 'quote' && item.state !== 'done',
+        );
+        if (row) setSavedPhone(row);
+      })
+      .catch(() => setFeedback('Could not reopen this phone quotation.'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Only apply the initial URL to a saved page once.
+  }, []);
+  if (
+    savedPhone &&
+    pricing &&
+    (savedPhone.state === 'draft' || savedPhone.estimate)
+  )
+    return (
+      <div className="qs-create-start">
+        <h2>{savedPhone.label}</h2>
+        <ConstructionSelector
+          rates={pricing.rates}
+          packages={pricing.packages}
+          revisionId={savedPhone.key}
+          version={1}
+          initialSchedule={null}
+          initialMode="sft"
+          initialFloorCount={savedPhone.floors ?? null}
+          initialPackageId={String(
+            savedPhone.estimate?.packageId ?? initialPackageId,
+          )}
+          quoteNumber="Phone quotation"
+        />
+      </div>
+    );
   return (
     <div className="qs-create-start">
       <form
@@ -117,7 +180,7 @@ export function QuotationStudioStart({
           }
           setFeedback('');
           start(async () => {
-            const result = await createStudioQuotation({
+            const payload = {
               ...data,
               ...(existingCustomer
                 ? { customerId: existingCustomer.id, industryKey: industry }
@@ -125,7 +188,41 @@ export function QuotationStudioStart({
                   ? { industryKey: industry }
                   : { leadId }),
               currency: defaultCurrency,
-            });
+            };
+            if (phoneOffline()) {
+              try {
+                const build =
+                  industry === 'construction' &&
+                  !initialCustomizedQuote &&
+                  pricing?.packages.some((p) => p.status === 'active');
+                const row: PhoneRow = {
+                  key: crypto.randomUUID(),
+                  kind: 'quote',
+                  label: data.clientName,
+                  input: payload,
+                  state: build ? 'draft' : 'pending',
+                  ...(selectedLead?.floorCount
+                    ? { floors: selectedLead.floorCount }
+                    : {}),
+                };
+                await storeQuote(row);
+                setSavedPhone(row);
+                if (build)
+                  window.history.replaceState(null, '', '#phone-' + row.key);
+                else
+                  setFeedback(
+                    'Quotation details saved on this phone. Finish pricing after sync.',
+                  );
+              } catch (error) {
+                setFeedback(
+                  error instanceof Error
+                    ? error.message
+                    : 'Could not save on this phone.',
+                );
+              }
+              return;
+            }
+            const result = await createStudioQuotation(payload);
             if (!result.ok || !result.revisionId) {
               setFeedback(result.message);
               return;
@@ -402,11 +499,13 @@ export function QuotationStudioStart({
               !industry
             }
           >
-            {pending
-              ? 'Creating quotation…'
-              : quoteWithoutLead
-                ? 'Prepare quotation →'
-                : 'Next →'}
+            {savedPhone
+              ? 'Saved on this phone'
+              : creating
+                ? 'Creating quotation…'
+                : quoteWithoutLead
+                  ? 'Prepare quotation →'
+                  : 'Next →'}
           </button>
         </div>
       </form>

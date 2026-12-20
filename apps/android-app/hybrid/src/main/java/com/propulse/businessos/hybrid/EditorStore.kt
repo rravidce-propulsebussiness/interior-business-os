@@ -1,0 +1,34 @@
+package com.propulse.businessos.hybrid
+
+import android.content.Context
+import org.json.JSONObject
+
+/** All requests are serialized on LocalWork.io. Compare-and-swap protects
+ * pending documents against a stale WebView and simultaneous sync attempts. */
+internal object EditorStore {
+    fun handle(c:Context,scope:String,raw:String):String {
+        val result=JSONObject()
+        return runCatching {
+            require(raw.length<=6*1024*1024)
+            val request=JSONObject(raw)
+            result.put("id",request.getString("id").take(64))
+            require(scope.length==73 && request.getString("owner")==scope && ChatFiles.scope(c)==scope)
+            val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
+            val menu=prefs.getString("menu",null)
+            require(!menu.isNullOrBlank())
+            val key="editor:$scope:$menu"
+            val stored=LocalWork.read(c,key)
+            val version=stored.optLong("version",0)
+            if(request.has("rows")){
+                val rows=request.getJSONArray("rows")
+                require(rows.length()<=40 && request.getLong("version")==version)
+                require(ChatFiles.scope(c)==scope && prefs.getString("menu",null)==menu)
+                LocalWork.save(c,key,JSONObject().put("version",version+1).put("rows",rows))
+                result.put("version",version+1)
+            }else{
+                result.put("version",version).put("rows",stored.optJSONArray("rows")?:org.json.JSONArray())
+            }
+            result.put("ok",true).toString()
+        }.getOrElse { result.put("ok",false).toString() }
+    }
+}

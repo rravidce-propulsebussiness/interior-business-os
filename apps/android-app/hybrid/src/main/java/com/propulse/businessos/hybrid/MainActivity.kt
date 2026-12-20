@@ -154,7 +154,7 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(Color.rgb(250, 250, 249))
             visibility = View.GONE
             addView(TextView(context).apply {
-                text = "This page is unavailable. Open your dashboard or try again."
+                text = "This page hasn’t finished downloading. Open your dashboard or reconnect to retry."
                 gravity = android.view.Gravity.CENTER
                 textSize = 16f
             })
@@ -230,11 +230,26 @@ class MainActivity : ComponentActivity() {
         }
         val agent=web.settings.userAgentString
         if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){
+            WebViewCompat.addWebMessageListener(web,"BusinessEditorStore",setOf(origin.toString())) { _,message,source,main,reply ->
+                val current=Uri.parse(web.url.orEmpty())
+                if(main && trusted(source) && trusted(current) && dashboard(current)){
+                    val app=applicationContext
+                    val scope=ChatFiles.scope(app)
+                    val raw=message.data.orEmpty()
+                    LocalWork.io.execute {
+                        val answer=EditorStore.handle(app,scope,raw)
+                        runOnUiThread {
+                            if(!isDestroyed && ChatFiles.scope(app)==scope && web.url==current.toString())
+                                runCatching { reply.postMessage(answer) }
+                        }
+                    }
+                }
+            }
             WebViewCompat.addWebMessageListener(web,"BusinessSavedPage",setOf(origin.toString())) { _,message,source,main,_ ->
                 val current=Uri.parse(web.url.orEmpty())
                 if(main && trusted(source) && trusted(current) && dashboard(current) &&
                     message.data==current.toString() && !SavedWebsite.connected(this))
-                    openSavedSection(current)
+                    showPageRecovery(current)
             }
             WebViewCompat.addWebMessageListener(web,"BusinessRecordQueue",setOf(origin.toString())) { _,message,source,main,reply ->
                 val current=Uri.parse(web.url.orEmpty())
@@ -348,7 +363,7 @@ class MainActivity : ComponentActivity() {
                                         savedRecoveryUrl = address
                                         web.loadUrl(checkNotNull(address))
                                     } else if(!SavedWebsite.connected(this@MainActivity)) {
-                                        openSavedSection(request.url)
+                                        showPageRecovery(request.url)
                                     } else errorPanel.visibility = View.VISIBLE
                                 }
                             }
@@ -909,22 +924,11 @@ class MainActivity : ComponentActivity() {
         web.evaluateJavascript("window.dispatchEvent(new Event('android-call-setup-completed'));", null)
     }
 
-    private fun openSavedSection(page:Uri) {
-        val scope=ChatFiles.scope(applicationContext)
+    private fun showPageRecovery(page:Uri) {
+        // Keep the current web workspace. The old records activity is only
+        // available by explicit choice, never as an automatic replacement.
+        failedUrl=page.toString()
         errorPanel.visibility=View.VISIBLE
-        if(scope.length!=73)return
-        LocalWork.io.execute {
-            val ready=runCatching {
-                val copy=LocalWork.read(applicationContext,"snapshot")
-                copy.optString("scope")==scope && copy.has("menu") && copy.has("records")
-            }.getOrDefault(false)
-            runOnUiThread {
-                if(ready && !isDestroyed && !isFinishing && web.url==page.toString() &&
-                    foreground && !SavedWebsite.connected(this) && ChatFiles.scope(this)==scope &&
-                    errorPanel.visibility==View.VISIBLE)
-                    startActivity(Intent(this,WorkspaceActivity::class.java).putExtra("path",page.path))
-            }
-        }
     }
 
     private fun dashboard(page: Uri): Boolean =
