@@ -13,7 +13,7 @@ require(parsedOrigin.scheme == "https" && parsedOrigin.host != null &&
     parsedOrigin.rawQuery == null && parsedOrigin.rawFragment == null) {
     "businessOsOrigin must be a bare HTTPS origin without a trailing slash"
 }
-val releaseCode = providers.gradleProperty("businessOsVersionCode").orElse("16").get().toInt()
+val releaseCode = providers.gradleProperty("businessOsVersionCode").orElse("17").get().toInt()
 require(releaseCode > 0)
 val signingFile = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
 val signingPassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
@@ -128,10 +128,12 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16.1")
     implementation("androidx.browser:browser:1.9.0")
     implementation("androidx.activity:activity:1.10.1")
     implementation("androidx.webkit:webkit:1.14.0")

@@ -208,7 +208,13 @@ export function WhatsAppCalling({
   const [pushConfigured, setPushConfigured] = useState<boolean | null>(null);
   const [pushPublicKey, setPushPublicKey] = useState('');
   const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [deviceNotificationsAllowed, setDeviceNotificationsAllowed] = useState<
+    boolean | null
+  >(null);
   const [pushNotice, setPushNotice] = useState('');
+  const [pushSettingsLabel, setPushSettingsLabel] = useState(
+    'Android notification settings',
+  );
   const [sipHostname, setSipHostname] = useState('');
   const [sipPort, setSipPort] = useState('5061');
   const [sipTgrp, setSipTgrp] = useState('');
@@ -368,11 +374,26 @@ export function WhatsAppCalling({
     setPermissionTemplates(templates);
   }, [connectionId, canManage, get]);
 
+  const applyAndroidCapabilities = useCallback(
+    (result: Record<string, unknown>) => {
+      if (typeof result.notificationsAllowed === 'boolean')
+        setDeviceNotificationsAllowed(result.notificationsAllowed);
+      setPushNotice(String(result.warning ?? ''));
+      setPushSettingsLabel(
+        String(
+          result.notificationSettingsLabel ?? 'Android notification settings',
+        ),
+      );
+    },
+    [],
+  );
+
   const refreshPush = useCallback(async () => {
     if (!canManage) return;
     setPushNotice('');
     if (hasAndroidBridge()) {
       const result = await androidCommand('notification_status');
+      applyAndroidCapabilities(result);
       const server = await fetch('/api/whatsapp/calling/android-push', {
         cache: 'no-store',
       });
@@ -431,7 +452,7 @@ export function WhatsAppCalling({
       return;
     }
     setPushSubscribed(false);
-  }, [canManage, connectionId]);
+  }, [canManage, connectionId, applyAndroidCapabilities]);
 
   useEffect(() => {
     const handle = window.requestAnimationFrame(() => void refreshSettings());
@@ -447,18 +468,32 @@ export function WhatsAppCalling({
         setPushNotice(errorText(error));
       });
     const first = window.setTimeout(refresh, 0);
+    const settingsReturned = () => {
+      if (!hasAndroidBridge()) return;
+      void androidCommand('notification_capabilities')
+        .then(applyAndroidCapabilities)
+        .catch(refresh);
+    };
     window.addEventListener('focus', refresh);
     window.addEventListener('android-alerts-ready', refresh);
+    window.addEventListener(
+      'android-notification-settings-returned',
+      settingsReturned,
+    );
     window.addEventListener('pointerdown', unlockAudio);
     window.addEventListener('keydown', unlockAudio);
     return () => {
       window.clearTimeout(first);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('android-alerts-ready', refresh);
+      window.removeEventListener(
+        'android-notification-settings-returned',
+        settingsReturned,
+      );
       window.removeEventListener('pointerdown', unlockAudio);
       window.removeEventListener('keydown', unlockAudio);
     };
-  }, [connectionId, canManage, refreshPush]);
+  }, [connectionId, canManage, refreshPush, applyAndroidCapabilities]);
 
   const [soundBlocked, setSoundBlocked] = useState(false);
   const ringingId = incoming?.id;
@@ -1232,11 +1267,16 @@ export function WhatsAppCalling({
     try {
       if (hasAndroidBridge()) {
         const result = await androidCommand('notification_enable');
+        applyAndroidCapabilities(result);
         setPushSubscribed(result.subscribed === true);
         if (result.subscribed !== true)
           throw new Error('Android alerts were not enabled.');
         window.dispatchEvent(new Event('android-enabled'));
-        setNotice('Android call and message alerts are enabled.');
+        setNotice(
+          String(
+            result.warning || 'Android call and message alerts are enabled.',
+          ),
+        );
         return;
       }
       if (!pushConfigured || !pushPublicKey)
@@ -1749,12 +1789,16 @@ export function WhatsAppCalling({
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <span
                   className={`rounded-full px-2.5 py-1 text-xs ${
-                    pushSubscribed
+                    pushSubscribed && deviceNotificationsAllowed !== false
                       ? 'bg-emerald-50 text-emerald-800'
                       : 'bg-stone-100 text-stone-600'
                   }`}
                 >
-                  {pushSubscribed ? 'Enabled on this device' : 'Not enabled'}
+                  {pushSubscribed
+                    ? deviceNotificationsAllowed === false
+                      ? 'Alerts blocked in Android settings'
+                      : 'Enabled on this device'
+                    : 'Not enabled'}
                 </span>
                 <button
                   className={button}
@@ -1778,6 +1822,19 @@ export function WhatsAppCalling({
                     onClick={() => void enablePush()}
                   >
                     Enable alerts
+                  </button>
+                )}
+                {hasAndroidBridge() && (
+                  <button
+                    className={button}
+                    disabled={busy}
+                    onClick={() =>
+                      void androidCommand('notification_settings').catch(
+                        (error) => setPushNotice(errorText(error)),
+                      )
+                    }
+                  >
+                    {pushSettingsLabel}
                   </button>
                 )}
               </div>

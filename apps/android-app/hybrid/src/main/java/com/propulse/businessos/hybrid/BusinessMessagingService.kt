@@ -54,6 +54,7 @@ class BusinessMessagingService : FirebaseMessagingService() {
         val callExpiry = minOf(expiry, now + 60_000L)
         val preview = runCatching { NativeCallApi(this, connection).preview(kind, eventId) }.getOrNull()
         if (expiry <= System.currentTimeMillis() || !getSharedPreferences("alerts", MODE_PRIVATE).getBoolean("enabled", false)) return
+        if (isCall && !IncomingRingService.available(this, id, callExpiry)) return
         val contact = preview?.optString("contactId").orEmpty()
         val recipient = preview?.optString("waId").orEmpty()
         val targetPath = if (!isCall && contact.isNotBlank()) Uri.parse(path).buildUpon()
@@ -99,7 +100,7 @@ class BusinessMessagingService : FirebaseMessagingService() {
                     .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).build())
             }
         }
-        if (isCall) {
+        val alert = if (isCall) {
             val dismiss = Intent(this, SilenceReceiver::class.java).putExtra("alert", id)
             notification.setDeleteIntent(PendingIntent.getBroadcast(this, id, dismiss, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             fun action(name: String): PendingIntent {
@@ -112,39 +113,66 @@ class BusinessMessagingService : FirebaseMessagingService() {
             }
             val decline = action("decline")
             val answer = action("answer")
-            if (IncomingCallActivity.fullScreenAllowed(this)) {
-                // The system decides whether to show the lock-screen Activity or
-                // a heads-up alert. Never start an Activity from FCM directly.
-                notification.setFullScreenIntent(open, true)
-                    .setStyle(NotificationCompat.CallStyle.forIncomingCall(
-                        Person.Builder().setName(caller).build(), decline, answer))
-            } else {
-                // CallStyle without a foreground service or full-screen intent
-                // can be rejected. Keep working actions when special access is off.
-                notification.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Decline", decline)
-                    .addAction(android.R.drawable.ic_menu_call, "Answer", answer)
-            }
-            notification
-                .setTimeoutAfter(minOf(expiry - now, 60_000L))
-                .setOnlyAlertOnce(true)
-        }
-        val alert = notification.build()
-        if (isCall) alert.flags = alert.flags or Notification.FLAG_INSISTENT
-        if (isCall && id != 0 && message.priority == RemoteMessage.PRIORITY_HIGH && IncomingRingService.audible(this)) {
-            // Avoid two concurrent sound sources. Retain the ordinary notification
-            // if the system cannot start a short service from this FCM delivery.
+            buildIncomingAlert(notification, caller, open, decline, answer,
+                callExpiry - System.currentTimeMillis(), IncomingCallActivity.fullScreenAllowed(this))
+        } else notification.build()
+        if (isCall && !IncomingRingService.available(this, id, callExpiry)) return
+        // Re-posting an ONLY_ALERT_ONCE notification stops ongoing system audio.
+        // Duplicate pushes must not silence or extend an already ringing offer.
+        if (isCall && manager.activeNotifications.any { it.id == id && it.notification.category == Notification.CATEGORY_CALL }) return
+        if (isCall && id != 0 && message.priority == RemoteMessage.PRIORITY_HIGH) {
+            // Android owns the ringtone, vibration and presentation. A silent
+            // foreground notification would suppress both heads-up and full screen.
+            // Keep this exact alert for the service and its ordinary fallback.
             val service = Intent(this, IncomingRingService::class.java)
                 .putExtra("alert", id).putExtra("expires", callExpiry)
-                .putExtra("notification", notification.setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE).setSilent(true).build())
-                .putExtra("fallback", alert)
+                .putExtra("notification", alert)
             if (runCatching { startForegroundService(service) }.getOrNull() != null) return
         }
+        if (isCall && !IncomingRingService.available(this, id, callExpiry)) return
         manager.notify(id, alert)
     }
 
     companion object {
         const val CALLS = "business_os_calls"
         const val MESSAGES = "business_os_messages"
+
+        internal fun buildIncomingAlert(
+            builder: NotificationCompat.Builder,
+            caller: String,
+            open: PendingIntent,
+            decline: PendingIntent,
+            answer: PendingIntent,
+            remainingMillis: Long,
+            fullScreenAllowed: Boolean,
+        ): Notification {
+            // This is an interruptive call alert. setSilent(true) suppresses heads-up
+            // and full-screen delivery; use the channel's sound and Android's
+            // insistent notification playback instead of a second Ringtone player.
+            builder.setSilent(false)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentIntent(open)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setAutoCancel(false)
+                .setOngoing(true)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+                .setTimeoutAfter(remainingMillis.coerceIn(1L, 60_000L))
+                .setOnlyAlertOnce(true)
+            if (fullScreenAllowed) {
+                // Android chooses a lock-screen Activity or a heads-up alert.
+                // Never start an Activity from FCM directly.
+                builder.setFullScreenIntent(open, true)
+                    .setStyle(NotificationCompat.CallStyle.forIncomingCall(
+                        Person.Builder().setName(caller).build(), decline, answer))
+            } else {
+                // Keep actions available if special access is off. A non-service
+                // CallStyle notification without a full-screen intent can be rejected.
+                builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Decline", decline)
+                    .addAction(android.R.drawable.ic_menu_call, "Answer", answer)
+            }
+            return builder.build().apply { flags = flags or Notification.FLAG_INSISTENT }
+        }
 
         fun safeNotificationPath(path: String?): String? {
             if (path == null || path.length > 1500 || !path.startsWith("/dashboard/whatsapp?")) return null
