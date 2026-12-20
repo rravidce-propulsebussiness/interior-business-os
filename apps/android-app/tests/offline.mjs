@@ -156,6 +156,51 @@ test('Next router navigation uses the saved document before a Flight error can r
   ]);
   assert.deepEqual(p.requests, []);
 });
+test('Next Flight 503 recovers through saved HTML instead of the React error page', async () => {
+  const p = phone(true, true, {
+    network: () => new Response('Service unavailable', { status: 503 }),
+  });
+  // The phone can appear connected when the reverse proxy is unavailable.
+  const pending = p.window.fetch('/dashboard/projects?tab=overview&_rsc=abc', {
+    headers: { RSC: '1' },
+  });
+  assert.deepEqual(p.destinations, [
+    'https://sghomesinterior.in/dashboard/projects?tab=overview',
+  ]);
+  // The pending client transition must not feed an HTML failure to Next.
+  void pending;
+});
+
+test('Next Flight HTML error responses use the saved document', async () => {
+  const p = phone(true, true, {
+    network: () => new Response('<html>maintenance</html>', {
+      status: 200, headers: { 'Content-Type': 'text/html' },
+    }),
+  });
+  const pending = p.window.fetch('/dashboard/finance?_rsc=abc', {
+    headers: { RSC: '1' },
+  });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(p.destinations, [
+    'https://sghomesinterior.in/dashboard/finance',
+  ]);
+  void pending;
+});
+
+test('authentication errors and non-Flight APIs are not hidden by offline recovery', async () => {
+  const p = phone(true, true, {
+    network: () => new Response('Unauthorized', { status: 401 }),
+  });
+  const response = await p.window.fetch('/dashboard/projects?_rsc=abc', {
+    headers: { RSC: '1' },
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(p.destinations, []);
+  const api = await p.window.fetch('/api/payment', { method: 'GET' });
+  assert.equal(api.status, 401);
+});
+
 test('background Next prefetch never navigates the visible page offline', async () => {
   const p = phone(false);
   await assert.rejects(
