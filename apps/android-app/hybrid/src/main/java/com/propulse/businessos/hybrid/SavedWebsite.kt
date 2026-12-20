@@ -359,6 +359,17 @@ internal object SavedWebsite {
         }
         return null
     }
+    /** The fallback must belong to the currently authenticated workspace.
+     * Never show another organization's saved records after a session change. */
+    fun hasWorkspace(c:Context):Boolean = runCatching {
+        val scope=ChatFiles.scope(c)
+        if(!active(c,scope) || LocalWork.session(c).isBlank())return false
+        val snapshot=LocalWork.read(c,"snapshot")
+        snapshot.optString("scope")==scope &&
+            snapshot.optJSONArray("menu")!=null &&
+            snapshot.optJSONObject("records")!=null
+    }.getOrDefault(false)
+
     fun hasPage(c:Context,u:Uri):Boolean = runCatching {
         val scope=ChatFiles.scope(c)
         if(!active(c,scope))return false
