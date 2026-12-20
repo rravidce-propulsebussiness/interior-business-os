@@ -336,11 +336,16 @@ class MainActivity : ComponentActivity() {
                         val address = failedUrl
                         LocalWork.io.execute {
                             val available = SavedWebsite.hasPage(applicationContext, request.url)
+                            val workspace = !available && !SavedWebsite.connected(applicationContext) &&
+                                SavedWebsite.hasWorkspace(applicationContext)
                             runOnUiThread {
                                 if (!isDestroyed && !isFinishing && failedUrl == address && web.url == address) {
                                     if (available) {
                                         savedRecoveryUrl = address
                                         web.loadUrl(checkNotNull(address))
+                                    } else if (workspace) {
+                                        startActivity(Intent(this@MainActivity, WorkspaceActivity::class.java)
+                                            .putExtra("path", request.url.path))
                                     } else errorPanel.visibility = View.VISIBLE
                                 }
                             }
