@@ -317,6 +317,7 @@ class MainActivity : ComponentActivity() {
                         syncVisiblePage(false)
                     }
                     SavedWebsite.visit(applicationContext,page,agent)
+                    web.post { offerFirstRunCallSetup() }
                 }
                 // Recovery is for this one failed document only. A later
                 // refresh must be able to request the current server page.
@@ -850,6 +851,54 @@ class MainActivity : ComponentActivity() {
                 web.evaluateJavascript("window.dispatchEvent(new Event('android-notification-settings-returned'));", null)
             }
         }
+    }
+
+    /** Android only offers a runtime Allow dialog for notifications. On Android
+     * 14+, full-screen call access has a separate, user-controlled Settings
+     * switch; never present opening Settings as permission being granted. */
+    private fun offerFirstRunCallSetup() {
+        if (Build.VERSION.SDK_INT < 33 || isFinishing || isDestroyed ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            NativeCallService.snapshot.phase != "idle") return
+        val page = Uri.parse(web.url.orEmpty())
+        if (!trusted(page) || !dashboard(page) || errorPanel.visibility == View.VISIBLE) return
+        val prefs = getSharedPreferences("call_permission_onboarding", MODE_PRIVATE)
+        if (prefs.getBoolean("shown_v1", false)) return
+        prefs.edit().putBoolean("shown_v1", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Enable Business OS call alerts")
+            .setMessage("Allow notifications to receive WhatsApp calls and messages. Android may also require a separate full-screen call setting for your lock screen.")
+            .setPositiveButton("Continue") { _, _ ->
+                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    if (notificationPermissionReply == null) {
+                        notificationPermissionReply = { granted ->
+                            if (granted) offerFullScreenCallSetting()
+                        }
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
+                    }
+                } else offerFullScreenCallSetting()
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
+    private fun offerFullScreenCallSetting() {
+        if (isFinishing || isDestroyed ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        val page = Uri.parse(web.url.orEmpty())
+        if (!trusted(page) || !dashboard(page)) return
+        if (Build.VERSION.SDK_INT >= 34 && !CallNotificationSettings.status(this).fullScreenAllowed) {
+            AlertDialog.Builder(this)
+                .setTitle("Allow full-screen incoming calls")
+                .setMessage("Android requires a separate switch to display incoming Business OS calls over the lock screen. Turn on Allow full-screen notifications for Business OS in the next Settings screen.")
+                .setPositiveButton("Open Android settings") { _, _ ->
+                    if (CallNotificationSettings.open(this))
+                        notificationSettingsPage = page.toString()
+                }
+                .setNegativeButton("Not now", null)
+                .show()
+        }
+        web.evaluateJavascript("window.dispatchEvent(new Event('android-call-setup-completed'));", null)
     }
 
     private fun dashboard(page: Uri): Boolean =
