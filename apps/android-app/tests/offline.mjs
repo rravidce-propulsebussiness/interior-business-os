@@ -175,9 +175,11 @@ test('Next Flight 503 recovers through saved HTML instead of the React error pag
 
 test('Next Flight HTML error responses use the saved document', async () => {
   const p = phone(true, true, {
-    network: () => new Response('<html>maintenance</html>', {
-      status: 200, headers: { 'Content-Type': 'text/html' },
-    }),
+    network: () =>
+      new Response('<html>maintenance</html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html' },
+      }),
   });
   const pending = p.window.fetch('/dashboard/finance?_rsc=abc', {
     headers: { RSC: '1' },
