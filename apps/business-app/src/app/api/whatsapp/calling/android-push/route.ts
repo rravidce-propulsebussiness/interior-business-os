@@ -63,6 +63,7 @@ export async function POST(request: Request) {
         { status: 401, headers: privateHeaders },
       );
     const userId = data.user.id;
+    const mobileScope = userId + ':' + organizationId;
     const database = createOwnerProvisioningDatabase();
     const { action, token } = parsed.data;
     if (action === 'unsubscribe') {
@@ -72,7 +73,10 @@ export async function POST(request: Request) {
         .eq('token', token)
         .eq('user_id', userId);
       if (result.error) throw new Error('ANDROID_PUSH_DELETE_FAILED');
-      return Response.json({ subscribed: false }, { headers: privateHeaders });
+      return Response.json(
+        { subscribed: false, mobileScope },
+        { headers: privateHeaders },
+      );
     }
     if (!androidPushCredentials())
       return Response.json(
@@ -89,7 +93,7 @@ export async function POST(request: Request) {
         .maybeSingle();
       if (result.error) throw new Error('ANDROID_PUSH_STATUS_FAILED');
       return Response.json(
-        { configured: true, subscribed: Boolean(result.data) },
+        { configured: true, subscribed: Boolean(result.data), mobileScope },
         { headers: privateHeaders },
       );
     }
@@ -104,7 +108,7 @@ export async function POST(request: Request) {
     );
     if (result.error) throw new Error('ANDROID_PUSH_SAVE_FAILED');
     return Response.json(
-      { configured: true, subscribed: true },
+      { configured: true, subscribed: true, mobileScope },
       { headers: privateHeaders },
     );
   } catch (error) {

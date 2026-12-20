@@ -9,6 +9,7 @@ import java.net.URL
 
 /** All signaling uses the authenticated, fixed-origin Business OS API. */
 internal class NativeCallApi(context: Context, private val connectionId: String) {
+    private val app = context.applicationContext
     private val origin = context.getString(R.string.business_os_origin)
     private val endpoint = origin + "/api/whatsapp/calling"
 
@@ -117,14 +118,24 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
             // newer WebView login with its refreshed cookies or call response.
             if (cookies.getCookie(endpoint) != session) throw Failure(409, "Your session changed. Refresh the conversation.")
             // The trusted server may refresh the existing session cookie.
-            connection.headerFields.entries
+            val refreshedCookies=connection.headerFields.entries
                 .filter { it.key?.equals("Set-Cookie", true) == true }
                 .flatMap { it.value }
-                .forEach { value -> cookies.setCookie(endpoint, value) }
+            refreshedCookies.forEach { value -> cookies.setCookie(endpoint, value) }
             val result = runCatching { JSONObject(input?.bufferedReader()?.use { it.readText() } ?: "{}") }.getOrDefault(JSONObject())
             if (status !in 200..299) {
                 val safe = result.optString("message").take(180).ifBlank { "Calling request failed ($status)" }
                 throw Failure(status, safe)
+            }
+            val refreshed=cookies.getCookie(endpoint).orEmpty()
+            val verifiedScope=NativeSessionBinding.scope(Uri.parse(target).path.orEmpty(),result)
+            if(verifiedScope!=null && NativeSessionBinding.matches(session,refreshedCookies,refreshed)) {
+                // Only a successful authenticated identity-bearing response may
+                // rebind storage after token rotation. Compare the exact cookie
+                // transition so an unrelated login never inherits this scope.
+                val localSession=LocalWork.session(app)
+                if(cookies.getCookie(endpoint)==refreshed)
+                    ChatFiles.bind(app,verifiedScope,localSession)
             }
             return result
         } finally { connection.disconnect() }

@@ -6,8 +6,16 @@
   let validated;
   let dirty = false;
   const online = () => validated !== false && navigator.onLine;
+  window.businessPhoneOffline = () => !online();
   window.__businessNetwork = (value) => {
+    const previous = online();
     validated = value === true;
+    if (previous !== online())
+      window.dispatchEvent(
+        new CustomEvent('business-network-changed', {
+          detail: { online: online() },
+        }),
+      );
   };
   window.__businessRefresh = (url) => {
     if (
@@ -42,7 +50,6 @@
       const result = JSON.parse(event.data);
       waiting.get(result.id)?.(result);
     };
-    window.businessPhoneOffline = () => !online();
     window.businessPhoneEdit = (change) => {
       if (online()) return null;
       const atSave = generation;
@@ -67,6 +74,7 @@
       });
     };
   }
+  const bridge = window.BusinessPhoneQueue;
   // Next's client router normally asks the server for a new component tree.
   // While disconnected use the saved document at the same URL instead.
   document.addEventListener(
@@ -120,29 +128,147 @@
     },
     true,
   );
-  const bridge = window.BusinessPhoneQueue;
-  if (!bridge) return;
   let serial = 0;
   const waiting = new Map();
-  bridge.onmessage = (e) => {
-    const result = JSON.parse(e.data);
-    waiting.get(result.id)?.(result);
-    waiting.delete(result.id);
+  if (bridge)
+    bridge.onmessage = (e) => {
+      let result;
+      try {
+        result = JSON.parse(e.data);
+      } catch {
+        return;
+      }
+      waiting.get(result.id)?.(result);
+      waiting.delete(result.id);
+    };
+  if (bridge)
+    window.businessPhoneOutbox = (connectionId, waId) => {
+      const id = String(++serial);
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          waiting.delete(id);
+          reject(new Error('Saved messages are taking longer to load.'));
+        }, 15000);
+        waiting.set(id, (result) => {
+          clearTimeout(timer);
+          if (Array.isArray(result.rows)) resolve({ rows: result.rows });
+          else reject(new Error('Could not read saved messages.'));
+        });
+        try {
+          bridge.postMessage(
+            JSON.stringify({ id, action: 'outbox', connectionId, waId }),
+          );
+        } catch {
+          clearTimeout(timer);
+          waiting.delete(id);
+          reject(new Error('Could not read saved messages.'));
+        }
+      });
+    };
+  const savedInbox = (url) => {
+    const id = String(++serial);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        waiting.delete(id);
+        reject(new Error('Saved conversation is taking longer to load.'));
+      }, 15000);
+      waiting.set(id, (result) => {
+        clearTimeout(timer);
+        if (!result.data || !Number.isInteger(result.status)) {
+          reject(new Error('Could not read the saved conversation.'));
+          return;
+        }
+        resolve(
+          new Response(JSON.stringify(result.data), {
+            status: result.status,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      });
+      try {
+        bridge.postMessage(
+          JSON.stringify({ id, action: 'inbox', url: url.href }),
+        );
+      } catch {
+        clearTimeout(timer);
+        waiting.delete(id);
+        reject(new Error('Could not read the saved conversation.'));
+      }
+    });
   };
   const network = window.fetch.bind(window);
+  const header = (headers, name) => {
+    if (!headers) return '';
+    if (typeof headers.get === 'function') return headers.get(name) || '';
+    const entries = Array.isArray(headers) ? headers : Object.entries(headers);
+    return (
+      entries.find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1] ||
+      ''
+    );
+  };
   window.fetch = (input, options) => {
-    const fallback = () => network(input, options);
+    let url;
+    try {
+      url = new URL(
+        typeof input === 'string' ? input : input.href || input.url,
+        location.href,
+      );
+    } catch {
+      return network(input, options);
+    }
+    const method = (options?.method || input?.method || 'GET').toUpperCase();
+    const headers = options?.headers || input?.headers;
+    const sameOrigin = url.origin === location.origin;
+    const flight =
+      method === 'GET' &&
+      sameOrigin &&
+      /^\/dashboard(?:\/|$)/.test(url.pathname) &&
+      (header(headers, 'RSC') === '1' || url.searchParams.has('_rsc'));
+    const prefetch =
+      header(headers, 'Next-Router-Prefetch') === '1' ||
+      header(headers, 'Purpose') === 'prefetch' ||
+      header(headers, 'Sec-Purpose').includes('prefetch');
+    const savedDocument = () => {
+      url.searchParams.delete('_rsc');
+      // A full navigation preserves the URL and UI while Android serves the
+      // authenticated saved HTML. Never feed HTML to Next's Flight parser.
+      location.assign(url.href);
+      return new Promise(() => {});
+    };
+    if (flight && !online()) {
+      if (prefetch)
+        return Promise.reject(
+          new TypeError('Page prefetch waits for connection.'),
+        );
+      return savedDocument();
+    }
+    const fallback = () => {
+      const request = network(input, options);
+      if (
+        bridge &&
+        method === 'GET' &&
+        sameOrigin &&
+        url.pathname === '/api/whatsapp/inbox'
+      )
+        return request.catch((error) => {
+          if (error?.name === 'TypeError') return savedInbox(url);
+          throw error;
+        });
+      if (!flight || prefetch) return request;
+      // A connection can drop before Android reports it. Replace the failed
+      // Flight navigation with a document request that can use the phone copy.
+      return request.catch((error) => {
+        if (error?.name === 'TypeError') return savedDocument();
+        throw error;
+      });
+    };
     if (
+      !bridge ||
       online() ||
       location.pathname.replace(/\/$/, '') !== '/dashboard/whatsapp' ||
-      options?.method !== 'POST' ||
-      typeof options.body !== 'string' ||
-      typeof input !== 'string'
-    )
-      return fallback();
-    const url = new URL(input, location.href);
-    if (
-      url.origin !== location.origin ||
+      method !== 'POST' ||
+      typeof options?.body !== 'string' ||
+      !sameOrigin ||
       url.pathname !== '/api/whatsapp/messages'
     )
       return fallback();
@@ -154,19 +280,44 @@
     }
     if (payload?.messageType !== 'text') return fallback();
     const id = String(++serial);
+    const requestedId = header(headers, 'X-Business-OS-Local-Id');
+    const localId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(
+      requestedId,
+    )
+      ? requestedId
+      : crypto.randomUUID();
     return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        waiting.delete(id);
+        const error = new Error(
+          'The phone has not confirmed this message yet. Check the chat before retrying.',
+        );
+        error.deliveryUnknown = true;
+        error.localId = localId;
+        reject(error);
+      }, 15000);
       waiting.set(id, (result) => {
+        clearTimeout(timer);
         if (!result.queued)
           reject(new Error('Could not save this message on the phone.'));
         else
           resolve(
-            new Response(JSON.stringify({ queued: true }), {
-              status: 202,
-              headers: { 'Content-Type': 'application/json' },
-            }),
+            new Response(
+              JSON.stringify({ queued: true, localId: result.localId }),
+              {
+                status: 202,
+                headers: { 'Content-Type': 'application/json' },
+              },
+            ),
           );
       });
-      bridge.postMessage(JSON.stringify({ id, payload }));
+      try {
+        bridge.postMessage(JSON.stringify({ id, payload, localId }));
+      } catch {
+        clearTimeout(timer);
+        waiting.delete(id);
+        reject(new Error('Could not save this message on the phone.'));
+      }
     });
   };
 })();

@@ -1,7 +1,11 @@
 'use client';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { androidCommand, hasAndroidBridge } from '../../lib/android-bridge';
+import {
+  androidCommand,
+  hasAndroidBridge,
+  isAndroidOffline,
+} from '../../lib/android-bridge';
 import {
   playIncomingTone,
   ringUntil,
@@ -14,18 +18,29 @@ type AlertSetup = {
   issue: string;
   subscribed: boolean;
   settingsLabel: string;
+  registrationPending: boolean;
+  subscriptionUnknown?: boolean;
 };
+function mergeSetup(current: AlertSetup, next: AlertSetup): AlertSetup {
+  return next.subscriptionUnknown
+    ? { ...next, subscribed: current.subscribed }
+    : next;
+}
 function alertSetup(result: Record<string, unknown>): AlertSetup {
   const subscribed = result.subscribed === true;
+  const registrationPending = result.registrationPending === true;
   return {
     subscribed,
+    registrationPending,
     settingsLabel: String(result.notificationSettingsLabel ?? 'Settings'),
     issue:
       result.configured === false
         ? 'Android alerts are unavailable in this app version.'
         : String(
             result.warning ||
-              (subscribed ? '' : 'Android call and message alerts are off.'),
+              (subscribed || registrationPending
+                ? ''
+                : 'Android call and message alerts are off.'),
           ),
   };
 }
@@ -36,7 +51,13 @@ async function prepare(enable: boolean) {
     );
     if (result.subscribed === true)
       window.dispatchEvent(new Event('android-alerts-ready'));
-    return alertSetup(result);
+    const setup = alertSetup(result);
+    if (enable && setup.registrationPending && !setup.issue)
+      setup.issue = String(
+        result.registrationMessage ||
+          'Alerts will finish connecting when you’re online.',
+      );
+    return setup;
   } catch (error) {
     if (
       !enable &&
@@ -48,11 +69,26 @@ async function prepare(enable: boolean) {
       );
       return alertSetup(status ?? {});
     }
+    const message =
+      error instanceof Error ? error.message : 'Check Android notifications.';
+    const interrupted =
+      isAndroidOffline() &&
+      [
+        'Device registration failed. Check server configuration and sign-in.',
+        'Firebase registration failed',
+        'Android integration timed out.',
+      ].includes(message);
     return {
       subscribed: false,
+      registrationPending: interrupted,
+      subscriptionUnknown: interrupted,
       settingsLabel: 'Settings',
       issue:
-        error instanceof Error ? error.message : 'Check Android notifications.',
+        interrupted && !enable
+          ? ''
+          : interrupted
+            ? 'Alerts will finish connecting when you’re online.'
+            : message,
     };
   }
 }
@@ -63,6 +99,7 @@ export function WhatsAppAlerts() {
   const [setup, setSetup] = useState<AlertSetup>({
     issue: '',
     subscribed: false,
+    registrationPending: false,
     settingsLabel: 'Settings',
   });
   const request = useRef(0);
@@ -75,7 +112,8 @@ export function WhatsAppAlerts() {
       if (hasAndroidBridge()) {
         const attempt = ++request.current;
         void prepare(false).then((result) => {
-          if (live && attempt === request.current) setSetup(result);
+          if (live && attempt === request.current)
+            setSetup((current) => mergeSetup(current, result));
         });
       }
     }, 200);
@@ -101,7 +139,7 @@ export function WhatsAppAlerts() {
             ),
             issue: String(
               result.warning ||
-                (current.subscribed
+                (current.subscribed || current.registrationPending
                   ? ''
                   : 'Android call and message alerts are off.'),
             ),
@@ -109,7 +147,22 @@ export function WhatsAppAlerts() {
         })
         .catch(ready);
     };
+    const reconnected = (event: Event) => {
+      if (
+        !hasAndroidBridge() ||
+        isAndroidOffline() ||
+        (event instanceof CustomEvent && event.detail?.online === false)
+      )
+        return;
+      const attempt = ++request.current;
+      void prepare(false).then((result) => {
+        if (live && attempt === request.current)
+          setSetup((current) => mergeSetup(current, result));
+      });
+    };
     window.addEventListener('android-enabled', ready);
+    window.addEventListener('online', reconnected);
+    window.addEventListener('business-network-changed', reconnected);
     window.addEventListener(
       'android-notification-settings-returned',
       settingsReturned,
@@ -121,6 +174,8 @@ export function WhatsAppAlerts() {
       request.current += 1;
       window.clearTimeout(timer);
       window.removeEventListener('android-enabled', ready);
+      window.removeEventListener('online', reconnected);
+      window.removeEventListener('business-network-changed', reconnected);
       window.removeEventListener(
         'android-notification-settings-returned',
         settingsReturned,
@@ -129,6 +184,18 @@ export function WhatsAppAlerts() {
       window.removeEventListener('keydown', unlockAudio);
     };
   }, []);
+  useEffect(() => {
+    if (!setup.registrationPending || isAndroidOffline()) return;
+    const timer = window.setTimeout(() => {
+      if (isAndroidOffline() || document.hidden) return;
+      const attempt = ++request.current;
+      void prepare(false).then((result) => {
+        if (attempt === request.current)
+          setSetup((current) => mergeSetup(current, result));
+      });
+    }, 30_000);
+    return () => window.clearTimeout(timer);
+  }, [setup]);
   useEffect(() => {
     if (inWhatsApp) return;
     const reset = window.setTimeout(() => setCall(null), 0);
@@ -231,7 +298,8 @@ export function WhatsAppAlerts() {
     const attempt = ++request.current;
     setPending(true);
     const result = await prepare(true);
-    if (attempt === request.current) setSetup(result);
+    if (attempt === request.current)
+      setSetup((current) => mergeSetup(current, result));
     setPending(false);
   }
   if (!inWhatsApp && call)
@@ -264,7 +332,7 @@ export function WhatsAppAlerts() {
       className="fixed inset-x-3 bottom-24 z-[9998] mx-auto flex max-w-md flex-wrap items-center gap-3 rounded-xl bg-stone-900 p-4 text-sm text-white shadow-xl"
     >
       {setup.issue}
-      {!setup.subscribed && (
+      {!setup.subscribed && !setup.registrationPending && (
         <button disabled={pending} onClick={retry}>
           {pending ? 'Connecting…' : 'Enable alerts'}
         </button>

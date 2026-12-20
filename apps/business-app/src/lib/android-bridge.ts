@@ -13,6 +13,13 @@ export function hasAndroidBridge() {
   return Boolean(bridge());
 }
 
+/** Use Android's validated connection state when Wi-Fi has no Internet access. */
+export function isAndroidOffline() {
+  if (!hasAndroidBridge()) return false;
+  const phone = window as Window & { businessPhoneOffline?: () => boolean };
+  return phone.businessPhoneOffline?.() ?? !navigator.onLine;
+}
+
 let serial = 0;
 const pending = new Map<
   string,

@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: '.',
-  testMatch: 'calling.spec.ts',
+  testMatch: '*.spec.ts',
   workers: 1,
   timeout: 20000,
   reporter: 'list',

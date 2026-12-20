@@ -13,7 +13,11 @@ import {
   isWhatsAppCallingEnabled,
 } from '@/lib/whatsapp-calling-status';
 import { requestWhatsAppMicrophone } from '@/lib/whatsapp-call-media';
-import { androidCommand, hasAndroidBridge } from '@/lib/android-bridge';
+import {
+  androidCommand,
+  hasAndroidBridge,
+  isAndroidOffline,
+} from '@/lib/android-bridge';
 import { CallSurface, RecentCalls, type CallRecord } from './call-view';
 import './call-view.css';
 
@@ -208,6 +212,7 @@ export function WhatsAppCalling({
   const [pushConfigured, setPushConfigured] = useState<boolean | null>(null);
   const [pushPublicKey, setPushPublicKey] = useState('');
   const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushRegistrationPending, setPushRegistrationPending] = useState(false);
   const [deviceNotificationsAllowed, setDeviceNotificationsAllowed] = useState<
     boolean | null
   >(null);
@@ -378,7 +383,17 @@ export function WhatsAppCalling({
     (result: Record<string, unknown>) => {
       if (typeof result.notificationsAllowed === 'boolean')
         setDeviceNotificationsAllowed(result.notificationsAllowed);
-      setPushNotice(String(result.warning ?? ''));
+      if (typeof result.registrationPending === 'boolean')
+        setPushRegistrationPending(result.registrationPending);
+      setPushNotice(
+        String(
+          result.warning ||
+            (result.registrationPending && !result.subscribed
+              ? result.registrationMessage ||
+                'Alerts will finish connecting when you’re online.'
+              : ''),
+        ),
+      );
       setPushSettingsLabel(
         String(
           result.notificationSettingsLabel ?? 'Android notification settings',
@@ -394,18 +409,10 @@ export function WhatsAppCalling({
     if (hasAndroidBridge()) {
       const result = await androidCommand('notification_status');
       applyAndroidCapabilities(result);
-      const server = await fetch('/api/whatsapp/calling/android-push', {
-        cache: 'no-store',
-      });
-      if (!server.ok)
-        throw new Error('Could not check Android alert settings.');
-      const config = await server.json();
-      setPushConfigured(
-        result.configured === true && config.configured === true,
-      );
-      setPushSubscribed(
-        config.configured === true && result.subscribed === true,
-      );
+      // The native result includes confirmed, account-scoped registration and
+      // any deferred retry. A second web request can fail only because data is off.
+      setPushConfigured(result.configured === true);
+      setPushSubscribed(result.subscribed === true);
       return;
     }
     const response = await fetch('/api/whatsapp/calling/push', {
@@ -463,6 +470,7 @@ export function WhatsAppCalling({
     if (!connectionId || !canManage) return;
     const refresh = () =>
       void refreshPush().catch((error) => {
+        if (isAndroidOffline()) return;
         setPushSubscribed(false);
         setPushConfigured(null);
         setPushNotice(errorText(error));
@@ -476,6 +484,11 @@ export function WhatsAppCalling({
     };
     window.addEventListener('focus', refresh);
     window.addEventListener('android-alerts-ready', refresh);
+    const networkChanged = () => {
+      if (!isAndroidOffline()) refresh();
+    };
+    window.addEventListener('online', networkChanged);
+    window.addEventListener('business-network-changed', networkChanged);
     window.addEventListener(
       'android-notification-settings-returned',
       settingsReturned,
@@ -486,6 +499,8 @@ export function WhatsAppCalling({
       window.clearTimeout(first);
       window.removeEventListener('focus', refresh);
       window.removeEventListener('android-alerts-ready', refresh);
+      window.removeEventListener('online', networkChanged);
+      window.removeEventListener('business-network-changed', networkChanged);
       window.removeEventListener(
         'android-notification-settings-returned',
         settingsReturned,
@@ -1269,6 +1284,17 @@ export function WhatsAppCalling({
         const result = await androidCommand('notification_enable');
         applyAndroidCapabilities(result);
         setPushSubscribed(result.subscribed === true);
+        if (result.registrationPending === true) {
+          setNotice(
+            String(
+              result.warning ||
+                result.registrationMessage ||
+                'Alerts will finish connecting when you’re online.',
+            ),
+          );
+          window.dispatchEvent(new Event('android-enabled'));
+          return;
+        }
         if (result.subscribed !== true)
           throw new Error('Android alerts were not enabled.');
         window.dispatchEvent(new Event('android-enabled'));
@@ -1333,6 +1359,7 @@ export function WhatsAppCalling({
       if (hasAndroidBridge()) {
         await androidCommand('notification_disable');
         setPushSubscribed(false);
+        setPushRegistrationPending(false);
         setNotice('Android alerts are disabled.');
         return;
       }
@@ -1798,7 +1825,9 @@ export function WhatsAppCalling({
                     ? deviceNotificationsAllowed === false
                       ? 'Alerts blocked in Android settings'
                       : 'Enabled on this device'
-                    : 'Not enabled'}
+                    : pushRegistrationPending
+                      ? 'Connecting when online'
+                      : 'Not enabled'}
                 </span>
                 <button
                   className={button}
@@ -1815,7 +1844,7 @@ export function WhatsAppCalling({
                   >
                     Disable alerts
                   </button>
-                ) : (
+                ) : !pushRegistrationPending ? (
                   <button
                     className={primary}
                     disabled={busy || pushConfigured !== true}
@@ -1823,7 +1852,7 @@ export function WhatsAppCalling({
                   >
                     Enable alerts
                   </button>
-                )}
+                ) : null}
                 {hasAndroidBridge() && (
                   <button
                     className={button}

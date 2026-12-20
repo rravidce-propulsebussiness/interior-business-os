@@ -21,10 +21,8 @@ internal object ChatFiles {
         if(session.isEmpty()||session!=prefs.getString("session",null))return ""
         return prefs.getString("scope","").orEmpty()
     }
-    fun bind(c:Context,owner:String) {
-        if(owner.length!=73)return
-        val session=LocalWork.session(c)
-        if(session.isEmpty())return
+    fun bind(c:Context,owner:String,session:String=LocalWork.session(c)) {
+        if(owner.length!=73 || session.isEmpty() || session!=LocalWork.session(c))return
         c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit()
             .putString("scope",owner).putString("session",session).apply()
     }
@@ -44,6 +42,15 @@ internal object ChatFiles {
         LocalWork.forget(c,"data:$key")
         LocalWork.save(c,key,meta.put("removed",true))
     }
+    fun image(c:Context,owner:String,line:String,id:String):android.webkit.WebResourceResponse? = runCatching {
+        if(scope(c)!=owner || !listOf(line,id).all{it.matches(Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"))})return null
+        val key=key(owner,line,id)
+        val meta=LocalWork.read(c,key)
+        if(meta.optBoolean("removed"))return null
+        val bytes=LocalWork.bytes(c,"data:$key")?:return null
+        PhoneImages.response(meta.optString("mime"),bytes)?.takeIf{scope(c)==owner}
+    }.getOrNull()
+
     fun fetch(c:Context,owner:String,line:String,id:String,name:String,open:Boolean,done:(Result<Intent?>)->Unit){
         val key=key(owner,line,id)
         if(!open && !pending.add(key))return

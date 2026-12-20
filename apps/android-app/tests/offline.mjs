@@ -6,24 +6,43 @@ const script = readFileSync(
   new URL('../hybrid/src/main/assets/offline.js', import.meta.url),
   'utf8',
 );
-function phone(online, ok = true) {
+function phone(online, ok = true, options = {}) {
   const requests = [],
     queued = [],
-    destinations = [];
+    destinations = [],
+    events = [],
+    timers = [],
+    bridgeRequests = [];
   const location = new URL('https://sghomesinterior.in/dashboard/whatsapp');
   location.assign = (url) => destinations.push(url);
   const bridge = {
     postMessage(data) {
-      const { id, payload, action } = JSON.parse(data);
+      const request = JSON.parse(data);
+      const { id, payload, action } = request;
       queued.push(payload ?? action);
-      bridge.onmessage({ data: JSON.stringify({ id, queued: ok }) });
+      bridgeRequests.push(request);
+      if (options.noAck) return;
+      bridge.onmessage({
+        data: JSON.stringify(
+          action === 'outbox'
+            ? { id, rows: [{ id: 'local-message', status: 'queued' }] }
+            : action === 'inbox'
+              ? {
+                  id,
+                  status: 200,
+                  data: { rows: [{ id: 'saved-thread-row' }] },
+                }
+              : { id, queued: ok, localId: request.localId },
+        ),
+      });
     },
   };
   const window = {
     BusinessPhoneQueue: bridge,
+    dispatchEvent: (event) => events.push(event),
     fetch: async (url) => {
       requests.push(url);
-      return 'network';
+      return options.network ? options.network(url) : 'network';
     },
   };
   window.top = window;
@@ -40,6 +59,20 @@ function phone(online, ok = true) {
     document,
     URL,
     Response,
+    setTimeout: options.noAck
+      ? (callback) => {
+          timers.push(callback);
+          return timers.length;
+        }
+      : setTimeout,
+    clearTimeout: options.noAck ? () => {} : clearTimeout,
+    crypto: globalThis.crypto,
+    CustomEvent: class {
+      constructor(type, options) {
+        this.type = type;
+        this.detail = options?.detail;
+      }
+    },
   });
   const click = (href) =>
     handler({
@@ -53,7 +86,17 @@ function phone(online, ok = true) {
       method: 'POST',
       body: JSON.stringify({ messageType, body: 'Offline test' }),
     });
-  return { requests, queued, post, click, destinations };
+  return {
+    requests,
+    queued,
+    post,
+    click,
+    destinations,
+    window,
+    events,
+    bridgeRequests,
+    timers,
+  };
 }
 test('online navigation and sends are untouched', async () => {
   const p = phone(true);
@@ -75,7 +118,11 @@ test('a text reply waits for phone acknowledgement and never sends twice', async
   const p = phone(false);
   const response = await p.post();
   assert.equal(response.status, 202);
-  assert.deepEqual(await response.json(), { queued: true });
+  assert.deepEqual(await response.json(), {
+    queued: true,
+    localId: p.bridgeRequests[0].localId,
+  });
+  assert.match(p.bridgeRequests[0].localId, /^[0-9a-f-]{36}$/i);
   assert.equal(p.queued.length, 1);
   assert.deepEqual(p.requests, []);
 });
@@ -97,4 +144,83 @@ test('saved document cards open the phone copy without a network request', () =>
   );
   assert.deepEqual(p.queued, ['document']);
   assert.deepEqual(p.requests, []);
+});
+
+test('Next router navigation uses the saved document before a Flight error can render', () => {
+  const p = phone(false);
+  p.window.fetch('/dashboard/projects?tab=overview&_rsc=abc', {
+    headers: { RSC: '1' },
+  });
+  assert.deepEqual(p.destinations, [
+    'https://sghomesinterior.in/dashboard/projects?tab=overview',
+  ]);
+  assert.deepEqual(p.requests, []);
+});
+test('background Next prefetch never navigates the visible page offline', async () => {
+  const p = phone(false);
+  await assert.rejects(
+    p.window.fetch('/dashboard/projects?_rsc=abc', {
+      headers: { RSC: '1', 'Next-Router-Prefetch': '1' },
+    }),
+    /prefetch waits/,
+  );
+  assert.deepEqual(p.destinations, []);
+  assert.deepEqual(p.requests, []);
+});
+test('Android network validation is visible to React and offline links immediately', () => {
+  const p = phone(true);
+  p.window.__businessNetwork(false);
+  assert.equal(p.window.businessPhoneOffline(), true);
+  assert.equal(p.events[0].type, 'business-network-changed');
+  assert.equal(p.events[0].detail.online, false);
+  p.click('/dashboard/whatsapp?connectionId=test');
+  assert.equal(p.destinations.length, 1);
+  p.window.__businessNetwork(true);
+  assert.equal(p.window.businessPhoneOffline(), false);
+  assert.equal(p.events[1].detail.online, true);
+  p.window.__businessNetwork(true);
+  assert.equal(p.events.length, 2);
+});
+test('durable outbox can be read while online without sending messages', async () => {
+  const p = phone(true);
+  const result = await p.window.businessPhoneOutbox('connection', 'customer');
+  assert.equal(result.rows[0].id, 'local-message');
+  assert.equal(result.rows[0].status, 'queued');
+  assert.deepEqual(p.requests, []);
+  assert.deepEqual(p.queued, ['outbox']);
+});
+
+test('validated but unreachable Wi-Fi reads saved thread without replacing HTTP auth failures', async () => {
+  const url =
+    '/api/whatsapp/inbox?section=thread&connectionId=line&waId=customer';
+  const dropped = phone(true, true, {
+    network: () => {
+      throw new TypeError('Failed to fetch');
+    },
+  });
+  const saved = await dropped.window.fetch(url);
+  assert.equal((await saved.json()).rows[0].id, 'saved-thread-row');
+  assert.deepEqual(dropped.queued, ['inbox']);
+  const signedOut = phone(true, true, {
+    network: () => new Response('{}', { status: 401 }),
+  });
+  assert.equal((await signedOut.window.fetch(url)).status, 401);
+  assert.deepEqual(signedOut.queued, []);
+});
+test('a missing queue acknowledgement retains its durable id and uncertain delivery', async () => {
+  const p = phone(false, true, { noAck: true });
+  const id = '214dda3f-28d3-4330-beb8-286276012067';
+  const pending = p.window.fetch('/api/whatsapp/messages', {
+    method: 'POST',
+    headers: { 'X-Business-OS-Local-Id': id },
+    body: JSON.stringify({ messageType: 'text', body: 'Saved reply' }),
+  });
+  const checked = assert.rejects(pending, (error) => {
+    assert.equal(error.deliveryUnknown, true);
+    assert.equal(error.localId, id);
+    return true;
+  });
+  assert.equal(p.bridgeRequests[0].localId, id);
+  p.timers[0]();
+  await checked;
 });

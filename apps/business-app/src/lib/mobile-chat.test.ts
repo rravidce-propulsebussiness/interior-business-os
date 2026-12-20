@@ -92,6 +92,8 @@ it('requests scoped combined history and preserves its stable older cursor', asy
   expect(json.rows).toHaveLength(100);
   expect(json.older).toBe(id);
   expect(json.rows[0].attachment).toBe('Estimate.pdf');
+  expect(json.rows[0].webBody).toBe(body);
+  expect(json.rows[0].body).not.toContain('[[WA_MEDIA:');
   expect(mocks.rpc).toHaveBeenCalledWith('whatsapp_conversation_history', {
     p_organization_id: 'org',
     p_connection_id: line,
@@ -101,6 +103,36 @@ it('requests scoped combined history and preserves its stable older cursor', asy
     (await history(new Request(uri + '&waId=15555550100&before=invalid')))
       .status,
   ).toBe(400);
+});
+it('retains rich card content for the same web UI when the phone is offline', async () => {
+  const image = '[[WA_MEDIA:12345:image]]\nSite progress';
+  const interactive =
+    '[[WA_JSON:interactive]]\n{"interactive":{"body":{"text":"Floors?"},"action":{"buttons":[{"reply":{"title":"G+1"}}]}}}';
+  mocks.rpc.mockResolvedValue({
+    data: {
+      contact: { wa_id: '15555550100', name: 'A' },
+      rows: [
+        { id: 'image', type: 'image', body: image },
+        { id: 'question', type: 'interactive', body: interactive },
+      ].map((row) => ({
+        ...row,
+        direction: 'inbound',
+        status: 'received',
+        occurred_at: '2026-12-20T00:00:00Z',
+      })),
+      older: '',
+    },
+  });
+  const response = await history(new Request(uri + '&waId=15555550100'));
+  expect(response.status).toBe(200);
+  expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+  const result = await response.json();
+  expect(result.mobileScope).toBe('user:org');
+  expect(result.rows.map((row: { webBody: string }) => row.webBody)).toEqual([
+    image,
+    interactive,
+  ]);
+  expect(result.rows[1].body).toBe('Floors?\nG+1');
 });
 it('preserves real call cards and accepts a call cursor without exposing signaling', async () => {
   const detail = {
