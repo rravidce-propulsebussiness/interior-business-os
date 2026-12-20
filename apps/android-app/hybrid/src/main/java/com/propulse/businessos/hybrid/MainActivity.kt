@@ -336,8 +336,9 @@ class MainActivity : ComponentActivity() {
                         val address = failedUrl
                         LocalWork.io.execute {
                             val available = SavedWebsite.hasPage(applicationContext, request.url)
-                            val workspace = !available && !SavedWebsite.connected(applicationContext) &&
-                                SavedWebsite.hasWorkspace(applicationContext)
+                            val workspace = OfflineRoutes.nativeOfflineFallback(
+                                SavedWebsite.connected(applicationContext), available,
+                                SavedWebsite.hasWorkspace(applicationContext))
                             runOnUiThread {
                                 if (!isDestroyed && !isFinishing && failedUrl == address && web.url == address) {
                                     if (available) {
