@@ -92,7 +92,12 @@ export function createWorkflowAutosave<T>({
         if (versions.get(industry) === revision) {
           drafts.set(industry, saved);
           onCommitted(industry, saved);
-          onStatus(industry, { phase: 'saved' });
+          onStatus(industry, {
+            phase: 'saved',
+            ...(result.message === 'Saved on phone'
+              ? { message: result.message }
+              : {}),
+          });
         } else {
           onStatus(industry, { phase: 'pending' });
         }
@@ -134,6 +139,14 @@ export function createWorkflowAutosave<T>({
     activate,
     change,
     flush,
+    restore: (industry: string, rows: T) => {
+      if (versions.has(industry) || inflight.has(industry) || validate(rows))
+        return;
+      confirmed.set(industry, rows);
+      drafts.set(industry, rows);
+      onCommitted(industry, rows);
+      onStatus(industry, { phase: 'saved', message: 'Saved on phone' });
+    },
     getDraft: (industry: string) => drafts.get(industry),
     hasPending: () =>
       [...drafts.keys()].some((industry) => changed(industry)) ||

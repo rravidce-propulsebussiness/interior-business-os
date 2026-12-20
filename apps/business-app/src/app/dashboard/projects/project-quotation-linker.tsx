@@ -1,4 +1,5 @@
 'use client';
+import { phoneSite } from '../phone-site';
 
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
@@ -27,10 +28,13 @@ export function ProjectQuotationLinker({
   const link = (quotationId: string) => {
     setMessage('');
     startTransition(async () => {
-      const result = await linkSavedQuotationToProject({
-        projectId,
+      const result = await (phoneSite('link', projectId, new FormData(), {
         quotationId,
-      });
+      }) ??
+        linkSavedQuotationToProject({
+          projectId,
+          quotationId,
+        }));
       setMessage(result.message);
       if (result.saved) router.refresh();
     });

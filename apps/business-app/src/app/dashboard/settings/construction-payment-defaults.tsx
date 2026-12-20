@@ -15,6 +15,7 @@ import {
   defaultCompanyConstructionStages,
   defaultInteriorStages,
 } from '@business-os/core/company-construction-defaults';
+import { phoneOffline, hasPhone, access, phoneRows } from '../phone-editor';
 import { saveConstructionPaymentDefaults } from './payment-default-actions';
 import {
   scheduledStageItemDays,
@@ -378,6 +379,26 @@ export function ConstructionPaymentDefaults({
         const form = new FormData();
         form.set('industryKey', industry);
         form.set('rows', JSON.stringify(rows));
+        if (hasPhone() && phoneOffline()) {
+          await access((list) => {
+            const item = list.find(
+              (r) =>
+                r.kind === 'workflow' &&
+                r.input.industry === industry &&
+                r.state === 'draft',
+            );
+            if (item) item.input = { industry, rows };
+            else
+              list.push({
+                key: crypto.randomUUID(),
+                label: 'Payment stages · ' + industry,
+                kind: 'workflow',
+                state: 'draft',
+                input: { industry, rows },
+              });
+          });
+          return { ok: true, rows, message: 'Saved on phone' };
+        }
         const result = await saveConstructionPaymentDefaults(
           { saved: false, message: '' },
           form,
@@ -399,6 +420,23 @@ export function ConstructionPaymentDefaults({
 
   useEffect(() => {
     autosave.activate();
+    let active = true;
+    if (hasPhone() && phoneOffline())
+      void phoneRows()
+        .then((list) => {
+          if (!active) return;
+          for (const r of list)
+            if (
+              r.kind === 'workflow' &&
+              r.state === 'draft' &&
+              typeof r.input.industry === 'string'
+            ) {
+              const stages = companyConstructionStages.safeParse(r.input.rows);
+              if (stages.success)
+                autosave.restore(r.input.industry, stages.data);
+            }
+        })
+        .catch(() => {});
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!autosave.hasPending()) return;
       event.preventDefault();
@@ -407,6 +445,7 @@ export function ConstructionPaymentDefaults({
     window.addEventListener('beforeunload', warnBeforeUnload);
     return () => {
       window.removeEventListener('beforeunload', warnBeforeUnload);
+      active = false;
       autosave.dispose();
     };
   }, [autosave]);
@@ -583,7 +622,7 @@ export function ConstructionPaymentDefaults({
               {status.phase === 'saving'
                 ? 'Saving…'
                 : status.phase === 'saved'
-                  ? 'Saved'
+                  ? status.message || 'Saved'
                   : status.phase === 'error'
                     ? 'Save failed'
                     : 'Unsaved'}

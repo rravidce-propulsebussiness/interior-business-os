@@ -1,6 +1,12 @@
 'use client';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { hasPhone, phoneOffline, phoneRows, storeBill } from '../phone-editor';
+import {
+  hasPhone,
+  phoneOffline,
+  phoneRows,
+  storeBill,
+  readAttachment,
+} from '../phone-editor';
 
 const fields = [
   'partyName',
@@ -41,12 +47,21 @@ export function useBillDraft<T extends Record<string, unknown>>(
         if (active) setLoading(true);
       });
       void phoneRows()
-        .then((rows) => {
+        .then(async (rows) => {
           if (!active) return;
           const row = rows.find(
             (r) => r.kind === 'bill' && r.key === id && r.input.kind === kind,
           );
           if (!row) throw Error();
+          if (row.file) {
+            const blob = await readAttachment(row);
+            if (!active) return;
+            const input = form.current?.elements.namedItem('supplierBillFile');
+            if (!(input instanceof HTMLInputElement)) throw Error();
+            const transfer = new DataTransfer();
+            transfer.items.add(blob);
+            input.files = transfer.files;
+          }
           const values = row.input.fields as Record<string, string>;
           apply.current(row.input.state as T);
           for (const name of fields) {
@@ -100,10 +115,8 @@ export function useBillDraft<T extends Record<string, unknown>>(
     }
     const data = new FormData(event.currentTarget);
     const file = data.get('supplierBillFile');
-    if (file instanceof File && file.size) {
-      window.alert(
-        'Remove the attachment to save a phone draft. Attach it again before submitting online.',
-      );
+    if (file instanceof File && file.size > 8 * 1024 * 1024) {
+      window.alert('Choose an attachment of up to 8 MB.');
       return;
     }
     const values = Object.fromEntries(
@@ -111,7 +124,13 @@ export function useBillDraft<T extends Record<string, unknown>>(
     );
     const id = (key.current ||= crypto.randomUUID());
     setLoading(true);
-    void storeBill(id, kind, values, state)
+    void storeBill(
+      id,
+      kind,
+      values,
+      state,
+      file instanceof File && file.size ? file : undefined,
+    )
       .then(() => {
         const text =
           'Draft saved on this phone. Review in Finance before issuing or posting online.';

@@ -42,13 +42,13 @@ internal object ChatFiles {
         LocalWork.forget(c,"data:$key")
         LocalWork.save(c,key,meta.put("removed",true))
     }
-    fun image(c:Context,owner:String,line:String,id:String):android.webkit.WebResourceResponse? = runCatching {
+    fun image(c:Context,owner:String,line:String,id:String,range:String?=null):android.webkit.WebResourceResponse? = runCatching {
         if(scope(c)!=owner || !listOf(line,id).all{it.matches(Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"))})return null
         val key=key(owner,line,id)
         val meta=LocalWork.read(c,key)
         if(meta.optBoolean("removed"))return null
         val bytes=LocalWork.bytes(c,"data:$key")?:return null
-        PhoneImages.response(meta.optString("mime"),bytes)?.takeIf{scope(c)==owner}
+        PhoneImages.playback(meta.optString("mime"),bytes,range)?.takeIf{scope(c)==owner}
     }.getOrNull()
 
     fun fetch(c:Context,owner:String,line:String,id:String,name:String,open:Boolean,done:(Result<Intent?>)->Unit){
@@ -62,6 +62,7 @@ internal object ChatFiles {
                 var bytes=if(open)LocalWork.bytes(c,"data:$key")else null
                 if(bytes==null){
                     if(!open && meta.has("mime"))return@runCatching null
+                    if(!open && c.noBackupFilesDir.usableSpace<256L*1024*1024)return@runCatching null
                     val file=NativeCallApi(c,line).download(owner,id)
                     require(scope(c)==owner)
                     LocalWork.saveBytes(c,"data:$key",file.bytes)

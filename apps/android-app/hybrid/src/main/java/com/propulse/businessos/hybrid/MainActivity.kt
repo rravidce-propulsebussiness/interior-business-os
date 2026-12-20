@@ -240,7 +240,8 @@ class MainActivity : ComponentActivity() {
                     when(message.data){
                         "open" -> syncSettings()
                         "status" -> publishSyncState()
-                        "print" -> if(page.path.orEmpty().endsWith("/preview")) {
+                        "print" -> if(OfflineRoutes.printable(page.path.orEmpty())) {
+                            printPage=web.url
                             val printer=getSystemService(android.print.PrintManager::class.java)
                             printer.print("Business OS",web.createPrintDocumentAdapter("Business OS"),null)
                         }
@@ -958,8 +959,13 @@ class MainActivity : ComponentActivity() {
         stopRing()
         super.onPause()
     }
+    private var printPage:String?=null
     override fun onResume() {
         super.onResume()
+        val printed=printPage
+        printPage=null
+        if(printed!=null && ::web.isInitialized && web.url==printed && trusted(Uri.parse(printed)))
+            web.evaluateJavascript("window.dispatchEvent(new Event('afterprint'))",null)
         val settingsPage = notificationSettingsPage ?: return
         notificationSettingsPage = null
         if (!::web.isInitialized) return

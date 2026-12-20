@@ -1,4 +1,5 @@
 'use client';
+import { phoneSite } from '../phone-site';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { updateWorkItem } from './[id]/site/work-item-actions';
@@ -80,15 +81,20 @@ export function WorkItemCard({
     data.set('action', action);
     setMessage(null);
     start(async () => {
-      const result = await updateWorkItem(
-        {
-          projectId,
-          stageId: item.stageId,
-          index: item.index,
-          title: item.title,
-        },
-        data,
-      );
+      const result = await (phoneSite('work', projectId, data, {
+        stageId: item.stageId,
+        index: item.index,
+        title: item.title,
+      }) ??
+        updateWorkItem(
+          {
+            projectId,
+            stageId: item.stageId,
+            index: item.index,
+            title: item.title,
+          },
+          data,
+        ));
       setMessage({ ok: result.saved, text: result.message });
       if (result.saved) {
         setPanel('');

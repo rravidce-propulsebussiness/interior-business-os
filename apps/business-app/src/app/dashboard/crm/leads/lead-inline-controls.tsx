@@ -1,5 +1,6 @@
 'use client';
 
+import { phoneOffline, hasPhone, saveWork } from '../../phone-editor';
 import { queueOnPhone } from '../../../../lib/mobile-form';
 
 import { useState } from 'react';
@@ -76,6 +77,25 @@ export function LeadStageSelect({
     setPending(true);
     setError('');
     try {
+      if (hasPhone() && phoneOffline()) {
+        await saveWork({
+          key: crypto.randomUUID(),
+          kind: 'crm',
+          state: 'draft',
+          label:
+            'Lead stage · ' + (stages.find((s) => s.id === id)?.name || id),
+          input: {
+            action: 'stage',
+            id: lead.id,
+            version: lead.version,
+            stage_id: id,
+            lost_reason_id: reasonId,
+            note: message,
+          },
+        });
+        setError('Saved on phone. Review in Leads before submitting.');
+        return;
+      }
       const result = await runCrmCommand({
         action: 'stage',
         id: lead.id,
@@ -310,6 +330,22 @@ export function LeadAssigneeSelect({
           setPending(true);
           setError('');
           try {
+            if (hasPhone() && phoneOffline()) {
+              await saveWork({
+                key: crypto.randomUUID(),
+                kind: 'crm',
+                state: 'draft',
+                label: 'Assign lead · ' + e.target.selectedOptions[0]?.text,
+                input: {
+                  action: 'assign',
+                  id: lead.id,
+                  version: lead.version,
+                  assigned_to: e.target.value || null,
+                },
+              });
+              setError('Saved on phone. Review in Leads before submitting.');
+              return;
+            }
             const r = await runCrmCommand({
               action: 'assign',
               id: lead.id,

@@ -1,0 +1,91 @@
+import { z } from 'zod';
+import { saveCrm } from '../../../dashboard/crm/actions';
+import { saveCommercial } from '../../../dashboard/commercial/actions';
+import { saveCatalog } from '../../../dashboard/catalog/actions';
+import { operationCommand } from '../../../dashboard/operations/actions';
+import { reviewClientPaymentProof } from '../../../dashboard/finance/payment-proof-actions';
+
+const values = z.record(z.string(), z.unknown());
+const catalog = z.object({
+  entity: z.enum([
+    'catalog_categories',
+    'catalog_items',
+    'catalog_item_attributes',
+    'catalog_attribute_options',
+    'price_books',
+    'price_book_items',
+    'pricing_modifiers',
+    'pricing_costs',
+  ]),
+  data: values,
+  replace: z
+    .object({ id: z.uuid(), version: z.number().int().positive() })
+    .optional(),
+});
+const proof = z.object({
+  proof: z.uuid(),
+  action: z.enum(['approve', 'reject']),
+  confirm: z.boolean(),
+  allowPartial: z.boolean(),
+  method: z.string(),
+  note: z.string().max(1000),
+});
+const invalid = {
+  ok: false,
+  message: 'Check the original entry and your current permissions.',
+};
+export async function deliverRecord(
+  input: Record<string, unknown>,
+  org: string,
+) {
+  const parsed = values.safeParse(input.values);
+  if (!parsed.success) return invalid;
+  const data = parsed.data;
+  let result: { message: string; id?: string };
+  switch (input.section) {
+    case 'operations':
+      result = await operationCommand(data);
+      break;
+    case 'branding':
+      if (data.organization_id !== org) return invalid;
+      result = await saveCommercial('organization_quotation_settings', data);
+      break;
+    case 'lead':
+      if (
+        !z.uuid().safeParse(data.id).success ||
+        !z.number().int().positive().safeParse(data.version).success
+      )
+        return invalid;
+      result = await saveCrm('leads', data);
+      break;
+    case 'catalog': {
+      const record = catalog.safeParse(data);
+      if (!record.success || record.data.data.organization_id !== org)
+        return invalid;
+      result = await saveCatalog(
+        org,
+        record.data.entity,
+        record.data.data,
+        record.data.replace,
+      );
+      break;
+    }
+    case 'proof': {
+      const review = proof.safeParse(data);
+      if (!review.success) return invalid;
+      const form = new FormData();
+      for (const [name, value] of Object.entries(review.data)) {
+        if (typeof value === 'string') form.set(name, value);
+        else if (value) form.set(name, 'on');
+      }
+      const outcome = await reviewClientPaymentProof(
+        { success: false, message: '' },
+        form,
+      );
+      return { ok: outcome.success, message: outcome.message };
+    }
+    default:
+      return invalid;
+  }
+  return { ok: Boolean(result.id), message: result.message };
+}

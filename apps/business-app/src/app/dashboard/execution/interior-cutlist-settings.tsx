@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { phoneOffline, hasPhone, access, phoneRows } from '../phone-editor';
+import { useMemo, useState, useEffect } from 'react';
 import { saveInteriorDefaults } from './cutlist/actions';
 import {
   CUTLIST_ITEMS,
@@ -144,6 +145,22 @@ export function InteriorCutlistSettings({
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
 
+  useEffect(() => {
+    if (!hasPhone() || !phoneOffline()) return;
+    let active = true;
+    void phoneRows()
+      .then((rows) => {
+        const row = rows.find(
+          (r) => r.kind === 'defaults' && r.state === 'draft',
+        );
+        if (active && row)
+          setOptions(resolveCutlistOptions(row.input as CutlistBuildOptions));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const templates = useMemo(() => panelTemplatesFor(unitKey), [unitKey]);
   const selectedTemplate =
     templates.find((template) => template.code === selectedTemplateCode) ??
@@ -255,6 +272,26 @@ export function InteriorCutlistSettings({
     setPending(true);
     setMessage('');
     try {
+      if (hasPhone() && phoneOffline()) {
+        await access((rows) => {
+          const saved = rows.find(
+            (r) => r.kind === 'defaults' && r.state === 'draft',
+          );
+          if (saved) saved.input = { ...options };
+          else
+            rows.push({
+              key: crypto.randomUUID(),
+              label: 'Cutlist settings',
+              kind: 'defaults',
+              state: 'draft',
+              input: { ...options },
+            });
+        });
+        setMessage(
+          'Saved on this phone. Review in Settings before applying to the company.',
+        );
+        return;
+      }
       const result = await saveInteriorDefaults(options);
       setSaved(result.ok);
       setMessage(result.message);

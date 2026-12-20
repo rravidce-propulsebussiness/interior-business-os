@@ -1,4 +1,5 @@
 'use client';
+import { stageRecord, phoneOffline, hasPhone } from '../phone-editor';
 import { useState, useTransition } from 'react';
 import { useForm } from 'react-hook-form';
 import { useRouter } from 'next/navigation';
@@ -83,6 +84,12 @@ export function EntityForm({
           delete data.dependency_option;
         }
         startTransition(async () => {
+          if (hasPhone() && phoneOffline()) {
+            setMessage(
+              await stageRecord('catalog', title, { entity, data, replace }),
+            );
+            return;
+          }
           const response = await saveCatalog(org, entity, data, replace);
           setMessage(response.message);
           if (response.id) {

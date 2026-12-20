@@ -1,4 +1,5 @@
 'use client';
+import { hasPhone, phoneOffline, saveWork } from '../phone-editor';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@business-os/ui';
@@ -150,6 +151,27 @@ export function FinanceForm({
           : values;
         start(async () => {
           try {
+            if (hasPhone() && phoneOffline()) {
+              try {
+                await saveWork({
+                  key: crypto.randomUUID(),
+                  kind: 'finance',
+                  label: title,
+                  state: 'draft',
+                  input: command,
+                });
+                setMessage(
+                  'Saved on this phone. Review in Finance and submit when online. No ledger entry has been posted.',
+                );
+              } catch (error) {
+                setMessage(
+                  error instanceof Error
+                    ? error.message
+                    : 'Could not save on phone.',
+                );
+              }
+              return;
+            }
             const result = await financeCommand(command);
             setMessage(result.message);
             if (result.id && result.entity) {

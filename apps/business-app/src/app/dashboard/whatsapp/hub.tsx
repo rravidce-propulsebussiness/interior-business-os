@@ -1,4 +1,5 @@
 'use client';
+import { phoneRows, saveWork, hasPhone } from '../phone-editor';
 /* eslint-disable @next/next/no-img-element -- Private, data, and object URL media previews require native img elements; react-hook-form watch is used in this render branch. */
 
 import {
@@ -1500,11 +1501,38 @@ function InboxPanel({
       if (!response.ok)
         throw new Error(data.message ?? 'Could not open conversation.');
       const outbox = await outboxRequest;
+      const files = (await phoneRows().catch(() => [])).filter(
+        (row) =>
+          row.kind === 'media' &&
+          row.state !== 'done' &&
+          row.input.connectionId === connectionId &&
+          row.input.to === '+' + waId,
+      );
       // Ignore a late response for a chat the user has already left.
       if (selectedRef.current !== waId || request !== threadRequest.current)
         return;
       const merged = new Map((data.rows ?? []).map((row) => [row.id, row]));
       for (const row of outbox ?? []) merged.set(row.id, row);
+      for (const row of files)
+        merged.set(row.key, {
+          id: row.key,
+          provider_id: '',
+          direction: 'outbound',
+          type: 'document',
+          body: ['📎 ' + row.file?.name, row.input.caption]
+            .filter(Boolean)
+            .join('\n'),
+          status:
+            row.state === 'review'
+              ? 'failed'
+              : row.state === 'sending'
+                ? 'sending'
+                : 'queued',
+          error_code: '',
+          occurred_at: new Date(row.created!).toISOString(),
+          local: true,
+          waId,
+        });
       const rows = [...merged.values()].sort((a, b) =>
         a.occurred_at.localeCompare(b.occurred_at),
       );
@@ -1664,11 +1692,47 @@ function InboxPanel({
     sendReceipt(contact.wa_id, true);
   }
 
+  const queuingFile = useRef(false);
   async function sendReply(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!contact || (!body.trim() && !attachment)) return;
     if (attachment && isAndroidOffline()) {
-      setNotice('Connect to send this attachment. Your draft is kept here.');
+      if (!hasPhone()) {
+        setNotice('Connect to send this attachment. Your draft is kept here.');
+        return;
+      }
+      if (queuingFile.current) return;
+      const waId = contact.wa_id;
+      const caption = body.trim();
+      if (caption.length > 1000) {
+        setNotice('Keep the caption under 1,001 characters.');
+        return;
+      }
+      queuingFile.current = true;
+      try {
+        await saveWork(
+          {
+            key: crypto.randomUUID(),
+            kind: 'media',
+            label: 'WhatsApp · ' + attachment.name,
+            state: 'pending',
+            input: { connectionId, to: '+' + waId, caption },
+          },
+          attachment,
+        );
+        if (selectedRef.current === waId) {
+          setBody((current) => (current === body ? '' : current));
+          setAttachment((current) => (current === attachment ? null : current));
+          await loadThread(waId).catch(() => undefined);
+          setNotice('Attachment saved on this phone. Waiting for Sync.');
+        }
+      } catch (error) {
+        setNotice(
+          error instanceof Error ? error.message : 'Could not save attachment.',
+        );
+      } finally {
+        queuingFile.current = false;
+      }
       return;
     }
     // Show the message at once, like WhatsApp, and send in the background.

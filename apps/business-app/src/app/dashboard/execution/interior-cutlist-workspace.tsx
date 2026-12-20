@@ -1,5 +1,6 @@
 'use client';
 
+import { phoneOffline } from '../phone-editor';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { InteriorDraft } from './interior-project';
@@ -141,7 +142,8 @@ export function InteriorCutlistWorkspace({
   companyDefaults,
   storageScope,
   projectId,
-  tool = 'cabinets',
+  tool: initialTool = 'cabinets',
+  localProject = false,
   onSave,
 }: {
   canCreate: boolean;
@@ -151,9 +153,12 @@ export function InteriorCutlistWorkspace({
   storageScope?: string;
   projectId?: string;
   tool?: InteriorTool;
+  localProject?: boolean;
   onSave?: (draft: InteriorDraft) => Promise<{ ok: boolean; message: string }>;
 }) {
   const router = useRouter();
+  const [localTool, setLocalTool] = useState(initialTool);
+  const tool = localProject ? localTool : initialTool;
   const linkedCutlist = Boolean(projectId && tool === 'cutlist');
   const storageKey = storageScope ? `${STORAGE_KEY}:${storageScope}` : null;
   const [saving, setSaving] = useState(false);
@@ -622,6 +627,7 @@ export function InteriorCutlistWorkspace({
 
   return (
     <main
+      data-save-cutlist={onSave && canCreate ? 'true' : undefined}
       onClickCapture={(event) => {
         const anchor = (event.target as HTMLElement).closest('a');
         if (
@@ -641,7 +647,22 @@ export function InteriorCutlistWorkspace({
         event.stopPropagation();
         if (!saving)
           void saveProject().then((ok) => {
-            if (ok) router.push(href);
+            if (!ok) return;
+            if (
+              localProject &&
+              href.startsWith('/dashboard/execution/cutlist/' + projectId + '/')
+            ) {
+              const next = href.split('/').at(-1);
+              if (
+                next === 'cutlist' ||
+                next === 'labels' ||
+                next === 'hardware' ||
+                next === 'boards' ||
+                next === 'cabinets'
+              )
+                setLocalTool(next);
+            } else if (phoneOffline()) location.assign(href);
+            else router.push(href);
           });
       }}
       className={`erp-page interior-cutlist-page${projectId && !linkedCutlist ? ` interior-tool-page interior-tool-${tool}` : ''}${

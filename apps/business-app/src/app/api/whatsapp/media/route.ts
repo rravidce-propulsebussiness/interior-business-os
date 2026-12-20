@@ -69,7 +69,14 @@ export async function POST(request: Request) {
         { status: 415, headers: privateHeaders },
       );
 
-    const { organizationId } = await whatsappContext('automation.manage');
+    const { organizationId, userId } =
+      await whatsappContext('automation.manage');
+    const expected = request.headers.get('X-Workspace-Scope');
+    if (expected !== null && expected !== userId + ':' + organizationId)
+      return Response.json(
+        { message: 'Account changed.' },
+        { status: 403, headers: privateHeaders },
+      );
     const connection = await getConnection(organizationId, connectionId);
     const version = process.env.META_GRAPH_API_VERSION ?? '';
     if (!/^v\d+\.0$/.test(version)) throw new Error('META_API_UNAVAILABLE');

@@ -27,4 +27,17 @@ class PhoneImagesTest {
         assertNull(PhoneImages.response("image/png",ByteArray(0)))
         assertNull(PhoneImages.response("image/png",ByteArray(16*1024*1024+1)))
     }
+
+    @Test fun mediaPlayersCanReadRangesFromValidatedRecordings() {
+        val audio="OggS012345".toByteArray()
+        val response=checkNotNull(PhoneImages.playback("audio/ogg; codecs=opus",audio,"bytes=4-7"))
+        assertEquals(206,response.statusCode)
+        assertEquals("bytes 4-7/10",response.responseHeaders["Content-Range"])
+        assertArrayEquals("0123".toByteArray(),response.data.readBytes())
+        assertEquals(416,PhoneImages.playback("audio/ogg",audio,"bytes=12-")?.statusCode)
+        assertNull(PhoneImages.playback("video/mp4",audio,null))
+        assertNull(PhoneImages.playback("audio/ogg","<html>".toByteArray(),null))
+        assertNull(PhoneImages.playback("text/html",audio,null))
+        assertNotNull(PhoneImages.playback("video/mp4","0000ftypmp42".toByteArray(),null))
+    }
 }

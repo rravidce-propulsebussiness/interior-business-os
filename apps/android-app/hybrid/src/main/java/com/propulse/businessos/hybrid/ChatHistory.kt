@@ -69,7 +69,7 @@ internal object ChatSync {
             try {
                 val now=android.os.SystemClock.elapsedRealtime()
                 if(!force && now-(last[key]?:-30000L)<30000L)return@execute
-                if(ChatFiles.scope(c)!=scope)return@execute
+                if(!PhoneSync.enabled(c)||ChatFiles.scope(c)!=scope)return@execute
                 val page=NativeCallApi(c,line).inbox(to)
                 require(page.optString("mobileScope")==scope && page.getJSONObject("contact").getString("wa_id")==to)
                 val prior=ChatHistory.read(c,scope,line,"")
@@ -86,7 +86,7 @@ internal object ChatSync {
                 var images=0
                 for(i in rows.length()-1 downTo 0) {
                     val message=rows.getJSONObject(i)
-                    val image=message.optString("type") in setOf("image","sticker") && images<12
+                    val image=message.optString("type") in setOf("image","sticker","video","audio") && images<12
                     if((message.optString("type")=="document" || image) && message.has("attachment")) {
                         if(image)images++
                         ChatFiles.fetch(c,scope,line,message.getString("id"),message.getString("attachment"),false){
@@ -112,7 +112,7 @@ internal object ChatSync {
                 fun documents(messages:JSONArray){
                     for(j in 0 until messages.length()){
                         val msg=messages.getJSONObject(j)
-                        if(msg.optString("type")=="document" && msg.has("attachment"))
+                        if(msg.optString("type") in setOf("document","image","sticker","audio","video") && msg.has("attachment"))
                             ChatFiles.fetch(c,scope,line,msg.getString("id"),msg.getString("attachment"),false){}
                     }
                 }
@@ -125,13 +125,13 @@ internal object ChatSync {
                     return merged
                 }
                 var page=1
-                while(page<=10000 && ChatFiles.scope(c)==scope){
+                while(page<=10000 && PhoneSync.enabled(c) && ChatFiles.scope(c)==scope){
                     val inbox=api.inbox("",page=page)
                     if(inbox.optString("mobileScope")!=scope||ChatFiles.scope(c)!=scope)return@execute
                     ChatHistory.merge(c,scope,line,"",inbox.put("page",page),page>1)
                     val rows=inbox.getJSONArray("rows")
                     for(i in 0 until rows.length()){
-                        if(ChatFiles.scope(c)!=scope)return@execute
+                        if(!PhoneSync.enabled(c)||ChatFiles.scope(c)!=scope)return@execute
                         val contact=rows.getJSONObject(i)
                         val from=contact.optString("wa_id")
                         if(!from.matches(Regex("[1-9][0-9]{7,14}")))continue

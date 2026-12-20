@@ -1,11 +1,12 @@
 'use client';
+import { stageRecord, phoneOffline, hasPhone } from '../phone-editor';
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   operationDefinitions,
   type OperationField,
 } from '@business-os/core/operations-command';
-import { queueOperation } from '../../../lib/mobile-form';
+import { queueOperation, offlineOperations } from '../../../lib/mobile-form';
 import { operationCommand, operationChoices } from './actions';
 type Choices = Record<string, { id: string; label: string }[]>;
 type Value = Record<string, unknown>;
@@ -291,6 +292,25 @@ export function OperationForm({
           if (definition.group === 'save' && initial.id) {
             input.id = initial.id;
             input.version = initial.version;
+          }
+          if (
+            hasPhone() &&
+            phoneOffline() &&
+            (!offlineOperations.some((k) => k === action) ||
+              JSON.stringify(input).length > 9900)
+          ) {
+            if (definition.group === 'stock') {
+              const key = retryKey ?? crypto.randomUUID();
+              setRetryKey(key);
+              input.idempotency_key = key;
+            }
+            setMessage(
+              await stageRecord('operations', definition.label, {
+                action,
+                input,
+              }),
+            );
+            return;
           }
           const phone = queueOperation(action, input);
           if (phone) {

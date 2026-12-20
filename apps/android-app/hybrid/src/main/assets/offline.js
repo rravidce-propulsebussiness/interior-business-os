@@ -22,6 +22,16 @@
     : null;
   let enabled = !settings;
   if (settings) {
+    const browserPrint = window.print?.bind(window);
+    window.print = () => {
+      if (
+        /^\/dashboard\/(execution\/cutlist|reports)(?:\/|$)/.test(
+          location.pathname,
+        )
+      ) {
+        settings.postMessage('print');
+      } else browserPrint?.();
+    };
     // Before the native handshake, never let navigator.onLine release an outbox.
     validated = false;
     const paint = () => {
@@ -32,7 +42,11 @@
       const action =
         path === '/dashboard/settings'
           ? 'open'
-          : /^\/dashboard\/.+\/preview$/.test(path) && !online()
+          : (/^\/dashboard\/.+\/preview$/.test(path) ||
+                /^\/dashboard\/(reports(?:\/|$)|billing\/gst-reports$)/.test(
+                  path,
+                )) &&
+              !online()
             ? 'print'
             : '';
       let button = document.getElementById('business-phone-settings');
@@ -107,6 +121,7 @@
     if (
       !online() ||
       dirty ||
+      window.businessEditorBusy ||
       location.href !== url ||
       document.visibilityState !== 'visible' ||
       !/^\/dashboard(?:\/|$)/.test(location.pathname) ||
@@ -193,6 +208,7 @@
       if (
         !anchor ||
         anchor.hasAttribute('download') ||
+        anchor.closest?.('[data-save-cutlist]') ||
         anchor.target === '_blank'
       )
         return;
