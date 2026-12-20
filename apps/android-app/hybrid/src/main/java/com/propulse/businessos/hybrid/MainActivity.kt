@@ -171,6 +171,10 @@ class MainActivity : ComponentActivity() {
                 }
             })
             addView(Button(context).apply {
+                text = "Sync settings"
+                setOnClickListener { syncSettings() }
+            })
+            addView(Button(context).apply {
                 text = "Retry"
                 setOnClickListener {
                     val url = failedUrl?.takeIf { trusted(Uri.parse(it)) }
@@ -230,6 +234,20 @@ class MainActivity : ComponentActivity() {
         }
         val agent=web.settings.userAgentString
         if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){
+            WebViewCompat.addWebMessageListener(web,"BusinessSyncSettings",setOf(origin.toString())) { _,message,source,main,_ ->
+                val page=Uri.parse(web.url.orEmpty())
+                if(main && trusted(source) && trusted(page) && dashboard(page)){
+                    when(message.data){
+                        "open" -> syncSettings()
+                        "status" -> publishSyncState()
+                        "print" -> if(page.path.orEmpty().endsWith("/preview")) {
+                            val printer=getSystemService(android.print.PrintManager::class.java)
+                            printer.print("Business OS",web.createPrintDocumentAdapter("Business OS"),null)
+                        }
+                        else -> message.data?.takeIf { it.startsWith("{") }?.let { draftPrint.show(it,ChatFiles.scope(this)) }
+                    }
+                }
+            }
             WebViewCompat.addWebMessageListener(web,"BusinessEditorStore",setOf(origin.toString())) { _,message,source,main,reply ->
                 val current=Uri.parse(web.url.orEmpty())
                 if(main && trusted(source) && trusted(current) && dashboard(current)){
@@ -279,12 +297,9 @@ class MainActivity : ComponentActivity() {
         web.setOnLongClickListener {
             val page=Uri.parse(web.url.orEmpty())
             if(trusted(page) && dashboard(page) && web.hitTestResult.type==WebView.HitTestResult.UNKNOWN_TYPE){
-                AlertDialog.Builder(this).setItems(arrayOf("Saved records and pending changes","Sync pages now")){_,which->
+                AlertDialog.Builder(this).setItems(arrayOf("Saved records and pending changes","Sync settings")){_,which->
                     if(which==0)startActivity(Intent(this,WorkspaceActivity::class.java).putExtra("path",page.path))
-                    else {
-                        syncVisiblePage(true)
-                        SavedWebsite.visit(applicationContext,page,agent,true)
-                    }
+                    else syncSettings()
                 }.show()
                 true
             }else false
@@ -338,7 +353,7 @@ class MainActivity : ComponentActivity() {
                         syncVisiblePage(false)
                     }
                     SavedWebsite.visit(applicationContext,page,agent)
-                    web.post { offerFirstRunCallSetup() }
+                    web.post { prepareSync() }
                 }
                 // Recovery is for this one failed document only. A later
                 // refresh must be able to request the current server page.
@@ -346,6 +361,12 @@ class MainActivity : ComponentActivity() {
                 if (trusted(Uri.parse(url)) && Uri.parse(url).path == "/login") {
                     InboxPreview.clear(applicationContext)
                     disableLocalAlerts()
+                }
+            }
+            override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,response:android.webkit.WebResourceResponse) {
+                if(request.isForMainFrame && response.statusCode==503 && PhoneSync.paused(this@MainActivity)){
+                    retryGet=request.method=="GET"
+                    showPageRecovery(request.url)
                 }
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -790,6 +811,83 @@ class MainActivity : ComponentActivity() {
         val page=Uri.parse(web.url.orEmpty())
         if (trusted(page) && page.path?.trimEnd('/')=="/dashboard/whatsapp")
             web.evaluateJavascript("window.dispatchEvent(new Event('business-phone-data-updated'));",null)
+    }
+    private val draftPrint by lazy { DraftPrint(this) }
+    private var identifying=false
+    private var settingsOpen=false
+    private fun publishSyncState(){
+        val page=Uri.parse(web.url.orEmpty())
+        if(!trusted(page)||!dashboard(page))return
+        web.evaluateJavascript("window.__businessSync?.("+PhoneSync.enabled(this)+","+SavedWebsite.connected(this)+")",null)
+    }
+    private fun prepareSync(explicit:Boolean=false){
+        if(isDestroyed || isFinishing || identifying)return
+        val page=Uri.parse(web.url.orEmpty())
+        if(!trusted(page)||!dashboard(page))return
+        val scope=ChatFiles.scope(this)
+        if(scope.isEmpty()){
+            if(!SavedWebsite.internet(this) || LocalWork.session(this).isEmpty()){
+                if(explicit)Toast.makeText(this,"Connect and sign in once to set up this phone.",Toast.LENGTH_LONG).show()
+                return
+            }
+            identifying=true
+            val app=applicationContext
+            Edits.network.execute {
+                runCatching { NativeCallApi(app,"").workspace() }
+                runOnUiThread {
+                    identifying=false
+                    if(!isDestroyed && !isFinishing){
+                        if(ChatFiles.scope(app).isNotEmpty())prepareSync(explicit)
+                        else Toast.makeText(this,"Connect and sign in to set up Sync.",Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            return
+        }
+        publishSyncState()
+        if(explicit || !PhoneSync.chosen(this,scope))syncSettings()
+        else if(PhoneSync.enabled(this)){
+            networkState(SavedWebsite.connected(this))
+            offerFirstRunCallSetup()
+        }
+    }
+    private fun syncSettings(){
+        if(settingsOpen || isDestroyed || isFinishing)return
+        val owner=ChatFiles.scope(this)
+        if(owner.isEmpty()){prepareSync(true);return}
+        val enabled=PhoneSync.enabled(this,owner)
+        val toggle=android.widget.Switch(this).apply {
+            text="Sync this account on this phone   "
+            isChecked=enabled
+            setPadding(48,24,48,24)
+        }
+        settingsOpen=true
+        AlertDialog.Builder(this).setTitle("Settings · Sync")
+            .setMessage(SavedWebsite.coverage(this,owner)+"\n\nTurn on to download your permitted pages, chats and files and send pending changes. Keep the app open during the first download.\n\nOff uses saved copies. Turn on for incoming calls and new messages. Long-press a blank area to return here.")
+            .setView(toggle)
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Save"){_,_->
+                if(!toggle.isChecked && NativeCallService.snapshot.phase!="idle"){
+                    Toast.makeText(this,"End your call before turning off Sync.",Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                if(!PhoneSync.set(this,owner,toggle.isChecked)){
+                    Toast.makeText(this,"Could not save Sync. Check your account.",Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                publishSyncState()
+                networkState(SavedWebsite.connected(this))
+                if(toggle.isChecked){
+                    if(SavedWebsite.connected(this)){
+                        SavedWebsite.visit(applicationContext,Uri.parse(web.url.orEmpty()),web.settings.userAgentString,true)
+                        offerFirstRunCallSetup()
+                    }else Toast.makeText(this,"Sync will start when connected.",Toast.LENGTH_LONG).show()
+                }else{
+                    IncomingRingService.stop()
+                    getSystemService(android.app.NotificationManager::class.java).cancelAll()
+                    Toast.makeText(this,"Sync off · Using saved copies",Toast.LENGTH_LONG).show()
+                }
+            }.setOnDismissListener { settingsOpen=false }.show()
     }
     private var validated=false
     private var disconnected=false
@@ -1347,6 +1445,7 @@ class MainActivity : ComponentActivity() {
                         offline.data.use { it.copyTo(output) }
                     }
                 }else{
+                PhoneSync.requireEnabled(applicationContext)
                 val request = URL(url).openConnection() as HttpURLConnection
                 connection = request
                 request.instanceFollowRedirects = false
@@ -1409,6 +1508,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        draftPrint.close()
         cancelNativeGoogleSignIn()
         nativeGoogleScope.cancel()
         microphoneRequest?.deny()

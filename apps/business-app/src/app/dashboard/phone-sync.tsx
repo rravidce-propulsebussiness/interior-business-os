@@ -47,9 +47,11 @@ export function PhoneSync() {
     (r) =>
       r.state !== 'done' &&
       (path === '/dashboard' ||
-        (r.kind === 'boq'
-          ? path === '/dashboard/execution/boq'
-          : path === '/dashboard/quotations')),
+        (r.kind === 'bill'
+          ? path === '/dashboard/finance'
+          : r.kind === 'boq'
+            ? path === '/dashboard/execution/boq'
+            : path === '/dashboard/quotations')),
   );
   if (!rows.length) return null;
   return (
@@ -71,6 +73,32 @@ export function PhoneSync() {
             : row.state === 'sending'
               ? 'Waiting for confirmation'
               : row.error || 'Pending sync'}
+          {row.kind === 'bill' && (
+            <>
+              <a
+                href={
+                  '/dashboard/billing/new?kind=' +
+                  (row.input.kind === 'purchase_bill'
+                    ? 'purchase_bill'
+                    : 'sales_invoice') +
+                  '#bill-' +
+                  row.key
+                }
+              >
+                {' '}
+                · Review draft{' '}
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm('Discard this local draft?'))
+                    void removeReviewed(row.key);
+                }}
+              >
+                Discard
+              </button>
+            </>
+          )}
           {row.kind === 'quote' &&
             (row.state === 'draft' ||
               (row.state === 'pending' && Boolean(row.estimate))) && (

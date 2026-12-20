@@ -1,4 +1,5 @@
 'use client';
+import { DraftPdf } from '../draft-pdf';
 
 import {
   phoneOffline,
@@ -736,7 +737,7 @@ export function PremiumSftBuilder({
             setSaved(false);
             setDirty(false);
             setMessage(
-              'Saved on this phone. Open Quotations after sync to view the PDF.',
+              'Saved on this phone. The official PDF is available after sync.',
             );
           } catch (error) {
             setMessage(
@@ -1245,8 +1246,39 @@ export function PremiumSftBuilder({
             </p>
           </div>
         </div>
+        {estimate && !validationMessage && (
+          <DraftPdf
+            title="Construction quotation"
+            rows={() => [
+              ['Quotation', quoteNumber],
+              ['Package', selectedPackage?.name || 'Custom'],
+              ...estimate.rows.map((r): [string, string] => [
+                r.name,
+                r.areaSqft +
+                  ' ' +
+                  (r.unit ?? 'sqft') +
+                  ' × ₹' +
+                  r.ratePerSqft +
+                  ' = ₹' +
+                  r.amount,
+              ]),
+              ['Built-up area', estimate.totalAreaSqft + ' sqft'],
+              ['Estimated total', '₹' + estimate.total],
+              ...sections
+                .filter(
+                  (s) =>
+                    s.title !== FLOOR_RATE_TITLE &&
+                    (s.brand || s.grade || s.description),
+                )
+                .map((s): [string, string] => [
+                  s.title,
+                  [s.brand, s.grade, s.description].filter(Boolean).join(' · '),
+                ]),
+            ]}
+          />
+        )}
         {phoneCopy || quoteNumber === 'Phone quotation' ? (
-          <p>PDF available after sync.</p>
+          <p>Official PDF available after sync.</p>
         ) : (
           <QuotationPdfControls
             revisionId={revisionId}

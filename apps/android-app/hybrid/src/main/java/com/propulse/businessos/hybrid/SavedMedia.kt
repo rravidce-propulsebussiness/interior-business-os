@@ -10,7 +10,7 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-/** Keep only same-origin project pictures and PDFs actually downloaded.
+/** Keep only same-origin project pictures and validated PDF copies.
  * The file key includes the live user, company and menu permission generation.
  * A sign-out clears these files with the rest of the private workspace. */
 internal object SavedMedia {
@@ -28,7 +28,8 @@ internal object SavedMedia {
         val scope=ChatFiles.scope(c)
         if(scope.length!=73)return null
         val menu=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).getString("menu","")
-        return "media:$scope:$menu:$path"
+        val version=u.getQueryParameter("version")?.let { ":v$it" }.orEmpty()
+        return "media:$scope:$menu:$path$version"
     }
     fun remember(c:Context,u:Uri,k:String,mime:String,bytes:ByteArray){
         if(k!=key(c,u) || bytes.size !in 1..MAX)return
@@ -55,7 +56,11 @@ internal object SavedMedia {
     }
     fun photo(c:Context,u:Uri,agent:String){
         if(!u.encodedPath.orEmpty().contains("/site/media/"))return
+        prefetch(c,u,agent,ChatFiles.scope(c))
+    }
+    fun prefetch(c:Context,u:Uri,agent:String,scope:String){
         val k=key(c,u)?:return
+        if(scope!=ChatFiles.scope(c))return
         if(LocalWork.exists(c,k) && !LocalWork.olderThan(c,k,1800000L))return
         if(!pending.add(k))return
         workers.execute {
@@ -63,7 +68,7 @@ internal object SavedMedia {
             try{
                 if(k!=key(c,u)||!SavedWebsite.connected(c))return@execute
                 val cookie=CookieManager.getInstance().getCookie(u.toString())?:return@execute
-                val http=URL(c.getString(R.string.business_os_origin)+u.encodedPath).openConnection() as HttpURLConnection
+                val http=URL(u.toString()).openConnection() as HttpURLConnection
                 request=http
                 http.instanceFollowRedirects=false
                 http.connectTimeout=8000
@@ -76,7 +81,10 @@ internal object SavedMedia {
                     return@execute
                 }
                 val mime=http.contentType.orEmpty().substringBefore(';').trim()
-                if(mime !in images || http.contentLengthLong>MAX)return@execute
+                if(http.contentLengthLong>MAX)return@execute
+                if(u.encodedPath.orEmpty().endsWith("/pdf")){
+                    if(mime!="application/pdf")return@execute
+                }else if(mime !in images)return@execute
                 val out=ByteArrayOutputStream()
                 http.inputStream.use { input->
                     val chunk=ByteArray(16384)

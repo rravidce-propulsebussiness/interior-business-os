@@ -14,12 +14,13 @@ internal object ReplyPump {
     }
     private fun <T> queue(block:()->T)=LocalWork.queueIO.submit(java.util.concurrent.Callable { block() }).get()
     fun drain(c:Context,active:()->Boolean):Boolean {
+        if(!PhoneSync.enabled(c))return false
         val snapshot=queue{LocalWork.queue(c)}
         if(snapshot.length()==0)return false
         val scope=NativeCallApi(c,"").editScope()
         val blocked=mutableSetOf<String>()
         for(i in 0 until snapshot.length()){
-            if(!active())return true
+            if(!active() || !PhoneSync.enabled(c))return true
             val msg=snapshot.getJSONObject(i)
             val line=msg.getString("line")
             val to=msg.getString("to")

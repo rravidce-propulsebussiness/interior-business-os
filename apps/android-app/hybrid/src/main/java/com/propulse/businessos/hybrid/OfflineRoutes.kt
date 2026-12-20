@@ -5,9 +5,16 @@ package com.propulse.businessos.hybrid
 internal object OfflineRoutes {
     private const val uuid="[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"
     private const val document="operations/documents/(?:material_issue|inventory_movement|inspection|handover|work_order)/$uuid"
-    private val media=Regex("/dashboard/(?:projects/$uuid/site/media/$uuid|(?:quotations|billing|finance/requests)/$uuid/pdf|$document/pdf)")
+    private val media=Regex("/dashboard/(?:projects/$uuid/site/media/$uuid|(?:quotations|billing|finance/requests|finance/invoices)/$uuid/pdf|$document/pdf)")
     fun cacheMedia(path:String,query:String?):Boolean =
-        media.matches(path) && (query==null || query=="view=1" && path.endsWith("/pdf"))
+        media.matches(path) && (query==null || path.endsWith("/pdf") &&
+            (query=="view=1" || path.startsWith("/dashboard/quotations/") &&
+                Regex("(?:view=1&)?version=[1-9][0-9]{0,8}|version=[1-9][0-9]{0,8}&view=1").matches(query)))
+    fun documents(html:String):List<String> = link.findAll(html)
+        .map { it.groupValues[1].replace("&amp;","&") }
+        .filter { val path=it.substringBefore('?')
+            path.endsWith("/pdf") && cacheMedia(path,if('?' in it)it.substringAfter('?') else null)
+        }.distinct().take(10).toList()
     // Compare displayed content, ignoring per-request nonces, CSS and Next's
     // script payloads. This covers changes outside the recent-record sample.
     private val markup=Regex("""(?is)<(?:script|style)\b[^>]*>.*?</(?:script|style)>|<[^>]*>""")
@@ -25,7 +32,7 @@ internal object OfflineRoutes {
     }
     private val primary=listOf("/dashboard","/dashboard/crm/leads","/dashboard/quotations",
         "/dashboard/projects","/dashboard/execution/boq","/dashboard/quotations/new","/dashboard/execution/boq/new",
-        "/dashboard/whatsapp","/dashboard/finance")
+        "/dashboard/whatsapp","/dashboard/finance","/dashboard/settings")
     fun isPrimary(route:String)=route in primary
     fun priority(route:String)=primary.indexOf(route).takeIf { it>=0 }?:primary.size
 
@@ -45,7 +52,7 @@ internal object OfflineRoutes {
     private val project=Regex("/dashboard/projects/$uuid")
     private val detail=Regex(
         "/dashboard/(?:crm/leads/$uuid|projects/$uuid(?:/(?:timeline|milestones|overview|procurement|designs|documents|payments|labour|execution|team|checks|site))?"+
-        "|quotations/$uuid/(?:preview|studio)|billing/$uuid|reports/(?:[a-z_]+|snapshots/$uuid)"+
+        "|quotations/$uuid/(?:preview|studio)|billing/(?:$uuid|new|labour|gst-reports)|reports/(?:[a-z_]+|snapshots/$uuid)"+
         "|website/$uuid/(?:layout|settings)|execution/(?:boq|cutlist|purchase_orders)/$uuid"+
         "|$document/preview|operations/command/[a-z_]{3,60}"+
         "|operations/(?:stock|scope|materials|closure|work_packages)"+

@@ -17,6 +17,61 @@
         }),
       );
   };
+  const settings = /^\/dashboard(?:\/|$)/.test(location.pathname)
+    ? window.BusinessSyncSettings
+    : null;
+  let enabled = !settings;
+  if (settings) {
+    // Before the native handshake, never let navigator.onLine release an outbox.
+    validated = false;
+    const paint = () => {
+      const path = location.pathname.replace(/\/$/, '');
+      const root = document.querySelector(
+        'main.us-shell, main#main-content, main',
+      );
+      const action =
+        path === '/dashboard/settings'
+          ? 'open'
+          : /^\/dashboard\/.+\/preview$/.test(path) && !online()
+            ? 'print'
+            : '';
+      let button = document.getElementById('business-phone-settings');
+      if (!root || !action) {
+        button?.remove();
+        return;
+      }
+      if (!button) {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.id = 'business-phone-settings';
+        button.style.cssText =
+          'display:block;margin:12px;padding:12px 18px;border:1px solid #88352b33;background:#fff8f2;color:#88352b;border-radius:12px;font-weight:600';
+        root.prepend(button);
+      }
+      const label =
+        action === 'print'
+          ? 'Print / Save as PDF'
+          : enabled
+            ? 'Sync · On'
+            : 'Sync · Off';
+      if (button.textContent !== label) button.textContent = label;
+      button.onclick = () => settings.postMessage(action);
+    };
+    window.__businessSync = (value, connected) => {
+      enabled = value === true;
+      window.__businessNetwork(enabled && connected);
+      paint();
+    };
+    new MutationObserver(paint).observe(document, {
+      subtree: true,
+      childList: true,
+    });
+    window.addEventListener('business-network-changed', paint);
+    document.addEventListener('DOMContentLoaded', () =>
+      settings.postMessage('status'),
+    );
+    settings.postMessage('status');
+  }
   // A streamed page can mount the Next error boundary after Android
   // reported a successful HTTP load. Recover once, only while disconnected.
   if (window.BusinessSavedPage && typeof MutationObserver === 'function') {
@@ -287,6 +342,17 @@
           throw error;
         });
       }
+      if (
+        settings &&
+        !online() &&
+        method !== 'GET' &&
+        /^\/dashboard(?:\/|$)/.test(location.pathname)
+      )
+        return Promise.reject(
+          new TypeError(
+            'This operation requires Sync. Check your phone drafts before retrying.',
+          ),
+        );
       const request = network(input, options);
       if (!flight || prefetch) return request;
       // Some proxies return a 503/504 (or an HTML error document) rather than
