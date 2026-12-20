@@ -47,6 +47,21 @@ internal object OfflineRoutes {
             else -> name in filters && value.matches(values.first())
         }
 
+    /** Fall back to the authorized local workspace only for genuine offline
+     * navigation when no saved HTML page can render. */
+    fun nativeOfflineFallback(online:Boolean,savedPage:Boolean,validWorkspace:Boolean):Boolean =
+        !online && !savedPage && validWorkspace
+
+    /** Download the most-used authorized modules before secondary pages.
+     * Access is taken exclusively from the server-issued workspace menu. */
+    fun priorityPages(menu:List<Pair<String,String>>):List<String> {
+        val names=listOf("Dashboard","Leads","Quotations","Projects","Finance","WhatsApp",
+            "Project Management","BOQ & Estimating","Construction BOQ","Interior BOQ")
+        return names.mapNotNull { name ->
+            menu.firstOrNull { it.first.equals(name,ignoreCase=true) }?.second
+        }.map(::resolve).filter { it.startsWith("/dashboard") }.distinct()
+    }
+
     fun resolve(route:String):String {
         val path=route.substringBefore('?').trimEnd('/')
         if(path=="/dashboard/site-projects" || path=="/dashboard/customers")return "/dashboard/projects"

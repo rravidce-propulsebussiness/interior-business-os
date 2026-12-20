@@ -336,11 +336,17 @@ class MainActivity : ComponentActivity() {
                         val address = failedUrl
                         LocalWork.io.execute {
                             val available = SavedWebsite.hasPage(applicationContext, request.url)
+                            val workspace = OfflineRoutes.nativeOfflineFallback(
+                                SavedWebsite.connected(applicationContext), available,
+                                SavedWebsite.hasWorkspace(applicationContext))
                             runOnUiThread {
                                 if (!isDestroyed && !isFinishing && failedUrl == address && web.url == address) {
                                     if (available) {
                                         savedRecoveryUrl = address
                                         web.loadUrl(checkNotNull(address))
+                                    } else if (workspace) {
+                                        startActivity(Intent(this@MainActivity, WorkspaceActivity::class.java)
+                                            .putExtra("path", request.url.path))
                                     } else errorPanel.visibility = View.VISIBLE
                                 }
                             }
@@ -419,7 +425,17 @@ class MainActivity : ComponentActivity() {
                 BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) else null
             val module = WorkspaceActivity.nextPage.getAndSet(null)
             val section = module ?: "/dashboard"
-            web.loadUrl(origin.toString() + (notification ?: section))
+            val destination = notification ?: section
+            if (OfflineRoutes.nativeOfflineFallback(
+                    SavedWebsite.connected(applicationContext),
+                    false,
+                    SavedWebsite.hasWorkspace(applicationContext)) &&
+                dashboard(Uri.parse(origin.toString() + destination))
+            ) {
+                startActivity(Intent(this, WorkspaceActivity::class.java)
+                    .putExtra("path", destination.substringBefore('?')))
+                finish()
+            } else web.loadUrl(origin.toString() + destination)
         }
     }
 
