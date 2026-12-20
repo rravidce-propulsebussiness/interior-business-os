@@ -255,9 +255,9 @@ internal object SavedWebsite {
             val item=menu.getJSONObject(i)
             item.getString("label") to item.getString("href")
         }
-        val prioritized=OfflineRoutes.priorityPages(authorized).toSet()
-        // Cache the user's accessible top-level modules before optional tabs and
-        // detail pages, even on the first sign-in without a previous snapshot.
+        val prioritized=(listOf("/dashboard")+OfflineRoutes.priorityPages(authorized)).toSet()
+        // Cache the dashboard and accessible top-level modules before optional
+        // tabs and detail pages, even on the first authenticated sign-in.
         for(path in prioritized)if(path!=key(u) && paths.containsKey(path))
             warm(c,Uri.parse(origin+path),scope,agent,paths[path]==true,priority=true)
         for((path,refresh) in paths)if(path!=key(u) && path !in prioritized)
