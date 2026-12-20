@@ -1,4 +1,5 @@
 'use client';
+import { stageRecord, phoneOffline, hasPhone } from '../phone-editor';
 import { useActionState } from 'react';
 import {
   reviewClientPaymentProof,
@@ -32,7 +33,46 @@ export function PaymentProofReview({
   owner: boolean;
 }) {
   const [state, action, pending] = useActionState(
-    reviewClientPaymentProof,
+    async (previous: ProofReviewState, form: FormData) => {
+      if (!hasPhone() || !phoneOffline())
+        return reviewClientPaymentProof(previous, form);
+      const action = form.get('action');
+      if (
+        action === 'approve' &&
+        (form.get('confirm') !== 'on' || !form.get('method'))
+      )
+        return {
+          success: false,
+          message:
+            'Verify the bank credit and select the receiving account first.',
+        };
+      if (
+        action === 'reject' &&
+        String(form.get('note') || '').trim().length < 8
+      )
+        return {
+          success: false,
+          message: 'Enter a reason with at least 8 characters.',
+        };
+      const message = await stageRecord(
+        'proof',
+        (action === 'approve' ? 'Review approval' : 'Review rejection') +
+          ' · ' +
+          proof.requestNumber +
+          ' · ₹' +
+          proof.amount,
+        {
+          proof: proof.id,
+          action,
+          method: form.get('method') || '',
+          confirm: form.get('confirm') === 'on',
+          allowPartial: form.get('allowPartial') === 'on',
+          note: form.get('note') || '',
+          reference: proof.reference,
+        },
+      );
+      return { success: false, message };
+    },
     empty,
   );
   return (

@@ -1,11 +1,12 @@
 'use client';
+import { stageRecord, phoneOffline, hasPhone } from '../phone-editor';
 /* eslint-disable @next/next/no-img-element, react-hooks/incompatible-library -- Private, data, and object URL media previews require native img elements; react-hook-form watch is used in this render branch. */
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import type { CommercialEntity } from '@business-os/core/commercial';
 import { Button } from '@business-os/ui';
-import { saveOnPhone } from '../../../lib/mobile-form';
+import { phonePatch, saveOnPhone } from '../../../lib/mobile-form';
 import { saveCommercial } from './actions';
 
 async function photoDataUrl(file: File, limit: number): Promise<string> {
@@ -116,6 +117,35 @@ export function MasterForm({
           return;
         }
         try {
+          if (hasPhone() && phoneOffline()) {
+            if (
+              offlineKind?.kind === 'leads' &&
+              !phonePatch('leads', dirtyFields, values)
+            ) {
+              setMessage(
+                await stageRecord('lead', title, {
+                  ...initial,
+                  ...values,
+                  id: offlineKind.id,
+                  version: offlineKind.version,
+                }),
+              );
+              return;
+            }
+            if (
+              entity === 'organization_quotation_settings' &&
+              (!initial.id || !phonePatch(entity, dirtyFields, values))
+            ) {
+              setMessage(
+                await stageRecord('branding', title, {
+                  ...initial,
+                  ...values,
+                  id: initial.id ?? crypto.randomUUID(),
+                }),
+              );
+              return;
+            }
+          }
           const local = saveOnPhone(
             offlineKind?.kind ?? entity ?? '',
             offlineKind ?? initial,

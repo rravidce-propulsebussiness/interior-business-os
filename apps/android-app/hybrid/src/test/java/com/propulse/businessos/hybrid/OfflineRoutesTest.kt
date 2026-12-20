@@ -100,6 +100,13 @@ class OfflineRoutesTest {
             <a href="/dashboard/projects/$id">Other</a><a href="$root/$id/delete">Delete</a>"""
         assertEquals(listOf(path),OfflineRoutes.registerLinks(root,html))
         assertTrue(OfflineRoutes.registerLinks("/dashboard/settings",html).isEmpty())
+        assertTrue(OfflineRoutes.printable("/dashboard/reports/payments"))
+        assertTrue(OfflineRoutes.printable(path))
+        assertFalse(OfflineRoutes.printable("/dashboard/settings"))
+        val proof="/dashboard/finance/payment-proofs/$id/file"
+        assertTrue(OfflineRoutes.cacheMedia(proof,null))
+        assertFalse(OfflineRoutes.cacheMedia(proof,"token=abc"))
+        assertEquals(listOf(proof),OfflineRoutes.photos("""<a href="$proof">Open</a>"""))
         val photo="/dashboard/projects/$id/site/media/$id"
         assertEquals(listOf(photo),OfflineRoutes.photos("""<img src="$photo"><a href="$photo">View</a>"""))
     }

@@ -18,11 +18,27 @@ internal object PhoneImages {
         if(start>=size || end<start)return null
         return start..minOf(size-1,end)
     }
-    fun response(type:String,bytes:ByteArray,rangeHeader:String?=null):WebResourceResponse? {
+    // A photo request never accepts playable content. Media players opt in
+    // separately and only receive a matching audio or video container.
+    fun response(type:String,bytes:ByteArray):WebResourceResponse? =
+        if(type.substringBefore(';').trim().lowercase().startsWith("image/"))playback(type,bytes,null) else null
+    private fun supported(mime:String,bytes:ByteArray):Boolean {
+        fun prefix(value:String,start:Int=0)=bytes.size>=start+value.length &&
+            value.indices.all { bytes[start+it].toInt() and 255 == value[it].code }
+        return when(mime){
+            "image/jpeg","image/png","image/webp","image/gif" -> true
+            "audio/ogg" -> prefix("OggS")
+            "audio/amr" -> prefix("#!AMR")
+            "audio/mp4","video/mp4","video/3gpp" -> prefix("ftyp",4)
+            "video/webm","audio/webm" -> prefix("\u001a\u0045\u00df\u00a3")
+            "audio/mpeg","audio/aac" -> prefix("ID3") || (bytes.size>=2 &&
+                bytes[0].toInt() and 255 == 255 && bytes[1].toInt() and 224 == 224)
+            else -> false
+        }
+    }
+    fun playback(type:String,bytes:ByteArray,rangeHeader:String?):WebResourceResponse? {
         val mime=type.substringBefore(';').trim().lowercase()
-        if(mime !in setOf("image/jpeg","image/png","image/webp","image/gif",
-                "audio/mpeg","audio/mp4","audio/ogg","audio/aac","audio/amr","audio/webm",
-                "video/mp4","video/3gpp","video/webm") ||
+        if(!supported(mime,bytes) ||
             bytes.isEmpty() || bytes.size>16*1024*1024)return null
         val headers=mapOf("Cache-Control" to "private, no-store",
             "X-Content-Type-Options" to "nosniff","Accept-Ranges" to "bytes",

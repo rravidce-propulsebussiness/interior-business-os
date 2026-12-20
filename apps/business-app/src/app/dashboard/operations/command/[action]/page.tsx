@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { headers } from 'next/headers';
-import { offlineOperations } from '../../../../../lib/mobile-form';
+
 import { notFound } from 'next/navigation';
 import {
   operationDefinitions,
@@ -75,8 +75,7 @@ export default async function CommandPage({
   const choices: Record<string, { id: string; label: string }[]> = {};
   if (
     (await headers()).get('x-business-snapshot') === 'android' &&
-    s.allowed('execution.view') &&
-    offlineOperations.some((op) => op === action)
+    s.allowed('execution.view')
   ) {
     const names = new Set<string>();
     for (const field of definition.fields) {

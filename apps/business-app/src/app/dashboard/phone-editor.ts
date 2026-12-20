@@ -13,6 +13,7 @@ export type PhoneRow = {
     | 'defaults'
     | 'crm'
     | 'project'
+    | 'record'
     | 'workflow';
   file?: { key?: string; name: string; type: string; size: number };
   created?: number;
@@ -491,6 +492,27 @@ export async function saveWork(row: PhoneRow, file?: File) {
   );
   if (!phoneOffline() && row.state === 'pending') void syncEditors();
 }
+// These commands always require explicit online confirmation in Phone saves.
+export async function stageRecord(
+  section: 'operations' | 'catalog' | 'branding' | 'lead' | 'proof',
+  label: string,
+  values: Input,
+) {
+  try {
+    await saveWork({
+      kind: 'record',
+      key: crypto.randomUUID(),
+      state: 'draft',
+      label,
+      input: { section, values },
+    });
+    return 'Saved on this phone. Review and submit from Settings when online.';
+  } catch (error) {
+    return error instanceof Error
+      ? error.message
+      : 'Could not save on this phone.';
+  }
+}
 export async function submitDraft(key: string) {
   if (phoneOffline()) throw Error('Turn on Sync and connect to submit.');
   await access((rows) => {
@@ -498,7 +520,9 @@ export async function submitDraft(key: string) {
       (x) =>
         x.key === key &&
         x.state === 'draft' &&
-        ['site', 'crm', 'workflow', 'finance', 'defaults'].includes(x.kind),
+        ['record', 'site', 'crm', 'workflow', 'finance', 'defaults'].includes(
+          x.kind,
+        ),
     );
     if (!row) throw Error('Review the current phone copy.');
     row.state = 'pending';

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { phoneSite } from './phone-site';
 import {
+  stageRecord,
   saveWork,
   submitDraft,
   readAttachment,
@@ -329,5 +330,35 @@ describe('encrypted Android editor queue', () => {
       version: 4,
       document: { projectName: 'Kitchen updated' },
     });
+  });
+
+  it('keeps stock, catalog, branding, lead details and proof decisions local until individually submitted', async () => {
+    const d = device();
+    for (const section of [
+      'operations',
+      'catalog',
+      'branding',
+      'lead',
+      'proof',
+    ] as const)
+      await stageRecord(section, section, { action: 'saved' });
+    d.online();
+    await syncEditors();
+    const rows = await phoneRows();
+    expect(rows).toHaveLength(5);
+    expect(d.post).not.toHaveBeenCalled();
+    await submitDraft(rows[0]!.key);
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(d.post.mock.calls[0]![1].body))).toMatchObject({
+      kind: 'record',
+      input: { section: 'operations', values: { action: 'saved' } },
+    });
+    expect((await phoneRows()).map((r) => r.state)).toEqual([
+      'done',
+      'draft',
+      'draft',
+      'draft',
+      'draft',
+    ]);
   });
 });

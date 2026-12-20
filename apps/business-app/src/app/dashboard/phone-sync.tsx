@@ -50,6 +50,22 @@ export function PhoneSync() {
     if (r.state === 'done') return false;
     if (path === '/dashboard' || path === '/dashboard/settings') return true;
     switch (r.kind) {
+      case 'record':
+        switch (r.input.section) {
+          case 'operations':
+            return path.startsWith('/dashboard/operations');
+          case 'catalog':
+            return (
+              path.startsWith('/dashboard/catalog') ||
+              path.startsWith('/dashboard/pricing')
+            );
+          case 'lead':
+            return path.startsWith('/dashboard/crm/leads');
+          case 'proof':
+            return path === '/dashboard/finance';
+          default:
+            return false;
+        }
       case 'crm':
       case 'project':
         return (
@@ -125,6 +141,7 @@ export function PhoneSync() {
               'site',
               'project',
               'workflow',
+              'record',
               'crm',
               'finance',
               'media',
@@ -176,6 +193,7 @@ export function PhoneSync() {
               'site',
               'project',
               'workflow',
+              'record',
               'crm',
               'finance',
               'media',
@@ -231,6 +249,9 @@ function Fields({ values }: { values: Record<string, unknown> }) {
               <dd style={{ marginLeft: 12 }}>
                 {typeof value === 'object' ? (
                   <Fields values={value as Record<string, unknown>} />
+                ) : typeof value === 'string' &&
+                  value.startsWith('data:image/') ? (
+                  'Saved image'
                 ) : (
                   String(value)
                 )}

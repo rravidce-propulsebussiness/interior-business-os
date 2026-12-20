@@ -11,6 +11,7 @@ import { financeCommand } from '../../../dashboard/finance/actions';
 import { openOrCreateWonLeadProject } from '../../../dashboard/crm/leads/lead-project-actions';
 import { runCrmCommand } from '../../../dashboard/crm/actions';
 import { saveConstructionPaymentDefaults } from '../../../dashboard/settings/payment-default-actions';
+import { deliverRecord } from './review';
 import { deliverSite } from './site';
 import { z } from 'zod';
 
@@ -25,6 +26,7 @@ const envelope = z.object({
     'finance',
     'site',
     'workflow',
+    'record',
     'crm',
     'project',
   ]),
@@ -95,6 +97,8 @@ export async function POST(request: Request) {
     return reply({ ok: false }, 403);
   if (kind === 'site') return reply(await deliverSite(input, file));
   if (file) return reply({ ok: false }, 400);
+  if (kind === 'record')
+    return reply(await deliverRecord(input, context.organizationId));
   if (kind === 'crm') {
     if (!['assign', 'stage'].includes(String(input.action)))
       return reply({ ok: false }, 422);

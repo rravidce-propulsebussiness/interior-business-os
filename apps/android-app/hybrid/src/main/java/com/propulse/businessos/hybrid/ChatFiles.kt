@@ -48,7 +48,7 @@ internal object ChatFiles {
         val meta=LocalWork.read(c,key)
         if(meta.optBoolean("removed"))return null
         val bytes=LocalWork.bytes(c,"data:$key")?:return null
-        PhoneImages.response(meta.optString("mime"),bytes,range)?.takeIf{scope(c)==owner}
+        PhoneImages.playback(meta.optString("mime"),bytes,range)?.takeIf{scope(c)==owner}
     }.getOrNull()
 
     fun fetch(c:Context,owner:String,line:String,id:String,name:String,open:Boolean,done:(Result<Intent?>)->Unit){

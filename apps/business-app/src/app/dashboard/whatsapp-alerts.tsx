@@ -325,17 +325,19 @@ export function WhatsAppAlerts() {
         </a>
       </div>
     );
-  // Android handles its one-time permission explanation natively. Do not
-  // cover the entire dashboard with a duplicate full-screen warning; the
-  // call setting remains available from WhatsApp Settings.
-  const suppressFullScreenWarning =
+  // The phone explains permission setup at first use. Keep missing access
+  // discoverable without obscuring the dashboard or opening system settings.
+  const inlineWarning =
     !inWhatsApp && setup.issue.toLowerCase().includes('full-screen calls');
-  if (suppressFullScreenWarning) return null;
   if (!setup.issue) return null;
   return (
     <div
       role="status"
-      className="fixed inset-x-3 bottom-24 z-[9998] mx-auto flex max-w-md flex-wrap items-center gap-3 rounded-xl bg-stone-900 p-4 text-sm text-white shadow-xl"
+      className={
+        inlineWarning
+          ? 'mx-auto my-2 flex max-w-md flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950 [&_button]:underline'
+          : 'fixed inset-x-3 bottom-24 z-[9998] mx-auto flex max-w-md flex-wrap items-center gap-3 rounded-xl bg-stone-900 p-4 text-sm text-white shadow-xl'
+      }
     >
       {setup.issue}
       {!setup.subscribed && !setup.registrationPending && (
