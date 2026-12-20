@@ -203,6 +203,23 @@ test('authentication errors and non-Flight APIs are not hidden by offline recove
   assert.equal(api.status, 401);
 });
 
+test('a redirected login response is never replaced by a cached dashboard', async () => {
+  const p = phone(true, true, {
+    network: () => ({
+      ok: true,
+      status: 200,
+      redirected: true,
+      url: 'https://sghomesinterior.in/login',
+      headers: { get: () => 'text/html; charset=utf-8' },
+    }),
+  });
+  const response = await p.window.fetch('/dashboard/projects?_rsc=abc', {
+    headers: { RSC: '1' },
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(p.destinations, []);
+});
+
 test('background Next prefetch never navigates the visible page offline', async () => {
   const p = phone(false);
   await assert.rejects(
