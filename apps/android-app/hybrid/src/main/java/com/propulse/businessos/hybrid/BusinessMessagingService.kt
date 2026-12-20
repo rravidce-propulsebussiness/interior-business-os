@@ -57,19 +57,9 @@ class BusinessMessagingService : FirebaseMessagingService() {
         if (isCall && !IncomingRingService.available(this, id, callExpiry)) return
         val contact = preview?.optString("contactId").orEmpty()
         val recipient = preview?.optString("waId").orEmpty()
-        val targetPath = if (!isCall && contact.isNotBlank()) Uri.parse(path).buildUpon()
-            .appendQueryParameter("contactId", contact).build().toString() else path
-        val direct = !isCall && recipient.matches(Regex("[1-9][0-9]{7,14}"))
         val caller = NativeCallUiPolicy.caller(preview?.optString("title").orEmpty(), recipient)
         val intent = if (isCall) IncomingCallActivity.open(this, path, callExpiry, caller, recipient)
-        else Intent(this, if (direct) NativeChatsActivity::class.java else MainActivity::class.java).apply {
-            if (direct) {
-                putExtra("connection", connection)
-                putExtra("recipient", recipient)
-            }
-            if (!direct) flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra("notification_path", targetPath)
-        }
+        else WhatsAppRoute.open(this, connection, recipient, contact) ?: return
         val open = PendingIntent.getActivity(this, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, if (isCall) CALLS else MESSAGES)
             .setSmallIcon(R.drawable.ic_launcher)

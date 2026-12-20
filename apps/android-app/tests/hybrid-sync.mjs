@@ -35,7 +35,11 @@ function android() {
   const bridge = {
     postMessage: (data) => sent.push(JSON.parse(data)),
   };
-  const window = { BusinessRecordQueue: bridge };
+  const window = {
+    BusinessRecordQueue: bridge,
+    fetch: async () => new Response('{}'),
+    dispatchEvent() {},
+  };
   window.top = window;
   runInNewContext(script, {
     document,
@@ -45,6 +49,14 @@ function android() {
     crypto: globalThis.crypto,
     setTimeout,
     clearTimeout,
+    URL,
+    Response,
+    CustomEvent: class {
+      constructor(type, options) {
+        this.type = type;
+        this.detail = options?.detail;
+      }
+    },
   });
   globalThis.window = window;
   return {

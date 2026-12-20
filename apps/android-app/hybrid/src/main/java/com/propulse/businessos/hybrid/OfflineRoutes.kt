@@ -17,6 +17,12 @@ internal object OfflineRoutes {
         val body=if(start<0)html else html.substring(start)
         return whitespace.replace(markup.replace(body," ")," ").trim()
     }
+    fun cacheDocument(html:String):Boolean {
+        if(!html.contains("/_next/static/") || !html.contains("</html>") ||
+            html.contains("NEXT_REDIRECT") || html.contains("NEXT_HTTP_ERROR_FALLBACK"))return false
+        val text=displayText(html)
+        return !text.contains("Unable to load this page") && !text.contains("Connection interrupted")
+    }
     private val account=Regex("/dashboard/customers/($uuid)")
     private val gallery=Regex("/dashboard/website/$uuid")
     private val link=Regex("""<a\s[^>]{0,2048}?\bhref="(/dashboard[^"#]{0,480})(?:#[^"]*)?"""")
@@ -35,7 +41,8 @@ internal object OfflineRoutes {
     private val value=Regex("[a-zA-Z0-9_-]{1,64}")
     fun filter(name:String,values:List<String>):Boolean =
         values.size==1 && when(name) {
-            "id" -> Regex(uuid).matches(values.first())
+            "id", "connectionId", "contactId" -> Regex(uuid).matches(values.first())
+            "waId" -> Regex("[1-9][0-9]{7,14}").matches(values.first())
             "version" -> values.first().toIntOrNull()?.let { it>0 }==true
             else -> name in filters && value.matches(values.first())
         }

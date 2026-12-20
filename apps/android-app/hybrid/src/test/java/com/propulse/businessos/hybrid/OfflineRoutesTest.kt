@@ -5,6 +5,22 @@ import org.junit.Test
 
 class OfflineRoutesTest {
     private val id="214dda3f-28d3-4330-beb8-286276012067"
+    @Test fun whatsappSelectionQueriesKeepTheSameSavedWorkspace(){
+        assertTrue(OfflineRoutes.filter("connectionId",listOf(id)))
+        assertTrue(OfflineRoutes.filter("contactId",listOf(id)))
+        assertTrue(OfflineRoutes.filter("waId",listOf("919876543210")))
+        assertFalse(OfflineRoutes.filter("connectionId",listOf("other")))
+        assertFalse(OfflineRoutes.filter("waId",listOf("../login")))
+        assertFalse(OfflineRoutes.filter("waId",listOf("919876543210","919999999999")))
+    }
+    @Test fun unavailableServerPagesNeverReplaceTheSavedWorkspace(){
+        val good="<html><body><main>Your projects</main><script src=\"/_next/static/app.js\"></script></body></html>"
+        assertTrue(OfflineRoutes.cacheDocument(good))
+        assertFalse(OfflineRoutes.cacheDocument(good.replace("Your projects","Unable to load this page")))
+        assertFalse(OfflineRoutes.cacheDocument(good.replace("Your projects","Connection interrupted")))
+        assertFalse(OfflineRoutes.cacheDocument(good.replace("Your projects","NEXT_REDIRECT")))
+        assertFalse(OfflineRoutes.cacheDocument(good.replace("</html>","")))
+    }
     @Test fun privateMediaUsesOnlyCanonicalUrls(){
         assertTrue(OfflineRoutes.cacheMedia("/dashboard/quotations/$id/pdf","view=1"))
         assertTrue(OfflineRoutes.cacheMedia("/dashboard/projects/$id/site/media/$id",null))

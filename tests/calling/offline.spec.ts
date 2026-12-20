@@ -1,0 +1,593 @@
+import { expect, test, type Page } from '@playwright/test';
+import { build } from 'esbuild';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+// Render the actual inbox, composer and calling settings. The Android storage,
+// network and delivery boundaries are mocked; this suite never contacts Meta.
+const line = '00000000-0000-4000-8000-000000000001';
+const customer = '15555550199';
+const contactId = '00000000-0000-4000-8000-000000000002';
+const contact = {
+  id: contactId,
+  wa_id: customer,
+  name: 'Example customer',
+  opted_out: false,
+  unread: false,
+  last_message_at: '2026-12-20T02:00:00Z',
+  last_message:
+    '[[WA_MEDIA:fixture-document:document]]\nConstruction brochure.pdf',
+  last_direction: 'outbound',
+  last_status: 'read',
+};
+const documentMessage = {
+  id: '00000000-0000-4000-8000-000000000003',
+  provider_id: 'fixture-provider',
+  direction: 'outbound',
+  type: 'document',
+  body: '[[WA_MEDIA:fixture-document:document]]\nConstruction brochure.pdf',
+  status: 'read',
+  error_code: '',
+  occurred_at: '2026-12-20T02:00:00Z',
+};
+type QueueRow = {
+  id: string;
+  provider_id: string;
+  direction: string;
+  type: string;
+  body: string;
+  status: string;
+  error_code: string;
+  occurred_at: string;
+};
+type Fixture = {
+  offline: boolean;
+  failedThread: boolean;
+  subscribed: boolean;
+  registrationPending: boolean;
+  loseAck: boolean;
+  actions: string[];
+  queue: QueueRow[];
+  messages: QueueRow[];
+  threadReads: number;
+  sentPosts: number;
+};
+type FixtureWindow = Window & {
+  phoneFixture: Fixture;
+  __businessNetwork: (online: boolean) => void;
+};
+let javascript = '';
+const css = [
+  'apps/business-app/src/app/dashboard/whatsapp/whatsapp-inbox.css',
+  'apps/business-app/src/app/dashboard/whatsapp/call-view.css',
+]
+  .map((path) => readFileSync(resolve(path), 'utf8'))
+  .join('\n');
+
+test.beforeAll(async () => {
+  const result = await build({
+    stdin: {
+      contents: `import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { WhatsAppHub } from './apps/business-app/src/app/dashboard/whatsapp/hub';
+createRoot(document.getElementById('root')).render(<WhatsAppHub cacheScope="fixture-account" connections={[{id:${JSON.stringify(line)},name:'Example Homes',phone:'+1 555 555 0100',status:'connected'}]} canManage={true}/>);`,
+      loader: 'tsx',
+      resolveDir: process.cwd(),
+    },
+    bundle: true,
+    write: false,
+    platform: 'browser',
+    format: 'iife',
+    jsx: 'automatic',
+    alias: { '@': resolve('apps/business-app/src') },
+    loader: { '.css': 'empty' },
+    define: { 'process.env.NODE_ENV': '"production"' },
+    plugins: [
+      {
+        name: 'isolated-whatsapp-host',
+        setup(plugin) {
+          plugin.onResolve({ filter: /^next\/link$/ }, () => ({
+            path: 'link',
+            namespace: 'offline-fixture',
+          }));
+          plugin.onResolve(
+            { filter: /(?:^@\/lib\/realtime-refresh$|\/realtime-refresh$)/ },
+            () => ({ path: 'realtime', namespace: 'offline-fixture' }),
+          );
+          plugin.onResolve(
+            { filter: /^\.\/lead-brochure-automation$/ },
+            () => ({ path: 'lead-form', namespace: 'offline-fixture' }),
+          );
+          plugin.onLoad(
+            { filter: /.*/, namespace: 'offline-fixture' },
+            ({ path }) => ({
+              contents:
+                path === 'link'
+                  ? `import React from 'react'; export default function Link(props) { return <a {...props}/>; }`
+                  : path === 'realtime'
+                    ? `export function useRealtimeRefresh() {}`
+                    : `export function LeadBrochureAutomationPanel() { return null; }`,
+              loader: 'tsx',
+              resolveDir: process.cwd(),
+            }),
+          );
+        },
+      },
+    ],
+  });
+  javascript = result.outputFiles[0]!.text;
+});
+
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+async function setup(
+  page: Page,
+  options: {
+    offline?: boolean;
+    subscribed?: boolean;
+    query?: string;
+    hiddenFromInbox?: boolean;
+  } = {},
+) {
+  const data = {
+    offline: options.offline ?? false,
+    subscribed: options.subscribed ?? true,
+    contact,
+    documentMessage,
+    inboxRow: options.hiddenFromInbox
+      ? {
+          ...contact,
+          id: '00000000-0000-4000-8000-000000000004',
+          wa_id: '15555550188',
+          name: 'Another customer',
+        }
+      : contact,
+  };
+  await page.addInitScript({
+    content: `(() => {
+    const seed = ${JSON.stringify(data)};
+    const f = window.phoneFixture = {
+      offline:seed.offline, failedThread:false, subscribed:seed.subscribed,
+      registrationPending:false, loseAck:false, actions:[], queue:[], messages:[seed.documentMessage],
+      threadReads:0, sentPosts:0
+    };
+    const reply = (bridge, request, result) => queueMicrotask(() => bridge.onmessage?.(
+      new MessageEvent('message', {data:JSON.stringify({id:request.id,...result})})
+    ));
+    window.BusinessRecordQueue = {postMessage(){},onmessage:null};
+    window.BusinessPhoneQueue = {
+      onmessage:null,
+      postMessage(raw) {
+        const request = JSON.parse(raw);
+        if(request.action==='outbox') { reply(this,request,{rows:f.queue}); return; }
+        if(request.action==='inbox') {
+          const params = new URL(request.url).searchParams;
+          const data = params.get('section')==='thread'
+            ? {contact:seed.contact,rows:[...f.messages,...f.queue]}
+            : {rows:[seed.inboxRow],total:1,unread:0};
+          reply(this,request,{status:200,data}); return;
+        }
+        if(request.action==='document') { f.actions.push('document'); return; }
+        const id=request.localId;
+        f.queue.push({id,provider_id:'',type:'text',direction:'outbound',body:request.payload.body,status:'queued',error_code:'',occurred_at:new Date().toISOString()});
+        if(!f.loseAck) reply(this,request,{queued:true,localId:id});
+        queueMicrotask(() => window.dispatchEvent(new Event('business-phone-data-updated')));
+      }
+    };
+    window.BusinessOSAndroid = {
+      onmessage:null,
+      postMessage(raw) {
+        const request=JSON.parse(raw);
+        f.actions.push(request.action);
+        if(request.action==='inbox_read') {reply(this,request,{preview:{rows:[seed.inboxRow],total:1,unread:0}});return;}
+        if(request.action==='inbox_save') {reply(this,request,{});return;}
+        if(request.action==='native_call_status') {reply(this,request,{phase:'idle',muted:false,speaker:false});return;}
+        if(request.action==='notification_disable') {f.subscribed=false;f.registrationPending=false;}
+        if(request.action==='notification_enable') {
+          f.registrationPending=f.offline;
+          f.subscribed=!f.offline;
+        }
+        if(!f.offline && f.registrationPending) {f.subscribed=true;f.registrationPending=false;}
+        reply(this,request,{configured:true,nativeConfigured:true,subscribed:f.subscribed,registrationPending:f.registrationPending,retryable:f.registrationPending,
+          notificationsAllowed:true,fullScreenAllowed:true,callChannelHighImportance:true,callChannelSoundEnabled:true,
+          warning:'',notificationSettingsLabel:'Call notification settings'});
+      }
+    };
+  })();
+  ${readFileSync(resolve('apps/android-app/hybrid/src/main/assets/offline.js'), 'utf8')}
+  window.__businessNetwork(!window.phoneFixture.offline);`,
+  });
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const f = await page.evaluate(
+      () => (window as unknown as FixtureWindow).phoneFixture,
+    );
+    let body: Record<string, unknown> = {};
+    if (url.pathname === '/api/whatsapp/inbox') {
+      if (url.searchParams.get('section') === 'thread') {
+        await page.evaluate(
+          () => (window as unknown as FixtureWindow).phoneFixture.threadReads++,
+        );
+        if (f.failedThread) {
+          await route.abort();
+          return;
+        }
+        body = {
+          contact,
+          rows: [...f.messages, ...(f.offline ? f.queue : [])],
+        };
+      } else body = { rows: [data.inboxRow], total: 1, unread: 0 };
+    } else if (url.pathname === '/api/whatsapp/messages') {
+      await page.evaluate(
+        () => (window as unknown as FixtureWindow).phoneFixture.sentPosts++,
+      );
+      if (f.offline) {
+        await route.abort();
+        return;
+      }
+    } else if (url.pathname === '/api/whatsapp/calling') {
+      body = {
+        calling: { status: 'ENABLED' },
+        calls: [],
+        rows: [],
+        agents: [],
+        templates: [],
+        events: [],
+        relayConfigured: true,
+        iceServers: [],
+      };
+    } else if (url.pathname === '/api/whatsapp/calling/android-push') {
+      // Native registration is authoritative; this request is deliberately unavailable offline.
+      if (f.offline) {
+        await route.abort();
+        return;
+      }
+      body = { configured: true };
+    } else if (url.pathname === '/api/whatsapp/templates')
+      body = { templates: [] };
+    else if (url.pathname === '/api/whatsapp/labels')
+      body = { labels: [], assignments: {}, counts: {} };
+    else if (url.pathname === '/api/whatsapp/quick-replies')
+      body = { rows: [] };
+    await route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify(body),
+    });
+  });
+  await page.route('**/dashboard/whatsapp*', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Arial,sans-serif}*{box-sizing:border-box}button,input,textarea,select{font:inherit}button{cursor:pointer}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}.hidden{display:none}${css}</style></head><body><div id="root"></div><script>${javascript}</script></body></html>`,
+    }),
+  );
+  await page.goto(
+    `https://offline.test/dashboard/whatsapp${options.query ?? ''}`,
+  );
+  await expect(page.locator('.wa-chat-row')).toHaveCount(1);
+}
+
+async function network(page: Page, offline: boolean) {
+  await page.evaluate((value) => {
+    const scope = window as unknown as FixtureWindow;
+    scope.phoneFixture.offline = value;
+    scope.__businessNetwork(!value);
+    window.dispatchEvent(new Event(value ? 'offline' : 'online'));
+  }, offline);
+}
+
+test('Chats stays in the same web layout with Android online and offline', async ({
+  page,
+}) => {
+  await setup(page);
+  await page
+    .getByRole('navigation', { name: 'WhatsApp navigation' })
+    .getByRole('button', { name: 'Chats', exact: true })
+    .click();
+  await expect(page.locator('.wa-conversation-panel')).toBeVisible();
+  await expect(page.locator('.wa-chat-preview')).toContainText(
+    'Document: Construction brochure.pdf',
+  );
+  await network(page, true);
+  await page
+    .getByRole('navigation', { name: 'WhatsApp navigation' })
+    .getByRole('button', { name: 'Chats', exact: true })
+    .click();
+  expect(
+    await page.evaluate(
+      () => (window as unknown as FixtureWindow).phoneFixture.actions,
+    ),
+  ).not.toContain('open_chats');
+  await expect(page.locator('body')).not.toContainText('[[WA_MEDIA:');
+  await expect(page.locator('body')).not.toContainText(
+    'Waiting for first sync',
+  );
+});
+
+test('a saved base page opens a notification chat and renders its document offline', async ({
+  page,
+}) => {
+  await setup(page, {
+    offline: true,
+    query: `?tab=chats&connectionId=${line}&waId=${customer}`,
+  });
+  await expect(page.locator('.wa-thread-header')).toContainText(
+    'Example customer',
+  );
+  await expect(page.locator('.wa-doc-card')).toContainText(
+    'Construction brochure.pdf',
+  );
+  await expect(page.locator('body')).not.toContainText('[[WA_MEDIA:');
+  await page
+    .getByRole('button', { name: 'Back to chats', exact: true })
+    .click();
+  await expect(page.locator('.wa-conversation-panel')).toBeVisible();
+  await page.locator('.wa-chat-row').click();
+  await expect(page.locator('.wa-doc-card')).toBeVisible();
+  await page.screenshot({
+    path: 'test-results/whatsapp-offline-thread.png',
+    fullPage: true,
+  });
+});
+
+test('offline text remains queued across chat reopening and reconnects without duplicate delivery', async ({
+  page,
+}) => {
+  await setup(page, { offline: true });
+  await page.locator('.wa-chat-row').click();
+  await page.getByLabel('Write a WhatsApp reply').fill('Saved on the phone');
+  await page.getByRole('button', { name: 'Send message', exact: true }).click();
+  await expect(
+    page
+      .locator('.wa-message-bubble')
+      .filter({ hasText: 'Saved on the phone' }),
+  ).toHaveCount(1);
+  await expect(page.getByLabel('Waiting to send', { exact: true })).toHaveCount(
+    1,
+  );
+  expect(
+    await page.evaluate(
+      () => (window as unknown as FixtureWindow).phoneFixture.sentPosts,
+    ),
+  ).toBe(0);
+  const nav = page.getByRole('navigation', { name: 'WhatsApp navigation' });
+  await nav.getByRole('button', { name: 'Settings', exact: true }).click();
+  await nav.getByRole('button', { name: 'Chats', exact: true }).click();
+  await page.locator('.wa-chat-row').click();
+  await expect(page.getByLabel('Waiting to send', { exact: true })).toHaveCount(
+    1,
+  );
+  await network(page, false);
+  await expect(page.getByLabel('Waiting to send', { exact: true })).toHaveCount(
+    1,
+  );
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).phoneFixture;
+    f.messages.push(
+      ...f.queue.map((item) => ({
+        ...item,
+        id: `accepted-${item.id}`,
+        status: 'sent',
+      })),
+    );
+    f.queue = [];
+    window.dispatchEvent(new Event('business-phone-data-updated'));
+  });
+  await expect(page.getByLabel('Waiting to send', { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(
+    page
+      .locator('.wa-message-bubble')
+      .filter({ hasText: 'Saved on the phone' }),
+  ).toHaveCount(1);
+  await expect(
+    page
+      .locator('.wa-message-bubble')
+      .filter({ hasText: 'Saved on the phone' })
+      .getByLabel('Sent', { exact: true }),
+  ).toBeVisible();
+});
+
+test('a failed refresh preserves the current conversation and a later sync refreshes it', async ({
+  page,
+}) => {
+  await setup(page);
+  await page.locator('.wa-chat-row').click();
+  await expect(page.locator('.wa-doc-card')).toBeVisible();
+  await page.evaluate(() => {
+    (window as unknown as FixtureWindow).phoneFixture.failedThread = true;
+    window.dispatchEvent(new Event('business-phone-data-updated'));
+  });
+  await network(page, true);
+  await expect(page.locator('.wa-doc-card')).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Back to chats', exact: true })
+    .click();
+  await page.locator('.wa-chat-row').click();
+  await expect(page.locator('.wa-doc-card')).toBeVisible();
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).phoneFixture;
+    f.failedThread = false;
+    f.messages.push({
+      id: 'new-message',
+      provider_id: 'new',
+      direction: 'inbound',
+      type: 'text',
+      body: 'Synced after reconnect',
+      status: 'received',
+      error_code: '',
+      occurred_at: new Date().toISOString(),
+    });
+    window.dispatchEvent(new Event('business-phone-data-updated'));
+  });
+  await expect(
+    page
+      .locator('.wa-message-bubble')
+      .filter({ hasText: 'Synced after reconnect' }),
+  ).toBeVisible();
+});
+
+test('offline settings preserve confirmed alerts and defer a new registration until reconnect', async ({
+  page,
+}) => {
+  await setup(page, { offline: true });
+  await page
+    .getByRole('navigation', { name: 'WhatsApp navigation' })
+    .getByRole('button', { name: 'Settings', exact: true })
+    .click();
+  await expect(
+    page.getByText('Enabled on this device', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Disable alerts', exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Disable alerts', exact: true })
+    .click();
+  await page
+    .getByRole('button', { name: 'Enable alerts', exact: true })
+    .click();
+  await expect(
+    page.getByText('Connecting when online', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Enable alerts', exact: true }),
+  ).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(
+    'Android alerts were not enabled',
+  );
+  await network(page, false);
+  await expect(
+    page.getByText('Enabled on this device', { exact: true }),
+  ).toBeVisible();
+});
+
+test('native chat events reject another business number and open permitted contacts', async ({
+  page,
+}) => {
+  await setup(page, { offline: true });
+  await page.evaluate(
+    ({ connectionId, waId }) =>
+      window.dispatchEvent(
+        new CustomEvent('business-open-chat', {
+          detail: { connectionId, waId },
+        }),
+      ),
+    { connectionId: '00000000-0000-4000-8000-000000000099', waId: customer },
+  );
+  await expect(page.locator('.wa-thread-header')).toHaveCount(0);
+  await page.evaluate(
+    ({ connectionId, waId }) =>
+      window.dispatchEvent(
+        new CustomEvent('business-open-chat', {
+          detail: { connectionId, waId },
+        }),
+      ),
+    { connectionId: line, waId: customer },
+  );
+  await expect(page.locator('.wa-thread-header')).toContainText(
+    'Example customer',
+  );
+  await expect(page.locator('.wa-doc-card')).toBeVisible();
+});
+
+test('an interrupted delivery stays unconfirmed across reconnect and is never retried by the UI', async ({
+  page,
+}) => {
+  await setup(page, { offline: true });
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).phoneFixture;
+    f.queue.push({
+      id: 'uncertain-queue-id',
+      provider_id: '',
+      direction: 'outbound',
+      type: 'text',
+      body: 'Check this delivery',
+      status: 'uncertain',
+      error_code: 'DELIVERY_UNCONFIRMED',
+      occurred_at: new Date().toISOString(),
+    });
+  });
+  await page.locator('.wa-chat-row').click();
+  const message = page
+    .locator('.wa-message-bubble')
+    .filter({ hasText: 'Check this delivery' });
+  await expect(
+    message.getByLabel('Delivery unconfirmed', { exact: true }),
+  ).toBeVisible();
+  await expect(message).toContainText('Check delivery before retrying');
+  await expect(message).not.toContainText('Not sent');
+  await network(page, false);
+  await expect(
+    message.getByLabel('Delivery unconfirmed', { exact: true }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => (window as unknown as FixtureWindow).phoneFixture.sentPosts,
+    ),
+  ).toBe(0);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as FixtureWindow).phoneFixture.queue.length,
+    ),
+  ).toBe(1);
+});
+
+test('a notification opens its authorized thread even when it is outside the first inbox page', async ({
+  page,
+}) => {
+  await setup(page, {
+    offline: true,
+    hiddenFromInbox: true,
+    query: `?tab=chats&connectionId=${line}&waId=${customer}`,
+  });
+  await expect(page.locator('.wa-chat-row')).toContainText('Another customer');
+  await expect(page.locator('.wa-thread-header')).toContainText(
+    'Example customer',
+  );
+  await expect(page.locator('.wa-doc-card')).toBeVisible();
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('business-phone-data-updated')),
+  );
+  await expect(page.locator('.wa-thread-header')).toContainText(
+    'Example customer',
+  );
+});
+
+test('a lost queue acknowledgement keeps one durable message and never reports a confirmed failure', async ({
+  page,
+}) => {
+  await page.clock.install();
+  await setup(page, { offline: true });
+  await page.evaluate(() => {
+    (window as unknown as FixtureWindow).phoneFixture.loseAck = true;
+  });
+  await page.locator('.wa-chat-row').click();
+  await page
+    .getByLabel('Write a WhatsApp reply')
+    .fill('Saved despite a lost reply');
+  await page.getByRole('button', { name: 'Send message', exact: true }).click();
+  const message = page
+    .locator('.wa-message-bubble')
+    .filter({ hasText: 'Saved despite a lost reply' });
+  await expect(message).toHaveCount(1);
+  await expect(
+    message.getByLabel('Waiting to send', { exact: true }),
+  ).toBeVisible();
+  await page.clock.fastForward(15001);
+  await expect(message).toHaveCount(1);
+  await expect(message).not.toContainText('Not sent');
+  expect(
+    await page.evaluate(
+      () => (window as unknown as FixtureWindow).phoneFixture.queue.length,
+    ),
+  ).toBe(1);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as FixtureWindow).phoneFixture.sentPosts,
+    ),
+  ).toBe(0);
+});

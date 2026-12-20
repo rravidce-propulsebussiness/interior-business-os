@@ -13,6 +13,7 @@ export default async function WhatsAppPage({
     tab?: string;
     connectionId?: string;
     contactId?: string;
+    waId?: string;
   }>;
 }) {
   const query = await searchParams;
@@ -99,6 +100,12 @@ export default async function WhatsAppPage({
           typeof query.contactId === 'string' ? query.contactId : ''
         }
         initialConnectionId={query.connectionId ?? ''}
+        initialWaId={
+          typeof query.waId === 'string' &&
+          /^[1-9][0-9]{7,14}$/.test(query.waId)
+            ? query.waId
+            : ''
+        }
         initialTab={
           query.tab === 'settings'
             ? 'settings'

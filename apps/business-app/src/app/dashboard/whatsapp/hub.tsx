@@ -12,7 +12,11 @@ import {
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import './whatsapp-inbox.css';
-import { androidCommand, hasAndroidBridge } from '@/lib/android-bridge';
+import {
+  androidCommand,
+  hasAndroidBridge,
+  isAndroidOffline,
+} from '@/lib/android-bridge';
 import { createRecentCache } from './recent-cache';
 import { playIncomingTone } from './alert-audio';
 import { WhatsAppCalling } from './calling';
@@ -382,9 +386,21 @@ function dayLabel(value?: string) {
 
 /** WhatsApp-style delivery ticks for outbound messages. */
 function StatusTicks({ status }: { status: string }) {
-  if (status === 'sending')
+  if (status === 'uncertain')
     return (
-      <span aria-label="Sending" title="Sending">
+      <span
+        aria-label="Delivery unconfirmed"
+        title="Check delivery before retrying"
+      >
+        ⚠
+      </span>
+    );
+  if (status === 'sending' || status === 'queued')
+    return (
+      <span
+        aria-label={status === 'queued' ? 'Waiting to send' : 'Sending'}
+        title={status === 'queued' ? 'Waiting to send' : 'Sending'}
+      >
         🕓
       </span>
     );
@@ -442,6 +458,7 @@ export function WhatsAppHub({
   initialTab = 'inbox',
   initialContactId,
   initialConnectionId,
+  initialWaId,
 }: {
   cacheScope: string;
   connections: Connection[];
@@ -450,6 +467,7 @@ export function WhatsAppHub({
   initialTab?: Tab;
   initialContactId?: string;
   initialConnectionId?: string;
+  initialWaId?: string;
 }) {
   // Disconnected rows are kept for message history but are not offered as
   // live numbers; fall back to them only when nothing is connected.
@@ -475,6 +493,49 @@ export function WhatsAppHub({
       connections[0]?.id ??
       '',
   );
+  const [requestedChat, setRequestedChat] = useState({
+    connectionId: initialConnectionId,
+    contactId: initialContactId,
+    waId: initialWaId,
+  });
+  const allowedLines = allConnections.map((item) => item.id).join(',');
+  useEffect(() => {
+    // A saved document can represent the base URL while an Android notification
+    // targets a particular chat. Resolve that target against this user's lines.
+    const openChat = (event?: Event) => {
+      const detail =
+        event instanceof CustomEvent &&
+        event.detail &&
+        typeof event.detail === 'object'
+          ? (event.detail as Record<string, unknown>)
+          : null;
+      const params = new URLSearchParams(window.location.search);
+      const line = String(
+        detail?.connectionId ?? params.get('connectionId') ?? '',
+      );
+      if (!allowedLines.split(',').includes(line)) return;
+      const number = String(detail?.waId ?? params.get('waId') ?? '');
+      const contactId = String(
+        detail?.contactId ?? params.get('contactId') ?? '',
+      );
+      const routeTab = String(detail?.tab ?? params.get('tab') ?? '');
+      const requestedTab: Tab =
+        routeTab === 'calling' ||
+        routeTab === 'settings' ||
+        routeTab === 'automations'
+          ? routeTab
+          : 'inbox';
+      const waId = /^[1-9][0-9]{7,14}$/.test(number) ? number : '';
+      const contact = /^[a-fA-F0-9-]{36}$/.test(contactId) ? contactId : '';
+      if (!waId && !contact && !detail && !routeTab) return;
+      setConnectionId(line);
+      setRequestedChat({ connectionId: line, contactId: contact, waId });
+      setTab(requestedTab);
+    };
+    openChat();
+    window.addEventListener('business-open-chat', openChat);
+    return () => window.removeEventListener('business-open-chat', openChat);
+  }, [allowedLines]);
   const [callTarget, setCallTarget] = useState('');
   const [callRequest, setCallRequest] = useState(0);
   const [callInProgress, setCallInProgress] = useState(false);
@@ -490,7 +551,7 @@ export function WhatsAppHub({
   const [contactRefresh, setContactRefresh] = useState(0);
 
   const loadTemplates = useCallback(async () => {
-    if (!connectionId) return;
+    if (!connectionId || isAndroidOffline()) return;
     const response = await fetch(
       `/api/whatsapp/templates?connectionId=${encodeURIComponent(connectionId)}`,
       { cache: 'no-store' },
@@ -506,10 +567,20 @@ export function WhatsAppHub({
 
   useEffect(() => {
     if (!connectionId) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- This effect synchronizes browser, server, or event state with the component.
-    void loadTemplates().catch((error: unknown) =>
-      setNotice(friendlyError(error, 'Could not load WhatsApp templates.')),
-    );
+    const refresh = () => {
+      if (isAndroidOffline()) return;
+      void loadTemplates().catch((error: unknown) => {
+        if (!isAndroidOffline())
+          setNotice(friendlyError(error, 'Could not load WhatsApp templates.'));
+      });
+    };
+    refresh();
+    window.addEventListener('online', refresh);
+    window.addEventListener('business-network-changed', refresh);
+    return () => {
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('business-network-changed', refresh);
+    };
   }, [connectionId, loadTemplates]);
 
   const tabs: Array<{ id: Tab; label: string; icon: string }> = [
@@ -752,11 +823,23 @@ export function WhatsAppHub({
         {tab === 'inbox' && (
           <InboxPanel
             initialContactId={
-              connectionId === initialConnectionId
-                ? initialContactId
+              connectionId === requestedChat.connectionId
+                ? requestedChat.contactId
                 : undefined
             }
-            key={cacheScope + connectionId}
+            initialWaId={
+              connectionId === requestedChat.connectionId
+                ? requestedChat.waId
+                : undefined
+            }
+            key={
+              cacheScope +
+              connectionId +
+              ':' +
+              (connectionId === requestedChat.connectionId
+                ? requestedChat.waId || requestedChat.contactId || ''
+                : '')
+            }
             cacheKey={cacheScope + connectionId}
             connectionId={connectionId}
             canManage={canManage}
@@ -890,15 +973,6 @@ export function WhatsAppHub({
             onClick={() => {
               setTab(id as Tab);
               setNotice('');
-              if (
-                id === 'inbox' &&
-                hasAndroidBridge() &&
-                connectionId &&
-                !callInProgress
-              )
-                void androidCommand('open_chats', { connectionId }).catch(
-                  () => undefined,
-                );
             }}
           >
             <NavIcon kind={icon ?? 'message'} />
@@ -1144,6 +1218,25 @@ const recentThreads = createRecentCache<{ rows: Message[]; contact: Contact }>(
   12,
 );
 
+async function phoneOutbox(connectionId: string, waId: string) {
+  const read = (
+    window as Window & {
+      businessPhoneOutbox?: (
+        connectionId: string,
+        waId: string,
+      ) => Promise<{ rows?: Message[] }>;
+    }
+  ).businessPhoneOutbox;
+  if (!read) return null;
+  try {
+    const result = await read(connectionId, waId);
+    return Array.isArray(result.rows) ? result.rows : null;
+  } catch {
+    // An unavailable bridge must not hide the existing conversation.
+    return null;
+  }
+}
+
 function useWorkspaceRows(
   section: 'inbox' | 'contacts',
   connectionId: string,
@@ -1283,6 +1376,7 @@ function useWorkspaceRows(
 
 function InboxPanel({
   initialContactId,
+  initialWaId,
   cacheKey,
   connectionId,
   canManage,
@@ -1292,6 +1386,7 @@ function InboxPanel({
   onCallContact,
 }: {
   initialContactId?: string | undefined;
+  initialWaId?: string | undefined;
   cacheKey: string;
   connectionId: string;
   canManage: boolean;
@@ -1301,7 +1396,8 @@ function InboxPanel({
   onCallContact: (waId: string) => void;
 }) {
   const state = useWorkspaceRows('inbox', connectionId, refreshKey, cacheKey);
-  const pendingContact = useRef(initialContactId);
+  const reloadInbox = state.reload;
+  const pendingContact = useRef({ id: initialContactId, waId: initialWaId });
   const [selected, setSelected] = useState('');
   const [thread, setThread] = useState<Message[]>([]);
   const historyRef = useRef<HTMLDivElement | null>(null);
@@ -1373,7 +1469,7 @@ function InboxPanel({
 
   const sendReceipt = useCallback(
     (waId: string, typing = false) => {
-      if (!canManage || !waId) return;
+      if (!canManage || !waId || isAndroidOffline()) return;
       void fetch('/api/whatsapp/receipts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1392,6 +1488,7 @@ function InboxPanel({
         connectionId,
         waId,
       });
+      const outboxRequest = phoneOutbox(connectionId, waId);
       const response = await fetch(`/api/whatsapp/inbox?${params}`, {
         cache: 'no-store',
       });
@@ -1402,17 +1499,31 @@ function InboxPanel({
       };
       if (!response.ok)
         throw new Error(data.message ?? 'Could not open conversation.');
+      const outbox = await outboxRequest;
       // Ignore a late response for a chat the user has already left.
       if (selectedRef.current !== waId || request !== threadRequest.current)
         return;
+      const merged = new Map((data.rows ?? []).map((row) => [row.id, row]));
+      for (const row of outbox ?? []) merged.set(row.id, row);
+      const rows = [...merged.values()].sort((a, b) =>
+        a.occurred_at.localeCompare(b.occurred_at),
+      );
       if (data.contact && data.contact.wa_id === waId)
         recentThreads.save(cacheKey + ':' + waId, {
-          rows: (data.rows ?? []).slice(-50),
+          rows: rows.slice(-50),
           contact: data.contact,
         });
-      const rows = data.rows ?? [];
       setThread(rows);
       setContact(data.contact ?? null);
+      const savedIds = new Set(rows.map((row) => row.id));
+      setPending((items) =>
+        items.filter(
+          (item) =>
+            !savedIds.has(item.id) &&
+            !(outbox && item.status === 'queued' && item.waId === waId),
+        ),
+      );
+      setNotice('');
       // Blue ticks for the customer once their newest message is on screen.
       const newestInbound = [...rows]
         .reverse()
@@ -1425,21 +1536,31 @@ function InboxPanel({
         lastReceiptRef.current = newestInbound.provider_id;
         sendReceipt(waId);
       }
+      return rows;
     },
     [connectionId, sendReceipt, cacheKey],
   );
 
   useEffect(() => {
-    if (pendingContact.current) {
+    if (pendingContact.current.id || pendingContact.current.waId) {
       const target = state.rows.find(
-        (row) => row.id === pendingContact.current,
+        (row) =>
+          row.id === pendingContact.current.id ||
+          row.wa_id === pendingContact.current.waId,
       );
-      if (target && !selected) {
-        pendingContact.current = undefined;
-        selectChat(target.wa_id);
+      const requestedNumber = /^[1-9][0-9]{7,14}$/.test(
+        pendingContact.current.waId ?? '',
+      )
+        ? pendingContact.current.waId
+        : target?.wa_id;
+      if (requestedNumber && !selected) {
+        pendingContact.current = { id: undefined, waId: undefined };
+        // Notifications can target a conversation outside the first inbox page.
+        // The thread API still authorizes the line and recipient independently.
+        selectChat(requestedNumber);
         return;
       }
-      if (selected) pendingContact.current = undefined;
+      if (selected) pendingContact.current = { id: undefined, waId: undefined };
       else return;
     }
     const first = state.rows.at(0);
@@ -1449,15 +1570,35 @@ function InboxPanel({
     if (!selected && first && appWidth > 680) {
       selectChat(first.wa_id);
     }
-    if (selected && !state.rows.some((row) => row.wa_id === selected))
-      selectChat('');
   }, [selected, state.rows, selectChat]);
   useEffect(() => {
     if (selected)
-      void loadThread(selected).catch((error: unknown) =>
-        setNotice(friendlyError(error, 'Could not open conversation.')),
-      );
-  }, [loadThread, selected]);
+      void loadThread(selected).catch((error: unknown) => {
+        if (selectedRef.current !== selected) return;
+        const saved = recentThreads.read(cacheKey + ':' + selected);
+        if (!saved)
+          setNotice(
+            isAndroidOffline()
+              ? 'Connect once to save this conversation on your phone.'
+              : friendlyError(error, 'Could not open conversation.'),
+          );
+      });
+  }, [loadThread, selected, cacheKey]);
+  useEffect(() => {
+    const refresh = () => {
+      void reloadInbox(true);
+      if (selectedRef.current)
+        void loadThread(selectedRef.current).catch(() => undefined);
+    };
+    window.addEventListener('business-network-changed', refresh);
+    window.addEventListener('business-phone-data-updated', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      window.removeEventListener('business-network-changed', refresh);
+      window.removeEventListener('business-phone-data-updated', refresh);
+      window.removeEventListener('online', refresh);
+    };
+  }, [reloadInbox, loadThread]);
   useEffect(() => {
     // Scroll only the chat box, never the whole page (WhatsApp behaviour).
     const box = historyRef.current;
@@ -1506,6 +1647,7 @@ function InboxPanel({
   }, [state.unread]);
 
   async function markRead(waId: string) {
+    if (isAndroidOffline()) return;
     await fetch('/api/whatsapp/inbox', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1525,11 +1667,15 @@ function InboxPanel({
   async function sendReply(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!contact || (!body.trim() && !attachment)) return;
+    if (attachment && isAndroidOffline()) {
+      setNotice('Connect to send this attachment. Your draft is kept here.');
+      return;
+    }
     // Show the message at once, like WhatsApp, and send in the background.
     const text = body.trim();
     const file = attachment;
     const waId = contact.wa_id;
-    const tempId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const tempId = crypto.randomUUID();
     setPending((list) => [
       ...list,
       {
@@ -1584,21 +1730,53 @@ function InboxPanel({
       }
       const response = await fetch('/api/whatsapp/messages', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Business-OS-Local-Id': tempId,
+        },
         body: JSON.stringify(payload),
       });
-      const result = (await readApiResponse(response)) as { message?: string };
+      const result = (await readApiResponse(response)) as {
+        message?: string;
+        queued?: boolean;
+        localId?: string;
+      };
       if (!response.ok)
         throw new Error(result.message ?? 'Reply could not be sent.');
-      await loadThread(waId).catch(() => undefined);
-      setPending((list) => list.filter((item) => item.id !== tempId));
+      if (result.queued) {
+        const id = result.localId || tempId;
+        setPending((list) =>
+          list.map((item) =>
+            item.id === tempId ? { ...item, id, status: 'queued' } : item,
+          ),
+        );
+        const saved = await loadThread(waId).catch(() => undefined);
+        if (saved?.some((item) => item.id === id))
+          setPending((list) => list.filter((item) => item.id !== id));
+      } else {
+        await loadThread(waId).catch(() => undefined);
+        setPending((list) => list.filter((item) => item.id !== tempId));
+      }
       void state.reload(true);
     } catch (error) {
       const reason = friendlyError(error, 'Reply could not be sent.');
+      const uncertain =
+        error instanceof Error &&
+        'deliveryUnknown' in error &&
+        error.deliveryUnknown === true;
+      const localId =
+        uncertain && 'localId' in error && typeof error.localId === 'string'
+          ? error.localId
+          : tempId;
       setPending((list) =>
         list.map((item) =>
           item.id === tempId
-            ? { ...item, status: 'failed', error_code: reason }
+            ? {
+                ...item,
+                id: localId,
+                status: uncertain ? 'uncertain' : 'failed',
+                error_code: reason,
+              }
             : item,
         ),
       );
@@ -1607,6 +1785,10 @@ function InboxPanel({
 
   async function sendRich() {
     if (!contact || !richForm) return;
+    if (isAndroidOffline()) {
+      setNotice('Connect to send this item. Your draft is kept here.');
+      return;
+    }
     const waId = contact.wa_id;
     let payload: Record<string, unknown>;
     let preview: string;
@@ -1876,11 +2058,12 @@ function InboxPanel({
               .filter((label): label is Label => !!label);
             return (
               <button
-                key={row.id}
+                key={row.wa_id}
                 type="button"
                 onClick={() => {
                   if (selected !== row.wa_id) selectChat(row.wa_id);
-                  if (canManage) void markRead(row.wa_id);
+                  if (canManage)
+                    void markRead(row.wa_id).catch(() => undefined);
                 }}
                 className={`wa-chat-row${selected === row.wa_id ? ' wa-chat-row-active' : ''}`}
               >
@@ -2097,7 +2280,11 @@ function InboxPanel({
                 )}
               {[
                 ...thread,
-                ...pending.filter((item) => item.waId === contact.wa_id),
+                ...pending.filter(
+                  (item) =>
+                    item.waId === contact.wa_id &&
+                    !thread.some((saved) => saved.id === item.id),
+                ),
               ].map((item, index, all) => {
                 const day = dayLabel(item.occurred_at);
                 const showDay =
@@ -2131,6 +2318,12 @@ function InboxPanel({
                               <StatusTicks status={item.status} />
                             )}
                         </p>
+                        {item.status === 'uncertain' && (
+                          <p className="wa-message-error">
+                            Check delivery before retrying. This message may
+                            already have been sent.
+                          </p>
+                        )}
                         {item.status === 'failed' && item.type !== 'call' && (
                           <p className="wa-message-error">
                             Not sent

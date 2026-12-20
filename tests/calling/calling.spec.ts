@@ -95,6 +95,8 @@ type NotificationCapabilities = {
 type NativeFixture = {
   capabilities: NotificationCapabilities;
   actions: string[];
+  registration: Record<string, unknown>;
+  offline: boolean;
 };
 type NativeWindow = Window & {
   notificationFixture: NativeFixture;
@@ -123,64 +125,83 @@ const channelQuiet: NotificationCapabilities = {
   warning: channelWarning,
 };
 
-async function mockAndroid(page: Page, capabilities: NotificationCapabilities) {
-  await page.addInitScript((initialCapabilities) => {
-    const scope = window as unknown as Window & {
-      notificationFixture: {
-        capabilities: typeof initialCapabilities;
-        actions: string[];
+async function mockAndroid(
+  page: Page,
+  capabilities: NotificationCapabilities,
+  registration: Record<string, unknown> = {},
+  offline = false,
+) {
+  await page.addInitScript(
+    ({ initialCapabilities, initialRegistration, initialOffline }) => {
+      const scope = window as unknown as Window & {
+        notificationFixture: {
+          capabilities: typeof initialCapabilities;
+          actions: string[];
+          registration: Record<string, unknown>;
+          offline: boolean;
+        };
+        businessPhoneOffline(): boolean;
+        BusinessOSAndroid: {
+          postMessage(message: string): void;
+          onmessage: ((event: MessageEvent<string>) => void) | null;
+        };
       };
-      BusinessOSAndroid: {
-        postMessage(message: string): void;
-        onmessage: ((event: MessageEvent<string>) => void) | null;
+      scope.notificationFixture = {
+        capabilities: initialCapabilities,
+        actions: [],
+        registration: initialRegistration,
+        offline: initialOffline,
       };
-    };
-    scope.notificationFixture = {
-      capabilities: initialCapabilities,
-      actions: [],
-    };
-    scope.BusinessOSAndroid = {
-      onmessage: null,
-      postMessage(message) {
-        const request = JSON.parse(message) as { id: string; action: string };
-        const fixture = scope.notificationFixture;
-        fixture.actions.push(request.action);
-        let result: Record<string, unknown>;
-        if (request.action === 'notification_capabilities') {
-          // Local-only capability refresh must not overwrite subscription state.
-          result = { ...fixture.capabilities };
-        } else if (
-          [
-            'notification_status',
-            'notification_prepare',
-            'notification_enable',
-          ].includes(request.action)
-        ) {
-          result = {
-            configured: true,
-            subscribed: true,
-            ...fixture.capabilities,
-          };
-        } else if (request.action === 'notification_settings') {
-          // Opening Android settings does not grant anything.
-          result = { opened: true };
-        } else if (request.action === 'native_call_status') {
-          result = { phase: 'idle', muted: false, speaker: false };
-        } else {
-          result = {
-            error: `Unexpected mock Android action: ${request.action}`,
-          };
-        }
-        queueMicrotask(() =>
-          scope.BusinessOSAndroid.onmessage?.(
-            new MessageEvent('message', {
-              data: JSON.stringify({ id: request.id, ...result }),
-            }),
-          ),
-        );
-      },
-    };
-  }, capabilities);
+      scope.businessPhoneOffline = () => scope.notificationFixture.offline;
+      scope.BusinessOSAndroid = {
+        onmessage: null,
+        postMessage(message) {
+          const request = JSON.parse(message) as { id: string; action: string };
+          const fixture = scope.notificationFixture;
+          fixture.actions.push(request.action);
+          let result: Record<string, unknown>;
+          if (request.action === 'notification_capabilities') {
+            // Local-only capability refresh must not overwrite subscription state.
+            result = { ...fixture.capabilities };
+          } else if (
+            [
+              'notification_status',
+              'notification_prepare',
+              'notification_enable',
+            ].includes(request.action)
+          ) {
+            result = {
+              configured: true,
+              subscribed: true,
+              ...fixture.registration,
+              ...fixture.capabilities,
+            };
+          } else if (request.action === 'notification_settings') {
+            // Opening Android settings does not grant anything.
+            result = { opened: true };
+          } else if (request.action === 'native_call_status') {
+            result = { phase: 'idle', muted: false, speaker: false };
+          } else {
+            result = {
+              error: `Unexpected mock Android action: ${request.action}`,
+            };
+          }
+          queueMicrotask(() =>
+            scope.BusinessOSAndroid.onmessage?.(
+              new MessageEvent('message', {
+                data: JSON.stringify({ id: request.id, ...result }),
+              }),
+            ),
+          );
+        },
+      };
+    },
+    {
+      initialCapabilities: capabilities,
+      initialRegistration: registration,
+      initialOffline: offline,
+    },
+  );
 }
 
 async function nativeActionCount(page: Page, action: string) {
@@ -683,8 +704,14 @@ test('browser Calls settings retain web notification setup without Android setti
   ).toHaveCount(0);
 });
 
-async function openAlerts(page: Page, capabilities?: NotificationCapabilities) {
-  if (capabilities) await mockAndroid(page, capabilities);
+async function openAlerts(
+  page: Page,
+  capabilities?: NotificationCapabilities,
+  registration: Record<string, unknown> = {},
+  offline = false,
+) {
+  if (capabilities)
+    await mockAndroid(page, capabilities, registration, offline);
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'mediaDevices', {
       value: {
@@ -789,5 +816,105 @@ test('dashboard without Android bridge does not display Android readiness warnin
       name: 'Call notification settings',
       exact: true,
     }),
+  ).toHaveCount(0);
+});
+
+test('dashboard keeps confirmed alerts quietly pending during an offline interruption', async ({
+  page,
+}) => {
+  await openAlerts(
+    page,
+    readyCapabilities,
+    {
+      subscribed: true,
+      registrationPending: true,
+      retryable: true,
+    },
+    true,
+  );
+  await expect
+    .poll(() => nativeActionCount(page, 'notification_prepare'))
+    .toBe(1);
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Enable alerts', exact: true }),
+  ).toHaveCount(0);
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent('business-network-changed', {
+        detail: { online: false },
+      }),
+    ),
+  );
+  expect(await nativeActionCount(page, 'notification_prepare')).toBe(1);
+});
+
+test('first offline alert registration resumes automatically after the phone reconnects', async ({
+  page,
+}) => {
+  await openAlerts(
+    page,
+    readyCapabilities,
+    {
+      subscribed: false,
+      registrationPending: true,
+      retryable: true,
+    },
+    true,
+  );
+  await expect
+    .poll(() => nativeActionCount(page, 'notification_prepare'))
+    .toBe(1);
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await page.evaluate(() => {
+    const fixture = (window as unknown as NativeWindow).notificationFixture;
+    fixture.offline = false;
+    fixture.registration = { subscribed: true, registrationPending: false };
+    window.dispatchEvent(
+      new CustomEvent('business-network-changed', { detail: { online: true } }),
+    );
+  });
+  await expect
+    .poll(() => nativeActionCount(page, 'notification_prepare'))
+    .toBe(2);
+  await expect(page.getByRole('status')).toHaveCount(0);
+  expect(await nativeActionCount(page, 'notification_enable')).toBe(0);
+});
+
+test('offline registration still shows a genuine server authorization failure', async ({
+  page,
+}) => {
+  await openAlerts(
+    page,
+    readyCapabilities,
+    {
+      error: 'Sign in again in the Android app (401)',
+    },
+    true,
+  );
+  await expect(page.getByRole('status')).toContainText(
+    'Sign in again in the Android app (401)',
+  );
+});
+
+test('pending registration preserves the separate Android permission warning', async ({
+  page,
+}) => {
+  await openAlerts(
+    page,
+    fullScreenBlocked,
+    {
+      subscribed: true,
+      registrationPending: true,
+      retryable: true,
+    },
+    true,
+  );
+  await expect(page.getByRole('status')).toContainText(fullScreenWarning);
+  await expect(
+    page.getByRole('button', { name: 'Enable full-screen calls', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Enable alerts', exact: true }),
   ).toHaveCount(0);
 });

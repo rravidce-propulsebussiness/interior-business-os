@@ -79,6 +79,9 @@ export async function GET(request: Request) {
         occurred_at: m.occurred_at,
         status: m.status,
         body: chatText(m.body, m.type),
+        // Keep the existing renderer's media and interactive card structure in
+        // the encrypted phone history. Older APKs still use the readable body.
+        webBody: m.body,
         ...(m.type === 'call' && m.call ? { call: m.call } : {}),
         ...(attachment ? { attachment: attachment.name } : {}),
       };

@@ -39,6 +39,7 @@ internal object ReplyPump {
             }
             if(!ready){blocked.add(key);notifyChat?.invoke();continue}
             inFlight=id
+            notifyChat?.invoke()
             val sent=runCatching { NativeCallApi(c,line).reply(to,msg.getString("body"),scope) }
             val safeRetry=sent.exceptionOrNull() is java.net.UnknownHostException || sent.exceptionOrNull() is java.net.ConnectException
             try{
@@ -52,6 +53,7 @@ internal object ReplyPump {
                     }
                 }
             }finally{inFlight="";notifyChat?.invoke()}
+            if(sent.getOrNull()==true)ChatSync.focus(c,scope,line,to,true)
             if(safeRetry)return true
             if(sent.getOrNull()!=true)blocked.add(key)
         }

@@ -83,7 +83,9 @@ internal object SavedWebsite {
     }
     private fun read(c:Context,k:String):WebResourceResponse? {
         val raw=LocalWork.bytes(c,k)?:return null
+        require(raw.size>2)
         val size=(raw[0].toInt() and 255)*256+(raw[1].toInt() and 255)
+        require(size>0 && size+2<raw.size)
         val info=JSONObject(String(raw,2,size,Charsets.UTF_8))
         val headers=keys.filter {info.has(it)}.associateWith {info.getString(it)}+mapOf("Cache-Control" to "private, no-store")
         val mime=info.getString("mime")
@@ -117,7 +119,7 @@ internal object SavedWebsite {
             throw e
         }
         val html=String(result.body,Charsets.UTF_8)
-        require(html.contains("/_next/static/") && html.contains("</html>") && !html.contains("NEXT_REDIRECT") && !html.contains("NEXT_HTTP_ERROR_FALLBACK"))
+        require(OfflineRoutes.cacheDocument(html))
         if(!active(c,scope)||LocalWork.session(c)!=session||saved(c,scope,u)!=k)return
         assetTags.findAll(html).forEach { cacheAsset(c,Uri.parse(c.getString(R.string.business_os_origin)+it.groupValues[1].replace("&amp;","&")),agent) }
         save(c,k,result)
@@ -147,7 +149,7 @@ internal object SavedWebsite {
     }
     /** Refresh the active document first. Cache the remaining menu in the
      * background so a slow module never delays the next user's sync. */
-    private fun pull(c:Context,u:Uri,agent:String,force:Boolean,activeJob:()->Boolean):Boolean {
+    private fun pull(c:Context,u:Uri,agent:String,force:Boolean,activeJob:()->Boolean,followRefresh:Boolean=true):Boolean {
         val session=LocalWork.session(c)
         if(session.isBlank()||!activeJob()||!connected(c))return false
         val workspace=try { NativeCallApi(c,"").workspace() } catch(e:NativeCallApi.Failure){
@@ -160,7 +162,23 @@ internal object SavedWebsite {
         val scope=workspace.getString("scope")
         val menu=workspace.getJSONArray("menu")
         val records=workspace.getJSONObject("records")
-        if(scope.length!=73||session!=LocalWork.session(c)||!activeJob())return false
+        val refreshedSession=LocalWork.session(c)
+        if(session!=refreshedSession) {
+            // The authenticated workspace response may rotate its session cookie.
+            // Retire the old job, then make at most one new request under the
+            // independently verified new lease; never weaken old-job checks.
+            if(followRefresh && scope.length==73 && refreshedSession.isNotBlank() && ChatFiles.scope(c)==scope) {
+                val token="refresh:$refreshedSession:"+key(u)
+                if(pending.add(token))pages.execute {
+                    try {
+                        if(refreshedSession==LocalWork.session(c) && ChatFiles.scope(c)==scope)
+                            pull(c,u,agent,force,{refreshedSession==LocalWork.session(c) && ChatFiles.scope(c)==scope},false)
+                    }catch(_:Exception){}finally{pending.remove(token)}
+                }
+            }
+            return false
+        }
+        if(scope.length!=73||!activeJob())return false
         ChatFiles.bind(c,scope)
         if(!active(c,scope))return false
         runCatching { HybridSync.schedule(c) }
@@ -247,17 +265,25 @@ internal object SavedWebsite {
                 val owner=ChatFiles.scope(c)
                 if(!refresh&&owner.isNotEmpty()&&now-(last[session]?:-300000L)<90000L)
                     snapshot(c,u,owner,agent)
-                else pull(c,u,agent,refresh){session==LocalWork.session(c)}
+                else pull(c,u,agent,refresh,{session==LocalWork.session(c)})
             }catch(_:Exception){}finally{pending.remove(token)}
         }
     }
+    private fun unavailable():WebResourceResponse = WebResourceResponse(
+        "application/json", "UTF-8", 503, "Offline copy unavailable",
+        mapOf("Cache-Control" to "private, no-store"),
+        JSONObject().put("offline",true)
+            .put("message","This conversation has not finished saving on this phone. Connect once to download it.")
+            .toString().byteInputStream())
+
     private fun inbox(c:Context,scope:String,u:Uri):WebResourceResponse?{
         val line=u.getQueryParameter("connectionId")?:return null
         val section=u.getQueryParameter("section")
-        if(section !in listOf("thread","inbox","contacts"))return null
+        if(!line.matches(Regex("[0-9a-fA-F-]{36}")) || section !in listOf("thread","inbox","contacts"))return null
         val to=if(section=="thread")u.getQueryParameter("waId")?:return null else ""
-        val index=ChatHistory.read(c,scope,line,"").getJSONArray("rows")
-        val out=JSONObject()
+        if(to.isNotEmpty() && !to.matches(Regex("[1-9][0-9]{7,14}")))return null
+        val index=ChatHistory.read(c,scope,line,"").optJSONArray("rows")?:return unavailable()
+        val out=JSONObject().put("offline",true)
         val rows=JSONArray()
         if(to.isEmpty()){
             val query=u.getQueryParameter("search").orEmpty()
@@ -271,47 +297,93 @@ internal object SavedWebsite {
             }
             out.put("total",rows.length()).put("unread",unread)
         }else{
-            val contact=(0 until index.length()).map{index.getJSONObject(it)}.find{it.optString("wa_id")==to}?:return null
+            val contact=(0 until index.length()).map{index.getJSONObject(it)}.find{it.optString("wa_id")==to}?:return unavailable()
             out.put("contact",contact)
-            val history=ChatHistory.read(c,scope,line,to).optJSONArray("rows")?:JSONArray()
+            val history=ChatHistory.read(c,scope,line,to).optJSONArray("rows")?:return unavailable()
             for(i in 0 until history.length()){
-                val item=history.getJSONObject(i).put("provider_id","").put("error_code","")
+                val item=JSONObject(history.getJSONObject(i).toString()).put("provider_id","").put("error_code","")
+                item.put("body",item.optString("webBody",item.optString("body")))
                 // Let the website render its existing document card. This identifier
                 // addresses a message in the phone cache, never a Meta media URL.
-                if(item.optString("type")=="document" && item.has("attachment")){
+                val kind=item.optString("type")
+                if(kind=="document" && item.has("attachment")){
                     item.put("body","[[WA_MEDIA:phone-"+item.getString("id")+":document]]\n"+item.getString("attachment"))
+                } else if(kind in setOf("image","sticker") && item.optString("body").startsWith("[[WA_MEDIA:")) {
+                    val caption=item.optString("body").substringAfter("]]","")
+                    item.put("body","[[WA_MEDIA:phone-"+item.getString("id")+":"+kind+"]]"+caption)
                 }
                 rows.put(item)
             }
             val queue=LocalWork.queueIO.submit(java.util.concurrent.Callable{LocalWork.queue(c)}).get()
-            for(i in 0 until queue.length()){
-                val item=queue.getJSONObject(i)
-                if(item.optString("scope")==scope&&item.optString("line")==line&&item.optString("to")==to)
-                    rows.put(JSONObject().put("id",item.getString("id")).put("type","text").put("direction","outbound").put("body",item.getString("body")).put("status",if(item.optBoolean("check"))"failed" else "sending").put("provider_id","").put("error_code","").put("occurred_at",java.time.Instant.ofEpochMilli(item.getLong("created")).toString()))
-            }
+            val pending=PhoneOutbox.rows(queue,scope,line,to,ReplyPump.inFlight)
+            for(i in 0 until pending.length())rows.put(pending.getJSONObject(i))
         }
         return WebResourceResponse("application/json","UTF-8",200,"OK",mapOf("Cache-Control" to "private, no-store"),out.put("rows",rows).toString().byteInputStream())
     }
-    fun intercept(c:Context,r:WebResourceRequest,agent:String):WebResourceResponse?{
+
+    fun cachedInbox(c:Context,u:Uri):WebResourceResponse? = runCatching {
+        if(!same(c,u) || u.path!="/api/whatsapp/inbox")return null
+        val scope=ChatFiles.scope(c)
+        if(!active(c,scope))return null
+        inbox(c,scope,u)?.takeIf{active(c,scope)}
+    }.getOrNull()
+
+    private fun pageResponse(c:Context,scope:String,u:Uri):WebResourceResponse? {
+        if(!page(c,u))return null
+        val target=Uri.parse(c.getString(R.string.business_os_origin)+OfflineRoutes.resolve(key(u)))
+        if(!page(c,target))return null
+        read(c,saved(c,scope,target))?.let{return it}
+        // Selection lives in the URL and is applied by the same web component.
+        // Reuse the saved workspace shell rather than requiring one HTML copy
+        // per conversation, tab or notification.
+        if(target.path?.trimEnd('/')=="/dashboard/whatsapp" && target.queryParameterNames.all {
+                it in setOf("tab","connectionId","contactId","waId")
+            }) {
+            val root=Uri.parse(c.getString(R.string.business_os_origin)+"/dashboard/whatsapp")
+            return read(c,saved(c,scope,root))
+        }
+        return null
+    }
+    fun hasPage(c:Context,u:Uri):Boolean = runCatching {
+        val scope=ChatFiles.scope(c)
+        if(!active(c,scope))return false
+        val response=pageResponse(c,scope,u)?:return false
+        response.data.close()
+        active(c,scope)
+    }.getOrDefault(false)
+    fun intercept(c:Context,r:WebResourceRequest,agent:String,forceSaved:Boolean=false):WebResourceResponse?{
         val u=r.url
         if(r.method!="GET"||!same(c,u))return null
         return runCatching {
-            if(connected(c)){
-                if(asset(c,u))cacheAsset(c,u,agent)
-                else if(!r.isForMainFrame){
+            if(u.path=="/api/whatsapp/media" && u.getQueryParameter("mediaId").orEmpty().startsWith("phone-")) {
+                val scope=ChatFiles.scope(c)
+                if(!active(c,scope))return null
+                val line=u.getQueryParameter("connectionId").orEmpty()
+                val id=u.getQueryParameter("mediaId").orEmpty().removePrefix("phone-")
+                return ChatFiles.image(c,scope,line,id)?:WebResourceResponse("text/plain","UTF-8",404,"Not saved",
+                    mapOf("Cache-Control" to "private, no-store","X-Content-Type-Options" to "nosniff"),ByteArrayInputStream(ByteArray(0)))
+            }
+            // Hashed static assets are immutable. Serving the saved bytes first
+            // also makes a recovered document work when Wi-Fi is connected but
+            // its internet access has just failed.
+            if(asset(c,u)) {
+                read(c,"web-static:"+key(u))?.let { return it }
+                if(connected(c))cacheAsset(c,u,agent)
+                return null
+            }
+            if(connected(c) && !forceSaved){
+                if(!r.isForMainFrame){
                     if(u.path.orEmpty().endsWith("/preview"))visit(c,u,agent)
                     else SavedMedia.photo(c,u,agent)
                 }
                 return null
             }
-            if(asset(c,u))return read(c,"web-static:"+key(u))
             val scope=ChatFiles.scope(c)
             if(scope.isEmpty())return null
             val response=when{
                 OfflineRoutes.cacheMedia(u.encodedPath.orEmpty(),u.encodedQuery)->SavedMedia.offline(c,u)
                 (r.isForMainFrame || u.path.orEmpty().endsWith("/preview")) && page(c,u)->{
-                    val target=Uri.parse(c.getString(R.string.business_os_origin)+OfflineRoutes.resolve(key(u)))
-                    if(page(c,target))read(c,saved(c,scope,target)) else null
+                    pageResponse(c,scope,u)
                 }
                 u.path=="/api/whatsapp/inbox"->inbox(c,scope,u)
                 else->null
