@@ -1,4 +1,5 @@
 'use client';
+import { phoneSite } from '../phone-site';
 import { useActionState, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { saveProjectItemSchedule } from './[id]/site/stage-schedule-actions';
@@ -72,17 +73,24 @@ export function ProjectItemSchedule({
   ]);
   const [result, submit, pending] = useActionState(
     async (_previous: { saved: boolean; message: string }, form: FormData) => {
-      const saved = await saveProjectItemSchedule(
-        {
-          projectId,
-          stageId,
-          kind,
-          index,
-          title,
-          version: currentVersion,
-        },
-        form,
-      );
+      const saved = await (phoneSite('schedule', projectId, form, {
+        stageId,
+        kind,
+        index,
+        title,
+        version: currentVersion,
+      }) ??
+        saveProjectItemSchedule(
+          {
+            projectId,
+            stageId,
+            kind,
+            index,
+            title,
+            version: currentVersion,
+          },
+          form,
+        ));
       if (saved.saved) {
         setCurrentVersion(saved.version ?? currentVersion + 1);
         setOpen(false);

@@ -1,4 +1,5 @@
 'use client';
+import { phoneSite } from '../phone-site';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -49,7 +50,8 @@ function RoundForm({
         form.set('round_at', round.roundAt);
         setMessage(null);
         start(async () => {
-          const result = await recordCuringRound(projectId, form);
+          const result = await (phoneSite('curing', projectId, form) ??
+            recordCuringRound(projectId, form));
           setMessage({ ok: result.saved, text: result.message });
           if (result.saved) router.refresh();
         });
@@ -191,7 +193,8 @@ export function CuringPlanForm({
         const form = new FormData(event.currentTarget);
         setMessage(null);
         start(async () => {
-          const result = await createCuringPlan(projectId, form);
+          const result = await (phoneSite('plan', projectId, form) ??
+            createCuringPlan(projectId, form));
           setMessage({ ok: result.saved, text: result.message });
           if (result.saved) router.refresh();
         });

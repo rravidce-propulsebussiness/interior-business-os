@@ -19,11 +19,15 @@ internal object EditorStore {
             val key="editor:$scope:$menu"
             val stored=LocalWork.read(c,key)
             val version=stored.optLong("version",0)
-            if(request.has("rows")){
+            if(request.has("part")){
+                EditorFiles.handle(c,key,stored,request,result)
+            }else if(request.has("rows")){
                 val rows=request.getJSONArray("rows")
-                require(rows.length()<=40 && request.getLong("version")==version)
+                require(rows.length()<=250 && request.getLong("version")==version)
                 require(ChatFiles.scope(c)==scope && prefs.getString("menu",null)==menu)
+                EditorFiles.validate(c,key,rows)
                 LocalWork.save(c,key,JSONObject().put("version",version+1).put("rows",rows))
+                runCatching { EditorFiles.collect(c,key,stored.optJSONArray("rows"),rows) }
                 result.put("version",version+1)
             }else{
                 result.put("version",version).put("rows",stored.optJSONArray("rows")?:org.json.JSONArray())

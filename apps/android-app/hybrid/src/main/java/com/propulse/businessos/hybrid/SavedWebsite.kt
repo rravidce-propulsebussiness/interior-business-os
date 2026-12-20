@@ -62,7 +62,7 @@ internal object SavedWebsite {
             if(status!=200)throw NativeCallApi.Failure(status,"Page unavailable")
             val mime=con.contentType?.substringBefore(';')?.trim().orEmpty()
             PhoneSync.requireEnabled(c)
-        require(if(html)mime=="text/html" else mime.isNotEmpty() && mime!="text/html")
+            require(if(html)mime=="text/html" else mime.isNotEmpty() && mime!="text/html")
             val bytes=con.inputStream.use { input->
                 val out=java.io.ByteArrayOutputStream()
                 val buffer=ByteArray(32768)
@@ -117,6 +117,7 @@ internal object SavedWebsite {
     private fun snapshot(c:Context,u:Uri,scope:String,agent:String,discover:Boolean=true,observe:Boolean=true){
         if(!page(c,u)||!active(c,scope)||!connected(c))return
         val k=saved(c,scope,u)
+        if(c.noBackupFilesDir.usableSpace<128L*1024*1024)return
         if(!pending.add("save:$k"))return
         try {
         val now=android.os.SystemClock.elapsedRealtime()
@@ -141,13 +142,15 @@ internal object SavedWebsite {
         save(c,k,result)
         editorReady(c,scope,u,html)
         val base=c.getString(R.string.business_os_origin)
-        for(path in OfflineRoutes.documents(html))
+        for(path in OfflineRoutes.documents(html)+OfflineRoutes.photos(html))
             SavedMedia.prefetch(c,Uri.parse(base+path),agent,scope)
         if(observe)rendered[k]=LocalWork.digest(OfflineRoutes.displayText(html))
         last[k]=now
         if(discover){
             val origin=c.getString(R.string.business_os_origin)
-            for(path in OfflineRoutes.related(key(u),html)){
+            val records=OfflineRoutes.registerLinks(key(u),html)
+            for(path in records)warm(c,Uri.parse(origin+path),scope,agent,false,true)
+            for(path in OfflineRoutes.related(key(u),html).filterNot { it in records }){
                 warm(c,Uri.parse(origin+OfflineRoutes.resolve(path)),scope,agent,false,false)
             }
         }
@@ -158,8 +161,11 @@ internal object SavedWebsite {
         val roots=prefs.getStringSet("sync-roots:$scope",emptySet()).orEmpty()
         if(roots.isEmpty())return "Turn on Sync once to prepare this phone."
         val origin=c.getString(R.string.business_os_origin)
-        val count=roots.count { LocalWork.exists(c,saved(c,scope,Uri.parse(origin+it))) }
-        return "$count of ${roots.size} main pages saved. Chats and files download separately."
+        val missing=roots.filterNot { LocalWork.exists(c,saved(c,scope,Uri.parse(origin+it))) }
+        val open=pending.count { it.startsWith("warm:website:$scope:") }
+        val details=if(open>0)" $open page downloads pending." else ""
+        val waiting=if(missing.isEmpty())"" else "\nStill needed · "+missing.take(5).joinToString { it.substringAfterLast('/').replace('_',' ') }
+        return "${roots.size-missing.size} of ${roots.size} main pages saved.$details Chats and files download separately.$waiting"
     }
     private val editorRoots=listOf("/dashboard","/dashboard/quotations","/dashboard/quotations/new","/dashboard/execution/boq")
     @Synchronized private fun editorReady(c:Context,scope:String,u:Uri,html:String){
@@ -239,6 +245,9 @@ internal object SavedWebsite {
         fun add(path:String,refresh:Boolean) {
             val route=OfflineRoutes.resolve(path)
             if(route.startsWith("/dashboard"))paths[route]=paths[route]==true||refresh
+            if(route=="/dashboard/execution/cutlist"){
+                for(tool in listOf("new","settings","boards","hardware","labels","cutlist"))paths["$route/$tool"]=refresh
+            }
         }
         val unavailable=workspace.optJSONArray("unavailable")?:JSONArray()
         val missing=(0 until unavailable.length()).map { unavailable.optString(it) }.toSet()
@@ -257,6 +266,9 @@ internal object SavedWebsite {
             if(href=="/dashboard/finance"){
                 add("/dashboard/billing/new?kind=sales_invoice",dirty||force)
                 add("/dashboard/billing/new?kind=purchase_bill",dirty||force)
+                for(section in listOf("contracts","invoices","payments","payment_schedules")){
+                    add("/dashboard/finance/$section",dirty||force)
+                }
                 for(tab in listOf("invoices","expenses","payments","gst","salaries"))
                     add("/dashboard/finance?tab=$tab",dirty||force)
             }
@@ -271,7 +283,7 @@ internal object SavedWebsite {
             // Warm a bounded number of recent detail forms in addition to visited pages.
             if(label=="Quotations"){
                 val rows=records.optJSONArray(label)?:continue
-                for(j in 0 until minOf(5,rows.length())){
+                for(j in 0 until minOf(30,rows.length())){
                     val edit=rows.getJSONObject(j).optJSONObject("edit")?:continue
                     val id=edit.optString("id")
                     if(edit.optString("kind")=="quotation_revisions" && OfflineRoutes.filter("id",listOf(id))){
@@ -284,7 +296,7 @@ internal object SavedWebsite {
             if(label=="Leads" || label=="Projects"){
                 val rows=records.optJSONArray(label)?:continue
                 val kind=if(label=="Leads")"leads" else "projects"
-                for(j in 0 until minOf(5,rows.length())){
+                for(j in 0 until minOf(30,rows.length())){
                     val edit=rows.getJSONObject(j).optJSONObject("edit")?:continue
                     val id=edit.optString("id")
                     if(edit.optString("kind")==kind&&id.matches(Regex("[0-9a-fA-F-]{36}")))
@@ -378,7 +390,7 @@ internal object SavedWebsite {
                 val kind=item.optString("type")
                 if(kind=="document" && item.has("attachment")){
                     item.put("body","[[WA_MEDIA:phone-"+item.getString("id")+":document]]\n"+item.getString("attachment"))
-                } else if(kind in setOf("image","sticker") && item.optString("body").startsWith("[[WA_MEDIA:")) {
+                } else if(kind in setOf("image","sticker","audio","video") && item.optString("body").startsWith("[[WA_MEDIA:")) {
                     val caption=item.optString("body").substringAfter("]]","")
                     item.put("body","[[WA_MEDIA:phone-"+item.getString("id")+":"+kind+"]]"+caption)
                 }
@@ -445,7 +457,7 @@ internal object SavedWebsite {
                 if(!active(c,scope))return null
                 val line=u.getQueryParameter("connectionId").orEmpty()
                 val id=u.getQueryParameter("mediaId").orEmpty().removePrefix("phone-")
-                return ChatFiles.image(c,scope,line,id)?:WebResourceResponse("text/plain","UTF-8",404,"Not saved",
+                return ChatFiles.image(c,scope,line,id,r.requestHeaders.entries.firstOrNull{it.key.equals("Range",true)}?.value)?:WebResourceResponse("text/plain","UTF-8",404,"Not saved",
                     mapOf("Cache-Control" to "private, no-store","X-Content-Type-Options" to "nosniff"),ByteArrayInputStream(ByteArray(0)))
             }
             // Hashed static assets are immutable. Serving the saved bytes first

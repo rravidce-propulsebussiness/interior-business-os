@@ -1,4 +1,5 @@
 'use client';
+import { phoneSite } from '../phone-site';
 import { useState, useTransition } from 'react';
 import { requestWorkItemMaterials } from './[id]/site/work-item-actions';
 import type { BoqItem } from './project-v2-data';
@@ -99,10 +100,10 @@ export function MaterialRequestSheet({
     );
     setMessage(null);
     start(async () => {
-      const result = await requestWorkItemMaterials(
-        { projectId, stageId, index },
-        form,
-      );
+      const result = await (phoneSite('materials', projectId, form, {
+        stageId,
+        index,
+      }) ?? requestWorkItemMaterials({ projectId, stageId, index }, form));
       setMessage({ ok: result.saved, text: result.message });
       if (result.saved) {
         setLines([fresh()]);

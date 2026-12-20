@@ -3,11 +3,31 @@ import { saveManualBoq } from '../../../dashboard/execution/boq-actions';
 import { createStudioQuotation } from '../../../dashboard/quotations/studio-actions';
 import { saveFloorwiseSftEstimate } from '../../../dashboard/quotations/construction-actions';
 import { sftEstimateInputSchema } from '@business-os/core/sft-quotation';
+import {
+  saveInteriorProject,
+  saveInteriorDefaults,
+} from '../../../dashboard/execution/cutlist/actions';
+import { financeCommand } from '../../../dashboard/finance/actions';
+import { openOrCreateWonLeadProject } from '../../../dashboard/crm/leads/lead-project-actions';
+import { runCrmCommand } from '../../../dashboard/crm/actions';
+import { saveConstructionPaymentDefaults } from '../../../dashboard/settings/payment-default-actions';
+import { deliverSite } from './site';
 import { z } from 'zod';
 
 const envelope = z.object({
   owner: z.string().length(73),
-  kind: z.enum(['boq', 'quote', 'sft']),
+  kind: z.enum([
+    'boq',
+    'quote',
+    'sft',
+    'cutlist',
+    'defaults',
+    'finance',
+    'site',
+    'workflow',
+    'crm',
+    'project',
+  ]),
   input: z.record(z.string(), z.unknown()),
 });
 function reply(body: unknown, status = 200) {
@@ -19,13 +39,17 @@ function reply(body: unknown, status = 200) {
 // A stable endpoint survives website deployments between capture and sync.
 // Each command still runs the normal permission, ownership and version checks.
 export async function POST(request: Request) {
+  const multipart =
+    request.headers.get('content-type')?.startsWith('multipart/form-data;') ===
+    true;
   const origin = request.headers.get('origin');
   if (
     !origin ||
     !URL.canParse(origin) ||
     !/^https?:/.test(origin) ||
     request.headers.get('x-business-editor') !== '1' ||
-    !request.headers.get('content-type')?.startsWith('application/json') ||
+    (!multipart &&
+      !request.headers.get('content-type')?.startsWith('application/json')) ||
     ![
       request.headers.get('host'),
       new URL(request.url).host,
@@ -35,11 +59,30 @@ export async function POST(request: Request) {
     ].includes(new URL(origin).host)
   )
     return reply({ ok: false }, 403);
-  if (Number(request.headers.get('content-length')) > 6000000)
+  if (
+    Number(request.headers.get('content-length')) >
+    (multipart ? 9 * 1024 * 1024 : 6000000)
+  )
     return reply({ ok: false }, 413);
   const context = await activeOrganization();
   if (!context) return reply({ ok: false }, 401);
-  const raw = await request.text();
+  let file: File | null = null;
+  let raw: string;
+  if (multipart) {
+    const body = await request.formData().catch(() => null);
+    const part = body?.get('file');
+    const data = body?.get('envelope');
+    if (
+      !(part instanceof File) ||
+      part.size <= 0 ||
+      part.size > 8 * 1024 * 1024 ||
+      typeof data !== 'string' ||
+      data.length > 256000
+    )
+      return reply({ ok: false }, 400);
+    file = part;
+    raw = data;
+  } else raw = await request.text();
   if (raw.length > 6000000) return reply({ ok: false }, 413);
   const parsed = envelope.safeParse(
     await Promise.resolve()
@@ -50,6 +93,40 @@ export async function POST(request: Request) {
   const { owner, kind, input } = parsed.data;
   if (owner !== context.userId + ':' + context.organizationId)
     return reply({ ok: false }, 403);
+  if (kind === 'site') return reply(await deliverSite(input, file));
+  if (file) return reply({ ok: false }, 400);
+  if (kind === 'crm') {
+    if (!['assign', 'stage'].includes(String(input.action)))
+      return reply({ ok: false }, 422);
+    const result = await runCrmCommand(input);
+    return reply({ ...result, ok: Boolean(result.id) });
+  }
+  if (kind === 'project') return reply(await openOrCreateWonLeadProject(input));
+  if (kind === 'workflow') {
+    if (typeof input.industry !== 'string' || !Array.isArray(input.rows))
+      return reply({ ok: false }, 422);
+    const data = new FormData();
+    data.set('industryKey', input.industry);
+    data.set('rows', JSON.stringify(input.rows));
+    const result = await saveConstructionPaymentDefaults(
+      { saved: false, message: '' },
+      data,
+    );
+    return reply({ ok: result.saved, message: result.message });
+  }
+  if (kind === 'cutlist') {
+    if (input.id && !input.version) return reply({ ok: false }, 422);
+    return reply(await saveInteriorProject(input));
+  }
+  if (kind === 'defaults') return reply(await saveInteriorDefaults(input));
+  if (kind === 'finance') {
+    const result = await financeCommand(input);
+    return reply({
+      ok: Boolean(result.id),
+      message: result.message,
+      id: result.id,
+    });
+  }
   if (kind === 'boq') return reply(await saveManualBoq(input));
   if (kind === 'quote') return reply(await createStudioQuotation(input));
   const estimate = z

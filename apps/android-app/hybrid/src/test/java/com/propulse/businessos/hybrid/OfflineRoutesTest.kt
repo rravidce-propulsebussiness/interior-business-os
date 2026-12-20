@@ -92,4 +92,23 @@ class OfflineRoutesTest {
         assertNull(OfflineRoutes.editorShell(quote,mapOf("customer" to id)))
         assertFalse(OfflineRoutes.filter("open",listOf(id,id)))
     }
+
+    @Test fun cachesVisibleRegisterDetailsWithinTheirSection(){
+        val root="/dashboard/execution/cutlist"
+        val path="$root/$id/cutlist"
+        val html="""<a href="$path">Open</a><a href="$path">More</a>
+            <a href="/dashboard/projects/$id">Other</a><a href="$root/$id/delete">Delete</a>"""
+        assertEquals(listOf(path),OfflineRoutes.registerLinks(root,html))
+        assertTrue(OfflineRoutes.registerLinks("/dashboard/settings",html).isEmpty())
+        val photo="/dashboard/projects/$id/site/media/$id"
+        assertEquals(listOf(photo),OfflineRoutes.photos("""<img src="$photo"><a href="$photo">View</a>"""))
+    }
+    @Test fun handlesCachedAudioVideoRanges(){
+        assertEquals(2..5,PhoneImages.range("bytes=2-5",10))
+        assertEquals(7..9,PhoneImages.range("bytes=-3",10))
+        assertEquals(2..9,PhoneImages.range("bytes=2-",10))
+        assertEquals(2..9,PhoneImages.range("bytes=2-17",10))
+        for(header in listOf("bytes=10-","bytes=4-3","bytes=0-1,3-4","bytes=-0","bytes=-"))
+            assertNull(PhoneImages.range(header,10))
+    }
 }

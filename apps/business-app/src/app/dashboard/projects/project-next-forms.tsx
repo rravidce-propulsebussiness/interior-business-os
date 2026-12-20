@@ -1,4 +1,5 @@
 'use client';
+import { phoneSite } from '../phone-site';
 
 import { useActionState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -22,7 +23,8 @@ export function ProjectSiteSurvey({
   const router = useRouter();
   const [state, run, pending] = useActionState(
     async (_old: State, data: FormData) => {
-      const result = await saveProjectSiteSurvey(projectId, data);
+      const result = await (phoneSite('survey', projectId, data) ??
+        saveProjectSiteSurvey(projectId, data));
       if (result.ok) router.refresh();
       return result;
     },
@@ -75,7 +77,8 @@ export function ProjectAdvanceAction({
   const router = useRouter();
   const [state, run, pending] = useActionState(
     async (_old: State, data: FormData) => {
-      const result = await prepareProjectAdvanceInvoice(projectId, data);
+      const result = await (phoneSite('advance', projectId, data) ??
+        prepareProjectAdvanceInvoice(projectId, data));
       if (result.ok) router.refresh();
       return result;
     },

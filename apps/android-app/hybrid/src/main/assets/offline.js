@@ -107,6 +107,7 @@
     if (
       !online() ||
       dirty ||
+      window.businessEditorBusy ||
       location.href !== url ||
       document.visibilityState !== 'visible' ||
       !/^\/dashboard(?:\/|$)/.test(location.pathname) ||
@@ -193,6 +194,7 @@
       if (
         !anchor ||
         anchor.hasAttribute('download') ||
+        anchor.closest?.('[data-save-cutlist]') ||
         anchor.target === '_blank'
       )
         return;

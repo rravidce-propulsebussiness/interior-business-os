@@ -32,7 +32,9 @@ internal object OfflineRoutes {
     }
     private val primary=listOf("/dashboard","/dashboard/crm/leads","/dashboard/quotations",
         "/dashboard/projects","/dashboard/execution/boq","/dashboard/quotations/new","/dashboard/execution/boq/new",
-        "/dashboard/whatsapp","/dashboard/finance","/dashboard/settings")
+        "/dashboard/whatsapp","/dashboard/finance","/dashboard/settings",
+        "/dashboard/execution/cutlist","/dashboard/execution/cutlist/new","/dashboard/execution/cutlist/settings",
+        "/dashboard/billing/new?kind=sales_invoice","/dashboard/billing/new?kind=purchase_bill")
     fun isPrimary(route:String)=route in primary
     fun priority(route:String)=primary.indexOf(route).takeIf { it>=0 }?:primary.size
 
@@ -53,6 +55,10 @@ internal object OfflineRoutes {
     private val detail=Regex(
         "/dashboard/(?:crm/leads/$uuid|projects/$uuid(?:/(?:timeline|milestones|overview|procurement|designs|documents|payments|labour|execution|team|checks|site))?"+
         "|quotations/$uuid/(?:preview|studio)|billing/(?:$uuid|new|labour|gst-reports)|reports/(?:[a-z_]+|snapshots/$uuid)"+
+        "|finance/(?:contracts|payment_schedules|invoices|payments|requests|change_orders|payment_methods|tax_codes)(?:/(?:new|$uuid))?"+
+        "|execution/cutlist/(?:new|settings|hardware|boards|labels|cutlist|$uuid/(?:cabinets|cutlist|hardware|boards|labels))"+
+        "|catalog/(?:items|categories|suppliers|units|materials)(?:/(?:new|$uuid))?"+
+        "|marketplace/(?:orders|products)(?:/$uuid)?|company/team|employees/$uuid"+
         "|website/$uuid/(?:layout|settings)|execution/(?:boq|cutlist|purchase_orders)/$uuid"+
         "|$document/preview|operations/command/[a-z_]{3,60}"+
         "|operations/(?:stock|scope|materials|closure|work_packages)"+
@@ -60,10 +66,11 @@ internal object OfflineRoutes {
     )
     private val filters=setOf("industry","month","payment_page","tab","kind","page","view","predecessor","plan","status","section","activity","queue","range","lifecycle",
         "sort","priority","stage_id","source_id","branch_id","from","until","due","step","project","projectId",
-        "project_id","contract_id","period","customer","to","mode","group","package","floors","source","category")
+        "revision_id","invoice_id","customer_id","contract","project_id","contract_id","period","customer","to","mode","group","package","floors","source","category")
     private val value=Regex("[a-zA-Z0-9_-]{1,64}")
     fun filter(name:String,values:List<String>):Boolean =
         values.size==1 && when(name) {
+            "source" -> value.matches(values.first()) || Regex("lead:$uuid").matches(values.first())
             "open", "lead", "id", "connectionId", "contactId" -> Regex(uuid).matches(values.first())
             "waId" -> Regex("[1-9][0-9]{7,14}").matches(values.first())
             "version" -> values.first().toIntOrNull()?.let { it>0 }==true
@@ -92,6 +99,22 @@ internal object OfflineRoutes {
         account.matchEntire(path)?.let { return "/dashboard/projects?customer="+it.groupValues[1] }
         return route
     }
+
+    private val record=Regex("/dashboard/(?:projects/$uuid|crm/leads/$uuid|quotations/$uuid/studio|execution/cutlist/$uuid/(?:cutlist|cabinets)|finance/(?:contracts|payments|payment_schedules|invoices)/$uuid|billing/$uuid)")
+    // Index the actual links visible on register pages, including read-only
+    // records that do not carry an edit descriptor in the workspace API.
+    fun registerLinks(source:String,html:String):List<String>{
+        val root=source.substringBefore('?')
+        if(root !in setOf("/dashboard/projects","/dashboard/crm/leads","/dashboard/quotations",
+            "/dashboard/execution/cutlist","/dashboard/finance","/dashboard/finance/contracts",
+            "/dashboard/finance/invoices","/dashboard/finance/payments","/dashboard/finance/payment_schedules"))return emptyList()
+        return link.findAll(html).map { it.groupValues[1].replace("&amp;","&") }
+            .filter { record.matches(it.substringBefore('?')) && (it.startsWith("$root/") ||
+                root=="/dashboard/finance" && it.startsWith("/dashboard/billing/")) }
+            .distinct().take(120).toList()
+    }
+    fun photos(html:String):List<String> = Regex("""(?:src|href)="(/dashboard/projects/$uuid/site/media/$uuid)"""")
+        .findAll(html).map { it.groupValues[1] }.distinct().take(30).toList()
 
     // Only links actually rendered for this user, one level deep. Client
     // filters, external links, download/export and action URLs are excluded.

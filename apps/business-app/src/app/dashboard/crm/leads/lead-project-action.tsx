@@ -1,5 +1,6 @@
 'use client';
 
+import { phoneOffline, hasPhone, saveWork } from '../../phone-editor';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -45,6 +46,19 @@ export function LeadProjectAction({
     setPending(true);
     setError('');
     try {
+      if (hasPhone() && phoneOffline()) {
+        await saveWork({
+          key: crypto.randomUUID(),
+          kind: 'project',
+          label: 'Link project · ' + leadId.slice(0, 8),
+          state: 'pending',
+          input: { leadId, version },
+        });
+        setError(
+          'Project link saved on this phone. The server will check the won lead and quotation when you sync.',
+        );
+        return;
+      }
       const result = await openOrCreateWonLeadProject({
         leadId,
         version,
