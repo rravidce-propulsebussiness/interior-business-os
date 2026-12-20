@@ -47,6 +47,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
     fun download(scope:String,id:String):ChatFiles.Download {
         val url=Uri.parse("$origin/api/mobile/attachment").buildUpon()
             .appendQueryParameter("connectionId",connectionId).appendQueryParameter("messageId",id)
+        PhoneSync.requireEnabled(app)
         val http=URL(url.toString()).openConnection() as HttpURLConnection
         try {
             http.instanceFollowRedirects=false
@@ -91,6 +92,9 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
     }
 
     private fun request(target: String, data: JSONObject?, timeout: Int? = null, scope: String? = null): JSONObject {
+        // Only a read-only workspace lookup may establish the initial identity.
+        if(data!=null || target!="$origin/api/mobile/workspace" || ChatFiles.scope(app).isNotEmpty())
+            PhoneSync.requireEnabled(app)
         val cookies = CookieManager.getInstance()
         val session = cookies.getCookie(endpoint)
         if (session.isNullOrBlank()) throw Failure(401, "Sign in again")

@@ -342,3 +342,68 @@ test('disconnected WhatsApp reads phone storage without a network request', asyn
   assert.deepEqual(p.requests, []);
   assert.deepEqual(p.queued, ['inbox']);
 });
+test('Sync is off on connected Wi-Fi until enabled and can be paused again', async () => {
+  const messages = [],
+    requests = [];
+  let button;
+  const document = {
+    visibilityState: 'visible',
+    querySelector: () => ({
+      prepend: (el) => {
+        button = el;
+      },
+    }),
+    getElementById: () => button,
+    createElement: () => ({
+      style: {},
+      remove: () => {
+        button = null;
+      },
+    }),
+    addEventListener() {},
+  };
+  const window = {
+    BusinessSyncSettings: { postMessage: (value) => messages.push(value) },
+    addEventListener() {},
+    dispatchEvent() {},
+    fetch: async (url) => {
+      requests.push(url);
+      return 'ok';
+    },
+  };
+  window.top = window;
+  const location = new URL('https://sghomesinterior.in/dashboard/settings');
+  runInNewContext(script, {
+    window,
+    document,
+    location,
+    navigator: { onLine: true },
+    URL,
+    MutationObserver: class {
+      observe() {}
+    },
+    CustomEvent: class {},
+  });
+  assert.equal(window.businessPhoneOffline(), true);
+  window.__businessSync(false, true);
+  assert.equal(button.textContent, 'Sync · Off');
+  button.onclick();
+  assert.deepEqual(messages, ['status', 'open']);
+  await assert.rejects(
+    window.fetch('/api/mobile/editor', { method: 'POST' }),
+    /requires Sync/,
+  );
+  assert.equal(requests.length, 0);
+  window.__businessSync(true, true);
+  assert.equal(button.textContent, 'Sync · On');
+  assert.equal(
+    await window.fetch('/api/mobile/editor', { method: 'POST' }),
+    'ok',
+  );
+  window.__businessSync(false, false);
+  assert.equal(window.businessPhoneOffline(), true);
+  location.pathname = '/dashboard/quotations/example/preview';
+  window.__businessSync(false, false);
+  button.onclick();
+  assert.equal(messages.at(-1), 'print');
+});

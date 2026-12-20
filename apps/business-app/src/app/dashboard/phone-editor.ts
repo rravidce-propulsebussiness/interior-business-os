@@ -1,7 +1,7 @@
 type Input = Record<string, unknown>;
 export type PhoneRow = {
   key: string;
-  kind: 'boq' | 'quote' | 'sft';
+  kind: 'boq' | 'quote' | 'sft' | 'bill';
   label: string;
   input: Input;
   state: 'draft' | 'pending' | 'sending' | 'review' | 'done';
@@ -269,4 +269,34 @@ export async function syncEditors() {
   } finally {
     running = false;
   }
+}
+
+// Issuing a tax invoice is a separate, explicit online operation.
+export async function storeBill(
+  key: string,
+  kind: 'sales_invoice' | 'purchase_bill',
+  fields: Record<string, string>,
+  state: Input,
+) {
+  await access((rows) => {
+    const row: PhoneRow = {
+      key,
+      kind: 'bill',
+      state: 'draft',
+      label:
+        (kind === 'sales_invoice' ? 'Sales invoice' : 'Supplier bill') +
+        ' · ' +
+        (fields.partyName || fields.date || 'Draft'),
+      input: { kind, fields, state },
+    };
+    const old = rows.find((r) => r.key === key);
+    if (!old) rows.push(row);
+    else if (
+      old.kind === 'bill' &&
+      old.input.kind === kind &&
+      old.state === 'draft'
+    )
+      Object.assign(old, row);
+    else throw Error('Draft changed');
+  });
 }

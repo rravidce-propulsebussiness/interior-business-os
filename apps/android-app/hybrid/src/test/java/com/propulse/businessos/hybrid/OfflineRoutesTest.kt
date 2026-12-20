@@ -22,6 +22,12 @@ class OfflineRoutesTest {
         assertFalse(OfflineRoutes.cacheDocument(good.replace("</html>","")))
     }
     @Test fun privateMediaUsesOnlyCanonicalUrls(){
+        val pdf="/dashboard/quotations/$id/pdf"
+        assertTrue(OfflineRoutes.cacheMedia(pdf,"version=3"))
+        assertTrue(OfflineRoutes.cacheMedia("/dashboard/finance/invoices/$id/pdf",null))
+        assertFalse(OfflineRoutes.cacheMedia(pdf,"version=0"))
+        assertFalse(OfflineRoutes.cacheMedia(pdf,"version=3&token=other"))
+        assertEquals(listOf("$pdf?view=1&version=3"),OfflineRoutes.documents("""<a href="$pdf?view=1&amp;version=3">PDF</a>"""))
         assertTrue(OfflineRoutes.cacheMedia("/dashboard/quotations/$id/pdf","view=1"))
         assertTrue(OfflineRoutes.cacheMedia("/dashboard/projects/$id/site/media/$id",null))
         assertFalse(OfflineRoutes.cacheMedia("/dashboard/quotations/$id/pdf","access_token=test"))

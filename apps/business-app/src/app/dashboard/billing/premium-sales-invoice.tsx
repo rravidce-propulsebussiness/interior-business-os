@@ -1,4 +1,5 @@
 'use client';
+import { useBillDraft } from './use-bill-draft';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { saveGstDocument } from './actions';
@@ -351,8 +352,60 @@ export function PremiumSalesInvoice({
     </div>
   );
 
+  const {
+    form: billForm,
+    submit: submitDraft,
+    offline: draftOffline,
+    message: draftMessage,
+    loading: draftLoading,
+  } = useBillDraft(
+    'sales_invoice',
+    !existing && !stageContext,
+    {
+      customerId,
+      leadId,
+      stageNumber,
+      partyName,
+      partyGstin,
+      partyState,
+      partyAddress,
+      deliveryAddress,
+      type,
+      nonGstReason,
+      date,
+      dueDate,
+      placeOfSupply,
+      reverseCharge,
+      lines,
+      notes,
+    },
+    (v) => {
+      setCustomerId(v.customerId);
+      setLeadId(v.leadId);
+      setStageNumber(v.stageNumber);
+      setPartyName(v.partyName);
+      setPartyGstin(v.partyGstin);
+      setPartyState(v.partyState);
+      setPartyAddress(v.partyAddress);
+      setDeliveryAddress(v.deliveryAddress);
+      setType(v.type);
+      setNonGstReason(v.nonGstReason);
+      setDate(v.date);
+      setDueDate(v.dueDate);
+      setPlaceOfSupply(v.placeOfSupply);
+      setReverseCharge(v.reverseCharge);
+      setLines(v.lines);
+      setNotes(v.notes);
+    },
+  );
   return (
-    <form action={saveGstDocument} className="psi-shell">
+    <form
+      ref={billForm}
+      onSubmit={submitDraft}
+      action={saveGstDocument}
+      className="psi-shell"
+    >
+      {draftMessage && <p role="status">{draftMessage}</p>}
       {existing && (
         <>
           <input type="hidden" name="id" value={existing.id} />
@@ -440,9 +493,10 @@ export function PremiumSalesInvoice({
           <button
             type="submit"
             className="psi-orange-button"
-            disabled={disabledSave}
+            disabled={draftLoading || (!draftOffline && disabledSave)}
+            formNoValidate={draftOffline}
           >
-            Save Invoice
+            {draftOffline ? 'Save on phone' : 'Save Invoice'}
           </button>
         </div>
       </header>
@@ -1071,10 +1125,11 @@ export function PremiumSalesInvoice({
             )}
             <button
               className="psi-orange-button psi-full"
-              disabled={disabledSave}
+              disabled={draftLoading || (!draftOffline && disabledSave)}
+              formNoValidate={draftOffline}
               type="submit"
             >
-              Save Invoice
+              {draftOffline ? 'Save on phone' : 'Save Invoice'}
             </button>
             <p className="psi-hint psi-centered">
               Save issues the official numbered invoice. An authorized client
@@ -1094,10 +1149,11 @@ export function PremiumSalesInvoice({
         </button>
         <button
           type="submit"
-          disabled={disabledSave}
+          disabled={draftLoading || (!draftOffline && disabledSave)}
+          formNoValidate={draftOffline}
           className="psi-orange-button"
         >
-          Save Invoice
+          {draftOffline ? 'Save on phone' : 'Save Invoice'}
         </button>
       </div>
 

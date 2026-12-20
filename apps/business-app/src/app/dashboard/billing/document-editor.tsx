@@ -1,4 +1,5 @@
 'use client';
+import { useBillDraft } from './use-bill-draft';
 import { useState } from 'react';
 import { saveGstDocument } from './actions';
 import type { GstInvoiceAppearance } from '@business-os/database/gst-templates';
@@ -121,8 +122,34 @@ export function DocumentEditor({
     style: 'currency',
     currency: 'INR',
   });
+  const {
+    form: billForm,
+    submit: submitDraft,
+    offline: draftOffline,
+    message: draftMessage,
+    loading: draftLoading,
+  } = useBillDraft(
+    'purchase_bill',
+    !existing && !order && kind === 'purchase_bill',
+    { type, taxTreatment, reverseCharge, itcBlocked, partyState, place, lines },
+    (v) => {
+      setType(v.type);
+      setTaxTreatment(v.taxTreatment);
+      setReverseCharge(v.reverseCharge);
+      setItcBlocked(v.itcBlocked);
+      setPartyState(v.partyState);
+      setPlace(v.place);
+      setLines(v.lines);
+    },
+  );
   return (
-    <form action={saveGstDocument} className="space-y-6">
+    <form
+      ref={billForm}
+      onSubmit={submitDraft}
+      action={saveGstDocument}
+      className="space-y-6"
+    >
+      {draftMessage && <p role="status">{draftMessage}</p>}
       {existing && (
         <>
           <input type="hidden" name="id" value={existing.id} />
@@ -616,9 +643,11 @@ export function DocumentEditor({
         <div className="mt-6 flex flex-wrap items-center gap-4">
           <button
             type="submit"
+            disabled={draftLoading}
+            formNoValidate={draftOffline}
             className="rounded-xl bg-slate-900 px-6 py-3 font-semibold text-white hover:bg-slate-800"
           >
-            Save draft
+            {draftOffline ? 'Save on phone' : 'Save draft'}
           </button>
           <p className="text-xs text-slate-500">
             Documents receive a final number only on issuance. GST filing and

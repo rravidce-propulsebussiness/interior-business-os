@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   phoneRows,
   storeBoq,
+  storeBill,
   storeQuote,
   storeEstimate,
   syncEditors,
@@ -54,6 +55,33 @@ function device() {
   };
 }
 describe('encrypted Android editor queue', () => {
+  it('keeps edited invoice drafts local when Sync turns on', async () => {
+    const d = device();
+    await storeBill(
+      'a',
+      'sales_invoice',
+      { partyName: 'Example' },
+      { lines: [1] },
+    );
+    await storeBill(
+      'a',
+      'sales_invoice',
+      { partyName: 'Example' },
+      { lines: [2] },
+    );
+    await storeBill(
+      'b',
+      'purchase_bill',
+      { partyName: 'Supplier' },
+      { lines: [3] },
+    );
+    d.online();
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+    const rows = await phoneRows();
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.input.state).toEqual({ lines: [2] });
+  });
   it('coalesces a new BOQ and later autosaves before a single create', async () => {
     const d = device();
     const base = { title: 'Home', projectId: 'p' };

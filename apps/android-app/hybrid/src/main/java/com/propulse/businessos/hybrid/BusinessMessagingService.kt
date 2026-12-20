@@ -26,6 +26,7 @@ class BusinessMessagingService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val data = message.data
         val kind = data["kind"] ?: return
+        if(kind!="stop" && !PhoneSync.enabled(this))return
         if (kind !in setOf("call", "message", "stop")) return
         val expiry = data["expires"]?.toLongOrNull() ?: return
         val now = System.currentTimeMillis()

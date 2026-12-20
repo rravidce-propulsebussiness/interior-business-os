@@ -28,7 +28,8 @@ internal object SavedWebsite {
     private val staticPath=Regex("/_next/static/[a-zA-Z0-9_./%()@+~-]+[.](?:js|css|woff2?|svg|webp|png|jpg)")
     private val fontUrls=Regex("""url\(["']?([^"')]+\.woff2?)["']?\)""")
     private val keys=listOf("Content-Security-Policy","Referrer-Policy","Permissions-Policy","X-Content-Type-Options","Cross-Origin-Opener-Policy","Cross-Origin-Resource-Policy","X-Frame-Options")
-    fun connected(c:Context):Boolean {
+    fun connected(c:Context)=PhoneSync.enabled(c) && internet(c)
+    fun internet(c:Context):Boolean {
         val cm=c.getSystemService(ConnectivityManager::class.java)
         return cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)==true
     }
@@ -44,6 +45,7 @@ internal object SavedWebsite {
     private fun active(c:Context,scope:String)=scope.length==73&&ChatFiles.scope(c)==scope
     private data class Content(val body:ByteArray,val mime:String,val headers:Map<String,String>)
     private fun get(c:Context,u:Uri,html:Boolean,agent:String):Content {
+        PhoneSync.requireEnabled(c)
         require(if(html)page(c,u) else asset(c,u))
         val con=URL(c.getString(R.string.business_os_origin)+key(u)).openConnection() as HttpURLConnection
         try{
@@ -59,7 +61,8 @@ internal object SavedWebsite {
             val status=con.responseCode
             if(status!=200)throw NativeCallApi.Failure(status,"Page unavailable")
             val mime=con.contentType?.substringBefore(';')?.trim().orEmpty()
-            require(if(html)mime=="text/html" else mime.isNotEmpty() && mime!="text/html")
+            PhoneSync.requireEnabled(c)
+        require(if(html)mime=="text/html" else mime.isNotEmpty() && mime!="text/html")
             val bytes=con.inputStream.use { input->
                 val out=java.io.ByteArrayOutputStream()
                 val buffer=ByteArray(32768)
@@ -137,6 +140,9 @@ internal object SavedWebsite {
         if(!active(c,scope)||LocalWork.session(c)!=session||saved(c,scope,u)!=k)return
         save(c,k,result)
         editorReady(c,scope,u,html)
+        val base=c.getString(R.string.business_os_origin)
+        for(path in OfflineRoutes.documents(html))
+            SavedMedia.prefetch(c,Uri.parse(base+path),agent,scope)
         if(observe)rendered[k]=LocalWork.digest(OfflineRoutes.displayText(html))
         last[k]=now
         if(discover){
@@ -146,6 +152,14 @@ internal object SavedWebsite {
             }
         }
         } finally { pending.remove("save:$k") }
+    }
+    fun coverage(c:Context,scope:String):String {
+        val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
+        val roots=prefs.getStringSet("sync-roots:$scope",emptySet()).orEmpty()
+        if(roots.isEmpty())return "Turn on Sync once to prepare this phone."
+        val origin=c.getString(R.string.business_os_origin)
+        val count=roots.count { LocalWork.exists(c,saved(c,scope,Uri.parse(origin+it))) }
+        return "$count of ${roots.size} main pages saved. Chats and files download separately."
     }
     private val editorRoots=listOf("/dashboard","/dashboard/quotations","/dashboard/quotations/new","/dashboard/execution/boq")
     @Synchronized private fun editorReady(c:Context,scope:String,u:Uri,html:String){
@@ -215,7 +229,7 @@ internal object SavedWebsite {
         }
         if(scope.length!=73||!activeJob())return false
         ChatFiles.bind(c,scope)
-        if(!active(c,scope))return false
+        if(!active(c,scope)||!connected(c))return false
         runCatching { HybridSync.schedule(c) }
         val previous=runCatching { LocalWork.read(c,"website-state:$scope") }.getOrNull()?:JSONObject()
         val state=JSONObject()
@@ -241,6 +255,8 @@ internal object SavedWebsite {
             val href=module.getString("href")
             add(href,dirty||force)
             if(href=="/dashboard/finance"){
+                add("/dashboard/billing/new?kind=sales_invoice",dirty||force)
+                add("/dashboard/billing/new?kind=purchase_bill",dirty||force)
                 for(tab in listOf("invoices","expenses","payments","gst","salaries"))
                     add("/dashboard/finance?tab=$tab",dirty||force)
             }
@@ -292,6 +308,7 @@ internal object SavedWebsite {
             }
         }
         add("/dashboard",changed||force)
+        prefs.edit().putStringSet("sync-roots:$scope",paths.keys.filter { OfflineRoutes.isPrimary(it) }.toSet()).apply()
         for((path,refresh) in paths.entries.sortedBy { OfflineRoutes.priority(it.key) })
             if(path!=key(u))warm(c,Uri.parse(origin+path),scope,agent,refresh)
         val currentKey=saved(c,scope,u)
@@ -410,7 +427,16 @@ internal object SavedWebsite {
         response.data.close()
         active(c,scope)
     }.getOrDefault(false)
-    fun intercept(c:Context,r:WebResourceRequest,agent:String,forceSaved:Boolean=false):WebResourceResponse?{
+    fun intercept(c:Context,r:WebResourceRequest,agent:String,forceSaved:Boolean=false):WebResourceResponse? {
+        val paused=PhoneSync.paused(c)
+        if(!paused && ChatFiles.scope(c).isEmpty())return null
+        val response=localResponse(c,r,agent,forceSaved)
+        if(response!=null || !paused || r.url.scheme !in setOf("http","https"))return response
+        if(r.isForMainFrame)return WebResourceResponse("text/html","UTF-8",503,"Sync paused",
+            mapOf("Cache-Control" to "no-store"),"".byteInputStream())
+        return unavailable()
+    }
+    private fun localResponse(c:Context,r:WebResourceRequest,agent:String,forceSaved:Boolean=false):WebResourceResponse?{
         val u=r.url
         if(r.method!="GET"||!same(c,u))return null
         return runCatching {
