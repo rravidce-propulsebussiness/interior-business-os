@@ -328,7 +328,9 @@ export function WhatsAppAlerts() {
   // Android handles its one-time permission explanation natively. Do not
   // cover the entire dashboard with a duplicate full-screen warning; the
   // call setting remains available from WhatsApp Settings.
-  if (!inWhatsApp && setup.issue.toLowerCase().includes('full-screen calls')) return null;
+  const suppressFullScreenWarning =
+    !inWhatsApp && setup.issue.toLowerCase().includes('full-screen calls');
+  if (suppressFullScreenWarning) return null;
   if (!setup.issue) return null;
   return (
     <div
