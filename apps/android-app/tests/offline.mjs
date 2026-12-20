@@ -164,6 +164,8 @@ test('Next Flight 503 recovers through saved HTML instead of the React error pag
   const pending = p.window.fetch('/dashboard/projects?tab=overview&_rsc=abc', {
     headers: { RSC: '1' },
   });
+  await Promise.resolve();
+  await Promise.resolve();
   assert.deepEqual(p.destinations, [
     'https://sghomesinterior.in/dashboard/projects?tab=overview',
   ]);
