@@ -47,6 +47,11 @@ internal object OfflineRoutes {
             else -> name in filters && value.matches(values.first())
         }
 
+    /** Fall back to the authorized local workspace only for genuine offline
+     * navigation when no saved HTML page can render. */
+    fun nativeOfflineFallback(online:Boolean,savedPage:Boolean,validWorkspace:Boolean):Boolean =
+        !online && !savedPage && validWorkspace
+
     /** Download the most-used authorized modules before secondary pages.
      * Access is taken exclusively from the server-issued workspace menu. */
     fun priorityPages(menu:List<Pair<String,String>>):List<String> {
