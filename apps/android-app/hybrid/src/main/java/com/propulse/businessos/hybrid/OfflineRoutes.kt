@@ -51,7 +51,7 @@ internal object OfflineRoutes {
      * Access is taken exclusively from the server-issued workspace menu. */
     fun priorityPages(menu:List<Pair<String,String>>):List<String> {
         val names=listOf("Dashboard","Leads","Quotations","Projects","Finance","WhatsApp",
-            "Project Management","Construction BOQ","Interior BOQ")
+            "Project Management","BOQ & Estimating","Construction BOQ","Interior BOQ")
         return names.mapNotNull { name ->
             menu.firstOrNull { it.first.equals(name,ignoreCase=true) }?.second
         }.map(::resolve).filter { it.startsWith("/dashboard") }.distinct()
