@@ -67,17 +67,16 @@ export default async function DashboardLayout({
             key={`alerts-${context.organizationId}-${context.userId}`}
           />
         )}
-      <div
-        className="dashboard-visual-root"
-        data-editor-owner={
-          context ? context.userId + ':' + context.organizationId : undefined
-        }
-      >
-        {context && (
+      {context && (
+        <>
+          <span
+            hidden
+            data-editor-owner={context.userId + ':' + context.organizationId}
+          />
           <PhoneSync key={context.userId + ':' + context.organizationId} />
-        )}
-        {children}
-      </div>
+        </>
+      )}
+      <div className="dashboard-visual-root">{children}</div>
     </CompanyNavigationProvider>
   );
 }
