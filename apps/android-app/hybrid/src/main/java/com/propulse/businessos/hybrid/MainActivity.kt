@@ -425,7 +425,17 @@ class MainActivity : ComponentActivity() {
                 BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) else null
             val module = WorkspaceActivity.nextPage.getAndSet(null)
             val section = module ?: "/dashboard"
-            web.loadUrl(origin.toString() + (notification ?: section))
+            val destination = notification ?: section
+            if (OfflineRoutes.nativeOfflineFallback(
+                    SavedWebsite.connected(applicationContext),
+                    false,
+                    SavedWebsite.hasWorkspace(applicationContext)) &&
+                dashboard(Uri.parse(origin.toString() + destination))
+            ) {
+                startActivity(Intent(this, WorkspaceActivity::class.java)
+                    .putExtra("path", destination.substringBefore('?')))
+                finish()
+            } else web.loadUrl(origin.toString() + destination)
         }
     }
 
