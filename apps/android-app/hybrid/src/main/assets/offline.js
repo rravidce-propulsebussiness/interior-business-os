@@ -255,12 +255,34 @@
           throw error;
         });
       if (!flight || prefetch) return request;
-      // A connection can drop before Android reports it. Replace the failed
-      // Flight navigation with a document request that can use the phone copy.
-      return request.catch((error) => {
-        if (error?.name === 'TypeError') return savedDocument();
-        throw error;
-      });
+      // Some proxies return a 503/504 (or an HTML error document) rather than
+      // rejecting fetch when connectivity fails. Next cannot parse that as
+      // Flight data. Navigate to a saved document instead of rendering its
+      // generic error boundary. Never hide an authentication response.
+      return request.then(
+        (response) => {
+          const type = response.headers?.get?.('content-type') || '';
+          // Never substitute an offline page for an authentication redirect.
+          // A fetch to a protected route can follow a 302 to the login HTML.
+          const redirectedToLogin =
+            response.redirected &&
+            typeof response.url === 'string' &&
+            /^\/(?:login|client\/login|auth\/)/.test(
+              new URL(response.url, location.href).pathname,
+            );
+          if (
+            !redirectedToLogin &&
+            ([502, 503, 504].includes(response.status) ||
+              (response.ok && type.includes('text/html')))
+          )
+            return savedDocument();
+          return response;
+        },
+        (error) => {
+          if (error?.name === 'TypeError') return savedDocument();
+          throw error;
+        },
+      );
     };
     if (
       !bridge ||
