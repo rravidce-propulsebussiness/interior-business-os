@@ -244,6 +244,7 @@ class MainActivity : ComponentActivity() {
                             val printer=getSystemService(android.print.PrintManager::class.java)
                             printer.print("Business OS",web.createPrintDocumentAdapter("Business OS"),null)
                         }
+                        else -> message.data?.takeIf { it.startsWith("{") }?.let { draftPrint.show(it,ChatFiles.scope(this)) }
                     }
                 }
             }
@@ -811,6 +812,7 @@ class MainActivity : ComponentActivity() {
         if (trusted(page) && page.path?.trimEnd('/')=="/dashboard/whatsapp")
             web.evaluateJavascript("window.dispatchEvent(new Event('business-phone-data-updated'));",null)
     }
+    private val draftPrint by lazy { DraftPrint(this) }
     private var identifying=false
     private var settingsOpen=false
     private fun publishSyncState(){
@@ -1506,6 +1508,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        draftPrint.close()
         cancelNativeGoogleSignIn()
         nativeGoogleScope.cancel()
         microphoneRequest?.deny()

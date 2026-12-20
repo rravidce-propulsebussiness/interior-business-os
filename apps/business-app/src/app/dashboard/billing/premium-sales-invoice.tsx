@@ -1,4 +1,5 @@
 'use client';
+import { DraftPdf } from '../draft-pdf';
 import { useBillDraft } from './use-bill-draft';
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
@@ -1181,6 +1182,28 @@ export function PremiumSalesInvoice({
               </button>
             </div>
             {invoicePreview}
+            <DraftPdf
+              title="Sales invoice estimate"
+              rows={() => [
+                ['Business', profile.legalName],
+                ['Customer', partyName],
+                ['Date', date],
+                ...lines.map((line): [string, string] => [
+                  line.description,
+                  line.quantity +
+                    ' × ' +
+                    money(line.unitPrice) +
+                    ' · ' +
+                    money(currencyTotal(line)),
+                ]),
+                ['Value', money(amounts.taxable)],
+                ['CGST', money(amounts.cgst)],
+                ['SGST', money(amounts.sgst)],
+                ['IGST', money(amounts.igst)],
+                ['Estimated total', money(amounts.grand)],
+                ['Status', 'Unissued. No payment recorded.'],
+              ]}
+            />
             <p className="psi-hint">
               This is a local preview only. Save Invoice to issue the official
               numbered document.

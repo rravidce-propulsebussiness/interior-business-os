@@ -1,4 +1,5 @@
 'use client';
+import { DraftPdf } from '../draft-pdf';
 
 import { structuralMeasurementWarnings } from './boq-structural-checks';
 
@@ -2089,9 +2090,39 @@ function BoqEditor({
       />
     );
   }
+  const draftPdf = !calculating && detailedPricingLines.length > 0 && (
+    <DraftPdf
+      title={title || 'Bill of quantities'}
+      rows={() => [
+        ['Project', activeProject?.name ?? 'Not linked'],
+        ['Quotation', currentQuote?.label ?? '—'],
+        ...detailedPricingLines.map((r): [string, string] => [
+          r.stage + ' · ' + r.work,
+          r.name +
+            ' · ' +
+            r.quantity.toLocaleString('en-IN', { maximumFractionDigits: 4 }) +
+            ' ' +
+            r.unit +
+            (canViewCost ? ' × ' + money(r.rate) : ''),
+        ]),
+        ...(canViewCost
+          ? ([
+              ['Materials', money(materialOnlyCost)],
+              ['Labour', money(labourCost)],
+              ['Provisional estimate', money(materialCost)],
+              [
+                'Review',
+                'Check incomplete measurements and unpriced items before use.',
+              ],
+            ] as [string, string][])
+          : []),
+      ]}
+    />
+  );
   if (screen === 'view') {
     return (
       <main className="erp-page manual-boq boq-readonly boq-view-detail">
+        {draftPdf}
         <div className="boq-view-back">
           <button
             type="button"
@@ -2464,6 +2495,7 @@ function BoqEditor({
               </button>
             ))}
           </div>
+          {draftPdf}
           {canViewCost && canEdit && (
             <Link
               className="erp-button"
