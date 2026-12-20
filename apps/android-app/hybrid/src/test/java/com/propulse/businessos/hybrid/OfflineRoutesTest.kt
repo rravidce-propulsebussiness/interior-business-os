@@ -58,6 +58,12 @@ class OfflineRoutesTest {
         assertFalse(OfflineRoutes.priorityPages(links).contains("/dashboard/settings"))
         assertEquals(emptyList<String>(), OfflineRoutes.priorityPages(emptyList()))
     }
+    @Test fun offlineFallbackRequiresCurrentSavedWorkspace() {
+        assertTrue(OfflineRoutes.nativeOfflineFallback(false,false,true))
+        assertFalse(OfflineRoutes.nativeOfflineFallback(true,false,true))
+        assertFalse(OfflineRoutes.nativeOfflineFallback(false,true,true))
+        assertFalse(OfflineRoutes.nativeOfflineFallback(false,false,false))
+    }
     @Test fun redirectsAndModuleSelection(){
         assertEquals("/dashboard/execution/cutlist", OfflineRoutes.resolve("/dashboard/execution/interior"))
         assertEquals("/dashboard/projects",OfflineRoutes.resolve("/dashboard/site-projects"))
