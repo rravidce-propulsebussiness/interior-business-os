@@ -42,6 +42,22 @@ class OfflineRoutesTest {
         assertEquals(OfflineRoutes.displayText(old),OfflineRoutes.displayText(same))
         assertNotEquals(OfflineRoutes.displayText(old),OfflineRoutes.displayText(same.replace("40","41")))
     }
+    @Test fun priorityOfflineModulesAreOrderedAndAuthorizationBound(){
+        val links=listOf(
+            "Finance" to "/dashboard/finance",
+            "Settings" to "/dashboard/settings",
+            "Projects" to "/dashboard/projects",
+            "Leads" to "/dashboard/crm/leads",
+            "WhatsApp" to "/dashboard/whatsapp",
+            "Quotations" to "/dashboard/quotations",
+            "Interior BOQ" to "/dashboard/execution/interior"
+        )
+        assertEquals(listOf("/dashboard/crm/leads", "/dashboard/quotations",
+            "/dashboard/projects", "/dashboard/finance", "/dashboard/whatsapp",
+            "/dashboard/execution/cutlist"), OfflineRoutes.priorityPages(links))
+        assertFalse(OfflineRoutes.priorityPages(links).contains("/dashboard/settings"))
+        assertEquals(emptyList<String>(), OfflineRoutes.priorityPages(emptyList()))
+    }
     @Test fun redirectsAndModuleSelection(){
         assertEquals("/dashboard/execution/cutlist", OfflineRoutes.resolve("/dashboard/execution/interior"))
         assertEquals("/dashboard/projects",OfflineRoutes.resolve("/dashboard/site-projects"))
