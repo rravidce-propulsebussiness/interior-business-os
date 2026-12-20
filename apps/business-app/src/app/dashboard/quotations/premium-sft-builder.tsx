@@ -1,5 +1,11 @@
 'use client';
 
+import {
+  phoneOffline,
+  phoneRows,
+  storeEstimate,
+  hasPhone,
+} from '../phone-editor';
 import { isSavedConstructionPackage } from './construction-package-selection';
 import { refreshQuotationPackageSections } from './package-spec-refresh';
 import { quotedSteelSpecification } from '@business-os/core/construction-boq';
@@ -377,6 +383,44 @@ export function PremiumSftBuilder({
   // Switching package is an unsaved change even before any row is edited.
   const unsaved = dirty || changedPackage;
   const [savedVersion, setSavedVersion] = useState(version);
+  const [phoneCopy, setPhoneCopy] = useState(false);
+  useEffect(() => {
+    if (!hasPhone()) return;
+    let live = true;
+    void phoneRows()
+      .then((records) => {
+        const local = records.find(
+          (row) => row.key === revisionId && row.state !== 'done',
+        );
+        if (!live || !local) return;
+        const value = (local.estimate ??
+          (local.kind === 'sft' ? local.input.input : null)) as {
+          rows: Work[];
+          packageId?: string;
+          materialIds: string[];
+          slabThicknessIn?: string;
+          sections: Material[];
+        } | null;
+        if (
+          !value ||
+          value.packageId !== selectedPackageId ||
+          !Array.isArray(value.rows)
+        )
+          return;
+        setRows(value.rows);
+        setSections(value.sections);
+        setMaterialIds(value.materialIds);
+        setSlabThicknessIn(value.slabThicknessIn ?? '');
+        setPhoneCopy(true);
+        setSaved(false);
+        setDirty(false);
+        setMessage(local.error || 'Saved on this phone. Pending sync.');
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [revisionId, selectedPackageId]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- This effect synchronizes browser, server, or event state with the component.
     setSavedVersion(version);
@@ -418,32 +462,6 @@ export function PremiumSftBuilder({
           nonempty(s.brand),
       ),
   );
-  const estimate = (() => {
-    try {
-      return calculateSftEstimate(
-        {
-          rows,
-          materialIds,
-          packageId: selectedPackage?.id ?? null,
-          sections,
-        },
-        usedMaterials,
-      );
-    } catch {
-      return null;
-    }
-  })();
-  const total =
-    floors.reduce(
-      (sum, r) => sum + measured(r) * Number(r.ratePerSqft || 0),
-      0,
-    ) +
-    extras.reduce(
-      (sum, r) => sum + measured(r) * Number(r.ratePerSqft || 0),
-      0,
-    );
-  const area = floors.reduce((sum, r) => sum + measured(r), 0);
-  const displayedTotal = estimate ? Number(estimate.total) : total;
   const savePayload = {
     rows,
     materialIds,
@@ -464,6 +482,24 @@ export function PremiumSftBuilder({
         nonempty(s.allowanceValue),
     ),
   };
+  const estimate = (() => {
+    try {
+      return calculateSftEstimate(savePayload, usedMaterials);
+    } catch {
+      return null;
+    }
+  })();
+  const total =
+    floors.reduce(
+      (sum, r) => sum + measured(r) * Number(r.ratePerSqft || 0),
+      0,
+    ) +
+    extras.reduce(
+      (sum, r) => sum + measured(r) * Number(r.ratePerSqft || 0),
+      0,
+    );
+  const area = floors.reduce((sum, r) => sum + measured(r), 0);
+  const displayedTotal = estimate ? Number(estimate.total) : total;
   const parsedInput = sftEstimateInputSchema.safeParse(savePayload);
   const validationMessage = (() => {
     if (!parsedInput.success) {
@@ -688,6 +724,29 @@ export function PremiumSftBuilder({
     }
     startTransition(async () => {
       try {
+        if (phoneOffline() || phoneCopy || quoteNumber === 'Phone quotation') {
+          try {
+            await storeEstimate(
+              revisionId,
+              quoteNumber,
+              savedVersion,
+              savePayload,
+            );
+            setPhoneCopy(true);
+            setSaved(false);
+            setDirty(false);
+            setMessage(
+              'Saved on this phone. Open Quotations after sync to view the PDF.',
+            );
+          } catch (error) {
+            setMessage(
+              error instanceof Error
+                ? error.message
+                : 'Could not save this quotation on your phone.',
+            );
+          }
+          return;
+        }
         const response = await fetch(
           '/dashboard/quotations/' + revisionId + '/sft-save',
           {
@@ -1186,13 +1245,17 @@ export function PremiumSftBuilder({
             </p>
           </div>
         </div>
-        <QuotationPdfControls
-          revisionId={revisionId}
-          version={version}
-          quoteNumber={quoteNumber}
-          dirty={unsaved}
-          canShare={canSharePdf}
-        />
+        {phoneCopy || quoteNumber === 'Phone quotation' ? (
+          <p>PDF available after sync.</p>
+        ) : (
+          <QuotationPdfControls
+            revisionId={revisionId}
+            version={version}
+            quoteNumber={quoteNumber}
+            dirty={unsaved}
+            canShare={canSharePdf}
+          />
+        )}
       </section>
 
       <div

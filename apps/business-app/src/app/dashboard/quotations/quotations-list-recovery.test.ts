@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, it } from 'vitest';
+import { expectSource as expect } from '../source-test-expect';
 import { readFileSync } from 'node:fs';
 const page = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8');
 

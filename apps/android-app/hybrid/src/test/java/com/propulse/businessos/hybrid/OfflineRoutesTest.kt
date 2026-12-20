@@ -75,4 +75,15 @@ class OfflineRoutesTest {
         assertEquals(setOf("/_next/static/chunks/main.js","/_next/static/chunks/base.css",
             "/_next/static/chunks/projects.js"),OfflineRoutes.assets(html))
     }
+    @Test fun offlineEditorSelectionRequiresValidIdentifiers(){
+        val boq="/dashboard/execution/boq"
+        val quote="/dashboard/quotations/new"
+        assertEquals(boq,OfflineRoutes.editorShell(boq,mapOf("open" to id,"mode" to "edit")))
+        assertEquals(boq,OfflineRoutes.editorShell("$boq/new",mapOf("project" to id)))
+        assertEquals(quote,OfflineRoutes.editorShell(quote,mapOf("lead" to id)))
+        assertNull(OfflineRoutes.editorShell(boq,mapOf("open" to "unknown")))
+        assertNull(OfflineRoutes.editorShell(boq,mapOf("open" to id,"mode" to "delete")))
+        assertNull(OfflineRoutes.editorShell(quote,mapOf("customer" to id)))
+        assertFalse(OfflineRoutes.filter("open",listOf(id,id)))
+    }
 }

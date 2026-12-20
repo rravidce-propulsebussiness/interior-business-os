@@ -1,3 +1,4 @@
+import { PhoneSync } from './phone-sync';
 import { WhatsAppAlerts } from './whatsapp-alerts';
 import type { ReactNode } from 'react';
 import { activeOrganization } from '@business-os/auth/server';
@@ -66,6 +67,15 @@ export default async function DashboardLayout({
             key={`alerts-${context.organizationId}-${context.userId}`}
           />
         )}
+      {context && (
+        <>
+          <span
+            hidden
+            data-editor-owner={context.userId + ':' + context.organizationId}
+          />
+          <PhoneSync key={context.userId + ':' + context.organizationId} />
+        </>
+      )}
       <div className="dashboard-visual-root">{children}</div>
     </CompanyNavigationProvider>
   );
