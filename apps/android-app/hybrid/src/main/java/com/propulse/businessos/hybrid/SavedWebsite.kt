@@ -366,6 +366,7 @@ internal object SavedWebsite {
         if(!active(c,scope) || LocalWork.session(c).isBlank())return false
         val snapshot=LocalWork.read(c,"snapshot")
         snapshot.optString("scope")==scope &&
+            snapshot.optString("session")==LocalWork.session(c) &&
             snapshot.optJSONArray("menu")!=null &&
             snapshot.optJSONObject("records")!=null
     }.getOrDefault(false)
