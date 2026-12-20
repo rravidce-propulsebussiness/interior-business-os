@@ -134,11 +134,16 @@ internal object SavedWebsite {
         } finally { pending.remove("save:$k") }
     }
     private val warmer=Executors.newSingleThreadExecutor()
-    private fun warm(c:Context,target:Uri,scope:String,agent:String,force:Boolean=false,discover:Boolean=true){
+    // First download the visible modules using a small parallel pool. Secondary
+    // filters and details must not block all core modules on a slow endpoint.
+    private val coreWarmer=Executors.newFixedThreadPool(2)
+    private fun warm(c:Context,target:Uri,scope:String,agent:String,force:Boolean=false,
+                     discover:Boolean=true,priority:Boolean=false){
         if(!page(c,target))return
         val k=saved(c,scope,target)
         if(!pending.add("warm:$k"))return
-        warmer.execute {
+        val worker=if(priority)coreWarmer else warmer
+        worker.execute {
             try {
                 if(!active(c,scope)||!connected(c)||k!=saved(c,scope,target))return@execute
                 if(force)last.remove(k)
@@ -246,7 +251,17 @@ internal object SavedWebsite {
         if(before!=null && before!=rendered[currentKey])changed=true
         if(!activeJob()||!active(c,scope))return false
         add("/dashboard",changed||force)
-        for((path,refresh) in paths)if(path!=key(u))warm(c,Uri.parse(origin+path),scope,agent,refresh)
+        val authorized=(0 until menu.length()).map { i ->
+            val item=menu.getJSONObject(i)
+            item.getString("label") to item.getString("href")
+        }
+        val prioritized=OfflineRoutes.priorityPages(authorized).toSet()
+        // Cache the user's accessible top-level modules before optional tabs and
+        // detail pages, even on the first sign-in without a previous snapshot.
+        for(path in prioritized)if(path!=key(u) && paths.containsKey(path))
+            warm(c,Uri.parse(origin+path),scope,agent,paths[path]==true,priority=true)
+        for((path,refresh) in paths)if(path!=key(u) && path !in prioritized)
+            warm(c,Uri.parse(origin+path),scope,agent,refresh)
         return changed
     }
     fun update(c:Context,u:Uri,agent:String,activeJob:()->Boolean,done:(Boolean)->Unit){
