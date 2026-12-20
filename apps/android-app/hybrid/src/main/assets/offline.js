@@ -262,9 +262,18 @@
       return request.then(
         (response) => {
           const type = response.headers?.get?.('content-type') || '';
+          // Never substitute an offline page for an authentication redirect.
+          // A fetch to a protected route can follow a 302 to the login HTML.
+          const redirectedToLogin =
+            response.redirected &&
+            typeof response.url === 'string' &&
+            /^\/(?:login|client\/login|auth\/)/.test(
+              new URL(response.url, location.href).pathname,
+            );
           if (
-            [502, 503, 504].includes(response.status) ||
-            (response.ok && type.includes('text/html'))
+            !redirectedToLogin &&
+            ([502, 503, 504].includes(response.status) ||
+              (response.ok && type.includes('text/html')))
           ) return savedDocument();
           return response;
         },
