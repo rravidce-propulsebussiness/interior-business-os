@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 // Exercise the actual stateful client with all network/media calls isolated.
 // No account, Supabase project, notification or real call is used.
 let javascript = '';
+let alertsJavascript = '';
 const style = readFileSync(
   resolve('apps/business-app/src/app/dashboard/whatsapp/call-view.css'),
   'utf8',
@@ -48,7 +49,168 @@ createRoot(document.getElementById('root')).render(<Harness/>);`,
     define: { 'process.env.NODE_ENV': '"production"' },
   });
   javascript = bundle.outputFiles[0]!.text;
+  const alertsBundle = await build({
+    stdin: {
+      contents: `import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { WhatsAppAlerts } from './apps/business-app/src/app/dashboard/whatsapp-alerts';
+createRoot(document.getElementById('root')).render(<WhatsAppAlerts/>);`,
+      resolveDir: process.cwd(),
+      loader: 'tsx',
+    },
+    bundle: true,
+    write: false,
+    format: 'iife',
+    platform: 'browser',
+    jsx: 'automatic',
+    alias: { '@': resolve('apps/business-app/src') },
+    plugins: [
+      {
+        name: 'isolated-dashboard-path',
+        setup(plugin) {
+          plugin.onResolve({ filter: /^next\/navigation$/ }, () => ({
+            path: 'navigation',
+            namespace: 'calling-fixture',
+          }));
+          plugin.onLoad({ filter: /.*/, namespace: 'calling-fixture' }, () => ({
+            contents: `export const usePathname = () => '/dashboard';`,
+            loader: 'js',
+          }));
+        },
+      },
+    ],
+    define: { 'process.env.NODE_ENV': '"production"' },
+  });
+  alertsJavascript = alertsBundle.outputFiles[0]!.text;
 });
+
+type NotificationCapabilities = {
+  fullScreenAllowed: boolean;
+  callChannelHighImportance: boolean;
+  notificationsAllowed: boolean;
+  callChannelSoundEnabled: boolean;
+  warning: string;
+  notificationSettingsLabel: string;
+};
+type NativeFixture = {
+  capabilities: NotificationCapabilities;
+  actions: string[];
+};
+type NativeWindow = Window & {
+  notificationFixture: NativeFixture;
+};
+const readyCapabilities: NotificationCapabilities = {
+  fullScreenAllowed: true,
+  callChannelHighImportance: true,
+  notificationsAllowed: true,
+  callChannelSoundEnabled: true,
+  warning: '',
+  notificationSettingsLabel: 'Call notification settings',
+};
+const fullScreenWarning =
+  'Allow full-screen calls to see incoming calls on the lock screen.';
+const fullScreenBlocked: NotificationCapabilities = {
+  ...readyCapabilities,
+  fullScreenAllowed: false,
+  warning: fullScreenWarning,
+  notificationSettingsLabel: 'Enable full-screen calls',
+};
+const channelWarning =
+  'Turn on pop-up alerts for Incoming WhatsApp calls in Android settings.';
+const channelQuiet: NotificationCapabilities = {
+  ...readyCapabilities,
+  callChannelHighImportance: false,
+  warning: channelWarning,
+};
+
+async function mockAndroid(page: Page, capabilities: NotificationCapabilities) {
+  await page.addInitScript((initialCapabilities) => {
+    const scope = window as unknown as Window & {
+      notificationFixture: {
+        capabilities: typeof initialCapabilities;
+        actions: string[];
+      };
+      BusinessOSAndroid: {
+        postMessage(message: string): void;
+        onmessage: ((event: MessageEvent<string>) => void) | null;
+      };
+    };
+    scope.notificationFixture = {
+      capabilities: initialCapabilities,
+      actions: [],
+    };
+    scope.BusinessOSAndroid = {
+      onmessage: null,
+      postMessage(message) {
+        const request = JSON.parse(message) as { id: string; action: string };
+        const fixture = scope.notificationFixture;
+        fixture.actions.push(request.action);
+        let result: Record<string, unknown>;
+        if (request.action === 'notification_capabilities') {
+          // Local-only capability refresh must not overwrite subscription state.
+          result = { ...fixture.capabilities };
+        } else if (
+          [
+            'notification_status',
+            'notification_prepare',
+            'notification_enable',
+          ].includes(request.action)
+        ) {
+          result = {
+            configured: true,
+            subscribed: true,
+            ...fixture.capabilities,
+          };
+        } else if (request.action === 'notification_settings') {
+          // Opening Android settings does not grant anything.
+          result = { opened: true };
+        } else if (request.action === 'native_call_status') {
+          result = { phase: 'idle', muted: false, speaker: false };
+        } else {
+          result = {
+            error: `Unexpected mock Android action: ${request.action}`,
+          };
+        }
+        queueMicrotask(() =>
+          scope.BusinessOSAndroid.onmessage?.(
+            new MessageEvent('message', {
+              data: JSON.stringify({ id: request.id, ...result }),
+            }),
+          ),
+        );
+      },
+    };
+  }, capabilities);
+}
+
+async function nativeActionCount(page: Page, action: string) {
+  return page.evaluate(
+    (expected) =>
+      (window as unknown as NativeWindow).notificationFixture.actions.filter(
+        (actual) => actual === expected,
+      ).length,
+    action,
+  );
+}
+
+async function returnFromNotificationSettings(
+  page: Page,
+  capabilities?: NotificationCapabilities,
+) {
+  const previousReads = await nativeActionCount(
+    page,
+    'notification_capabilities',
+  );
+  await page.evaluate((next) => {
+    if (next)
+      (window as unknown as NativeWindow).notificationFixture.capabilities =
+        next;
+    window.dispatchEvent(new Event('android-notification-settings-returned'));
+  }, capabilities);
+  await expect
+    .poll(() => nativeActionCount(page, 'notification_capabilities'))
+    .toBeGreaterThan(previousReads);
+}
 
 type MockState = {
   ready: boolean;
@@ -68,6 +230,7 @@ async function open(
   gate?: Promise<void>,
   incoming = false,
   claimGate?: Promise<void>,
+  nativeCapabilities?: NotificationCapabilities,
 ) {
   const state: MockState = {
     ready: initialReady,
@@ -80,6 +243,7 @@ async function open(
     ...(claimGate ? { claimGate } : {}),
     ...(gate ? { prepareGate: gate } : {}),
   };
+  if (nativeCapabilities) await mockAndroid(page, nativeCapabilities);
   await page.addInitScript(() => {
     const scope = window as unknown as {
       mediaRequests: number;
@@ -170,7 +334,9 @@ async function open(
           state: state.ready ? 'ready' : 'permission_pending',
           permission: {},
         };
-      } else if (url.pathname.endsWith('/push')) result = { configured: false };
+      } else if (url.pathname.endsWith('/android-push'))
+        result = { configured: true };
+      else if (url.pathname.endsWith('/push')) result = { configured: false };
     } else {
       const body = route.request().postDataJSON();
       if (body.action === 'prepare') {
@@ -381,4 +547,247 @@ test('cancelling while an incoming answer is being claimed never accepts a late 
       () => (window as unknown as { mediaRequests: number }).mediaRequests,
     ),
   ).toBe(0);
+});
+
+test('subscribed Android Calls settings retain the full-screen warning until permission is confirmed', async ({
+  page,
+}) => {
+  await open(page, true, undefined, false, undefined, fullScreenBlocked);
+  await page.getByRole('button', { name: 'Open settings tab' }).click();
+  await expect(
+    page.getByText(fullScreenWarning, { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Disable alerts', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Enable alerts', exact: true }),
+  ).toHaveCount(0);
+  expect(await nativeActionCount(page, 'notification_settings')).toBe(0);
+
+  await page
+    .getByRole('button', { name: 'Enable full-screen calls', exact: true })
+    .click();
+  expect(await nativeActionCount(page, 'notification_settings')).toBe(1);
+  expect(await nativeActionCount(page, 'notification_enable')).toBe(0);
+  await expect(
+    page.getByText(fullScreenWarning, { exact: true }),
+  ).toBeVisible();
+
+  await returnFromNotificationSettings(page);
+  await expect(
+    page.getByText(fullScreenWarning, { exact: true }),
+  ).toBeVisible();
+  await returnFromNotificationSettings(page, readyCapabilities);
+  await expect(page.getByText(fullScreenWarning, { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole('button', { name: 'Disable alerts', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Enable alerts', exact: true }),
+  ).toHaveCount(0);
+});
+
+test('Android Calls settings expose a reduced channel importance without re-enabling the subscription', async ({
+  page,
+}) => {
+  await open(page, true, undefined, false, undefined, channelQuiet);
+  await page.getByRole('button', { name: 'Open settings tab' }).click();
+  await expect(page.getByText(channelWarning, { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Enable full-screen calls', exact: true }),
+  ).toHaveCount(0);
+  expect(await nativeActionCount(page, 'notification_settings')).toBe(0);
+  await page
+    .getByRole('button', { name: 'Call notification settings', exact: true })
+    .click();
+  expect(await nativeActionCount(page, 'notification_settings')).toBe(1);
+  expect(await nativeActionCount(page, 'notification_enable')).toBe(0);
+  await expect(page.getByText(channelWarning, { exact: true })).toBeVisible();
+  await returnFromNotificationSettings(page, readyCapabilities);
+  await expect(page.getByText(channelWarning, { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Disable alerts', exact: true }),
+  ).toBeVisible();
+});
+
+test('revoking Android notifications changes readiness without discarding the subscription', async ({
+  page,
+}) => {
+  await open(page, true, undefined, false, undefined, readyCapabilities);
+  await page.getByRole('button', { name: 'Open settings tab' }).click();
+  await expect(
+    page.getByText('Enabled on this device', { exact: true }),
+  ).toBeVisible();
+  const blockedWarning =
+    'Allow notifications in Android settings to receive incoming calls.';
+  await returnFromNotificationSettings(page, {
+    ...readyCapabilities,
+    notificationsAllowed: false,
+    warning: blockedWarning,
+    notificationSettingsLabel: 'Enable notifications',
+  });
+  await expect(
+    page.getByText('Alerts blocked in Android settings', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Enabled on this device', { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Disable alerts', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Enable alerts', exact: true }),
+  ).toHaveCount(0);
+  expect(await nativeActionCount(page, 'notification_enable')).toBe(0);
+  expect(await nativeActionCount(page, 'notification_settings')).toBe(0);
+  await page
+    .getByRole('button', { name: 'Enable notifications', exact: true })
+    .click();
+  expect(await nativeActionCount(page, 'notification_settings')).toBe(1);
+  await expect(page.getByText(blockedWarning, { exact: true })).toBeVisible();
+  await returnFromNotificationSettings(page, readyCapabilities);
+  await expect(
+    page.getByText('Enabled on this device', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText('Alerts blocked in Android settings', { exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByText(blockedWarning, { exact: true })).toHaveCount(0);
+  expect(await nativeActionCount(page, 'notification_enable')).toBe(0);
+});
+
+test('browser Calls settings retain web notification setup without Android settings actions', async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Open settings tab' }).click();
+  await expect(
+    page.getByText('Web Push needs to be configured on the server.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Enable alerts', exact: true }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole('button', { name: 'Enable full-screen calls', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', {
+      name: 'Call notification settings',
+      exact: true,
+    }),
+  ).toHaveCount(0);
+});
+
+async function openAlerts(page: Page, capabilities?: NotificationCapabilities) {
+  if (capabilities) await mockAndroid(page, capabilities);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'mediaDevices', {
+      value: {
+        getUserMedia: async () => {
+          throw new Error('Notification readiness must not request media.');
+        },
+      },
+    });
+    Object.defineProperty(window, 'AudioContext', { value: undefined });
+    Object.defineProperty(window, 'webkitAudioContext', { value: undefined });
+  });
+  let incomingChecks = 0;
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname !== 'calls.test') return route.abort();
+    if (url.pathname === '/fixture.js')
+      return route.fulfill({
+        contentType: 'text/javascript',
+        body: alertsJavascript,
+      });
+    if (url.pathname === '/')
+      return route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><html><body><div id="root"></div><script src="/fixture.js"></script></body></html>',
+      });
+    if (
+      url.pathname === '/api/whatsapp/calling/incoming' &&
+      route.request().method() === 'GET'
+    ) {
+      incomingChecks++;
+      return route.fulfill({
+        contentType: 'application/json',
+        body: '{"call":null}',
+      });
+    }
+    return route.abort();
+  });
+  await page.goto('/');
+  await expect.poll(() => incomingChecks).toBeGreaterThan(0);
+}
+
+test('dashboard alert targets full-screen settings and only clears after local permission refresh', async ({
+  page,
+}) => {
+  await openAlerts(page, fullScreenBlocked);
+  await expect(page.getByRole('status')).toContainText(fullScreenWarning);
+  await expect(
+    page.getByRole('button', { name: 'Enable alerts', exact: true }),
+  ).toHaveCount(0);
+  expect(await nativeActionCount(page, 'notification_settings')).toBe(0);
+  await page
+    .getByRole('button', { name: 'Enable full-screen calls', exact: true })
+    .click();
+  expect(await nativeActionCount(page, 'notification_settings')).toBe(1);
+  expect(await nativeActionCount(page, 'notification_enable')).toBe(0);
+  await expect(page.getByRole('status')).toContainText(fullScreenWarning);
+
+  await returnFromNotificationSettings(page);
+  await expect(page.getByRole('status')).toContainText(fullScreenWarning);
+  await returnFromNotificationSettings(page, readyCapabilities);
+  await expect(page.getByRole('status')).toHaveCount(0);
+  expect(await nativeActionCount(page, 'notification_enable')).toBe(0);
+});
+
+test('dashboard android-enabled event rechecks capability warning instead of hiding it', async ({
+  page,
+}) => {
+  await openAlerts(page, channelQuiet);
+  await expect(page.getByRole('status')).toContainText(channelWarning);
+  await expect(
+    page.getByRole('button', {
+      name: 'Call notification settings',
+      exact: true,
+    }),
+  ).toBeVisible();
+  const previousReads = await nativeActionCount(page, 'notification_status');
+  await page.evaluate(() => window.dispatchEvent(new Event('android-enabled')));
+  await expect
+    .poll(() => nativeActionCount(page, 'notification_status'))
+    .toBeGreaterThan(previousReads);
+  await expect(page.getByRole('status')).toContainText(channelWarning);
+  await expect(
+    page.getByRole('button', { name: 'Enable alerts', exact: true }),
+  ).toHaveCount(0);
+  expect(await nativeActionCount(page, 'notification_settings')).toBe(0);
+});
+
+test('dashboard without Android bridge does not display Android readiness warnings', async ({
+  page,
+}) => {
+  await openAlerts(page);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('android-notification-settings-returned'));
+    window.dispatchEvent(new Event('android-enabled'));
+  });
+  await expect(page.getByRole('status')).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Enable full-screen calls', exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('button', {
+      name: 'Call notification settings',
+      exact: true,
+    }),
+  ).toHaveCount(0);
 });

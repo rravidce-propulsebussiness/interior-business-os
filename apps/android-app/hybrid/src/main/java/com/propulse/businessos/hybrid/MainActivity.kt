@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
     private var microphoneRequest: PermissionRequest? = null
     private var pendingDownload: String? = null
     private var notificationPermissionReply: ((Boolean) -> Unit)? = null
+    private var notificationSettingsPage: String? = null
     private var callPermissionReply: ((Boolean) -> Unit)? = null
     private var providerStarting = false
     private val nativeGoogleScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -790,6 +791,21 @@ class MainActivity : ComponentActivity() {
         stopRing()
         super.onPause()
     }
+    override fun onResume() {
+        super.onResume()
+        val settingsPage = notificationSettingsPage ?: return
+        notificationSettingsPage = null
+        if (!::web.isInitialized) return
+        // Re-read capabilities after the user returns. Opening Android settings
+        // is not evidence that permission was granted, and never re-subscribes.
+        web.post {
+            val page = Uri.parse(web.url.orEmpty())
+            if (!isFinishing && !isDestroyed && web.url == settingsPage && trusted(page) && dashboard(page) &&
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                web.evaluateJavascript("window.dispatchEvent(new Event('android-notification-settings-returned'));", null)
+            }
+        }
+    }
 
     private fun dashboard(page: Uri): Boolean =
         page.path == "/dashboard" || page.path?.startsWith("/dashboard/") == true
@@ -911,10 +927,20 @@ class MainActivity : ComponentActivity() {
             respond(JSONObject().put("error", "Open the signed-in dashboard"))
             return
         }
+        fun respondNotifications(result: JSONObject) = respond(CallNotificationSettings.metadata(this, result))
+        if (action == "notification_capabilities") {
+            respondNotifications(JSONObject())
+            return
+        }
         if (action == "notification_settings") {
-            openIntent(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
-            respond(JSONObject())
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                respondNotifications(JSONObject().put("error", "Open Business OS before changing call notifications."))
+                return
+            }
+            if (CallNotificationSettings.open(this)) {
+                notificationSettingsPage = page.toString()
+                respondNotifications(JSONObject())
+            } else respondNotifications(JSONObject().put("error", "Open Business OS notification settings on your phone."))
             return
         }
         if (action !in setOf("notification_prepare", "notification_status", "notification_enable", "notification_disable")) {
@@ -925,24 +951,23 @@ class MainActivity : ComponentActivity() {
         if (FirebaseApp.getApps(this).isEmpty()) {
             @Suppress("DEPRECATION")
             val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
-            respond(JSONObject().put("nativeConfigured", false).put("subscribed", false)
+            respondNotifications(JSONObject().put("nativeConfigured", false).put("subscribed", false)
                 .put("error", "Notifications could not start in Business OS $version. Close and reopen the app, then retry."))
             return
         }
         val prefs = getSharedPreferences("alerts", MODE_PRIVATE)
-        val manager = getSystemService(android.app.NotificationManager::class.java)
-        val notificationsAllowed = manager.areNotificationsEnabled()
+        val notificationsAllowed = CallNotificationSettings.status(this).notificationsAllowed
         val setup = action == "notification_prepare"
         val enabling = action == "notification_enable" || setup
         if (setup && !prefs.getBoolean("enabled", false) && prefs.getBoolean("asked", false)) {
-            respond(JSONObject().put("configured", true).put("subscribed", false))
+            respondNotifications(JSONObject().put("configured", true).put("subscribed", false))
             return
         }
         fun register() {
             FirebaseMessaging.getInstance().isAutoInitEnabled = true
             FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
                 if (!task.isSuccessful) {
-                    respond(JSONObject().put("error", "Firebase registration failed"))
+                    respondNotifications(JSONObject().put("error", "Firebase registration failed"))
                     return@addOnCompleteListener
                 }
                 val token = task.result
@@ -993,32 +1018,29 @@ class MainActivity : ComponentActivity() {
                             disableLocalAlerts()
                             prefs.edit().putBoolean("asked", true).apply()
                         } else if (result.optBoolean("subscribed")) {
-                            val channel = manager.getNotificationChannel(BusinessMessagingService.CALLS)
-                            if (channel == null || channel.sound == null || channel.importance < android.app.NotificationManager.IMPORTANCE_DEFAULT)
-                                result.put("warning", "Turn on sound for Incoming WhatsApp calls in Android settings.")
                             prefs.edit().putBoolean("enabled", true).putString("registered_token", token).apply()
                         }
-                        respond(result)
+                        respondNotifications(result)
                     }
                 }.start()
             }
         }
         if (action == "notification_status" && (!notificationsAllowed || !prefs.getBoolean("enabled", false))) {
-            respond(JSONObject().put("configured", true).put("subscribed", false))
+            respondNotifications(JSONObject().put("configured", true).put("subscribed", false))
         } else if (enabling && Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             if (notificationPermissionReply != null) {
-                respond(JSONObject().put("error", "Notification permission request in progress"))
+                respondNotifications(JSONObject().put("error", "Notification permission request in progress"))
                 return
             }
             prefs.edit().putBoolean("asked", true).apply()
             notificationPermissionReply = { granted ->
                 if (granted && web.url == page.toString()) register()
-                else respond(JSONObject().put("error", "Allow notifications in Android settings and retry"))
+                else respondNotifications(JSONObject().put("error", "Allow notifications in Android settings and retry"))
             }
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
         } else if (enabling && !notificationsAllowed) {
-            respond(JSONObject().put("error", "Allow notifications in Android settings and retry"))
+            respondNotifications(JSONObject().put("error", "Allow notifications in Android settings and retry"))
         } else register()
     }
 

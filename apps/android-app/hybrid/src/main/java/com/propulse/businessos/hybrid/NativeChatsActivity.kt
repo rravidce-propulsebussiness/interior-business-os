@@ -51,6 +51,7 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
     private var live = false
     private var owner = ""
     private var sending = false
+    private var notificationSettingsOpened = false
     @Volatile private var visible = false
     private var rendered = ""
     private var cacheScope = ""
@@ -111,12 +112,8 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
         top.addView(button("⋮") {
             android.app.AlertDialog.Builder(this).setItems(arrayOf("Refresh","Call notifications","Business tools")){_,option->
                 if(option==0)load() else if (option == 1) {
-                    val settings = if (android.os.Build.VERSION.SDK_INT >= 34 && !IncomingCallActivity.fullScreenAllowed(this))
-                        Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
-                            android.net.Uri.parse("package:$packageName"))
-                    else Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
-                    runCatching { startActivity(settings) }.onFailure { toast("Open call notifications in Android settings") }
+                    notificationSettingsOpened = CallNotificationSettings.open(this)
+                    if (!notificationSettingsOpened) toast("Open call notifications in Android settings")
                 } else {
                     val path="/dashboard/whatsapp?tab=chats&connectionId=$connection"
                     startActivity(Intent(this,MainActivity::class.java).putExtra("return_to_inbox",true).putExtra("notification_path",path))
@@ -466,6 +463,11 @@ class NativeChatsActivity : androidx.activity.ComponentActivity() {
     override fun onResume() {
         super.onResume()
         visible=true
+        if (notificationSettingsOpened) {
+            notificationSettingsOpened=false
+            val warning=CallNotificationSettings.status(this).warning
+            toast(warning.ifBlank { "Call notification settings are ready. Android controls how incoming calls appear." })
+        }
         ReplyPump.notifyChat={main.post{if(visible&&!isDestroyed)load()}}
         if(owner.isNotEmpty() && owner!=ChatFiles.scope(this) && !sending)open(recipient) else {refreshPending();load()}
     }

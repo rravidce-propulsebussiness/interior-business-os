@@ -42,6 +42,16 @@ Set `ANDROID_HYBRID_SHA256_FINGERPRINTS` to the hybrid APK or Play app-signing c
 
 Version 1.0.14 selects Auth Tab by browser capability before checking Android's supported-links setting. It prefers the default browser when supported, then checks other installed Custom Tabs providers. Auth Tab verifies the HTTPS domain association in the browser and returns the authorization result directly to the Activity; it does not depend on Android routing an App Link. The legacy Custom Tab flow still requires supported links on Android 12 and newer. A failed Auth Tab verification does not grant a session or silently switch to that legacy flow. PKCE and the exact callback origin, path and pending-flow checks apply to both paths.
 
+### Incoming call alerts (1.0.17)
+
+Incoming calls use one unsilenced, high-importance notification for both the ringing foreground service and its notification fallback. Android owns ringtone and vibration playback; there is no second background ringtone player. Repeated delivery keeps the original call deadline, and Answer, Decline, remote termination or expiry removes the ringing notification. The previous service notification used `setSilent(true)`, which also suppresses heads-up and full-screen presentation.
+
+The main app's alert notice and WhatsApp Settings show the current Android presentation requirements separately from the server push subscription. **Enable full-screen calls** opens Android's app-specific special-access page when needed. Blocked notifications and reduced call-channel importance open their corresponding settings. Returning reads the actual local capabilities again; opening settings never grants access, re-enables alerts, or changes the user's channel choices. The native chat menu uses the same settings flow.
+
+With the required access and high-importance call channel, Android normally opens the incoming screen while locked or screen-off, and shows a heads-up call alert while the phone is in use. DND and device notification settings still apply. Validate both states on the release device; automated notification-object and service-lifecycle tests cannot verify an OEM's SystemUI rendering.
+
+References: [Android full-screen intent limits](https://source.android.com/docs/core/permissions/fsi-limits) and [NotificationCompat.Builder.setSilent](<https://developer.android.com/reference/androidx/core/app/NotificationCompat.Builder#setSilent(boolean)>).
+
 ### Native call screens (1.0.16)
 
 Incoming, outgoing and active native calls use a dedicated caller screen with a large default avatar, caller name, status or connected duration, and mute/speaker/end controls. Incoming notification actions open the native answer/decline screen; microphone access begins only after Answer and the existing authorized offer checks. Android decides whether an incoming call may appear over the lock screen. When full-screen call access is unavailable, the actionable notification still opens the same screen. The native chat menu provides Call notifications settings.

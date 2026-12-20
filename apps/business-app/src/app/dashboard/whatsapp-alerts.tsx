@@ -1,6 +1,6 @@
 'use client';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { androidCommand, hasAndroidBridge } from '../../lib/android-bridge';
 import {
   playIncomingTone,
@@ -10,17 +10,33 @@ import {
 } from './whatsapp/alert-audio';
 
 type Incoming = { id: string; connection: string; remaining: number };
+type AlertSetup = {
+  issue: string;
+  subscribed: boolean;
+  settingsLabel: string;
+};
+function alertSetup(result: Record<string, unknown>): AlertSetup {
+  const subscribed = result.subscribed === true;
+  return {
+    subscribed,
+    settingsLabel: String(result.notificationSettingsLabel ?? 'Settings'),
+    issue:
+      result.configured === false
+        ? 'Android alerts are unavailable in this app version.'
+        : String(
+            result.warning ||
+              (subscribed ? '' : 'Android call and message alerts are off.'),
+          ),
+  };
+}
 async function prepare(enable: boolean) {
   try {
     const result = await androidCommand(
       enable ? 'notification_enable' : 'notification_prepare',
     );
-    if (result.configured === false)
-      return 'Install the Firebase-enabled Business OS APK.';
-    if (result.subscribed !== true)
-      return 'Android call and message alerts are off.';
-    window.dispatchEvent(new Event('android-alerts-ready'));
-    return String(result.warning ?? '');
+    if (result.subscribed === true)
+      window.dispatchEvent(new Event('android-alerts-ready'));
+    return alertSetup(result);
   } catch (error) {
     if (
       !enable &&
@@ -30,39 +46,85 @@ async function prepare(enable: boolean) {
       const status = await androidCommand('notification_status').catch(
         () => null,
       );
-      return status?.subscribed
-        ? ''
-        : 'Enable Android call and message alerts.';
+      return alertSetup(status ?? {});
     }
-    return error instanceof Error
-      ? error.message
-      : 'Check Android notifications.';
+    return {
+      subscribed: false,
+      settingsLabel: 'Settings',
+      issue:
+        error instanceof Error ? error.message : 'Check Android notifications.',
+    };
   }
 }
 
 export function WhatsAppAlerts() {
   const path = usePathname();
   const inWhatsApp = /\/dashboard\/whatsapp(?:\/|$)/.test(path ?? '');
-  const [issue, setIssue] = useState('');
+  const [setup, setSetup] = useState<AlertSetup>({
+    issue: '',
+    subscribed: false,
+    settingsLabel: 'Settings',
+  });
+  const request = useRef(0);
   const [call, setCall] = useState<Incoming | null>(null);
   const [muted, setMuted] = useState(false);
   const [pending, setPending] = useState(false);
   useEffect(() => {
     let live = true;
     const timer = window.setTimeout(() => {
-      if (hasAndroidBridge())
-        void prepare(false).then((message) => {
-          if (live) setIssue(message);
+      if (hasAndroidBridge()) {
+        const attempt = ++request.current;
+        void prepare(false).then((result) => {
+          if (live && attempt === request.current) setSetup(result);
         });
+      }
     }, 200);
-    const ready = () => setIssue('');
+    const ready = () => {
+      if (!hasAndroidBridge()) return;
+      const attempt = ++request.current;
+      void androidCommand('notification_status')
+        .then((result) => {
+          if (live && attempt === request.current) setSetup(alertSetup(result));
+        })
+        .catch(() => undefined);
+    };
+    const settingsReturned = () => {
+      if (!hasAndroidBridge()) return;
+      const attempt = ++request.current;
+      void androidCommand('notification_capabilities')
+        .then((result) => {
+          if (!live || attempt !== request.current) return;
+          setSetup((current) => ({
+            ...current,
+            settingsLabel: String(
+              result.notificationSettingsLabel ?? 'Settings',
+            ),
+            issue: String(
+              result.warning ||
+                (current.subscribed
+                  ? ''
+                  : 'Android call and message alerts are off.'),
+            ),
+          }));
+        })
+        .catch(ready);
+    };
     window.addEventListener('android-enabled', ready);
+    window.addEventListener(
+      'android-notification-settings-returned',
+      settingsReturned,
+    );
     window.addEventListener('pointerdown', unlockAudio);
     window.addEventListener('keydown', unlockAudio);
     return () => {
       live = false;
+      request.current += 1;
       window.clearTimeout(timer);
       window.removeEventListener('android-enabled', ready);
+      window.removeEventListener(
+        'android-notification-settings-returned',
+        settingsReturned,
+      );
       window.removeEventListener('pointerdown', unlockAudio);
       window.removeEventListener('keydown', unlockAudio);
     };
@@ -166,8 +228,10 @@ export function WhatsAppAlerts() {
     };
   }, [inWhatsApp]);
   async function retry() {
+    const attempt = ++request.current;
     setPending(true);
-    setIssue(await prepare(true));
+    const result = await prepare(true);
+    if (attempt === request.current) setSetup(result);
     setPending(false);
   }
   if (!inWhatsApp && call)
@@ -193,26 +257,36 @@ export function WhatsAppAlerts() {
         </a>
       </div>
     );
-  if (!issue) return null;
+  if (!setup.issue) return null;
   return (
     <div
       role="status"
       className="fixed inset-x-3 bottom-24 z-[9998] mx-auto flex max-w-md flex-wrap items-center gap-3 rounded-xl bg-stone-900 p-4 text-sm text-white shadow-xl"
     >
-      {issue}
-      <button disabled={pending} onClick={retry}>
-        {pending ? 'Connecting…' : 'Enable alerts'}
-      </button>
+      {setup.issue}
+      {!setup.subscribed && (
+        <button disabled={pending} onClick={retry}>
+          {pending ? 'Connecting…' : 'Enable alerts'}
+        </button>
+      )}
       <button
         onClick={() =>
           void androidCommand('notification_settings').catch(() =>
-            setIssue('Open Android settings → Business OS → Notifications.'),
+            setSetup((current) => ({
+              ...current,
+              issue:
+                'Open Business OS call notification settings on your phone.',
+            })),
           )
         }
       >
-        Settings
+        {setup.settingsLabel}
       </button>
-      <button onClick={() => setIssue('')}>Dismiss</button>
+      <button
+        onClick={() => setSetup((current) => ({ ...current, issue: '' }))}
+      >
+        Dismiss
+      </button>
     </div>
   );
 }
