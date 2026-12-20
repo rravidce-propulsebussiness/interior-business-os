@@ -274,7 +274,8 @@
             !redirectedToLogin &&
             ([502, 503, 504].includes(response.status) ||
               (response.ok && type.includes('text/html')))
-          ) return savedDocument();
+          )
+            return savedDocument();
           return response;
         },
         (error) => {
