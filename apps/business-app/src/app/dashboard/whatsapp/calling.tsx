@@ -12,6 +12,7 @@ import {
   canRequestWhatsAppCallingEnable,
   isWhatsAppCallingEnabled,
 } from '@/lib/whatsapp-calling-status';
+import { gatherCallSdp } from '@/lib/whatsapp-ice';
 import { requestWhatsAppMicrophone } from '@/lib/whatsapp-call-media';
 import {
   androidCommand,
@@ -101,69 +102,6 @@ function errorText(error: unknown) {
   return error instanceof Error
     ? error.message
     : 'WhatsApp calling could not complete the action.';
-}
-function callSdp(peer: RTCPeerConnection) {
-  const lines = (peer.localDescription?.sdp ?? '').split(/\r?\n/);
-  const preferRelay = lines.some(
-    (l) => l.startsWith('a=candidate:') && /\btyp relay(?:\s|$)/.test(l),
-  );
-  return lines
-    .filter(
-      (l) =>
-        !l.startsWith('a=candidate:') ||
-        (preferRelay ? /\btyp relay(?:\s|$)/ : /\btyp srflx(?:\s|$)/).test(l),
-    )
-    .join('\r\n');
-}
-async function waitForIce(peer: RTCPeerConnection) {
-  const sdpHasUsableCandidate = () => {
-    const sdp = peer.localDescription?.sdp ?? '';
-    return /^a=candidate:.*\btyp (srflx|relay)(?:\s|$)/m.test(sdp);
-  };
-  const error = () =>
-    new Error(
-      'Could not gather a usable network candidate. Check that TURN is reachable on this network.',
-    );
-
-  if (peer.iceGatheringState === 'complete') {
-    if (sdpHasUsableCandidate()) return;
-    throw error();
-  }
-
-  await new Promise<void>((resolve, reject) => {
-    let settled = false;
-    let usableCandidateSeen = false;
-    let fallback: number | undefined;
-    const cleanup = () => {
-      window.clearTimeout(timeout);
-      window.clearTimeout(fallback);
-      peer.removeEventListener('icegatheringstatechange', check);
-      peer.removeEventListener('icecandidate', candidate);
-    };
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      if (usableCandidateSeen || sdpHasUsableCandidate()) resolve();
-      else reject(error());
-    };
-    const timeout = window.setTimeout(finish, 15000);
-    function check() {
-      if (peer.iceGatheringState === 'complete') finish();
-    }
-    function candidate(event: RTCPeerConnectionIceEvent) {
-      const type = event.candidate?.type;
-      if (type === 'srflx' || type === 'relay') usableCandidateSeen = true;
-      // A relay candidate is sufficient for Meta's non-trickle SDP. Do not
-      // wait for blocked transports to time out on Android cellular networks.
-      if (type === 'relay') finish();
-      else if (type === 'srflx' && !fallback)
-        fallback = window.setTimeout(finish, 1800);
-    }
-    peer.addEventListener('icegatheringstatechange', check);
-    peer.addEventListener('icecandidate', candidate);
-    check();
-  });
 }
 function applicationServerKey(value: string) {
   const padded = `${value}${'='.repeat((4 - (value.length % 4)) % 4)}`;
@@ -653,57 +591,97 @@ export function WhatsAppCalling({
   }, [connectionId, canManage, onCallActivityChange]);
 
   const beginAudio = useCallback(
-    async (isCurrent: () => boolean = () => true) => {
+    async (isCurrent: () => boolean, remoteOffer?: string) => {
       if (!navigator.mediaDevices?.getUserMedia)
         throw new Error('A secure browser and microphone access are required.');
       // Request media only after the server confirms that this attempt can call.
       const stream = await requestWhatsAppMicrophone(navigator.mediaDevices);
-      let peer: RTCPeerConnection;
-      try {
-        if (!isCurrent()) throw new Error('Call request cancelled.');
-        const ice = (await get('ice')) as {
-          iceServers?: RTCIceServer[];
-          relayConfigured?: boolean;
-        };
-        if (!Array.isArray(ice.iceServers) || ice.iceServers.length === 0)
-          throw new Error('WebRTC network configuration is not available.');
-        peer = new RTCPeerConnection({
-          iceServers: ice.iceServers,
-          iceTransportPolicy: 'all',
-        });
-        if (!isCurrent()) {
-          peer.close();
-          throw new Error('Call request cancelled.');
-        }
-        setRelayConfigured(ice.relayConfigured === true);
-      } catch (error) {
+      if (!isCurrent()) {
         stream.getTracks().forEach((track) => track.stop());
-        throw error;
+        throw new Error('Call request cancelled.');
       }
-      stream.getAudioTracks().forEach((track) => peer.addTrack(track, stream));
-      peer.ontrack = (event) => {
-        if (audioRef.current) {
-          remoteStreamRef.current =
-            event.streams[0] ?? new MediaStream([event.track]);
-          audioRef.current.srcObject = remoteStreamRef.current;
-          void audioRef.current.play().catch(() => setPlaybackBlocked(true));
-        }
-      };
-      peer.onconnectionstatechange = () => {
-        if (peer.connectionState !== 'failed' || peerRef.current !== peer)
-          return;
-        const callId = activeCallRef.current;
-        if (callId) {
-          // A failed peer connection is terminal. Release the Meta call
-          // immediately so the business number does not remain busy.
-          void post({ action: 'terminate', callId }).catch(() => undefined);
-        }
-        setNotice('Audio connection failed. The WhatsApp call was ended.');
-        closeMedia();
-      };
       streamRef.current = stream;
-      peerRef.current = peer;
-      return peer;
+      // A second peer can recover from a failed network interface or a
+      // transient TURN credential failure. Never repeat claim or Meta signaling.
+      for (let attempt = 0; attempt < 2; attempt++) {
+        let peer: RTCPeerConnection;
+        let relayAvailable = false;
+        try {
+          if (!isCurrent()) throw new Error('Call request cancelled.');
+          const ice = (await get('ice')) as {
+            iceServers?: RTCIceServer[];
+            relayConfigured?: boolean;
+          };
+          if (!Array.isArray(ice.iceServers) || ice.iceServers.length === 0)
+            throw new Error('WebRTC network configuration is not available.');
+          if (!isCurrent()) throw new Error('Call request cancelled.');
+          peer = new RTCPeerConnection({
+            iceServers: ice.iceServers,
+            iceTransportPolicy: 'all',
+          });
+          if (!isCurrent()) {
+            peer.close();
+            throw new Error('Call request cancelled.');
+          }
+          relayAvailable = ice.relayConfigured === true;
+          setRelayConfigured(relayAvailable);
+        } catch (error) {
+          stream.getTracks().forEach((track) => track.stop());
+          throw error;
+        }
+        stream
+          .getAudioTracks()
+          .forEach((track) => peer.addTrack(track, stream));
+        peer.ontrack = (event) => {
+          if (audioRef.current) {
+            remoteStreamRef.current =
+              event.streams[0] ?? new MediaStream([event.track]);
+            audioRef.current.srcObject = remoteStreamRef.current;
+            void audioRef.current.play().catch(() => setPlaybackBlocked(true));
+          }
+        };
+        peer.onconnectionstatechange = () => {
+          if (
+            peer.connectionState !== 'failed' ||
+            peerRef.current !== peer ||
+            !activeCallRef.current
+          )
+            return;
+          const callId = activeCallRef.current;
+          if (callId) {
+            // A failed peer connection is terminal. Release the Meta call
+            // immediately so the business number does not remain busy.
+            void post({ action: 'terminate', callId }).catch(() => undefined);
+          }
+          setNotice('Audio connection failed. The WhatsApp call was ended.');
+          closeMedia();
+        };
+        peerRef.current = peer;
+        if (remoteOffer)
+          await peer.setRemoteDescription({ type: 'offer', sdp: remoteOffer });
+        const local = remoteOffer
+          ? await peer.createAnswer()
+          : await peer.createOffer();
+        await peer.setLocalDescription(local);
+        const sdp = await gatherCallSdp(
+          peer,
+          isCurrent,
+          attempt === 0 ? 8500 : 7000,
+        );
+        if (!isCurrent()) throw new Error('Call request cancelled.');
+        if (sdp) return sdp;
+        peerRef.current = null;
+        peer.ontrack = null;
+        peer.onconnectionstatechange = null;
+        peer.close();
+        if (attempt === 1)
+          throw new Error(
+            relayAvailable
+              ? 'Call audio could not connect after two attempts. Switch between Wi-Fi and mobile data and try again.'
+              : 'The call relay is unavailable. Check the TURN settings for this business number.',
+          );
+      }
+      throw new Error('Call audio is unavailable.');
     },
     [closeMedia, get, post],
   );
@@ -848,20 +826,12 @@ export function WhatsAppCalling({
       setPendingCall(null);
       setPhase('connecting');
       try {
-        const peer = await beginAudio(() => attemptRef.current === attempt);
-        if (attemptRef.current !== attempt) {
-          peer.close();
-          peer.getSenders().forEach((sender) => sender.track?.stop());
-          return;
-        }
-        const offer = await peer.createOffer();
-        await peer.setLocalDescription(offer);
-        await waitForIce(peer);
+        const sdp = await beginAudio(() => attemptRef.current === attempt);
         if (attemptRef.current !== attempt) return;
         const result = await post({
           action: 'connect',
           waId,
-          sdp: callSdp(peer),
+          sdp,
         });
         const callId = String(result.callId ?? '');
         if (attemptRef.current !== attempt) {
@@ -1142,19 +1112,11 @@ export function WhatsAppCalling({
         await release();
         return;
       }
-      const peer = await beginAudio(current);
-      await peer.setRemoteDescription({
-        type: 'offer',
-        sdp: offer.session.sdp,
-      });
-      const answerSdp = await peer.createAnswer();
-      await peer.setLocalDescription(answerSdp);
-      await waitForIce(peer);
+      const sdp = await beginAudio(current, offer.session.sdp);
       if (!current()) {
         await release();
         return;
       }
-      const sdp = callSdp(peer);
       if (!sdp)
         throw new Error('Could not prepare call audio. Please try again.');
       await post({ action: 'pre_accept', callId, sdp });

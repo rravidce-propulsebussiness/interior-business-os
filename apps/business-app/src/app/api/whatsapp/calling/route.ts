@@ -250,24 +250,34 @@ export async function GET(request: Request) {
         { message: 'Select a WhatsApp number.' },
         { status: 400, headers: privateHeaders },
       );
-    const { organizationId, client, access } = await whatsappContext(
+    const { organizationId, userId, client, access } = await whatsappContext(
       url.searchParams.get('action') === 'sip_credentials'
         ? 'accounts'
         : 'automation.manage',
       parsed.data,
     );
+    const mobileScope = userId + ':' + organizationId;
+    const expected = request.headers.get('x-workspace-scope');
+    if (expected !== null && expected !== mobileScope)
+      return Response.json(
+        { message: 'Sign in to the original workspace to answer this call.' },
+        { status: 403, headers: privateHeaders },
+      );
     const connection = await getConnection(organizationId, parsed.data);
     const action = url.searchParams.get('action') ?? 'settings';
     if (action === 'ice') {
       // Cloudflare TURN (preferred), coturn shared secret, or STUN only.
       const config = await whatsappIceConfigFromEnvironment(process.env);
-      return Response.json(config, { headers: privateHeaders });
+      return Response.json(
+        { ...config, mobileScope },
+        { headers: privateHeaders },
+      );
     }
     if (action === 'events') {
       // Only a recent window is returned; ICE/SDP must never be cached in a browser/CDN.
       const events = await recentCallEvents(organizationId, connection, 3);
       return Response.json(
-        { events: events.slice(0, 50) },
+        { events: events.slice(0, 50), mobileScope },
         { headers: privateHeaders },
       );
     }
@@ -394,7 +404,7 @@ export async function POST(request: Request) {
         { status: 400, headers: privateHeaders },
       );
     const data = parsed.data;
-    const { organizationId, client } = await whatsappContext(
+    const { organizationId, userId, client } = await whatsappContext(
       [
         'enable',
         'publish',
@@ -407,6 +417,13 @@ export async function POST(request: Request) {
         : 'automation.manage',
       data.connectionId,
     );
+    const mobileScope = userId + ':' + organizationId;
+    const expected = request.headers.get('x-workspace-scope');
+    if (expected !== null && expected !== mobileScope)
+      return Response.json(
+        { message: 'Sign in to the original workspace to answer this call.' },
+        { status: 403, headers: privateHeaders },
+      );
     const connection = await getConnection(organizationId, data.connectionId);
 
     if (['enable', 'publish', 'hide'].includes(data.action)) {
@@ -552,7 +569,10 @@ export async function POST(request: Request) {
           },
           { status: 409, headers: privateHeaders },
         );
-      return Response.json({ claimed: true }, { headers: privateHeaders });
+      return Response.json(
+        { claimed: true, mobileScope },
+        { headers: privateHeaders },
+      );
     }
 
     if (data.action === 'release') {
@@ -882,7 +902,10 @@ export async function POST(request: Request) {
       to: source?.to ?? '',
       timestamp: Math.floor(Date.now() / 1000),
     });
-    return Response.json({ success: true }, { headers: privateHeaders });
+    return Response.json(
+      { success: true, mobileScope },
+      { headers: privateHeaders },
+    );
   } catch (error) {
     const failure = whatsappFailure(error);
     return Response.json(failure.body, {

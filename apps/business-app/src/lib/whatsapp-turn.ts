@@ -11,6 +11,9 @@ export type WhatsAppIceConfig = {
 };
 
 const DEFAULT_STUN = 'stun:stun.l.google.com:19302';
+const CF_STUN = 'stun:stun.cloudflare.com:3478';
+const CF_TLS = 'turns:turn.cloudflare.com:443?transport=tcp';
+const CF_TCP = 'turn:turn.cloudflare.com:80?transport=tcp';
 
 /**
  * Issue short-lived coturn REST-auth credentials on the server, not permanent
@@ -22,7 +25,10 @@ export function whatsappIceConfig(
   sharedSecret: string | undefined,
   nowSeconds = Math.floor(Date.now() / 1000),
 ): WhatsAppIceConfig {
-  const iceServers: WhatsAppIceConfig['iceServers'] = [{ urls: DEFAULT_STUN }];
+  const iceServers: WhatsAppIceConfig['iceServers'] = [
+    { urls: DEFAULT_STUN },
+    { urls: CF_STUN },
+  ];
   const urls = (turnUrls ?? '')
     .split(',')
     .map((url) => url.trim())
@@ -39,7 +45,7 @@ export function whatsappIceConfig(
   const credential = createHmac('sha1', sharedSecret)
     .update(username)
     .digest('base64');
-  iceServers.push({ urls, username, credential });
+  iceServers.splice(1, 0, { urls, username, credential });
   return { iceServers, relayConfigured: true, credentialExpiresAt: expires };
 }
 
@@ -148,6 +154,27 @@ export async function whatsappIceConfigFromEnvironment(
         const body = (await response.json()) as { iceServers?: unknown };
         const iceServers = sanitizeCloudflareIceServers(body.iceServers);
         if (iceServers.some((server) => server.credential)) {
+          // Keep TLS on 443 available even when the provider only lists UDP.
+          // Never copy credentials from a different relay or a STUN-only entry.
+          for (const server of iceServers) {
+            const urls = Array.isArray(server.urls)
+              ? server.urls
+              : [server.urls];
+            if (
+              server.credential &&
+              urls.some((url) =>
+                /^turns?:turn[.]cloudflare[.]com(?::|[?]|$)/i.test(url),
+              )
+            ) {
+              server.urls = [...new Set([CF_TLS, ...urls, CF_TCP])];
+            }
+          }
+          for (const url of [CF_STUN, DEFAULT_STUN]) {
+            if (
+              !iceServers.some((server) => [server.urls].flat().includes(url))
+            )
+              iceServers.push({ urls: url });
+          }
           return {
             iceServers,
             relayConfigured: true,
