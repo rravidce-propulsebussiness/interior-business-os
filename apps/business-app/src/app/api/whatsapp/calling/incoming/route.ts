@@ -6,8 +6,8 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const { organizationId } = await whatsappContext();
-    const { data, error } = await createOwnerProvisioningDatabase()
+    const { organizationId, access } = await whatsappContext();
+    const query = createOwnerProvisioningDatabase()
       .from('whatsapp_calls')
       .select('connection_id,provider_call_id,started_at')
       .eq('organization_id', organizationId)
@@ -17,8 +17,9 @@ export async function GET() {
       .is('assigned_user_id', null)
       .gt('started_at', new Date(Date.now() - 60000).toISOString())
       .order('started_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .limit(1);
+    if (access.line) query.eq('connection_id', access.line);
+    const { data, error } = await query.maybeSingle();
     if (error) throw new Error('CALL_CHECK_FAILED');
     const remaining = data
       ? Math.min(60000, Date.parse(data.started_at) + 60000 - Date.now())

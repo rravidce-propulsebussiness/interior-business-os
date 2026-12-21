@@ -250,7 +250,12 @@ export async function GET(request: Request) {
         { message: 'Select a WhatsApp number.' },
         { status: 400, headers: privateHeaders },
       );
-    const { organizationId, client } = await whatsappContext();
+    const { organizationId, client, access } = await whatsappContext(
+      url.searchParams.get('action') === 'sip_credentials'
+        ? 'accounts'
+        : 'automation.manage',
+      parsed.data,
+    );
     const connection = await getConnection(organizationId, parsed.data);
     const action = url.searchParams.get('action') ?? 'settings';
     if (action === 'ice') {
@@ -351,7 +356,11 @@ export async function GET(request: Request) {
               callback_permission_status:
                 calling.callback_permission_status ?? 'UNKNOWN',
               call_permission_mode: calling.call_permission_mode ?? 'UNKNOWN',
-              sip: calling.sip ?? null,
+              sip: access.manager
+                ? (calling.sip ?? null)
+                : {
+                    status: (calling.sip as { status?: string } | null)?.status,
+                  },
             }
           : null,
       },
@@ -385,7 +394,19 @@ export async function POST(request: Request) {
         { status: 400, headers: privateHeaders },
       );
     const data = parsed.data;
-    const { organizationId, client } = await whatsappContext();
+    const { organizationId, client } = await whatsappContext(
+      [
+        'enable',
+        'publish',
+        'hide',
+        'configure_sip',
+        'disable_sip',
+        'create_permission_template',
+      ].includes(data.action)
+        ? 'accounts'
+        : 'automation.manage',
+      data.connectionId,
+    );
     const connection = await getConnection(organizationId, data.connectionId);
 
     if (['enable', 'publish', 'hide'].includes(data.action)) {

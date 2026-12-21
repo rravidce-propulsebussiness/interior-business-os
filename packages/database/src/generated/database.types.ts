@@ -14304,6 +14304,11 @@ export interface Database {
         };
         Returns: number;
       };
+      whatsapp_access: { Args: { p_org: string }; Returns: Json };
+      whatsapp_access_assign: {
+        Args: { p_org: string; p_role: string; p_line: string };
+        Returns: boolean;
+      };
       whatsapp_automation_finish: {
         Args: {
           p_organization_id: string;
@@ -14552,6 +14557,10 @@ export interface Database {
           p_type?: string;
         };
         Returns: string;
+      };
+      whatsapp_push_recipients: {
+        Args: { p_org: string; p_line: string };
+        Returns: string[];
       };
       whatsapp_realtime_allowed: {
         Args: { p_organization_id: string };

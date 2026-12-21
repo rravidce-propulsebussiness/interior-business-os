@@ -1,3 +1,4 @@
+import { voiceSession, voiceFeatures, voiceType } from './whatsapp-voice';
 import { describe, expect, it } from 'vitest';
 import {
   callPermissionMessage,
@@ -149,5 +150,44 @@ describe('automatic call permission template selection', () => {
       ]),
     ).toBeNull();
     expect(isFixedCallPermissionTemplate(template)).toBe(true);
+  });
+});
+
+describe('optional voice features', () => {
+  it('requires explicit activation for one company and number', () => {
+    const off = { record: false, cloud: false, assist: false };
+    const env = {
+      BUSINESS_VOICE_ORG_ID: 'org',
+      BUSINESS_VOICE_LINE_ID: 'a',
+      OPENAI_API_KEY: 'test',
+      EXOTEL_SID: 'account',
+      EXOTEL_KEY: 'key',
+      EXOTEL_TOKEN: 'token',
+      EXOTEL_FLOW_ID: '123',
+      EXOTEL_PHONE: '1234567890',
+    };
+    expect(voiceFeatures('org', 'a', env)).toEqual(off);
+    const active = {
+      ...env,
+      BUSINESS_RECORDING_ENABLED: 'true',
+      BUSINESS_AI_ENABLED: 'true',
+      EXOTEL_FLOW_APPROVED: 'true',
+    };
+    expect(voiceFeatures('other', 'a', active)).toEqual(off);
+    expect(voiceFeatures('org', 'b', active)).toEqual(off);
+    expect(voiceFeatures('org', 'a', active)).toEqual({
+      record: true,
+      assist: true,
+      cloud: true,
+    });
+  });
+  it('keeps suggestions silent and enables human handoff on voice sessions', () => {
+    expect(voiceSession('assist').output_modalities).toEqual(['text']);
+    expect(voiceSession('agent').tools?.[0]?.name).toBe('handoff');
+  });
+  it('rejects text files and recognizes WebM and phone recordings', () => {
+    expect(voiceType(Buffer.from('<html>'))).toBeNull();
+    expect(voiceType(new Uint8Array([26, 69, 223, 163]))).toBe('audio/webm');
+    expect(voiceType(Buffer.from('0000ftypM4A '))).toBe('audio/mp4');
   });
 });

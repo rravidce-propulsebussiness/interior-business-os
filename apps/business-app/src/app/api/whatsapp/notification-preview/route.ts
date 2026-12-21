@@ -26,7 +26,10 @@ export async function GET(request: Request) {
       Object.fromEntries(new URL(request.url).searchParams),
     );
     if (!parsed.success) return missing();
-    const { organizationId } = await whatsappContext();
+    const { organizationId } = await whatsappContext(
+      'automation.manage',
+      parsed.data.connectionId,
+    );
     const { kind, connectionId, eventId } = parsed.data;
     const db = createOwnerProvisioningDatabase();
     const contacts = db

@@ -72,7 +72,7 @@ export async function POST(request: Request) {
         },
         { status: 400, headers: privateHeaders },
       );
-    const { organizationId } = await whatsappContext('automation.manage');
+    const { organizationId } = await whatsappContext('accounts');
     const result = await createOwnerProvisioningDatabase()
       .from('whatsapp_quick_replies')
       .upsert(
@@ -111,7 +111,7 @@ export async function DELETE(request: Request) {
         { message: 'Choose a quick reply.' },
         { status: 400, headers: privateHeaders },
       );
-    const { organizationId } = await whatsappContext('automation.manage');
+    const { organizationId } = await whatsappContext('accounts');
     const result = await createOwnerProvisioningDatabase()
       .from('whatsapp_quick_replies')
       .delete()

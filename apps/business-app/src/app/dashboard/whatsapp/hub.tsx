@@ -21,6 +21,7 @@ import {
 import { createRecentCache } from './recent-cache';
 import { SwipeMessage } from './swipe-message';
 import { playIncomingTone } from './alert-audio';
+import { VoicePreferences } from './voice-tools';
 import { isAndroidPackage } from '@/lib/whatsapp-apk';
 import { prepareApkLink } from './apk-share';
 import { WhatsAppCalling } from './calling';
@@ -530,6 +531,7 @@ function useDismissibleMenu(open: boolean, setOpen: (open: boolean) => void) {
 export function WhatsAppHub({
   cacheScope,
   connections: allConnections,
+  canManageAccounts = false,
   canManage,
   settingsPanel,
   initialTab = 'inbox',
@@ -540,6 +542,7 @@ export function WhatsAppHub({
   cacheScope: string;
   connections: Connection[];
   canManage: boolean;
+  canManageAccounts?: boolean;
   settingsPanel?: ReactNode;
   initialTab?: Tab;
   initialContactId?: string;
@@ -552,7 +555,37 @@ export function WhatsAppHub({
     (item) => item.status === 'connected',
   );
   const connections = liveConnections.length ? liveConnections : allConnections;
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const [currentTab, setTab] = useState<Tab>(initialTab);
+  const tab =
+    !canManageAccounts &&
+    (currentTab === 'automations' || currentTab === 'broadcasts')
+      ? 'inbox'
+      : currentTab;
+  const [switching, setSwitching] = useState(false);
+  const picker = useRef<HTMLDialogElement>(null);
+  const [callTarget, setCallTarget] = useState('');
+  const [callRequest, setCallRequest] = useState(0);
+  const [callInProgress, setCallInProgress] = useState(false);
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [notice, setNotice] = useState('');
+  const [contactModal, setContactModal] = useState<{
+    name: string;
+    phone: string;
+    consentSource: string;
+    confirmOptIn: boolean;
+  } | null>(null);
+  const [contactSaving, setContactSaving] = useState(false);
+  const [contactRefresh, setContactRefresh] = useState(0);
+
+  const callLocked = useRef(false);
+  const setCallLocked = useCallback((locked: boolean) => {
+    callLocked.current = locked;
+    setCallInProgress(locked);
+  }, []);
+  useEffect(() => {
+    if (switching) picker.current?.showModal();
+    else picker.current?.close();
+  }, [switching]);
   const [automationFormOpen, setAutomationFormOpen] = useState(false);
   const [automationView, setAutomationView] = useState<
     'lead-forms' | 'replies'
@@ -569,7 +602,20 @@ export function WhatsAppHub({
     contactId: initialContactId,
     waId: initialWaId,
   });
-  const allowedLines = allConnections.map((item) => item.id).join(',');
+  const selectedLine = useRef(connectionId);
+  const changeLine = useCallback((line: string) => {
+    if (selectedLine.current === line || callLocked.current) return;
+    selectedLine.current = line;
+    setConnectionId(line);
+    setCallTarget('');
+    setCallRequest(0);
+    setTemplates([]);
+    setNotice('');
+    setContactModal(null);
+    setSwitching(false);
+    setAutomationFormOpen(false);
+  }, []);
+  const allowedLines = connections.map((item) => item.id).join(',');
   useEffect(() => {
     // A saved document can represent the base URL while an Android notification
     // targets a particular chat. Resolve that target against this user's lines.
@@ -584,7 +630,7 @@ export function WhatsAppHub({
       const line = String(
         detail?.connectionId ?? params.get('connectionId') ?? '',
       );
-      if (!allowedLines.split(',').includes(line)) return;
+      if (callLocked.current || !allowedLines.split(',').includes(line)) return;
       const number = String(detail?.waId ?? params.get('waId') ?? '');
       const contactId = String(
         detail?.contactId ?? params.get('contactId') ?? '',
@@ -599,28 +645,14 @@ export function WhatsAppHub({
       const waId = /^[1-9][0-9]{7,14}$/.test(number) ? number : '';
       const contact = /^[a-fA-F0-9-]{36}$/.test(contactId) ? contactId : '';
       if (!waId && !contact && !detail && !routeTab) return;
-      setConnectionId(line);
+      changeLine(line);
       setRequestedChat({ connectionId: line, contactId: contact, waId });
       setTab(requestedTab);
     };
     openChat();
     window.addEventListener('business-open-chat', openChat);
     return () => window.removeEventListener('business-open-chat', openChat);
-  }, [allowedLines]);
-  const [callTarget, setCallTarget] = useState('');
-  const [callRequest, setCallRequest] = useState(0);
-  const [callInProgress, setCallInProgress] = useState(false);
-  const [templates, setTemplates] = useState<Template[]>([]);
-  const [notice, setNotice] = useState('');
-  const [contactModal, setContactModal] = useState<{
-    name: string;
-    phone: string;
-    consentSource: string;
-    confirmOptIn: boolean;
-  } | null>(null);
-  const [contactSaving, setContactSaving] = useState(false);
-  const [contactRefresh, setContactRefresh] = useState(0);
-
+  }, [allowedLines, changeLine]);
   const loadTemplates = useCallback(async () => {
     if (!connectionId || isAndroidOffline()) return;
     const response = await fetch(
@@ -633,7 +665,8 @@ export function WhatsAppHub({
     };
     if (!response.ok)
       throw new Error(result.message ?? 'Could not load templates.');
-    setTemplates(result.templates ?? []);
+    if (selectedLine.current === connectionId)
+      setTemplates(result.templates ?? []);
   }, [connectionId]);
 
   useEffect(() => {
@@ -641,7 +674,7 @@ export function WhatsAppHub({
     const refresh = () => {
       if (isAndroidOffline()) return;
       void loadTemplates().catch((error: unknown) => {
-        if (!isAndroidOffline())
+        if (!isAndroidOffline() && selectedLine.current === connectionId)
           setNotice(friendlyError(error, 'Could not load WhatsApp templates.'));
       });
     };
@@ -665,6 +698,14 @@ export function WhatsAppHub({
     { id: 'settings', label: 'Settings', icon: 'settings' },
   ];
 
+  if (!connections.length && !canManageAccounts)
+    return (
+      <section className="wa-skin wa-app-frame">
+        <p role="status">
+          Ask the owner to assign a WhatsApp number to your role.
+        </p>
+      </section>
+    );
   if (!connections.length) {
     return (
       <section className="wa-skin wa-app-frame wa-first-connect-frame">
@@ -768,41 +809,37 @@ export function WhatsAppHub({
             </small>
           </span>
         </div>
-        <label className="wa-connection-select">
-          <select
-            value={connectionId}
+        {canManageAccounts ? (
+          <button
+            className="wa-switch"
+            type="button"
+            onClick={() => setSwitching(true)}
+            aria-label="Switch account"
+            title={connection?.phone}
             disabled={callInProgress}
-            title={
-              callInProgress
-                ? 'End the WhatsApp call before switching business numbers.'
-                : undefined
-            }
-            onChange={(event) => {
-              setConnectionId(event.target.value);
-              setCallTarget('');
-            }}
-            aria-label="Connected business number"
           >
-            {connections.map((item) => (
-              <option key={item.id} value={item.id}>
-                {businessDisplayName(item.name)} · {item.phone}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          className={`wa-top-automation${tab === 'automations' ? ' is-current' : ''}`}
-          type="button"
-          aria-label="Automations"
-          title="Automations"
-          onClick={() => {
-            setTab('automations');
-            setAutomationFormOpen(false);
-            setNotice('');
-          }}
-        >
-          <NavIcon kind="automation" />
-        </button>
+            <span>{connection?.phone}</span>
+            <strong>Switch</strong>
+            <span aria-hidden="true">⌄</span>
+          </button>
+        ) : (
+          <span className="wa-shared-line">{connection?.phone}</span>
+        )}
+        {canManageAccounts && (
+          <button
+            className={`wa-top-automation${tab === 'automations' ? ' is-current' : ''}`}
+            type="button"
+            aria-label="Automations"
+            title="Automations"
+            onClick={() => {
+              setTab('automations');
+              setAutomationFormOpen(false);
+              setNotice('');
+            }}
+          >
+            <NavIcon kind="automation" />
+          </button>
+        )}
         <div className="wa-tools-wrap" ref={toolsRef}>
           <button
             type="button"
@@ -819,39 +856,119 @@ export function WhatsAppHub({
                 ['broadcasts', 'Broadcasts', 'broadcast'],
                 ['templates', 'Templates', 'template'],
                 ['analytics', 'Analytics', 'analytics'],
-              ].map(([id, label, icon]) => (
-                <button
-                  key={id}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setTab(id as Tab);
-                    setToolsMenuOpen(false);
-                    setNotice('');
-                  }}
-                >
-                  <NavIcon kind={icon ?? 'message'} /> {label ?? ''}
-                </button>
-              ))}
+              ]
+                .filter(([id]) => canManageAccounts || id !== 'broadcasts')
+                .map(([id, label, icon]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setTab(id as Tab);
+                      setToolsMenuOpen(false);
+                      setNotice('');
+                    }}
+                  >
+                    <NavIcon kind={icon ?? 'message'} /> {label ?? ''}
+                  </button>
+                ))}
             </div>
           )}
         </div>
       </header>
 
-      <div className="wa-app-content">
+      {canManageAccounts && (
+        <dialog
+          className="wa-picker"
+          aria-label="Switch account"
+          ref={picker}
+          onClose={() => setSwitching(false)}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSwitching(false);
+          }}
+        >
+          <div>
+            <header>
+              <h3>Switch account</h3>
+              <button
+                aria-label="Close accounts"
+                type="button"
+                onClick={() => setSwitching(false)}
+              >
+                ×
+              </button>
+            </header>
+            {connections.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={connectionId === item.id}
+                disabled={callInProgress}
+                onClick={() => {
+                  if (callLocked.current) return;
+                  setSwitching(false);
+                  if (item.id === connectionId) return;
+                  changeLine(item.id);
+                  setRequestedChat({
+                    connectionId: item.id,
+                    waId: undefined,
+                    contactId: undefined,
+                  });
+                  setTab('inbox');
+                  const url = new URL(window.location.href);
+                  url.search = '';
+                  url.searchParams.set('connectionId', item.id);
+                  window.history.replaceState(window.history.state, '', url);
+                }}
+              >
+                <span className="wa-business-avatar">
+                  {businessDisplayName(item.name).slice(0, 2).toUpperCase()}
+                </span>
+                <span>
+                  <strong>{businessDisplayName(item.name)}</strong>
+                  <small>{item.phone}</small>
+                </span>
+                {connectionId === item.id && <b>✓</b>}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="wa-add-line"
+              disabled={callInProgress}
+              onClick={() => {
+                setSwitching(false);
+                setTab('settings');
+                window.requestAnimationFrame(() =>
+                  document
+                    .querySelector<HTMLButtonElement>(
+                      '.wa-accounts .wa-connect',
+                    )
+                    ?.focus(),
+                );
+              }}
+            >
+              ＋ Connect account
+            </button>
+          </div>
+        </dialog>
+      )}
+      <div
+        className={`wa-app-content${tab === 'settings' ? ' wa-preferences' : ''}`}
+      >
         <WhatsAppCalling
           key={connectionId}
           connectionId={connectionId}
           selectedWaId={callTarget}
           active={tab === 'calling'}
           settingsActive={tab === 'settings'}
+          canManageAccounts={canManageAccounts}
           callRequest={callRequest}
           canManage={canManage}
           onOpenSettings={() => setTab('settings')}
-          onCallActivityChange={setCallInProgress}
+          onCallActivityChange={setCallLocked}
         />
         <div
-          className={`wa-section-heading${tab === 'inbox' || tab === 'calling' ? ' wa-hidden-on-inbox' : ''}`}
+          className={`wa-section-heading${tab === 'inbox' || tab === 'calling' || tab === 'settings' ? ' wa-hidden-on-inbox' : ''}`}
         >
           <div>
             <span className="wa-eyebrow">PROPULSE MESSAGING</span>
@@ -1006,7 +1123,7 @@ export function WhatsAppHub({
         {tab === 'templates' && (
           <TemplatesPanel
             connectionId={connectionId}
-            canManage={canManage}
+            canManage={canManageAccounts && canManage}
             templates={templates}
             loadTemplates={loadTemplates}
             notice={notice}
@@ -1028,10 +1145,42 @@ export function WhatsAppHub({
           />
         )}
         {tab === 'settings' && (
-          <SettingsPanel
-            connections={connections}
-            settingsPanel={settingsPanel}
-          />
+          <section className="wa-preference-list">
+            <h2>Settings</h2>
+            <div className="wa-current-line">
+              <span className="wa-business-avatar">
+                {businessName.slice(0, 2).toUpperCase()}
+              </span>
+              <div>
+                <strong>{businessName}</strong>
+                <small>{connection?.phone}</small>
+              </div>
+              {canManageAccounts ? (
+                <button
+                  className="wa-switch"
+                  type="button"
+                  disabled={callInProgress}
+                  onClick={() => setSwitching(true)}
+                >
+                  Switch account
+                </button>
+              ) : (
+                <small>Shared inbox</small>
+              )}
+            </div>
+            {canManageAccounts && settingsPanel}
+            {canManageAccounts && connection?.status === 'connected' && (
+              <VoicePreferences key={connectionId} line={connectionId} />
+            )}
+            <button
+              type="button"
+              className="wa-pref wa-open-calls"
+              onClick={() => setTab('calling')}
+            >
+              <NavIcon kind="phone" />
+              Call history<span>›</span>
+            </button>
+          </section>
         )}
       </div>
 
@@ -1041,22 +1190,24 @@ export function WhatsAppHub({
           ['automations', 'Automations', 'automation'],
           ['calling', 'Calls', 'phone'],
           ['settings', 'Settings', 'settings'],
-        ].map(([id, label, icon]) => (
-          <button
-            key={id}
-            type="button"
-            className={tab === id ? 'is-active' : ''}
-            aria-current={tab === id ? 'page' : undefined}
-            onClick={() => {
-              setTab(id as Tab);
-              setToolsMenuOpen(false);
-              setNotice('');
-            }}
-          >
-            <NavIcon kind={icon ?? 'message'} />
-            <span>{label ?? ''}</span>
-          </button>
-        ))}
+        ]
+          .filter(([id]) => canManageAccounts || id !== 'automations')
+          .map(([id, label, icon]) => (
+            <button
+              key={id}
+              type="button"
+              className={tab === id ? 'is-active' : ''}
+              aria-current={tab === id ? 'page' : undefined}
+              onClick={() => {
+                setTab(id as Tab);
+                setToolsMenuOpen(false);
+                setNotice('');
+              }}
+            >
+              <NavIcon kind={icon ?? 'message'} />
+              <span>{label ?? ''}</span>
+            </button>
+          ))}
       </nav>
 
       {contactModal && (
@@ -4818,49 +4969,6 @@ function AnalyticsPanel({
           Refresh data
         </button>
       </div>
-    </section>
-  );
-}
-
-function SettingsPanel({
-  connections,
-  settingsPanel,
-}: {
-  connections: Connection[];
-  settingsPanel?: ReactNode;
-}) {
-  return (
-    <section className="wa-feature-page wa-settings-page">
-      <div className="wa-feature-hero">
-        <span className="wa-feature-icon">
-          <NavIcon kind="settings" />
-        </span>
-        <div>
-          <span className="wa-eyebrow">ACCOUNT</span>
-          <h3>WhatsApp settings</h3>
-          <p>Manage connected business numbers and messaging access.</p>
-        </div>
-      </div>
-      <div className="wa-feature-cards">
-        {connections.map((connection) => (
-          <article key={connection.id}>
-            <span>{connection.name}</span>
-            <strong>{connection.phone}</strong>
-            <small>
-              {connection.status === 'connected'
-                ? 'Connected'
-                : connection.status}
-            </small>
-          </article>
-        ))}
-      </div>
-      {settingsPanel ? (
-        <div className="wa-setup-card">{settingsPanel}</div>
-      ) : (
-        <p className="wa-analytics-note">
-          Connection setup is not available for your current role.
-        </p>
-      )}
     </section>
   );
 }

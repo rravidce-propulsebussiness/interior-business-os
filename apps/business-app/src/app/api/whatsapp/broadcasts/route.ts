@@ -110,7 +110,7 @@ export async function GET(request: Request) {
       .string()
       .uuid()
       .parse(url.searchParams.get('connectionId'));
-    const { organizationId } = await whatsappContext('automation.view');
+    const { organizationId } = await whatsappContext('accounts');
     // Cheap status polling for the single initial delivery probe. Avoid
     // loading all broadcast recipients every few seconds.
     const stateOnly = url.searchParams.get('stateOnly');
@@ -256,7 +256,7 @@ export async function POST(request: Request) {
     const raw = (await request.json().catch(() => null)) as {
       action?: string;
     } | null;
-    const { organizationId } = await whatsappContext('automation.manage');
+    const { organizationId } = await whatsappContext('accounts');
     const database = createOwnerProvisioningDatabase();
 
     if (raw?.action === 'cancel') {

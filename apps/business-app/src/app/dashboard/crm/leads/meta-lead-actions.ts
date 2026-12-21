@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { createOwnerProvisioningDatabase } from '@business-os/database/server';
 import { z } from 'zod';
+import { requireWhatsAppManager } from '@/lib/whatsapp-access';
 import { getConnection, graphRequest } from '@/lib/whatsapp-cloud';
 import {
   MetaLeadError,
@@ -331,8 +332,10 @@ export async function importRecentMetaLeads(
 ): Promise<Result> {
   try {
     const { s, database } = await manager();
-    if (notify)
+    if (notify) {
       await s.authorization.requirePermission(s.org, 'automation.manage');
+      await requireWhatsAppManager(s.org);
+    }
     const { data: form, error } = await database
       .from('meta_lead_forms')
       .select('id,form_id,page_row_id')
@@ -533,6 +536,7 @@ export async function loadLeadBrochureAutomationData(): Promise<
   try {
     const { s, database } = await manager();
     await s.authorization.requirePermission(s.org, 'automation.view');
+    await requireWhatsAppManager(s.org);
     const [formsResult, connectionResult] = await Promise.all([
       database
         .from('meta_lead_forms')
@@ -642,6 +646,7 @@ export async function saveLeadBrochureAutomation(
     const value = parsed.data;
     const { s, database } = await manager();
     await s.authorization.requirePermission(s.org, 'automation.manage');
+    await requireWhatsAppManager(s.org);
     for (const url of [
       value.constructionUrl,
       value.interiorsUrl,
@@ -755,6 +760,7 @@ function usableTemplate(template: GraphTemplate): MetaTemplateOption | null {
 }
 
 async function approvedTemplates(organizationId: string, connectionId: string) {
+  await requireWhatsAppManager(organizationId);
   const connection = await getConnection(organizationId, connectionId);
   const result = await graphRequest<{ data?: GraphTemplate[] }>(
     `${connection.waba_id}/message_templates?fields=name,language,status,components&limit=100`,
@@ -812,6 +818,7 @@ export async function createMetaLeadTemplate(
   try {
     const { s } = await manager();
     await s.authorization.requirePermission(s.org, 'automation.manage');
+    await requireWhatsAppManager(s.org);
     const connection = await getConnection(s.org, uuid.parse(connectionId));
     await graphRequest(
       `${connection.waba_id}/message_templates`,
@@ -889,6 +896,7 @@ export async function saveMetaLeadFollowUp(input: unknown): Promise<Result> {
     const value = parsed.data;
     const { s, database } = await manager();
     await s.authorization.requirePermission(s.org, 'automation.manage');
+    await requireWhatsAppManager(s.org);
     const shareBrochures =
       value.confirmEnabled &&
       value.quoteEnabled &&

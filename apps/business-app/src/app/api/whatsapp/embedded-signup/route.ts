@@ -1,3 +1,4 @@
+import { requireWhatsAppManager } from '@/lib/whatsapp-access';
 import { createCipheriv, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
@@ -105,6 +106,7 @@ export async function POST(request: Request) {
       'automation.manage',
     );
 
+    await requireWhatsAppManager(context.organizationId);
     const appId = process.env.META_APP_ID ?? '';
     const appSecret = process.env.META_APP_SECRET ?? '';
     if (!appId || !appSecret || !process.env.WHATSAPP_TOKEN_ENCRYPTION_KEY)

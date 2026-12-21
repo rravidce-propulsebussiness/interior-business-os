@@ -59,8 +59,7 @@ async function sendBrowserPush({
   if (!config.configured) return { sent: 0, configured: false };
 
   const database = createOwnerProvisioningDatabase();
-  // Subscriptions are company-wide: enabling alerts once covers every current
-  // and future WhatsApp number connected to the same organization.
+  // Recheck the current assignment on every delivery, including existing subscriptions.
   const subscriptions = await database
     .from('whatsapp_call_push_subscriptions')
     .select('id,user_id,endpoint,p256dh,auth_secret')
@@ -80,23 +79,16 @@ async function sendBrowserPush({
     ).values(),
   ];
 
-  const memberships = await database
-    .from('organization_memberships')
-    .select('user_id')
-    .eq('organization_id', organizationId)
-    .eq('status', 'active')
-    .in('user_id', [
-      ...new Set(
-        uniqueSubscriptions.map((subscription) => subscription.user_id),
-      ),
-    ]);
-  if (memberships.error) return { sent: 0, configured: true };
-  const activeUsers = new Set(
-    ((memberships.data ?? []) as Array<{ user_id: string }>).map(
-      (membership) => membership.user_id,
-    ),
+  const p_org = organizationId;
+  const p_line = new URL(url, 'https://business.invalid').searchParams.get(
+    'connectionId',
   );
-
+  if (!p_line) return { sent: 0, configured: true };
+  const recipients = await database.rpc('whatsapp_push_recipients', {
+    p_org,
+    p_line,
+  });
+  const activeUsers = new Set(recipients.data ?? []);
   webpush.setVapidDetails(config.subject, config.publicKey, config.privateKey);
   // Keep transport payloads generic. Signed-in clients fetch previews separately.
   const payload = JSON.stringify({

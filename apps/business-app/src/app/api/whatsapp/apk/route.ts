@@ -151,8 +151,6 @@ export async function POST(request: Request) {
   if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > APK_CHUNK + 65536)
     return fail('Invalid upload size.', 413);
   try {
-    const { organizationId, userId, client } =
-      await whatsappContext('automation.manage');
     const form = await request.formData();
     const line = String(form.get('connectionId') ?? '');
     const to = String(form.get('to') ?? '');
@@ -176,6 +174,10 @@ export async function POST(request: Request) {
       part.size !== Math.min(APK_CHUNK, size - index * APK_CHUNK)
     )
       return invalid();
+    const { organizationId, userId, client } = await whatsappContext(
+      'automation.manage',
+      line,
+    );
     const token = first
       ? Date.now() + '-' + randomBytes(24).toString('hex')
       : String(form.get('upload') ?? '');

@@ -39,7 +39,10 @@ export async function POST(request: Request) {
         { message: 'Choose a valid conversation.' },
         { status: 400, headers: privateHeaders },
       );
-    const { organizationId } = await whatsappContext();
+    const { organizationId } = await whatsappContext(
+      'automation.manage',
+      parsed.data.connectionId ?? null,
+    );
     const connection = await getConnection(
       organizationId,
       parsed.data.connectionId,

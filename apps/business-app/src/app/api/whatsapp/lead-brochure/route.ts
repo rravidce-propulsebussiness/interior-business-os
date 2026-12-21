@@ -26,7 +26,7 @@ export async function POST(request: Request) {
 
   if (Number(request.headers.get('content-length')) > LEAD_BROCHURE_MAX_BYTES)
     return reply('The brochure PDF must be 16 MB or smaller.', 413);
-  const context = await whatsappContext('automation.manage').catch(() => null);
+  const context = await whatsappContext('accounts').catch(() => null);
   if (!context)
     return reply('You do not have access to upload brochures.', 403);
 
