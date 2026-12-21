@@ -1,0 +1,41 @@
+name: WhatsApp attachment checks
+on:
+  push:
+    branches: ['verify/whatsapp-share-f504238']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      BUSINESS_OS_SKIP_AUTOBUILD: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --ignore-scripts --frozen-lockfile
+      - name: Prepare pinned formatter for offline checks
+        run: |
+          mkdir -p formatter
+          cp -L node_modules/prettier/{standalone.mjs,LICENSE} formatter/
+          mkdir formatter/plugins
+          cp -L node_modules/prettier/plugins/{estree,typescript}.mjs formatter/plugins/
+          cd formatter
+          sha256sum *.mjs plugins/*.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: formatter
+          path: formatter/
+          retention-days: 1
+      - name: Check APK sharing and chat behaviour
+        if: hashFiles('apps/business-app/src/lib/whatsapp-apk*.test.ts') != ''
+        run: |
+          pnpm exec vitest run apps/business-app/src/lib/whatsapp-apk*.test.ts
+          pnpm exec playwright install --with-deps chromium
+          pnpm exec playwright test --config=tests/chromium/playwright.config.ts --list tests/chromium/whatsapp-workspace.local.spec.ts
