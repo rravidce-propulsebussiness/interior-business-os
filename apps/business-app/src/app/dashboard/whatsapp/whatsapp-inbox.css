@@ -3081,3 +3081,94 @@
   font-weight: 600;
   cursor: pointer;
 }
+
+.wa-message-bubble .wa-reply-action,
+.wa-quote button {
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--wa-muted, #667781);
+}
+.wa-message-bubble .wa-reply-action {
+  margin: -5px auto -4px -5px;
+  width: 30px;
+  height: 28px;
+}
+.wa-message-bubble .wa-reply-action:is(:hover, :focus-visible),
+.wa-quote button:is(:hover, :focus-visible) {
+  color: var(--wa-green-dark, #008069);
+  background: rgb(0 128 105 / 10%);
+}
+.wa-quote {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 8px;
+  text-align: left;
+  background: rgb(11 20 26 / 6%);
+  border-left: 4px solid #6456cc;
+  border-radius: 8px;
+  margin: 0 0 6px;
+  padding: 7px 9px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.wa-quote > div {
+  flex: 1;
+  min-width: 0;
+}
+.wa-quote strong,
+.wa-quote span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-quote strong {
+  color: #574ab2;
+}
+.wa-quote span {
+  color: #4e6069;
+}
+.wa-composer > .wa-quote {
+  background: #fff;
+  margin: 2px 0 7px;
+}
+.wa-quote button {
+  font-size: 22px;
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+.wa-business-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  max-width: 340px;
+  padding-top: 4px;
+  white-space: pre-wrap;
+  line-height: 1.38;
+}
+.wa-business-card small {
+  color: var(--wa-muted, #667781);
+}
+.wa-business-card a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: #007560;
+  text-decoration: none;
+  font-weight: 600;
+  text-align: center;
+  border-top: 1px solid rgb(134 150 160 / 28%);
+  min-height: 44px;
+  padding: 6px;
+}
+.wa-business-card a:hover {
+  text-decoration: underline;
+}

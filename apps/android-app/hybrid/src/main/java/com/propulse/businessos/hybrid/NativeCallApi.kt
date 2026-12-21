@@ -85,9 +85,10 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
     fun editScope() = request("$origin/api/mobile/sync",null,8000).getString("scope")
     fun uploadEdit(edit: JSONObject) = request("$origin/api/mobile/sync", edit, 14000,edit.getString("scope")).optBoolean("saved")
 
-    fun reply(to: String, body: String, scope: String? = null): Boolean {
+    fun reply(to: String, body: String, scope: String? = null, replyToId:String = ""): Boolean {
         val data = JSONObject().put("connectionId", connectionId).put("messageType", "text")
             .put("to", "+$to").put("body", body)
+        PhoneOutbox.attachParent(data,replyToId)
         return request("$origin/api/whatsapp/messages", data, 4000, scope).optBoolean("sent")
     }
 

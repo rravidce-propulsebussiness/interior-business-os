@@ -1105,7 +1105,8 @@ class MainActivity : ComponentActivity() {
                 val rows=ChatHistory.read(applicationContext,scope,line,"").optJSONArray("rows")?:org.json.JSONArray()
                 require((0 until rows.length()).any {rows.getJSONObject(it).optString("wa_id")==number})
                 LocalWork.add(applicationContext,scope,line,number,body,
-                    request.optString("localId").ifEmpty { java.util.UUID.randomUUID().toString() })
+                    request.optString("localId").ifEmpty { java.util.UUID.randomUUID().toString() },
+                    payload.optString("replyToId"))
             }
             runOnUiThread {
                 if(!isDestroyed && scope==ChatFiles.scope(applicationContext))runCatching {

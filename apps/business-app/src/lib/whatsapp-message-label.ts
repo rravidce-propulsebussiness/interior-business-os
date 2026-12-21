@@ -1,3 +1,4 @@
+import { businessCard } from './whatsapp-business-card';
 /**
  * Human-readable text for stored WhatsApp message bodies.
  *
@@ -174,6 +175,12 @@ export function richMessagePreview(message: WhatsAppRichMessage): string {
     if (available) return available;
 
     return messageLabel('unsupported');
+  }
+  if (type === 'template') {
+    const card = businessCard(content);
+    return (
+      card.body || card.header || card.actions[0]?.label || 'Business message'
+    );
   }
   if (type === 'call_permission_reply')
     return (

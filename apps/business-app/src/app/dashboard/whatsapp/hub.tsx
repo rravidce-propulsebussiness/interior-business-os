@@ -35,6 +35,7 @@ import {
   whatsappPlaceholderLabel,
 } from '@/lib/whatsapp-message-label';
 import { useRealtimeRefresh } from '@/lib/realtime-refresh';
+import { businessCard } from '@/lib/whatsapp-business-card';
 import { parseContactSheet } from '@/lib/whatsapp-contact-sheet';
 import { metaBillingUrl, whatsappErrorHelp } from '@/lib/whatsapp-error-help';
 import { LeadBrochureAutomationPanel } from './lead-brochure-automation';
@@ -64,7 +65,45 @@ type Contact = {
   last_type?: string;
   last_call?: ConversationCall | null;
 };
+type QuotedMessage = {
+  id: string;
+  direction: 'inbound' | 'outbound';
+  type: string;
+  body: string;
+};
+function Quote({
+  message,
+  name,
+  onCancel,
+}: {
+  message: QuotedMessage;
+  name: string;
+  onCancel?: () => void;
+}) {
+  const preview = (
+    message.type === 'text'
+      ? message.body
+      : whatsappMessagePreview(message.body)
+  )
+    .replace(/\s+/g, ' ')
+    .slice(0, 180);
+  return (
+    <div className="wa-quote">
+      <div>
+        <strong>{message.direction === 'outbound' ? 'You' : name}</strong>
+        <span>{preview || 'Message'}</span>
+      </div>
+      {onCancel && (
+        <button type="button" onClick={onCancel} aria-label="Cancel reply">
+          ×
+        </button>
+      )}
+    </div>
+  );
+}
 type Message = {
+  reply_to?: QuotedMessage;
+  replyToId?: string;
   id: string;
   provider_id: string;
   direction: 'inbound' | 'outbound';
@@ -1425,6 +1464,14 @@ function InboxPanel({
   const [locating, setLocating] = useState(false);
   const [contact, setContact] = useState<Contact | null>(null);
   const [body, setBody] = useState('');
+  const [quoted, setQuoted] = useState<QuotedMessage | null>(null);
+  const swipe = useRef<{ id: string; x: number; y: number } | null>(null);
+  const drafts = useRef(
+    new Map<
+      string,
+      { text: string; quote: QuotedMessage | null; file: File | null }
+    >(),
+  );
   const [attachment, setAttachment] = useState<File | null>(null);
   const attachmentUrl = useMemo(
     () => (attachment ? URL.createObjectURL(attachment) : ''),
@@ -1452,9 +1499,37 @@ function InboxPanel({
   const [newLabel, setNewLabel] = useState('');
   const selectedRef = useRef('');
   const threadRequest = useRef(0);
+  const currentDraft = useRef({ text: body, quote: quoted, file: attachment });
+  useEffect(() => {
+    currentDraft.current = { text: body, quote: quoted, file: attachment };
+  }, [body, quoted, attachment]);
+  function chooseReply(row: Message) {
+    setQuoted({
+      id: row.id,
+      type: row.type,
+      body: row.body,
+      direction: row.direction,
+    });
+    replyField.current?.focus();
+  }
   const selectChat = useCallback(
     (waId: string) => {
       threadRequest.current++;
+      const old = selectedRef.current;
+      if (old !== waId) {
+        if (old) {
+          const current = currentDraft.current;
+          if (current.text || current.quote || current.file)
+            drafts.current.set(old, current);
+          else drafts.current.delete(old);
+        }
+        const draft = drafts.current.get(waId);
+        setBody(draft?.text ?? '');
+        setQuoted(draft?.quote ?? null);
+        setAttachment(draft?.file ?? null);
+        setRichForm(null);
+        setNotice('');
+      }
       selectedRef.current = waId;
       const snapshot = recentThreads.read(cacheKey + ':' + waId);
       setThread(snapshot?.rows ?? []);
@@ -1522,6 +1597,9 @@ function InboxPanel({
       for (const row of files)
         merged.set(row.key, {
           id: row.key,
+          ...(typeof row.input.replyToId === 'string'
+            ? { replyToId: row.input.replyToId }
+            : {}),
           provider_id: '',
           direction: 'outbound',
           type: 'document',
@@ -1702,6 +1780,18 @@ function InboxPanel({
   async function sendReply(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!contact || (!body.trim() && !attachment)) return;
+    if (
+      quoted &&
+      isAndroidOffline() &&
+      !(window as Window & { businessQuotedReplies?: boolean })
+        .businessQuotedReplies
+    ) {
+      setNotice(
+        'Connect or update the Android app to queue a quoted reply. Your draft is here.',
+      );
+      return;
+    }
+    const context = quoted ? { replyToId: quoted.id } : {};
     if (attachment && isAndroidOffline()) {
       if (!hasPhone()) {
         setNotice('Connect to send this attachment. Your draft is kept here.');
@@ -1722,13 +1812,14 @@ function InboxPanel({
             kind: 'media',
             label: 'WhatsApp · ' + attachment.name,
             state: 'pending',
-            input: { connectionId, to: '+' + waId, caption },
+            input: { connectionId, to: '+' + waId, caption, ...context },
           },
           attachment,
         );
         if (selectedRef.current === waId) {
           setBody((current) => (current === body ? '' : current));
           setAttachment((current) => (current === attachment ? null : current));
+          setQuoted((current) => (current === quoted ? null : current));
           await loadThread(waId).catch(() => undefined);
           setNotice('Attachment saved on this phone. Waiting for Sync.');
         }
@@ -1750,6 +1841,7 @@ function InboxPanel({
       ...list,
       {
         id: tempId,
+        ...(quoted ? { reply_to: quoted } : {}),
         provider_id: '',
         direction: 'outbound',
         type: file ? 'document' : 'text',
@@ -1762,6 +1854,7 @@ function InboxPanel({
       },
     ]);
     setBody('');
+    setQuoted(null);
     setAttachment(null);
     setNotice('');
     lastTypingRef.current = 0;
@@ -1804,7 +1897,7 @@ function InboxPanel({
           'Content-Type': 'application/json',
           'X-Business-OS-Local-Id': tempId,
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, ...context }),
       });
       const result = (await readApiResponse(response)) as {
         message?: string;
@@ -1898,6 +1991,7 @@ function InboxPanel({
       ...list,
       {
         id: tempId,
+        ...(quoted ? { reply_to: quoted } : {}),
         provider_id: '',
         direction: 'outbound',
         type: richForm.kind,
@@ -1910,11 +2004,17 @@ function InboxPanel({
       },
     ]);
     setRichForm(null);
+    setQuoted(null);
     try {
       const response = await fetch('/api/whatsapp/messages', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...payload, connectionId, to: `+${waId}` }),
+        body: JSON.stringify({
+          ...payload,
+          ...(quoted ? { replyToId: quoted.id } : {}),
+          connectionId,
+          to: `+${waId}`,
+        }),
       });
       const result = (await readApiResponse(response)) as { message?: string };
       if (!response.ok) throw new Error(result.message ?? 'Not sent.');
@@ -2356,6 +2456,20 @@ function InboxPanel({
                     !thread.some((saved) => saved.id === item.id),
                 ),
               ].map((item, index, all) => {
+                const replyable =
+                  canManage &&
+                  !contact.opted_out &&
+                  item.type !== 'call' &&
+                  !item.local &&
+                  !['failed', 'queued', 'uncertain', 'sending'].includes(
+                    item.status,
+                  ) &&
+                  /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(item.id);
+                const parent =
+                  item.reply_to ??
+                  (item.replyToId
+                    ? thread.find((row) => row.id === item.replyToId)
+                    : undefined);
                 const day = dayLabel(item.occurred_at);
                 const showDay =
                   index === 0 || dayLabel(all[index - 1]!.occurred_at) !== day;
@@ -2370,8 +2484,47 @@ function InboxPanel({
                       className={`wa-message-row flex ${item.direction === 'outbound' ? 'justify-end' : 'justify-start'}`}
                     >
                       <article
+                        onTouchStart={(event) => {
+                          const point = event.touches[0];
+                          swipe.current =
+                            replyable &&
+                            point &&
+                            event.touches.length === 1 &&
+                            !(event.target as Element).closest(
+                              'a,button,audio,video,summary',
+                            )
+                              ? {
+                                  id: item.id,
+                                  x: point.clientX,
+                                  y: point.clientY,
+                                }
+                              : null;
+                        }}
+                        onTouchCancel={() => {
+                          swipe.current = null;
+                        }}
+                        onTouchEnd={(event) => {
+                          const start = swipe.current;
+                          swipe.current = null;
+                          const end = event.changedTouches[0];
+                          if (
+                            replyable &&
+                            start?.id === item.id &&
+                            end &&
+                            !event.touches.length &&
+                            end.clientX - start.x > 55 &&
+                            Math.abs(end.clientY - start.y) < 28
+                          )
+                            chooseReply(item);
+                        }}
                         className={`wa-message-bubble ${item.direction === 'outbound' ? 'wa-message-out' : 'wa-message-in'}${item.status === 'failed' ? ' wa-message-failed' : ''}`}
                       >
+                        {parent && (
+                          <Quote
+                            message={parent}
+                            name={contact.name || '+' + contact.wa_id}
+                          />
+                        )}
                         <MessageBody
                           message={item}
                           connectionId={connectionId}
@@ -2380,7 +2533,12 @@ function InboxPanel({
                             !contact.opted_out &&
                             item.direction === 'inbound'
                               ? () => {
-                                  if (body || attachment || richForm) {
+                                  if (
+                                    body ||
+                                    attachment ||
+                                    richForm ||
+                                    quoted
+                                  ) {
                                     setNotice(
                                       'Finish your current draft before requesting a resend.',
                                     );
@@ -2400,6 +2558,25 @@ function InboxPanel({
                           }
                         />
                         <p className="wa-message-meta">
+                          {replyable && (
+                            <button
+                              type="button"
+                              className="wa-reply-action"
+                              aria-label="Reply to this message"
+                              title="Reply"
+                              onClick={() => chooseReply(item)}
+                            >
+                              <svg
+                                aria-hidden="true"
+                                viewBox="0 0 24 24"
+                                width="17"
+                                height="17"
+                                fill="currentColor"
+                              >
+                                <path d="M10 5 2 12l8 7v-4.5c6 0 9 1 12 5-1-7-4-10-12-10z" />
+                              </svg>
+                            </button>
+                          )}
                           <span>{clockTime(item.occurred_at)}</span>
                           {item.direction === 'outbound' &&
                             item.type !== 'call' && (
@@ -2473,6 +2650,16 @@ function InboxPanel({
                 </p>
               ) : (
                 <>
+                  {quoted && (
+                    <Quote
+                      message={quoted}
+                      name={contact.name || '+' + contact.wa_id}
+                      onCancel={() => {
+                        setQuoted(null);
+                        replyField.current?.focus();
+                      }}
+                    />
+                  )}
                   {(() => {
                     const match = /^\/([a-z0-9_-]*)$/i.exec(body);
                     if (!match) return null;
@@ -3133,6 +3320,33 @@ function RichMessageBody({
   onRequestResend?: (() => void) | undefined;
 }) {
   const { type, content } = message;
+  const card = businessCard(content);
+  if (
+    (type === 'template' || type === 'interactive' || type === 'button') &&
+    (card.actions.length > 0 ||
+      (type === 'template' && (card.body || card.header || card.footer)))
+  )
+    return (
+      <div className="wa-business-card">
+        {card.header && <strong>{card.header}</strong>}
+        {card.body && <span>{card.body}</span>}
+        {card.footer && <small>{card.footer}</small>}
+        {card.actions.map((a, i) => (
+          <a
+            key={i}
+            href={a.href}
+            rel="noopener noreferrer"
+            target={a.href.startsWith('https:') ? '_blank' : undefined}
+            title={a.href}
+          >
+            <span aria-hidden="true">
+              {a.href.startsWith('tel:') ? '☎' : '↗'}
+            </span>
+            {a.label}
+          </a>
+        ))}
+      </div>
+    );
   const fields = messageFields(content);
   const details =
     fields.length > 0 ? (

@@ -1,6 +1,8 @@
 (() => {
   if (window !== window.top || window.__businessOffline) return;
   window.__businessOffline = true;
+  // Older phone queues accept text but discard its parent message ID.
+  window.businessQuotedReplies = true;
   // Android validates Internet access separately from navigator.onLine.
   // An unvalidated Wi-Fi connection can still report onLine=true.
   let validated;

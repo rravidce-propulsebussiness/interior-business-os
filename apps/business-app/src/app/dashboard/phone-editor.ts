@@ -454,6 +454,7 @@ async function deliverAttachment(account: string, row: PhoneRow, file: File) {
     signal: AbortSignal.timeout(60000),
     body: JSON.stringify({
       messageType: 'media',
+      ...(row.input.replyToId ? { replyToId: row.input.replyToId } : {}),
       connectionId,
       to,
       caption,

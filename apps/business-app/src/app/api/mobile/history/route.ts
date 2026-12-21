@@ -34,6 +34,14 @@ const history = z.object({
       status: z.string(),
       occurred_at: z.string(),
       call: call.nullable().optional(),
+      reply_to: z
+        .object({
+          id: z.uuid(),
+          direction: z.enum(['inbound', 'outbound']),
+          type: z.string(),
+          body: z.string(),
+        })
+        .optional(),
     }),
   ),
   older: z.string(),
@@ -82,6 +90,7 @@ export async function GET(request: Request) {
         // Keep the existing renderer's media and interactive card structure in
         // the encrypted phone history. Older APKs still use the readable body.
         webBody: m.body,
+        ...(m.reply_to ? { reply_to: m.reply_to } : {}),
         ...(m.type === 'call' && m.call ? { call: m.call } : {}),
         ...(attachment ? { attachment: attachment.name } : {}),
       };
