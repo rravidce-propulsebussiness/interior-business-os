@@ -15,7 +15,10 @@ vi.mock('@business-os/database/server', () => ({
 }));
 vi.mock('@/lib/whatsapp-cloud', () => ({
   privateHeaders: { 'Cache-Control': 'private, no-store' },
-  whatsappContext: async () => ({ organizationId: 'org' }),
+  whatsappContext: async () => ({
+    organizationId: 'org',
+    access: { line: 'connection' },
+  }),
 }));
 vi.mock('@/lib/whatsapp-meta-error', () => ({
   whatsappFailure: () => ({ status: 500, body: {} }),
@@ -36,6 +39,7 @@ it('returns only the active organization’s unclaimed incoming offer and remain
   });
   const result = await GET();
   expect(query.eq).toHaveBeenCalledWith('organization_id', 'org');
+  expect(query.eq).toHaveBeenCalledWith('connection_id', 'connection');
   expect(query.eq).toHaveBeenCalledWith('status', 'ringing');
   expect(query.eq).toHaveBeenCalledWith('direction', 'USER_INITIATED');
   expect(query.is).toHaveBeenCalledWith('assigned_user_id', null);

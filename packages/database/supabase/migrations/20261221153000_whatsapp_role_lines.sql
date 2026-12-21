@@ -133,5 +133,6 @@ begin
   execute body;
   total:=total+1;
  end loop;
- if total<>18 then raise exception 'Unexpected number of WhatsApp RPCs: %',total; end if;
+ -- Older hosted projects also have the legacy contact_save RPC.
+ if total<>17 + (to_regprocedure('public.whatsapp_contact_save(uuid,uuid,text,text)') is not null)::int then raise exception 'Unexpected number of WhatsApp RPCs: %',total; end if;
 end $migration$;

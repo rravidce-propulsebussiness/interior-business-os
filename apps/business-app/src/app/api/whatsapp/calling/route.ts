@@ -358,7 +358,9 @@ export async function GET(request: Request) {
               call_permission_mode: calling.call_permission_mode ?? 'UNKNOWN',
               sip: access.manager
                 ? (calling.sip ?? null)
-                : { status: calling.sip?.status },
+                : {
+                    status: (calling.sip as { status?: string } | null)?.status,
+                  },
             }
           : null,
       },
