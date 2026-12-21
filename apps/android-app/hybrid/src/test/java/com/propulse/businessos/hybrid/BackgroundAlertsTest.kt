@@ -180,10 +180,15 @@ class BackgroundAlertsTest {
 
     @Test fun launcherMessageTapOpensTheInboxOnlyOnceAndCannotRedirect() {
         val intent = Intent(Intent.ACTION_MAIN).putExtra("notification_path",
-            "/dashboard/whatsapp?tab=chats&connectionId=$line&redirect=https://other.invalid")
+            "/dashboard/whatsapp?tab=chats&connectionId=$line")
         assertEquals(WhatsAppRoute.path(line), WhatsAppRoute.takeMessage(intent))
         assertNull(WhatsAppRoute.takeMessage(intent))
         assertNull(WhatsAppRoute.takeMessage(Intent(Intent.ACTION_MAIN)))
+        for (extra in listOf("redirect=https://other.invalid", "redirect=https%3A%2F%2Fother.invalid", "connectionId=$line")) {
+            val unexpected = Intent(Intent.ACTION_MAIN).putExtra("notification_path",
+                "/dashboard/whatsapp?tab=chats&connectionId=$line&$extra")
+            assertNull(WhatsAppRoute.takeMessage(unexpected))
+        }
         val external = Intent().putExtra("notification_path", "https://other.invalid/dashboard/whatsapp?tab=chats")
         assertNull(WhatsAppRoute.takeMessage(external))
         val call = Intent().putExtra("notification_path", "/dashboard/whatsapp?tab=calling&connectionId=$line")

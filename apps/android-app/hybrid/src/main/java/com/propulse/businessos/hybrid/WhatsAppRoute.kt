@@ -25,6 +25,12 @@ internal object WhatsAppRoute {
         val uri = Uri.parse(target)
         if (uri.getQueryParameter("tab") != "chats") return null
         intent.removeExtra("notification_path")
+        // A notification may select only its inbox and optional contact. Never
+        // propagate redirects or ambiguous, repeated selectors to the WebView.
+        val allowed = setOf("tab", "connectionId", "waId", "contactId")
+        if (uri.fragment != null || uri.queryParameterNames.any {
+                it !in allowed || uri.getQueryParameters(it).size != 1
+            }) return null
         return path(uri.getQueryParameter("connectionId").orEmpty(),
             uri.getQueryParameter("waId").orEmpty(), uri.getQueryParameter("contactId").orEmpty())
     }
