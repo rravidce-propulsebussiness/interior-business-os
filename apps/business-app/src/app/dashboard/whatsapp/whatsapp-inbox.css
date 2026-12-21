@@ -2376,6 +2376,11 @@
   }
 }
 
+/* A standalone phone inbox has no parent dashboard row to size it. */
+.owner-workspace > main > .wa-skin.wa-app-frame {
+  height: 100%;
+}
+
 .wa-skin.wa-app-frame {
   --wa-green: #00a884;
   --wa-green-dark: #008069;
@@ -2389,7 +2394,7 @@
   --wa-wine: #008069;
   display: flex;
   width: 100%;
-  height: 100%;
+  height: 100dvh;
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
