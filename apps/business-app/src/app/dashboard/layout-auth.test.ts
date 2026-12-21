@@ -3,8 +3,12 @@ import { DomainError } from '@business-os/shared';
 
 const auth = vi.hoisted(() => ({
   activeOrganization: vi.fn(),
+  whatsappAccess: vi.fn(),
   redirect: vi.fn(),
   navigation: vi.fn(() => []),
+}));
+vi.mock('@/lib/whatsapp-access', () => ({
+  whatsappAccess: auth.whatsappAccess,
 }));
 vi.mock('@business-os/auth/server', () => auth);
 vi.mock('next/navigation', () => ({ redirect: auth.redirect }));
@@ -46,6 +50,7 @@ describe('Dashboard authentication boundary', () => {
   it('allows an authenticated user without a company to reach onboarding', async () => {
     await DashboardLayout({ children: null });
     expect(auth.navigation).toHaveBeenCalledWith(null);
+    expect(auth.whatsappAccess).not.toHaveBeenCalled();
   });
 
   it('preserves tenant access errors instead of hiding them', async () => {
