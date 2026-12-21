@@ -1,3 +1,4 @@
+import { isAndroidPackage } from '@/lib/whatsapp-apk';
 import { DomainError } from '@business-os/shared';
 import {
   getConnection,
@@ -56,6 +57,11 @@ export async function POST(request: Request) {
       return Response.json(
         { message: 'Choose a valid file and WhatsApp number.' },
         { status: 400, headers: privateHeaders },
+      );
+    if (isAndroidPackage(file))
+      return Response.json(
+        { message: 'Select the APK again in Chats to send a download link.' },
+        { status: 415, headers: privateHeaders },
       );
     if (!file.size || file.size > MAX_UPLOAD_BYTES)
       return Response.json(
