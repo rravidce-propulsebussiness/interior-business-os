@@ -47,7 +47,10 @@ internal object ChatHistory {
             out.put("page",maxOf(prior.optInt("page",1),page.optInt("page",1)))
             out.put("more",if(!older && prior.optInt("page")>1)prior.optBoolean("more") else incoming.length()==25)
         }
-        if(out.toString()!=prior.toString())LocalWork.save(c,key(scope,line,number),out)
+        if(out.toString()!=prior.toString()) {
+            LocalWork.save(c,key(scope,line,number),out)
+            ReplyPump.notifyChat?.invoke()
+        }
         return out
     }
 }
@@ -57,6 +60,46 @@ internal object ChatSync {
     private val worker=java.util.concurrent.Executors.newSingleThreadExecutor()
     private val running=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val last=java.util.concurrent.ConcurrentHashMap<String,Long>()
+    private val focused=java.util.concurrent.Executors.newSingleThreadExecutor()
+    fun focus(c:Context,scope:String,line:String,to:String,force:Boolean=false){
+        val key="focus:$scope:$line:$to"
+        if(scope.length!=73 || !line.matches(Regex("[0-9a-fA-F-]{36}")) ||
+            !to.matches(Regex("[1-9][0-9]{7,14}")) || !SavedWebsite.connected(c) || !running.add(key))return
+        focused.execute {
+            try {
+                val now=android.os.SystemClock.elapsedRealtime()
+                if(!force && now-(last[key]?:-30000L)<30000L)return@execute
+                if(!PhoneSync.enabled(c)||ChatFiles.scope(c)!=scope)return@execute
+                val page=NativeCallApi(c,line).inbox(to)
+                require(page.optString("mobileScope")==scope && page.getJSONObject("contact").getString("wa_id")==to)
+                val prior=ChatHistory.read(c,scope,line,"")
+                val index=prior.optJSONArray("rows")?:JSONArray()
+                // A notification may open a conversation before the full inbox
+                // finishes syncing. Keep a verified contact entry with that page.
+                if((0 until index.length()).none{index.getJSONObject(it).optString("wa_id")==to}) {
+                    val contact=page.getJSONObject("contact")
+                    ChatHistory.merge(c,scope,line,"",JSONObject().put("mobileScope",scope)
+                        .put("rows",JSONArray().put(contact)).put("page",1),true)
+                }
+                ChatHistory.merge(c,scope,line,to,page,false)
+                val rows=page.getJSONArray("rows")
+                var images=0
+                for(i in rows.length()-1 downTo 0) {
+                    val message=rows.getJSONObject(i)
+                    val image=message.optString("type") in setOf("image","sticker","video","audio") && images<12
+                    if((message.optString("type")=="document" || image) && message.has("attachment")) {
+                        if(image)images++
+                        ChatFiles.fetch(c,scope,line,message.getString("id"),message.getString("attachment"),false){
+                            if(ChatFiles.scope(c)==scope)ReplyPump.notifyChat?.invoke()
+                        }
+                    }
+                }
+                last[key]=now
+            }catch(_:Exception){
+                // Keep the existing encrypted copy; the next visible read retries.
+            }finally{running.remove(key)}
+        }
+    }
     fun start(c:Context,scope:String,line:String){
         val key="$scope:$line"
         if(scope.length!=73 || line.isBlank() || !running.add(key))return
@@ -69,7 +112,7 @@ internal object ChatSync {
                 fun documents(messages:JSONArray){
                     for(j in 0 until messages.length()){
                         val msg=messages.getJSONObject(j)
-                        if(msg.optString("type")=="document" && msg.has("attachment"))
+                        if(msg.optString("type") in setOf("document","image","sticker","audio","video") && msg.has("attachment"))
                             ChatFiles.fetch(c,scope,line,msg.getString("id"),msg.getString("attachment"),false){}
                     }
                 }
@@ -82,18 +125,18 @@ internal object ChatSync {
                     return merged
                 }
                 var page=1
-                while(page<=10000 && ChatFiles.scope(c)==scope){
+                while(page<=10000 && PhoneSync.enabled(c) && ChatFiles.scope(c)==scope){
                     val inbox=api.inbox("",page=page)
                     if(inbox.optString("mobileScope")!=scope||ChatFiles.scope(c)!=scope)return@execute
                     ChatHistory.merge(c,scope,line,"",inbox.put("page",page),page>1)
                     val rows=inbox.getJSONArray("rows")
                     for(i in 0 until rows.length()){
-                        if(ChatFiles.scope(c)!=scope)return@execute
+                        if(!PhoneSync.enabled(c)||ChatFiles.scope(c)!=scope)return@execute
                         val contact=rows.getJSONObject(i)
                         val from=contact.optString("wa_id")
                         if(!from.matches(Regex("[1-9][0-9]{7,14}")))continue
                         val previous=ChatHistory.read(c,scope,line,from)
-                        val stamp=contact.optString("last_message_at")
+                        val stamp=contact.optString("conversation_updated_at").ifBlank { contact.optString("last_message_at") }
                         val current=try {
                             if(stamp.isNotBlank() && previous.optString("stamp")==stamp)previous
                             else savePage(from,"",stamp)

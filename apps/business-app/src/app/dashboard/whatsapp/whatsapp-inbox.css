@@ -1598,6 +1598,9 @@
   background: #fff;
 }
 .wa-skin .wa-composer-input textarea {
+  field-sizing: content;
+  min-width: 0;
+  line-height: 21px;
   font-size: 15px;
 }
 .wa-skin .wa-send-button {
@@ -2333,6 +2336,7 @@
 
 .wa-unsupported-message > span:last-child {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 4px;
 }
@@ -2685,7 +2689,7 @@
 }
 
 .wa-app-content .wa-thread-column {
-  container-type: inline-size;
+  container-type: size;
 }
 
 /* Keep room for the text field when contact details narrow the conversation. */
@@ -3153,5 +3157,331 @@
   .wa-skin .wa-send-button {
     width: 38px;
     height: 38px;
+  }
+}
+
+/* Keep long words, links and expanded fields inside their own bubble. */
+.wa-message-row,
+.wa-message-bubble,
+.wa-message-bubble > *,
+.wa-message-bubble .wa-rich-details > *,
+.wa-unsupported-message > span:last-child > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wa-message-bubble .wa-rich-details pre {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wa-skin .wa-message-history {
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+@media (max-width: 640px) {
+  .wa-skin .wa-message-bubble {
+    max-width: 86%;
+  }
+}
+
+.wa-message-bubble .wa-rich-card,
+.wa-message-bubble .wa-rich-details[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wa-message-bubble .wa-rich-details,
+.wa-message-bubble .wa-unsupported-message small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--wa-muted, #667781);
+}
+
+.wa-message-bubble .wa-rich-details summary {
+  cursor: pointer;
+}
+
+.wa-unsupported-message .wa-request-resend {
+  justify-self: start;
+  padding: 6px 0;
+  color: var(--wa-green-dark, #008069);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wa-message-bubble .wa-reply-action,
+.wa-quote button {
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--wa-muted, #667781);
+}
+
+.wa-message-bubble[data-replyable] {
+  touch-action: pan-y pinch-zoom;
+  transform: translateX(var(--wa-drag-x, 0px));
+  transition: transform 180ms ease-out;
+}
+.wa-message-bubble[data-reply-swipe] {
+  transition: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Keep the keyboard action out of the timestamp and the touch hit area. */
+.wa-message-bubble .wa-reply-action {
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  border-radius: 50% !important;
+  margin: 0;
+  transition: none;
+  opacity: 0;
+  transform: translateY(-50%) scale(0);
+  pointer-events: none;
+  color: white;
+  background: rgb(11 20 26 / 28%);
+}
+.wa-message-bubble[data-reply-swipe] .wa-reply-action {
+  right: calc(100% + max(4px, var(--wa-drag-x) - 44px));
+  opacity: 0.7;
+  transform: translateY(-50%) scale(0.85);
+}
+.wa-message-bubble[data-reply-swipe='ready'] .wa-reply-action {
+  opacity: 1;
+  transform: translateY(-50%);
+}
+
+.wa-message-bubble .wa-reply-action:focus-visible {
+  opacity: 1;
+  transform: translateY(-50%);
+  pointer-events: auto;
+  background: var(--wa-green-dark, #008069);
+}
+.wa-message-in .wa-reply-action:focus-visible {
+  right: auto;
+  left: 100%;
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
+  .wa-message-bubble:not([data-reply-swipe]):hover .wa-reply-action {
+    opacity: 1;
+    transform: translateY(-50%);
+    pointer-events: auto;
+    background: var(--wa-muted, #667781);
+  }
+  .wa-message-in:not([data-reply-swipe]):hover .wa-reply-action {
+    right: auto;
+    left: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-message-bubble[data-replyable] {
+    transition: none;
+  }
+}
+.wa-quote button:is(:hover, :focus-visible) {
+  color: var(--wa-green-dark, #008069);
+  background: rgb(0 128 105 / 10%);
+}
+.wa-quote {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  gap: 8px;
+  text-align: left;
+  background: rgb(11 20 26 / 6%);
+  border-left: 4px solid #6456cc;
+  border-radius: 8px;
+  margin: 0 0 6px;
+  padding: 7px 9px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.wa-quote > div {
+  flex: 1;
+  min-width: 0;
+}
+.wa-quote strong,
+.wa-quote span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wa-quote strong {
+  color: #574ab2;
+}
+.wa-quote span {
+  color: #4e6069;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.wa-composer > .wa-quote {
+  background: #fff;
+  margin: 2px 0 7px;
+}
+.wa-quote button {
+  font-size: 22px;
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+.wa-business-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  max-width: 340px;
+  padding-top: 4px;
+  white-space: pre-wrap;
+  line-height: 1.38;
+}
+.wa-business-card small {
+  color: var(--wa-muted, #667781);
+}
+.wa-business-card a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: #007560;
+  text-decoration: none;
+  font-weight: 600;
+  text-align: center;
+  border-top: 1px solid rgb(134 150 160 / 28%);
+  min-height: 44px;
+  padding: 6px;
+}
+.wa-business-card a:hover {
+  text-decoration: underline;
+}
+
+.wa-no-results {
+  display: grid;
+  justify-items: center;
+  padding: 26px 12px;
+  font-size: 14px;
+  color: var(--wa-muted);
+}
+.wa-no-results button {
+  padding: 10px;
+  color: var(--wa-green-dark);
+  font-weight: 600;
+}
+.wa-app-content .wa-search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--wa-green);
+}
+.wa-chat-bottom .wa-label-chip {
+  display: block;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wa-app-frame .wa-connection-select select {
+  border: 0 !important;
+  background: transparent;
+  box-shadow: none;
+}
+.wa-app-frame .wa-connection-select:focus-within {
+  border-color: var(--wa-green-dark);
+}
+.wa-app-content .wa-conversation-list,
+.wa-profile-drawer,
+.wa-message-history {
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.wa-attach-menu,
+.wa-label-menu {
+  max-height: max(80px, calc(100cqh - 115px));
+  max-width: calc(100cqw - 72px);
+  overflow-y: auto;
+}
+.wa-composer :is(.wa-rich-form, .wa-quick-replies) {
+  max-height: min(240px, 48cqh);
+  overflow-y: auto;
+}
+.wa-thread-header .wa-thread-who .wa-avatar {
+  width: 40px;
+  height: 40px;
+  font-size: 16px;
+}
+
+/* Phones keep the single WhatsApp header. The existing company menu button
+   takes the avatar slot so the inbox doesn't need two stacked toolbars. */
+@media (width < 760px) {
+  .owner-layout.owner-layout-unified:has(
+      .wa-app-frame:not(.wa-first-connect-frame)
+    ) {
+    grid-template-rows: 0 minmax(0, 1fr);
+  }
+  .owner-layout.owner-layout-unified:has(
+      .wa-app-frame:not(.wa-first-connect-frame)
+    )
+    .owner-topbar {
+    display: contents;
+  }
+  .owner-layout.owner-layout-unified:has(
+      .wa-app-frame:not(.wa-first-connect-frame)
+    )
+    .owner-topbar
+    > :not(.owner-menu-button),
+  .owner-layout.owner-layout-unified
+    main:has(> .wa-app-frame)
+    + .owner-global-footer {
+    display: none;
+  }
+  .owner-layout.owner-layout-unified:has(
+      .wa-app-frame:not(.wa-first-connect-frame)
+    )
+    .owner-menu-button {
+    position: absolute;
+    top: 14px;
+    left: 6px;
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: 50%;
+    z-index: 6;
+    color: #fff;
+    background: #075e54;
+  }
+  .owner-workspace
+    .wa-app-header:not(.wa-first-connect-header)
+    .wa-business-avatar {
+    visibility: hidden;
+  }
+  .wa-app-content .wa-conversation-panel {
+    position: relative;
+  }
+  .wa-app-content .wa-new-chat {
+    position: absolute;
+    z-index: 2;
+    right: 18px;
+    bottom: 18px;
+    width: 56px;
+    height: 56px;
+    border-radius: 18px;
+    background: #00a884;
+    box-shadow: 0 4px 14px rgb(0 104 80 / 25%);
+  }
+  .wa-app-content .wa-conversation-list {
+    padding-bottom: 80px;
   }
 }

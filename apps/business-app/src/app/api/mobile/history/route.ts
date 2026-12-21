@@ -8,7 +8,43 @@ import { chatText, mediaRef } from '../../../../lib/mobile-chat';
 const query = z.object({
   connectionId: z.uuid(),
   waId: z.string().regex(/^[1-9]\d{7,14}$/),
-  before: z.uuid().optional(),
+  before: z
+    .string()
+    .regex(/^(?:call:)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)
+    .transform((value) => value.toLowerCase())
+    .optional(),
+});
+const call = z.object({
+  id: z.uuid(),
+  direction: z.enum(['USER_INITIATED', 'BUSINESS_INITIATED']),
+  status: z.string(),
+  duration_seconds: z.number().int().nonnegative(),
+  started_at: z.string(),
+  answered_at: z.string().nullable(),
+  ended_at: z.string().nullable(),
+});
+const history = z.object({
+  contact: z.object({ wa_id: z.string(), name: z.string() }),
+  rows: z.array(
+    z.object({
+      id: z.string(),
+      direction: z.enum(['inbound', 'outbound']),
+      type: z.string(),
+      body: z.string(),
+      status: z.string(),
+      occurred_at: z.string(),
+      call: call.nullable().optional(),
+      reply_to: z
+        .object({
+          id: z.uuid(),
+          direction: z.enum(['inbound', 'outbound']),
+          type: z.string(),
+          body: z.string(),
+        })
+        .optional(),
+    }),
+  ),
+  older: z.string(),
 });
 const fail = (status: number) => Response.json({}, { status, headers });
 export async function GET(request: Request) {
@@ -23,60 +59,48 @@ export async function GET(request: Request) {
       organizationId: org,
       client,
     } = await whatsappContext('automation.view');
-    const lookup = await client
-      .from('whatsapp_contacts')
-      .select('id,wa_id,display_name')
-      .eq('organization_id', org)
-      .eq('connection_id', connectionId)
-      .eq('wa_id', waId)
-      .maybeSingle();
-    if (lookup.error) return fail(503);
-    const contact = lookup.data;
-    if (!contact) return fail(404);
-    const base = () =>
-      client
-        .from('whatsapp_messages')
-        .select('id,direction,message_type,body,status,occurred_at')
-        .eq('organization_id', org)
-        .eq('connection_id', connectionId)
-        .eq('contact_id', contact.id);
-    let messages = base();
-    if (before) {
-      const anchor = await base().eq('id', before).maybeSingle();
-      if (anchor.error) return fail(503);
-      if (!anchor.data) return fail(404);
-      const time = anchor.data.occurred_at;
-      if (!/^[0-9T.:+Z-]+$/.test(time)) return fail(422);
-      messages = messages.or(
-        `occurred_at.lt.${time},and(occurred_at.eq.${time},id.lt.${before})`,
+    const result = await client.rpc('whatsapp_conversation_history', {
+      p_organization_id: org,
+      p_connection_id: connectionId,
+      p_wa_id: waId,
+      ...(before ? { p_before: before } : {}),
+    });
+    if (result.error)
+      return fail(
+        result.error.code === '42501'
+          ? 403
+          : result.error.code === 'P0002'
+            ? 404
+            : result.error.code === '22023'
+              ? 400
+              : 503,
       );
-    }
-    const result = await messages
-      .order('occurred_at', { ascending: false })
-      .order('id', { ascending: false })
-      .limit(101);
-    if (result.error) return fail(503);
-    const rows = result.data
-      .slice(0, 100)
-      .reverse()
-      .map((m) => {
-        const attachment = mediaRef(m.message_type, m.body);
-        return {
-          id: m.id,
-          direction: m.direction,
-          type: m.message_type,
-          occurred_at: m.occurred_at,
-          status: m.status,
-          body: chatText(m.body, m.message_type),
-          ...(attachment ? { attachment: attachment.name } : {}),
-        };
-      });
+    const parsedHistory = history.safeParse(result.data);
+    if (!parsedHistory.success) return fail(503);
+    const page = parsedHistory.data;
+    const rows = page.rows.map((m) => {
+      const attachment = mediaRef(m.type, m.body);
+      return {
+        id: m.id,
+        direction: m.direction,
+        type: m.type,
+        occurred_at: m.occurred_at,
+        status: m.status,
+        body: chatText(m.body, m.type),
+        // Keep the existing renderer's media and interactive card structure in
+        // the encrypted phone history. Older APKs still use the readable body.
+        webBody: m.body,
+        ...(m.reply_to ? { reply_to: m.reply_to } : {}),
+        ...(m.type === 'call' && m.call ? { call: m.call } : {}),
+        ...(attachment ? { attachment: attachment.name } : {}),
+      };
+    });
     return Response.json(
       {
         mobileScope: userId + ':' + org,
-        contact: { wa_id: waId, name: contact.display_name || '+' + waId },
+        contact: { wa_id: waId, name: page.contact.name || '+' + waId },
         rows,
-        older: result.data.length > 100 ? rows[0]?.id : '',
+        older: page.older,
       },
       { headers },
     );

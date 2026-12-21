@@ -1,3 +1,6 @@
+import { createConstructionRatesRepository } from '@business-os/database/construction-rates';
+import { createConstructionPackagesRepository } from '@business-os/database/construction-packages';
+import { headers } from 'next/headers';
 import { idSchema } from '@business-os/shared';
 import { commercialServices } from '../../commercial/service';
 import { resolveLeadCategory } from '../../crm/leads/lead-category';
@@ -129,6 +132,24 @@ export default async function NewQuotation({
     };
   });
 
+  const requestHeaders = await headers();
+  const mobile =
+    requestHeaders.get('x-business-snapshot') === 'android' ||
+    requestHeaders.get('user-agent')?.includes('BusinessOS') ||
+    requestHeaders.get('user-agent')?.includes('; wv)');
+  const pricing =
+    mobile &&
+    s.allowed('quotation.edit', 'quotation') &&
+    s.allowed('quotation.override_rate', 'quotation') &&
+    s.allowed('pricing.view', 'pricing') &&
+    organization.default_currency === 'INR'
+      ? await Promise.all([
+          createConstructionRatesRepository(s.client).list(s.org),
+          createConstructionPackagesRepository(s.client).list(s.org),
+        ])
+          .then(([rates, packages]) => ({ rates, packages }))
+          .catch(() => null)
+      : null;
   return (
     <QuotationStudioFrame
       companyName={organization.name}
@@ -153,6 +174,7 @@ export default async function NewQuotation({
           </div>
         </section>
         <QuotationStudioStart
+          pricing={pricing}
           leads={leads}
           industries={enabledIndustries.map((industry) => ({
             key: industry.key,

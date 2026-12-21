@@ -1,9 +1,17 @@
 'use client';
+import { DraftPdf } from '../draft-pdf';
 
 import { structuralMeasurementWarnings } from './boq-structural-checks';
 
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import {
+  phoneOffline,
+  hasPhone,
+  phoneRows,
+  storeBoq,
+  type PhoneRow,
+} from '../phone-editor';
 import { useRouter } from 'next/navigation';
 import { type BoqInputs } from './boq-calculations';
 import { removeManualBoq, saveManualBoq } from './boq-actions';
@@ -205,23 +213,7 @@ const overrideKey = (
   output: { name: string; unit: string },
 ) => `${line.section}|${line.kind}|${output.name}|${output.unit}`.slice(0, 300);
 
-export function BoqWorkspace({
-  documents,
-  projects,
-  quotes,
-  newProjects,
-  rates: savedRates,
-  structural,
-  defaultUnit,
-  initialOpenId,
-  initialProjectId,
-  canEdit,
-  canCreate,
-  canViewCost,
-  showConstruction,
-  showInterior,
-  initialMode = 'view',
-}: {
+type WorkspaceProps = {
   documents: Document[];
   projects: Project[];
   quotes: Quote[];
@@ -237,7 +229,103 @@ export function BoqWorkspace({
   showConstruction: boolean;
   showInterior: boolean;
   initialMode?: 'view' | 'edit' | 'new';
-}) {
+};
+
+// Android can serve the saved register at an editor URL. Read the URL after
+// hydration and overlay pending measurements before mounting the wizard.
+export function BoqWorkspace(props: WorkspaceProps) {
+  const [phone, setPhone] = useState<{ rows: PhoneRow[]; url: URL } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!hasPhone()) return;
+    let live = true;
+    const url = new URL(window.location.href);
+    void phoneRows()
+      .catch(() => [])
+      .then((rows) => {
+        if (live) setPhone({ rows, url });
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!phone) return <BoqEditor {...props} />;
+  const { url, rows } = phone;
+  const requested = url.searchParams.get('open') ?? props.initialOpenId;
+  const open =
+    rows.find(
+      (r) => r.key === requested && r.kind === 'boq' && r.state === 'done',
+    )?.remote ?? requested;
+  const project = url.searchParams.get('project') ?? props.initialProjectId;
+  const mode = url.pathname.endsWith('/new')
+    ? 'new'
+    : (url.searchParams.get('mode') ?? props.initialMode);
+  const pending = rows.filter(
+    (row) =>
+      row.kind === 'boq' &&
+      row.state !== 'done' &&
+      props.projects.some((p) => p.id === row.input.projectId),
+  );
+  const local: Document[] = pending.map(({ key, input, label }) => ({
+    id: key,
+    title: label,
+    status: props.documents.find((d) => d.id === key)?.status ?? 'draft',
+    project_id: String(input.projectId),
+    quotation_revision_id: String(input.quotationRevisionId),
+    currency: 'INR',
+    version: Number(input.version ?? 1),
+    document: input as Document['document'],
+    updated_at: new Date().toISOString(),
+  }));
+  const documents = [
+    ...local,
+    ...props.documents.filter((d) => !local.some((l) => l.id === d.id)),
+  ];
+  if (open && !documents.some((d) => d.id === open))
+    return (
+      <main className="erp-page">
+        <p>This BOQ has not downloaded. Reconnect to open it.</p>
+        <Link href="/dashboard/execution/boq">Saved BOQs</Link>
+      </main>
+    );
+  return (
+    <BoqEditor
+      key="phone"
+      {...props}
+      documents={documents}
+      newProjects={props.newProjects.filter(
+        (p) => !local.some((l) => l.project_id === p.id),
+      )}
+      initialOpenId={open}
+      initialProjectId={project}
+      initialMode={
+        mode === 'new' && props.canCreate
+          ? 'new'
+          : mode === 'edit'
+            ? 'edit'
+            : 'view'
+      }
+    />
+  );
+}
+function BoqEditor({
+  documents,
+  projects,
+  quotes,
+  newProjects,
+  rates: savedRates,
+  structural,
+  defaultUnit,
+  initialOpenId,
+  initialProjectId,
+  canEdit,
+  canCreate,
+  canViewCost,
+  showConstruction,
+  showInterior,
+  initialMode = 'view',
+}: WorkspaceProps) {
   const [screen, setScreen] = useState<'view' | 'edit' | 'new'>(
     initialMode === 'new'
       ? 'new'
@@ -402,6 +490,38 @@ export function BoqWorkspace({
   const autoSaving = useRef(false);
   const [busy, startTransition] = useTransition();
   const router = useRouter();
+  const localIds = useRef(new Set<string>());
+  function navigate(url: string) {
+    if (phoneOffline()) window.history.replaceState(null, '', url);
+    else router.replace(url);
+  }
+  async function persistBoq(input: Record<string, unknown>) {
+    try {
+      const id = String(input.id ?? '');
+      const pending =
+        hasPhone() &&
+        id &&
+        (localIds.current.has(id) ||
+          (await phoneRows()).some(
+            (r) => r.kind === 'boq' && r.key === id && r.state !== 'done',
+          ));
+      if (phoneOffline() || pending) {
+        const result = await storeBoq(input);
+        localIds.current.add(result.id);
+        return result;
+      }
+      return await saveManualBoq(input);
+    } catch (error) {
+      return {
+        ok: false,
+        id: undefined,
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Save not confirmed. Check this BOQ before retrying.',
+      };
+    }
+  }
   const settings = useMemo(
     () => normalizeStructuralSettings(structural),
     [structural],
@@ -741,7 +861,9 @@ export function BoqWorkspace({
       );
       return;
     }
-    router.push('/dashboard/execution/boq/new');
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- The offline WebView must request the saved HTML document.
+    if (phoneOffline()) window.location.href = '/dashboard/execution/boq/new';
+    else router.push('/dashboard/execution/boq/new');
   }
   function openDocument(document: Document, mode: 'view' | 'edit' = 'view') {
     setAutoSaveState('saved');
@@ -749,7 +871,7 @@ export function BoqWorkspace({
     setActive(document);
     setScreen(mode);
     setShowSavedDetails(mode === 'view');
-    router.replace(
+    navigate(
       `/dashboard/execution/boq?open=${encodeURIComponent(document.id)}${mode === 'edit' ? '&mode=edit' : ''}`,
     );
     setTitle(document.title);
@@ -1183,7 +1305,7 @@ export function BoqWorkspace({
       const version = autoSaveVersion.current ?? active.version;
       autoSaving.current = true;
       setAutoSaveState('saving');
-      void saveManualBoq({
+      void persistBoq({
         id: documentId,
         version,
         ...autoSaveContent,
@@ -1275,7 +1397,9 @@ export function BoqWorkspace({
         : autoSavedFingerprint.current &&
             autoSavedFingerprint.current !== autoSaveFingerprint
           ? 'Unsaved changes…'
-          : 'Saved automatically';
+          : active && localIds.current.has(active.id)
+            ? 'Saved on this phone'
+            : 'Saved automatically';
 
   function updateOutputQuantity(
     lineIndex: number,
@@ -1429,7 +1553,7 @@ export function BoqWorkspace({
     }
     setCreateError('');
     startTransition(async () => {
-      const result = await saveManualBoq({
+      const result = await persistBoq({
         id: active?.id,
         version: active?.version,
         title,
@@ -1449,7 +1573,9 @@ export function BoqWorkspace({
         setCreateError(result.message || 'Could not create BOQ.');
         return;
       }
-      setMessage('BOQ saved.');
+      setMessage(
+        phoneOffline() ? 'Saved on this phone. Pending sync.' : 'BOQ saved.',
+      );
       setActive({
         id: result.id || active?.id || '',
         title,
@@ -1472,13 +1598,17 @@ export function BoqWorkspace({
       setShowSavedDetails(false);
       setAutoSaveState('saved');
       setAutoSaveError('');
-      router.replace(
+      navigate(
         `/dashboard/execution/boq?open=${encodeURIComponent(result.id || active?.id || '')}&mode=edit`,
       );
-      router.refresh();
+      if (!phoneOffline()) router.refresh();
     });
   }
   function remove(document: Document) {
+    if (phoneOffline()) {
+      setMessage('Connect to delete a BOQ.');
+      return;
+    }
     if (!window.confirm(`Delete “${document.title}”?`)) return;
     startTransition(async () => {
       const result = await removeManualBoq(document.id);
@@ -1489,9 +1619,9 @@ export function BoqWorkspace({
         setActive(null);
         setScreen('view');
         setShowSavedDetails(false);
-        router.replace('/dashboard/execution/boq');
+        navigate('/dashboard/execution/boq');
       }
-      router.refresh();
+      if (!phoneOffline()) router.refresh();
     });
   }
 
@@ -1909,15 +2039,13 @@ export function BoqWorkspace({
     setMessage('');
     setShowSavedDetails(true);
     setScreen('view');
-    router.replace(
-      `/dashboard/execution/boq?open=${encodeURIComponent(active.id)}`,
-    );
+    navigate(`/dashboard/execution/boq?open=${encodeURIComponent(active.id)}`);
   }
 
   function editDocument() {
     if (!active || !canEdit) return;
     setScreen('edit');
-    router.replace(
+    navigate(
       `/dashboard/execution/boq?open=${encodeURIComponent(active.id)}&mode=edit`,
     );
   }
@@ -1962,16 +2090,46 @@ export function BoqWorkspace({
       />
     );
   }
+  const draftPdf = !calculating && detailedPricingLines.length > 0 && (
+    <DraftPdf
+      title={title || 'Bill of quantities'}
+      rows={() => [
+        ['Project', activeProject?.name ?? 'Not linked'],
+        ['Quotation', currentQuote?.label ?? '—'],
+        ...detailedPricingLines.map((r): [string, string] => [
+          r.stage + ' · ' + r.work,
+          r.name +
+            ' · ' +
+            r.quantity.toLocaleString('en-IN', { maximumFractionDigits: 4 }) +
+            ' ' +
+            r.unit +
+            (canViewCost ? ' × ' + money(r.rate) : ''),
+        ]),
+        ...(canViewCost
+          ? ([
+              ['Materials', money(materialOnlyCost)],
+              ['Labour', money(labourCost)],
+              ['Provisional estimate', money(materialCost)],
+              [
+                'Review',
+                'Check incomplete measurements and unpriced items before use.',
+              ],
+            ] as [string, string][])
+          : []),
+      ]}
+    />
+  );
   if (screen === 'view') {
     return (
       <main className="erp-page manual-boq boq-readonly boq-view-detail">
+        {draftPdf}
         <div className="boq-view-back">
           <button
             type="button"
             className="erp-button"
             onClick={() => {
               setShowSavedDetails(false);
-              router.replace('/dashboard/execution/boq');
+              navigate('/dashboard/execution/boq');
             }}
           >
             ← Completed BOQs
@@ -2337,6 +2495,7 @@ export function BoqWorkspace({
               </button>
             ))}
           </div>
+          {draftPdf}
           {canViewCost && canEdit && (
             <Link
               className="erp-button"

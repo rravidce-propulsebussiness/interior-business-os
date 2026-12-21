@@ -104,6 +104,8 @@ if (!initializeOnly) {
   assertionFile('client-payment-proof-approval');
   assertionFile('deployment');
   assertionFile('whatsapp-read-permissions');
+  assertionFile('whatsapp-call-conversations');
+  assertionFile('whatsapp-incoming-content');
   assertionFile('meta-lead-ads');
   assertionFile('single-project-flow');
 } else {

@@ -1,4 +1,5 @@
 'use client';
+import { phoneSite } from '../phone-site';
 
 import { useActionState, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -50,7 +51,8 @@ export function BulkStageChecks({
     chosen.length > 0;
   const [result, submit, pending] = useActionState(
     async (_previous: Result, data: FormData) => {
-      const output = await passProjectStageChecks(projectId, stageId, data);
+      const output = await (phoneSite('checks', projectId, data, { stageId }) ??
+        passProjectStageChecks(projectId, stageId, data));
       if (output.saved) {
         setSelected([]);
         setSharedPhoto('');

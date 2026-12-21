@@ -35,9 +35,25 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.browser.auth.AuthTabIntent
+import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.browser.customtabs.CustomTabsService
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 /**
  * The hosted application remains the source of truth. Never accept a new
@@ -49,11 +65,43 @@ class MainActivity : ComponentActivity() {
     private lateinit var errorPanel: LinearLayout
     private lateinit var origin: Uri
     private var failedUrl: String? = null
+    private var retryGet = false
+    @Volatile private var savedRecoveryUrl: String? = null
     private var fileResult: ValueCallback<Array<Uri>>? = null
     private var microphoneRequest: PermissionRequest? = null
     private var pendingDownload: String? = null
     private var notificationPermissionReply: ((Boolean) -> Unit)? = null
+    private var notificationSettingsPage: String? = null
     private var callPermissionReply: ((Boolean) -> Unit)? = null
+    private var providerStarting = false
+    private val nativeGoogleScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var nativeGoogleJob: Job? = null
+    private var nativeGoogleClearJob: Job? = null
+    private val nativeGoogleNavigation = NativeGoogleSignInPolicy.SessionNavigation()
+    private var nativeGoogleAttempt = 0L
+    private var nativeGooglePage: String? = null
+    private val nativeGoogle by lazy { NativeGoogleSignIn(this, origin.toString()) }
+    private val providerLauncher = AuthTabIntent.registerActivityResultLauncher(this) { result ->
+        // A previous browser attempt cannot replace an active native picker.
+        if (nativeGooglePage != null) return@registerActivityResultLauncher
+        if (!isFinishing && !isDestroyed && ::web.isInitialized) {
+            providerStarting = false
+            when (result.resultCode) {
+                AuthTabIntent.RESULT_OK -> {
+                    val callback = result.resultUri
+                    if (callback == null || !consumeProviderCallback(callback)) providerSignInHelp()
+                }
+                AuthTabIntent.RESULT_CANCELED -> {
+                    // Keep the bounded pending record: a browser that fell back
+                    // to Custom Tabs can still deliver the existing App Link.
+                    // An explicit new attempt replaces it with a new verifier.
+                }
+                AuthTabIntent.RESULT_VERIFICATION_FAILED,
+                AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT -> providerSignInHelp(browserRetry = true)
+                else -> providerSignInHelp()
+            }
+        }
+    }
 
     private fun trusted(uri: Uri?): Boolean = uri != null &&
         uri.scheme.equals("https", ignoreCase = true) &&
@@ -71,6 +119,12 @@ class MainActivity : ComponentActivity() {
         val page = Uri.parse(url)
         if (!trusted(page)) return
         val path = page.path?.trimEnd('/') ?: return
+        // Next.js can redirect a Server Action through history without a new
+        // document load. Observe both history and page-finished callbacks.
+        if (nativeGooglePage != null && url != nativeGooglePage) cancelNativeGoogleSignIn()
+        if (errorPanel.visibility != View.VISIBLE && nativeGoogleNavigation.finished(path)) {
+            clearNativeGoogleCredentialState()
+        }
         if (path == "/login" || path == "/client/login" || path == "/auth/signout") {
             resumePrefs.edit().clear().apply()
             LocalWork.clear(applicationContext)
@@ -100,7 +154,7 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(Color.rgb(250, 250, 249))
             visibility = View.GONE
             addView(TextView(context).apply {
-                text = "This page is unavailable. Open your dashboard or try again."
+                text = "This page hasn’t finished downloading. Open your dashboard or reconnect to retry."
                 gravity = android.view.Gravity.CENTER
                 textSize = 16f
             })
@@ -115,6 +169,10 @@ class MainActivity : ComponentActivity() {
                         .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
                     finish()
                 }
+            })
+            addView(Button(context).apply {
+                text = "Sync settings"
+                setOnClickListener { syncSettings() }
             })
             addView(Button(context).apply {
                 text = "Retry"
@@ -176,6 +234,58 @@ class MainActivity : ComponentActivity() {
         }
         val agent=web.settings.userAgentString
         if(WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)){
+            WebViewCompat.addWebMessageListener(web,"BusinessSyncSettings",setOf(origin.toString())) { _,message,source,main,_ ->
+                val page=Uri.parse(web.url.orEmpty())
+                if(main && trusted(source) && trusted(page) && dashboard(page)){
+                    when(message.data){
+                        "open" -> syncSettings()
+                        "status" -> publishSyncState()
+                        "print" -> if(OfflineRoutes.printable(page.path.orEmpty())) {
+                            printPage=web.url
+                            val printer=getSystemService(android.print.PrintManager::class.java)
+                            printer.print("Business OS",web.createPrintDocumentAdapter("Business OS"),null)
+                        }
+                        else -> message.data?.takeIf { it.startsWith("{") }?.let { draftPrint.show(it,ChatFiles.scope(this)) }
+                    }
+                }
+            }
+            WebViewCompat.addWebMessageListener(web,"BusinessEditorStore",setOf(origin.toString())) { _,message,source,main,reply ->
+                val current=Uri.parse(web.url.orEmpty())
+                if(main && trusted(source) && trusted(current) && dashboard(current)){
+                    val app=applicationContext
+                    val scope=ChatFiles.scope(app)
+                    val raw=message.data.orEmpty()
+                    LocalWork.io.execute {
+                        val answer=EditorStore.handle(app,scope,raw)
+                        runOnUiThread {
+                            if(!isDestroyed && ChatFiles.scope(app)==scope && web.url==current.toString())
+                                runCatching { reply.postMessage(answer) }
+                        }
+                    }
+                }
+            }
+            WebViewCompat.addWebMessageListener(web,"BusinessSavedPage",setOf(origin.toString())) { _,message,source,main,_ ->
+                val current=Uri.parse(web.url.orEmpty())
+                if(main && trusted(source) && trusted(current) && dashboard(current) &&
+                    message.data==current.toString() && !SavedWebsite.connected(this))
+                    showPageRecovery(current)
+            }
+            WebViewCompat.addWebMessageListener(web,"BusinessRecordQueue",setOf(origin.toString())) { _,message,source,main,reply ->
+                val current=Uri.parse(web.url.orEmpty())
+                if(main && trusted(source) && trusted(current) && dashboard(current)){
+                    val app=applicationContext
+                    val scope=ChatFiles.scope(app)
+                    val raw=message.data.orEmpty()
+                    LocalWork.io.execute {
+                        val result=PhoneForms.enqueue(app,scope,current,raw)
+                        runOnUiThread {
+                            if(!isDestroyed && scope==ChatFiles.scope(app))runCatching {
+                                reply.postMessage(result.toString())
+                            }
+                        }
+                    }
+                }
+            }
             WebViewCompat.addWebMessageListener(web,"BusinessPhoneQueue",setOf(origin.toString())) { _,message,source,main,reply ->
                 val current=Uri.parse(web.url.orEmpty())
                 if(main && trusted(source) && trusted(current) && current.path?.trimEnd('/')=="/dashboard/whatsapp")
@@ -188,16 +298,16 @@ class MainActivity : ComponentActivity() {
         web.setOnLongClickListener {
             val page=Uri.parse(web.url.orEmpty())
             if(trusted(page) && dashboard(page) && web.hitTestResult.type==WebView.HitTestResult.UNKNOWN_TYPE){
-                AlertDialog.Builder(this).setItems(arrayOf("Saved records and pending changes","Sync pages now")){_,which->
-                    if(which==0)startActivity(Intent(this,WorkspaceActivity::class.java))
-                    else SavedWebsite.visit(applicationContext,page,agent,true)
+                AlertDialog.Builder(this).setItems(arrayOf("Saved records and pending changes","Sync settings")){_,which->
+                    if(which==0)startActivity(Intent(this,WorkspaceActivity::class.java).putExtra("path",page.path))
+                    else syncSettings()
                 }.show()
                 true
             }else false
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view:WebView,request:WebResourceRequest):android.webkit.WebResourceResponse? =
-                SavedWebsite.intercept(applicationContext,request,agent)
+                SavedWebsite.intercept(applicationContext,request,agent, savedRecoveryUrl == request.url.toString())
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
@@ -217,6 +327,12 @@ class MainActivity : ComponentActivity() {
                 return true
             }
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                if (savedRecoveryUrl != url) savedRecoveryUrl = null
+                // A permission result from a previous page cannot answer a call.
+                callPermissionReply = null
+                // A password login or any other navigation supersedes the
+                // picker/network request. Never replace that newer session.
+                if (nativeGooglePage != null) cancelNativeGoogleSignIn()
                 stopRing()
                 progress.visibility = View.VISIBLE
                 errorPanel.visibility = View.GONE
@@ -233,18 +349,48 @@ class MainActivity : ComponentActivity() {
                 val page=Uri.parse(url)
                 if(trusted(page)&&dashboard(page)){
                     if(!early)web.evaluateJavascript(script,null)
+                    if(errorPanel.visibility!=View.VISIBLE){
+                        web.evaluateJavascript("window.__businessNetwork?.("+SavedWebsite.connected(this@MainActivity)+")",null)
+                        syncVisiblePage(false)
+                    }
                     SavedWebsite.visit(applicationContext,page,agent)
+                    web.post { prepareSync() }
                 }
+                // Recovery is for this one failed document only. A later
+                // refresh must be able to request the current server page.
+                if(savedRecoveryUrl==url && errorPanel.visibility!=View.VISIBLE)savedRecoveryUrl=null
                 if (trusted(Uri.parse(url)) && Uri.parse(url).path == "/login") {
                     InboxPreview.clear(applicationContext)
                     disableLocalAlerts()
                 }
             }
+            override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,response:android.webkit.WebResourceResponse) {
+                if(request.isForMainFrame && response.statusCode==503 && PhoneSync.paused(this@MainActivity)){
+                    retryGet=request.method=="GET"
+                    showPageRecovery(request.url)
+                }
+            }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame && trusted(request.url)) {
                     failedUrl = request.url.toString()
+                    retryGet = request.method=="GET"
                     progress.visibility = View.GONE
-                    errorPanel.visibility = View.VISIBLE
+                    if (retryGet && dashboard(request.url) && savedRecoveryUrl != failedUrl) {
+                        val address = failedUrl
+                        LocalWork.io.execute {
+                            val available = SavedWebsite.hasPage(applicationContext, request.url)
+                            runOnUiThread {
+                                if (!isDestroyed && !isFinishing && failedUrl == address && web.url == address) {
+                                    if (available) {
+                                        savedRecoveryUrl = address
+                                        web.loadUrl(checkNotNull(address))
+                                    } else if(!SavedWebsite.connected(this@MainActivity)) {
+                                        showPageRecovery(request.url)
+                                    } else errorPanel.visibility = View.VISIBLE
+                                }
+                            }
+                        }
+                    } else errorPanel.visibility = View.VISIBLE
                 }
             }
         }
@@ -310,14 +456,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
-            if (!consumeProviderCallback(intent)) {
-                val notification = if (savedInstanceState == null)
-                    BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) else null
-                val module = WorkspaceActivity.nextPage.getAndSet(null)
-                val section = module ?: "/dashboard"
-                web.loadUrl(origin.toString() + (notification ?: section))
-            }
+        val restored = savedInstanceState != null && web.restoreState(savedInstanceState) != null
+        // A new sign-in callback takes precedence over a restored login page
+        // when Android recreates the Activity after the authentication window.
+        if (!consumeProviderCallback(intent) && !restored) {
+            val notification = if (savedInstanceState == null)
+                BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) else null
+            val module = WorkspaceActivity.nextPage.getAndSet(null)
+            val section = module ?: "/dashboard"
+            web.loadUrl(origin.toString() + (notification ?: section))
         }
     }
 
@@ -330,6 +477,11 @@ class MainActivity : ComponentActivity() {
             return
         }
         WorkspaceActivity.nextPage.getAndSet(null)?.let {web.loadUrl(origin.toString()+it);return}
+        val notification = BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path"))
+        if (notification != null && Uri.parse(notification).getQueryParameter("tab") == "chats") {
+            openChatPath(notification)
+            return
+        }
         if (intent.getBooleanExtra("return_to_inbox", false) &&
             web.url?.contains("/dashboard/whatsapp") == true) return
         BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path"))?.let {
@@ -343,24 +495,161 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startProviderSignIn(uri: Uri) {
+    private fun openChatPath(path: String) {
+        val current = Uri.parse(web.url.orEmpty())
+        if (trusted(current) && current.path?.trimEnd('/') == "/dashboard/whatsapp") {
+            val target = Uri.parse(path)
+            val detail = JSONObject().put("tab", "inbox")
+                .put("connectionId", target.getQueryParameter("connectionId").orEmpty())
+                .put("waId", target.getQueryParameter("waId").orEmpty())
+                .put("contactId", target.getQueryParameter("contactId").orEmpty())
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('business-open-chat',{detail:" + detail + "}));", null)
+        } else web.loadUrl(origin.toString() + path)
+    }
+
+    private fun providerSignInHelp(links: Boolean = false, browserRetry: Boolean = false) {
+        providerStarting = false
+        if (isFinishing || isDestroyed) return
+        val prefs = getSharedPreferences("oauth", MODE_PRIVATE)
+        val provider = if (prefs.getString("provider", null) == "propulse") "propulse" else "google"
+        val audience = if (prefs.getString("audience", null) == "client") "client" else "business"
+        prefs.edit().clear().apply()
+        val dialog = AlertDialog.Builder(this).setTitle("Sign in to Business OS")
+            .setMessage(when {
+                links -> "Enable Open supported links for ${origin.host}, then retry sign-in here. This lets Google return you to Business OS."
+                browserRetry -> "The sign-in window could not verify its return to Business OS. You can retry with your browser, then return through the app's supported link."
+                else -> "Could not complete app sign-in. Retry here or use email and password in the app."
+            })
+            .setNegativeButton("Back", null)
+        if (links) dialog.setPositiveButton("Open settings") { _, _ ->
+            openIntent(Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Uri.parse("package:$packageName")))
+        }
+        else if (browserRetry) dialog.setPositiveButton("Continue in browser") { _, _ ->
+            val retry = origin.buildUpon().path("/auth/$provider").appendQueryParameter("audience", audience).build()
+            startProviderSignIn(retry, forceBrowser = true)
+        }
+        dialog.show()
+    }
+
+    private fun startProviderSignIn(uri: Uri, forceBrowser: Boolean = false) {
+        if (providerStarting || nativeGoogleJob?.isActive == true) return
+        val provider = if (uri.path == "/auth/google") "google" else "propulse"
+        if (NativeGoogleSignInPolicy.shouldTryNative(provider, forceBrowser)) {
+            val audience = if (uri.getQueryParameter("audience") == "client") "client" else "business"
+            startNativeGoogleSignIn(audience)
+        } else startBrowserProviderSignIn(uri, forceBrowser)
+    }
+
+    private fun startNativeGoogleSignIn(audience: String) {
+        val page = web.url?.takeIf { trusted(Uri.parse(it)) } ?: return
+        val cookies = CookieManager.getInstance()
+        val cookie = cookies.getCookie(nativeGoogle.endpoint)
+        val attempt = ++nativeGoogleAttempt
+        nativeGooglePage = page
+        // A new explicit attempt supersedes any old browser callback.
+        getSharedPreferences("oauth", MODE_PRIVATE).edit().clear().apply()
+        val retry = origin.buildUpon().path("/auth/google").appendQueryParameter("audience", audience).build()
+        fun live(checkSession: Boolean = true): Boolean = attempt == nativeGoogleAttempt &&
+            !isFinishing && !isDestroyed && web.url == page &&
+            (!checkSession || cookies.getCookie(nativeGoogle.endpoint) == cookie)
+
+        nativeGoogleJob = nativeGoogleScope.launch {
+            var storingSession = false
+            try {
+                val config = nativeGoogle.configuration(cookie)
+                if (!live()) return@launch
+                if (config === NativeGoogleSignInPolicy.Configuration.Disabled) {
+                    // Until the server explicitly enables registered OAuth
+                    // clients, keep the working v14 browser sign-in route.
+                    nativeGooglePage = null
+                    startBrowserProviderSignIn(retry)
+                    return@launch
+                }
+                nativeGoogleClearJob?.join()
+                if (!live() || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+                val nonce = NativeGoogleSignInPolicy.newNonce()
+                val idToken = nativeGoogle.idToken((config as NativeGoogleSignInPolicy.Configuration.Enabled).clientId, nonce)
+                if (!live()) return@launch
+                val session = nativeGoogle.exchange(idToken, nonce, audience, cookie)
+                if (!live()) return@launch
+                storingSession = true
+                storeNativeGoogleCookies(session.cookies) { live(checkSession = false) }
+                if (!live(checkSession = false)) return@launch
+                nativeGooglePage = null
+                web.loadUrl(origin.toString() + session.destination)
+            } catch (_: GetCredentialCancellationException) {
+                // Dismissing Google's picker leaves this exact page untouched.
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (live(checkSession = !storingSession)) {
+                    AlertDialog.Builder(this@MainActivity).setTitle("Sign in to Business OS")
+                        .setMessage("Google sign-in could not finish. Retry here or continue with your browser.")
+                        .setPositiveButton("Try again") { _, _ -> startProviderSignIn(retry) }
+                        .setNeutralButton("Continue in browser") { _, _ -> startBrowserProviderSignIn(retry) }
+                        .setNegativeButton("Back", null).show()
+                }
+            } finally {
+                if (attempt == nativeGoogleAttempt) {
+                    nativeGooglePage = null
+                    nativeGoogleJob = null
+                }
+            }
+        }
+    }
+
+    private suspend fun storeNativeGoogleCookies(values: List<String>, live: () -> Boolean) {
+        val cookies = CookieManager.getInstance()
+        // Preserve every SSR cookie, including chunks/deletions/attributes,
+        // and wait for every write before opening an authenticated page.
+        for (value in values) {
+            currentCoroutineContext().ensureActive()
+            if (!live()) throw CancellationException("Sign-in superseded.")
+            val stored = suspendCancellableCoroutine<Boolean> { continuation ->
+                cookies.setCookie(nativeGoogle.endpoint, value) { success ->
+                    if (continuation.isActive) continuation.resume(success)
+                }
+            }
+            check(stored) { "Could not store sign-in session." }
+        }
+        currentCoroutineContext().ensureActive()
+        if (!live()) throw CancellationException("Sign-in superseded.")
+        cookies.flush()
+    }
+
+    private fun cancelNativeGoogleSignIn() {
+        nativeGoogleAttempt += 1
+        nativeGooglePage = null
+        nativeGoogleJob?.cancel()
+        nativeGoogleJob = null
+    }
+
+    private fun clearNativeGoogleCredentialState() {
+        val previous = nativeGoogleClearJob
+        nativeGoogleClearJob = nativeGoogleScope.launch {
+            previous?.join()
+            try {
+                nativeGoogle.clearCredentialState()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Provider hints are best-effort; the website has already
+                // ended its session. The next picker is always explicit.
+            }
+        }
+    }
+
+    private fun startBrowserProviderSignIn(uri: Uri, forceBrowser: Boolean = false) {
+        if (providerStarting) return
         val provider = if (uri.path == "/auth/google") "google" else "propulse"
         val audience = if (uri.getQueryParameter("audience") == "client") "client" else "business"
-        fun loginHelp(links: Boolean = false) {
-            getSharedPreferences("oauth", MODE_PRIVATE).edit().clear().apply()
-            val dialog = AlertDialog.Builder(this).setTitle("Sign in to the Android app")
-                .setMessage(if (links) "Enable Open supported links for ${origin.host}, then retry sign-in here. Browser sign-in alone cannot enable Android calls."
-                    else "Could not start app sign-in. Retry here or use email and password in the app.")
-                .setNegativeButton("Back", null)
-            if (links) dialog.setPositiveButton("Open settings") { _, _ ->
-                openIntent(Intent(android.provider.Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Uri.parse("package:$packageName")))
-            }
-            dialog.show()
-        }
-        if (Build.VERSION.SDK_INT >= 31 && !canReceiveAppLinks()) {
-            loginHelp(true)
+        val route = providerSignInRoute(forceBrowser)
+        if (route === ProviderSignInPolicy.Route.AppLinksRequired) {
+            providerSignInHelp(links = true)
             return
         }
+        providerStarting = true
+        val authBrowser = (route as? ProviderSignInPolicy.Route.AuthTab)?.browserPackage
         val endpoint = origin.toString() + "/auth/android/start"
         val cookies = CookieManager.getInstance()
         val cookie = cookies.getCookie(endpoint)
@@ -390,6 +679,7 @@ class MainActivity : ComponentActivity() {
                 } finally { connection.disconnect() }
             }
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 result.onSuccess { (target, values) ->
                     var remaining = values.size
                     var stored = true
@@ -398,21 +688,54 @@ class MainActivity : ComponentActivity() {
                             stored = stored && success
                             remaining -= 1
                             if (remaining == 0) {
+                                if (isFinishing || isDestroyed) return@setCookie
                                 if (stored) {
                                     cookies.flush()
                                     getSharedPreferences("oauth", MODE_PRIVATE).edit()
                                         .putLong("pending", System.currentTimeMillis())
-                                        .putString("audience", audience).apply()
-                                    openBrowser(target)
-                                } else loginHelp()
+                                        .putString("audience", audience)
+                                        .putString("provider", provider).apply()
+                                    providerStarting = false
+                                    if (authBrowser != null) {
+                                        runCatching {
+                                            AuthTabIntent.Builder().build().apply { intent.setPackage(authBrowser) }
+                                                .launch(providerLauncher, target, requireNotNull(origin.host), ProviderCallback.PATH)
+                                        }.onFailure { providerSignInHelp(browserRetry = true) }
+                                    } else openBrowser(target)
+                                } else providerSignInHelp()
                             }
                         }
                     }
                 }.onFailure {
-                    if (!isFinishing && !isDestroyed) loginHelp()
+                    providerSignInHelp()
                 }
             }
         }.start()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun providerSignInRoute(forceBrowser: Boolean): ProviderSignInPolicy.Route {
+        val preferred = if (forceBrowser) null else runCatching {
+            CustomTabsClient.getPackageName(this, null)
+        }.getOrNull()
+        // A default browser may support Custom Tabs without supporting Auth
+        // Tab. Discover installed providers through the documented service
+        // action, then let AndroidX check each provider's Auth Tab capability.
+        val installed = if (forceBrowser) emptyList() else runCatching {
+            packageManager.queryIntentServices(Intent(CustomTabsService.ACTION_CUSTOM_TABS_CONNECTION), 0)
+                .mapNotNull { it.serviceInfo?.packageName }.distinct()
+        }.getOrDefault(emptyList())
+        return ProviderSignInPolicy.choose(preferred, installed, forceBrowser,
+            supportsAuthTab = { browser ->
+                runCatching {
+                    val https = Intent(Intent.ACTION_VIEW, origin)
+                        .addCategory(Intent.CATEGORY_BROWSABLE).setPackage(browser)
+                    packageManager.resolveActivity(https, PackageManager.MATCH_DEFAULT_ONLY)
+                        ?.activityInfo?.packageName == browser &&
+                        CustomTabsClient.isAuthTabSupported(this, browser)
+                }.getOrDefault(false)
+            },
+            legacyLinksAllowed = { Build.VERSION.SDK_INT < 31 || canReceiveAppLinks() })
     }
 
     @android.annotation.TargetApi(31)
@@ -420,18 +743,36 @@ class MainActivity : ComponentActivity() {
         val manager = getSystemService(android.content.pm.verify.domain.DomainVerificationManager::class.java)
         val state = manager?.getDomainVerificationUserState(packageName) ?: return@runCatching false
         val host = origin.host ?: return@runCatching false
-        state.isLinkHandlingAllowed && (state.hostToStateMap[host] ?: 0) != 0
+        val domainState = state.hostToStateMap[host] ?: 0
+        state.isLinkHandlingAllowed && domainState in setOf(
+            android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_VERIFIED,
+            android.content.pm.verify.domain.DomainVerificationUserState.DOMAIN_STATE_SELECTED,
+        )
     }.getOrDefault(false)
 
     private fun consumeProviderCallback(intent: Intent): Boolean {
         val uri = intent.data ?: return false
-        if (!trusted(uri) || uri.path != "/auth/android/callback") return false
+        if (!ProviderCallback.isCallback(origin.toString(), uri.toString())) return false
+        intent.data = null
+        return consumeProviderCallback(uri)
+    }
+
+    private fun consumeProviderCallback(uri: Uri): Boolean {
+        if (!ProviderCallback.isCallback(origin.toString(), uri.toString())) return false
+        if (nativeGooglePage != null) return true
         val prefs = getSharedPreferences("oauth", MODE_PRIVATE)
-        val age = System.currentTimeMillis() - prefs.getLong("pending", 0)
+        val startedAt = prefs.getLong("pending", 0)
         val audience = prefs.getString("audience", "business")
+        val code = ProviderCallback.code(origin.toString(), uri.toString(), startedAt, System.currentTimeMillis())
         prefs.edit().clear().apply()
-        val code = uri.getQueryParameter("code")
-        if (age !in 0..600_000 || code.isNullOrBlank() || code.length > 1024) {
+        providerStarting = false
+        if (code == null) {
+            // A duplicate/unrequested link must not sign an existing dashboard
+            // out or clear its offline records by navigating to /login.
+            if (startedAt == 0L) {
+                if (web.url == null) web.loadUrl(origin.toString() + "/dashboard")
+                return true
+            }
             Toast.makeText(this, "Sign-in expired or cancelled. Please retry.", Toast.LENGTH_LONG).show()
             web.loadUrl(origin.toString() + if (audience == "client") "/client/login" else "/login")
             return true
@@ -464,26 +805,234 @@ class MainActivity : ComponentActivity() {
     }
 
     private val connectivity by lazy { getSystemService(android.net.ConnectivityManager::class.java) }
-    private val onConnected=object:android.net.ConnectivityManager.NetworkCallback(){
-        override fun onAvailable(network:android.net.Network){
-            runOnUiThread {
-                if(isDestroyed || isFinishing)return@runOnUiThread
-                val page=Uri.parse(web.url.orEmpty())
-                if(trusted(page)&&dashboard(page))SavedWebsite.visit(applicationContext,page,web.settings.userAgentString)
+    private var foreground=false
+    private val phoneDataListener: () -> Unit = { runOnUiThread { notifyPhoneData() } }
+    private fun notifyPhoneData() {
+        if (!foreground || isFinishing || isDestroyed || !::web.isInitialized) return
+        val page=Uri.parse(web.url.orEmpty())
+        if (trusted(page) && page.path?.trimEnd('/')=="/dashboard/whatsapp")
+            web.evaluateJavascript("window.dispatchEvent(new Event('business-phone-data-updated'));",null)
+    }
+    private val draftPrint by lazy { DraftPrint(this) }
+    private var identifying=false
+    private var settingsOpen=false
+    private fun publishSyncState(){
+        val page=Uri.parse(web.url.orEmpty())
+        if(!trusted(page)||!dashboard(page))return
+        web.evaluateJavascript("window.__businessSync?.("+PhoneSync.enabled(this)+","+SavedWebsite.connected(this)+")",null)
+    }
+    private fun prepareSync(explicit:Boolean=false){
+        if(isDestroyed || isFinishing || identifying)return
+        val page=Uri.parse(web.url.orEmpty())
+        if(!trusted(page)||!dashboard(page))return
+        val scope=ChatFiles.scope(this)
+        if(scope.isEmpty()){
+            if(!SavedWebsite.internet(this) || LocalWork.session(this).isEmpty()){
+                if(explicit)Toast.makeText(this,"Connect and sign in once to set up this phone.",Toast.LENGTH_LONG).show()
+                return
             }
+            identifying=true
+            val app=applicationContext
+            Edits.network.execute {
+                runCatching { NativeCallApi(app,"").workspace() }
+                runOnUiThread {
+                    identifying=false
+                    if(!isDestroyed && !isFinishing){
+                        if(ChatFiles.scope(app).isNotEmpty())prepareSync(explicit)
+                        else Toast.makeText(this,"Connect and sign in to set up Sync.",Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            return
+        }
+        publishSyncState()
+        if(explicit || !PhoneSync.chosen(this,scope))syncSettings()
+        else if(PhoneSync.enabled(this)){
+            networkState(SavedWebsite.connected(this))
+            offerFirstRunCallSetup()
+        }
+    }
+    private fun syncSettings(){
+        if(settingsOpen || isDestroyed || isFinishing)return
+        val owner=ChatFiles.scope(this)
+        if(owner.isEmpty()){prepareSync(true);return}
+        val enabled=PhoneSync.enabled(this,owner)
+        val toggle=android.widget.Switch(this).apply {
+            text="Sync this account on this phone   "
+            isChecked=enabled
+            setPadding(48,24,48,24)
+        }
+        settingsOpen=true
+        AlertDialog.Builder(this).setTitle("Settings · Sync")
+            .setMessage(SavedWebsite.coverage(this,owner)+"\n\nTurn on to download your permitted pages, chats and files and send pending changes. Keep the app open during the first download.\n\nOff uses saved copies. Turn on for incoming calls and new messages. Long-press a blank area to return here.")
+            .setView(toggle)
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Save"){_,_->
+                if(!toggle.isChecked && NativeCallService.snapshot.phase!="idle"){
+                    Toast.makeText(this,"End your call before turning off Sync.",Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                if(!PhoneSync.set(this,owner,toggle.isChecked)){
+                    Toast.makeText(this,"Could not save Sync. Check your account.",Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                publishSyncState()
+                networkState(SavedWebsite.connected(this))
+                if(toggle.isChecked){
+                    if(SavedWebsite.connected(this)){
+                        SavedWebsite.visit(applicationContext,Uri.parse(web.url.orEmpty()),web.settings.userAgentString,true)
+                        offerFirstRunCallSetup()
+                    }else Toast.makeText(this,"Sync will start when connected.",Toast.LENGTH_LONG).show()
+                }else{
+                    IncomingRingService.stop()
+                    getSystemService(android.app.NotificationManager::class.java).cancelAll()
+                    Toast.makeText(this,"Sync off · Using saved copies",Toast.LENGTH_LONG).show()
+                }
+            }.setOnDismissListener { settingsOpen=false }.show()
+    }
+    private var validated=false
+    private var disconnected=false
+    private val syncTick=object:Runnable {
+        override fun run(){
+            if(!foreground)return
+            syncVisiblePage(false)
+            web.postDelayed(this,120000L)
+        }
+    }
+    private fun syncVisiblePage(reconnect:Boolean){
+        if(!foreground||isFinishing||isDestroyed)return
+        val page=Uri.parse(web.url.orEmpty())
+        if(!trusted(page)||!dashboard(page))return
+        val recover=failedUrl?.takeIf { retryGet && errorPanel.visibility==View.VISIBLE && it==web.url }
+        val address=web.url
+        HybridSync.refresh(applicationContext,page,web.settings.userAgentString,reconnect){ changed ->
+            runOnUiThread {
+                if (!isDestroyed && web.url==address) notifyPhoneData()
+                if(!foreground||isFinishing||isDestroyed||web.url!=address||
+                    !SavedWebsite.connected(this)||NativeCallService.snapshot.phase!="idle")return@runOnUiThread
+                if(recover!=null&&reconnect&&errorPanel.visibility==View.VISIBLE){
+                    // Never resubmit a POST. Only retry an interrupted dashboard GET.
+                    web.loadUrl(recover)
+                }else if((changed||reconnect)&&errorPanel.visibility!=View.VISIBLE){
+                    web.evaluateJavascript("window.__businessRefresh?.("+JSONObject.quote(address.orEmpty())+")",null)
+                }
+            }
+        }
+    }
+    private fun networkState(online:Boolean){
+        if(!foreground || isDestroyed || isFinishing)return
+        val page=Uri.parse(web.url.orEmpty())
+        if(trusted(page)&&dashboard(page))
+            web.evaluateJavascript("window.__businessNetwork?.($online)",null)
+        if(!online)disconnected=true
+        if(online&&!validated){
+            syncVisiblePage(disconnected)
+            disconnected=false
+        }
+        validated=online
+    }
+    private val onConnected=object:android.net.ConnectivityManager.NetworkCallback(){
+        override fun onCapabilitiesChanged(network:android.net.Network,caps:android.net.NetworkCapabilities){
+            runOnUiThread { networkState(SavedWebsite.connected(this@MainActivity)) }
+        }
+        override fun onLost(network:android.net.Network){
+            runOnUiThread { networkState(SavedWebsite.connected(this@MainActivity)) }
         }
     }
     override fun onStart(){
         super.onStart()
+        foreground=true
+        ReplyPump.notifyChat=phoneDataListener
+        validated=false
         connectivity.registerDefaultNetworkCallback(onConnected)
+        networkState(SavedWebsite.connected(this))
+        web.postDelayed(syncTick,120000L)
     }
     override fun onStop(){
+        foreground=false
+        if (ReplyPump.notifyChat===phoneDataListener) ReplyPump.notifyChat=null
+        web.removeCallbacks(syncTick)
         connectivity.unregisterNetworkCallback(onConnected)
         super.onStop()
     }
     override fun onPause() {
         stopRing()
         super.onPause()
+    }
+    private var printPage:String?=null
+    override fun onResume() {
+        super.onResume()
+        val printed=printPage
+        printPage=null
+        if(printed!=null && ::web.isInitialized && web.url==printed && trusted(Uri.parse(printed)))
+            web.evaluateJavascript("window.dispatchEvent(new Event('afterprint'))",null)
+        val settingsPage = notificationSettingsPage ?: return
+        notificationSettingsPage = null
+        if (!::web.isInitialized) return
+        // Re-read capabilities after the user returns. Opening Android settings
+        // is not evidence that permission was granted, and never re-subscribes.
+        web.post {
+            val page = Uri.parse(web.url.orEmpty())
+            if (!isFinishing && !isDestroyed && web.url == settingsPage && trusted(page) && dashboard(page) &&
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                web.evaluateJavascript("window.dispatchEvent(new Event('android-notification-settings-returned'));", null)
+            }
+        }
+    }
+
+    /** Android only offers a runtime Allow dialog for notifications. On Android
+     * 14+, full-screen call access has a separate, user-controlled Settings
+     * switch; never present opening Settings as permission being granted. */
+    private fun offerFirstRunCallSetup() {
+        if (Build.VERSION.SDK_INT < 33 || isFinishing || isDestroyed ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            NativeCallService.snapshot.phase != "idle") return
+        val page = Uri.parse(web.url.orEmpty())
+        if (!trusted(page) || !dashboard(page) || errorPanel.visibility == View.VISIBLE) return
+        val prefs = getSharedPreferences("call_permission_onboarding", MODE_PRIVATE)
+        if (prefs.getBoolean("shown_v1", false)) return
+        prefs.edit().putBoolean("shown_v1", true).apply()
+        AlertDialog.Builder(this)
+            .setTitle("Enable Business OS call alerts")
+            .setMessage("Allow notifications to receive WhatsApp calls and messages. Android may also require a separate full-screen call setting for your lock screen.")
+            .setPositiveButton("Continue") { _, _ ->
+                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    if (notificationPermissionReply == null) {
+                        notificationPermissionReply = { granted ->
+                            if (granted) offerFullScreenCallSetting()
+                        }
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
+                    }
+                } else offerFullScreenCallSetting()
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
+    private fun offerFullScreenCallSetting() {
+        if (isFinishing || isDestroyed ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        val page = Uri.parse(web.url.orEmpty())
+        if (!trusted(page) || !dashboard(page)) return
+        if (Build.VERSION.SDK_INT >= 34 && !CallNotificationSettings.status(this).fullScreenAllowed) {
+            AlertDialog.Builder(this)
+                .setTitle("Allow full-screen incoming calls")
+                .setMessage("Android requires a separate switch to display incoming Business OS calls over the lock screen. Turn on Allow full-screen notifications for Business OS in the next Settings screen.")
+                .setPositiveButton("Open Android settings") { _, _ ->
+                    if (CallNotificationSettings.open(this))
+                        notificationSettingsPage = page.toString()
+                }
+                .setNegativeButton("Not now", null)
+                .show()
+        }
+        web.evaluateJavascript("window.dispatchEvent(new Event('android-call-setup-completed'));", null)
+    }
+
+    private fun showPageRecovery(page:Uri) {
+        // Keep the current web workspace. The old records activity is only
+        // available by explicit choice, never as an automatic replacement.
+        failedUrl=page.toString()
+        errorPanel.visibility=View.VISIBLE
     }
 
     private fun dashboard(page: Uri): Boolean =
@@ -493,6 +1042,45 @@ class MainActivity : ComponentActivity() {
         val request=runCatching {JSONObject(raw)}.getOrNull()?:return
         val id=request.optString("id").take(32)
         val scope=ChatFiles.scope(applicationContext)
+        if(request.optString("action")=="inbox"){
+            val target=Uri.parse(request.optString("url"))
+            if(!trusted(target) || target.path!="/api/whatsapp/inbox" || scope.length!=73)return
+            LocalWork.io.execute {
+                val result=runCatching {
+                    require(scope==ChatFiles.scope(applicationContext))
+                    val response=SavedWebsite.cachedInbox(applicationContext,target)?:error("Saved conversation unavailable")
+                    JSONObject().put("status",response.statusCode)
+                        .put("data",JSONObject(response.data.bufferedReader().use{it.readText()}))
+                }.getOrElse { JSONObject() }
+                runOnUiThread {
+                    if(!isDestroyed && scope==ChatFiles.scope(applicationContext))runCatching {
+                        reply.postMessage(result.put("id",id).toString())
+                    }
+                }
+            }
+            return
+        }
+        if(request.optString("action")=="outbox"){
+            val line=request.optString("connectionId")
+            val to=request.optString("waId")
+            if(scope.length!=73 || !line.matches(Regex("[0-9a-fA-F-]{36}")) || !to.matches(Regex("[1-9][0-9]{7,14}"))) {
+                reply.postMessage(JSONObject().put("id",id).put("rows",org.json.JSONArray()).toString())
+                return
+            }
+            LocalWork.queueIO.execute {
+                val rows=runCatching {
+                    require(scope==ChatFiles.scope(applicationContext))
+                    PhoneOutbox.rows(LocalWork.queue(applicationContext),scope,line,to,ReplyPump.inFlight)
+                }.getOrNull()
+                runOnUiThread {
+                    if(!isDestroyed && scope==ChatFiles.scope(applicationContext))runCatching {
+                        reply.postMessage(JSONObject().put("id",id).put("rows",rows).toString())
+                    }
+                }
+            }
+            ChatSync.focus(applicationContext,scope,line,to)
+            return
+        }
         if(request.optString("action")=="document"){
             val line=request.optString("line")
             val message=request.optString("message")
@@ -507,21 +1095,24 @@ class MainActivity : ComponentActivity() {
             return
         }
         LocalWork.queueIO.execute {
-            val queued=runCatching {
+            val result=runCatching {
                 require(raw.length<=30000 && scope.length==73 && scope==ChatFiles.scope(applicationContext))
                 val payload=request.getJSONObject("payload")
                 val line=payload.getString("connectionId")
                 val number=payload.getString("to").removePrefix("+")
                 val body=payload.getString("body").trim()
                 require(payload.optString("messageType")=="text" && number.matches(Regex("[1-9][0-9]{7,14}")) && body.length in 1..4096)
-                val rows=ChatHistory.read(applicationContext,scope,line,"").getJSONArray("rows")
+                val rows=ChatHistory.read(applicationContext,scope,line,"").optJSONArray("rows")?:org.json.JSONArray()
                 require((0 until rows.length()).any {rows.getJSONObject(it).optString("wa_id")==number})
-                LocalWork.add(applicationContext,scope,line,number,body)
-            }.isSuccess
+                LocalWork.add(applicationContext,scope,line,number,body,
+                    request.optString("localId").ifEmpty { java.util.UUID.randomUUID().toString() },
+                    payload.optString("replyToId"))
+            }
             runOnUiThread {
-                if(!isDestroyed)runCatching {
-                    reply.postMessage(JSONObject().put("id",id).put("queued",queued).toString())
-                    if(queued)Toast.makeText(this,"Saved on phone · waiting to send",Toast.LENGTH_SHORT).show()
+                if(!isDestroyed && scope==ChatFiles.scope(applicationContext))runCatching {
+                    reply.postMessage(JSONObject().put("id",id).put("queued",result.isSuccess)
+                        .put("localId",result.getOrNull()).toString())
+                    if(result.isSuccess)notifyPhoneData()
                 }
             }
         }
@@ -543,7 +1134,7 @@ class MainActivity : ComponentActivity() {
                 return
             }
             resumePrefs.edit().putString("connection", connection).apply()
-            startActivity(Intent(this, NativeChatsActivity::class.java).putExtra("connection", connection))
+            openChatPath(WhatsAppRoute.path(connection) ?: "/dashboard/whatsapp")
             respond(JSONObject())
             return
         }
@@ -606,46 +1197,77 @@ class MainActivity : ComponentActivity() {
             respond(JSONObject().put("error", "Open the signed-in dashboard"))
             return
         }
+        fun respondNotifications(result: JSONObject) = respond(CallNotificationSettings.metadata(this, result))
+        if (action == "notification_capabilities") {
+            respondNotifications(JSONObject())
+            return
+        }
         if (action == "notification_settings") {
-            openIntent(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
-            respond(JSONObject())
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                respondNotifications(JSONObject().put("error", "Open Business OS before changing call notifications."))
+                return
+            }
+            if (CallNotificationSettings.open(this)) {
+                notificationSettingsPage = page.toString()
+                respondNotifications(JSONObject())
+            } else respondNotifications(JSONObject().put("error", "Open Business OS notification settings on your phone."))
             return
         }
         if (action !in setOf("notification_prepare", "notification_status", "notification_enable", "notification_disable")) {
             respond(JSONObject().put("error", "Unsupported Android action"))
             return
         }
+        if (FirebaseApp.getApps(this).isEmpty()) runCatching { FirebaseApp.initializeApp(applicationContext) }
         if (FirebaseApp.getApps(this).isEmpty()) {
-            respond(JSONObject().put("configured", false).put("subscribed", false))
+            @Suppress("DEPRECATION")
+            val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
+            respondNotifications(JSONObject().put("nativeConfigured", false).put("subscribed", false)
+                .put("error", "Notifications could not start in Business OS $version. Close and reopen the app, then retry."))
             return
         }
         val prefs = getSharedPreferences("alerts", MODE_PRIVATE)
-        val manager = getSystemService(android.app.NotificationManager::class.java)
-        val notificationsAllowed = manager.areNotificationsEnabled()
+        val notificationsAllowed = CallNotificationSettings.status(this).notificationsAllowed
         val setup = action == "notification_prepare"
         val enabling = action == "notification_enable" || setup
-        if (setup && !prefs.getBoolean("enabled", false) && prefs.getBoolean("asked", false)) {
-            respond(JSONObject().put("configured", true).put("subscribed", false))
+        if (setup && !prefs.getBoolean("enabled", false) && prefs.getBoolean("asked", false) && !AndroidAlertRegistration.hasPending(this)) {
+            respondNotifications(JSONObject().put("configured", true).put("subscribed", false))
             return
         }
+        val registration = AndroidAlertRegistration(this, action)
+        fun finishRegistration(token: String, result: JSONObject) {
+            if (isDestroyed || isFinishing || web.url != page.toString()) return
+            val accepted = registration.accept(token, result)
+            if (action == "notification_disable" && registration.current()) {
+                disableLocalAlerts()
+                prefs.edit().putBoolean("asked", true).apply()
+            }
+            respondNotifications(accepted)
+        }
         fun register() {
+            if (!SavedWebsite.connected(this)) {
+                finishRegistration("", registration.deferred())
+                return
+            }
             FirebaseMessaging.getInstance().isAutoInitEnabled = true
             FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+                if (!registration.current()) {
+                    respondNotifications(JSONObject().put("error", "Sign-in changed. Reopen this page."))
+                    return@addOnCompleteListener
+                }
                 if (!task.isSuccessful) {
-                    respond(JSONObject().put("error", "Firebase registration failed"))
+                    finishRegistration("", registration.deferred())
                     return@addOnCompleteListener
                 }
                 val token = task.result
-                val operation = when (action) {
-                    "notification_enable", "notification_prepare" -> "subscribe"
-                    "notification_disable" -> "unsubscribe"
-                    else -> if (prefs.getBoolean("enabled", false)) "subscribe" else "status"
-                }
                 // Use the authenticated WebView session only against the fixed API.
                 val cookie = CookieManager.getInstance().getCookie(origin.toString() + "/api/whatsapp/calling/android-push")
+                if (cookie.isNullOrBlank()) {
+                    respondNotifications(JSONObject().put("error", "Sign in again in the Android app."))
+                    return@addOnCompleteListener
+                }
                 Thread {
                     val result = runCatching {
+                        check(registration.current())
                         val endpoint = URL(origin.toString() + "/api/whatsapp/calling/android-push")
                         val connection = endpoint.openConnection() as HttpURLConnection
                         try {
@@ -657,61 +1279,73 @@ class MainActivity : ComponentActivity() {
                             connection.setRequestProperty("Origin", origin.toString())
                             connection.setRequestProperty("Content-Type", "application/json")
                             if (!cookie.isNullOrBlank()) connection.setRequestProperty("Cookie", cookie)
-                            connection.outputStream.use { it.write(JSONObject().put("action", operation).put("token", token).toString().toByteArray(Charsets.UTF_8)) }
+                            connection.outputStream.use {
+                                it.write(JSONObject().put("action", registration.operation).put("token", token)
+                                    .toString().toByteArray(Charsets.UTF_8))
+                            }
                             val status = connection.responseCode
-                            if (status !in 200..299) return@runCatching JSONObject().put("error",
-                                when (status) {
-                                    401, 403 -> "Sign in again in the Android app ($status)"
-                                    503 -> "Android push is unavailable on the server (503)"
-                                    else -> "Device registration failed ($status)"
-                                })
-                            JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                            val input = if (status in 200..299) connection.inputStream else connection.errorStream
+                            val body = input?.bufferedReader()?.use { it.readText() }.orEmpty()
+                            val updates = connection.headerFields.entries
+                                .filter { it.key?.equals("Set-Cookie", true) == true }
+                                .flatMap { it.value }
+                            AndroidAlertRegistration.HttpReply(status, body, updates)
                         } finally { connection.disconnect() }
-                    }.getOrElse { JSONObject().put("error", "Device registration failed. Check server configuration and sign-in.") }
+                    }
                     runOnUiThread {
-                        if (action == "notification_disable") {
-                            disableLocalAlerts()
-                            prefs.edit().putBoolean("asked", true).apply()
-                        } else if (result.optBoolean("subscribed")) {
-                            val channel = manager.getNotificationChannel(BusinessMessagingService.CALLS)
-                            if (channel == null || channel.sound == null || channel.importance < android.app.NotificationManager.IMPORTANCE_DEFAULT)
-                                result.put("warning", "Turn on sound for Incoming WhatsApp calls in Android settings.")
-                            prefs.edit().putBoolean("enabled", true).putString("registered_token", token).apply()
-                        }
-                        respond(result)
+                        if (isDestroyed || isFinishing || web.url != page.toString()) return@runOnUiThread
+                        val response = result.fold(
+                            { registration.response(it.status, it.body, cookie, it.cookies) },
+                            { registration.deferred() },
+                        )
+                        finishRegistration(token, response)
                     }
                 }.start()
             }
         }
-        if (action == "notification_status" && (!notificationsAllowed || !prefs.getBoolean("enabled", false))) {
-            respond(JSONObject().put("configured", true).put("subscribed", false))
+        if (action == "notification_status" && (!notificationsAllowed ||
+                (!prefs.getBoolean("enabled", false) && !AndroidAlertRegistration.hasPending(this)))) {
+            respondNotifications(registration.saved())
+        } else if (!SavedWebsite.connected(this)) {
+            finishRegistration("", registration.deferred())
         } else if (enabling && Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             if (notificationPermissionReply != null) {
-                respond(JSONObject().put("error", "Notification permission request in progress"))
+                respondNotifications(JSONObject().put("error", "Notification permission request in progress"))
                 return
             }
             prefs.edit().putBoolean("asked", true).apply()
             notificationPermissionReply = { granted ->
                 if (granted && web.url == page.toString()) register()
-                else respond(JSONObject().put("error", "Allow notifications in Android settings and retry"))
+                else respondNotifications(JSONObject().put("error", "Allow notifications in Android settings and retry"))
             }
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
         } else if (enabling && !notificationsAllowed) {
-            respond(JSONObject().put("error", "Allow notifications in Android settings and retry"))
+            respondNotifications(JSONObject().put("error", "Allow notifications in Android settings and retry"))
         } else register()
     }
 
     private fun handleCallCommand(request: JSONObject, action: String, respond: (JSONObject) -> Unit) {
+        // Cancellation also works during navigation away from WhatsApp. Drop
+        // an outstanding permission continuation before it can start audio.
+        if (action == "native_call_end" && trusted(Uri.parse(web.url.orEmpty()))) {
+            callPermissionReply = null
+            ActiveCallActivity.cancelPending()
+            respond(runCatching { NativeCallService.command(this, action) }
+                .getOrElse { JSONObject().put("error", "Call control unavailable") })
+            return
+        }
         if (!trusted(Uri.parse(web.url.orEmpty())) || Uri.parse(web.url.orEmpty()).path?.contains("/dashboard/whatsapp") != true) {
             respond(JSONObject().put("error", "Open WhatsApp Calling first"))
             return
         }
         if (action == "native_call_status") {
-            respond(NativeCallService.snapshot.json())
+            val active = NativeCallService.snapshot
+            respond(if (active.phase != "idle") active.json()
+                else ActiveCallActivity.pendingStatus(this) ?: active.json())
             return
         }
-        if (action in setOf("native_call_end", "native_call_mute", "native_call_speaker")) {
+        if (action in setOf("native_call_mute", "native_call_speaker")) {
             respond(runCatching { NativeCallService.command(this, action) }
                 .getOrElse { JSONObject().put("error", "Call control unavailable") })
             return
@@ -720,17 +1354,36 @@ class MainActivity : ComponentActivity() {
             respond(JSONObject().put("error", "Unknown call action"))
             return
         }
-        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        fun begin() {
+        if (action == "native_call_start") {
+            callPermissionReply = null
             if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 respond(JSONObject().put("error", "Return to Business OS to start a call"))
                 return
             }
             respond(runCatching {
+                ActiveCallActivity.startOutgoing(this, request.getString("connectionId"),
+                    request.getString("recipient"), request.optString("displayName"))
+            }.getOrElse { JSONObject().put("error", it.message ?: "Could not open native call") })
+            return
+        }
+        val answerPage = web.url.orEmpty()
+        val answerSession = LocalWork.session(this)
+        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        fun begin() {
+            val current = Uri.parse(web.url.orEmpty())
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
+                answerSession.isBlank() || LocalWork.session(this) != answerSession ||
+                web.url.orEmpty() != answerPage || !trusted(current) ||
+                current.path?.contains("/dashboard/whatsapp") != true) {
+                respond(JSONObject().put("error", "Return to WhatsApp Calling and tap Answer again"))
+                return
+            }
+            respond(runCatching {
                 NativeCallService.begin(this, request.getString("connectionId"),
-                    request.getString("recipient"), action == "native_call_answer").also {
+                    request.getString("recipient"), action == "native_call_answer",
+                    request.optString("displayName")).also {
                     startActivity(Intent(this, ActiveCallActivity::class.java))
                 }
             }.getOrElse { JSONObject().put("error", it.message ?: "Could not start native call") })
@@ -787,9 +1440,19 @@ class MainActivity : ComponentActivity() {
         if (!trusted(Uri.parse(url)) || destination.scheme != "content") return
         val cookie = CookieManager.getInstance().getCookie(url)
         val userAgent = web.settings.userAgentString
+        val uri=Uri.parse(url)
+        val mediaKey=SavedMedia.key(applicationContext,uri)
         Thread {
             var connection: HttpURLConnection? = null
             val success = try {
+                if(mediaKey!=null && !SavedWebsite.connected(applicationContext)){
+                    check(mediaKey==SavedMedia.key(applicationContext,uri))
+                    val offline=checkNotNull(SavedMedia.offline(applicationContext,uri))
+                    checkNotNull(contentResolver.openOutputStream(destination,"w")).use { output->
+                        offline.data.use { it.copyTo(output) }
+                    }
+                }else{
+                PhoneSync.requireEnabled(applicationContext)
                 val request = URL(url).openConnection() as HttpURLConnection
                 connection = request
                 request.instanceFollowRedirects = false
@@ -801,8 +1464,23 @@ class MainActivity : ComponentActivity() {
                 val mime = request.contentType.orEmpty().substringBefore(';').trim()
                 check(!mime.equals("text/html", ignoreCase = true))
                 contentResolver.openOutputStream(destination, "w")?.use { output ->
-                    request.inputStream.use { input -> input.copyTo(output) }
+                    request.inputStream.use { input ->
+                        if(mediaKey!=null && mime=="application/pdf" && request.contentLengthLong<=8388608L){
+                            val buffer=java.io.ByteArrayOutputStream()
+                            val chunk=ByteArray(16384)
+                            while(true){
+                                val n=input.read(chunk)
+                                if(n<0)break
+                                output.write(chunk,0,n)
+                                if(buffer.size()<=8388608)buffer.write(chunk,0,n)
+                            }
+                            if(buffer.size()<=8388608)runCatching {
+                                SavedMedia.remember(applicationContext,uri,mediaKey,mime,buffer.toByteArray())
+                            }
+                        }else input.copyTo(output)
+                    }
                 } ?: error("No output stream")
+                }
                 true
             } catch (_: Exception) {
                 runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, destination) }
@@ -837,6 +1515,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        draftPrint.close()
+        cancelNativeGoogleSignIn()
+        nativeGoogleScope.cancel()
         microphoneRequest?.deny()
         microphoneRequest = null
         fileResult?.onReceiveValue(null)

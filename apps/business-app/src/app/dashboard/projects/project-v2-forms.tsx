@@ -1,4 +1,6 @@
 'use client';
+import { hasPhone, phoneOffline, saveWork } from '../phone-editor';
+import { phoneSite } from '../phone-site';
 import {
   useActionState,
   useTransition,
@@ -6,6 +8,7 @@ import {
   useRef,
   type ReactNode,
 } from 'react';
+import { queueOnPhone } from '../../../lib/mobile-form';
 import { useRouter } from 'next/navigation';
 import { saveProjectSite, uploadProjectSiteMedia } from './[id]/site/actions';
 import {
@@ -44,6 +47,26 @@ export function ProjectForm({
   const router = useRouter();
   const [state, action, pending] = useActionState(
     async (_prev: Result, form: FormData): Promise<Result> => {
+      if (!media && (operation === 'report_add' || operation === 'check_add')) {
+        const values = Object.fromEntries(
+          Array.from(form).filter(([name]) => !name.startsWith('$ACTION_')),
+        );
+        let saved = false;
+        const phone = queueOnPhone(
+          operation,
+          { projectId, values },
+          undefined,
+          () => {
+            saved = true;
+          },
+        );
+        if (phone) {
+          const message = await phone;
+          return { saved, message };
+        }
+      }
+      const local = phoneSite(operation, projectId, form);
+      if (local) return local;
       const result = media
         ? await uploadProjectSiteMedia(projectId, form)
         : await saveProjectSite(projectId, operation, form);
@@ -94,10 +117,12 @@ export function PrepareAgreement({
         className="pv2-button pv2-primary"
         onClick={() =>
           start(async () => {
-            const result = await prepareAgreementFromProjectQuote(
+            const result = await (phoneSite(
+              'prepare',
               projectId,
-              revisionId,
-            );
+              new FormData(),
+              { revisionId },
+            ) ?? prepareAgreementFromProjectQuote(projectId, revisionId));
             setMessage(result.message);
             if (result.saved) {
               setPrepared(true);
@@ -147,7 +172,7 @@ export function ProjectContractActivation({
         disabled={pending || activated}
         onClick={() =>
           start(async () => {
-            const result = await financeCommand({
+            const command = {
               action: 'contract_status',
               id: contractId,
               version,
@@ -155,7 +180,27 @@ export function ProjectContractActivation({
               reason: offlineAgreement
                 ? 'Owner confirmed that the final quotation is the agreed scope and the separate agreement is handled offline or skipped.'
                 : 'Signed agreement evidence has been recorded for this project.',
-            });
+            };
+            if (hasPhone() && phoneOffline()) {
+              try {
+                await saveWork({
+                  key: crypto.randomUUID(),
+                  state: 'draft',
+                  kind: 'finance',
+                  label: 'Activate contract',
+                  input: command,
+                });
+                setMessage(
+                  'Saved on phone. Review and submit in Finance when online.',
+                );
+              } catch (e) {
+                setMessage(
+                  e instanceof Error ? e.message : 'Could not save on phone.',
+                );
+              }
+              return;
+            }
+            const result = await financeCommand(command);
             setMessage(result.message);
             if (result.id) {
               setActivated(true);
@@ -256,11 +301,9 @@ export function SkipAgreementUpload({
             const file = fileRef.current?.files?.[0];
             if (file) form.set('file', file);
             else if (uploadedMediaId) form.set('media_id', uploadedMediaId);
-            const result = await createAgreementException(
-              projectId,
+            const result = await (phoneSite('exception', projectId, form, {
               contractId,
-              form,
-            );
+            }) ?? createAgreementException(projectId, contractId, form));
             setMessage(result.message);
             if (result.mediaId) {
               setUploadedMediaId(result.mediaId);
@@ -303,7 +346,11 @@ export function SyncStages({ id }: { id: string }) {
         disabled={pending}
         onClick={() => {
           start(async () => {
-            const result = await syncConstructionFromProjectAgreement(id);
+            const result = await (phoneSite(
+              'sync_stages',
+              id,
+              new FormData(),
+            ) ?? syncConstructionFromProjectAgreement(id));
             setMessage(result.message);
             if (result.saved) router.refresh();
           });
@@ -326,7 +373,8 @@ export function AssignRole({
   const router = useRouter();
   const [state, submit, pending] = useActionState(
     async (_prev: Result, form: FormData): Promise<Result> => {
-      const r = await assignConstructionRole(projectId, form);
+      const r = await (phoneSite('role', projectId, form) ??
+        assignConstructionRole(projectId, form));
       if (r.saved) router.refresh();
       return r;
     },
@@ -395,7 +443,11 @@ export function RemoveProjectRole({
 }) {
   const router = useRouter();
   const [state, submit, pending] = useActionState(async (): Promise<Result> => {
-    const r = await deactivateConstructionRole(projectId, id, version);
+    const r = await (phoneSite('remove_role', projectId, new FormData(), {
+      id,
+      version,
+      title: label,
+    }) ?? deactivateConstructionRole(projectId, id, version));
     if (r.saved) router.refresh();
     return r;
   }, initial);
@@ -431,7 +483,8 @@ export function ProjectDrawingForm({
   const router = useRouter();
   const [state, submit, pending] = useActionState(
     async (_prev: Result, form: FormData): Promise<Result> => {
-      const result = await submitProjectDrawing(id, form);
+      const result = await (phoneSite('drawing', id, form) ??
+        submitProjectDrawing(id, form));
       if (result.saved || result.uploaded) router.refresh();
       return result;
     },
@@ -684,7 +737,9 @@ export function SignedAgreementUploadForm({
   const router = useRouter();
   const [state, submit, pending] = useActionState(
     async (_prev: Result, form: FormData) => {
-      const result = await saveSignedAgreement(projectId, contractId, form);
+      const result = await (phoneSite('agreement', projectId, form, {
+        contractId,
+      }) ?? saveSignedAgreement(projectId, contractId, form));
       if (result.saved || result.uploaded) router.refresh();
       return result;
     },
@@ -882,6 +937,20 @@ export function MaterialRequestForm({
   const [items, setItems] = useState<MaterialLine[]>([newMaterial()]);
   const [state, submit, pending] = useActionState(
     async (_prev: Result, form: FormData) => {
+      let saved = false;
+      const phone = queueOnPhone(
+        'request_materials',
+        { projectId: id, items: form.get('items'), stageId, activityIndex },
+        undefined,
+        () => {
+          saved = true;
+          setItems([newMaterial()]);
+        },
+      );
+      if (phone) {
+        const message = await phone;
+        return { saved, message };
+      }
       const result = await saveProjectMaterials(
         id,
         form,
@@ -1100,7 +1169,8 @@ export function DirectSupplierCashPaymentForm({
   const router = useRouter();
   const [state, submit, pending] = useActionState(
     async (_prev: Result, form: FormData) => {
-      const result = await recordHomeownerDirectSupplierCashPayment(id, form);
+      const result = await (phoneSite('cash', id, form) ??
+        recordHomeownerDirectSupplierCashPayment(id, form));
       if (result.saved) router.refresh();
       return result;
     },
@@ -1301,7 +1371,8 @@ export function OwnerAdvanceWaiver({ projectId }: { projectId: string }) {
   const router = useRouter();
   const [state, action, pending] = useActionState(
     async (_prev: Result, form: FormData): Promise<Result> => {
-      const result = await waiveProjectAdvance(projectId, form);
+      const result = await (phoneSite('waiver', projectId, form) ??
+        waiveProjectAdvance(projectId, form));
       if (result.saved) router.refresh();
       return result;
     },

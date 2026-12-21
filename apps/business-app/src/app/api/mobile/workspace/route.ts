@@ -1,3 +1,5 @@
+import { mobileCommands } from '../../../../lib/mobile-commands';
+import { projectAddressFields } from '../../../../lib/mobile-address';
 import {
   invoiceFields,
   invoiceLineColumns,
@@ -151,11 +153,14 @@ export async function GET() {
         (r) => ({
           ...edit('projects', r, {
             name: r.name,
-            site_address: r.site_address,
+            ...projectAddressFields(r.site_address),
             notes: r.notes,
           }),
           title: line(r.name, r.code),
-          detail: line(r.status, r.site_address),
+          detail: line(
+            r.status,
+            ...Object.values(projectAddressFields(r.site_address)),
+          ),
         }),
       ),
       read(
@@ -598,8 +603,9 @@ export async function GET() {
         scope: context.userId + ':' + org,
         company: company.data?.name ?? 'Business OS',
         menu,
+        offlineCommands: mobileCommands(context, allowed),
         draftTemplates: Object.fromEntries(
-          menu.map((m) => [m.label, template(m.label)]),
+          Array.from(allowed, (label) => [label, template(label)]),
         ),
         drafts: (drafts.data ?? [])
           .filter(

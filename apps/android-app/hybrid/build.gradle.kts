@@ -1,4 +1,5 @@
 import java.net.URI
+import groovy.json.JsonSlurper
 
 plugins {
     id("com.android.application")
@@ -12,30 +13,98 @@ require(parsedOrigin.scheme == "https" && parsedOrigin.host != null &&
     parsedOrigin.rawQuery == null && parsedOrigin.rawFragment == null) {
     "businessOsOrigin must be a bare HTTPS origin without a trailing slash"
 }
-val releaseCode = providers.gradleProperty("businessOsVersionCode").orElse("10").get().toInt()
+val releaseCode = providers.gradleProperty("businessOsVersionCode").orElse("25").get().toInt()
 require(releaseCode > 0)
 val signingFile = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
 val signingPassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
 val signingAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
 val signingKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
+val compileOnly = providers.gradleProperty("businessOsCompileOnly").orElse("false").get().toBooleanStrict()
+val firebaseKeys = listOf("FCM_ANDROID_APP_ID", "FCM_ANDROID_PROJECT_ID", "FCM_ANDROID_SENDER_ID", "FCM_ANDROID_API_KEY")
+val firebaseEnvironment = firebaseKeys.associateWith { providers.environmentVariable(it).orElse("").get().trim() }
+val firebaseConfigPath = providers.gradleProperty("googleServicesFile").orNull
+val firebaseConfigFile = file(firebaseConfigPath ?: "google-services.json")
+val firebaseValues = when {
+    firebaseEnvironment.values.any { it.isNotEmpty() } -> {
+        require(firebaseEnvironment.values.all { it.isNotEmpty() }) {
+            "Set all four FCM_ANDROID_* values together, or use hybrid/google-services.json. Partial Firebase configuration is not supported."
+        }
+        firebaseEnvironment
+    }
+    firebaseConfigFile.isFile -> {
+        val json = try {
+            JsonSlurper().parse(firebaseConfigFile) as? Map<*, *>
+        } catch (_: Exception) {
+            throw GradleException("Cannot read the Firebase Android configuration JSON.")
+        }
+        require(json != null && json["type"] != "service_account") {
+            "Use the Firebase Android google-services.json, never a server service-account credential."
+        }
+        val project = json["project_info"] as? Map<*, *>
+        val clients = (json["client"] as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
+        val client = clients.singleOrNull {
+            val info = it["client_info"] as? Map<*, *>
+            val androidInfo = info?.get("android_client_info") as? Map<*, *>
+            androidInfo?.get("package_name") == "com.propulse.businessos"
+        }
+        require(client != null) { "Firebase configuration must contain exactly one Android client for com.propulse.businessos." }
+        val info = client["client_info"] as? Map<*, *>
+        val apiKeys = (client["api_key"] as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
+        mapOf(
+            "FCM_ANDROID_APP_ID" to info?.get("mobilesdk_app_id").toString().takeUnless { it == "null" }.orEmpty(),
+            "FCM_ANDROID_PROJECT_ID" to project?.get("project_id").toString().takeUnless { it == "null" }.orEmpty(),
+            "FCM_ANDROID_SENDER_ID" to project?.get("project_number").toString().takeUnless { it == "null" }.orEmpty(),
+            "FCM_ANDROID_API_KEY" to apiKeys.firstOrNull()?.get("current_key").toString().takeUnless { it == "null" }.orEmpty(),
+        )
+    }
+    else -> {
+        require(firebaseConfigPath == null) { "The requested Firebase Android configuration file is missing." }
+        firebaseEnvironment
+    }
+}
+val firebaseConfigured = firebaseValues.values.all { it.isNotBlank() }
+if (firebaseValues.values.any { it.isNotEmpty() }) {
+    require(firebaseConfigured && firebaseValues.values.all { it.matches(Regex("[A-Za-z0-9:_-]+")) }) {
+        "Firebase Android configuration is incomplete or contains invalid values."
+    }
+    require(firebaseValues.getValue("FCM_ANDROID_APP_ID").matches(Regex("1:[0-9]+:android:[0-9a-fA-F]+"))) {
+        "Firebase configuration must include an Android application ID."
+    }
+    require(firebaseValues.getValue("FCM_ANDROID_APP_ID").startsWith("1:${firebaseValues.getValue("FCM_ANDROID_SENDER_ID")}:android:")) {
+        "Firebase Android application and sender IDs must belong to the same project."
+    }
+}
+val verifyFirebaseConfiguration by tasks.registering {
+    doLast {
+        check(firebaseConfigured || compileOnly) {
+            "Cannot build the Business OS APK without Firebase configuration. Supply hybrid/google-services.json or all four FCM_ANDROID_* values. For CI compilation only, use -PbusinessOsCompileOnly=true (separate Build Check app)."
+        }
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(verifyFirebaseConfiguration) }
 
 android {
     namespace = "com.propulse.businessos.hybrid"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.propulse.businessos"
+        applicationId = if (compileOnly) "com.propulse.businessos.validation" else "com.propulse.businessos"
         minSdk = 26
         targetSdk = 36
         versionCode = releaseCode
-        versionName = "1.0.$releaseCode"
+        versionName = "1.0.$releaseCode" + if (compileOnly) "-build-check" else ""
         resValue("string", "business_os_origin", origin)
+        resValue("string", "business_os_app_name", if (compileOnly) "Business OS Build Check" else "Propulse Business OS")
         manifestPlaceholders["businessOsHost"] = parsedOrigin.host
-        for (key in listOf("FCM_ANDROID_APP_ID", "FCM_ANDROID_PROJECT_ID", "FCM_ANDROID_SENDER_ID", "FCM_ANDROID_API_KEY")) {
-            val value = providers.environmentVariable(key).orElse("").get()
-            require(value.matches(Regex("[A-Za-z0-9:_-]*"))) { "Invalid Firebase configuration" }
+        for ((key, value) in firebaseValues) {
             resValue("string", key.lowercase(), value)
         }
+        // Standard SDK resources let FirebaseInitProvider initialize the default
+        // app before the Activity and avoid a second, custom resource-ID path.
+        resValue("string", "google_app_id", firebaseValues.getValue("FCM_ANDROID_APP_ID"))
+        resValue("string", "project_id", firebaseValues.getValue("FCM_ANDROID_PROJECT_ID"))
+        resValue("string", "gcm_defaultSenderId", firebaseValues.getValue("FCM_ANDROID_SENDER_ID"))
+        resValue("string", "google_api_key", firebaseValues.getValue("FCM_ANDROID_API_KEY"))
     }
     signingConfigs {
         if (signingFile != null) {
@@ -59,14 +128,20 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16.1")
     implementation("androidx.browser:browser:1.9.0")
     implementation("androidx.activity:activity:1.10.1")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.core:core-telecom:1.0.0")
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.google.firebase:firebase-messaging:24.1.2")
     implementation("io.github.webrtc-sdk:android:150.7871.10")

@@ -1,7 +1,16 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import {
+  hasPhone,
+  phoneOffline,
+  phoneRows,
+  storeCutlist,
+} from '../phone-editor';
+import { InteriorCutlistWorkspace } from './interior-cutlist-workspace';
+import { interiorDraftSchema } from './interior-project-schema';
+import type { InteriorDraft } from './interior-project';
+import { useState, useEffect } from 'react';
 import { saveInteriorProject } from './cutlist/actions';
 import type { InteriorProjectChoice } from './interior-cutlist-workspace';
 import type { CutlistBuildOptions } from './interior-cutlist';
@@ -24,6 +33,62 @@ export function InteriorNewProject({
   const [address, setAddress] = useState(initial?.address || '');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [local, setLocal] = useState<{
+    key: string;
+    document: InteriorDraft;
+  } | null>(null);
+  const [workshop, setWorkshop] = useState(defaults);
+  useEffect(() => {
+    if (!hasPhone()) return;
+    let mounted = true;
+    const id = location.hash.match(/^#local-([0-9a-f-]{36})$/)?.[1];
+    void phoneRows()
+      .then((rows) => {
+        if (!mounted) return;
+        const config = rows.find(
+          (r) => r.kind === 'defaults' && r.state === 'draft',
+        );
+        if (config && phoneOffline())
+          setWorkshop(config.input as CutlistBuildOptions);
+        if (!id) return;
+        const r = rows.find((row) => row.kind === 'cutlist' && row.key === id);
+        if (r?.remote && r.state === 'done') {
+          location.replace(
+            '/dashboard/execution/cutlist/' + r.remote + '/cutlist',
+          );
+          return;
+        }
+        const draft = interiorDraftSchema.safeParse(r?.input.document);
+        if (!draft.success) throw Error();
+        setLocal({ key: id, document: draft.data });
+      })
+      .catch(() => {
+        if (mounted && id)
+          setError('Unable to read this phone cutlist. Check saved changes.');
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+  if (local)
+    return (
+      <InteriorCutlistWorkspace
+        canCreate
+        projectChoices={choices}
+        projectId={local.key}
+        initialDraft={local.document}
+        companyDefaults={workshop}
+        tool="cutlist"
+        localProject
+        onSave={async (document) => {
+          await storeCutlist(local.key, document);
+          return {
+            ok: true,
+            message: 'Cutlist saved on this phone. Pending sync.',
+          };
+        }}
+      />
+    );
   const source = choices.find((c) => c.id === choice);
   return (
     <main className="erp-page interior-hub">
@@ -47,21 +112,27 @@ export function InteriorNewProject({
           setPending(true);
           setError('');
           try {
-            const result = await saveInteriorProject({
-              document: {
-                projectName: name,
-                selectedProjectId: choice,
-                customerName: customer,
-                leadName: source?.leadName || '',
-                projectCode: source?.code || '',
-                contactPhone: source?.phone || '',
-                siteAddress: address,
-                panels: [],
-                buildOptions: defaults,
-                boardKey: '2440x1220',
-                allowRotation: true,
-              },
-            });
+            const document: InteriorDraft = {
+              projectName: name,
+              selectedProjectId: choice,
+              customerName: customer,
+              leadName: source?.leadName || '',
+              projectCode: source?.code || '',
+              contactPhone: source?.phone || '',
+              siteAddress: address,
+              panels: [],
+              buildOptions: workshop,
+              boardKey: '2440x1220',
+              allowRotation: true,
+            };
+            if (hasPhone() && phoneOffline()) {
+              const key = crypto.randomUUID();
+              await storeCutlist(key, document);
+              history.replaceState(null, '', '#local-' + key);
+              setLocal({ key, document });
+              return;
+            }
+            const result = await saveInteriorProject({ document });
             if (!result.ok) {
               setError(result.message);
               return;

@@ -1,5 +1,7 @@
 'use client';
 
+import { queueOnPhone } from '../../../lib/mobile-form';
+
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -90,6 +92,29 @@ export function QuotationTermsEditor({
     setMessage('');
     startTransition(async () => {
       try {
+        const conditions = {
+          kind: 'terms',
+          validUntil,
+          inclusions,
+          exclusions,
+          warranty,
+          additional,
+          workProgramme,
+          termination,
+          disputeResolution,
+          customerNotes,
+          internalNotes,
+          discount: canDiscount ? discount : savedDiscount,
+        };
+        const phone = queueOnPhone(
+          'quote',
+          { version: initial.version, conditions },
+          initial.revision_id,
+        );
+        if (phone) {
+          setMessage(await phone);
+          return;
+        }
         const response = await fetch(
           '/dashboard/quotations/' + initial.revision_id + '/conditions',
           {
@@ -97,20 +122,7 @@ export function QuotationTermsEditor({
             credentials: 'same-origin',
             cache: 'no-store',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              kind: 'terms',
-              validUntil,
-              inclusions,
-              exclusions,
-              warranty,
-              additional,
-              workProgramme,
-              termination,
-              disputeResolution,
-              customerNotes,
-              internalNotes,
-              discount: canDiscount ? discount : savedDiscount,
-            }),
+            body: JSON.stringify(conditions),
           },
         );
         const result: unknown = await response.json().catch(() => null);

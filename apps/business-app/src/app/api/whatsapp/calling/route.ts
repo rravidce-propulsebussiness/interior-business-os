@@ -20,16 +20,19 @@ import { metaCallingUpdatePayload } from '@/lib/whatsapp-calling-status';
 import { eventForConnection } from '@/lib/whatsapp-calling-events';
 import {
   canStartWhatsAppCall,
-  metaCallActionAllowed,
   type MetaCallPermission,
 } from '@/lib/whatsapp-calling-permission';
 import {
-  callPermissionMessage,
   disableSipPayload,
   isApprovedCallPermissionTemplate,
   sipCallingPayload,
   type CallPermissionTemplate,
 } from '@/lib/whatsapp-calling-config';
+import {
+  callPreparationState,
+  createCallPermissionRequestGuard,
+  prepareWhatsAppCall,
+} from '@/lib/whatsapp-calling-preflight';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,7 +47,8 @@ const callIdSchema = z
   .regex(/^[A-Za-z0-9._:+/=\-]+$/);
 const sdpSchema = z.string().min(40).max(150000);
 const templateNameSchema = z.string().regex(/^[a-z0-9_]{3,512}$/);
-const templateLanguageSchema = z.string().regex(/^[a-z]{2}_[A-Z]{2}$/);
+const templateLanguageSchema = z.string().regex(/^[a-z]{2,3}(?:_[A-Z]{2})?$/);
+const callPermissionRequests = createCallPermissionRequestGuard();
 const sipHostnameSchema = z
   .string()
   .min(4)
@@ -65,6 +69,13 @@ const postSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('hide'), connectionId: uuid }),
   z.object({
     action: z.literal('request_permission'),
+    connectionId: uuid,
+    waId: waIdSchema,
+    templateName: templateNameSchema.optional(),
+    templateLanguage: templateLanguageSchema.optional(),
+  }),
+  z.object({
+    action: z.literal('prepare'),
     connectionId: uuid,
     waId: waIdSchema,
     templateName: templateNameSchema.optional(),
@@ -146,6 +157,32 @@ async function permissionTemplates(connection: {
     connection.accessToken,
   );
   return (result.data ?? []).filter(isApprovedCallPermissionTemplate);
+}
+
+async function contactOptedOut(
+  organizationId: string,
+  connectionId: string,
+  waId: string,
+) {
+  const { data, error } = await createOwnerProvisioningDatabase()
+    .from('whatsapp_contacts')
+    .select('opted_out_at')
+    .eq('organization_id', organizationId)
+    .eq('connection_id', connectionId)
+    .eq('wa_id', waId)
+    .maybeSingle();
+  if (error) throw new Error('WHATSAPP_CONTACT_PERMISSION_CHECK_FAILED');
+  return Boolean(data?.opted_out_at);
+}
+
+function optedOutResponse() {
+  return Response.json(
+    {
+      message:
+        'This contact opted out. Do not request calls or start new calls until the customer opts back in.',
+    },
+    { status: 409, headers: privateHeaders },
+  );
 }
 
 async function recentCallEvents(
@@ -273,18 +310,23 @@ export async function GET(request: Request) {
           { message: 'Select a valid WhatsApp contact.' },
           { status: 400, headers: privateHeaders },
         );
+      if (await contactOptedOut(organizationId, connection.id, user.data))
+        return optedOutResponse();
       const result = await graphRequest<MetaCallPermission>(
         `${connection.phone_number_id}/call_permissions?user_wa_id=${encodeURIComponent(user.data)}`,
         connection.accessToken,
       );
       return Response.json(
         {
+          ...callPreparationState(result),
           permission: {
             permission: result.permission ?? null,
-            actions: (result.actions ?? []).map((action) => ({
-              action_name: action.action_name,
-              can_perform_action: action.can_perform_action === true,
-            })),
+            actions: (Array.isArray(result.actions) ? result.actions : []).map(
+              (action) => ({
+                action_name: action?.action_name,
+                can_perform_action: action?.can_perform_action === true,
+              }),
+            ),
           },
         },
         { headers: privateHeaders },
@@ -517,127 +559,105 @@ export async function POST(request: Request) {
       return Response.json({ saved: true }, { headers: privateHeaders });
     }
 
-    if (data.action === 'request_permission' || data.action === 'connect') {
-      const { data: contact, error: contactError } =
-        await createOwnerProvisioningDatabase()
-          .from('whatsapp_contacts')
-          .select('opted_out_at')
-          .eq('organization_id', organizationId)
-          .eq('connection_id', connection.id)
-          .eq('wa_id', data.waId!)
-          .maybeSingle();
-      if (contactError)
-        throw new Error('WHATSAPP_CONTACT_PERMISSION_CHECK_FAILED');
-      if (contact?.opted_out_at) {
-        return Response.json(
-          {
-            message:
-              'This contact opted out. Do not request calls or start new calls until the customer opts back in.',
-          },
-          { status: 409, headers: privateHeaders },
-        );
-      }
+    if (
+      data.action === 'prepare' ||
+      data.action === 'request_permission' ||
+      data.action === 'connect'
+    ) {
+      if (await contactOptedOut(organizationId, connection.id, data.waId))
+        return optedOutResponse();
     }
 
-    if (data.action === 'request_permission') {
-      const allowed = await client.rpc('whatsapp_window_open', {
-        p_organization_id: organizationId,
-        p_connection_id: connection.id,
-        p_wa_id: data.waId!,
-      });
-      if (allowed.error)
-        throw new Error('WHATSAPP_CALL_PERMISSION_WINDOW_FAILED');
-      const windowOpen = allowed.data === true;
-      let template: CallPermissionTemplate | null = null;
-      if (!windowOpen) {
-        if (!data.templateName || !data.templateLanguage) {
-          return Response.json(
-            {
-              message:
-                'Select an approved call-permission template to contact this customer outside the 24-hour window.',
-            },
-            { status: 409, headers: privateHeaders },
-          );
-        }
-        const templates = await permissionTemplates(connection);
-        template =
-          templates.find(
-            (item) =>
-              item.name === data.templateName &&
-              item.language === data.templateLanguage,
-          ) ?? null;
-        if (!template) {
-          return Response.json(
-            {
-              message:
-                'That call-permission template is not approved by Meta. Refresh templates or create one and wait for approval.',
-            },
-            { status: 409, headers: privateHeaders },
-          );
-        }
-      }
-      const message = callPermissionMessage({
-        waId: data.waId,
-        windowOpen,
-        template,
-      });
-      if (!message) {
-        return Response.json(
-          {
-            message:
-              'An approved call-permission template is required outside the 24-hour window.',
+    if (data.action === 'prepare' || data.action === 'request_permission') {
+      // An explicit selection wins. A configured pair is used only when the
+      // caller did not select a template; it must still be approved by Meta.
+      const explicitTemplate = Boolean(
+        data.templateName || data.templateLanguage,
+      );
+      const name = explicitTemplate
+        ? data.templateName
+        : process.env.WHATSAPP_CALL_PERMISSION_TEMPLATE_NAME?.trim();
+      const language = explicitTemplate
+        ? data.templateLanguage
+        : process.env.WHATSAPP_CALL_PERMISSION_TEMPLATE_LANGUAGE?.trim();
+      const result = await prepareWhatsAppCall(
+        {
+          waId: data.waId,
+          ...(name || language
+            ? {
+                preferredTemplate: {
+                  ...(name ? { name } : {}),
+                  ...(language ? { language } : {}),
+                },
+              }
+            : {}),
+        },
+        {
+          readPermission: () =>
+            graphRequest<MetaCallPermission>(
+              `${connection.phone_number_id}/call_permissions?user_wa_id=${encodeURIComponent(data.waId)}`,
+              connection.accessToken,
+            ),
+          windowOpen: async () => {
+            const allowed = await client.rpc('whatsapp_window_open', {
+              p_organization_id: organizationId,
+              p_connection_id: connection.id,
+              p_wa_id: data.waId,
+            });
+            if (allowed.error)
+              throw new Error('WHATSAPP_CALL_PERMISSION_WINDOW_FAILED');
+            return allowed.data === true;
           },
-          { status: 409, headers: privateHeaders },
-        );
-      }
-      const permission = await graphRequest<MetaCallPermission>(
-        `${connection.phone_number_id}/call_permissions?user_wa_id=${encodeURIComponent(data.waId!)}`,
-        connection.accessToken,
-      );
-      if (!metaCallActionAllowed(permission, 'send_call_permission_request')) {
-        return Response.json(
-          {
-            message:
-              'Meta does not currently permit another call permission request for this customer.',
+          templates: () => permissionTemplates(connection),
+          once: (work) =>
+            callPermissionRequests(
+              `${organizationId}:${connection.id}:${data.waId}`,
+              work,
+            ),
+          send: async (message, template) => {
+            const sent = await graphRequest<{
+              messages?: Array<{ id?: string }>;
+            }>(
+              `${connection.phone_number_id}/messages`,
+              connection.accessToken,
+              {
+                method: 'POST',
+                body: JSON.stringify(message),
+              },
+            );
+            const messageId = sent.messages?.[0]?.id;
+            if (!messageId) throw new Error('META_MESSAGE_ID_MISSING');
+            const body =
+              message.type === 'interactive'
+                ? 'May our team call you on WhatsApp to discuss your enquiry?'
+                : (template?.components?.find(
+                    (component) => component.type?.toUpperCase() === 'BODY',
+                  )?.text ??
+                  `Call permission template: ${template?.name ?? ''}`);
+            const logged = await createOwnerProvisioningDatabase().rpc(
+              'whatsapp_message_log_outbound',
+              {
+                p_organization_id: organizationId,
+                p_connection_id: connection.id,
+                p_to: data.waId,
+                p_provider_id: messageId,
+                p_body: body,
+                p_type: message.type,
+              },
+            );
+            return { messageId, logged: !logged.error };
           },
-          { status: 409, headers: privateHeaders },
-        );
-      }
-      const result = await graphRequest<{ messages?: Array<{ id?: string }> }>(
-        `${connection.phone_number_id}/messages`,
-        connection.accessToken,
-        {
-          method: 'POST',
-          body: JSON.stringify(message),
         },
       );
-      const messageId = result.messages?.[0]?.id;
-      if (!messageId) throw new Error('META_MESSAGE_ID_MISSING');
-      const body = windowOpen
-        ? 'May our team call you on WhatsApp to discuss your enquiry?'
-        : (template?.components?.find(
-            (component) => component.type?.toUpperCase() === 'BODY',
-          )?.text ?? `Call permission template: ${template?.name ?? ''}`);
-      const logged = await createOwnerProvisioningDatabase().rpc(
-        'whatsapp_message_log_outbound',
-        {
-          p_organization_id: organizationId,
-          p_connection_id: connection.id,
-          p_to: data.waId,
-          p_provider_id: messageId,
-          p_body: body,
-          p_type: windowOpen ? 'interactive' : 'template',
-        },
-      );
-      return Response.json(
-        {
-          success: true,
-          messageId,
-          mode: windowOpen ? 'interactive' : 'template',
-          logged: !logged.error,
-        },
-        { headers: privateHeaders },
-      );
+      return Response.json(result, {
+        headers: privateHeaders,
+        // Older clients interpret every 2xx as a newly sent request.
+        status:
+          data.action === 'request_permission' &&
+          result.state !== 'permission_requested'
+            ? 409
+            : 200,
+      });
     }
 
     if (data.action === 'connect') {
@@ -645,12 +665,13 @@ export async function POST(request: Request) {
         `${connection.phone_number_id}/call_permissions?user_wa_id=${encodeURIComponent(data.waId!)}`,
         connection.accessToken,
       );
-      // Permission is "temporary" or "permanent"; Meta's action limits
-      // are top-level, not nested under permission.
+      // Always recheck immediately before dialing. A quality-based Meta
+      // default may be callable without representing explicit user consent.
       if (!canStartWhatsAppCall(permission)) {
         return Response.json(
           {
-            message: 'Customer call permission has not been confirmed by Meta.',
+            message:
+              'Meta is not allowing this WhatsApp call. Check calling permission and limits, then try again.',
           },
           { status: 409, headers: privateHeaders },
         );

@@ -16,22 +16,41 @@ import javax.crypto.spec.GCMParameterSpec
 internal object LocalWork {
     val queueIO = Executors.newSingleThreadExecutor()
     val io = Executors.newSingleThreadExecutor()
-    private fun digest(value: String) = MessageDigest.getInstance("SHA-256")
+    fun digest(value: String) = MessageDigest.getInstance("SHA-256")
         .digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
     fun session(c: Context): String {
         val raw = CookieManager.getInstance().getCookie(c.getString(R.string.business_os_origin)+"/api/mobile/workspace")
         return if (raw.isNullOrBlank()) "" else digest(raw)
     }
     private fun folder(c: Context) = File(c.noBackupFilesDir,"workspace")
-    private fun file(c: Context,id: String) =
-        AtomicFile(File(if (id=="queue") c.noBackupFilesDir else folder(c),digest(id)))
+    private fun media(c:Context)=File(folder(c),"media")
+    private fun file(c: Context,id: String):AtomicFile {
+        val parent=when {
+            id=="queue" -> c.noBackupFilesDir
+            id.startsWith("media:") -> media(c)
+            else -> folder(c)
+        }
+        return AtomicFile(File(parent,digest(id)))
+    }
+    fun trimMedia(c:Context){
+        var bytes=0L
+        media(c).listFiles()?.sortedByDescending { it.lastModified() }?.forEach {
+            bytes+=it.length()
+            if(bytes>64L*1024*1024)it.delete()
+        }
+    }
     fun exists(c:Context,id:String)=file(c,id).baseFile.exists()
+    fun olderThan(c:Context,id:String,age:Long):Boolean {
+        val elapsed=System.currentTimeMillis()-file(c,id).baseFile.lastModified()
+        return elapsed !in 0L..age
+    }
     fun forget(c:Context,id:String)=file(c,id).delete()
     fun clear(c: Context) {
         c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().apply()
         java.io.File(c.cacheDir,"chat-view").deleteRecursively()
         c.getSystemService(JobScheduler::class.java).cancel(7284)
         c.getSystemService(JobScheduler::class.java).cancel(7285)
+        c.getSystemService(JobScheduler::class.java).cancel(HybridSync.JOB)
         io.execute { folder(c).deleteRecursively() }
         queueIO.execute { file(c,"queue").delete() }
     }
@@ -68,14 +87,24 @@ internal object LocalWork {
     }
     fun queue(c: Context) = read(c,"queue").optJSONArray("rows") ?: JSONArray()
     fun store(c: Context,rows: JSONArray) = save(c,"queue",JSONObject().put("rows",rows))
-    fun add(c: Context,scope: String,line: String,to: String,body: String) {
+    fun add(c: Context,scope: String,line: String,to: String,body: String,localId:String=java.util.UUID.randomUUID().toString(),replyToId:String=""): String {
         val rows=queue(c)
-        require(scope.length==73 && rows.length()<100)
+        require(scope.length==73 && localId.matches(Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")))
+        require(PhoneOutbox.validParent(replyToId))
+        val existing=(0 until rows.length()).map{rows.getJSONObject(it)}.find{it.optString("id")==localId}
+        if(existing!=null) {
+            require(existing.optString("scope")==scope && existing.optString("line")==line &&
+                existing.optString("to")==to && existing.optString("body")==body && existing.optString("replyToId")==replyToId)
+            return localId
+        }
+        require(rows.length()<100)
+        val id=localId
         rows.put(JSONObject().put("scope",scope).put("line",line).put("to",to)
-            .put("body",body).put("created",System.currentTimeMillis()).put("id",java.util.UUID.randomUUID().toString()))
+            .put("body",body).put("replyToId",replyToId).put("created",System.currentTimeMillis()).put("id",id))
         store(c,rows)
         schedule(c)
         ReplyPump.kick(c)
+        return id
     }
 }
 

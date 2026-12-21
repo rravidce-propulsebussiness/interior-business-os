@@ -1,4 +1,5 @@
 'use client';
+import { phoneSite } from '../phone-site';
 import { useActionState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -92,7 +93,8 @@ function DeliveryCommandForm({
   const router = useRouter();
   const [result, submit, pending] = useActionState(
     async (_p: Result, form: FormData) => {
-      const r = await saveMaterialDelivery(projectId, form);
+      const r = await (phoneSite('delivery', projectId, form) ??
+        saveMaterialDelivery(projectId, form));
       if (r.saved) router.refresh();
       return r;
     },
@@ -260,7 +262,8 @@ export function MaterialOrderAmountForm({
   const router = useRouter();
   const [state, submit, pending] = useActionState(
     async (_p: Result, form: FormData) => {
-      const r = await saveMaterialOrderAmount(projectId, form);
+      const r = await (phoneSite('order_amount', projectId, form) ??
+        saveMaterialOrderAmount(projectId, form));
       if (r.saved) router.refresh();
       return r;
     },

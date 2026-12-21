@@ -1,5 +1,7 @@
 'use client';
 
+import { queueOnPhone } from '../../../lib/mobile-form';
+
 import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -77,6 +79,21 @@ function GenericPaymentSchedule({ total, currency, editable, initial }: Props) {
     if (!editable || pending || !valid) return;
     start(async () => {
       try {
+        const conditions = {
+          kind: 'payments',
+          stages: rows,
+          stageRequirements: {},
+          milestoneFlow: {},
+        };
+        const phone = queueOnPhone(
+          'quote',
+          { version: initial.version, conditions },
+          initial.revision_id,
+        );
+        if (phone) {
+          setMessage(await phone);
+          return;
+        }
         const response = await fetch(
           `/dashboard/quotations/${initial.revision_id}/conditions`,
           {
@@ -84,12 +101,7 @@ function GenericPaymentSchedule({ total, currency, editable, initial }: Props) {
             credentials: 'same-origin',
             cache: 'no-store',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              kind: 'payments',
-              stages: rows,
-              stageRequirements: {},
-              milestoneFlow: {},
-            }),
+            body: JSON.stringify(conditions),
           },
         );
         const result = (await response.json().catch(() => null)) as {
@@ -241,6 +253,7 @@ export function PaymentScheduleEditor(props: Props) {
         companyDefaults={props.companyDefaults}
         initial={{
           revision_id: props.initial.revision_id,
+          version: props.initial.version,
           terms: props.initial.terms,
         }}
       />

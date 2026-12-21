@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  flowAnswers,
+  messageFields,
   parseWhatsAppRichMessage,
   whatsappMessagePreview,
   whatsappPlaceholderLabel,
@@ -8,7 +10,7 @@ import {
 describe('WhatsApp message labels', () => {
   it('replaces raw placeholder markers with readable text', () => {
     expect(whatsappMessagePreview('[unsupported message]')).toBe(
-      'Message type not supported by WhatsApp Business Platform',
+      'WhatsApp did not include this message',
     );
     expect(whatsappMessagePreview('[reaction message]')).toBe(
       'Reacted to a message',
@@ -68,7 +70,7 @@ describe('WhatsApp message labels', () => {
       whatsappMessagePreview(
         '[[WA_JSON:unsupported]]\n{"type":"unsupported","errors":[{"title":"Message type is not supported"}]}',
       ),
-    ).toBe('Content unavailable: Message type is not supported');
+    ).toBe('WhatsApp did not include this message');
     expect(
       parseWhatsAppRichMessage(
         '[[WA_JSON:order]]\n{"type":"order","order":{"product_items":[]}}',
@@ -85,5 +87,74 @@ describe('WhatsApp message labels', () => {
     );
     expect(whatsappPlaceholderLabel('[not a marker]')).toBeNull();
     expect(whatsappMessagePreview(null)).toBe('');
+  });
+});
+
+describe('incoming content in conversations and offline history', () => {
+  const rich = (type: string, payload: unknown) =>
+    '[[WA_JSON:' + type + ']]\n' + JSON.stringify(payload);
+  it('distinguishes missing content from an available sender message', () => {
+    expect(
+      whatsappMessagePreview(
+        rich('unsupported', {
+          unsupported: { raw_type: 'unknown' },
+          errors: [{ code: '131051' }],
+        }),
+      ),
+    ).toBe('WhatsApp did not include this message');
+    expect(
+      whatsappMessagePreview(
+        rich('unsupported', {
+          unsupported: { body: 'Site update' },
+          errors: [{ code: '131051' }],
+        }),
+      ),
+    ).toBe('Site update');
+    expect(
+      whatsappMessagePreview(
+        rich('future_v2', { future_v2: { caption: 'Inspection' } }),
+      ),
+    ).toBe('Inspection');
+    expect(whatsappMessagePreview('[[WA_JSON:interactive]]\n{bad')).toBe(
+      'Message preview unavailable',
+    );
+    expect(whatsappMessagePreview('[constructor message]')).toBe(
+      'constructor message',
+    );
+  });
+  it('labels both permission decisions and preserves customer answers without transport fields', () => {
+    for (const [response, label] of [
+      ['accept', 'Call permission granted'],
+      ['reject', 'Call permission declined'],
+    ]) {
+      expect(
+        whatsappMessagePreview(
+          rich('interactive', {
+            interactive: { call_permission_reply: { response } },
+          }),
+        ),
+      ).toBe(label);
+    }
+    const answers = {
+      city: 'Sample',
+      rooms: 2,
+      flow_token: 'private',
+      options: { balcony: false },
+    };
+    expect(flowAnswers(answers)).toEqual([
+      'city — Sample',
+      'rooms — 2',
+      'options · balcony — false',
+    ]);
+    expect(flowAnswers(JSON.stringify(answers))).toEqual(flowAnswers(answers));
+    expect(flowAnswers('{broken')).toEqual([]);
+    expect(
+      messageFields({
+        from_user_id: 'private',
+        context: { from: 'private' },
+        secret: 'private',
+        name: 'Customer',
+      }),
+    ).toEqual(['name — Customer']);
   });
 });

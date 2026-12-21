@@ -1,0 +1,562 @@
+type Input = Record<string, unknown>;
+export type PhoneRow = {
+  key: string;
+  kind:
+    | 'boq'
+    | 'quote'
+    | 'sft'
+    | 'bill'
+    | 'site'
+    | 'cutlist'
+    | 'finance'
+    | 'media'
+    | 'defaults'
+    | 'crm'
+    | 'project'
+    | 'record'
+    | 'workflow';
+  file?: { key?: string; name: string; type: string; size: number };
+  created?: number;
+  label: string;
+  input: Input;
+  state: 'draft' | 'pending' | 'sending' | 'review' | 'done';
+  error?: string;
+  remote?: string;
+  estimate?: Input;
+  floors?: number;
+};
+type Store = { rows: PhoneRow[]; version: number };
+type Bridge = {
+  postMessage: (message: string) => void;
+  onmessage: ((event: { data: string }) => void) | null;
+};
+type Device = Window & {
+  businessEditorBusy?: boolean;
+  BusinessEditorStore?: Bridge;
+  businessPhoneOffline?: () => boolean;
+};
+export function phoneOffline() {
+  return (
+    typeof window !== 'undefined' &&
+    (window as Device).businessPhoneOffline?.() === true
+  );
+}
+export function hasPhone() {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean((window as Device).BusinessEditorStore)
+  );
+}
+function owner() {
+  return document.querySelector<HTMLElement>('[data-editor-owner]')?.dataset
+    .editorOwner;
+}
+const unavailable =
+  'Phone storage unavailable. Connect once and reopen the dashboard.';
+let transaction = Promise.resolve();
+type Exchange = (
+  data?: Store | { part: string; index: number; data?: string },
+) => Promise<Store & { data?: string; written?: boolean }>;
+function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
+  const account = owner();
+  const run = transaction.then(async () => {
+    const bridge = (window as Device).BusinessEditorStore;
+    if (!bridge || !account || owner() !== account) throw Error(unavailable);
+    const send: Exchange = (change) =>
+      new Promise<Store>((resolve, reject) => {
+        const id = crypto.randomUUID();
+        const timeout = window.setTimeout(
+          () =>
+            reject(Error('Save unconfirmed. Reopen to check before retrying.')),
+          15000,
+        );
+        bridge.onmessage = (event) => {
+          const result = JSON.parse(event.data);
+          if (result.id !== id) return;
+          window.clearTimeout(timeout);
+          if (!result.ok || owner() !== account)
+            reject(
+              Error(
+                'Could not confirm phone storage. Check available space and reopen the page.',
+              ),
+            );
+          else resolve(result);
+        };
+        bridge.postMessage(JSON.stringify({ owner: account, id, ...change }));
+      });
+    return task(send);
+  });
+  transaction = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+const chunk = 192 * 1024;
+export function access(
+  update?: (rows: PhoneRow[]) => void,
+  file?: { key: string; blob: File },
+): Promise<PhoneRow[]> {
+  return transact(async (send) => {
+    const store = await send();
+    if (update) {
+      update(store.rows);
+      if (file) {
+        const { key, blob } = file;
+        for (let start = 0; start < blob.size; start += chunk) {
+          const bytes = new Uint8Array(
+            await blob.slice(start, start + chunk).arrayBuffer(),
+          );
+          let binary = '';
+          for (let i = 0; i < bytes.length; i += 8192)
+            binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+          const result = await send({
+            part: key,
+            index: start / chunk,
+            data: btoa(binary),
+          });
+          if (!result.written)
+            throw Error('Update the Android app to save attachments.');
+        }
+      }
+      await send({ version: store.version, rows: store.rows });
+      window.dispatchEvent(new Event('phone-editor-updated'));
+    }
+    return store.rows;
+  });
+}
+export function readAttachment(row: PhoneRow) {
+  return transact(async (send) => {
+    if (!row.file) throw Error('Missing attachment');
+    const buffers: ArrayBuffer[] = [];
+    for (let start = 0; start < row.file.size; start += chunk) {
+      const { data } = await send({
+        part: row.file.key ?? row.key,
+        index: start / chunk,
+      });
+      if (!data) throw Error('File not found on this phone.');
+      buffers.push(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)).buffer);
+    }
+    const file = new File(buffers, row.file.name, { type: row.file.type });
+    if (file.size !== row.file.size) throw Error('Incomplete attachment');
+    return file;
+  });
+}
+export function phoneRows() {
+  return hasPhone() ? access() : Promise.resolve([] as PhoneRow[]);
+}
+function writable(row: PhoneRow) {
+  if (row.state === 'sending' || row.state === 'review')
+    throw Error(
+      row.error || 'Sync needs confirmation. Check the online record first.',
+    );
+}
+export async function storeQuote(row: PhoneRow) {
+  await access((rows) => {
+    const old = rows.find((item) => item.key === row.key);
+    if (old) {
+      writable(old);
+      if (old.state !== 'draft')
+        throw Error('Already saved. Open Quotations to review this document.');
+      Object.assign(old, row);
+    } else rows.push(row);
+  });
+}
+export async function storeEstimate(
+  id: string,
+  label: string,
+  version: number,
+  input: Input,
+) {
+  await access((rows) => {
+    const old = rows.find((item) => item.key === id);
+    if (old) writable(old);
+    if (old?.kind === 'quote' && !old.remote) {
+      old.estimate = input;
+      old.state = 'pending';
+      return;
+    }
+    const next: PhoneRow = {
+      key: id,
+      kind: 'sft',
+      label,
+      input: {
+        id: old?.remote ?? id,
+        version:
+          old?.state === 'done'
+            ? Math.max(version, Number(old.input.version))
+            : (old?.input.version ?? version),
+        input,
+      },
+      state: 'pending',
+    };
+    if (old) Object.assign(old, next);
+    else rows.push(next);
+  });
+  if (!phoneOffline()) void syncEditors();
+}
+export async function storeBoq(input: Input) {
+  const key = String(input.id || crypto.randomUUID());
+  await access((rows) => {
+    const old = rows.find((item) => item.key === key);
+    if (old) writable(old);
+    if (
+      !old &&
+      rows.some(
+        (item) =>
+          item.kind === 'boq' &&
+          item.state !== 'done' &&
+          item.input.projectId === input.projectId,
+      )
+    )
+      throw Error('Open the pending BOQ for this project first.');
+    const next: PhoneRow = {
+      key,
+      kind: 'boq',
+      label: String(input.title),
+      state: 'pending',
+      input: {
+        ...input,
+        id: old ? old.input.id : input.id,
+        version:
+          old?.state === 'done' && old.remote === input.id
+            ? Math.max(Number(input.version), Number(old.input.version))
+            : old
+              ? old.input.version
+              : input.version,
+      },
+    };
+    if (old) Object.assign(old, next);
+    else rows.push(next);
+  });
+  if (!phoneOffline()) void syncEditors();
+  return { ok: true, id: key, message: 'Saved on this phone. Pending sync.' };
+}
+export async function removeReviewed(key: string) {
+  if (running) throw Error('Wait for the current sync to finish.');
+  await access((rows) => {
+    const index = rows.findIndex(
+      (item) =>
+        item.key === key && ['review', 'sending', 'draft'].includes(item.state),
+    );
+    if (index >= 0) rows.splice(index, 1);
+  });
+}
+let running = false;
+export async function syncEditors() {
+  if (running || !hasPhone() || phoneOffline()) return;
+  running = true;
+  (window as Device).businessEditorBusy = true;
+  const account = owner();
+  try {
+    while (account && account === owner() && !phoneOffline()) {
+      const list = await access();
+      const item = list.find(
+        (row) =>
+          row.state === 'pending' &&
+          !list.some(
+            (other) =>
+              (other.state === 'review' || other.state === 'sending') &&
+              ((row.kind === 'site' &&
+                other.kind === 'site' &&
+                other.input.projectId === row.input.projectId) ||
+                (row.kind === 'media' &&
+                  other.kind === 'media' &&
+                  other.input.to === row.input.to &&
+                  other.input.connectionId === row.input.connectionId)),
+          ),
+      );
+      if (!item) break;
+      // Persist the claim before transmitting. A lost response must never
+      // replay a non-idempotent create on the next launch.
+      const claimed = await access((rows) => {
+        const current = rows.find((row) => row.key === item.key);
+        if (current?.state !== 'pending') throw Error('Document changed');
+        current.state = 'sending';
+      });
+      const row = claimed.find((r) => r.key === item.key)!;
+      if (account !== owner()) break;
+      let result: {
+        ok?: boolean;
+        id?: string;
+        revisionId?: string;
+        version?: number;
+        message?: string;
+      } = {};
+      try {
+        const file = row.file ? await readAttachment(row) : null;
+        if (account !== owner()) break;
+        if (phoneOffline()) {
+          await access((rows) => {
+            const saved = rows.find((x) => x.key === row.key);
+            if (saved?.state === 'sending') saved.state = 'pending';
+          });
+          break;
+        }
+        if (row.kind === 'media') {
+          if (!file) throw Error('Attachment missing');
+          result = await deliverAttachment(account, row, file);
+        } else {
+          const envelope = JSON.stringify({
+            owner: account,
+            kind: row.kind,
+            input: row.input,
+          });
+          const form = new FormData();
+          if (file) {
+            form.set('envelope', envelope);
+            form.set('file', file);
+          }
+          const response = await fetch('/api/mobile/editor', {
+            method: 'POST',
+            cache: 'no-store',
+            redirect: 'error',
+            headers: {
+              ...(!file ? { 'Content-Type': 'application/json' } : {}),
+              'X-Business-Editor': '1',
+            },
+            body: file ? form : envelope,
+            signal: AbortSignal.timeout(90000),
+          });
+          if (response.ok || response.status === 422)
+            result = await response.json();
+          if ([401, 403].includes(response.status))
+            result = {
+              message:
+                'Sign in with the original account and review this change.',
+            };
+        }
+      } catch {
+        /* An interrupted reply leaves the durable copy for review. */
+      }
+      if (account !== owner()) break;
+      await access((rows) => {
+        const current = rows.find((r) => r.key === row.key);
+        if (!current || current.state !== 'sending') return;
+        const remote =
+          row.kind === 'quote'
+            ? result.revisionId
+            : row.kind === 'boq' || row.kind === 'cutlist'
+              ? result.id
+              : row.kind === 'sft'
+                ? String(row.input.id)
+                : row.key;
+        if (!result.ok || !remote) {
+          current.state = 'review';
+          current.error =
+            result.message ||
+            'Sync unconfirmed. Check the online record before retrying.';
+          return;
+        }
+        current.remote = remote;
+        if (row.kind === 'quote' && row.estimate) {
+          current.kind = 'sft';
+          current.input = { id: remote, version: 1, input: row.estimate };
+          delete current.estimate;
+          current.state = 'pending';
+          return;
+        }
+        current.state = 'done';
+        delete current.file;
+        current.input = {
+          id: remote,
+          version: result.version ?? Number(row.input.version ?? 0) + 1,
+        };
+        const done = rows.filter((r) => r.state === 'done');
+        for (const expired of done.slice(0, -10))
+          rows.splice(rows.indexOf(expired), 1);
+      });
+    }
+  } catch {
+    /* The encrypted copy is retained for the next foreground check. */
+  } finally {
+    running = false;
+    (window as Device).businessEditorBusy = false;
+  }
+}
+
+// Issuing a tax invoice is a separate, explicit online operation.
+export async function storeBill(
+  key: string,
+  kind: 'sales_invoice' | 'purchase_bill',
+  fields: Record<string, string>,
+  state: Input,
+  file?: File,
+) {
+  const blobKey = crypto.randomUUID();
+  await access(
+    (rows) => {
+      const row: PhoneRow = {
+        key,
+        kind: 'bill',
+        ...(file
+          ? {
+              file: {
+                key: blobKey,
+                name: file.name,
+                type: file.type,
+                size: file.size,
+              },
+            }
+          : {}),
+        state: 'draft',
+        label:
+          (kind === 'sales_invoice' ? 'Sales invoice' : 'Supplier bill') +
+          ' · ' +
+          (fields.partyName || fields.date || 'Draft'),
+        input: { kind, fields, state },
+      };
+      const old = rows.find((r) => r.key === key);
+      if (!old) rows.push(row);
+      else if (
+        old.kind === 'bill' &&
+        old.input.kind === kind &&
+        old.state === 'draft'
+      ) {
+        delete old.file;
+        Object.assign(old, row);
+      } else throw Error('Draft changed');
+    },
+    file ? { key: blobKey, blob: file } : undefined,
+  );
+}
+
+async function deliverAttachment(account: string, row: PhoneRow, file: File) {
+  if (
+    !row.created ||
+    Date.now() - row.created >= 86400000 ||
+    Date.now() < row.created
+  )
+    return {
+      ok: false,
+      message: 'Check the conversation before sending this older file.',
+    };
+  const { connectionId, to, caption } = row.input;
+  const form = new FormData();
+  form.set('connectionId', String(connectionId));
+  form.set('file', file);
+  const headers = { 'X-Workspace-Scope': account };
+  const upload = await fetch('/api/whatsapp/media', {
+    method: 'POST',
+    headers,
+    body: form,
+    redirect: 'error',
+    signal: AbortSignal.timeout(120000),
+  });
+  const media = await upload.json();
+  if (!upload.ok || !media.mediaId || !media.mediaType)
+    return { ok: false, message: media.message || 'Attachment upload failed.' };
+  if (phoneOffline() || owner() !== account) throw Error();
+  const response = await fetch('/api/whatsapp/messages', {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(60000),
+    body: JSON.stringify({
+      messageType: 'media',
+      ...(row.input.replyToId ? { replyToId: row.input.replyToId } : {}),
+      connectionId,
+      to,
+      caption,
+      mediaId: media.mediaId,
+      mediaType: media.mediaType,
+      filename: media.fileName,
+    }),
+  });
+  const result = await response.json();
+  return { ok: response.ok && result.sent === true, message: result.message };
+}
+
+export async function saveWork(row: PhoneRow, file?: File) {
+  if (file) {
+    if (!file.size || file.size > (row.kind === 'media' ? 16 : 8) * 1024 * 1024)
+      throw Error('File is empty or too large for this form.');
+    row.file = { name: file.name, size: file.size, type: file.type };
+  }
+  row.created = Date.now();
+  await access(
+    (rows) => {
+      if (
+        rows.some(
+          (other) =>
+            other.key === row.key ||
+            (other.state !== 'done' &&
+              other.kind === row.kind &&
+              JSON.stringify(other.input) === JSON.stringify(row.input) &&
+              JSON.stringify(other.file) === JSON.stringify(row.file)),
+        )
+      )
+        throw Error('Already saved on this phone. Review the existing entry.');
+      rows.push(row);
+    },
+    file ? { key: row.key, blob: file } : undefined,
+  );
+  if (!phoneOffline() && row.state === 'pending') void syncEditors();
+}
+// These commands always require explicit online confirmation in Phone saves.
+export async function stageRecord(
+  section: 'operations' | 'catalog' | 'branding' | 'lead' | 'proof',
+  label: string,
+  values: Input,
+) {
+  try {
+    await saveWork({
+      kind: 'record',
+      key: crypto.randomUUID(),
+      state: 'draft',
+      label,
+      input: { section, values },
+    });
+    return 'Saved on this phone. Review and submit from Settings when online.';
+  } catch (error) {
+    return error instanceof Error
+      ? error.message
+      : 'Could not save on this phone.';
+  }
+}
+export async function submitDraft(key: string) {
+  if (phoneOffline()) throw Error('Turn on Sync and connect to submit.');
+  await access((rows) => {
+    const row = rows.find(
+      (x) =>
+        x.key === key &&
+        x.state === 'draft' &&
+        ['record', 'site', 'crm', 'workflow', 'finance', 'defaults'].includes(
+          x.kind,
+        ),
+    );
+    if (!row) throw Error('Review the current phone copy.');
+    row.state = 'pending';
+  });
+  await syncEditors();
+}
+
+export async function storeCutlist(
+  key: string,
+  document: Input,
+  version?: number,
+) {
+  await access((rows) => {
+    const old = rows.find((x) => x.key === key);
+    if (old) {
+      writable(old);
+      if (old.kind !== 'cutlist') throw Error('Document conflict.');
+    }
+    const target = old?.remote ?? (version ? key : undefined);
+    const row: PhoneRow = {
+      key,
+      kind: 'cutlist',
+      state: 'pending',
+      label: String(document.projectName),
+      input: {
+        document,
+        ...(target
+          ? { id: target, version: old?.input.version ?? version }
+          : {}),
+      },
+    };
+    if (old) Object.assign(old, row);
+    else rows.push(row);
+  });
+  if (!phoneOffline()) void syncEditors();
+}

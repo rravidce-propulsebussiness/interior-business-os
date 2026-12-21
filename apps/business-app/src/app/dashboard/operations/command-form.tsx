@@ -1,22 +1,27 @@
 'use client';
+import { stageRecord, phoneOffline, hasPhone } from '../phone-editor';
 import { useEffect, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   operationDefinitions,
   type OperationField,
 } from '@business-os/core/operations-command';
+import { queueOperation, offlineOperations } from '../../../lib/mobile-form';
 import { operationCommand, operationChoices } from './actions';
+type Choices = Record<string, { id: string; label: string }[]>;
 type Value = Record<string, unknown>;
 function Reference({
   field,
   value,
   onChange,
   project,
+  choices,
 }: {
   field: OperationField;
   value: unknown;
   onChange: (value: unknown) => void;
   project?: string | undefined;
+  choices: Choices;
 }) {
   const [rows, setRows] = useState<{ id: string; label: string }[]>([]),
     [query, setQuery] = useState(''),
@@ -26,6 +31,18 @@ function Reference({
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
+      if (window.businessPhoneOffline?.()) {
+        const cached = choices[field.reference!];
+        if (cached) {
+          const term = query.trim().toLowerCase();
+          setRows(
+            cached.filter((row) => row.label.toLowerCase().includes(term)),
+          );
+          setMore(false);
+          setError('');
+        } else setError('Connect to load more choices.');
+        return;
+      }
       operationChoices(field.reference!, project, query, page)
         .then((r) => {
           if (active) {
@@ -42,7 +59,7 @@ function Reference({
       active = false;
       clearTimeout(timer);
     };
-  }, [field.reference, project, query, page]);
+  }, [field.reference, project, query, page, choices]);
   return (
     <div>
       <input
@@ -95,11 +112,13 @@ function Fields({
   value,
   onChange,
   project,
+  choices,
 }: {
   fields: OperationField[];
   value: Value;
   onChange: (value: Value) => void;
   project?: string | undefined;
+  choices: Choices;
 }) {
   return (
     <>
@@ -125,6 +144,7 @@ function Fields({
                 >
                   <Fields
                     fields={field.children!}
+                    choices={choices}
                     value={row}
                     project={project}
                     onChange={(next) =>
@@ -166,6 +186,7 @@ function Fields({
             {field.reference ? (
               <Reference
                 field={field}
+                choices={choices}
                 value={current}
                 onChange={change}
                 project={project}
@@ -240,10 +261,12 @@ function payload(fields: OperationField[], value: Value): Value {
 export function OperationForm({
   action,
   initial = {},
+  choices = {},
   project,
 }: {
   action: string;
   initial?: Value;
+  choices?: Choices;
   project?: string | undefined;
 }) {
   const definition = operationDefinitions[action]!,
@@ -270,6 +293,30 @@ export function OperationForm({
             input.id = initial.id;
             input.version = initial.version;
           }
+          if (
+            hasPhone() &&
+            phoneOffline() &&
+            (!offlineOperations.some((k) => k === action) ||
+              JSON.stringify(input).length > 9900)
+          ) {
+            if (definition.group === 'stock') {
+              const key = retryKey ?? crypto.randomUUID();
+              setRetryKey(key);
+              input.idempotency_key = key;
+            }
+            setMessage(
+              await stageRecord('operations', definition.label, {
+                action,
+                input,
+              }),
+            );
+            return;
+          }
+          const phone = queueOperation(action, input);
+          if (phone) {
+            setMessage(await phone);
+            return;
+          }
           if (definition.group === 'stock') {
             const key = retryKey ?? crypto.randomUUID();
             setRetryKey(key);
@@ -287,6 +334,11 @@ export function OperationForm({
     >
       <Fields
         fields={definition.fields}
+        choices={
+          value.project_id && value.project_id !== project
+            ? { projects: choices.projects ?? [] }
+            : choices
+        }
         value={value}
         onChange={setValue}
         project={

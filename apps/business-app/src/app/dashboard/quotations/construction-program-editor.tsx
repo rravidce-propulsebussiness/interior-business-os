@@ -1,5 +1,7 @@
 'use client';
 
+import { queueOnPhone } from '../../../lib/mobile-form';
+
 import { useState, useTransition } from 'react';
 import { formatPaymentPercent } from './payment-percent';
 import { useRouter } from 'next/navigation';
@@ -21,7 +23,7 @@ type Props = {
   editable: boolean;
   floorNames: string[];
   companyDefaults: unknown;
-  initial: { revision_id: string; terms: string };
+  initial: { revision_id: string; version: number; terms: string };
   /** Priced, stage-and-floor BOQ allocations, when an authorized pre-quote BOQ exists. */
   boqPaymentAmounts?: Record<string, number>;
 };
@@ -284,6 +286,36 @@ export function ConstructionProgramEditor({
     if (!editable || !valid) return;
     start(async () => {
       try {
+        const conditions = {
+          kind: 'payments',
+          program: {
+            stages,
+            floors: floorNames,
+            startDate,
+            skipSundays,
+            paymentOverrides: Object.fromEntries(
+              allocations.map((row) => [
+                row.key,
+                Number(row.amount.toFixed(2)),
+              ]),
+            ),
+          },
+          stages: funded.map((row, index) => ({
+            name: row.name,
+            percent: formatPaymentPercent(percentages[index]!),
+            stageCodes: row.stageCodes,
+          })),
+          // Leave saved QC/work overrides intact; the user edits them separately.
+        };
+        const phone = queueOnPhone(
+          'quote',
+          { version: initial.version, conditions },
+          initial.revision_id,
+        );
+        if (phone) {
+          setFeedback(await phone);
+          return;
+        }
         const response = await fetch(
           '/dashboard/quotations/' + initial.revision_id + '/conditions',
           {
@@ -291,27 +323,7 @@ export function ConstructionProgramEditor({
             credentials: 'same-origin',
             cache: 'no-store',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              kind: 'payments',
-              program: {
-                stages,
-                floors: floorNames,
-                startDate,
-                skipSundays,
-                paymentOverrides: Object.fromEntries(
-                  allocations.map((row) => [
-                    row.key,
-                    Number(row.amount.toFixed(2)),
-                  ]),
-                ),
-              },
-              stages: funded.map((row, index) => ({
-                name: row.name,
-                percent: formatPaymentPercent(percentages[index]!),
-                stageCodes: row.stageCodes,
-              })),
-              // Leave saved QC/work overrides intact; the user edits them separately.
-            }),
+            body: JSON.stringify(conditions),
           },
         );
         const result = (await response.json().catch(() => null)) as {

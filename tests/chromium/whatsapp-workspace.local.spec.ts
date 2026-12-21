@@ -81,7 +81,21 @@ test.beforeEach(async ({ page }) => {
       const contact = rows.find(
         (row) => row.wa_id === url.searchParams.get('waId'),
       );
-      return route.fulfill({ json: { contact, rows: [] } });
+      return route.fulfill({
+        json: {
+          contact,
+          rows: [
+            {
+              id: '00000000-0000-4000-8000-000000000001',
+              type: 'text',
+              body: 'A sample question',
+              direction: 'inbound',
+              status: 'read',
+              occurred_at: '2026-01-01T12:00:00Z',
+            },
+          ],
+        },
+      });
     }
     const search = url.searchParams.get('search') || '';
     return route.fulfill({
@@ -161,4 +175,30 @@ test('phone shows one pane and can return to the company menu', async ({
     .locator('.owner-sidebar')
     .getByRole('link', { name: 'Dashboard', exact: true })
     .click({ trial: true });
+});
+
+test('filters recover, menus dismiss and quotes stay with the selected customer', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 680 });
+  await page.getByLabel('More WhatsApp tools').click();
+  await expect(page.getByRole('menuitem', { name: 'Contacts' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.wa-tools-menu')).toBeHidden();
+  await page.getByRole('button', { name: 'Unread', exact: true }).click();
+  await page.getByRole('button', { name: 'Clear search and filters' }).click();
+  const chats = page.locator('.wa-chat-row');
+  await chats.first().click();
+  await page.getByLabel('Labels for this chat').click();
+  await expect(page.locator('.wa-label-menu')).toBeVisible();
+  await page.locator('#whatsapp-reply').click();
+  await expect(page.locator('.wa-label-menu')).toBeHidden();
+  await page.getByLabel('Reply to this message').focus();
+  await page.keyboard.press('Enter');
+  const quote = page.locator('.wa-composer .wa-quote');
+  await expect(quote).toContainText('A sample question');
+  await chats.nth(1).click();
+  await expect(quote).toBeHidden();
+  await chats.first().click();
+  await expect(quote).toContainText('A sample question');
 });

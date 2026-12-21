@@ -338,3 +338,44 @@ it('keeps dimensions, machining and omitted panels intact when changing laminate
       .status,
   ).toBe(422);
 });
+
+it('updates a project city without removing the rest of its address', async () => {
+  const site_address = {
+    line1: 'Plot 8',
+    line2: 'Phase 1',
+    city: 'Old city',
+    region: 'Telangana',
+    postal_code: '500001',
+    country_code: 'IN',
+  };
+  const row = { name: 'Site', notes: 'Visit', site_address, version: 3 };
+  const patch = {
+    section: 'Projects',
+    kind: 'projects',
+    fields: {
+      name: 'Site',
+      notes: 'Visit',
+      site_address: 'Plot 8',
+      city: 'Hyderabad',
+      region: 'Telangana',
+    },
+  };
+  db.maybeSingle.mockResolvedValue({ data: row });
+  expect((await send(patch)).status).toBe(200);
+  const merged = { ...site_address, city: 'Hyderabad' };
+  expect(db.rpc).toHaveBeenCalledWith('save_commercial_entity', {
+    p_organization_id: 'org',
+    p_entity: 'projects',
+    p_input: { id, version: 3, site_address: merged },
+  });
+  db.maybeSingle.mockResolvedValue({
+    data: { ...row, version: 4, site_address: merged },
+  });
+  expect((await send(patch)).status).toBe(200);
+  expect(db.rpc).toHaveBeenCalledTimes(1);
+  const conflicting = {
+    ...patch,
+    fields: { ...patch.fields, notes: 'Another change' },
+  };
+  expect((await send(conflicting)).status).toBe(409);
+});

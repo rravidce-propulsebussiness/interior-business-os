@@ -189,6 +189,12 @@ export async function POST(
         { message: 'Quotation not found or access denied.', reference: ref },
         404,
       );
+    const offlineVersion = request.headers.get('x-mobile-revision');
+    if (offlineVersion !== null && offlineVersion !== String(current.version))
+      return reply(
+        { message: 'The quotation changed on another device.', reference: ref },
+        409,
+      );
     if (current.status !== 'draft')
       return reply(
         {

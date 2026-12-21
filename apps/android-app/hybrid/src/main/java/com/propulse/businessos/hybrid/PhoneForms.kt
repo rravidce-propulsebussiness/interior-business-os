@@ -1,0 +1,102 @@
+package com.propulse.businessos.hybrid
+
+import android.content.Context
+import android.net.Uri
+import org.json.JSONObject
+
+/** Accept typed edits and commands only from the signed-in dashboard. The
+ * phone cannot select a server URL, an organization or another user. */
+internal object PhoneForms {
+    private data class Form(val section:String,val routes:Set<String>,val keys:Set<String>)
+    private val forms=mapOf(
+        "leads" to Form("Leads",setOf("/dashboard/crm/leads"),setOf("name","phone","location","notes")),
+        "projects" to Form("Projects",setOf("/dashboard/projects"),setOf("name","site_address","city","region","notes")),
+        "organization_quotation_settings" to Form("Settings",setOf("/dashboard/settings"),setOf("prefix","validity_days","default_customer_notes")),
+        "customers" to Form("Finance",setOf("/dashboard/customers","/dashboard/projects","/dashboard/finance"),setOf("display_name","legal_name","phone","email","notes")),
+        "customer_contacts" to Form("Finance",setOf("/dashboard/customers","/dashboard/projects","/dashboard/finance"),setOf("name","role","phone","email")),
+        "project_areas" to Form("Projects",setOf("/dashboard/projects"),setOf("name","notes"))
+    )
+    private val crm=setOf("cmd_create_lead","cmd_log_contact","cmd_priority","cmd_follow_up","cmd_appointment")
+    private val projects=setOf("cmd_report_add","cmd_check_add","cmd_request_materials")
+    private val site=setOf("cmd_task","cmd_snag","cmd_stock")
+    private val uuid=Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
+    private fun command(snapshot:JSONObject,path:String,kind:String,id:String,fields:JSONObject):JSONObject {
+        val section=snapshot.getJSONObject("offlineCommands").getString(kind)
+        fun under(root:String)=path==root||path.startsWith("$root/")
+        val operation=kind.startsWith("cmd_op_") && path=="/dashboard/operations/command/"+kind.removePrefix("cmd_op_")
+        require(
+            (kind in projects && section in setOf("Projects","My Sites") && under("/dashboard/projects")) ||
+            (kind=="cmd_quote" && section=="Quotations" && path=="/dashboard/quotations/$id/studio") ||
+            (kind in crm && section=="Leads" && under("/dashboard/crm/leads")) ||
+            ((kind in site || operation) && section in setOf("Projects","My Sites","Project Management") &&
+                listOf("operations","projects","project-management","site-projects").any { under("/dashboard/$it") })
+        )
+        require(fields.length()==1 && fields.get("payload") is String)
+        val raw=fields.getString("payload")
+        require(raw.length in 2..10000)
+        val input=JSONObject(raw)
+        if(kind in projects){
+            val project=input.getString("projectId")
+            require(uuid.matches(project) && under("/dashboard/projects/$project"))
+        }
+        if(operation)require(input.getString("action")==kind.removePrefix("cmd_op_") && input.has("input"))
+        if(kind=="cmd_quote")require(input.getInt("version")>0 && input.getJSONObject("conditions").getString("kind") in setOf("terms","payments"))
+        if(kind in site)require(input.getString("kind")==kind.removePrefix("cmd_"))
+        if(kind=="cmd_stock")require(input.getString("idempotency_key")==id)
+        return JSONObject().put("section",section).put("version",0).put("kind",kind)
+            .put("id",id).put("fields",fields)
+    }
+
+    // LocalWork.io serializes inserts and native editor changes. Never replace
+    // an unconfirmed submission, including when a WebView callback was lost.
+    fun enqueue(c:Context,scope:String,page:Uri,raw:String):JSONObject {
+        val reply=JSONObject().put("queued",false)
+        return runCatching {
+            require(raw.length<=64000)
+            val request=JSONObject(raw)
+            reply.put("id",request.getString("id").take(48))
+            require(scope.length==73 && scope==ChatFiles.scope(c))
+            val snapshot=LocalWork.read(c,"snapshot")
+            require(snapshot.getString("scope")==scope)
+            val kind=request.getString("kind")
+            val id=request.getString("record")
+            require(uuid.matches(id))
+            val path=page.encodedPath.orEmpty().trimEnd('/')
+            val patch=request.getJSONObject("patch")
+            val version=request.getInt("version")
+            val all=Edits.read(c)
+            val edit=if(kind in crm || kind in site || kind in projects || kind=="cmd_quote" || kind.startsWith("cmd_op_")){
+                require(version==0)
+                val next=command(snapshot,path,kind,id,patch)
+                val duplicate=all.keys().asSequence().any { key ->
+                    val other=all.getJSONObject(key).getJSONObject("body")
+                    other.optString("scope")==scope && other.optString("kind")==kind &&
+                        other.getJSONObject("fields").optString("payload")==patch.optString("payload")
+                }
+                if(duplicate)return reply.put("reason","pending")
+                next
+            }else{
+                val form=requireNotNull(forms[kind])
+                require(form.routes.any { path==it || path.startsWith("$it/") })
+                if(kind=="leads"||kind=="projects")require(path==form.routes.first()+"/"+id)
+                val rows=snapshot.getJSONObject("records").getJSONArray(form.section)
+                val row=(0 until rows.length()).mapNotNull { rows.getJSONObject(it).optJSONObject("edit") }
+                    .first { it.optString("kind")==kind && it.optString("id")==id && it.optString("section")==form.section }
+                if(row.getInt("version")!=version)return reply.put("reason","stale")
+                val values=row.getJSONObject("fields")
+                require(patch.length()>0)
+                for(key in patch.keys()){
+                    require(key in form.keys && values.has(key))
+                    val value=patch.get(key)
+                    require(value is String && value.length<=10000)
+                    values.put(key,value)
+                }
+                row
+            }
+            require(scope==ChatFiles.scope(c))
+            if(all.has(scope+":"+Edits.key(edit)))return reply.put("reason","pending")
+            Edits.change(c,scope,edit)
+            reply.put("queued",true)
+        }.getOrElse { reply }
+    }
+}

@@ -1,4 +1,5 @@
 'use client';
+import { phoneSite } from '../phone-site';
 
 import { useActionState, useState, useTransition, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
@@ -94,10 +95,13 @@ export function StageChecklistItem({
 
   const [state, submit, pending] = useActionState(
     async (_previous: Result, form: FormData) => {
-      const result = await saveProjectStageItem(
-        { projectId, stageId, kind, index, title },
-        form,
-      );
+      const result = await (phoneSite('checklist', projectId, form, {
+        stageId,
+        kind,
+        index,
+        title,
+      }) ??
+        saveProjectStageItem({ projectId, stageId, kind, index, title }, form));
       setEvidenceEdited(false);
       if (result.saved) router.refresh();
       return result;
@@ -114,10 +118,11 @@ export function StageChecklistItem({
     const form = new FormData();
     form.set('action', action);
     if (reason) form.set('reason', reason);
-    const result = await updateWorkItem(
-      { projectId, stageId, index, title },
-      form,
-    );
+    const result = await (phoneSite('work', projectId, form, {
+      stageId,
+      index,
+      title,
+    }) ?? updateWorkItem({ projectId, stageId, index, title }, form));
     setSkipMessage(result.message);
     setSkipSaved(result.saved);
     if (result.saved) {

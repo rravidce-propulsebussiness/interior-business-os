@@ -30,9 +30,10 @@ export function chatText(body: string, type: string) {
 }
 export function mediaRef(type: string, body: string) {
   const parsed =
-    /^\[\[WA_MEDIA:([a-zA-Z0-9_-]{1,200}):(document|image|video|audio|sticker)\]\](?:\r?\n([\s\S]*))?$/.exec(
+    /^\[\[WA_MEDIA:([a-zA-Z0-9._-]{1,200}):(document|image|video|audio|sticker)\]\](?:\r?\n([\s\S]*))?$/.exec(
       body,
     );
-  if (!parsed || parsed[2] !== type) return null;
+  if (!parsed || parsed[2] !== type || parsed[1] === '.' || parsed[1] === '..')
+    return null;
   return { id: parsed[1]!, name: parsed[3]?.trim().slice(0, 150) || type };
 }

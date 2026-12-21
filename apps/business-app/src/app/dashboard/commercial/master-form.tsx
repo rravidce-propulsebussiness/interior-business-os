@@ -1,10 +1,12 @@
 'use client';
+import { stageRecord, phoneOffline, hasPhone } from '../phone-editor';
 /* eslint-disable @next/next/no-img-element, react-hooks/incompatible-library -- Private, data, and object URL media previews require native img elements; react-hook-form watch is used in this render branch. */
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import type { CommercialEntity } from '@business-os/core/commercial';
 import { Button } from '@business-os/ui';
+import { phonePatch, saveOnPhone } from '../../../lib/mobile-form';
 import { saveCommercial } from './actions';
 
 async function photoDataUrl(file: File, limit: number): Promise<string> {
@@ -71,6 +73,7 @@ export interface Field {
 }
 export function MasterForm({
   entity,
+  offlineKind,
   initial,
   fields,
   title,
@@ -78,6 +81,7 @@ export function MasterForm({
   successPath,
 }: {
   entity?: CommercialEntity;
+  offlineKind?: { kind: 'leads'; id: string; version: number };
   initial: Record<string, unknown>;
   fields: Field[];
   title: string;
@@ -92,7 +96,7 @@ export function MasterForm({
     setValue,
     reset,
     handleSubmit,
-    formState: { isSubmitting },
+    formState: { isSubmitting, dirtyFields },
   } = useForm<Record<string, unknown>>({ values: initial });
   const [message, setMessage] = useState(''),
     router = useRouter();
@@ -113,6 +117,45 @@ export function MasterForm({
           return;
         }
         try {
+          if (hasPhone() && phoneOffline()) {
+            if (
+              offlineKind?.kind === 'leads' &&
+              !phonePatch('leads', dirtyFields, values)
+            ) {
+              setMessage(
+                await stageRecord('lead', title, {
+                  ...initial,
+                  ...values,
+                  id: offlineKind.id,
+                  version: offlineKind.version,
+                }),
+              );
+              return;
+            }
+            if (
+              entity === 'organization_quotation_settings' &&
+              (!initial.id || !phonePatch(entity, dirtyFields, values))
+            ) {
+              setMessage(
+                await stageRecord('branding', title, {
+                  ...initial,
+                  ...values,
+                  id: initial.id ?? crypto.randomUUID(),
+                }),
+              );
+              return;
+            }
+          }
+          const local = saveOnPhone(
+            offlineKind?.kind ?? entity ?? '',
+            offlineKind ?? initial,
+            dirtyFields,
+            values,
+          );
+          if (local) {
+            setMessage(await local);
+            return;
+          }
           const result = submitAction
             ? await submitAction({ ...initial, ...values })
             : await saveCommercial(entity!, {

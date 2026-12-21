@@ -1,5 +1,8 @@
 'use client';
 
+import { phoneOffline, hasPhone, saveWork } from '../../phone-editor';
+import { queueOnPhone } from '../../../../lib/mobile-form';
+
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { runCrmCommand } from '../actions';
@@ -74,6 +77,25 @@ export function LeadStageSelect({
     setPending(true);
     setError('');
     try {
+      if (hasPhone() && phoneOffline()) {
+        await saveWork({
+          key: crypto.randomUUID(),
+          kind: 'crm',
+          state: 'draft',
+          label:
+            'Lead stage · ' + (stages.find((s) => s.id === id)?.name || id),
+          input: {
+            action: 'stage',
+            id: lead.id,
+            version: lead.version,
+            stage_id: id,
+            lost_reason_id: reasonId,
+            note: message,
+          },
+        });
+        setError('Saved on phone. Review in Leads before submitting.');
+        return;
+      }
       const result = await runCrmCommand({
         action: 'stage',
         id: lead.id,
@@ -241,11 +263,17 @@ export function LeadPrioritySelect({
           setPendingPriority(next);
           setError('');
           try {
-            const result = await changeLeadPriority({
+            const input = {
               leadId: lead.id,
               version: lead.version,
               priority: next,
-            });
+            };
+            const phone = queueOnPhone('priority', input);
+            if (phone) {
+              setError(await phone);
+              return;
+            }
+            const result = await changeLeadPriority(input);
             if (result.ok) router.refresh();
             else {
               setPendingPriority(null);
@@ -302,6 +330,22 @@ export function LeadAssigneeSelect({
           setPending(true);
           setError('');
           try {
+            if (hasPhone() && phoneOffline()) {
+              await saveWork({
+                key: crypto.randomUUID(),
+                kind: 'crm',
+                state: 'draft',
+                label: 'Assign lead · ' + e.target.selectedOptions[0]?.text,
+                input: {
+                  action: 'assign',
+                  id: lead.id,
+                  version: lead.version,
+                  assigned_to: e.target.value || null,
+                },
+              });
+              setError('Saved on phone. Review in Leads before submitting.');
+              return;
+            }
             const r = await runCrmCommand({
               action: 'assign',
               id: lead.id,
@@ -378,11 +422,17 @@ export function LeadFollowUpSetter({
           setPending(true);
           setError('');
           try {
-            const r = await scheduleLeadFollowUp({
+            const input = {
               leadId: lead.id,
               dueAt: stamp.toISOString(),
               assignedTo: lead.assignedTo || null,
-            });
+            };
+            const phone = queueOnPhone('follow_up', input);
+            if (phone) {
+              setError(await phone);
+              return;
+            }
+            const r = await scheduleLeadFollowUp(input);
             if (r.ok) router.refresh();
             else setError(r.message);
           } catch {
