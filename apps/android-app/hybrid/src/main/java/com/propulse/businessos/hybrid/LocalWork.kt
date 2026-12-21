@@ -48,6 +48,7 @@ internal object LocalWork {
     fun clear(c: Context) {
         c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().apply()
         java.io.File(c.cacheDir,"chat-view").deleteRecursively()
+        AlertRegistrationJob.cancel(c)
         c.getSystemService(JobScheduler::class.java).cancel(7284)
         c.getSystemService(JobScheduler::class.java).cancel(7285)
         c.getSystemService(JobScheduler::class.java).cancel(HybridSync.JOB)

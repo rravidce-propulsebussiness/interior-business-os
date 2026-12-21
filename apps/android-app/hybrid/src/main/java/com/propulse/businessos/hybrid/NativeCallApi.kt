@@ -78,7 +78,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
             .appendQueryParameter("connectionId", connectionId)
             .appendQueryParameter("kind", kind)
             .appendQueryParameter("eventId", eventId).build()
-        return request(url.toString(), null, if (kind == "call") 2500 else 4000)
+        return request(url.toString(), null, if (kind == "call") 1200 else 1600, previewOnly = true)
     }
 
     fun workspace() = request("$origin/api/mobile/workspace", null, 10000)
@@ -92,7 +92,8 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
         return request("$origin/api/whatsapp/messages", data, 4000, scope).optBoolean("sent")
     }
 
-    private fun request(target: String, data: JSONObject?, timeout: Int? = null, scope: String? = null): JSONObject {
+    private fun request(target: String, data: JSONObject?, timeout: Int? = null, scope: String? = null,
+                        previewOnly: Boolean = false): JSONObject {
         // Only a read-only workspace lookup may establish the initial identity.
         if(data!=null || target!="$origin/api/mobile/workspace" || ChatFiles.scope(app).isNotEmpty())
             PhoneSync.requireEnabled(app)
@@ -122,6 +123,14 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
             // A cancelled request from the previous account must not replace a
             // newer WebView login with its refreshed cookies or call response.
             if (cookies.getCookie(endpoint) != session) throw Failure(409, "Your session changed. Refresh the conversation.")
+            // An optional preview can outlive its alert budget. Never let it replace
+            // the stored login or detach Sync from its verified scope.
+            if (previewOnly) {
+                if (status !in 200..299) throw Failure(status, "Preview unavailable")
+                val preview = JSONObject(input?.bufferedReader()?.use { it.readText() } ?: "{}")
+                if (cookies.getCookie(endpoint) != session) throw Failure(409, "Sign-in changed")
+                return preview
+            }
             // The trusted server may refresh the existing session cookie.
             val refreshedCookies=connection.headerFields.entries
                 .filter { it.key?.equals("Set-Cookie", true) == true }

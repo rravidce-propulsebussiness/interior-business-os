@@ -108,11 +108,6 @@ class MainActivity : ComponentActivity() {
         uri.host.equals(origin.host, ignoreCase = true) &&
         (uri.port == -1 || uri.port == 443) && uri.userInfo == null
 
-    // Remember only section names. Never restore OAuth codes, query strings,
-    // customer identifiers, unsaved forms or a previous incoming call.
-    private val sections = setOf("/dashboard", "/dashboard/whatsapp", "/dashboard/projects",
-        "/dashboard/finance", "/dashboard/crm/leads", "/dashboard/quotations",
-        "/dashboard/company/team", "/dashboard/notifications")
     private val resumePrefs by lazy { getSharedPreferences("workspace_resume", MODE_PRIVATE) }
 
     private fun rememberPage(url: String) {
@@ -130,15 +125,9 @@ class MainActivity : ComponentActivity() {
             LocalWork.clear(applicationContext)
             InboxPreview.clear(applicationContext)
         } else if (dashboard(page)) {
-            val section = sections.filter { it != "/dashboard" && (path == it || path.startsWith("$it/")) }
-                .maxByOrNull { it.length } ?: "/dashboard"
-            if (resumePrefs.getString("section", null) != section)
-                resumePrefs.edit().putString("section", section).apply()
+            DashboardResume.remember(this, path)
         }
     }
-
-    private fun launchSection(): String =
-        resumePrefs.getString("section", null)?.takeIf { it in sections } ?: "/dashboard"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -327,6 +316,7 @@ class MainActivity : ComponentActivity() {
                 return true
             }
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                refreshAfterResume=null
                 if (savedRecoveryUrl != url) savedRecoveryUrl = null
                 // A permission result from a previous page cannot answer a call.
                 callPermissionReply = null
@@ -463,7 +453,7 @@ class MainActivity : ComponentActivity() {
             val notification = if (savedInstanceState == null)
                 BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) else null
             val module = WorkspaceActivity.nextPage.getAndSet(null)
-            val section = module ?: "/dashboard"
+            val section = module ?: DashboardResume.section(this)
             web.loadUrl(origin.toString() + (notification ?: section))
         }
     }
@@ -784,6 +774,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun disableLocalAlerts() {
+        AlertRegistrationJob.cancel(this)
         IncomingRingService.stop()
         getSystemService(android.app.NotificationManager::class.java).cancelAll()
         runCatching { NativeCallService.command(this, "native_call_end") }
@@ -845,9 +836,11 @@ class MainActivity : ComponentActivity() {
             }
             return
         }
+        DashboardResume.remember(this, page.path.orEmpty())
         publishSyncState()
         if(explicit || !PhoneSync.chosen(this,scope))syncSettings()
         else if(PhoneSync.enabled(this)){
+            AlertRegistrationJob.scheduleIfPending(this)
             networkState(SavedWebsite.connected(this))
             offerFirstRunCallSetup()
         }
@@ -864,7 +857,12 @@ class MainActivity : ComponentActivity() {
         }
         settingsOpen=true
         AlertDialog.Builder(this).setTitle("Settings · Sync")
-            .setMessage(SavedWebsite.coverage(this,owner)+"\n\nTurn on to download your permitted pages, chats and files and send pending changes. Keep the app open during the first download.\n\nOff uses saved copies. Turn on for incoming calls and new messages. Long-press a blank area to return here.")
+            .setNeutralButton("App info") { _, _ ->
+                runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName"))) }
+                    .onFailure { Toast.makeText(this, "Open Business OS in Android app settings.", Toast.LENGTH_LONG).show() }
+            }
+            .setMessage(SavedWebsite.coverage(this,owner)+"\n\n"+CallNotificationSettings.backgroundStatus(this)+"\n\nTurn on to download your permitted pages, chats and files and send pending changes. Keep the app open during the first download.\n\nOff uses saved copies. Turn on for incoming calls and new messages. Long-press a blank area to return here.")
             .setView(toggle)
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Save"){_,_->
@@ -879,11 +877,13 @@ class MainActivity : ComponentActivity() {
                 publishSyncState()
                 networkState(SavedWebsite.connected(this))
                 if(toggle.isChecked){
+                    AlertRegistrationJob.scheduleIfPending(this)
                     if(SavedWebsite.connected(this)){
                         SavedWebsite.visit(applicationContext,Uri.parse(web.url.orEmpty()),web.settings.userAgentString,true)
                         offerFirstRunCallSetup()
                     }else Toast.makeText(this,"Sync will start when connected.",Toast.LENGTH_LONG).show()
                 }else{
+                    AlertRegistrationJob.cancel(this)
                     IncomingRingService.stop()
                     getSystemService(android.app.NotificationManager::class.java).cancelAll()
                     Toast.makeText(this,"Sync off · Using saved copies",Toast.LENGTH_LONG).show()
@@ -899,12 +899,15 @@ class MainActivity : ComponentActivity() {
             web.postDelayed(this,120000L)
         }
     }
-    private fun syncVisiblePage(reconnect:Boolean){
+    private var refreshAfterResume: String? = null
+    private var visibilityEpoch = 0
+    private fun syncVisiblePage(reconnect:Boolean, resuming:Boolean=false){
         if(!foreground||isFinishing||isDestroyed)return
         val page=Uri.parse(web.url.orEmpty())
         if(!trusted(page)||!dashboard(page))return
         val recover=failedUrl?.takeIf { retryGet && errorPanel.visibility==View.VISIBLE && it==web.url }
         val address=web.url
+        val epoch=visibilityEpoch
         HybridSync.refresh(applicationContext,page,web.settings.userAgentString,reconnect){ changed ->
             runOnUiThread {
                 if (!isDestroyed && web.url==address) notifyPhoneData()
@@ -913,20 +916,28 @@ class MainActivity : ComponentActivity() {
                 if(recover!=null&&reconnect&&errorPanel.visibility==View.VISIBLE){
                     // Never resubmit a POST. Only retry an interrupted dashboard GET.
                     web.loadUrl(recover)
-                }else if((changed||reconnect)&&errorPanel.visibility!=View.VISIBLE){
+                }else if(errorPanel.visibility!=View.VISIBLE){
+                    // Keep the live WebView and its scroll position on task switches.
+                    // An idle update can still be applied at the next foreground tick.
+                    if(resuming || epoch!=visibilityEpoch) {
+                        if(changed || reconnect)refreshAfterResume=address
+                        return@runOnUiThread
+                    }
+                    if(!changed && !reconnect && refreshAfterResume!=address)return@runOnUiThread
+                    refreshAfterResume=null
                     web.evaluateJavascript("window.__businessRefresh?.("+JSONObject.quote(address.orEmpty())+")",null)
                 }
             }
         }
     }
-    private fun networkState(online:Boolean){
+    private fun networkState(online:Boolean, resuming:Boolean=false){
         if(!foreground || isDestroyed || isFinishing)return
         val page=Uri.parse(web.url.orEmpty())
         if(trusted(page)&&dashboard(page))
             web.evaluateJavascript("window.__businessNetwork?.($online)",null)
         if(!online)disconnected=true
         if(online&&!validated){
-            syncVisiblePage(disconnected)
+            syncVisiblePage(disconnected, resuming)
             disconnected=false
         }
         validated=online
@@ -945,10 +956,11 @@ class MainActivity : ComponentActivity() {
         ReplyPump.notifyChat=phoneDataListener
         validated=false
         connectivity.registerDefaultNetworkCallback(onConnected)
-        networkState(SavedWebsite.connected(this))
+        networkState(SavedWebsite.connected(this), resuming=visibilityEpoch>0)
         web.postDelayed(syncTick,120000L)
     }
     override fun onStop(){
+        visibilityEpoch++
         foreground=false
         if (ReplyPump.notifyChat===phoneDataListener) ReplyPump.notifyChat=null
         web.removeCallbacks(syncTick)
@@ -1167,6 +1179,14 @@ class MainActivity : ComponentActivity() {
                 respond(JSONObject().put("error", "WhatsApp is not visible"))
                 return
             }
+            // A web poll must never cancel a system call alert. That would leave
+            // only an Activity ringtone, which stops as soon as the screen locks.
+            val callId = request.optString("callId")
+            if (callId.isNotEmpty() && BusinessMessagingService.ringing(this, callId.hashCode())) {
+                stopRing()
+                respond(JSONObject())
+                return
+            }
             runCatching {
                 val tone = incomingTone ?: android.media.RingtoneManager.getRingtone(
                     this, android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE)
@@ -1179,9 +1199,6 @@ class MainActivity : ComponentActivity() {
                 }
                 incomingTone = tone
                 if (!tone.isPlaying) tone.play()
-                val callId = request.optString("callId")
-                if (callId.isNotEmpty()) IncomingRingService.stop(callId.hashCode())
-                if (callId.isNotEmpty()) getSystemService(android.app.NotificationManager::class.java).cancel(callId.hashCode())
                 ringHandler.removeCallbacks(silence)
                 ringHandler.postDelayed(silence, 3200L)
                 respond(JSONObject())
@@ -1248,6 +1265,8 @@ class MainActivity : ComponentActivity() {
                 finishRegistration("", registration.deferred())
                 return
             }
+            // Persist the approved operation before the Activity or its page can disappear.
+            if (registration.operation == "subscribe") registration.queueRetry()
             FirebaseMessaging.getInstance().isAutoInitEnabled = true
             FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
                 if (!registration.current()) {
@@ -1267,30 +1286,7 @@ class MainActivity : ComponentActivity() {
                 }
                 Thread {
                     val result = runCatching {
-                        check(registration.current())
-                        val endpoint = URL(origin.toString() + "/api/whatsapp/calling/android-push")
-                        val connection = endpoint.openConnection() as HttpURLConnection
-                        try {
-                            connection.instanceFollowRedirects = false
-                            connection.connectTimeout = 15000
-                            connection.readTimeout = 15000
-                            connection.requestMethod = "POST"
-                            connection.doOutput = true
-                            connection.setRequestProperty("Origin", origin.toString())
-                            connection.setRequestProperty("Content-Type", "application/json")
-                            if (!cookie.isNullOrBlank()) connection.setRequestProperty("Cookie", cookie)
-                            connection.outputStream.use {
-                                it.write(JSONObject().put("action", registration.operation).put("token", token)
-                                    .toString().toByteArray(Charsets.UTF_8))
-                            }
-                            val status = connection.responseCode
-                            val input = if (status in 200..299) connection.inputStream else connection.errorStream
-                            val body = input?.bufferedReader()?.use { it.readText() }.orEmpty()
-                            val updates = connection.headerFields.entries
-                                .filter { it.key?.equals("Set-Cookie", true) == true }
-                                .flatMap { it.value }
-                            AndroidAlertRegistration.HttpReply(status, body, updates)
-                        } finally { connection.disconnect() }
+                        registration.post(token, cookie)
                     }
                     runOnUiThread {
                         if (isDestroyed || isFinishing || web.url != page.toString()) return@runOnUiThread
@@ -1384,6 +1380,7 @@ class MainActivity : ComponentActivity() {
                 NativeCallService.begin(this, request.getString("connectionId"),
                     request.getString("recipient"), action == "native_call_answer",
                     request.optString("displayName")).also {
+                    if (action == "native_call_answer") IncomingCallActivity.silence(this, request.getString("recipient"))
                     startActivity(Intent(this, ActiveCallActivity::class.java))
                 }
             }.getOrElse { JSONObject().put("error", it.message ?: "Could not start native call") })
