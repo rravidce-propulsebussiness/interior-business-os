@@ -11,7 +11,7 @@ const MEDIA =
 const RICH = /^\[\[WA_JSON:([a-z][a-z0-9_]{0,63})\]\]\r?\n([\s\S]*)$/;
 
 const TYPE_LABELS: Record<string, string> = {
-  unsupported: 'Message type not supported by WhatsApp Business Platform',
+  unsupported: 'WhatsApp did not include this message',
   reaction: 'Reacted to a message',
   sticker: 'Sticker',
   location: 'Shared a location',
@@ -173,19 +173,7 @@ export function richMessagePreview(message: WhatsAppRichMessage): string {
     const available = messageText(content);
     if (available) return available;
 
-    const errors = Array.isArray(message.payload.errors)
-      ? message.payload.errors
-      : [];
-    const first =
-      errors[0] && typeof errors[0] === 'object' && !Array.isArray(errors[0])
-        ? (errors[0] as Record<string, unknown>)
-        : {};
-    const reason = text(first.title) || text(first.message);
-    if (String(first.code) === '131051')
-      return 'WhatsApp did not include this message';
-    return reason
-      ? `Content unavailable: ${reason}`
-      : (TYPE_LABELS.unsupported ?? 'Content unavailable from Meta');
+    return messageLabel('unsupported');
   }
   if (type === 'call_permission_reply')
     return (
