@@ -5,7 +5,7 @@ import {
   apkCardBody,
   apkDownloadPath,
   apkSize,
-} from '@/lib/whatsapp-apk';
+} from '../../../../lib/whatsapp-apk';
 import { readyApk } from '../apk/storage';
 import { createOwnerProvisioningDatabase } from '@business-os/database/server';
 import {

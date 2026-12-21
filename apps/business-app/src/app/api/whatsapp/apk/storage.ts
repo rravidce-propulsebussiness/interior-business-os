@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createOwnerProvisioningDatabase } from '@business-os/database/server';
-import { APK_LIMIT, APK_TOKEN, apkName } from '@/lib/whatsapp-apk';
+import { APK_LIMIT, APK_TOKEN, apkName } from '../../../../lib/whatsapp-apk';
 
 export const day = 24 * 60 * 60 * 1000;
 export const prefix = 'whatsapp-apk-shares';

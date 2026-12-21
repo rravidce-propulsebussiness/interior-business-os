@@ -7,7 +7,6 @@ const fake = vi.hoisted(() => ({
   read: vi.fn(),
   allowed: true,
 }));
-vi.mock('@/lib/whatsapp-apk', () => import('./whatsapp-apk'));
 vi.mock('@business-os/database/server', () => ({
   createOwnerProvisioningDatabase: () => ({ from: fake.read, rpc: fake.log }),
 }));
