@@ -67,7 +67,9 @@ try {
     client: [
       {
         client_info: {
-          android_client_info: { package_name: 'com.propulse.businessos.stable' },
+          android_client_info: {
+            package_name: 'com.propulse.businessos.stable',
+          },
         },
       },
     ],
