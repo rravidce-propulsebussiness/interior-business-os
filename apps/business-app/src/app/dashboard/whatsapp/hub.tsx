@@ -21,6 +21,8 @@ import {
 import { createRecentCache } from './recent-cache';
 import { SwipeMessage } from './swipe-message';
 import { playIncomingTone } from './alert-audio';
+import { isAndroidPackage } from '@/lib/whatsapp-apk';
+import { prepareApkLink } from './apk-share';
 import { WhatsAppCalling } from './calling';
 import { CallTimelineCard, type ConversationCall } from './call-view';
 import { readApiResponse } from '@/lib/whatsapp-response';
@@ -1503,6 +1505,10 @@ function InboxPanel({
     >(),
   );
   const [attachment, setAttachment] = useState<File | null>(null);
+  const apk = isAndroidPackage(attachment);
+  const uploadController = useRef<AbortController | null>(null);
+  const [apkProgress, setApkProgress] = useState<number | null>(null);
+  useEffect(() => () => uploadController.current?.abort(), [connectionId]);
   const attachmentUrl = useMemo(
     () => (attachment ? URL.createObjectURL(attachment) : ''),
     [attachment],
@@ -1559,6 +1565,9 @@ function InboxPanel({
       threadRequest.current++;
       const old = selectedRef.current;
       if (old !== waId) {
+        uploadController.current?.abort();
+        uploadController.current = null;
+        setApkProgress(null);
         if (old) {
           const current = currentDraft.current;
           if (current.text || current.quote || current.file)
@@ -1843,7 +1852,69 @@ function InboxPanel({
   const queuingFile = useRef(false);
   async function sendReply(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!contact || (!body.trim() && !attachment)) return;
+    if (
+      !contact ||
+      !canManage ||
+      contact.opted_out ||
+      uploadController.current ||
+      (!body.trim() && !attachment)
+    )
+      return;
+    let text = body.trim();
+    if (apk && attachment) {
+      // A temporary app link must never be sent to Meta as media or put into the phone media outbox.
+      if (isAndroidOffline() || !navigator.onLine) {
+        setNotice(
+          'Connect to send an APK download link. Your draft is still here.',
+        );
+        return;
+      }
+      const upload = new AbortController();
+      uploadController.current = upload;
+      setApkProgress(0);
+      setNotice('');
+      try {
+        text = await prepareApkLink(
+          attachment,
+          connectionId,
+          '+' + contact.wa_id,
+          text,
+          upload.signal,
+          (percent) => {
+            if (!upload.signal.aborted) setApkProgress(percent);
+          },
+        );
+        if (upload.signal.aborted || selectedRef.current !== contact.wa_id)
+          return;
+        const draft = currentDraft.current;
+        if (
+          draft.file !== attachment ||
+          draft.text !== body ||
+          draft.quote !== quoted ||
+          isAndroidOffline() ||
+          !navigator.onLine
+        ) {
+          setNotice(
+            'Your draft or connection changed. Review the message before sending.',
+          );
+          return;
+        }
+      } catch (error) {
+        if (!upload.signal.aborted)
+          setNotice(
+            friendlyError(
+              error,
+              'The upload was interrupted. Your draft is still here.',
+            ),
+          );
+        return;
+      } finally {
+        if (uploadController.current === upload) {
+          uploadController.current = null;
+          setApkProgress(null);
+        }
+      }
+    }
     if (
       quoted &&
       isAndroidOffline() &&
@@ -1856,7 +1927,7 @@ function InboxPanel({
       return;
     }
     const context = quoted ? { replyToId: quoted.id } : {};
-    if (attachment && isAndroidOffline()) {
+    if (attachment && !apk && isAndroidOffline()) {
       if (!hasPhone()) {
         setNotice('Connect to send this attachment. Your draft is kept here.');
         return;
@@ -1897,8 +1968,7 @@ function InboxPanel({
       return;
     }
     // Show the message at once, like WhatsApp, and send in the background.
-    const text = body.trim();
-    const file = attachment;
+    const file = apk ? null : attachment;
     const waId = contact.wa_id;
     const tempId = crypto.randomUUID();
     setPending((list) => [
@@ -2887,6 +2957,7 @@ function InboxPanel({
                       <span className="sr-only">Write a WhatsApp reply</span>
                       <textarea
                         id="whatsapp-reply"
+                        readOnly={apkProgress !== null}
                         ref={replyField}
                         rows={1}
                         maxLength={4096}
@@ -2927,8 +2998,11 @@ function InboxPanel({
                     </button>
                     <button
                       className="wa-send-button"
-                      disabled={!body.trim() && !attachment}
-                      aria-label="Send message"
+                      disabled={
+                        apkProgress !== null || (!body.trim() && !attachment)
+                      }
+                      aria-label={apk ? 'Send download link' : 'Send message'}
+                      title={apk ? 'Send download link' : 'Send message'}
                     >
                       <NavIcon kind="send" />
                     </button>
@@ -2937,7 +3011,7 @@ function InboxPanel({
                     ref={fileInput}
                     type="file"
                     hidden
-                    accept="audio/aac,audio/mp4,audio/mpeg,audio/amr,audio/ogg,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv"
+                    accept=".apk,application/vnd.android.package-archive,audio/aac,audio/mp4,audio/mpeg,audio/amr,audio/ogg,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv"
                     onChange={(event) => {
                       setAttachment(event.currentTarget.files?.[0] ?? null);
                       event.currentTarget.value = '';
@@ -3152,16 +3226,35 @@ function InboxPanel({
                           </span>
                         </div>
                       )}
+                      {apk && (
+                        <p className="text-sm text-stone-700">
+                          WhatsApp will send a download link. Anyone with the
+                          link can download this Android app for 24 hours. Only
+                          share apps you trust.
+                        </p>
+                      )}
                       <div className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 truncate text-xs text-stone-500">
-                          {attachment.name} · add a caption below, then send
+                        <span
+                          className="min-w-0 truncate text-xs text-stone-500"
+                          role="status"
+                        >
+                          {apk
+                            ? apkProgress === null
+                              ? 'Send as a link · Up to 100 MB'
+                              : 'Uploading APK · ' + apkProgress + '%'
+                            : attachment.name +
+                              ' · add a caption below, then send'}
                         </span>
                         <button
                           type="button"
                           className="text-xs font-semibold text-[#88352B]"
-                          onClick={() => setAttachment(null)}
+                          onClick={() => {
+                            if (uploadController.current)
+                              uploadController.current.abort();
+                            else setAttachment(null);
+                          }}
                         >
-                          ✕ Remove
+                          {apkProgress === null ? '✕ Remove' : 'Cancel upload'}
                         </button>
                       </div>
                     </div>

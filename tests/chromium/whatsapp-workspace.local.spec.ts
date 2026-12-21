@@ -202,3 +202,90 @@ test('filters recover, menus dismiss and quotes stay with the selected customer'
   await chats.first().click();
   await expect(quote).toContainText('A sample question');
 });
+
+const apkFile = {
+  name: 'ProPulse-Professionals-v5.0-Integration-Preview.apk',
+  mimeType: 'application/octet-stream',
+  buffer: Buffer.alloc(4 * 1024 * 1024 + 100),
+};
+
+test('APK selection waits for Send and sends one quoted text link instead of a media upload', async ({
+  page,
+}) => {
+  const upload = '1700000000000-' + 'a'.repeat(48);
+  let parts = 0;
+  let media = 0;
+  const sent: unknown[] = [];
+  await page.route('**/api/whatsapp/media', (route) => {
+    media++;
+    return route.fulfill({ status: 400 });
+  });
+  await page.route('**/api/whatsapp/apk', (route) =>
+    route.fulfill({ json: { upload, ready: ++parts === 2 } }),
+  );
+  await page.route('**/api/whatsapp/messages', (route) => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ status: 202, json: { sent: true } });
+  });
+  await page.locator('.wa-chat-row').first().click();
+  await page.getByLabel('Reply to this message').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('#whatsapp-reply').fill('Install this preview');
+  await page.locator('input[type=file][accept*=".apk"]').setInputFiles(apkFile);
+  await expect(
+    page.getByText(/Anyone with the link can download/),
+  ).toBeVisible();
+  expect(parts).toBe(0);
+  expect(sent).toHaveLength(0);
+  await page
+    .getByRole('button', { name: 'Send download link', exact: true })
+    .click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(parts).toBe(2);
+  expect(media).toBe(0);
+  expect(sent[0]).toEqual({
+    messageType: 'text',
+    connectionId: 'test',
+    to: '+10000',
+    replyToId: '00000000-0000-4000-8000-000000000001',
+    body: [
+      'Install this preview',
+      'Android app (APK) · ' + apkFile.name,
+      'Download within 24 hours',
+      new URL(page.url()).origin + '/api/whatsapp/apk?download=' + upload,
+    ].join('\n'),
+  });
+});
+
+test('an interrupted APK upload keeps the file and caption and never sends a message', async ({
+  page,
+}) => {
+  let messages = 0;
+  await page.route('**/api/whatsapp/messages', (route) => {
+    messages++;
+    return route.fulfill({ status: 400 });
+  });
+  await page.route('**/api/whatsapp/apk', (route) =>
+    route.fulfill({
+      status: 503,
+      json: {
+        message: 'Could not prepare the app link. Your draft is still here.',
+      },
+    }),
+  );
+  await page.locator('.wa-chat-row').first().click();
+  await page.locator('#whatsapp-reply').fill('Check before sending');
+  await page.locator('input[type=file][accept*=".apk"]').setInputFiles(apkFile);
+  const send = page.getByRole('button', {
+    name: 'Send download link',
+    exact: true,
+  });
+  await send.click();
+  await expect(page.getByText(/Could not prepare the app link/)).toBeVisible();
+  await expect(send).toBeEnabled();
+  await expect(page.locator('#whatsapp-reply')).toHaveValue(
+    'Check before sending',
+  );
+  await expect(page.locator('.wa-attach-preview')).toContainText(apkFile.name);
+  expect(messages).toBe(0);
+});
