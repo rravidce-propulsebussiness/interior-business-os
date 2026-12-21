@@ -1,0 +1,39 @@
+package com.propulse.businessos.hybrid
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+class CallRoutesTest {
+    private val host = "a=candidate:1 1 udp 10 10.0.0.1 11000 typ host\r\n"
+    private val publicRoute = "a=candidate:2 1 udp 20 192.0.2.2 12345 typ srflx\r\n"
+    private val relay = "a=candidate:3 1 udp 30 192.0.2.3 12346 typ relay\r\n"
+    @Test fun usesAvailableRoutes() {
+        assertEquals("v=0\r\n"+relay, CallRoutes.select("v=0\r\n"+host+publicRoute+relay))
+        assertEquals(publicRoute, CallRoutes.select(host+publicRoute))
+        assertTrue(runCatching { CallRoutes.select(host) }.isFailure)
+    }
+    @Test fun boundedTwoWayVoice() {
+        val c=SalesAudio()
+        val samples=ByteArray(960) { if (it%2==0) 2 else 0 }
+        c.append(true,samples,48000,1)
+        assertNull(c.drain(true))
+        c.begin()
+        c.append(true,samples,48000,1)
+        c.append(false,samples,48000,1)
+        val wav=checkNotNull(c.drain(true))
+        assertEquals("RIFF",String(wav,0,4))
+        assertEquals(wav.size-44,ByteBuffer.wrap(wav).order(ByteOrder.LITTLE_ENDIAN).getInt(40))
+        assertTrue(wav.size>=204)
+        assertFalse(c.enabled)
+        assertNull(c.drain(true))
+    }
+    @Test fun normalizesIndianAndInternationalNumbers() {
+        assertEquals("919876543210",PhoneBook.number("09876543210"))
+        assertEquals("919876543210",PhoneBook.number("+91 98765 43210"))
+        assertEquals("12025550123",PhoneBook.number("001 202 555 0123"))
+        assertNull(PhoneBook.number("123"))
+        assertNull(PhoneBook.number("9876543210 ext 567"))
+    }
+}

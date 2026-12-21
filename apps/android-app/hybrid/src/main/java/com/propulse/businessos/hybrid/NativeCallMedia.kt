@@ -17,7 +17,9 @@ internal class NativeCallMedia(context: Context, ice: JSONObject) : AutoCloseabl
     private val source: AudioSource
     private val track: AudioTrack
     private val peer: PeerConnection
-    private val gathered = CountDownLatch(1)
+    private val route = CountDownLatch(1)
+    private val relay = CountDownLatch(1)
+    val capture = SalesAudio()
     @Volatile var failed = false
         private set
     @Volatile var connected = false
@@ -47,6 +49,14 @@ internal class NativeCallMedia(context: Context, ice: JSONObject) : AutoCloseabl
         }
         require(servers.isNotEmpty()) { "No usable ICE servers" }
         val adm = JavaAudioDeviceModule.builder(context.applicationContext)
+            .setSamplesReadyCallback { sample ->
+                if (capture.enabled && !muted && !paused && !audioStopped)
+                    capture.append(true, sample.data, sample.sampleRate, sample.channelCount)
+            }
+            .setPlaybackSamplesReadyCallback { sample ->
+                if (capture.enabled && !paused && !audioStopped)
+                    capture.append(false, sample.data, sample.sampleRate, sample.channelCount)
+            }
             .setUseHardwareAcousticEchoCanceler(true)
             .setUseHardwareNoiseSuppressor(true)
             .createAudioDeviceModule()
@@ -57,7 +67,9 @@ internal class NativeCallMedia(context: Context, ice: JSONObject) : AutoCloseabl
         track = factory.createAudioTrack("business-os-audio", source)
         val config = PeerConnection.RTCConfiguration(servers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            iceTransportsType = if (ice.optBoolean("relayConfigured")) PeerConnection.IceTransportsType.RELAY else PeerConnection.IceTransportsType.ALL
+            // Gather STUN and relay candidates together. A configured TURN server
+            // may not actually be reachable on this device.
+            iceTransportsType = PeerConnection.IceTransportsType.ALL
         }
         try {
             peer = factory.createPeerConnection(config, object : PeerConnection.Observer {
@@ -68,9 +80,15 @@ internal class NativeCallMedia(context: Context, ice: JSONObject) : AutoCloseabl
                 }
                 override fun onIceConnectionReceivingChange(receiving: Boolean) {}
                 override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
-                    if (state == PeerConnection.IceGatheringState.COMPLETE) gathered.countDown()
+                    if (state == PeerConnection.IceGatheringState.COMPLETE) {
+                        route.countDown()
+                        relay.countDown()
+                    }
                 }
-                override fun onIceCandidate(candidate: IceCandidate) {}
+                override fun onIceCandidate(candidate: IceCandidate) {
+                    if (CallRoutes.usable(candidate.sdp)) route.countDown()
+                    if (CallRoutes.isRelay(candidate.sdp)) relay.countDown()
+                }
                 override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) {}
                 override fun onAddStream(stream: MediaStream) {}
                 override fun onRemoveStream(stream: MediaStream) {}
@@ -111,13 +129,10 @@ internal class NativeCallMedia(context: Context, ice: JSONObject) : AutoCloseabl
         peer.setLocalDescription(applied, sdp)
         applied.await()
         // Meta uses non-trickle SDP. Do not send a host-only candidate.
-        if (peer.iceGatheringState() != PeerConnection.IceGatheringState.COMPLETE)
-            gathered.await(15, TimeUnit.SECONDS)
+        route.await(11, TimeUnit.SECONDS)
+        relay.await(1800, TimeUnit.MILLISECONDS)
         val description = peer.localDescription?.description ?: error("Missing local SDP")
-        check(description.contains(" typ srflx ") || description.contains(" typ relay ")) {
-            "No usable network candidate; check TURN"
-        }
-        return description
+        return CallRoutes.select(description)
     }
 
     fun offer(): String = localDescription(true)
@@ -136,9 +151,9 @@ internal class NativeCallMedia(context: Context, ice: JSONObject) : AutoCloseabl
         wait.await()
     }
 
-    private var paused = false
-    private var muted = false
-    private var audioStopped = false
+    @Volatile private var paused = false
+    @Volatile private var muted = false
+    @Volatile private var audioStopped = false
     private var disposed = false
 
     @Synchronized fun mute(value: Boolean) {

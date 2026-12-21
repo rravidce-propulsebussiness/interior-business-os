@@ -53,9 +53,24 @@ class ActiveCallActivity : Activity() {
                 if (pending) { pending = false; generation++; main.removeCallbacks(checkAgain) }
                 screen.identity(call.displayName,
                     NativeCallUiPolicy.callStatus(call.phase, call.held, call.connectedAtElapsed, SystemClock.elapsedRealtime()),
-                    if (call.phase == "ending") call.message else "")
+                    if (call.phase == "ending") call.message else if (call.recording) "● Recording" else "")
                 if (call.held) screen.primary("Resume call") { NativeCallService.command(this@ActiveCallActivity, "native_call_hold") }
-                else screen.primary()
+                else if (call.phase == "connected" && call.canRecord) {
+                    screen.primary(if (call.recording) "Stop recording" else "Record with consent") {
+                        val activity = this@ActiveCallActivity
+                        if (call.recording) {
+                            if (NativeCallService.snapshot.recording) NativeCallService.recording(activity,call)
+                        } else android.app.AlertDialog.Builder(activity)
+                            .setTitle("Confirm recording consent")
+                            .setMessage("Tell everyone that the call will be recorded and stored privately. Has everyone agreed?")
+                            .setNegativeButton("Cancel",null)
+                            .setPositiveButton("Agreed") { _,_ ->
+                                val active=NativeCallService.snapshot
+                                if (active.connectedAtElapsed==call.connectedAtElapsed && !active.recording && active.canRecord)
+                                    NativeCallService.recording(activity,call)
+                            }.show()
+                    }
+                } else screen.primary()
                 screen.controls(call.phase in setOf("connected", "dialing") && !call.held, call.muted, call.speaker)
             } else if (pending) {
                 if (session != LocalWork.session(this@ActiveCallActivity)) {
