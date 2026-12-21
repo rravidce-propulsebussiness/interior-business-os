@@ -4,18 +4,36 @@ import { maxVoiceBytes, type VoiceFeatures } from '@/lib/whatsapp-voice';
 
 const endpoint = (line: string) =>
   '/api/whatsapp/voice?line=' + encodeURIComponent(line);
-function useFeatures(line: string) {
-  const [features, setFeatures] = useState<VoiceFeatures | null>(null);
+function useFeatures(line: string, call = '') {
+  const [features, setFeatures] = useState<
+    (VoiceFeatures & { autoStart?: boolean }) | null
+  >(null);
   useEffect(() => {
     const request = new AbortController();
-    void fetch(endpoint(line), { cache: 'no-store', signal: request.signal })
-      .then(async (res) => {
-        if (res.ok) setFeatures(await res.json());
-      })
-      .catch(() => {});
-    return () => request.abort();
-  }, [line]);
-  return features;
+    async function read() {
+      try {
+        const response = await fetch(
+          endpoint(line) + (call ? '&call=' + encodeURIComponent(call) : ''),
+          { cache: 'no-store', signal: request.signal },
+        );
+        if (!response.ok) throw new Error();
+        const next = await response.json();
+        if (!request.signal.aborted) setFeatures(next);
+      } catch {
+        if (call && !request.signal.aborted)
+          setFeatures({ record: false, assist: false, cloud: false });
+      }
+    }
+    void read();
+    const timer = call
+      ? window.setInterval(() => void read(), 15000)
+      : undefined;
+    return () => {
+      request.abort();
+      window.clearInterval(timer);
+    };
+  }, [line, call]);
+  return { features, setFeatures };
 }
 async function upload(
   line: string,
@@ -39,7 +57,26 @@ async function upload(
 }
 type Recording = { name: string; created: string };
 export function VoicePreferences({ line }: { line: string }) {
-  const features = useFeatures(line);
+  const { features, setFeatures } = useFeatures(line);
+  async function toggle() {
+    if (!features || busy) return;
+    setBusy(true);
+    try {
+      const res = await fetch(endpoint(line), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: !features.record }),
+      });
+      if (!res.ok || (await res.json()).record !== !features.record)
+        throw new Error();
+      setFeatures({ ...features, record: !features.record });
+      setMessage('Recording preference saved.');
+    } catch {
+      setMessage('Could not save the recording preference.');
+    } finally {
+      setBusy(false);
+    }
+  }
   const [number, setNumber] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [message, setMessage] = useState('');
@@ -111,6 +148,24 @@ export function VoicePreferences({ line }: { line: string }) {
                 : 'Setup required'}
         </small>
       </summary>
+      <h4>WhatsApp sales calls</h4>
+      <label>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={features?.record === true}
+          disabled={busy || !features}
+          onChange={() => void toggle()}
+        />
+        Automatic recording for this number
+      </label>
+      <p>
+        Explain how the recording will be used and stored. For automatic
+        recording, ask the customer to send “I agree to record and store this
+        call” in WhatsApp before the next call, within 30 minutes. It must be
+        their latest reply. Otherwise, confirm verbal permission on the call
+        before recording.
+      </p>
       <h4>WhatsApp Web</h4>
       <p>
         {features?.assist
@@ -120,7 +175,7 @@ export function VoicePreferences({ line }: { line: string }) {
       <p>
         {features?.record
           ? 'Ask everyone for consent before recording. Owners and platform developers can review saved audio.'
-          : 'Recording is off. Enable private storage and recording for this number before use.'}
+          : 'Recording is off for this number.'}
       </p>
       <h4>Business phone</h4>
       <p>
@@ -164,26 +219,28 @@ export function VoicePreferences({ line }: { line: string }) {
           >
             Import recording
           </button>
-          <button type="button" onClick={() => void list()}>
-            Recent recordings
-          </button>
-          {items?.length === 0 && <p>No recordings yet.</p>}
-          {items?.map((item) => (
-            <div key={item.name}>
-              <small>
-                {item.name.startsWith('sim-') ? 'SIM' : 'WhatsApp'} · …
-                {item.name.split('-')[1]} ·{' '}
-                {new Date(item.created).toLocaleString()}
-              </small>
-              <audio
-                preload="none"
-                controls
-                src={endpoint(line) + '&file=' + encodeURIComponent(item.name)}
-              />
-            </div>
-          ))}
         </>
       )}
+      <>
+        <button type="button" onClick={() => void list()}>
+          Recent recordings
+        </button>
+        {items?.length === 0 && <p>No recordings yet.</p>}
+        {items?.map((item) => (
+          <div key={item.name}>
+            <small>
+              {item.name.startsWith('sim-') ? 'SIM' : 'WhatsApp'} · …
+              {item.name.split('-')[1]} ·{' '}
+              {new Date(item.created).toLocaleString()}
+            </small>
+            <audio
+              preload="none"
+              controls
+              src={endpoint(line) + '&file=' + encodeURIComponent(item.name)}
+            />
+          </div>
+        ))}
+      </>
       {message && <p role="status">{message}</p>}
     </details>
   );
@@ -204,7 +261,8 @@ export function VoiceTools({
   media: () => Media;
   notify: (message: string) => void;
 }) {
-  const features = useFeatures(line);
+  const { features } = useFeatures(line, media().call);
+  const tried = useRef(false);
   const [recording, setRecording] = useState(false);
   const [mode, setMode] = useState('');
   const [hint, setHint] = useState('');
@@ -223,16 +281,38 @@ export function VoiceTools({
     },
     [],
   );
-  function record() {
+  useEffect(() => {
+    if (features?.record === false) stopRecording.current?.();
+    if (
+      !features?.record ||
+      !features.autoStart ||
+      tried.current ||
+      stopRecording.current
+    )
+      return;
+    const attempt = () => {
+      const current = media();
+      if (!current.mic || !current.remote || !current.call || tried.current)
+        return;
+      tried.current = true;
+      record(true);
+    };
+    attempt();
+    const timer = window.setInterval(attempt, 500);
+    return () => window.clearInterval(timer);
+  });
+  function record(approved = false) {
     const { mic, remote, call } = media();
     if (!mic || !remote || !call || !window.MediaRecorder)
       return notify('Two-way recording is unavailable on this device.');
     if (
+      !approved &&
       !window.confirm(
         'Tell everyone the call will be recorded and stored privately. Did everyone agree?',
       )
     )
       return;
+    tried.current = true;
     const context = new AudioContext();
     try {
       const destination = context.createMediaStreamDestination();

@@ -40,14 +40,53 @@ async function scope(request: Request, owner = false) {
     .eq('status', 'connected')
     .maybeSingle();
   if (!check.data) return null;
+  const call = new URL(request.url).searchParams.get('call')?.slice(0, 256);
+  const policy = await client.rpc('whatsapp_recording_policy', {
+    p_org: organizationId,
+    p_line: line,
+    p_options: call ? { call } : {},
+  });
+  const options = z
+    .object({ record: z.boolean(), autoStart: z.boolean() })
+    .safeParse(policy.data);
+  const settings = options.success
+    ? options.data
+    : { record: false, autoStart: false };
+  const workspace = request.headers.get('x-workspace-scope');
+  if (workspace && workspace !== userId + ':' + organizationId) return null;
   return {
     line,
     organizationId,
     owner: access.manager,
     userId,
-    features: voiceFeatures(organizationId, line, process.env),
+    client,
+    features: {
+      ...voiceFeatures(organizationId, line, process.env),
+      ...settings,
+    },
     path: organizationId + '/' + line + '/',
   };
+}
+export async function PATCH(request: Request) {
+  try {
+    if (!validSameOrigin(request)) return reply('Origin denied.', 403);
+    const team = await scope(request, true);
+    if (!team?.owner) return reply('Owner access required.', 403);
+    const body = z
+      .object({ enabled: z.boolean() })
+      .strict()
+      .safeParse(await request.json());
+    if (!body.success) return reply('Select a recording preference.');
+    const { data, error } = await team.client.rpc('whatsapp_recording_policy', {
+      p_org: team.organizationId,
+      p_line: team.line,
+      p_options: body.data,
+    });
+    if (error) return reply('Recording preference could not be saved.', 503);
+    return Response.json(data, { headers: privateHeaders });
+  } catch (error) {
+    return failed(error);
+  }
 }
 export async function GET(request: Request) {
   try {

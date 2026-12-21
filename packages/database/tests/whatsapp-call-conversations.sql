@@ -305,8 +305,15 @@ begin
     values(org,'81c00000-0000-4000-8000-000000000002','active') returning id into member;
   insert into public.membership_roles(organization_id,membership_id,role_id) values(org,member,team);
   perform set_config('request.jwt.claim.sub','81c00000-0000-4000-8000-000000000001',true);
+  perform pg_temp.call_assert((public.whatsapp_recording_policy(org,line,'{}')->>'record')::boolean=false,'recording defaults off');
+  perform pg_temp.call_assert((public.whatsapp_recording_policy(org,line,'{"enabled":true}')->>'record')::boolean,'manager can enable one number');
+  perform pg_temp.call_assert((public.whatsapp_recording_policy(org,other_line,'{}')->>'record')::boolean=false,'another number stays off');
   perform pg_temp.call_assert(public.whatsapp_access_assign(org,team,line::text),'owner assigns line');
   perform set_config('request.jwt.claim.sub','81c00000-0000-4000-8000-000000000002',true);
+  perform pg_temp.call_assert((public.whatsapp_recording_policy(org,line,'{"call":"missing"}')->>'autoStart')::boolean=false,'no automatic capture without prior agreement');
+  perform pg_temp.call_denied(format('select public.whatsapp_recording_policy(%L,%L,%L)',org,line,'{"enabled":false}'),'42501','staff cannot change recording');
+  perform public.whatsapp_phonebook(org,'{"items":[{"phone":"15555550202","name":"Sample"}]}');
+  perform pg_temp.call_assert(jsonb_array_length(public.whatsapp_phonebook(org,'{"search":"Sample"}')->'contacts')=1,'phonebook sync');
   perform pg_temp.call_assert(public.whatsapp_access(org)->>'line'=line::text,'staff receive the assigned number');
   perform pg_temp.call_assert(public.whatsapp_access(org)->>'roles' is null,'staff cannot list role assignments');
   perform public.whatsapp_workspace_read(org,'inbox',line);
@@ -314,6 +321,7 @@ begin
   perform pg_temp.call_denied(format('select public.whatsapp_call_history(%L,%L)',org,other_line),'42501','staff cannot access another call history');
   perform pg_temp.call_denied(format('select public.whatsapp_access_assign(%L,%L,%L)',org,team,other_line),'42501','staff cannot assign numbers');
   perform set_config('request.jwt.claim.sub','81c00000-0000-4000-8000-000000000001',true);
+  perform pg_temp.call_assert(jsonb_array_length(public.whatsapp_phonebook(org,'{"search":""}')->'contacts')=0,'staff address book is private');
   perform pg_temp.call_assert(public.whatsapp_access_assign(org,team,''),'owner revokes access');
   perform set_config('request.jwt.claim.sub','81c00000-0000-4000-8000-000000000002',true);
   perform pg_temp.call_denied(format('select public.whatsapp_workspace_read(%L,%L,%L)',org,'inbox',line),'42501','revocation takes effect on the next request');
