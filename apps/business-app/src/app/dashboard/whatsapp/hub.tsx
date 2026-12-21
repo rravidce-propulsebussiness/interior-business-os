@@ -19,6 +19,7 @@ import {
   isAndroidOffline,
 } from '@/lib/android-bridge';
 import { createRecentCache } from './recent-cache';
+import { SwipeMessage } from './swipe-message';
 import { playIncomingTone } from './alert-audio';
 import { WhatsAppCalling } from './calling';
 import { CallTimelineCard, type ConversationCall } from './call-view';
@@ -1465,7 +1466,6 @@ function InboxPanel({
   const [contact, setContact] = useState<Contact | null>(null);
   const [body, setBody] = useState('');
   const [quoted, setQuoted] = useState<QuotedMessage | null>(null);
-  const swipe = useRef<{ id: string; x: number; y: number } | null>(null);
   const drafts = useRef(
     new Map<
       string,
@@ -1722,6 +1722,22 @@ function InboxPanel({
       window.removeEventListener('online', refresh);
     };
   }, [reloadInbox, loadThread]);
+  useEffect(() => {
+    const box = historyRef.current;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    // Keep the latest message above the quote and keyboard, without
+    // jumping to the end when replying farther up the conversation.
+    let height = box.clientHeight;
+    const observer = new ResizeObserver(() => {
+      const wasAtEnd = box.scrollHeight - box.scrollTop - height <= 2;
+      if (box.clientHeight < height && wasAtEnd)
+        box.scrollTop = box.scrollHeight;
+      height = box.clientHeight;
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [contact?.id]);
+
   useEffect(() => {
     // Scroll only the chat box, never the whole page (WhatsApp behaviour).
     const box = historyRef.current;
@@ -2494,40 +2510,10 @@ function InboxPanel({
                     <div
                       className={`wa-message-row flex ${item.direction === 'outbound' ? 'justify-end' : 'justify-start'}`}
                     >
-                      <article
-                        onTouchStart={(event) => {
-                          const point = event.touches[0];
-                          swipe.current =
-                            replyable &&
-                            point &&
-                            event.touches.length === 1 &&
-                            !(event.target as Element).closest(
-                              'a,button,audio,video,summary',
-                            )
-                              ? {
-                                  id: item.id,
-                                  x: point.clientX,
-                                  y: point.clientY,
-                                }
-                              : null;
-                        }}
-                        onTouchCancel={() => {
-                          swipe.current = null;
-                        }}
-                        onTouchEnd={(event) => {
-                          const start = swipe.current;
-                          swipe.current = null;
-                          const end = event.changedTouches[0];
-                          if (
-                            replyable &&
-                            start?.id === item.id &&
-                            end &&
-                            !event.touches.length &&
-                            end.clientX - start.x > 55 &&
-                            Math.abs(end.clientY - start.y) < 28
-                          )
-                            chooseReply(item);
-                        }}
+                      <SwipeMessage
+                        onReply={
+                          replyable ? () => chooseReply(item) : undefined
+                        }
                         className={`wa-message-bubble ${item.direction === 'outbound' ? 'wa-message-out' : 'wa-message-in'}${item.status === 'failed' ? ' wa-message-failed' : ''}`}
                       >
                         {parent && (
@@ -2569,25 +2555,6 @@ function InboxPanel({
                           }
                         />
                         <p className="wa-message-meta">
-                          {replyable && (
-                            <button
-                              type="button"
-                              className="wa-reply-action"
-                              aria-label="Reply to this message"
-                              title="Reply"
-                              onClick={() => chooseReply(item)}
-                            >
-                              <svg
-                                aria-hidden="true"
-                                viewBox="0 0 24 24"
-                                width="17"
-                                height="17"
-                                fill="currentColor"
-                              >
-                                <path d="M10 5 2 12l8 7v-4.5c6 0 9 1 12 5-1-7-4-10-12-10z" />
-                              </svg>
-                            </button>
-                          )}
                           <span>{clockTime(item.occurred_at)}</span>
                           {item.direction === 'outbound' &&
                             item.type !== 'call' && (
@@ -2642,7 +2609,7 @@ function InboxPanel({
                             )}
                           </p>
                         )}
-                      </article>
+                      </SwipeMessage>
                     </div>
                   </Fragment>
                 );

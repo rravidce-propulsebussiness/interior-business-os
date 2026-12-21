@@ -3096,12 +3096,71 @@
   border-radius: 50%;
   color: var(--wa-muted, #667781);
 }
-.wa-message-bubble .wa-reply-action {
-  margin: -5px auto -4px -5px;
-  width: 30px;
-  height: 28px;
+
+.wa-message-bubble[data-replyable] {
+  touch-action: pan-y pinch-zoom;
+  transform: translateX(var(--wa-drag-x, 0px));
+  transition: transform 180ms ease-out;
 }
-.wa-message-bubble .wa-reply-action:is(:hover, :focus-visible),
+.wa-message-bubble[data-reply-swipe] {
+  transition: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Keep the keyboard action out of the timestamp and the touch hit area. */
+.wa-message-bubble .wa-reply-action {
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  border-radius: 50% !important;
+  margin: 0;
+  transition: none;
+  opacity: 0;
+  transform: translateY(-50%) scale(0);
+  pointer-events: none;
+  color: white;
+  background: rgb(11 20 26 / 28%);
+}
+.wa-message-bubble[data-reply-swipe] .wa-reply-action {
+  right: calc(100% + max(4px, var(--wa-drag-x) - 44px));
+  opacity: 0.7;
+  transform: translateY(-50%) scale(0.85);
+}
+.wa-message-bubble[data-reply-swipe='ready'] .wa-reply-action {
+  opacity: 1;
+  transform: translateY(-50%);
+}
+
+.wa-message-bubble .wa-reply-action:focus-visible {
+  opacity: 1;
+  transform: translateY(-50%);
+  pointer-events: auto;
+  background: var(--wa-green-dark, #008069);
+}
+.wa-message-in .wa-reply-action:focus-visible {
+  right: auto;
+  left: 100%;
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 768px) {
+  .wa-message-bubble:not([data-reply-swipe]):hover .wa-reply-action {
+    opacity: 1;
+    transform: translateY(-50%);
+    pointer-events: auto;
+    background: var(--wa-muted, #667781);
+  }
+  .wa-message-in:not([data-reply-swipe]):hover .wa-reply-action {
+    right: auto;
+    left: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-message-bubble[data-replyable] {
+    transition: none;
+  }
+}
 .wa-quote button:is(:hover, :focus-visible) {
   color: var(--wa-green-dark, #008069);
   background: rgb(0 128 105 / 10%);
@@ -3136,6 +3195,11 @@
 }
 .wa-quote span {
   color: #4e6069;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .wa-composer > .wa-quote {
   background: #fff;
