@@ -170,6 +170,8 @@ export function richMessagePreview(message: WhatsAppRichMessage): string {
   const { type, content } = message;
   const text = (value: unknown) =>
     typeof value === 'string' ? value.trim() : '';
+  if (type === 'apk')
+    return text(content.name) ? 'APK · ' + text(content.name) : 'Android app';
   if (type === 'unsupported' || type === 'unknown') {
     const available = messageText(content);
     if (available) return available;

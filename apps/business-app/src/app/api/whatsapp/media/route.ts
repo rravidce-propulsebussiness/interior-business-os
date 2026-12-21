@@ -60,7 +60,10 @@ export async function POST(request: Request) {
       );
     if (isAndroidPackage(file))
       return Response.json(
-        { message: 'Select the APK again in Chats to send a download link.' },
+        {
+          message:
+            'Select the APK again in Chats to send a Download APK button.',
+        },
         { status: 415, headers: privateHeaders },
       );
     if (!file.size || file.size > MAX_UPLOAD_BYTES)
