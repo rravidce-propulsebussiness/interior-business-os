@@ -304,7 +304,6 @@ export function VoiceTools({
     let output: MediaStreamTrack | undefined;
     let ready = false;
     let switched = false;
-    let timeout: number | undefined;
     let source: MediaStreamAudioSourceNode | undefined;
     const finish = () => {
       if (stopped) return;
@@ -331,7 +330,7 @@ export function VoiceTools({
         notify('AI stopped. Please continue the call.');
       }
     };
-    timeout = window.setTimeout(fail, 18000);
+    const timeout = window.setTimeout(fail, 18000);
     stopAI.current = finish;
     setMode(kind);
     setHint('Connecting…');
