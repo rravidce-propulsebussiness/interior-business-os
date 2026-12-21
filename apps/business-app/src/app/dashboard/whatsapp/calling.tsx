@@ -18,6 +18,7 @@ import {
   hasAndroidBridge,
   isAndroidOffline,
 } from '@/lib/android-bridge';
+import { VoiceTools } from './voice-tools';
 import { CallSurface, RecentCalls, type CallRecord } from './call-view';
 import './call-view.css';
 
@@ -159,6 +160,7 @@ export function WhatsAppCalling({
   selectedWaId,
   active,
   settingsActive,
+  canManageAccounts = true,
   callRequest,
   canManage,
   onOpenSettings,
@@ -168,6 +170,7 @@ export function WhatsAppCalling({
   selectedWaId: string;
   active: boolean;
   settingsActive: boolean;
+  canManageAccounts?: boolean;
   callRequest: number;
   canManage: boolean;
   onOpenSettings: () => void;
@@ -1618,6 +1621,21 @@ export function WhatsAppCalling({
       {(incoming || phase !== 'idle') && (
         <CallSurface
           key={incoming?.id || callIdentity}
+          tools={
+            phase === 'connected' &&
+            !nativeAudio && (
+              <VoiceTools
+                line={connectionId}
+                notify={setNotice}
+                media={() => ({
+                  mic: streamRef.current,
+                  remote: remoteStreamRef.current,
+                  peer: peerRef.current,
+                  call: activeCallRef.current,
+                })}
+              />
+            )
+          }
           name={currentName}
           phase={phase}
           incoming={Boolean(incoming) && phase === 'idle'}
@@ -1650,400 +1668,397 @@ export function WhatsAppCalling({
         />
       )}
       {settingsActive && (
-        <details className="wa-pref">
-          <summary>
-            WhatsApp calling{' '}
-            <small>
-              {settings?.status === 'ENABLED'
-                ? 'Enabled'
-                : 'Meta status, agents and SIP'}
-            </small>
-          </summary>
-          <div className="mt-4 space-y-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="text-sm text-stone-700">
-                Number calling:{' '}
-                <strong>
-                  {settings?.status ??
-                    (settingsError ? 'Could not check' : 'Checking…')}
-                </strong>
-              </span>
+        <div className="wa-pref">
+          <p className="text-sm font-semibold text-stone-800">
+            Call and message alerts
+          </p>
+          <p className="mt-1 text-xs leading-5 text-stone-500">
+            Receive alerts while Business OS is closed.
+          </p>
+          {pushNotice && (
+            <p className="mt-2 text-xs text-stone-600">{pushNotice}</p>
+          )}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span
+              className={`rounded-full px-2.5 py-1 text-xs ${
+                pushSubscribed && deviceNotificationsAllowed !== false
+                  ? 'bg-emerald-50 text-emerald-800'
+                  : 'bg-stone-100 text-stone-600'
+              }`}
+            >
+              {pushSubscribed
+                ? deviceNotificationsAllowed === false
+                  ? 'Alerts blocked in Android settings'
+                  : 'Enabled on this device'
+                : pushRegistrationPending
+                  ? 'Connecting when online'
+                  : 'Not enabled'}
+            </span>
+            <button
+              className={button}
+              disabled={busy || !!incoming || phase !== 'idle'}
+              onClick={() => void testRing()}
+            >
+              Test ringtone
+            </button>
+            {pushSubscribed ? (
               <button
                 className={button}
                 disabled={busy}
-                onClick={() => void refreshSettings()}
+                onClick={() => void disablePush()}
               >
-                Refresh Meta status
+                Disable alerts
               </button>
-              {canRequestWhatsAppCallingEnable(settings?.status) && (
+            ) : !pushRegistrationPending ? (
+              <button
+                className={primary}
+                disabled={busy || pushConfigured !== true}
+                onClick={() => void enablePush()}
+              >
+                Enable alerts
+              </button>
+            ) : null}
+            {hasAndroidBridge() && (
+              <button
+                className={button}
+                disabled={busy}
+                onClick={() =>
+                  void androidCommand('notification_settings').catch((error) =>
+                    setPushNotice(errorText(error)),
+                  )
+                }
+              >
+                {pushSettingsLabel}
+              </button>
+            )}
+          </div>
+          {pushConfigured === false && (
+            <p className="mt-2 text-xs text-amber-800">
+              {hasAndroidBridge()
+                ? 'Check Firebase configuration on the server and in the APK.'
+                : 'Web Push needs to be configured on the server.'}
+            </p>
+          )}
+        </div>
+      )}
+      {settingsActive && canManageAccounts && (
+        <>
+          <details className="wa-pref">
+            <summary>
+              WhatsApp calling{' '}
+              <small>
+                {settings?.status === 'ENABLED'
+                  ? 'Enabled'
+                  : 'Meta status and agent queue'}
+              </small>
+            </summary>
+            <div className="mt-4 space-y-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-sm text-stone-700">
+                  Number calling:{' '}
+                  <strong>
+                    {settings?.status ??
+                      (settingsError ? 'Could not check' : 'Checking…')}
+                  </strong>
+                </span>
                 <button
-                  className={primary}
+                  className={button}
                   disabled={busy}
-                  onClick={() => void enable()}
+                  onClick={() => void refreshSettings()}
                 >
-                  Activate with Meta (private)
+                  Refresh Meta status
                 </button>
-              )}
-              {isWhatsAppCallingEnabled(settings?.status) &&
-                settings?.call_icon_visibility !== 'DEFAULT' && (
+                {canRequestWhatsAppCallingEnable(settings?.status) && (
                   <button
                     className={primary}
-                    disabled={busy || relayConfigured !== true}
-                    onClick={() => void changePublicCallButton(true)}
-                    title={
-                      relayConfigured
-                        ? 'Requires a subscribed calls webhook and available answering agents.'
-                        : 'Configure a TURN relay before displaying the customer call button.'
-                    }
+                    disabled={busy}
+                    onClick={() => void enable()}
                   >
-                    Show customer call button
+                    Activate with Meta (private)
                   </button>
                 )}
-              {isWhatsAppCallingEnabled(settings?.status) &&
-                settings?.call_icon_visibility === 'DEFAULT' && (
+                {isWhatsAppCallingEnabled(settings?.status) &&
+                  settings?.call_icon_visibility !== 'DEFAULT' && (
+                    <button
+                      className={primary}
+                      disabled={busy || relayConfigured !== true}
+                      onClick={() => void changePublicCallButton(true)}
+                      title={
+                        relayConfigured
+                          ? 'Requires a subscribed calls webhook and available answering agents.'
+                          : 'Configure a TURN relay before displaying the customer call button.'
+                      }
+                    >
+                      Show customer call button
+                    </button>
+                  )}
+                {isWhatsAppCallingEnabled(settings?.status) &&
+                  settings?.call_icon_visibility === 'DEFAULT' && (
+                    <button
+                      className={button}
+                      disabled={busy}
+                      onClick={() => void changePublicCallButton(false)}
+                    >
+                      Hide customer call button
+                    </button>
+                  )}
+              </div>
+              {settingsError && (
+                <p className="text-xs text-red-700">{settingsError}</p>
+              )}
+              {canRequestWhatsAppCallingEnable(settings?.status) && (
+                <p
+                  role="status"
+                  className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"
+                >
+                  Meta Calling is not yet active on this number. Select
+                  &quot;Activate with Meta (private)&quot; to request
+                  activation, then verify it in WhatsApp Manager. Meta currently
+                  requires a messaging limit of at least 2,000
+                  business-initiated conversations per 24 hours. If Meta rejects
+                  the request, that eligibility or app permissions may be the
+                  blocker.
+                </p>
+              )}
+              {relayConfigured === false && (
+                <p
+                  role="status"
+                  className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"
+                >
+                  TURN relay is not configured. Calls may connect without audio
+                  on restrictive networks. Add a TURN server before production
+                  rollout.
+                </p>
+              )}
+              <p className="text-xs leading-5 text-stone-500">
+                Calling requires Meta approval, the calls webhook subscription,
+                and an agent with microphone access. Do not enable the public
+                call button without a tested answering workflow. Reliable audio
+                across restrictive networks may require TURN relay.
+              </p>
+              <p className="mt-2 text-xs text-stone-500">
+                On Android, allow Microphone for Chrome and this site before
+                calling. Business OS retries with standard audio when advanced
+                microphone processing is unavailable.
+              </p>
+
+              <div className="grid gap-3">
+                <div className="rounded-xl border border-stone-200 p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-stone-800">
+                        Agent queue
+                      </p>
+                      <p className="mt-1 text-xs text-stone-500">
+                        First claim wins; stale claims are automatically
+                        recoverable.
+                      </p>
+                    </div>
+                    <button
+                      className={button}
+                      onClick={() => void refreshQueue()}
+                    >
+                      Refresh
+                    </button>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {agents.length ? (
+                      agents.map((agent) => (
+                        <span
+                          key={agent.userId}
+                          className={`rounded-full px-2.5 py-1 text-xs ${
+                            agent.status === 'available'
+                              ? 'bg-emerald-50 text-emerald-800'
+                              : agent.status === 'busy'
+                                ? 'bg-amber-50 text-amber-800'
+                                : 'bg-stone-100 text-stone-500'
+                          }`}
+                        >
+                          {agent.name}
+                          {agent.me ? ' (you)' : ''} · {agent.status}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-xs text-stone-500">
+                        No other agents online.
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-3 space-y-2">
+                    {queue.length ? (
+                      queue.map((item) => (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-3 rounded-lg bg-stone-50 p-2.5 text-xs"
+                        >
+                          <span>
+                            {item.direction === 'USER_INITIATED'
+                              ? 'Incoming'
+                              : 'Outgoing'}{' '}
+                            · +{item.waId || 'unknown'} ·{' '}
+                            {item.signaling.toUpperCase()}
+                          </span>
+                          <strong>
+                            {item.assignedToMe
+                              ? 'Yours'
+                              : item.assignedName || item.status}
+                          </strong>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="text-xs text-stone-500">No active calls.</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </details>{' '}
+          <details className="wa-pref">
+            <summary className="cursor-pointer text-sm font-semibold text-stone-800">
+              Call-permission template setup
+            </summary>
+            <p className="mt-3 text-xs text-stone-600">
+              {permissionTemplates.length} approved call request templates
+              available.
+            </p>
+            <p className="mt-2 text-xs leading-5 text-stone-500">
+              Create the special Meta template used when the customer has not
+              messaged within 24 hours. Meta must approve it before use.
+            </p>
+            <div className="mt-3 grid gap-2 md:grid-cols-2">
+              <label className="text-xs text-stone-600">
+                Template name
+                <input
+                  className={`${field} mt-1`}
+                  value={templateName}
+                  onChange={(event) => setTemplateName(event.target.value)}
+                />
+              </label>
+              <label className="text-xs text-stone-600">
+                Language
+                <input
+                  className={`${field} mt-1`}
+                  value={templateLanguage}
+                  onChange={(event) => setTemplateLanguage(event.target.value)}
+                />
+              </label>
+            </div>
+            <label className="mt-2 block text-xs text-stone-600">
+              Message
+              <textarea
+                className={`${field} mt-1 min-h-20`}
+                value={templateBody}
+                onChange={(event) => setTemplateBody(event.target.value)}
+              />
+            </label>
+            <button
+              className={`${primary} mt-3`}
+              disabled={busy}
+              onClick={() => void createPermissionTemplate()}
+            >
+              Submit template to Meta
+            </button>
+          </details>
+          <details className="wa-pref">
+            <summary className="cursor-pointer text-sm font-semibold text-stone-800">
+              SIP/PBX integration · {sipEnabled ? 'Enabled' : 'Disabled'}
+            </summary>
+            <p className="mt-2 text-xs leading-5 text-stone-500">
+              Route WhatsApp calls through an enterprise PBX. TLS is mandatory;
+              SIP mode and browser Graph calling cannot operate together.
+            </p>
+            {!sipEnabled ? (
+              <>
+                <div className="mt-3 grid gap-2 md:grid-cols-2">
+                  <label className="text-xs text-stone-600">
+                    PBX hostname
+                    <input
+                      className={`${field} mt-1`}
+                      placeholder="pbx.example.com"
+                      value={sipHostname}
+                      onChange={(event) => setSipHostname(event.target.value)}
+                    />
+                  </label>
+                  <label className="text-xs text-stone-600">
+                    TLS port
+                    <input
+                      className={`${field} mt-1`}
+                      inputMode="numeric"
+                      value={sipPort}
+                      onChange={(event) => setSipPort(event.target.value)}
+                    />
+                  </label>
+                  <label className="text-xs text-stone-600">
+                    Trunk group (optional)
+                    <input
+                      className={`${field} mt-1`}
+                      value={sipTgrp}
+                      onChange={(event) => setSipTgrp(event.target.value)}
+                    />
+                  </label>
+                  <label className="text-xs text-stone-600">
+                    Trunk context (optional)
+                    <input
+                      className={`${field} mt-1`}
+                      value={sipTrunkContext}
+                      onChange={(event) =>
+                        setSipTrunkContext(event.target.value)
+                      }
+                    />
+                  </label>
+                </div>
+                <button
+                  className={`${primary} mt-3`}
+                  disabled={busy || !sipHostname}
+                  onClick={() => void configureSip()}
+                >
+                  Enable SIP/PBX mode
+                </button>
+              </>
+            ) : (
+              <div className="mt-3 space-y-2">
+                <p className="text-xs text-stone-600">
+                  Webhook delivery:{' '}
+                  {settings?.sip?.webhook_delivery ?? 'Unknown'}
+                </p>
+                {settings?.sip?.servers?.map((server) => (
+                  <p
+                    key={`${server.hostname}-${server.port}`}
+                    className="rounded-lg bg-stone-50 p-2 text-xs text-stone-700"
+                  >
+                    {server.hostname}:{server.port ?? 5061}
+                  </p>
+                ))}
+                {sipPassword && (
+                  <label className="block text-xs text-stone-600">
+                    SIP password
+                    <input
+                      className={`${field} mt-1 font-mono`}
+                      readOnly
+                      value={sipPassword}
+                    />
+                  </label>
+                )}
+                <div className="flex flex-wrap gap-2">
                   <button
                     className={button}
                     disabled={busy}
-                    onClick={() => void changePublicCallButton(false)}
+                    onClick={() => void revealSipCredential()}
                   >
-                    Hide customer call button
+                    Reveal PBX credential
                   </button>
-                )}
-            </div>
-            {settingsError && (
-              <p className="text-xs text-red-700">{settingsError}</p>
-            )}
-            {canRequestWhatsAppCallingEnable(settings?.status) && (
-              <p
-                role="status"
-                className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"
-              >
-                Meta Calling is not yet active on this number. Select
-                &quot;Activate with Meta (private)&quot; to request activation,
-                then verify it in WhatsApp Manager. Meta currently requires a
-                messaging limit of at least 2,000 business-initiated
-                conversations per 24 hours. If Meta rejects the request, that
-                eligibility or app permissions may be the blocker.
-              </p>
-            )}
-            {relayConfigured === false && (
-              <p
-                role="status"
-                className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"
-              >
-                TURN relay is not configured. Calls may connect without audio on
-                restrictive networks. Add a TURN server before production
-                rollout.
-              </p>
-            )}
-            <p className="text-xs leading-5 text-stone-500">
-              Calling requires Meta approval, the calls webhook subscription,
-              and an agent with microphone access. Do not enable the public call
-              button without a tested answering workflow. Reliable audio across
-              restrictive networks may require TURN relay.
-            </p>
-            <p className="mt-2 text-xs text-stone-500">
-              On Android, allow Microphone for Chrome and this site before
-              calling. Business OS retries with standard audio when advanced
-              microphone processing is unavailable.
-            </p>
-
-            <div className="grid gap-3 lg:grid-cols-2">
-              <div className="rounded-xl border border-stone-200 p-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-stone-800">
-                      Agent queue
-                    </p>
-                    <p className="mt-1 text-xs text-stone-500">
-                      First claim wins; stale claims are automatically
-                      recoverable.
-                    </p>
-                  </div>
                   <button
                     className={button}
-                    onClick={() => void refreshQueue()}
+                    disabled={busy}
+                    onClick={() => void disableSip()}
                   >
-                    Refresh
+                    Disable SIP
                   </button>
                 </div>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {agents.length ? (
-                    agents.map((agent) => (
-                      <span
-                        key={agent.userId}
-                        className={`rounded-full px-2.5 py-1 text-xs ${
-                          agent.status === 'available'
-                            ? 'bg-emerald-50 text-emerald-800'
-                            : agent.status === 'busy'
-                              ? 'bg-amber-50 text-amber-800'
-                              : 'bg-stone-100 text-stone-500'
-                        }`}
-                      >
-                        {agent.name}
-                        {agent.me ? ' (you)' : ''} · {agent.status}
-                      </span>
-                    ))
-                  ) : (
-                    <span className="text-xs text-stone-500">
-                      No other agents online.
-                    </span>
-                  )}
-                </div>
-                <div className="mt-3 space-y-2">
-                  {queue.length ? (
-                    queue.map((item) => (
-                      <div
-                        key={item.id}
-                        className="flex items-center justify-between gap-3 rounded-lg bg-stone-50 p-2.5 text-xs"
-                      >
-                        <span>
-                          {item.direction === 'USER_INITIATED'
-                            ? 'Incoming'
-                            : 'Outgoing'}{' '}
-                          · +{item.waId || 'unknown'} ·{' '}
-                          {item.signaling.toUpperCase()}
-                        </span>
-                        <strong>
-                          {item.assignedToMe
-                            ? 'Yours'
-                            : item.assignedName || item.status}
-                        </strong>
-                      </div>
-                    ))
-                  ) : (
-                    <p className="text-xs text-stone-500">No active calls.</p>
-                  )}
-                </div>
               </div>
-
-              <div className="rounded-xl border border-stone-200 p-4">
-                <p className="text-sm font-semibold text-stone-800">
-                  Call and message alerts
-                </p>
-                <p className="mt-1 text-xs leading-5 text-stone-500">
-                  Receive calls and messages when Business OS is closed. Check
-                  sound and vibration in your device notification settings.
-                  iPhone and iPad require the installed web app.
-                </p>
-                {pushNotice && (
-                  <p className="mt-2 text-xs text-stone-600">{pushNotice}</p>
-                )}
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <span
-                    className={`rounded-full px-2.5 py-1 text-xs ${
-                      pushSubscribed && deviceNotificationsAllowed !== false
-                        ? 'bg-emerald-50 text-emerald-800'
-                        : 'bg-stone-100 text-stone-600'
-                    }`}
-                  >
-                    {pushSubscribed
-                      ? deviceNotificationsAllowed === false
-                        ? 'Alerts blocked in Android settings'
-                        : 'Enabled on this device'
-                      : pushRegistrationPending
-                        ? 'Connecting when online'
-                        : 'Not enabled'}
-                  </span>
-                  <button
-                    className={button}
-                    disabled={busy || !!incoming || phase !== 'idle'}
-                    onClick={() => void testRing()}
-                  >
-                    Test ringtone
-                  </button>
-                  {pushSubscribed ? (
-                    <button
-                      className={button}
-                      disabled={busy}
-                      onClick={() => void disablePush()}
-                    >
-                      Disable alerts
-                    </button>
-                  ) : !pushRegistrationPending ? (
-                    <button
-                      className={primary}
-                      disabled={busy || pushConfigured !== true}
-                      onClick={() => void enablePush()}
-                    >
-                      Enable alerts
-                    </button>
-                  ) : null}
-                  {hasAndroidBridge() && (
-                    <button
-                      className={button}
-                      disabled={busy}
-                      onClick={() =>
-                        void androidCommand('notification_settings').catch(
-                          (error) => setPushNotice(errorText(error)),
-                        )
-                      }
-                    >
-                      {pushSettingsLabel}
-                    </button>
-                  )}
-                </div>
-                {pushConfigured === false && (
-                  <p className="mt-2 text-xs text-amber-800">
-                    {hasAndroidBridge()
-                      ? 'Check Firebase configuration on the server and in the APK.'
-                      : 'Web Push needs to be configured on the server.'}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <details className="rounded-xl border border-stone-200 p-4">
-              <summary className="cursor-pointer text-sm font-semibold text-stone-800">
-                Call-permission template setup
-              </summary>
-              <p className="mt-3 text-xs text-stone-600">
-                {permissionTemplates.length} approved call request templates
-                available.
-              </p>
-              <p className="mt-2 text-xs leading-5 text-stone-500">
-                Create the special Meta template used when the customer has not
-                messaged within 24 hours. Meta must approve it before use.
-              </p>
-              <div className="mt-3 grid gap-2 md:grid-cols-2">
-                <label className="text-xs text-stone-600">
-                  Template name
-                  <input
-                    className={`${field} mt-1`}
-                    value={templateName}
-                    onChange={(event) => setTemplateName(event.target.value)}
-                  />
-                </label>
-                <label className="text-xs text-stone-600">
-                  Language
-                  <input
-                    className={`${field} mt-1`}
-                    value={templateLanguage}
-                    onChange={(event) =>
-                      setTemplateLanguage(event.target.value)
-                    }
-                  />
-                </label>
-              </div>
-              <label className="mt-2 block text-xs text-stone-600">
-                Message
-                <textarea
-                  className={`${field} mt-1 min-h-20`}
-                  value={templateBody}
-                  onChange={(event) => setTemplateBody(event.target.value)}
-                />
-              </label>
-              <button
-                className={`${primary} mt-3`}
-                disabled={busy}
-                onClick={() => void createPermissionTemplate()}
-              >
-                Submit template to Meta
-              </button>
-            </details>
-
-            <details className="rounded-xl border border-stone-200 p-4">
-              <summary className="cursor-pointer text-sm font-semibold text-stone-800">
-                SIP/PBX integration · {sipEnabled ? 'Enabled' : 'Disabled'}
-              </summary>
-              <p className="mt-2 text-xs leading-5 text-stone-500">
-                Route WhatsApp calls through an enterprise PBX. TLS is
-                mandatory; SIP mode and browser Graph calling cannot operate
-                together.
-              </p>
-              {!sipEnabled ? (
-                <>
-                  <div className="mt-3 grid gap-2 md:grid-cols-2">
-                    <label className="text-xs text-stone-600">
-                      PBX hostname
-                      <input
-                        className={`${field} mt-1`}
-                        placeholder="pbx.example.com"
-                        value={sipHostname}
-                        onChange={(event) => setSipHostname(event.target.value)}
-                      />
-                    </label>
-                    <label className="text-xs text-stone-600">
-                      TLS port
-                      <input
-                        className={`${field} mt-1`}
-                        inputMode="numeric"
-                        value={sipPort}
-                        onChange={(event) => setSipPort(event.target.value)}
-                      />
-                    </label>
-                    <label className="text-xs text-stone-600">
-                      Trunk group (optional)
-                      <input
-                        className={`${field} mt-1`}
-                        value={sipTgrp}
-                        onChange={(event) => setSipTgrp(event.target.value)}
-                      />
-                    </label>
-                    <label className="text-xs text-stone-600">
-                      Trunk context (optional)
-                      <input
-                        className={`${field} mt-1`}
-                        value={sipTrunkContext}
-                        onChange={(event) =>
-                          setSipTrunkContext(event.target.value)
-                        }
-                      />
-                    </label>
-                  </div>
-                  <button
-                    className={`${primary} mt-3`}
-                    disabled={busy || !sipHostname}
-                    onClick={() => void configureSip()}
-                  >
-                    Enable SIP/PBX mode
-                  </button>
-                </>
-              ) : (
-                <div className="mt-3 space-y-2">
-                  <p className="text-xs text-stone-600">
-                    Webhook delivery:{' '}
-                    {settings?.sip?.webhook_delivery ?? 'Unknown'}
-                  </p>
-                  {settings?.sip?.servers?.map((server) => (
-                    <p
-                      key={`${server.hostname}-${server.port}`}
-                      className="rounded-lg bg-stone-50 p-2 text-xs text-stone-700"
-                    >
-                      {server.hostname}:{server.port ?? 5061}
-                    </p>
-                  ))}
-                  {sipPassword && (
-                    <label className="block text-xs text-stone-600">
-                      SIP password
-                      <input
-                        className={`${field} mt-1 font-mono`}
-                        readOnly
-                        value={sipPassword}
-                      />
-                    </label>
-                  )}
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      className={button}
-                      disabled={busy}
-                      onClick={() => void revealSipCredential()}
-                    >
-                      Reveal PBX credential
-                    </button>
-                    <button
-                      className={button}
-                      disabled={busy}
-                      onClick={() => void disableSip()}
-                    >
-                      Disable SIP
-                    </button>
-                  </div>
-                </div>
-              )}
-            </details>
-          </div>
-        </details>
+            )}
+          </details>
+        </>
       )}
       {notice && settingsActive && (
         <p

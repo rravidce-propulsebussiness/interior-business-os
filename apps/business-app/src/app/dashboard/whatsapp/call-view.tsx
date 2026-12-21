@@ -446,6 +446,7 @@ function CallDetails({
 }
 
 export function CallSurface({
+  tools,
   name,
   phase,
   incoming,
@@ -466,6 +467,7 @@ export function CallSurface({
 }: {
   name: string;
   phase: string;
+  tools?: ReactNode;
   incoming: boolean;
   muted: boolean;
   speaker: boolean;
@@ -561,6 +563,7 @@ export function CallSurface({
           Play call audio
         </button>
       )}
+      {tools}
       <footer>
         {incoming ? (
           <>

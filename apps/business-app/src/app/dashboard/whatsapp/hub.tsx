@@ -21,6 +21,7 @@ import {
 import { createRecentCache } from './recent-cache';
 import { SwipeMessage } from './swipe-message';
 import { playIncomingTone } from './alert-audio';
+import { VoicePreferences } from './voice-tools';
 import { WhatsAppCalling } from './calling';
 import { CallTimelineCard, type ConversationCall } from './call-view';
 import { readApiResponse } from '@/lib/whatsapp-response';
@@ -948,7 +949,8 @@ export function WhatsAppHub({
           connectionId={connectionId}
           selectedWaId={callTarget}
           active={tab === 'calling'}
-          settingsActive={tab === 'settings' && canManageAccounts}
+          settingsActive={tab === 'settings'}
+          canManageAccounts={canManageAccounts}
           callRequest={callRequest}
           canManage={canManage}
           onOpenSettings={() => setTab('settings')}
@@ -1156,6 +1158,9 @@ export function WhatsAppHub({
               )}
             </div>
             {canManageAccounts && settingsPanel}
+            {canManageAccounts && connection?.status === 'connected' && (
+              <VoicePreferences key={connectionId} line={connectionId} />
+            )}
             <button
               type="button"
               className="wa-pref wa-open-calls"

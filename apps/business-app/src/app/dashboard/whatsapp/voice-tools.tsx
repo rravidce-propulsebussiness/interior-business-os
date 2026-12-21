@@ -1,0 +1,424 @@
+'use client';
+import { useState, useEffect, useRef } from 'react';
+import { maxVoiceBytes, type VoiceFeatures } from '@/lib/whatsapp-voice';
+
+const endpoint = (line: string) =>
+  '/api/whatsapp/voice?line=' + encodeURIComponent(line);
+function useFeatures(line: string) {
+  const [features, setFeatures] = useState<VoiceFeatures | null>(null);
+  useEffect(() => {
+    const request = new AbortController();
+    void fetch(endpoint(line), { cache: 'no-store', signal: request.signal })
+      .then(async (res) => {
+        if (res.ok) setFeatures(await res.json());
+      })
+      .catch(() => {});
+    return () => request.abort();
+  }, [line]);
+  return features;
+}
+async function upload(
+  line: string,
+  blob: Blob,
+  source: 'sim' | 'whatsapp',
+  reference: string,
+) {
+  if (!blob.size || blob.size > maxVoiceBytes)
+    throw new Error('Recording must be between 1 byte and 16 MB.');
+  const res = await fetch(endpoint(line), {
+    method: 'POST',
+    headers: {
+      'Content-Type': blob.type || 'audio/mpeg',
+      'X-Recording-Consent': 'confirmed',
+      'X-Voice-Source': source,
+      [source === 'sim' ? 'X-Voice-Number' : 'X-Voice-Call']: reference,
+    },
+    body: blob,
+  });
+  if (!res.ok) throw new Error('Recording could not be saved.');
+}
+type Recording = { name: string; created: string };
+export function VoicePreferences({ line }: { line: string }) {
+  const features = useFeatures(line);
+  const [number, setNumber] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [items, setItems] = useState<Recording[] | null>(null);
+  async function list() {
+    try {
+      const res = await fetch(endpoint(line) + '&list=1', {
+        cache: 'no-store',
+      });
+      if (!res.ok) throw new Error();
+      setItems(await res.json());
+    } catch {
+      setMessage('Could not load recordings.');
+    }
+  }
+  async function submit(follow: boolean) {
+    const phone = number.replace(/\D/g, '');
+    if (!/^[1-9]\d{7,14}$/.test(phone))
+      return setMessage('Include the country code.');
+    if (
+      !window.confirm(
+        follow
+          ? 'Place one AI call to +' +
+              phone +
+              '? Confirm the customer specifically requested this AI callback. Provider charges apply.'
+          : 'Confirm everyone on this call agreed to recording and private storage in Business OS.',
+      )
+    )
+      return;
+    setBusy(true);
+    try {
+      if (follow) {
+        const res = await fetch(endpoint(line), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: 'followup', phone, consent: true }),
+        });
+        if (!res.ok) throw new Error();
+        setMessage('Follow-up requested.');
+      } else if (file) {
+        await upload(line, file, 'sim', phone);
+        setMessage('Recording saved.');
+        setFile(null);
+        await list();
+      }
+      setNumber('');
+    } catch {
+      setMessage(
+        follow
+          ? 'Call not confirmed. Check the provider log before retrying.'
+          : 'Could not save this file. Check the audio format and size.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details className="wa-pref wa-voice-prefs">
+      <summary>
+        AI calls and recordings
+        <small>
+          {features?.assist
+            ? 'Live assistant available'
+            : features?.cloud
+              ? 'Cloud calling configured'
+              : features?.record
+                ? 'Recording available'
+                : 'Setup required'}
+        </small>
+      </summary>
+      <h4>WhatsApp Web</h4>
+      <p>
+        {features?.assist
+          ? 'During a call, choose private suggestions or let the AI speak. Take over at any time.'
+          : 'Connect a voice AI service to enable live suggestions and answered-call assistance.'}
+      </p>
+      <p>
+        {features?.record
+          ? 'Ask everyone for consent before recording. Owners and platform developers can review saved audio.'
+          : 'Recording is off. Enable private storage and recording for this number before use.'}
+      </p>
+      <h4>Business phone</h4>
+      <p>
+        {features?.cloud
+          ? 'The configured Exotel flow handles AI follow-ups, consent and human transfer. Check incoming routing and recordings in Exotel.'
+          : 'Connect a cloud phone number and an approved AI flow for incoming calls, follow-ups and transfer to staff.'}
+      </p>
+      {(features?.cloud || features?.record) && (
+        <label>
+          Customer number
+          <input
+            type="tel"
+            placeholder="+91…"
+            value={number}
+            onChange={(e) => setNumber(e.target.value)}
+          />
+        </label>
+      )}
+      {features?.cloud && (
+        <button type="button" disabled={busy} onClick={() => void submit(true)}>
+          Start AI follow-up
+        </button>
+      )}
+      <h4>SIM calls</h4>
+      <p>
+        Use your phone’s dialer where recording is supported. Import a recording
+        only with everyone’s consent.
+      </p>
+      {features?.record && (
+        <>
+          <input
+            aria-label="Phone recording"
+            type="file"
+            accept="audio/*"
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          />
+          <button
+            type="button"
+            disabled={busy || !file}
+            onClick={() => void submit(false)}
+          >
+            Import recording
+          </button>
+          <button type="button" onClick={() => void list()}>
+            Recent recordings
+          </button>
+          {items?.length === 0 && <p>No recordings yet.</p>}
+          {items?.map((item) => (
+            <div key={item.name}>
+              <small>
+                {item.name.startsWith('sim-') ? 'SIM' : 'WhatsApp'} · …
+                {item.name.split('-')[1]} ·{' '}
+                {new Date(item.created).toLocaleString()}
+              </small>
+              <audio
+                preload="none"
+                controls
+                src={endpoint(line) + '&file=' + encodeURIComponent(item.name)}
+              />
+            </div>
+          ))}
+        </>
+      )}
+      {message && <p role="status">{message}</p>}
+    </details>
+  );
+}
+
+type Media = {
+  mic: MediaStream | null;
+  remote: MediaStream | null;
+  peer: RTCPeerConnection | null;
+  call: string;
+};
+export function VoiceTools({
+  line,
+  media,
+  notify,
+}: {
+  line: string;
+  media: () => Media;
+  notify: (message: string) => void;
+}) {
+  const features = useFeatures(line);
+  const [recording, setRecording] = useState(false);
+  const [mode, setMode] = useState('');
+  const [hint, setHint] = useState('');
+  const stopRecording = useRef<(() => void) | null>(null);
+  const stopAI = useRef<(() => void) | null>(null);
+  const mix = useRef<{
+    context: AudioContext;
+    destination: MediaStreamAudioDestinationNode;
+  } | null>(null);
+  const robot = useRef<MediaStream | null>(null);
+  useEffect(
+    () => () => {
+      stopRecording.current?.();
+      stopAI.current?.();
+    },
+    [],
+  );
+  function record() {
+    const { mic, remote, call } = media();
+    if (!mic || !remote || !call || !window.MediaRecorder)
+      return notify('Two-way recording is unavailable on this device.');
+    if (
+      !window.confirm(
+        'Tell everyone the call will be recorded and stored privately. Did everyone agree?',
+      )
+    )
+      return;
+    const context = new AudioContext();
+    try {
+      const destination = context.createMediaStreamDestination();
+      for (const stream of [mic, remote, robot.current])
+        if (stream)
+          context.createMediaStreamSource(stream).connect(destination);
+      const recorder = new MediaRecorder(destination.stream, {
+        audioBitsPerSecond: 48000,
+      });
+      const chunks: Blob[] = [];
+      let length = 0;
+      recorder.ondataavailable = (e) => {
+        chunks.push(e.data);
+        length += e.data.size;
+        if (length > maxVoiceBytes - 256000) stopRecording.current?.();
+      };
+      recorder.onstop = () => {
+        void context.close();
+        void upload(
+          line,
+          new Blob(chunks, { type: recorder.mimeType }),
+          'whatsapp',
+          call,
+        )
+          .then(() => notify('Recording saved.'))
+          .catch(() => notify('Recording upload failed. No copy was saved.'));
+      };
+      recorder.start(4000);
+      mix.current = { context, destination };
+      setRecording(true);
+      stopRecording.current = () => {
+        stopRecording.current = null;
+        mix.current = null;
+        if (recorder.state !== 'inactive') recorder.stop();
+        setRecording(false);
+      };
+    } catch {
+      void context.close();
+      notify('Recording unavailable in this browser.');
+    }
+  }
+  async function startAI(kind: 'agent' | 'assist') {
+    const { remote, call, peer, mic } = media();
+    const track = remote?.getAudioTracks()[0],
+      local = mic?.getAudioTracks()[0];
+    const sender = peer
+      ?.getSenders()
+      .find((item) => item.track?.kind === 'audio');
+    if (!remote || !track || !call || !sender || !local)
+      return notify('Call audio is not ready.');
+    if (
+      !window.confirm(
+        'Explain that OpenAI will process customer audio ' +
+          (kind === 'agent'
+            ? 'and speak to qualify the enquiry'
+            : 'for private suggestions') +
+          '. Has everyone agreed?',
+      )
+    )
+      return;
+    const ai = new RTCPeerConnection();
+    const abort = new AbortController();
+    const channel = ai.createDataChannel('oai-events');
+    let stopped = false;
+    const wasEnabled = local.enabled;
+    let source: MediaStreamAudioSourceNode | undefined;
+    const finish = () => {
+      if (stopped) return;
+      stopped = true;
+      stopAI.current = null;
+      abort.abort();
+      source?.disconnect();
+      robot.current = null;
+      ai.close();
+      setMode('');
+      setHint('');
+      if (kind === 'agent') {
+        local.enabled = wasEnabled;
+        void sender
+          .replaceTrack(local)
+          .catch(() => notify('Check your microphone before speaking.'));
+      }
+    };
+    const fail = () => {
+      if (!stopped) {
+        finish();
+        notify('AI stopped. Please continue the call.');
+      }
+    };
+    stopAI.current = finish;
+    setMode(kind);
+    setHint('Connecting…');
+    try {
+      ai.addTrack(track, remote);
+      ai.onconnectionstatechange = () => {
+        if (['disconnected', 'failed'].includes(ai.connectionState)) fail();
+      };
+      ai.ontrack = (e) => {
+        if (stopped || kind !== 'agent') return;
+        const stream = new MediaStream([e.track]);
+        robot.current = stream;
+        if (mix.current) {
+          source = mix.current.context.createMediaStreamSource(stream);
+          source.connect(mix.current.destination);
+        }
+        local.enabled = false;
+        void sender.replaceTrack(e.track).catch(fail);
+      };
+      channel.onclose = fail;
+      channel.onopen = () => {
+        setHint(
+          kind === 'agent'
+            ? 'AI speaking · Take over to resume'
+            : 'Listening for customer questions…',
+        );
+        if (kind === 'agent')
+          channel.send(
+            JSON.stringify({
+              type: 'response.create',
+              response: {
+                instructions:
+                  'Introduce yourself as the AI assistant, offer a human at any time, and ask what project they are planning.',
+              },
+            }),
+          );
+      };
+      channel.onmessage = (e) => {
+        const event = JSON.parse(e.data);
+        if (event.type === 'error') fail();
+        if (
+          event.type === 'response.function_call_arguments.done' &&
+          event.name === 'handoff'
+        ) {
+          finish();
+          notify('The customer requested you. Please take over.');
+        }
+        if (
+          event.type === 'response.output_text.done' ||
+          event.type === 'response.output_audio_transcript.done'
+        )
+          setHint(event.text || event.transcript);
+      };
+      await ai.setLocalDescription(await ai.createOffer());
+      const res = await fetch(endpoint(line), {
+        method: 'POST',
+        signal: abort.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: kind,
+          call,
+          consent: true,
+          sdp: ai.localDescription?.sdp,
+        }),
+      });
+      if (!res.ok) throw new Error();
+      await ai.setRemoteDescription({ type: 'answer', sdp: await res.text() });
+    } catch {
+      fail();
+    }
+  }
+  if (!features?.record && !features?.assist) return null;
+  return (
+    <div className="wa-live-tools">
+      {features.record && (
+        <button
+          type="button"
+          onClick={() => (recording ? stopRecording.current?.() : record())}
+        >
+          {recording ? '🔴 Stop recording' : 'Record'}
+        </button>
+      )}
+      {features.assist &&
+        (mode ? (
+          <button type="button" onClick={() => stopAI.current?.()}>
+            {mode === 'agent' ? 'Take over' : 'Stop assist'}
+          </button>
+        ) : (
+          <>
+            <button type="button" onClick={() => void startAI('assist')}>
+              AI suggestions
+            </button>
+            <button type="button" onClick={() => void startAI('agent')}>
+              Let AI speak
+            </button>
+          </>
+        ))}
+      <p role="status">{hint}</p>
+    </div>
+  );
+}

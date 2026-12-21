@@ -14304,10 +14304,7 @@ export interface Database {
         };
         Returns: number;
       };
-      whatsapp_access: {
-        Args: { p_org: string };
-        Returns: Json;
-      };
+      whatsapp_access: { Args: { p_org: string }; Returns: Json };
       whatsapp_access_assign: {
         Args: { p_org: string; p_role: string; p_line: string };
         Returns: boolean;
