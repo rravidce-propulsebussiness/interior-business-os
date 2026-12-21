@@ -784,6 +784,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun disableLocalAlerts() {
+        AlertRegistrationJob.cancel(this)
         IncomingRingService.stop()
         getSystemService(android.app.NotificationManager::class.java).cancelAll()
         runCatching { NativeCallService.command(this, "native_call_end") }
@@ -848,6 +849,7 @@ class MainActivity : ComponentActivity() {
         publishSyncState()
         if(explicit || !PhoneSync.chosen(this,scope))syncSettings()
         else if(PhoneSync.enabled(this)){
+            AlertRegistrationJob.scheduleIfPending(this)
             networkState(SavedWebsite.connected(this))
             offerFirstRunCallSetup()
         }
@@ -864,7 +866,12 @@ class MainActivity : ComponentActivity() {
         }
         settingsOpen=true
         AlertDialog.Builder(this).setTitle("Settings · Sync")
-            .setMessage(SavedWebsite.coverage(this,owner)+"\n\nTurn on to download your permitted pages, chats and files and send pending changes. Keep the app open during the first download.\n\nOff uses saved copies. Turn on for incoming calls and new messages. Long-press a blank area to return here.")
+            .setNeutralButton("App info") { _, _ ->
+                runCatching { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:$packageName"))) }
+                    .onFailure { Toast.makeText(this, "Open Business OS in Android app settings.", Toast.LENGTH_LONG).show() }
+            }
+            .setMessage(SavedWebsite.coverage(this,owner)+"\n\n"+CallNotificationSettings.backgroundStatus(this)+"\n\nTurn on to download your permitted pages, chats and files and send pending changes. Keep the app open during the first download.\n\nOff uses saved copies. Turn on for incoming calls and new messages. Long-press a blank area to return here.")
             .setView(toggle)
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Save"){_,_->
@@ -879,11 +886,13 @@ class MainActivity : ComponentActivity() {
                 publishSyncState()
                 networkState(SavedWebsite.connected(this))
                 if(toggle.isChecked){
+                    AlertRegistrationJob.scheduleIfPending(this)
                     if(SavedWebsite.connected(this)){
                         SavedWebsite.visit(applicationContext,Uri.parse(web.url.orEmpty()),web.settings.userAgentString,true)
                         offerFirstRunCallSetup()
                     }else Toast.makeText(this,"Sync will start when connected.",Toast.LENGTH_LONG).show()
                 }else{
+                    AlertRegistrationJob.cancel(this)
                     IncomingRingService.stop()
                     getSystemService(android.app.NotificationManager::class.java).cancelAll()
                     Toast.makeText(this,"Sync off · Using saved copies",Toast.LENGTH_LONG).show()
@@ -1248,6 +1257,8 @@ class MainActivity : ComponentActivity() {
                 finishRegistration("", registration.deferred())
                 return
             }
+            // Persist the approved operation before the Activity or its page can disappear.
+            if (registration.operation == "subscribe") registration.queueRetry()
             FirebaseMessaging.getInstance().isAutoInitEnabled = true
             FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
                 if (!registration.current()) {
@@ -1267,30 +1278,7 @@ class MainActivity : ComponentActivity() {
                 }
                 Thread {
                     val result = runCatching {
-                        check(registration.current())
-                        val endpoint = URL(origin.toString() + "/api/whatsapp/calling/android-push")
-                        val connection = endpoint.openConnection() as HttpURLConnection
-                        try {
-                            connection.instanceFollowRedirects = false
-                            connection.connectTimeout = 15000
-                            connection.readTimeout = 15000
-                            connection.requestMethod = "POST"
-                            connection.doOutput = true
-                            connection.setRequestProperty("Origin", origin.toString())
-                            connection.setRequestProperty("Content-Type", "application/json")
-                            if (!cookie.isNullOrBlank()) connection.setRequestProperty("Cookie", cookie)
-                            connection.outputStream.use {
-                                it.write(JSONObject().put("action", registration.operation).put("token", token)
-                                    .toString().toByteArray(Charsets.UTF_8))
-                            }
-                            val status = connection.responseCode
-                            val input = if (status in 200..299) connection.inputStream else connection.errorStream
-                            val body = input?.bufferedReader()?.use { it.readText() }.orEmpty()
-                            val updates = connection.headerFields.entries
-                                .filter { it.key?.equals("Set-Cookie", true) == true }
-                                .flatMap { it.value }
-                            AndroidAlertRegistration.HttpReply(status, body, updates)
-                        } finally { connection.disconnect() }
+                        registration.post(token, cookie)
                     }
                     runOnUiThread {
                         if (isDestroyed || isFinishing || web.url != page.toString()) return@runOnUiThread

@@ -1,5 +1,6 @@
 package com.propulse.businessos.hybrid
 
+import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -22,6 +23,25 @@ internal object CallNotificationSettings {
             callChannelHighImportance = channel != null && channel.importance >= NotificationManager.IMPORTANCE_HIGH,
             callChannelSoundEnabled = channel?.sound != null,
         )
+    }
+
+    fun backgroundStatus(context: Context): String {
+        if (!PhoneSync.enabled(context)) return "Incoming calls and messages are paused while Sync is off."
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        val settings = status(context)
+        val checks = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= 28 && context.getSystemService(ActivityManager::class.java).isBackgroundRestricted)
+            checks.add("Android restricts background activity. Open App info and check Battery.")
+        if (settings.warning.isNotEmpty()) checks.add(settings.warning)
+        if (notifications.getNotificationChannel(BusinessMessagingService.MESSAGES)?.importance == NotificationManager.IMPORTANCE_NONE)
+            checks.add("Allow WhatsApp messages in Android notification settings.")
+        val registration = AndroidAlertRegistration(context, "notification_status").saved()
+        when {
+            registration.optBoolean("registrationPending") -> checks.add("Waiting to reconnect alerts.")
+            !registration.optBoolean("subscribed") -> checks.add("Enable call and message alerts in WhatsApp settings.")
+            checks.isEmpty() -> checks.add("Call and message alerts registered on this phone.")
+        }
+        return checks.joinToString("\n")
     }
 
     fun metadata(context: Context, result: JSONObject = JSONObject()): JSONObject {
