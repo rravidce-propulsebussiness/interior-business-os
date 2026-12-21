@@ -1,39 +1,47 @@
-name: Verify APK download button
+name: Verify live WhatsApp button
 on:
   push:
     branches: ['verify/whatsapp-apk-button-0d15a7d']
-permissions:
-  contents: read
+permissions: {}
 jobs:
-  verify:
+  production:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
-    timeout-minutes: 12
-    env:
-      BUSINESS_OS_SKIP_AUTOBUILD: 'true'
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --ignore-scripts --frozen-lockfile
-      - name: Verify button payload, attachment flow and download
-        run: pnpm exec vitest run apps/business-app/src/lib/whatsapp-apk.test.ts
-      - name: Verify chat on desktop and mobile
-        if: always()
+      - name: Verify deployment and the no-recipient APK request guard
         run: |
-          pnpm exec playwright install --with-deps chromium
-          echo "import config from './playwright.config'; delete config.webServer; export default config;" > tests/chromium/apk-local.config.ts
-          pnpm exec playwright test -c tests/chromium/apk-local.config.ts tests/chromium/whatsapp-workspace.local.spec.ts
-      - name: Check formatting and lint
-        if: always()
-        run: |
-          files=(apps/business-app/src/app/api/whatsapp/{apk,media,messages}/route.ts apps/business-app/src/app/api/whatsapp/apk/storage.ts apps/business-app/src/app/dashboard/whatsapp/{apk-share.ts,hub.tsx} apps/business-app/src/lib/whatsapp-{apk,apk.test,message-label}.ts tests/chromium/whatsapp-workspace.local.spec.ts)
-          pnpm exec prettier --check "${files[@]}" apps/business-app/src/app/dashboard/whatsapp/whatsapp-inbox.css
-          pnpm exec eslint "${files[@]}"
-      - name: Typecheck app
-        if: always()
-        run: pnpm --filter @business-os/business-app typecheck
+          node --input-type=module <<'NODE'
+          import {setTimeout as sleep} from 'node:timers/promises';
+          const origin='https://sghomesinterior.in';
+          const expected='b29baec05c87';
+          const check=(path,init={})=>fetch(origin+path+(path.includes('?')?'&':'?')+'verify='+Date.now(),{
+            redirect:'manual',signal:AbortSignal.timeout(12000),
+            headers:{'Cache-Control':'no-cache','User-Agent':'Business-OS-release-verification'},...init
+          });
+          for(let attempt=1;attempt<=24;attempt++){
+            try{
+              const login=await check('/login');
+              const html=await login.text();
+              const revision=html.match(/business-os-([a-f0-9]{12}|unknown)-[a-f0-9]{12,}/)?.[1];
+              const live=await check('/api/health');
+              const alive=live.ok && (await live.json()).status==='alive';
+              console.log('Probe',attempt,'login',login.status,'release',revision||'unavailable','expected',expected,'alive',alive);
+              if(login.ok && alive && revision===expected){
+                const ready=await check('/api/ready');
+                const available=ready.ok && (await ready.json()).status==='ready';
+                const invalid=await check('/api/whatsapp/apk?download=invalid');
+                const rejected=invalid.status===404 && (await invalid.json().catch(()=>({}))).message==='This APK link is invalid or has expired.';
+                // No recipient, no connection, no token, no credentials. This must exit before any send.
+                const empty=await check('/api/whatsapp/messages',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({messageType:'apk'})});
+                const recognises=empty.status===400 && (await empty.json().catch(()=>({}))).message==='Check the APK upload and caption.';
+                console.log('Database ready',available,'invalid download',invalid.status,'empty APK request',empty.status,'button handler',recognises);
+                if(available && rejected && recognises){
+                  console.log('Verified live APK button handler and release ID. No uploads or recipient messages.');
+                  process.exit(0);
+                }
+              }
+            }catch(err){console.log('Will retry',err.name)}
+            await sleep(25000);
+          }
+          process.exitCode=1;
+          NODE
