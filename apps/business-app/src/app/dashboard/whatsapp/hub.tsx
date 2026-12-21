@@ -1537,7 +1537,18 @@ function InboxPanel({
       setSelected(waId);
       setShowProfile(false);
     },
-    [cacheKey],
+    [
+      cacheKey,
+      setBody,
+      setQuoted,
+      setAttachment,
+      setRichForm,
+      setNotice,
+      setThread,
+      setContact,
+      setSelected,
+      setShowProfile,
+    ],
   );
   const lastReceiptRef = useRef('');
   const lastTypingRef = useRef(0);
