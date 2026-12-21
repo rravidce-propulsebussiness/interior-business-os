@@ -1060,11 +1060,11 @@ export function WhatsAppHub({
             connectionId={connectionId}
             refreshKey={contactRefresh}
             canManage={canManage}
-            onAddContact={() =>
+            onAddContact={(item) =>
               setContactModal({
-                name: '',
-                phone: '',
-                consentSource: 'Customer enquiry form',
+                name: item?.name ?? '',
+                phone: item ? '+' + item.phone : '',
+                consentSource: '',
                 confirmOptIn: true,
               })
             }
@@ -4973,6 +4973,91 @@ function AnalyticsPanel({
   );
 }
 
+type SavedPhone = { name: string; phone: string };
+function SyncedPhones({ pick }: { pick: (contact: SavedPhone) => void }) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const [rows, setRows] = useState<SavedPhone[]>([]);
+  const [status, setStatus] = useState('');
+  useEffect(() => {
+    if (!open) return;
+    const ctrl = new AbortController();
+    const delay = window.setTimeout(async () => {
+      setStatus('Searching…');
+      try {
+        const res = await fetch(
+          '/api/whatsapp/phonebook?q=' + encodeURIComponent(search),
+          { signal: ctrl.signal, cache: 'no-store' },
+        );
+        if (!res.ok) throw new Error();
+        const { contacts } = await res.json();
+        if (!Array.isArray(contacts)) throw new Error();
+        if (!ctrl.signal.aborted) {
+          setRows(contacts);
+          setStatus(
+            !contacts.length
+              ? 'No matches. Turn on Sync phone contacts in Android Settings → Sync.'
+              : contacts.length === 50
+                ? 'Showing 50 matches. Narrow your search for more.'
+                : '',
+          );
+        }
+      } catch {
+        if (!ctrl.signal.aborted) {
+          setRows([]);
+          setStatus('Could not load phone contacts.');
+        }
+      }
+    }, 250);
+    return () => {
+      window.clearTimeout(delay);
+      ctrl.abort();
+    };
+  }, [search, open]);
+  return (
+    <details
+      className="wa-pref mt-3"
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+    >
+      <summary>
+        My phone contacts<small>Private to your account</small>
+      </summary>
+      {open && (
+        <>
+          <input
+            className={field}
+            aria-label="Search phone contacts"
+            type="search"
+            placeholder="Name or number"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setRows([]);
+            }}
+          />
+          <p>
+            Saved phone numbers do not grant permission to send messages. Select
+            a customer to add their opt-in details.
+          </p>
+          <div className="max-h-64 overflow-y-auto">
+            {rows.map((item) => (
+              <button
+                type="button"
+                key={item.phone}
+                className="flex w-full flex-wrap items-center justify-between gap-2 border-b py-3 text-left"
+                onClick={() => pick(item)}
+              >
+                <strong className="break-all">{item.name}</strong>
+                <span>+{item.phone}</span>
+              </button>
+            ))}
+          </div>
+          {status && <p role="status">{status}</p>}
+        </>
+      )}
+    </details>
+  );
+}
 function ContactsPanel({
   connectionId,
   refreshKey,
@@ -4983,7 +5068,7 @@ function ContactsPanel({
   connectionId: string;
   refreshKey: number;
   canManage: boolean;
-  onAddContact: () => void;
+  onAddContact: (item?: SavedPhone) => void;
   onEditContact: (contact: Contact, resume?: boolean) => void;
 }) {
   const state = useWorkspaceRows('contacts', connectionId, refreshKey);
@@ -5031,12 +5116,13 @@ function ContactsPanel({
           <button
             className="wa-add-contact"
             type="button"
-            onClick={onAddContact}
+            onClick={() => onAddContact()}
           >
             <NavIcon kind="people" /> Add contact
           </button>
         </div>
       </div>
+      <SyncedPhones pick={onAddContact} />
       {state.error && (
         <p
           role="status"

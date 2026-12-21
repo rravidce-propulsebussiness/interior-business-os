@@ -1,15 +1,17 @@
 import { test, expect } from '@playwright/test';
 import { build } from 'esbuild';
 import { resolve } from 'node:path';
-test('mixed recording consent, synthetic audio capture, and private upload', async ({
-  page,
-}) => {
-  const app = resolve('apps/business-app');
-  const bundle = await build({
-    stdin: {
-      resolveDir: app,
-      loader: 'tsx',
-      contents: `
+for (const autoStart of [false, true])
+  test(
+    (autoStart ? 'prior written consent' : 'verbal confirmation') +
+      ' · mixed recording and private upload',
+    async ({ page }) => {
+      const app = resolve('apps/business-app');
+      const bundle = await build({
+        stdin: {
+          resolveDir: app,
+          loader: 'tsx',
+          contents: `
 import {createRoot} from 'react-dom/client';
 import {VoiceTools} from './src/app/dashboard/whatsapp/voice-tools';
 const ctx=new AudioContext();
@@ -20,48 +22,54 @@ function tone(freq){
 const mic=tone(330),remote=tone(660);
 createRoot(document.body).render(<VoiceTools line="demo" media={()=>({mic,remote,call:'testID'})} notify={text=>document.title=text}/>);
 `,
+        },
+        bundle: true,
+        jsx: 'automatic',
+        tsconfig: resolve(app, 'tsconfig.json'),
+        write: false,
+        define: { 'process.env.NODE_ENV': '"production"' },
+      });
+      let posts = 0;
+      await page.route('**/*', async (route) => {
+        const req = route.request();
+        if (req.isNavigationRequest())
+          return route.fulfill({
+            contentType: 'text/html',
+            body: '<body></body>',
+          });
+        if (req.method() === 'POST') {
+          posts++;
+          const b = req.postDataBuffer();
+          expect(b?.length).toBeGreaterThan(600);
+          expect(b?.subarray(0, 4).toString('hex')).toBe('1a45dfa3');
+          expect(req.headers()['x-voice-call']).toBe('testID');
+          expect(req.headers()['x-recording-consent']).toBe('confirmed');
+          return route.fulfill({ status: 201, json: { saved: true } });
+        }
+        return route.fulfill({
+          json: { record: true, assist: false, cloud: false, autoStart },
+        });
+      });
+      await page.goto('https://calls.test/');
+      await page.addScriptTag({ content: bundle.outputFiles[0]!.text });
+      if (!autoStart) {
+        const start = page.getByRole('button', { name: 'Record', exact: true });
+        page.once('dialog', (d) => d.dismiss());
+        await start.click();
+        expect(posts).toBe(0);
+        await expect(start).toBeVisible();
+        page.once('dialog', (d) => d.accept());
+        await start.click();
+      }
+      await expect(
+        page.getByText('Stop recording', { exact: false }),
+      ).toBeVisible();
+      await page.waitForTimeout(1500);
+      await page.getByText('Stop recording', { exact: false }).click();
+      await expect(page).toHaveTitle('Recording saved.');
+      expect(posts).toBe(1);
     },
-    bundle: true,
-    jsx: 'automatic',
-    tsconfig: resolve(app, 'tsconfig.json'),
-    write: false,
-    define: { 'process.env.NODE_ENV': '"production"' },
-  });
-  let posts = 0;
-  await page.route('**/*', async (route) => {
-    const req = route.request();
-    if (req.isNavigationRequest())
-      return route.fulfill({ contentType: 'text/html', body: '<body></body>' });
-    if (req.method() === 'POST') {
-      posts++;
-      const b = req.postDataBuffer();
-      expect(b?.length).toBeGreaterThan(600);
-      expect(b?.subarray(0, 4).toString('hex')).toBe('1a45dfa3');
-      expect(req.headers()['x-voice-call']).toBe('testID');
-      expect(req.headers()['x-recording-consent']).toBe('confirmed');
-      return route.fulfill({ status: 201, json: { saved: true } });
-    }
-    return route.fulfill({
-      json: { record: true, assist: false, cloud: false },
-    });
-  });
-  await page.goto('https://calls.test/');
-  await page.addScriptTag({ content: bundle.outputFiles[0]!.text });
-  const start = page.getByRole('button', { name: 'Record', exact: true });
-  page.once('dialog', (d) => d.dismiss());
-  await start.click();
-  expect(posts).toBe(0);
-  await expect(start).toBeVisible();
-  page.once('dialog', (d) => d.accept());
-  await start.click();
-  await expect(
-    page.getByText('Stop recording', { exact: false }),
-  ).toBeVisible();
-  await page.waitForTimeout(1500);
-  await page.getByText('Stop recording', { exact: false }).click();
-  await expect(page).toHaveTitle('Recording saved.');
-  expect(posts).toBe(1);
-});
+  );
 test('private suggestions, conversational audio and handoff over a simulated AI server and a local WebRTC sender', async ({
   page,
 }) => {

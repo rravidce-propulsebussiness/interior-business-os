@@ -102,10 +102,23 @@ function errorText(error: unknown) {
     ? error.message
     : 'WhatsApp calling could not complete the action.';
 }
+function callSdp(peer: RTCPeerConnection) {
+  const lines = (peer.localDescription?.sdp ?? '').split(/\r?\n/);
+  const preferRelay = lines.some(
+    (l) => l.startsWith('a=candidate:') && /\btyp relay(?:\s|$)/.test(l),
+  );
+  return lines
+    .filter(
+      (l) =>
+        !l.startsWith('a=candidate:') ||
+        (preferRelay ? /\btyp relay(?:\s|$)/ : /\btyp srflx(?:\s|$)/).test(l),
+    )
+    .join('\r\n');
+}
 async function waitForIce(peer: RTCPeerConnection) {
   const sdpHasUsableCandidate = () => {
     const sdp = peer.localDescription?.sdp ?? '';
-    return sdp.includes(' typ srflx ') || sdp.includes(' typ relay ');
+    return /^a=candidate:.*\btyp (srflx|relay)(?:\s|$)/m.test(sdp);
   };
   const error = () =>
     new Error(
@@ -120,8 +133,10 @@ async function waitForIce(peer: RTCPeerConnection) {
   await new Promise<void>((resolve, reject) => {
     let settled = false;
     let usableCandidateSeen = false;
+    let fallback: number | undefined;
     const cleanup = () => {
       window.clearTimeout(timeout);
+      window.clearTimeout(fallback);
       peer.removeEventListener('icegatheringstatechange', check);
       peer.removeEventListener('icecandidate', candidate);
     };
@@ -142,6 +157,8 @@ async function waitForIce(peer: RTCPeerConnection) {
       // A relay candidate is sufficient for Meta's non-trickle SDP. Do not
       // wait for blocked transports to time out on Android cellular networks.
       if (type === 'relay') finish();
+      else if (type === 'srflx' && !fallback)
+        fallback = window.setTimeout(finish, 1800);
     }
     peer.addEventListener('icegatheringstatechange', check);
     peer.addEventListener('icecandidate', candidate);
@@ -652,7 +669,7 @@ export function WhatsAppCalling({
           throw new Error('WebRTC network configuration is not available.');
         peer = new RTCPeerConnection({
           iceServers: ice.iceServers,
-          iceTransportPolicy: ice.relayConfigured === true ? 'relay' : 'all',
+          iceTransportPolicy: 'all',
         });
         if (!isCurrent()) {
           peer.close();
@@ -844,7 +861,7 @@ export function WhatsAppCalling({
         const result = await post({
           action: 'connect',
           waId,
-          sdp: peer.localDescription?.sdp,
+          sdp: callSdp(peer),
         });
         const callId = String(result.callId ?? '');
         if (attemptRef.current !== attempt) {
@@ -1137,7 +1154,7 @@ export function WhatsAppCalling({
         await release();
         return;
       }
-      const sdp = peer.localDescription?.sdp;
+      const sdp = callSdp(peer);
       if (!sdp)
         throw new Error('Could not prepare call audio. Please try again.');
       await post({ action: 'pre_accept', callId, sdp });

@@ -14558,6 +14558,10 @@ export interface Database {
         };
         Returns: string;
       };
+      whatsapp_phonebook: {
+        Args: { p_org: string; p_payload: Json };
+        Returns: Json;
+      };
       whatsapp_push_recipients: {
         Args: { p_org: string; p_line: string };
         Returns: string[];
@@ -14565,6 +14569,10 @@ export interface Database {
       whatsapp_realtime_allowed: {
         Args: { p_organization_id: string };
         Returns: boolean;
+      };
+      whatsapp_recording_policy: {
+        Args: { p_org: string; p_line: string; p_options: Json };
+        Returns: Json;
       };
       whatsapp_window_open: {
         Args: {
