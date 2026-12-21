@@ -38,8 +38,14 @@ internal object CallNotificationSettings {
             if (!settings.callChannelSoundEnabled) checks.add("Choose a sound for Incoming WhatsApp calls.")
             if (!settings.fullScreenAllowed) checks.add("Allow full-screen notifications for lock-screen calls.")
         }
-        if (notifications.getNotificationChannel(BusinessMessagingService.MESSAGES)?.importance == NotificationManager.IMPORTANCE_NONE)
-            checks.add("Allow WhatsApp messages in Android notification settings.")
+        val messages = notifications.getNotificationChannel(BusinessMessagingService.MESSAGES)
+        when {
+            messages == null || messages.importance == NotificationManager.IMPORTANCE_NONE ->
+                checks.add("Allow WhatsApp messages in Android notification settings.")
+            messages.importance < NotificationManager.IMPORTANCE_HIGH ->
+                checks.add("Allow pop-ups for WhatsApp messages in Android settings.")
+            messages.sound == null -> checks.add("Choose a sound for WhatsApp messages.")
+        }
         val registration = AndroidAlertRegistration(context, "notification_status").saved()
         when {
             registration.optBoolean("registrationPending") -> checks.add("Waiting to reconnect alerts.")
@@ -55,7 +61,7 @@ internal object CallNotificationSettings {
         }
         if (alerts.getString("last_message_owner", null) == LocalWork.digest(ChatFiles.scope(context))) {
             val time = alerts.getLong("last_message_received", 0L)
-            if (time > 0) checks.add("Last message alert received " +
+            if (time > 0) checks.add("Last in-app message alert received " +
                 android.text.format.DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(),
                     android.text.format.DateUtils.SECOND_IN_MILLIS))
         }
@@ -70,6 +76,18 @@ internal object CallNotificationSettings {
             .put("callChannelSoundEnabled", current.callChannelSoundEnabled)
             .put("warning", current.warning)
             .put("notificationSettingsLabel", current.settingsLabel)
+    }
+
+    fun openMessages(activity: ComponentActivity) {
+        val manager = activity.getSystemService(NotificationManager::class.java)
+        val target = if (manager.areNotificationsEnabled()) {
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, BusinessMessagingService.MESSAGES)
+        } else appSettings(activity)
+        runCatching { activity.startActivity(target) }.onFailure {
+            runCatching { activity.startActivity(appSettings(activity)) }
+        }
     }
 
     fun open(activity: ComponentActivity): Boolean {

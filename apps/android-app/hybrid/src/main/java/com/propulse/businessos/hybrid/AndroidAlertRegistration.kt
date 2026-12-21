@@ -167,6 +167,23 @@ internal class AndroidAlertRegistration(
     }
 
     companion object {
+        internal fun mayResume(context: Context, owner: String): Boolean {
+            if (owner.isBlank() || ChatFiles.scope(context) != owner) return false
+            val prefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
+            return (prefs.getBoolean("enabled", false) &&
+                prefs.getString("registered_scope", null) == owner) ||
+                prefs.getString("resume_scope", null) == owner || hasPending(context)
+        }
+
+        internal fun resumeAfterSync(context: Context, owner: String): Boolean {
+            val prefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
+            if (!PhoneSync.enabled(context, owner) || owner != ChatFiles.scope(context) ||
+                prefs.getString("resume_scope", null) != owner) return false
+            prefs.edit().remove("resume_scope").apply()
+            AndroidAlertRegistration(context, "notification_enable").queueRetry()
+            return hasPending(context)
+        }
+
         /** A refreshed token is not consent. Only recover this session's prior subscription. */
         fun tokenChanged(context: Context, token: String) {
             val prefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)

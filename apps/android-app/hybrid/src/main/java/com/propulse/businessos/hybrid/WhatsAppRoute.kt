@@ -17,6 +17,24 @@ internal object WhatsAppRoute {
             }.build().toString()
     }
 
+    /** Consume the chat hint once, including on a reused ACTION_MAIN intent.
+     * Rebuild the path from validated identifiers rather than loading raw extras. */
+    fun takeMessage(intent: Intent): String? {
+        val target = BusinessMessagingService.safeNotificationPath(
+            intent.getStringExtra("notification_path")) ?: return null
+        val uri = Uri.parse(target)
+        if (uri.getQueryParameter("tab") != "chats") return null
+        intent.removeExtra("notification_path")
+        // A notification may select only its inbox and optional contact. Never
+        // propagate redirects or ambiguous, repeated selectors to the WebView.
+        val allowed = setOf("tab", "connectionId", "waId", "contactId")
+        if (uri.fragment != null || uri.queryParameterNames.any {
+                it !in allowed || uri.getQueryParameters(it).size != 1
+            }) return null
+        return path(uri.getQueryParameter("connectionId").orEmpty(),
+            uri.getQueryParameter("waId").orEmpty(), uri.getQueryParameter("contactId").orEmpty())
+    }
+
     fun open(context: Context, connection: String, recipient: String = "", contactId: String = ""): Intent? {
         val target = path(connection, recipient, contactId) ?: return null
         return Intent(context, MainActivity::class.java)
