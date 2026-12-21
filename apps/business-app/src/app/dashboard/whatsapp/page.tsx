@@ -1,4 +1,5 @@
-import { automationServices } from '../automations/service';
+import { whatsappContext } from '@/lib/whatsapp-cloud';
+import { RoleLines } from './role-lines';
 import { WhatsAppSetup } from './setup';
 import { WhatsAppHub } from './hub';
 import { WhatsAppTestSender } from './test-sender';
@@ -17,7 +18,7 @@ export default async function WhatsAppPage({
   }>;
 }) {
   const query = await searchParams;
-  const services = await automationServices('automation.view', true);
+  const services = await whatsappContext('automation.view');
   const [{ data: workspace }, { data, error }, canUseMetaTestSender] =
     await Promise.all([
       services.client
@@ -46,7 +47,7 @@ export default async function WhatsAppPage({
     process.env.META_GRAPH_API_VERSION,
   );
   const connections = error ? [] : (data ?? []);
-  const settingsPanel = (
+  const settingsPanel = services.access.manager ? (
     <div className="space-y-5">
       <WhatsAppSetup
         key={services.context.organizationId}
@@ -56,9 +57,7 @@ export default async function WhatsAppPage({
         appId={process.env.META_APP_ID ?? ''}
         configurationId={process.env.META_EMBEDDED_SIGNUP_CONFIG_ID ?? ''}
         graphApiVersion={process.env.META_GRAPH_API_VERSION ?? ''}
-        canManage={services.context.grants.some(
-          (grant) => grant.permission === 'automation.manage',
-        )}
+        canManage
         initialMessage={
           error ? 'WhatsApp connection status is temporarily unavailable.' : ''
         }
@@ -75,23 +74,40 @@ export default async function WhatsAppPage({
             lastConnectedAt: connection.last_connected_at,
           }))}
       />
+      <RoleLines
+        org={services.organizationId}
+        roles={services.access.roles ?? []}
+        lines={connections
+          .filter((c) => c.status === 'connected')
+          .map((c) => ({
+            id: c.id,
+            phone: c.display_phone_number || c.phone_number_id,
+          }))}
+      />
       {canUseMetaTestSender && (
-        <WhatsAppTestSender
-          configured={Boolean(
-            process.env.WHATSAPP_TEST_PHONE_NUMBER_ID &&
-            process.env.WHATSAPP_TEST_ACCESS_TOKEN &&
-            process.env.WHATSAPP_TEST_RECIPIENTS &&
-            process.env.META_GRAPH_API_VERSION,
-          )}
-        />
+        <details className="wa-pref">
+          <summary>Developer tools</summary>
+          <WhatsAppTestSender
+            configured={Boolean(
+              process.env.WHATSAPP_TEST_PHONE_NUMBER_ID &&
+              process.env.WHATSAPP_TEST_ACCESS_TOKEN &&
+              process.env.WHATSAPP_TEST_RECIPIENTS &&
+              process.env.META_GRAPH_API_VERSION,
+            )}
+          />
+        </details>
       )}
     </div>
-  );
+  ) : null;
 
   return (
     <main id="main-content" tabIndex={-1}>
       <WhatsAppHub
-        key={services.context.organizationId}
+        key={
+          services.organizationId +
+          services.userId +
+          (services.access.line ?? connections.map((c) => c.id).join())
+        }
         cacheScope={JSON.stringify([
           services.context.organizationId,
           services.context.userId,
@@ -115,9 +131,8 @@ export default async function WhatsAppPage({
                 ? 'automations'
                 : 'inbox'
         }
-        canManage={services.context.grants.some(
-          (grant) => grant.permission === 'automation.manage',
-        )}
+        canManage
+        canManageAccounts={services.access.manager}
         settingsPanel={settingsPanel}
         connections={connections.map((connection) => ({
           id: connection.id,

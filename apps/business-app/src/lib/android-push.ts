@@ -25,14 +25,17 @@ export async function sendAndroidPush(event: AndroidEvent) {
     .gte('updated_at', cutoff)
     .limit(500);
   if (devices.error || !devices.data?.length) return 0;
-  const memberships = await database
-    .from('organization_memberships')
-    .select('user_id')
-    .eq('organization_id', event.organizationId)
-    .eq('status', 'active')
-    .in('user_id', [...new Set(devices.data.map((device) => device.user_id))]);
-  if (memberships.error) return 0;
-  const active = new Set(memberships.data.map((member) => member.user_id));
+  const p_org = event.organizationId;
+  const p_line = new URL(
+    event.url,
+    'https://business.invalid',
+  ).searchParams.get('connectionId');
+  if (!p_line) return 0;
+  const recipients = await database.rpc('whatsapp_push_recipients', {
+    p_org,
+    p_line,
+  });
+  const active = new Set(recipients.data ?? []);
   const accessToken = await androidPushAccessToken(config);
   const kind =
     event.tag === 'stop'

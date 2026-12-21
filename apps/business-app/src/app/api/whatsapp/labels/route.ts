@@ -49,8 +49,11 @@ function failureResponse(error: unknown) {
 /** Labels for the organization, with each contact's labels for one number. */
 export async function GET(request: Request) {
   try {
-    const { organizationId } = await whatsappContext('automation.view');
     const connectionId = new URL(request.url).searchParams.get('connectionId');
+    const { organizationId } = await whatsappContext(
+      'automation.view',
+      connectionId,
+    );
     const database = createOwnerProvisioningDatabase();
     const labels = await database
       .from('whatsapp_labels')
@@ -97,7 +100,9 @@ export async function POST(request: Request) {
         { message: 'Check the label name (up to 40 characters).' },
         { status: 400, headers: privateHeaders },
       );
-    const { organizationId } = await whatsappContext('automation.manage');
+    const { organizationId, client } = await whatsappContext(
+      'contactId' in input.data ? 'automation.manage' : 'accounts',
+    );
     const database = createOwnerProvisioningDatabase();
     const data = input.data;
     if (data.action === 'create') {
@@ -126,6 +131,13 @@ export async function POST(request: Request) {
       if (removed.error) throw new Error('LABEL_DELETE_FAILED');
       return Response.json({ deleted: true }, { headers: privateHeaders });
     }
+    const contact = await client
+      .from('whatsapp_contacts')
+      .select('id')
+      .eq('organization_id', organizationId)
+      .eq('id', data.contactId)
+      .maybeSingle();
+    if (!contact.data) throw new DomainError('FORBIDDEN');
     if (data.on) {
       // Composite foreign keys reject a contact or label from another workspace.
       const added = await database.from('whatsapp_contact_labels').upsert(

@@ -14,17 +14,22 @@ test.beforeAll(async () => {
       contents: `
         import { createRoot } from 'react-dom/client';
         import { OwnerShell } from './src/app/dashboard/owner-shell';
+        import {RoleLines} from './src/app/dashboard/whatsapp/role-lines';
         import { WhatsAppHub } from './src/app/dashboard/whatsapp/hub';
         const navigation = [
           { href: '/dashboard', label: 'Dashboard', icon: 'dashboard' },
           { href: '/dashboard/whatsapp', label: 'WhatsApp', icon: 'message' }
         ];
+        const manager=location.search!=='?staff';
+        const lines=[{id:'test', phone:'+123456789', name:'Example', status:'connected'},{id:'second', phone:'+198765432', name:'Other', status:'connected'}];
         createRoot(document.body).render(
           <OwnerShell companyName="Example" accountLabel="Owner" accountEmail=""
             navigation={navigation} currentHref="/dashboard/whatsapp" search="">
             <main id="main-content">
               <WhatsAppHub cacheScope="test" canManage
-                connections={[{id:'test', phone:'+123456789', name:'Example', status:'connected'}]} />
+                canManageAccounts={manager}
+                settingsPanel={manager?<><button>Connect account</button><RoleLines org="company" roles={[{id:'sales',name:'Sales',line:null}]} lines={lines}/></>:null}
+                connections={manager?lines:lines.slice(0,1)} />
             </main>
           </OwnerShell>
         );
@@ -43,13 +48,13 @@ test.beforeAll(async () => {
           builder.onResolve(
             {
               filter:
-                /^(@business-os\/auth\/actions|@\/lib\/realtime-refresh|next\/link|\.\/lead-brochure-automation)$/,
+                /^(@business-os\/auth\/actions|@\/lib\/realtime-refresh|next\/navigation|next\/link|\.\/lead-brochure-automation)$/,
             },
             ({ path }) => ({ path, namespace: 'mock' }),
           );
           builder.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({
             contents:
-              "export const LeadBrochureAutomationPanel=()=>null, signOut=()=>{}, useRealtimeRefresh=()=>{}; export default 'a';",
+              "export const useRouter=()=>({refresh(){}}), LeadBrochureAutomationPanel=()=>null, signOut=()=>{}, useRealtimeRefresh=()=>{}; export default 'a';",
           }));
         },
       },
@@ -59,7 +64,7 @@ test.beforeAll(async () => {
   css = bundle.outputFiles.find((file) => file.path.endsWith('.css'))!.text;
 });
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page }, info) => {
   const rows = Array.from({ length: 24 }, (_, i) => ({
     id: String(i),
     name: 'Customer ' + i,
@@ -106,7 +111,9 @@ test.beforeEach(async ({ page }) => {
       },
     });
   });
-  await page.goto('/dashboard/whatsapp');
+  await page.goto(
+    '/dashboard/whatsapp' + (info.title.startsWith('staff') ? '?staff' : ''),
+  );
   await page.addStyleTag({
     content:
       '*,*::before,*::after{box-sizing:border-box}body,h3,p{margin:0;font-family:Arial,sans-serif}.sr-only,.hidden{display:none}.flex{display:flex}.relative{position:relative}' +
@@ -201,4 +208,46 @@ test('filters recover, menus dismiss and quotes stay with the selected customer'
   await expect(quote).toBeHidden();
   await chats.first().click();
   await expect(quote).toContainText('A sample question');
+});
+
+test('owner can switch lines and save one number for a role', async ({
+  page,
+}) => {
+  await page
+    .getByRole('button', { name: 'Switch account', exact: true })
+    .click();
+  const picker = page.getByRole('dialog', { name: 'Switch account' });
+  await expect(picker).toBeVisible();
+  await picker.getByText('Other').click();
+  await expect(page.locator('.wa-business-name')).toContainText('Other');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByText('Team access', { exact: false }).first().click();
+  await page.getByLabel('Sales').selectOption('second');
+  await page.route('**/api/whatsapp/access', async (route) => {
+    expect(route.request().postDataJSON()).toEqual({
+      org: 'company',
+      role: 'sales',
+      line: 'second',
+    });
+    await route.fulfill({ json: { saved: true } });
+  });
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  expect(
+    await page
+      .locator('.wa-preferences')
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+});
+test('staff have no account switch, signup, team access or SIP controls', async ({
+  page,
+}) => {
+  await expect(page.locator('.wa-shared-line')).toHaveText('+123456789');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByText('Shared inbox')).toBeVisible();
+  await expect(
+    page.getByText(
+      /Switch account|Connect account|Team access|SIP password|Other/,
+    ),
+  ).toHaveCount(0);
 });

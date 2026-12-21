@@ -69,8 +69,10 @@ export async function POST(request: Request) {
         { status: 415, headers: privateHeaders },
       );
 
-    const { organizationId, userId } =
-      await whatsappContext('automation.manage');
+    const { organizationId, userId } = await whatsappContext(
+      'automation.manage',
+      connectionId ?? null,
+    );
     const expected = request.headers.get('X-Workspace-Scope');
     if (expected !== null && expected !== userId + ':' + organizationId)
       return Response.json(
@@ -146,7 +148,10 @@ export async function GET(request: Request) {
         headers: privateHeaders,
       });
 
-    const { organizationId } = await whatsappContext('automation.view');
+    const { organizationId } = await whatsappContext(
+      'automation.manage',
+      connectionId ?? null,
+    );
     const connection = await getConnection(organizationId, connectionId);
     const media = await graphRequest<{ url?: string; mime_type?: string }>(
       mediaId,

@@ -22,9 +22,12 @@ const createTemplateSchema = z
 
 export async function GET(request: Request) {
   try {
-    const { organizationId } = await whatsappContext('automation.view');
     const connectionId =
       new URL(request.url).searchParams.get('connectionId') ?? undefined;
+    const { organizationId } = await whatsappContext(
+      'automation.manage',
+      connectionId ?? null,
+    );
     const connection = await getConnection(organizationId, connectionId);
     const result = await graphRequest<{
       data?: Array<{
@@ -73,7 +76,10 @@ export async function POST(request: Request) {
         { message: 'Enter a valid WhatsApp template.' },
         { status: 400, headers: privateHeaders },
       );
-    const { organizationId } = await whatsappContext();
+    const { organizationId } = await whatsappContext(
+      'accounts',
+      body.data.connectionId ?? null,
+    );
     const connection = await getConnection(
       organizationId,
       body.data.connectionId,

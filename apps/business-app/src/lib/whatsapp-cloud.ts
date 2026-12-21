@@ -1,4 +1,5 @@
 import 'server-only';
+import { whatsappAccess } from './whatsapp-access';
 
 import { createDecipheriv } from 'node:crypto';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
@@ -10,14 +11,26 @@ export const privateHeaders = {
   'Cache-Control': 'private, no-store',
 };
 
-export async function whatsappContext(permission = 'automation.manage') {
+export async function whatsappContext(
+  permission = 'automation.manage',
+  requestedLine?: string | null,
+) {
   const context = await activeOrganization();
   if (!context) throw new DomainError('FORBIDDEN');
-  const { authorization, client } = await serverServices();
-  await authorization.requirePermission(context.organizationId, permission);
+  const { client } = await serverServices();
+  const access = await whatsappAccess(context.organizationId);
+  if (
+    !access.manager &&
+    (!access.line ||
+      permission === 'accounts' ||
+      (requestedLine !== undefined && requestedLine !== access.line))
+  )
+    throw new DomainError('FORBIDDEN');
   return {
     organizationId: context.organizationId,
     userId: context.userId,
+    context,
+    access,
     client,
   };
 }

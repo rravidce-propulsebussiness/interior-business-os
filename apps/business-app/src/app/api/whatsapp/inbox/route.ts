@@ -1,4 +1,4 @@
-import { automationServices } from '@/app/dashboard/automations/service';
+import { whatsappContext } from '@/lib/whatsapp-cloud';
 import { createOwnerProvisioningDatabase } from '@business-os/database/server';
 import { privateHeaders, validSameOrigin } from '@/lib/whatsapp-cloud';
 import { DomainError, safeFailure } from '@business-os/shared';
@@ -21,7 +21,7 @@ export async function GET(request: Request) {
       .min(1)
       .max(10000)
       .parse(url.searchParams.get('page') ?? '1');
-    const services = await automationServices('automation.view');
+    const services = await whatsappContext('automation.view');
     const result = await services.client.rpc('whatsapp_workspace_read', {
       p_organization_id: services.context.organizationId,
       p_section: section,
@@ -110,7 +110,7 @@ export async function POST(request: Request) {
       );
     const raw = await request.json().catch(() => null);
     const addContact = addContactSchema.safeParse(raw);
-    const services = await automationServices('automation.manage');
+    const services = await whatsappContext('automation.manage');
     if (addContact.success) {
       const result = await services.client.rpc('whatsapp_contact_create', {
         p_organization_id: services.context.organizationId,

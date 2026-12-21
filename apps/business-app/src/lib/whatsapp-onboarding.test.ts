@@ -3,12 +3,16 @@ import { DomainError } from '@business-os/shared';
 
 const mocks = vi.hoisted(() => ({
   activeOrganization: vi.fn(),
+  manager: vi.fn(),
   requirePermission: vi.fn(),
   rpc: vi.fn(),
   graphRequest: vi.fn(),
   fetch: vi.fn(),
 }));
 
+vi.mock('@/lib/whatsapp-access', () => ({
+  requireWhatsAppManager: mocks.manager,
+}));
 vi.mock('@business-os/auth/server', () => ({
   activeOrganization: mocks.activeOrganization,
   serverServices: async () => ({
@@ -69,6 +73,11 @@ describe('customer WhatsApp onboarding', () => {
     vi.unstubAllEnvs();
   });
 
+  it('blocks non-owners before exchanging signup credentials', async () => {
+    mocks.manager.mockRejectedValueOnce(new DomainError('FORBIDDEN'));
+    expect((await POST(request())).status).toBe(403);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
   it('saves only to the initiating company and encrypts its own Meta token', async () => {
     const response = await POST(request());
     expect(response.status).toBe(200);

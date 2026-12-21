@@ -145,7 +145,10 @@ export async function POST(request: Request) {
           { message: 'Check the details and try again.' },
           { status: 400, headers: privateHeaders },
         );
-      const { organizationId, client } = await whatsappContext();
+      const { organizationId, client } = await whatsappContext(
+        'automation.manage',
+        rich.data.connectionId ?? null,
+      );
       const connection = await getConnection(
         organizationId,
         rich.data.connectionId,
@@ -204,7 +207,10 @@ export async function POST(request: Request) {
         { message: 'Enter a valid recipient and approved template.' },
         { status: 400, headers: privateHeaders },
       );
-    const { organizationId, client, userId } = await whatsappContext();
+    const { organizationId, client, userId } = await whatsappContext(
+      'automation.manage',
+      parsed.data.connectionId ?? null,
+    );
     const expected = request.headers.get('X-Workspace-Scope');
     if (expected !== null && expected !== userId + ':' + organizationId)
       return Response.json({}, { status: 403, headers: privateHeaders });

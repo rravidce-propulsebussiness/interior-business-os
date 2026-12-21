@@ -323,42 +323,17 @@ export function WhatsAppSetup({
   }
 
   return (
-    <section className="space-y-5 rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-semibold">
-            WhatsApp for {workspaceName}
-          </h2>
-          <p className="mt-1 text-sm text-neutral-600">
-            Connect your company’s own WhatsApp account through ProPulse
-            Business OS. Messages, contacts and automations belong to this
-            workspace.
-          </p>
-        </div>
-        <button
-          type="button"
-          className={inputClass}
-          onClick={connect}
-          disabled={!configured || !sdkReady || !canManage || busy}
-        >
-          {busy ? 'Connecting…' : 'Connect WhatsApp with Meta'}
-        </button>
-      </div>
-
-      {canManage && (
-        <ol className="list-decimal space-y-1 pl-5 text-sm text-neutral-600">
-          <li>Continue with the Facebook account that manages your company.</li>
-          <li>
-            Verify your phone number and select your own business assets in
-            Meta.
-          </li>
-          <li>
-            Return here to finish phone registration if needed, then check
-            billing and send a test message.
-          </li>
-        </ol>
-      )}
-
+    <section className="wa-accounts">
+      <button
+        className="wa-connect"
+        type="button"
+        disabled={!configured || !sdkReady || !canManage || busy}
+        onClick={connect}
+      >
+        <span aria-hidden="true">＋</span>
+        {busy ? 'Connecting…' : 'Connect account'}
+      </button>
+      <small>Use Meta to add a WhatsApp number to {workspaceName}.</small>
       {!configured && (
         <p
           role="status"
@@ -372,170 +347,164 @@ export function WhatsAppSetup({
           Loading Meta’s secure signup…
         </p>
       )}
-      {!canManage && (
-        <p role="status" className="text-sm text-neutral-600">
-          Ask a workspace owner or administrator with automation management
-          access to connect WhatsApp.
-        </p>
-      )}
       {message && (
         <p role="status" className="text-sm text-neutral-700">
           {message}
         </p>
       )}
 
-      <div className="space-y-3">
-        {connections.length === 0 && (
-          <p className="rounded-lg border border-dashed p-5 text-sm text-neutral-600">
-            No WhatsApp Business Account is connected to this workspace.
-          </p>
-        )}
-        {connections.map((connection) => (
-          <article
-            key={connection.id}
-            className="space-y-3 rounded-xl border p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div>
-                <h3 className="font-semibold">
-                  {connection.businessName ||
-                    connection.verifiedName ||
-                    'WhatsApp Business Account'}
-                </h3>
-                <p className="text-sm text-neutral-600">
-                  {connection.displayPhoneNumber || connection.phoneNumberId} ·{' '}
-                  {connection.status}
-                </p>
-                <p className="text-xs text-neutral-500">
-                  WABA {connection.wabaId}
-                </p>
-                <p className="mt-2 text-xs text-neutral-500">
-                  Connected{' '}
-                  {new Date(connection.lastConnectedAt).toLocaleDateString()}
-                </p>
-              </div>
-              {canManage && connection.status === 'connected' && (
-                <div className="flex flex-wrap gap-2">
-                  <a
-                    className="rounded-lg border border-neutral-300 px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
-                    href="https://business.facebook.com/latest/billing_hub/accounts"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Billing &amp; payments in Meta ↗
-                  </a>
-                  <button
-                    type="button"
-                    className="rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-800 hover:bg-rose-50"
-                    onClick={() => setDisconnectingId(connection.id)}
-                    disabled={disconnectBusy}
-                  >
-                    Disconnect
-                  </button>
-                </div>
-              )}
-            </div>
-            {canManage && connection.status === 'connected' && (
-              <div className="space-y-3 rounded-lg border border-neutral-200 bg-neutral-50 p-3">
-                <label
-                  htmlFor={`whatsapp-register-pin-${connection.id}`}
-                  className="block text-sm font-semibold text-neutral-800"
-                >
-                  WhatsApp two-step verification PIN
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  <input
-                    id={`whatsapp-register-pin-${connection.id}`}
-                    type="password"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    maxLength={6}
-                    pattern="[0-9]{6}"
-                    value={registrationPins[connection.id] ?? ''}
-                    onChange={(event) =>
-                      setRegistrationPins((current) => ({
-                        ...current,
-                        [connection.id]: event.target.value
-                          .replace(/\D/g, '')
-                          .slice(0, 6),
-                      }))
-                    }
-                    className={inputClass}
-                    placeholder="6-digit PIN"
-                    aria-describedby={`whatsapp-register-help-${connection.id}`}
-                    disabled={registrationBusyId === connection.id}
-                  />
-                  <button
-                    type="button"
-                    className="rounded-lg bg-[#88352B] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
-                    onClick={() => void registerPhone(connection.id)}
-                    disabled={!canManage || registrationBusyId !== null}
-                  >
-                    {registrationBusyId === connection.id
-                      ? 'Registering…'
-                      : 'Register phone with Meta'}
-                  </button>
-                </div>
-                <p
-                  id={`whatsapp-register-help-${connection.id}`}
-                  className="text-xs leading-5 text-neutral-600"
-                >
-                  Meta requires a six-digit two-step verification PIN to
-                  register a phone for Cloud API messaging. The PIN is sent to
-                  Meta for this request and is not saved by Business OS. If the
-                  display name is In Review in Meta, wait for approval before
-                  registering.
-                </p>
-                {registrationMessages[connection.id] && (
-                  <p role="status" className="text-sm text-neutral-700">
-                    {registrationMessages[connection.id]}
+      {connections.length > 0 && (
+        <details className="wa-pref">
+          <summary>
+            Manage numbers <small>Billing, registration and disconnect</small>
+          </summary>
+          {connections.length === 0 && (
+            <p className="rounded-lg border border-dashed p-5 text-sm text-neutral-600">
+              No WhatsApp Business Account is connected to this workspace.
+            </p>
+          )}
+          {connections.map((connection) => (
+            <details
+              key={connection.id}
+              className="space-y-3 rounded-xl border p-4"
+            >
+              <summary>
+                {connection.displayPhoneNumber || connection.phoneNumberId}
+              </summary>
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="font-semibold">
+                    {connection.businessName ||
+                      connection.verifiedName ||
+                      'WhatsApp Business Account'}
+                  </h3>
+                  <p className="text-sm text-neutral-600">
+                    {connection.displayPhoneNumber || connection.phoneNumberId}{' '}
+                    · {connection.status}
                   </p>
+                  <p className="text-xs text-neutral-500">
+                    WABA {connection.wabaId}
+                  </p>
+                  <p className="mt-2 text-xs text-neutral-500">
+                    Connected{' '}
+                    {new Date(connection.lastConnectedAt).toLocaleDateString()}
+                  </p>
+                </div>
+                {canManage && connection.status === 'connected' && (
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      className="rounded-lg border border-neutral-300 px-3 py-2 text-sm font-semibold text-neutral-800 hover:bg-neutral-50"
+                      href="https://business.facebook.com/latest/billing_hub/accounts"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Billing &amp; payments in Meta ↗
+                    </a>
+                    <button
+                      type="button"
+                      className="rounded-lg border border-rose-200 px-3 py-2 text-sm font-semibold text-rose-800 hover:bg-rose-50"
+                      onClick={() => setDisconnectingId(connection.id)}
+                      disabled={disconnectBusy}
+                    >
+                      Disconnect
+                    </button>
+                  </div>
                 )}
               </div>
-            )}
-            {disconnectingId === connection.id && (
-              <div
-                role="group"
-                aria-label={`Confirm disconnect for ${connection.displayPhoneNumber || connection.phoneNumberId}`}
-                className="space-y-3 rounded-lg border border-rose-200 bg-rose-50 p-3"
-              >
-                <p className="text-sm text-rose-950">
-                  This stops Business OS from using the saved Meta connection.
-                  Existing WhatsApp messages and contacts stay in this
-                  workspace. To revoke Propulse’s access from Meta completely,
-                  remove the integration in Meta Business Settings.
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold"
-                    onClick={() => setDisconnectingId(null)}
-                    disabled={disconnectBusy}
+              {canManage && connection.status === 'connected' && (
+                <div className="space-y-3 rounded-lg border border-neutral-200 bg-neutral-50 p-3">
+                  <label
+                    htmlFor={`whatsapp-register-pin-${connection.id}`}
+                    className="block text-sm font-semibold text-neutral-800"
                   >
-                    Keep connected
-                  </button>
-                  <button
-                    type="button"
-                    className="rounded-lg bg-rose-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
-                    onClick={() => void disconnect(connection.id)}
-                    disabled={disconnectBusy}
+                    WhatsApp two-step verification PIN
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      id={`whatsapp-register-pin-${connection.id}`}
+                      type="password"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      maxLength={6}
+                      pattern="[0-9]{6}"
+                      value={registrationPins[connection.id] ?? ''}
+                      onChange={(event) =>
+                        setRegistrationPins((current) => ({
+                          ...current,
+                          [connection.id]: event.target.value
+                            .replace(/\D/g, '')
+                            .slice(0, 6),
+                        }))
+                      }
+                      className={inputClass}
+                      placeholder="6-digit PIN"
+                      aria-describedby={`whatsapp-register-help-${connection.id}`}
+                      disabled={registrationBusyId === connection.id}
+                    />
+                    <button
+                      type="button"
+                      className="rounded-lg bg-[#88352B] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                      onClick={() => void registerPhone(connection.id)}
+                      disabled={!canManage || registrationBusyId !== null}
+                    >
+                      {registrationBusyId === connection.id
+                        ? 'Registering…'
+                        : 'Register phone with Meta'}
+                    </button>
+                  </div>
+                  <p
+                    id={`whatsapp-register-help-${connection.id}`}
+                    className="text-xs leading-5 text-neutral-600"
                   >
-                    {disconnectBusy ? 'Disconnecting…' : 'Confirm disconnect'}
-                  </button>
+                    Meta requires a six-digit two-step verification PIN to
+                    register a phone for Cloud API messaging. The PIN is sent to
+                    Meta for this request and is not saved by Business OS. If
+                    the display name is In Review in Meta, wait for approval
+                    before registering.
+                  </p>
+                  {registrationMessages[connection.id] && (
+                    <p role="status" className="text-sm text-neutral-700">
+                      {registrationMessages[connection.id]}
+                    </p>
+                  )}
                 </div>
-              </div>
-            )}
-          </article>
-        ))}
-      </div>
-
-      <p className="text-xs leading-5 text-neutral-500">
-        Meta handles authentication and asset selection. Business OS never asks
-        for a Facebook password or SMS verification code. The registration PIN
-        is sent to Meta for the phone activation request and is not stored. The
-        billing link opens Meta so you can add or manage the payment method or
-        funding options available to your account.
-      </p>
+              )}
+              {disconnectingId === connection.id && (
+                <div
+                  role="group"
+                  aria-label={`Confirm disconnect for ${connection.displayPhoneNumber || connection.phoneNumberId}`}
+                  className="space-y-3 rounded-lg border border-rose-200 bg-rose-50 p-3"
+                >
+                  <p className="text-sm text-rose-950">
+                    This stops Business OS from using the saved Meta connection.
+                    Existing WhatsApp messages and contacts stay in this
+                    workspace. To revoke Propulse’s access from Meta completely,
+                    remove the integration in Meta Business Settings.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      className="rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm font-semibold"
+                      onClick={() => setDisconnectingId(null)}
+                      disabled={disconnectBusy}
+                    >
+                      Keep connected
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded-lg bg-rose-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                      onClick={() => void disconnect(connection.id)}
+                      disabled={disconnectBusy}
+                    >
+                      {disconnectBusy ? 'Disconnecting…' : 'Confirm disconnect'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </details>
+          ))}
+        </details>
+      )}
     </section>
   );
 }

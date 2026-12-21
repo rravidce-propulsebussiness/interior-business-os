@@ -1,3 +1,4 @@
+import { whatsappAccess } from '@/lib/whatsapp-access';
 import { PhoneSync } from './phone-sync';
 import { WhatsAppAlerts } from './whatsapp-alerts';
 import type { ReactNode } from 'react';
@@ -33,8 +34,24 @@ export default async function DashboardLayout({
       redirect('/login');
     throw error;
   }
+  const navigation = ownerWorkspaceNavigation(context);
+  const wa = context
+    ? await whatsappAccess(context.organizationId).catch(() => null)
+    : null;
+  if (wa?.line || wa?.manager) {
+    const existing = navigation.find(
+      (item) => item.href === '/dashboard/whatsapp',
+    );
+    if (!existing)
+      navigation.push({
+        label: 'WhatsApp',
+        href: '/dashboard/whatsapp',
+        icon: 'message',
+      });
+    else if (!wa.manager) delete existing.children;
+  }
   return (
-    <CompanyNavigationProvider navigation={ownerWorkspaceNavigation(context)}>
+    <CompanyNavigationProvider navigation={navigation}>
       {context && (
         <LiveWorkspace
           key={`${context.organizationId}:${context.userId}`}
@@ -58,15 +75,11 @@ export default async function DashboardLayout({
           }}
         />
       )}
-      {context &&
-        canAccess(context, {
-          organizationId: context.organizationId,
-          permission: 'automation.manage',
-        }) && (
-          <WhatsAppAlerts
-            key={`alerts-${context.organizationId}-${context.userId}`}
-          />
-        )}
+      {context && (wa?.line || wa?.manager) && (
+        <WhatsAppAlerts
+          key={`alerts-${context.organizationId}-${context.userId}`}
+        />
+      )}
       {context && (
         <>
           <span

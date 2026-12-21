@@ -290,4 +290,32 @@ select pg_temp.call_assert(not has_function_privilege('anon','public.whatsapp_co
   'anonymous users cannot execute conversation history');
 select pg_temp.call_assert((select provolatile='s' from pg_proc where oid='public.whatsapp_conversation_history(uuid,uuid,text,text)'::regprocedure),
   'mobile conversation RPC remains safe for read-only PostgREST transactions');
+
+-- The existing second owner has no special authority in the first company.
+do $$
+declare
+  org uuid:=current_setting('test.calls.org_a')::uuid;
+  line uuid:=current_setting('test.calls.line_a')::uuid;
+  other_line uuid:=current_setting('test.calls.line_other')::uuid;
+  member uuid;
+  team uuid;
+begin
+  insert into public.roles(organization_id,key,name) values(org,'wa_test_team','Test team') returning id into team;
+  insert into public.organization_memberships(organization_id,user_id,status)
+    values(org,'81c00000-0000-4000-8000-000000000002','active') returning id into member;
+  insert into public.membership_roles(organization_id,membership_id,role_id) values(org,member,team);
+  perform set_config('request.jwt.claim.sub','81c00000-0000-4000-8000-000000000001',true);
+  perform pg_temp.call_assert(public.whatsapp_access_assign(org,team,line::text),'owner assigns line');
+  perform set_config('request.jwt.claim.sub','81c00000-0000-4000-8000-000000000002',true);
+  perform pg_temp.call_assert(public.whatsapp_access(org)->>'line'=line::text,'staff receive the assigned number');
+  perform pg_temp.call_assert(public.whatsapp_access(org)->>'roles' is null,'staff cannot list role assignments');
+  perform public.whatsapp_workspace_read(org,'inbox',line);
+  perform pg_temp.call_denied(format('select public.whatsapp_workspace_read(%L)',org),'42501','staff cannot request all inboxes');
+  perform pg_temp.call_denied(format('select public.whatsapp_call_history(%L,%L)',org,other_line),'42501','staff cannot access another call history');
+  perform pg_temp.call_denied(format('select public.whatsapp_access_assign(%L,%L,%L)',org,team,other_line),'42501','staff cannot assign numbers');
+  perform set_config('request.jwt.claim.sub','81c00000-0000-4000-8000-000000000001',true);
+  perform pg_temp.call_assert(public.whatsapp_access_assign(org,team,''),'owner revokes access');
+  perform set_config('request.jwt.claim.sub','81c00000-0000-4000-8000-000000000002',true);
+  perform pg_temp.call_denied(format('select public.whatsapp_workspace_read(%L,%L,%L)',org,'inbox',line),'42501','revocation takes effect on the next request');
+end $$;
 rollback;

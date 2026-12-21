@@ -40,7 +40,7 @@ export async function DELETE(request: Request) {
         { status: 400, headers: privateHeaders },
       );
 
-    const { organizationId } = await whatsappContext('automation.manage');
+    const { organizationId } = await whatsappContext('accounts');
     const database = createOwnerProvisioningDatabase();
     const { data, error } = await database
       .from('whatsapp_business_connections')
@@ -104,7 +104,7 @@ export async function POST(request: Request) {
         { status: 400, headers: privateHeaders },
       );
 
-    const { organizationId } = await whatsappContext('automation.manage');
+    const { organizationId } = await whatsappContext('accounts');
     const connection = await getConnection(
       organizationId,
       parsed.data.connectionId,

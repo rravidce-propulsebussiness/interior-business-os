@@ -1,3 +1,4 @@
+import { serverServices } from '@business-os/auth/server';
 import 'server-only';
 import { createOwnerProvisioningDatabase } from '@business-os/database/server';
 import { metaLeadConfig, metaLeadMissingConfig } from '@/lib/meta-leads';
@@ -96,7 +97,7 @@ export async function loadMetaLeadView(input: {
         .eq('organization_id', input.organizationId)
         .eq('status', 'active')
         .order('created_at', { ascending: false }),
-      database
+      (await serverServices()).client
         .from('whatsapp_business_connections')
         .select('id,display_phone_number,verified_name')
         .eq('organization_id', input.organizationId)
