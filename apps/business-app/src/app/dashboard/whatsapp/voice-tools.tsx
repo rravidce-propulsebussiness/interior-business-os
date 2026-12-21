@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useRef } from 'react';
+import { SalesPhoneSettings } from './sales-phone';
 import { maxVoiceBytes, type VoiceFeatures } from '@/lib/whatsapp-voice';
 
 const endpoint = (line: string) =>
@@ -149,7 +150,7 @@ export function VoicePreferences({ line }: { line: string }) {
             : 'Loading…'}
         </small>
       </summary>
-      <h4>WhatsApp sales calls</h4>
+      <h4>Sales call recording</h4>
       <label>
         <input
           type="checkbox"
@@ -160,6 +161,10 @@ export function VoicePreferences({ line }: { line: string }) {
         />
         Automatic recording for this number
       </label>
+      <p>
+        This switch also controls new sales calls on a linked Exotel line with
+        its incoming flow configured. Review cloud recordings in Exotel.
+      </p>
       <p>
         All incoming and outgoing WhatsApp calls on this number will play “This
         call will be recorded for quality and training.” Recording starts after
@@ -178,10 +183,11 @@ export function VoicePreferences({ line }: { line: string }) {
           : 'Recording is off for this number.'}
       </p>
       <h4>Business phone</h4>
+      <SalesPhoneSettings key={line} line={line} />
       <p>
         {features?.cloud
           ? 'The configured Exotel flow handles AI follow-ups, consent and human transfer. Check incoming routing and recordings in Exotel.'
-          : 'Connect a cloud phone number and an approved AI flow for incoming calls, follow-ups and transfer to staff.'}
+          : 'AI callbacks require a separately configured AI flow.'}
       </p>
       {(features?.cloud || features?.record) && (
         <label>
@@ -199,7 +205,7 @@ export function VoicePreferences({ line }: { line: string }) {
           Start AI follow-up
         </button>
       )}
-      <h4>SIM calls</h4>
+      <h4>Direct SIM calls</h4>
       <p>
         Use your phone’s dialer where recording is supported. Import a recording
         only with everyone’s consent.

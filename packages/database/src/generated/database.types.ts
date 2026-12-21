@@ -12869,6 +12869,7 @@ export interface Database {
         };
         Returns: string;
       };
+      exotel_sales: { Args: { p_request: Json }; Returns: Json };
       finance_configure: {
         Args: { p_organization_id: string; p_entity: string; p_input: Json };
         Returns: string;
