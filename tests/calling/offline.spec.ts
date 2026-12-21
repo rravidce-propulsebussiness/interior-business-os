@@ -778,6 +778,11 @@ for (const offline of [true, false]) {
                         url: 'https://example.org/profile',
                       },
                       {
+                        type: 'URL',
+                        text: 'View Resume',
+                        url: 'https://example.org/resume',
+                      },
+                      {
                         type: 'PHONE_NUMBER',
                         text: 'Call Us',
                         phone_number: '+15555550123',
@@ -801,7 +806,10 @@ for (const offline of [true, false]) {
       });
       await page.locator('.wa-chat-row').click();
       const card = page.locator('.wa-business-card');
-      await expect(card.getByRole('link')).toHaveCount(2);
+      await expect(card.getByRole('link')).toHaveCount(3);
+      await expect(
+        card.getByRole('link', { name: 'View Resume' }),
+      ).toHaveAttribute('href', 'https://example.org/resume');
       await expect(
         card.getByRole('link', { name: 'View Candidate' }),
       ).toHaveAttribute('href', 'https://example.org/profile');

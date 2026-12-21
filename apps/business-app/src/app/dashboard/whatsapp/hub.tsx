@@ -3339,9 +3339,23 @@ function RichMessageBody({
             target={a.href.startsWith('https:') ? '_blank' : undefined}
             title={a.href}
           >
-            <span aria-hidden="true">
-              {a.href.startsWith('tel:') ? '☎' : '↗'}
-            </span>
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              {a.href.startsWith('tel:') ? (
+                <path d="M6 3h2l2 5-2 2c1.4 2.7 3.3 4.6 6 6l2-2 5 2v2c0 2-1.5 3-3.5 3C10 20 4 14 3 6.5 3 4.5 4 3 6 3Z" />
+              ) : (
+                <path d="M14 3h7v7m0-7L10 14m9-1v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h6" />
+              )}
+            </svg>
             {a.label}
           </a>
         ))}

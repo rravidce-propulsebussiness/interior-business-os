@@ -1611,6 +1611,9 @@
   background: #fff;
 }
 .wa-skin .wa-composer-input textarea {
+  field-sizing: content;
+  min-width: 0;
+  line-height: 21px;
   font-size: 15px;
 }
 .wa-skin .wa-send-button {
