@@ -44,7 +44,9 @@ async function scope(request: Request, owner = false) {
   const policy = await client.rpc('whatsapp_recording_policy', {
     p_org: organizationId,
     p_line: line,
-    p_options: call ? { call } : {},
+    p_options: call
+      ? { call, notice: new URL(request.url).searchParams.get('notice') ?? '' }
+      : {},
   });
   const options = z
     .object({ record: z.boolean(), autoStart: z.boolean() })
@@ -160,12 +162,16 @@ export async function POST(request: Request) {
     const type = request.headers.get('content-type') ?? '';
     const size = Number(request.headers.get('content-length') ?? 0);
     if (type.startsWith('audio/')) {
+      const source = request.headers.get('X-Voice-Source');
+      const announced =
+        source === 'whatsapp' &&
+        request.headers.get('X-Recording-Notice') === 'quality-v1';
       if (
         !features.record ||
-        request.headers.get('X-Recording-Consent') !== 'confirmed'
+        (!announced &&
+          request.headers.get('X-Recording-Consent') !== 'confirmed')
       )
-        return reply('Recording disabled or consent missing.', 403);
-      const source = request.headers.get('X-Voice-Source');
+        return reply('Recording disabled or notice missing.', 403);
       let number = request.headers.get('X-Voice-Number') ?? '';
       if (source === 'whatsapp') {
         const call = await db
@@ -211,8 +217,12 @@ export async function POST(request: Request) {
         contentType,
         upsert: false,
         metadata: {
-          consentConfirmedBy: userId,
-          consentConfirmedAt: new Date().toISOString(),
+          ...(announced
+            ? { recordingNotice: 'quality-v1', recordedBy: userId }
+            : {
+                consentConfirmedBy: userId,
+                consentConfirmedAt: new Date().toISOString(),
+              }),
           call: request.headers.get('X-Voice-Call') ?? '',
         },
       });

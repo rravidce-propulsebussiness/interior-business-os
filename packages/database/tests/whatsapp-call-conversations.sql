@@ -305,12 +305,21 @@ begin
     values(org,'81c00000-0000-4000-8000-000000000002','active') returning id into member;
   insert into public.membership_roles(organization_id,membership_id,role_id) values(org,member,team);
   perform set_config('request.jwt.claim.sub','81c00000-0000-4000-8000-000000000001',true);
+  insert into public.whatsapp_calls(organization_id,connection_id,provider_call_id,direction,customer_wa_id,status,started_at,assigned_user_id)
+    select org,line,'auto-'||d,d,'15555550203','connected',now(),'81c00000-0000-4000-8000-000000000002'::uuid
+    from unnest(array['USER_INITIATED','BUSINESS_INITIATED']) d;
   perform pg_temp.call_assert((public.whatsapp_recording_policy(org,line,'{}')->>'record')::boolean=false,'recording defaults off');
   perform pg_temp.call_assert((public.whatsapp_recording_policy(org,line,'{"enabled":true}')->>'record')::boolean,'manager can enable one number');
   perform pg_temp.call_assert((public.whatsapp_recording_policy(org,other_line,'{}')->>'record')::boolean=false,'another number stays off');
+  perform pg_temp.call_assert(not (public.whatsapp_recording_policy(org,line,'{"call":"auto-USER_INITIATED","notice":"quality-v1"}')->>'autoStart')::boolean,'no capture for another agent');
   perform pg_temp.call_assert(public.whatsapp_access_assign(org,team,line::text),'owner assigns line');
   perform set_config('request.jwt.claim.sub','81c00000-0000-4000-8000-000000000002',true);
-  perform pg_temp.call_assert((public.whatsapp_recording_policy(org,line,'{"call":"missing"}')->>'autoStart')::boolean=false,'no automatic capture without prior agreement');
+  perform pg_temp.call_assert((public.whatsapp_recording_policy(org,line,'{"call":"missing","notice":"quality-v1"}')->>'autoStart')::boolean=false,'no automatic capture for unknown calls');
+  perform pg_temp.call_assert(not (public.whatsapp_recording_policy(org,line,'{"call":"auto-USER_INITIATED"}')->>'autoStart')::boolean,'old client without notice cannot auto-start');
+  perform pg_temp.call_assert((public.whatsapp_recording_policy(org,line,'{"call":"auto-USER_INITIATED","notice":"quality-v1"}')->>'autoStart')::boolean,'incoming assigned call starts without a message');
+  perform pg_temp.call_assert((public.whatsapp_recording_policy(org,line,'{"call":"auto-BUSINESS_INITIATED","notice":"quality-v1"}')->>'autoStart')::boolean,'outgoing assigned call starts without a message');
+  update public.whatsapp_calls set ended_at=now(),status='ended' where organization_id=org and provider_call_id='auto-USER_INITIATED';
+  perform pg_temp.call_assert(not (public.whatsapp_recording_policy(org,line,'{"call":"auto-USER_INITIATED","notice":"quality-v1"}')->>'autoStart')::boolean,'ended calls excluded');
   perform pg_temp.call_denied(format('select public.whatsapp_recording_policy(%L,%L,%L)',org,line,'{"enabled":false}'),'42501','staff cannot change recording');
   perform public.whatsapp_phonebook(org,'{"items":[{"phone":"15555550202","name":"Sample"}]}');
   perform pg_temp.call_assert(jsonb_array_length(public.whatsapp_phonebook(org,'{"search":"Sample"}')->'contacts')=1,'phonebook sync');
@@ -322,6 +331,7 @@ begin
   perform pg_temp.call_denied(format('select public.whatsapp_access_assign(%L,%L,%L)',org,team,other_line),'42501','staff cannot assign numbers');
   perform set_config('request.jwt.claim.sub','81c00000-0000-4000-8000-000000000001',true);
   perform pg_temp.call_assert(jsonb_array_length(public.whatsapp_phonebook(org,'{"search":""}')->'contacts')=0,'staff address book is private');
+  perform pg_temp.call_assert(not (public.whatsapp_recording_policy(org,line,'{"enabled":false,"call":"auto-BUSINESS_INITIATED","notice":"quality-v1"}')->>'autoStart')::boolean,'owner disables active recording');
   perform pg_temp.call_assert(public.whatsapp_access_assign(org,team,''),'owner revokes access');
   perform set_config('request.jwt.claim.sub','81c00000-0000-4000-8000-000000000002',true);
   perform pg_temp.call_denied(format('select public.whatsapp_workspace_read(%L,%L,%L)',org,'inbox',line),'42501','revocation takes effect on the next request');

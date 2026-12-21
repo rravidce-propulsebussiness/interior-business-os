@@ -68,3 +68,35 @@ internal class SalesAudio {
         return bytes.array()
     }
 }
+
+/** Signed mono 8 kHz notice. Replace only outgoing samples, before capture.
+ * Leave buffer position and timestamps intact for WebRTC. */
+internal class RecordingNotice(private val samples: ByteArray) {
+    private var index = 0L
+    @Volatile private var pending: (() -> Unit)? = null
+    val playing get() = pending != null
+
+    @Synchronized fun start(done: () -> Unit) {
+        if (playing || samples.isEmpty()) return
+        index = 0
+        pending = done
+    }
+
+    @Synchronized fun cancel() { pending = null }
+
+    @Synchronized fun write(buffer: ByteBuffer, channels: Int, hz: Int, bytes: Int) {
+        val done = pending ?: return
+        if (hz !in 8000..96000 || channels !in 1..2 || buffer.isReadOnly || bytes !in 1..buffer.limit()) return
+        val pcm = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+        for (offset in 0 until bytes / (2 * channels)) {
+            val value = (samples[(index / hz).toInt()].toInt() shl 8).toShort()
+            for (channel in 0 until channels) pcm.putShort((offset * channels + channel) * 2, value)
+            index += 8000L
+            if (index >= samples.size.toLong() * hz) {
+                pending = null
+                done()
+                return
+            }
+        }
+    }
+}

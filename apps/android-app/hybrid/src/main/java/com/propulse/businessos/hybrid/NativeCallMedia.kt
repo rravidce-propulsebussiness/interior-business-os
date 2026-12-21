@@ -20,6 +20,13 @@ internal class NativeCallMedia(context: Context, ice: JSONObject) : AutoCloseabl
     private val route = CountDownLatch(1)
     private val relay = CountDownLatch(1)
     val capture = SalesAudio()
+    val notice = RecordingNotice(runCatching {
+        context.assets.open("quality-v1.txt").use {
+            android.util.Base64.decode(it.readBytes(), android.util.Base64.DEFAULT).also { data ->
+                require(data.size == 28400)
+            }
+        }
+    }.getOrDefault(ByteArray(0)))
     @Volatile var failed = false
         private set
     @Volatile var connected = false
@@ -49,6 +56,12 @@ internal class NativeCallMedia(context: Context, ice: JSONObject) : AutoCloseabl
         }
         require(servers.isNotEmpty()) { "No usable ICE servers" }
         val adm = JavaAudioDeviceModule.builder(context.applicationContext)
+            .setAudioBufferCallback { buffer, format, channels, rate, bytes, timestamp ->
+                if (notice.playing && !muted && !paused && !audioStopped && connected &&
+                    format == android.media.AudioFormat.ENCODING_PCM_16BIT)
+                    notice.write(buffer, channels, rate, bytes)
+                timestamp
+            }
             .setSamplesReadyCallback { sample ->
                 if (capture.enabled && !muted && !paused && !audioStopped)
                     capture.append(true, sample.data, sample.sampleRate, sample.channelCount)
@@ -177,6 +190,7 @@ internal class NativeCallMedia(context: Context, ice: JSONObject) : AutoCloseabl
     @Synchronized fun stopAudio() {
         if (disposed || audioStopped) return
         audioStopped = true
+        notice.cancel()
         paused = true
         track.setEnabled(false)
         peer.setAudioRecording(false)

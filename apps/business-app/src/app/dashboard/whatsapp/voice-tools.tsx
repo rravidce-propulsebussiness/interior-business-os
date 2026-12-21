@@ -13,7 +13,8 @@ function useFeatures(line: string, call = '') {
     async function read() {
       try {
         const response = await fetch(
-          endpoint(line) + (call ? '&call=' + encodeURIComponent(call) : ''),
+          endpoint(line) +
+            (call ? '&notice=quality-v1&call=' + encodeURIComponent(call) : ''),
           { cache: 'no-store', signal: request.signal },
         );
         if (!response.ok) throw new Error();
@@ -47,7 +48,9 @@ async function upload(
     method: 'POST',
     headers: {
       'Content-Type': blob.type || 'audio/mpeg',
-      'X-Recording-Consent': 'confirmed',
+      ...(source === 'whatsapp'
+        ? { 'X-Recording-Notice': 'quality-v1' }
+        : { 'X-Recording-Consent': 'confirmed' }),
       'X-Voice-Source': source,
       [source === 'sim' ? 'X-Voice-Number' : 'X-Voice-Call']: reference,
     },
@@ -139,13 +142,11 @@ export function VoicePreferences({ line }: { line: string }) {
       <summary>
         AI calls and recordings
         <small>
-          {features?.assist
-            ? 'Live assistant available'
-            : features?.cloud
-              ? 'Cloud calling configured'
-              : features?.record
-                ? 'Recording available'
-                : 'Setup required'}
+          {features
+            ? features.record
+              ? 'Automatic recording on'
+              : 'Automatic recording off'
+            : 'Loading…'}
         </small>
       </summary>
       <h4>WhatsApp sales calls</h4>
@@ -160,11 +161,10 @@ export function VoicePreferences({ line }: { line: string }) {
         Automatic recording for this number
       </label>
       <p>
-        Explain how the recording will be used and stored. For automatic
-        recording, ask the customer to send “I agree to record and store this
-        call” in WhatsApp before the next call, within 30 minutes. It must be
-        their latest reply. Otherwise, confirm verbal permission on the call
-        before recording.
+        All incoming and outgoing WhatsApp calls on this number will play “This
+        call will be recorded for quality and training.” Recording starts after
+        the notice on web and Android 1.0.28 or newer. Staff can stop it if
+        someone objects. Obtain any required permissions before enabling.
       </p>
       <h4>WhatsApp Web</h4>
       <p>
@@ -174,7 +174,7 @@ export function VoicePreferences({ line }: { line: string }) {
       </p>
       <p>
         {features?.record
-          ? 'Ask everyone for consent before recording. Owners and platform developers can review saved audio.'
+          ? 'Owners and platform developers can review saved audio.'
           : 'Recording is off for this number.'}
       </p>
       <h4>Business phone</h4>
@@ -263,6 +263,7 @@ export function VoiceTools({
 }) {
   const { features } = useFeatures(line, media().call);
   const tried = useRef(false);
+  const [announcing, setAnnouncing] = useState(false);
   const [recording, setRecording] = useState(false);
   const [mode, setMode] = useState('');
   const [hint, setHint] = useState('');
@@ -282,7 +283,8 @@ export function VoiceTools({
     [],
   );
   useEffect(() => {
-    if (features?.record === false) stopRecording.current?.();
+    if (features && (!features.record || !features.autoStart))
+      stopRecording.current?.();
     if (
       !features?.record ||
       !features.autoStart ||
@@ -292,29 +294,88 @@ export function VoiceTools({
       return;
     const attempt = () => {
       const current = media();
-      if (!current.mic || !current.remote || !current.call || tried.current)
+      if (
+        !current.mic ||
+        !current.remote ||
+        !current.call ||
+        !current.peer ||
+        tried.current ||
+        stopAI.current
+      )
         return;
       tried.current = true;
-      record(true);
+      void record();
     };
     attempt();
     const timer = window.setInterval(attempt, 500);
     return () => window.clearInterval(timer);
   });
-  function record(approved = false) {
-    const { mic, remote, call } = media();
-    if (!mic || !remote || !call || !window.MediaRecorder)
-      return notify('Two-way recording is unavailable on this device.');
+  async function record() {
+    const { mic, remote, call, peer } = media();
+    const local = mic?.getAudioTracks()[0];
+    const sender = peer?.getSenders().find((item) => item.track === local);
     if (
-      !approved &&
-      !window.confirm(
-        'Tell everyone the call will be recorded and stored privately. Did everyone agree?',
-      )
+      !mic ||
+      !remote ||
+      !local ||
+      !sender ||
+      !call ||
+      !window.MediaRecorder ||
+      !window.AudioContext
     )
-      return;
-    tried.current = true;
+      return notify('Two-way recording is unavailable on this device.');
+    const abort = new AbortController();
+    const { signal } = abort;
     const context = new AudioContext();
+    setAnnouncing(true);
+    stopRecording.current = () => abort.abort();
+    const timeout = window.setTimeout(() => abort.abort(), 12000);
     try {
+      const res = await fetch('/call-audio/quality-v1.txt', { signal });
+      if (!res.ok) throw new Error();
+      const pcm = atob(await res.text());
+      if (pcm.length !== 28400 || signal.aborted) throw new Error();
+      const audio = context.createBuffer(1, pcm.length, 8000);
+      const output = audio.getChannelData(0);
+      for (let i = 0; i < pcm.length; i++)
+        output[i] = ((pcm.charCodeAt(i) ^ 128) - 128) / 128;
+      const notice = context.createBufferSource();
+      notice.buffer = audio;
+      const outgoing = context.createMediaStreamDestination();
+      notice.connect(outgoing);
+      notice.connect(context.destination);
+      const track = outgoing.stream.getAudioTracks()[0];
+      if (!track || context.state !== 'running') throw new Error();
+      try {
+        await sender.replaceTrack(track);
+        await new Promise<void>((resolve, reject) => {
+          if (signal.aborted) return reject();
+          signal.addEventListener(
+            'abort',
+            () => {
+              notice.stop();
+              reject();
+            },
+            { once: true },
+          );
+          notice.onended = () => resolve();
+          notice.start();
+        });
+      } finally {
+        try {
+          await sender.replaceTrack(local);
+        } finally {
+          track.stop();
+        }
+      }
+      if (
+        signal.aborted ||
+        media().call !== call ||
+        local.readyState !== 'live'
+      )
+        throw new Error();
+      window.clearTimeout(timeout);
+      setAnnouncing(false);
       const destination = context.createMediaStreamDestination();
       const microphone = context.createMediaStreamSource(mic);
       if (!robot.current) microphone.connect(destination);
@@ -352,11 +413,15 @@ export function VoiceTools({
         setRecording(false);
       };
     } catch {
+      window.clearTimeout(timeout);
+      stopRecording.current = null;
+      setAnnouncing(false);
       void context.close();
-      notify('Recording unavailable in this browser.');
+      notify('Recording did not start. Check the call audio.');
     }
   }
   async function startAI(kind: 'agent' | 'assist') {
+    if (announcing) return;
     const { remote, call, peer, mic } = media();
     const track = remote?.getAudioTracks()[0],
       local = mic?.getAudioTracks()[0];
@@ -498,18 +563,18 @@ export function VoiceTools({
       fail();
     }
   }
-  if (!features?.record && !features?.assist) return null;
+  if (!recording && !announcing && !features?.assist) return null;
   return (
     <div className="wa-live-tools">
-      {features.record && (
-        <button
-          type="button"
-          onClick={() => (recording ? stopRecording.current?.() : record())}
-        >
-          {recording ? '🔴 Stop recording' : 'Record'}
+      {(recording || announcing) && (
+        <button type="button" onClick={() => stopRecording.current?.()}>
+          {recording
+            ? '🔴 Stop recording'
+            : 'Playing notice · Cancel recording'}
         </button>
       )}
-      {features.assist &&
+      {!announcing &&
+        features?.assist &&
         (mode ? (
           <button type="button" onClick={() => stopAI.current?.()}>
             {mode === 'agent' ? 'Take over' : 'Stop assist'}

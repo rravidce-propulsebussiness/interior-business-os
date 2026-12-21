@@ -55,21 +55,41 @@ class NativeCallService : Service() {
             }
         }
     }
-    private fun checkRecording(confirm:Boolean=false) {
-        if (ending || finishing || snapshot.phase!="connected" || held) return
+    private fun stopRecording() {
+        doNotRestart = true
+        media?.notice?.cancel()
+        savePart(true)
+        snapshot = snapshot.copy(announcing = false, recording = false)
+        updatePhase("connected")
+    }
+
+    private fun checkRecording() {
+        if (ending || finishing || snapshot.phase != "connected" || held || doNotRestart) return
         val client = api ?: return
-        val capture = media?.capture ?: return
+        val peer = media ?: return
         checkedPolicy = SystemClock.elapsedRealtime()
         val policy = runCatching { client.recordingPolicy(callId) }.getOrNull()
         if (ending || finishing || held) return
-        val allowed = policy?.optBoolean("record")==true
-        if (!allowed && capture.enabled) {
-            doNotRestart = true
-            savePart(true)
+        if (policy == null || !policy.optBoolean("record") || !policy.optBoolean("autoStart")) {
+            if (snapshot.announcing || snapshot.recording) stopRecording()
+            return
         }
-        if (allowed && !capture.enabled && (confirm || (!doNotRestart && policy?.optBoolean("autoStart")==true))) capture.begin()
-        snapshot = snapshot.copy(canRecord=allowed, recording=capture.enabled)
-        updatePhase("connected")
+        if (snapshot.announcing || snapshot.recording) return
+        peer.notice.start {
+            // Never allocate the recorder or call notification APIs from the audio thread.
+            runCatching {
+                worker.execute {
+                    if (ending || finishing || doNotRestart || media !== peer || !snapshot.announcing) return@execute
+                    peer.capture.begin()
+                    snapshot = snapshot.copy(announcing = false, recording = true)
+                    updatePhase("connected")
+                }
+            }
+        }
+        if (peer.notice.playing) {
+            snapshot = snapshot.copy(announcing = true)
+            updatePhase("connected")
+        }
     }
     private var lastHeartbeat = 0L
     private var lastGoodPoll = 0L
@@ -114,14 +134,9 @@ class NativeCallService : Service() {
             }
             END -> requestEnd("Call ended")
             RECORD -> worker.execute {
-                if (intent.getLongExtra("callStart",0L) != snapshot.connectedAtElapsed ||
-                    snapshot.phase!="connected" || intent.getBooleanExtra("stop",false)!=snapshot.recording) return@execute
-                if (snapshot.recording) {
-                    doNotRestart = true
-                    savePart(true)
-                    snapshot = snapshot.copy(recording=false)
-                    updatePhase("connected")
-                } else if (snapshot.canRecord) checkRecording(true)
+                if (intent.getLongExtra("callStart", 0L) == snapshot.connectedAtElapsed &&
+                    snapshot.phase == "connected" && !ending && !finishing &&
+                    (snapshot.recording || snapshot.announcing)) stopRecording()
             }
             MUTE -> worker.execute {
                 if (!finishing && media != null) {
@@ -157,7 +172,7 @@ class NativeCallService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle(snapshot.displayName)
-            .setContentText(if (held) "On hold" else if (snapshot.recording) "Recording call" else if (snapshot.phase == "connected") "Call in progress" else "Connecting call")
+            .setContentText(if (held) "On hold" else if (snapshot.announcing) "Recording notice" else if (snapshot.recording) "Recording call" else if (snapshot.phase == "connected") "Call in progress" else "Connecting call")
             .setContentIntent(content)
             .setStyle(NotificationCompat.CallStyle.forOngoingCall(Person.Builder().setName(snapshot.displayName).build(), end))
             .setUsesChronometer(snapshot.phase == "connected" && snapshot.connectedAtElapsed > 0)
@@ -431,7 +446,7 @@ class NativeCallService : Service() {
         val phase: String = "idle", val connection: String = "",
         val held: Boolean = false, val muted: Boolean = false, val speaker: Boolean = false, val message: String = "",
         val displayName: String = "WhatsApp caller", val number: String = "", val inbound: Boolean = false,
-        val connectedAtElapsed: Long = 0L, val canRecord:Boolean = false, val recording:Boolean = false
+        val connectedAtElapsed: Long = 0L, val announcing:Boolean = false, val recording:Boolean = false
     ) {
         fun json() = JSONObject().put("phase", phase).put("connectionId", connection)
             .put("held", held).put("muted", muted).put("speaker", speaker).put("message", message)
@@ -447,7 +462,7 @@ class NativeCallService : Service() {
         private const val RECORD = "com.propulse.businessos.CONSENT_RECORD"
         internal fun recording(context:Context, call:Snapshot) {
             context.startService(Intent(context,NativeCallService::class.java).setAction(RECORD)
-                .putExtra("callStart",call.connectedAtElapsed).putExtra("stop",call.recording))
+                .putExtra("callStart",call.connectedAtElapsed))
         }
         private const val MUTE = "com.propulse.businessos.MUTE_CALL"
         private const val SPEAKER = "com.propulse.businessos.SPEAKER_CALL"

@@ -3,7 +3,9 @@ import { build } from 'esbuild';
 import { resolve } from 'node:path';
 for (const autoStart of [false, true])
   test(
-    (autoStart ? 'prior written consent' : 'verbal confirmation') +
+    (autoStart
+      ? 'automatic notice without agent prompt'
+      : 'no policy authorization, no capture') +
       ' · mixed recording and private upload',
     async ({ page }) => {
       const app = resolve('apps/business-app');
@@ -20,7 +22,10 @@ function tone(freq){
  src.frequency.value=freq;src.connect(out);src.start();return out.stream;
 }
 const mic=tone(330),remote=tone(660);
-createRoot(document.body).render(<VoiceTools line="demo" media={()=>({mic,remote,call:'testID'})} notify={text=>document.title=text}/>);
+const peer=new RTCPeerConnection();
+const sender=peer.addTrack(mic.getAudioTracks()[0],mic);
+window.originalAudio=()=>sender.track===mic.getAudioTracks()[0];
+createRoot(document.body).render(<VoiceTools line="demo" media={()=>({mic,remote,peer,call:'testID'})} notify={text=>document.title=text}/>);
 `,
         },
         bundle: true,
@@ -30,6 +35,12 @@ createRoot(document.body).render(<VoiceTools line="demo" media={()=>({mic,remote
         define: { 'process.env.NODE_ENV': '"production"' },
       });
       let posts = 0;
+      let prompts = 0,
+        notices = 0;
+      page.on('dialog', async (d) => {
+        prompts++;
+        await d.dismiss();
+      });
       await page.route('**/*', async (route) => {
         const req = route.request();
         if (req.isNavigationRequest())
@@ -37,13 +48,20 @@ createRoot(document.body).render(<VoiceTools line="demo" media={()=>({mic,remote
             contentType: 'text/html',
             body: '<body></body>',
           });
+        if (req.url().endsWith('/call-audio/quality-v1.txt')) {
+          notices++;
+          return route.fulfill({
+            path: resolve(app, 'public/call-audio/quality-v1.txt'),
+          });
+        }
         if (req.method() === 'POST') {
           posts++;
           const b = req.postDataBuffer();
           expect(b?.length).toBeGreaterThan(600);
           expect(b?.subarray(0, 4).toString('hex')).toBe('1a45dfa3');
           expect(req.headers()['x-voice-call']).toBe('testID');
-          expect(req.headers()['x-recording-consent']).toBe('confirmed');
+          expect(req.headers()['x-recording-notice']).toBe('quality-v1');
+          expect(req.headers()['x-recording-consent']).toBeUndefined();
           return route.fulfill({ status: 201, json: { saved: true } });
         }
         return route.fulfill({
@@ -53,17 +71,21 @@ createRoot(document.body).render(<VoiceTools line="demo" media={()=>({mic,remote
       await page.goto('https://calls.test/');
       await page.addScriptTag({ content: bundle.outputFiles[0]!.text });
       if (!autoStart) {
-        const start = page.getByRole('button', { name: 'Record', exact: true });
-        page.once('dialog', (d) => d.dismiss());
-        await start.click();
-        expect(posts).toBe(0);
-        await expect(start).toBeVisible();
-        page.once('dialog', (d) => d.accept());
-        await start.click();
+        await page.waitForTimeout(1000);
+        await expect(page.getByRole('button')).toHaveCount(0);
+        expect([prompts, notices, posts]).toEqual([0, 0, 0]);
+        return;
       }
+      await expect(page.getByText(/Playing notice/)).toBeVisible();
+      await expect
+        .poll(() => page.evaluate('window.originalAudio()'))
+        .toBe(false);
+      expect(posts).toBe(0);
       await expect(
         page.getByText('Stop recording', { exact: false }),
       ).toBeVisible();
+      expect(await page.evaluate('window.originalAudio()')).toBe(true);
+      expect([prompts, notices]).toEqual([0, 1]);
       await page.waitForTimeout(1500);
       await page.getByText('Stop recording', { exact: false }).click();
       await expect(page).toHaveTitle('Recording saved.');
