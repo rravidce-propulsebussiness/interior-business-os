@@ -47,6 +47,7 @@ internal object HybridSync {
                 val retry = runCatching { Edits.drain(app, ::current) }.getOrDefault(true)
                 if (retry && current()) runCatching { Edits.schedule(app) }
                 if (!current()) return@execute
+                PhoneBook.refresh(app)
                 ReplyPump.kick(app)
                 SavedWebsite.update(app, page, agent, ::current) { changed ->
                     running.set(false)

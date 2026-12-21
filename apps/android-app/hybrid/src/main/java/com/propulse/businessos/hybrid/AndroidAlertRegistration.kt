@@ -3,6 +3,8 @@ package com.propulse.businessos.hybrid
 import android.content.Context
 import android.webkit.CookieManager
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.UUID
 
 /** A transport interruption is not a sign-out or a change to notification consent. */
@@ -46,13 +48,52 @@ internal class AndroidAlertRegistration(
         ))
         .put("registrationPending", pendingForSession())
 
+    /** A pending subscription stays with the initiating account. No token or cookies in JobInfo. */
+    fun clearPending() {
+        if (current()) prefs.edit().remove("registration_pending")
+            .remove("pending_session").remove("pending_scope").apply()
+    }
+
+    fun queueRetry() {
+        if (operation != "subscribe" || !current()) return
+        prefs.edit().putBoolean("registration_pending", true)
+            .putString("pending_session", session).putString("pending_scope", ChatFiles.scope(context)).apply()
+        AlertRegistrationJob.scheduleIfPending(context)
+    }
+
+    /** Called off the main thread by both foreground setup and the persisted retry. */
+    fun post(token: String, cookie: String): HttpReply {
+        check(current() && cookie.isNotBlank() && CookieManager.getInstance().getCookie(endpoint) == cookie)
+        check(operation == "unsubscribe" || PhoneSync.enabled(context))
+        val origin = context.getString(R.string.business_os_origin)
+        val connection = URL(endpoint).openConnection() as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 15000
+            connection.readTimeout = 15000
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("Origin", origin)
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Cookie", cookie)
+            connection.outputStream.use {
+                it.write(JSONObject().put("action", operation).put("token", token)
+                    .toString().toByteArray(Charsets.UTF_8))
+            }
+            val status = connection.responseCode
+            val input = if (status in 200..299) connection.inputStream else connection.errorStream
+            val body = input?.bufferedReader()?.use { it.readText() }.orEmpty()
+            val updates = connection.headerFields.entries
+                .filter { it.key?.equals("Set-Cookie", true) == true }
+                .flatMap { it.value }
+            return HttpReply(status, body, updates)
+        } finally { connection.disconnect() }
+    }
+
     fun deferred(): JSONObject {
         // Disabling is effective locally even if server cleanup cannot run yet.
         if (operation == "unsubscribe") return JSONObject().put("configured", true).put("subscribed", false)
-        if (current() && operation == "subscribe") {
-            prefs.edit().putBoolean("registration_pending", true)
-                .putString("pending_session", session).putString("pending_scope", ChatFiles.scope(context)).apply()
-        }
+        queueRetry()
         return saved().put("registrationPending", operation == "subscribe")
             .put("retryable", true)
             .put("registrationMessage", "Alerts will finish connecting when you’re online.")
@@ -72,6 +113,7 @@ internal class AndroidAlertRegistration(
         }
         if (retryableStatus(status) || (status in 200..299 && value == null)) return deferred()
         if (status == 401 || status == 403) invalidateConfirmation()
+        if (operation == "subscribe") clearPending()
         return JSONObject().put("error", when (status) {
             401, 403 -> "Sign in again in the Android app ($status)"
             else -> "Device registration failed ($status)"
@@ -125,6 +167,20 @@ internal class AndroidAlertRegistration(
     }
 
     companion object {
+        /** A refreshed token is not consent. Only recover this session's prior subscription. */
+        fun tokenChanged(context: Context, token: String) {
+            val prefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
+            if (token.isBlank() || token == prefs.getString("registered_token", null)) return
+            val owner = ChatFiles.scope(context)
+            val recover = owner.isNotBlank() && prefs.getBoolean("enabled", false) &&
+                prefs.getString("registered_session", null) == LocalWork.session(context) &&
+                prefs.getString("registered_scope", null) == owner
+            if (recover || hasPending(context)) {
+                prefs.edit().remove("registered_token").apply()
+                AndroidAlertRegistration(context, "notification_status").queueRetry()
+            }
+        }
+
         fun hasPending(context: Context): Boolean {
             val prefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
             return prefs.getBoolean("registration_pending", false) &&
