@@ -1,0 +1,69 @@
+name: Test in-place Android update
+on:
+  push:
+    branches: ['verify/android-update-data-31']
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 23
+    defaults:
+      run:
+        working-directory: apps/android-app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0 emulator system-images;android-34;default;x86_64'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Prepare isolated emulator
+        run: |
+          set -euo pipefail
+          sudo setfacl -m "u:$(whoami):rw" /dev/kvm || sudo chown "$(whoami)" /dev/kvm
+          export PATH="$ANDROID_HOME/emulator:$PATH"
+          echo no | avdmanager create avd --force -n stablecheck --package "system-images;android-34;default;x86_64" --device pixel_5
+          emulator -avd stablecheck -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          timeout 120 adb wait-for-device || (tail -30 "$RUNNER_TEMP/emulator.log"; exit 1)
+      - name: Build two versions without production configuration or signing keys
+        run: |
+          set -euo pipefail
+          for v in 31 32; do
+            gradle -PbusinessOsCompileOnly=true -PbusinessOsVersionCode=$v :hybrid:assembleDebug
+            cp hybrid/build/outputs/apk/debug/hybrid-debug.apk "$RUNNER_TEMP/$v.apk"
+          done
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          sha256sum "$tools/lib/apksigner.jar"
+          if python3 checks/stable-release.py "$RUNNER_TEMP/31.apk" "$RUNNER_TEMP/invalid"; then exit 1; fi
+      - name: Check files, preferences and pending work survive update and downgrade fails
+        run: |
+          set -euo pipefail
+          for i in {1..90}; do
+            test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 && break
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          id=com.propulse.businessos.validation
+          adb install "$RUNNER_TEMP/31.apk"
+          adb shell dumpsys package "$id" | grep 'versionCode=31 '
+          adb shell run-as "$id" mkdir -p files shared_prefs no_backup databases
+          for path in files/document shared_prefs/profile.xml no_backup/queued-edits databases/local; do
+            adb shell "run-as $id sh -c 'echo sentinel-31 > $path'"
+          done
+          adb install -r "$RUNNER_TEMP/32.apk"
+          adb shell dumpsys package "$id" | grep 'versionCode=32 '
+          if adb install -r "$RUNNER_TEMP/31.apk" >"$RUNNER_TEMP/downgrade" 2>&1; then exit 1; fi
+          grep 'VERSION_DOWNGRADE' "$RUNNER_TEMP/downgrade"
+          for path in files/document shared_prefs/profile.xml no_backup/queued-edits databases/local; do
+            adb shell run-as "$id" cat "$path" | tr -d '\r' | grep -Fx 'sentinel-31'
+            echo "Preserved $path"
+          done
+          adb emu kill
