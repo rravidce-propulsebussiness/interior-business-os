@@ -1,0 +1,39 @@
+name: Verify APK download button
+on:
+  push:
+    branches: ['verify/whatsapp-apk-button-0d15a7d']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      BUSINESS_OS_SKIP_AUTOBUILD: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --ignore-scripts --frozen-lockfile
+      - name: Verify button payload, attachment flow and download
+        run: pnpm exec vitest run apps/business-app/src/lib/whatsapp-apk.test.ts
+      - name: Verify chat on desktop and mobile
+        if: always()
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          echo "import config from './playwright.config'; delete config.webServer; export default config;" > tests/chromium/apk-local.config.ts
+          pnpm exec playwright test -c tests/chromium/apk-local.config.ts tests/chromium/whatsapp-workspace.local.spec.ts
+      - name: Check formatting and lint
+        if: always()
+        run: |
+          files=(apps/business-app/src/app/api/whatsapp/{apk,media,messages}/route.ts apps/business-app/src/app/api/whatsapp/apk/storage.ts apps/business-app/src/app/dashboard/whatsapp/{apk-share.ts,hub.tsx} apps/business-app/src/lib/whatsapp-{apk,apk.test,message-label}.ts tests/chromium/whatsapp-workspace.local.spec.ts)
+          pnpm exec prettier --check "${files[@]}" apps/business-app/src/app/dashboard/whatsapp/whatsapp-inbox.css
+          pnpm exec eslint "${files[@]}"
+      - name: Typecheck app
+        if: always()
+        run: pnpm --filter @business-os/business-app typecheck
