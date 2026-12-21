@@ -215,7 +215,9 @@ class BackgroundAlertsTest {
         // Play services. No account, WebView, real FCM token or network is used.
         CookieManager.getInstance().removeAllCookies(null)
         val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
-        shadowOf(keyguard).setIsKeyguardLocked(true)
+        shadowOf(keyguard).setKeyguardLocked(true)
+        shadowOf(keyguard).setInRestrictedInputMode(true)
+        assertTrue(keyguard.isKeyguardLocked)
         val path = WhatsAppRoute.path(line)!!
         val service = Robolectric.buildService(BusinessMessagingService::class.java).create().get()
         val bundle = Intent("com.google.android.c2dm.intent.RECEIVE")
