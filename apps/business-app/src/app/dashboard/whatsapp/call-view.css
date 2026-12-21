@@ -464,3 +464,59 @@
     justify-content: center;
   }
 }
+.wa-sales-phone {
+  padding: 12px;
+  border: 1px solid #dce5df;
+  border-radius: 14px;
+  margin: 8px 0;
+  font-size: 14px;
+}
+.wa-sales-phone summary {
+  cursor: pointer;
+  font-weight: 650;
+  color: #075e54;
+}
+.wa-sales-phone form {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+.wa-sales-phone form label {
+  display: block;
+  min-width: 0;
+  color: #314742;
+}
+.wa-sales-phone input:not([type='checkbox']),
+.wa-sales-phone select {
+  display: block;
+  width: 100%;
+  margin: 5px 0 0;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 16px;
+  border-radius: 10px;
+  background: white;
+  color: #1e3932;
+  border: 1px solid #dce5df;
+  padding: 9px;
+}
+.wa-sales-phone ol {
+  list-style: decimal;
+  padding-left: 20px;
+  line-height: 1.5;
+}
+.wa-call-dial {
+  flex-wrap: wrap;
+}
+.wa-sales-action {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.wa-sales-action small {
+  flex: 1 1 170px;
+  color: #49605a;
+}

@@ -1,5 +1,6 @@
 'use client';
 
+import { SalesCall } from './sales-phone';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 export type CallRecord = {
@@ -159,6 +160,7 @@ export function CallTimelineCard({
 }
 
 export function RecentCalls({
+  businessLine,
   rows,
   busy,
   notice,
@@ -170,6 +172,7 @@ export function RecentCalls({
   detail,
   children,
 }: {
+  businessLine?: string;
   rows: CallRecord[];
   busy: boolean;
   notice: string;
@@ -264,6 +267,14 @@ export function RecentCalls({
           >
             <CallIcon /> Call
           </button>
+          {businessLine && (
+            <SalesCall
+              key={businessLine}
+              line={businessLine}
+              number={number}
+              disabled={disabled}
+            />
+          )}
         </form>
       )}
       {notice && (

@@ -1520,6 +1520,7 @@ export function WhatsAppCalling({
       <audio ref={audioRef} autoPlay playsInline className="hidden" />
       {active && (
         <RecentCalls
+          businessLine={connectionId}
           rows={history}
           busy={busy}
           notice={notice}

@@ -331,6 +331,31 @@ begin
   perform pg_temp.call_denied(format('select public.whatsapp_access_assign(%L,%L,%L)',org,team,other_line),'42501','staff cannot assign numbers');
   perform set_config('request.jwt.claim.sub','81c00000-0000-4000-8000-000000000001',true);
   perform pg_temp.call_assert(jsonb_array_length(public.whatsapp_phonebook(org,'{"search":""}')->'contacts')=0,'staff address book is private');
+  perform pg_temp.call_assert(not has_function_privilege('authenticated','public.exotel_sales(jsonb)','EXECUTE')
+    and not has_function_privilege('anon','public.exotel_sales(jsonb)','EXECUTE'),'Exotel routing is server-only');
+  declare
+    actor jsonb:=jsonb_build_object('org',org,'line',line,'person','81c00000-0000-4000-8000-000000000001');
+    staff jsonb:=actor||'{"person":"81c00000-0000-4000-8000-000000000002"}'::jsonb;
+    current_line jsonb;
+    incoming jsonb;
+  begin
+    perform pg_temp.call_denied(format('select public.exotel_sales(%L)',staff||'{"op":"settings"}'::jsonb),'42501','no employee routing settings');
+    current_line:=public.exotel_sales(actor||'{"op":"link","phone":"914012345678","sealed":"fixture"}'::jsonb);
+    incoming:=jsonb_build_object('op','incoming','phone','914012345678','route',current_line->>'route');
+    perform pg_temp.call_assert(not (public.exotel_sales(incoming)->>'record')::boolean,'no recording before setup');
+    perform public.exotel_sales(actor||jsonb_build_object('op','team','enabled',true,'route',current_line->>'route',
+       'agents',jsonb_build_object(staff->>'person','919000000001')));
+    perform pg_temp.call_assert(public.exotel_sales(incoming)='{"record":true}'::jsonb,'incoming uses owner recording preference and exposes no credentials');
+    perform pg_temp.call_assert(not (public.exotel_sales(incoming||'{"phone":"914012345670"}'::jsonb)->>'record')::boolean,'wrong number fails closed');
+    perform pg_temp.call_assert(public.exotel_sales(staff||'{"op":"status"}'::jsonb)='{"record":true,"available":true}'::jsonb,'assigned agent sees capability only');
+    perform pg_temp.call_denied(format('select public.exotel_sales(%L)',staff||'{"op":"dial","to":"919000000009"}'::jsonb),'42501','no dialing an unknown recipient');
+    perform pg_temp.call_assert((public.exotel_sales(staff||'{"op":"dial","to":"15555550198"}'::jsonb)->>'record')::boolean,'outbound uses owner preference');
+    perform pg_temp.call_assert(public.exotel_sales(staff||'{"op":"dial","to":"15555550198"}'::jsonb)='{"busy":true}'::jsonb,'duplicate request suppressed');
+    perform public.whatsapp_recording_policy(org,line,'{"enabled":false}');
+    perform pg_temp.call_assert(public.exotel_sales(incoming)='{"record":false}'::jsonb,'owner off selects unrecorded branch');
+    perform public.exotel_sales(actor||'{"op":"unlink"}'::jsonb);
+    perform pg_temp.call_assert(not (public.exotel_sales(staff||'{"op":"status"}'::jsonb)->>'available')::boolean,'unlink disables dialing');
+  end;
   perform pg_temp.call_assert(not (public.whatsapp_recording_policy(org,line,'{"enabled":false,"call":"auto-BUSINESS_INITIATED","notice":"quality-v1"}')->>'autoStart')::boolean,'owner disables active recording');
   perform pg_temp.call_assert(public.whatsapp_access_assign(org,team,''),'owner revokes access');
   perform set_config('request.jwt.claim.sub','81c00000-0000-4000-8000-000000000002',true);
