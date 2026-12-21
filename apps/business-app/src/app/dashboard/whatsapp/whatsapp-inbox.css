@@ -2356,6 +2356,7 @@
 
 .wa-unsupported-message > span:last-child {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 4px;
 }
@@ -3024,9 +3025,37 @@
   }
 }
 
+/* Keep long words, links and expanded fields inside their own bubble. */
+.wa-message-row,
+.wa-message-bubble,
+.wa-message-bubble > *,
+.wa-message-bubble .wa-rich-details > *,
+.wa-unsupported-message > span:last-child > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.wa-message-bubble .wa-rich-details pre {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wa-skin .wa-message-history {
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+@media (max-width: 640px) {
+  .wa-skin .wa-message-bubble {
+    max-width: 86%;
+  }
+}
+
 .wa-message-bubble .wa-rich-card,
 .wa-message-bubble .wa-rich-details[open] {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 5px;
   white-space: pre-wrap;

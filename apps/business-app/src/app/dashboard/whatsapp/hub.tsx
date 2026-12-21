@@ -2367,7 +2367,7 @@ function InboxPanel({
                       </div>
                     )}
                     <div
-                      className={`flex ${item.direction === 'outbound' ? 'justify-end' : 'justify-start'}`}
+                      className={`wa-message-row flex ${item.direction === 'outbound' ? 'justify-end' : 'justify-start'}`}
                     >
                       <article
                         className={`wa-message-bubble ${item.direction === 'outbound' ? 'wa-message-out' : 'wa-message-in'}${item.status === 'failed' ? ' wa-message-failed' : ''}`}
@@ -2975,12 +2975,8 @@ function setStateSearch(set: (value: string) => void, value: string) {
 }
 
 function MissingContent({
-  code,
-  reason,
   onRequestResend,
 }: {
-  code?: string | undefined;
-  reason?: string | undefined;
   onRequestResend?: (() => void) | undefined;
 }) {
   return (
@@ -2988,8 +2984,6 @@ function MissingContent({
       <span aria-hidden="true">ⓘ</span>
       <span>
         <strong>WhatsApp didn’t include this message</strong>
-        {reason && code !== '131051' && <small>{reason}</small>}
-        {code && <small>WhatsApp code {code}</small>}
         {onRequestResend && (
           <button
             type="button"
@@ -3028,12 +3022,7 @@ function MessageBody({
       </p>
     );
   if (/^\[(unsupported|unknown) message\]$/.test(message.body.trim()))
-    return (
-      <MissingContent
-        onRequestResend={onRequestResend}
-        code={message.error_code}
-      />
-    );
+    return <MissingContent onRequestResend={onRequestResend} />;
   const rich = parseWhatsAppRichMessage(message.body);
   if (rich)
     return <RichMessageBody message={rich} onRequestResend={onRequestResend} />;
@@ -3143,7 +3132,7 @@ function RichMessageBody({
   message: NonNullable<ReturnType<typeof parseWhatsAppRichMessage>>;
   onRequestResend?: (() => void) | undefined;
 }) {
-  const { type, payload, content } = message;
+  const { type, content } = message;
   const fields = messageFields(content);
   const details =
     fields.length > 0 ? (
@@ -3162,20 +3151,7 @@ function RichMessageBody({
           <span>{available}</span>
         </div>
       );
-    const error = richObject(
-      Array.isArray(payload.errors) ? payload.errors[0] : undefined,
-    );
-    return (
-      <MissingContent
-        code={richString(error.code)}
-        reason={
-          richString(error.details) ||
-          richString(error.title) ||
-          richString(error.message)
-        }
-        onRequestResend={onRequestResend}
-      />
-    );
+    return <MissingContent onRequestResend={onRequestResend} />;
   }
   if (content.truncated === true)
     return (

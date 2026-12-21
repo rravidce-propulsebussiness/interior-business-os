@@ -10,7 +10,7 @@ import {
 describe('WhatsApp message labels', () => {
   it('replaces raw placeholder markers with readable text', () => {
     expect(whatsappMessagePreview('[unsupported message]')).toBe(
-      'Message type not supported by WhatsApp Business Platform',
+      'WhatsApp did not include this message',
     );
     expect(whatsappMessagePreview('[reaction message]')).toBe(
       'Reacted to a message',
@@ -70,7 +70,7 @@ describe('WhatsApp message labels', () => {
       whatsappMessagePreview(
         '[[WA_JSON:unsupported]]\n{"type":"unsupported","errors":[{"title":"Message type is not supported"}]}',
       ),
-    ).toBe('Content unavailable: Message type is not supported');
+    ).toBe('WhatsApp did not include this message');
     expect(
       parseWhatsAppRichMessage(
         '[[WA_JSON:order]]\n{"type":"order","order":{"product_items":[]}}',

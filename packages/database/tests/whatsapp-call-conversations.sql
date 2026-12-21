@@ -136,6 +136,22 @@ begin
       (select id from public.whatsapp_contacts where organization_id=org_a and connection_id=line_a and wa_id='15555550108'),
       'test-page-message-'||n,'inbound','text','Actual message','received',now()-interval '6 hours'
     from generate_series(1,101) n;
+
+  -- Use the real decoder, then read the same item through all three chat APIs.
+  insert into public.whatsapp_contacts(organization_id,connection_id,wa_id,display_name,last_message_at)
+    values(org_a,line_a,'15555550109','Compatibility fixture',now());
+  insert into public.whatsapp_messages(organization_id,connection_id,contact_id,provider_message_id,direction,message_type,body,status,occurred_at)
+    select org_a,line_a,c.id,'fixture-unsupported','inbound',d.kind,d.content,'received',now()
+    from public.whatsapp_contacts c
+    cross join private.whatsapp_incoming_content(
+      '{"type":"unsupported","unsupported":{"raw_type":"unknown"},"errors":[{"code":"131051","title":"Message type unknown"}]}') d
+    where c.organization_id=org_a and c.connection_id=line_a and c.wa_id='15555550109';
+  perform pg_temp.call_assert((select body like '%131051%' from public.whatsapp_messages
+    where connection_id=line_a and provider_message_id='fixture-unsupported'),'keep original provider diagnostic');
+  perform pg_temp.call_assert(private.whatsapp_compact_missing_body('[[WA_JSON:unknown]]{"unknown":{"body":"A message"}}')
+    like '%A message%', 'preserve customer content despite unknown type');
+  perform pg_temp.call_assert(private.whatsapp_compact_missing_body('[[WA_JSON:unknown]]{broken')
+    ='[unsupported message]', 'malformed diagnostic must not break a thread');
 end $$;
 
 set local request.jwt.claim.sub='81c00000-0000-4000-8000-000000000001';
@@ -150,6 +166,14 @@ declare
   third_page jsonb;
   all_rows jsonb;
 begin
+  r:=public.whatsapp_workspace_read(org,'inbox',line,null,'15555550109');
+  perform pg_temp.call_assert(r#>>'{rows,0,last_message}'='[unsupported message]', 'compact chat preview');
+  r:=public.whatsapp_workspace_read(org,'thread',line,'15555550109');
+  perform pg_temp.call_assert(r#>>'{rows,0,body}'='[unsupported message]' and r#>>'{rows,0,type}'='unsupported',
+    'compact thread without raw diagnostics');
+  r:=public.whatsapp_conversation_history(org,line,'15555550109');
+  perform pg_temp.call_assert(r#>>'{rows,0,body}'='[unsupported message]', 'compact Android history');
+
   r:=public.whatsapp_workspace_read(org,'inbox',line,null,'15555550198');
   perform pg_temp.call_assert((r->>'total')::integer=1 and r#>>'{rows,0,last_type}'='call'
     and r#>>'{rows,0,last_status}'='missed' and r#>>'{rows,0,last_direction}'='inbound',

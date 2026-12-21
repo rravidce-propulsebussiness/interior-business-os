@@ -260,7 +260,7 @@ async function setup(
   await page.route('**/dashboard/whatsapp*', (route) =>
     route.fulfill({
       contentType: 'text/html',
-      body: `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Arial,sans-serif}*{box-sizing:border-box}button,input,textarea,select{font:inherit}button{cursor:pointer}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}.hidden{display:none}${css}</style></head><body><div id="root"></div><script>${javascript}</script></body></html>`,
+      body: `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Arial,sans-serif}*{box-sizing:border-box}button,input,textarea,select{font:inherit}button{cursor:pointer}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}.hidden{display:none}.flex{display:flex}.justify-end{justify-content:flex-end}${css}</style></head><body><div id="root"></div><script>${javascript}</script></body></html>`,
     }),
   );
   await page.goto(
@@ -638,7 +638,12 @@ for (const offline of [true, false]) {
       await expect(
         page.getByText('[unsupported message]', { exact: true }),
       ).toBeVisible();
-      await expect(page.getByText('WhatsApp code 131051')).toBeVisible();
+      await expect(
+        page.getByText('WhatsApp didn’t include this message'),
+      ).toBeVisible();
+      await expect(page.locator('.wa-unsupported-message')).not.toContainText(
+        '131051',
+      );
       const request = page.getByRole('button', { name: 'Ask to resend' });
       const composer = page.getByLabel('Write a WhatsApp reply');
       await request.click();
@@ -652,6 +657,87 @@ for (const offline of [true, false]) {
           return f.sentPosts + f.queue.length;
         }),
       ).toBe(0);
+    },
+  );
+}
+
+for (const offline of [true, false]) {
+  test(
+    'chat keeps long replies and unavailable items inside a narrow screen ' +
+      (offline ? 'offline' : 'online'),
+    async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 760 });
+      await setup(page, { offline });
+      await page.evaluate(() => {
+        const f = (window as unknown as FixtureWindow).phoneFixture;
+        const base = f.messages[0]!;
+        const incoming = (id: string, type: string, body: string) => ({
+          ...base,
+          id,
+          type,
+          body,
+          direction: 'inbound',
+          status: 'received',
+        });
+        f.messages = [
+          incoming(
+            'cached',
+            'unsupported',
+            '[[WA_JSON:unsupported]]\n{"type":"unsupported","errors":[{"code":"131051","title":"Message type unknown","details":"Message type is currently not supported."}],"unsupported":{"raw_type":"unknown"}}',
+          ),
+          incoming('refreshed', 'unsupported', '[unsupported message]'),
+          incoming(
+            'card',
+            'future_v2',
+            '[[WA_JSON:future_v2]]\n' +
+              JSON.stringify({
+                future_v2: { title: 'Long answer', answer: 'Q'.repeat(320) },
+              }),
+          ),
+          incoming('text', 'text', 'Z'.repeat(320)),
+          { ...base, id: 'sent', type: 'text', body: 'Hi' },
+        ];
+      });
+      await page.locator('.wa-chat-row').click();
+      const history = page.locator('.wa-message-history');
+      await expect(history.locator('.wa-unsupported-message')).toHaveCount(2);
+      await expect(
+        history.getByRole('button', { name: 'Ask to resend' }),
+      ).toHaveCount(2);
+      await expect(
+        history.locator('.wa-unsupported-message details, pre'),
+      ).toHaveCount(0);
+      await expect(history).not.toContainText(
+        /131051|raw_type|WA_JSON|Message type unknown/,
+      );
+      await history.locator('.wa-rich-details summary').click();
+      await expect(
+        history.getByText('answer — ' + 'Q'.repeat(320)),
+      ).toBeVisible();
+      for (const width of [360, 320, 412]) {
+        await page.setViewportSize({ width, height: 760 });
+        expect(
+          await history.evaluate((node) =>
+            [
+              node,
+              ...node.querySelectorAll(
+                // The outgoing bubble has a decorative 8px tail. Measure its
+                // contents and the entire scroll area, including that tail.
+                '.wa-message-in, .wa-message-out > *, .wa-unsupported-message, .wa-rich-details',
+              ),
+            ].every((item) => item.scrollWidth <= item.clientWidth + 1),
+          ),
+        ).toBe(true);
+        await expect(history.getByText('Hi', { exact: true })).toBeVisible();
+        expect(
+          await history.locator('.wa-message-out').evaluate((bubble) => {
+            const box = bubble.getBoundingClientRect();
+            return (
+              box.right <= window.innerWidth && box.left > window.innerWidth / 2
+            );
+          }),
+        ).toBe(true);
+      }
     },
   );
 }
