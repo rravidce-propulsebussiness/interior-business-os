@@ -263,4 +263,58 @@ class BackgroundAlertsTest {
         assertNull(shadowOf(manager).getNotification("test-event".hashCode()))
         assertNotNull(shadowOf(manager).getNotification("second-event".hashCode()))
     }
+
+    @Test fun lockedColdCallUsesNoWebSessionAndOffersAnswerAndDecline() {
+        confirm()
+        val lock = context.getSystemService(android.app.KeyguardManager::class.java)
+        val power = context.getSystemService(android.os.PowerManager::class.java)
+        shadowOf(lock).setKeyguardLocked(true)
+        shadowOf(power).setIsDeviceIdleMode(true)
+        CookieManager.getInstance().removeAllCookies(null)
+        assertEquals("", ChatFiles.scope(context))
+        assertEquals(owner, AndroidAlertRegistration.incomingOwner(context))
+        val service = Robolectric.buildService(BusinessMessagingService::class.java).create().get()
+        var lookups = 0
+        val call = payload("call")
+        service.deliver(call, true) { _, _, _ -> lookups++; JSONObject() }
+        assertEquals(0, lookups)
+        val id = "test-event".hashCode()
+        val ring = shadowOf(manager).getNotification(id)
+        assertEquals(BusinessMessagingService.CALLS, ring.channelId)
+        assertTrue(ring.flags and Notification.FLAG_INSISTENT != 0)
+        val actions = ring.publicVersion.actions.associate { it.title.toString() to shadowOf(it.actionIntent).savedIntent }
+        val answer = checkNotNull(actions["Answer"])
+        assertEquals(IncomingCallActivity::class.java.name, answer.component?.className)
+        assertEquals("answer", answer.action)
+        assertEquals(call["path"], answer.getStringExtra("path"))
+        assertEquals("decline", actions["Decline"]?.action)
+        assertTrue(answer.getLongExtra("expires", 0L) > System.currentTimeMillis())
+        assertTrue(runCatching { NativeCallApi(context, line, owner).get("ice") }.exceptionOrNull() is NativeCallApi.Failure)
+        service.deliver(payload("stop"), true) { _, _, _ -> error("No stop lookup") }
+        service.deliver(call, true) { _, _, _ -> error("Late duplicate") }
+        assertNull(shadowOf(manager).getNotification(id))
+    }
+
+    @Test fun coldRingRequiresSameOwnerOptInAndValidOffer() {
+        val service = Robolectric.buildService(BusinessMessagingService::class.java).create().get()
+        val id = "test-event".hashCode()
+        fun suppressed(data: Map<String, String> = payload("call")) {
+            service.deliver(data, true) { _, _, _ -> error("No lookup") }
+            assertNull(shadowOf(manager).getNotification(id))
+        }
+        suppressed()
+        confirm()
+        suppressed(payload("call") + ("expires" to "1"))
+        suppressed(payload("call") + ("path" to "/dashboard/whatsapp?tab=chats&connectionId=$line&call=test-event"))
+        assertTrue(PhoneSync.set(context, owner, false))
+        suppressed()
+        assertTrue(PhoneSync.set(context, owner, true))
+        val other = owner.take(37) + line
+        ChatFiles.bind(context, other)
+        assertTrue(PhoneSync.set(context, other, true))
+        suppressed()
+        assertNull(AndroidAlertRegistration.incomingOwner(context))
+        prefs.edit().clear().commit()
+        suppressed()
+    }
 }

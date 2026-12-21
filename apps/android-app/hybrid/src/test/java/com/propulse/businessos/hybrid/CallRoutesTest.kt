@@ -10,10 +10,37 @@ class CallRoutesTest {
     private val publicRoute = "a=candidate:2 1 udp 20 192.0.2.2 12345 typ srflx\r\n"
     private val relay = "a=candidate:3 1 udp 30 192.0.2.3 12346 typ relay\r\n"
     @Test fun usesAvailableRoutes() {
-        assertEquals("v=0\r\n"+relay, CallRoutes.select("v=0\r\n"+host+publicRoute+relay))
+        assertEquals("v=0\r\n"+publicRoute+relay, CallRoutes.select("v=0\r\n"+host+publicRoute+relay))
         assertEquals(publicRoute, CallRoutes.select(host+publicRoute))
         assertTrue(runCatching { CallRoutes.select(host) }.isFailure)
     }
+    @Test fun oneFreshPeerBeforeSignalingAndNeverRetryCancellationOrOtherFailures() {
+        val attempts = mutableListOf<Boolean>()
+        assertEquals(relay, CallRoutes.gather({ false }) { retry ->
+            attempts.add(retry)
+            CallRoutes.select(if (retry) relay else host)
+        })
+        assertEquals(listOf(false, true), attempts)
+        attempts.clear()
+        assertTrue(runCatching { CallRoutes.gather({ false }) {
+            attempts.add(it)
+            CallRoutes.select(host, false)
+        } }.exceptionOrNull() is CallRoutes.NoRoute)
+        assertEquals(listOf(false, true), attempts)
+        attempts.clear()
+        assertTrue(runCatching { CallRoutes.gather({ attempts.isNotEmpty() }) {
+            attempts.add(it)
+            CallRoutes.select(host)
+        } }.isFailure)
+        assertEquals(listOf(false), attempts)
+        attempts.clear()
+        assertTrue(runCatching { CallRoutes.gather({ false }) {
+            attempts.add(it)
+            error("Bad remote SDP")
+        } }.isFailure)
+        assertEquals(listOf(false), attempts)
+    }
+
     @Test fun boundedTwoWayVoice() {
         val c=SalesAudio()
         val samples=ByteArray(960) { if (it%2==0) 2 else 0 }

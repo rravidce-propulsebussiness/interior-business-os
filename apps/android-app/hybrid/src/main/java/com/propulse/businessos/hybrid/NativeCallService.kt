@@ -130,7 +130,8 @@ class NativeCallService : Service() {
                 val connection = intent.getStringExtra("connection") ?: ""
                 val recipient = intent.getStringExtra("recipient") ?: ""
                 val inbound = intent.getBooleanExtra("inbound", false)
-                worker.execute { startCall(connection, recipient, inbound) }
+                val owner = intent.getStringExtra("owner")
+                worker.execute { startCall(connection, recipient, inbound, owner) }
             }
             END -> requestEnd("Call ended")
             RECORD -> worker.execute {
@@ -256,12 +257,33 @@ class NativeCallService : Service() {
         return true
     }
 
-    private fun startCall(connection: String, recipient: String, inbound: Boolean) {
+    private fun prepareMedia(client: NativeCallApi, ice: JSONObject, offer: String?): String =
+        CallRoutes.gather({ ending || finishing }) { retry ->
+            val config = if (retry) {
+                updatePhase("connecting", "Trying another audio route")
+                // Never keep two audio devices alive while renegotiating.
+                media?.close()
+                media = null
+                client.get("ice")
+            } else ice
+            check(!ending && !finishing)
+            val peer = NativeCallMedia(this, config)
+            media = peer
+            if (ending) peer.stopAudio() else peer.hold(held)
+            applyMute()
+            check(!ending && !finishing)
+            if (offer != null) peer.answer(offer) else peer.offer()
+        }
+
+    private fun startCall(connection: String, recipient: String, inbound: Boolean, owner: String?) {
         if (finishing) return
         if (ending) { terminate("Call ended"); return }
         try {
             require(connection.matches(Regex("[0-9a-fA-F-]{36}")))
-            val client = NativeCallApi(this, connection)
+            if (owner != null) check(inbound && AndroidAlertRegistration.incomingOwner(this) == owner) {
+                "Call alerts changed. Reopen Business OS."
+            }
+            val client = NativeCallApi(this, connection, owner ?: ChatFiles.scope(this))
             api = client
             started = System.currentTimeMillis()
             direction = if (inbound) "USER_INITIATED" else "BUSINESS_INITIATED"
@@ -273,7 +295,7 @@ class NativeCallService : Service() {
                 val match = (0 until events.length()).map { events.getJSONObject(it) }.firstOrNull {
                     it.optString("id") == recipient && it.optString("event") == "connect" &&
                         it.optString("direction") == direction && it.optJSONObject("session")?.optString("sdp_type") == "offer" &&
-                        System.currentTimeMillis() - it.optLong("timestamp") * 1000 in 0..90_000
+                        System.currentTimeMillis() - it.optLong("timestamp") * 1000 in -10_000L..90_000L
                 } ?: error("Incoming call expired or unavailable")
                 check((0 until events.length()).none {
                     val event = events.getJSONObject(it)
@@ -288,11 +310,7 @@ class NativeCallService : Service() {
                 callId = recipient
                 openTelecom(true)
                 check(!ending)
-                val peer = NativeCallMedia(this, ice)
-                media = peer
-                if (ending) peer.stopAudio() else peer.hold(held)
-                applyMute()
-                val sdp = peer.answer(match.getJSONObject("session").getString("sdp"))
+                val sdp = prepareMedia(client, ice, match.getJSONObject("session").getString("sdp"))
                 check(!ending)
                 preAccepted = true // Request may reach Meta even if its response is lost.
                 client.post("pre_accept", "callId" to callId, "sdp" to sdp)
@@ -305,11 +323,7 @@ class NativeCallService : Service() {
                 require(recipient.matches(Regex("[1-9][0-9]{7,14}")))
                 openTelecom(false)
                 check(!ending)
-                val peer = NativeCallMedia(this, ice)
-                media = peer
-                if (ending) peer.stopAudio() else peer.hold(held)
-                applyMute()
-                val sdp = peer.offer()
+                val sdp = prepareMedia(client, ice, null)
                 check(!ending)
                 // Server independently verifies Meta customer call permission.
                 callId = client.post("connect", "waId" to recipient, "sdp" to sdp).getString("callId")
@@ -472,7 +486,7 @@ class NativeCallService : Service() {
             private set
 
         @Synchronized internal fun begin(context: Context, connection: String, recipient: String, inbound: Boolean,
-                                         displayName: String = ""): JSONObject {
+                                         displayName: String = "", owner: String? = null): JSONObject {
             check(snapshot.phase == "idle") { "Another native call is in progress" }
             require(connection.matches(Regex("[0-9a-fA-F-]{36}")))
             if (inbound) ActiveCallActivity.cancelPending()
@@ -481,7 +495,7 @@ class NativeCallService : Service() {
                 number = if (inbound) "" else recipient, inbound = inbound)
             try {
                 ContextCompat.startForegroundService(context, Intent(context, NativeCallService::class.java)
-                    .setAction(START).putExtra("connection", connection).putExtra("recipient", recipient).putExtra("inbound", inbound))
+                    .setAction(START).putExtra("connection", connection).putExtra("recipient", recipient).putExtra("inbound", inbound).putExtra("owner", owner))
             } catch (error: Exception) {
                 snapshot = Snapshot(message = "Could not start Android call")
                 throw error

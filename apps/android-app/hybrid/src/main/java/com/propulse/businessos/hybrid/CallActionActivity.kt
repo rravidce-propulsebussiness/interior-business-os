@@ -31,7 +31,7 @@ class CallActionActivity : Activity() {
         val connection = uri.getQueryParameter("connectionId") ?: return finish()
         val call = uri.getQueryParameter("call") ?: return finish()
         if (!connection.matches(Regex("[0-9a-fA-F-]{36}")) || call.length !in 5..256 ||
-            !getSharedPreferences("alerts", MODE_PRIVATE).getBoolean("enabled", false) ||
+            AndroidAlertRegistration.incomingOwner(this) == null ||
             intent.getLongExtra("expires", 0L) <= System.currentTimeMillis()) return finish()
         when (intent.action) {
             "answer" -> {
@@ -44,7 +44,7 @@ class CallActionActivity : Activity() {
             "decline" -> {
                 IncomingCallActivity.silence(this, call, ended = true)
                 Thread {
-                    val result = runCatching { NativeCallApi(applicationContext, connection).post("reject", "callId" to call) }
+                    val result = runCatching { NativeCallApi(applicationContext, connection).decline(call) }
                     runOnUiThread {
                         if (result.isFailure) Toast.makeText(applicationContext, "Could not decline. Check Business OS.", Toast.LENGTH_SHORT).show()
                         finish()

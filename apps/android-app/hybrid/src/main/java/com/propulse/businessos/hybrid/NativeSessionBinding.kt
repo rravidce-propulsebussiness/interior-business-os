@@ -11,7 +11,7 @@ internal object NativeSessionBinding {
     fun scope(path:String,result:JSONObject):String? {
         val key=when(path) {
             "/api/mobile/workspace" -> "scope"
-            "/api/mobile/history", "/api/whatsapp/inbox", "/api/whatsapp/calling/android-push" -> "mobileScope"
+            "/api/mobile/history", "/api/whatsapp/inbox", "/api/whatsapp/calling", "/api/whatsapp/calling/android-push" -> "mobileScope"
             else -> return null
         }
         return result.optString(key).takeIf { scopePattern.matches(it) }

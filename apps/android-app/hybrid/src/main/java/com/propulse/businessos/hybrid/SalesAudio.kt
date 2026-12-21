@@ -4,18 +4,32 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 internal object CallRoutes {
-    private val type = Regex("""\btyp\s+(relay|srflx)(?:\s|$)""")
+    private val type = Regex("""\btyp\s+(relay|srflx)(?:\s|$)""", RegexOption.IGNORE_CASE)
     fun usable(candidate: String) = type.containsMatchIn(candidate)
-    fun isRelay(candidate: String) = type.find(candidate)?.groupValues?.get(1) == "relay"
-    fun select(description: String): String {
+    fun isRelay(candidate: String) = type.find(candidate)?.groupValues?.get(1).equals("relay", true)
+
+    class NoRoute(val relayConfigured: Boolean) : IllegalStateException(
+        if (relayConfigured) "Call audio could not connect. Switch between Wi-Fi and mobile data and try again."
+        else "The call relay is unavailable. Check the TURN settings for this business number."
+    )
+
+    fun select(description: String, relayConfigured: Boolean = true): String {
         val lines = description.lineSequence().filter { it.isNotEmpty() }.toList()
-        val candidates = lines.filter { it.startsWith("a=candidate:") && usable(it) }
-        check(candidates.isNotEmpty()) {
-            "No public call route. Try another Wi-Fi or mobile network and check the relay in WhatsApp settings."
+        if (lines.none { it.startsWith("a=candidate:") && usable(it) }) throw NoRoute(relayConfigured)
+        // A gathered relay can still fail its connectivity check. Keep all
+        // public candidates in the single SDP sent to Meta, excluding local hosts.
+        return lines.filter { !it.startsWith("a=candidate:") || usable(it) }
+            .joinToString("\r\n", postfix = "\r\n")
+    }
+
+    // Only route gathering may be replayed. The agent's claim, permission
+    // prompt and all Meta actions are outside this retry boundary.
+    fun gather(cancelled: () -> Boolean, create: (Boolean) -> String): String {
+        check(!cancelled()) { "Call ended" }
+        return try { create(false) } catch (error: NoRoute) {
+            check(!cancelled()) { "Call ended" }
+            create(true)
         }
-        val relay = candidates.any(::isRelay)
-        return lines.filter { !it.startsWith("a=candidate:") ||
-            (usable(it) && (!relay || isRelay(it))) }.joinToString("\r\n", postfix = "\r\n")
     }
 }
 

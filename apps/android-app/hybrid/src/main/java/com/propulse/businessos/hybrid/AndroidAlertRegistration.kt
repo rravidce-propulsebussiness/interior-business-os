@@ -167,6 +167,22 @@ internal class AndroidAlertRegistration(
     }
 
     companion object {
+        // FCM can start this process with no WebView. The last confirmed
+        // registration permits a generic ring only, never access to call data.
+        internal fun incomingOwner(context: Context): String? {
+            val prefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
+            val owner = prefs.getString("registered_scope", null) ?: return null
+            val identity = context.getSharedPreferences("mobile_identity", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean("enabled", false) ||
+                prefs.getString("registered_token", null).isNullOrBlank() ||
+                prefs.getString("registered_session", null).isNullOrBlank() ||
+                owner != identity.getString("scope", null) || owner.length != 73 || owner[36] != ':' ||
+                !NativeCallUiPolicy.validConnection(owner.take(36)) ||
+                !NativeCallUiPolicy.validConnection(owner.takeLast(36)) ||
+                !PhoneSync.enabled(context, owner)) return null
+            return owner
+        }
+
         internal fun mayResume(context: Context, owner: String): Boolean {
             if (owner.isBlank() || ChatFiles.scope(context) != owner) return false
             val prefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)

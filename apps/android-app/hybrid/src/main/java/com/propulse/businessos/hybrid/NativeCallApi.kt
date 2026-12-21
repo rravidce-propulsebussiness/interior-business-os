@@ -8,7 +8,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /** All signaling uses the authenticated, fixed-origin Business OS API. */
-internal class NativeCallApi(context: Context, private val connectionId: String) {
+internal class NativeCallApi(context: Context, private val connectionId: String,
+                             private val callOwner: String? = null) {
     private val app = context.applicationContext
     private val origin = context.getString(R.string.business_os_origin)
     private val endpoint = origin + "/api/whatsapp/calling"
@@ -27,6 +28,24 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
         val data = JSONObject().put("action", action).put("connectionId", connectionId)
         params.forEach { (key, value) -> data.put(key, value) }
         return request(endpoint, data)
+    }
+
+    fun ringEvents(): org.json.JSONArray {
+        val expected = AndroidAlertRegistration.incomingOwner(app) ?: throw Failure(403, "Alerts disabled")
+        if (ChatFiles.scope(app) != expected) return org.json.JSONArray()
+        val target = Uri.parse(endpoint).buildUpon().appendQueryParameter("connectionId", connectionId)
+            .appendQueryParameter("action", "events").build().toString()
+        val result = NativeCallApi(app, connectionId, expected).request(target, null, 2500, previewOnly = true)
+        if (AndroidAlertRegistration.incomingOwner(app) != expected || ChatFiles.scope(app) != expected ||
+            result.optString("mobileScope") != expected) return org.json.JSONArray()
+        return result.getJSONArray("events")
+    }
+
+    fun decline(call: String) {
+        val expected = AndroidAlertRegistration.incomingOwner(app) ?: throw Failure(403, "Alerts disabled")
+        val client = NativeCallApi(app, connectionId, expected)
+        if (ChatFiles.scope(app) != expected) client.get("events")
+        client.post("reject", "callId" to call)
     }
 
     fun inbox(number: String, before:String="",page:Int=1): JSONObject {
@@ -129,8 +148,17 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
 
     private fun request(target: String, data: JSONObject?, timeout: Int? = null, scope: String? = null,
                         previewOnly: Boolean = false): JSONObject {
-        // Only a read-only workspace lookup may establish the initial identity.
-        if(data!=null || target!="$origin/api/mobile/workspace" || ChatFiles.scope(app).isNotEmpty())
+        val uri = Uri.parse(target)
+        val expected = callOwner?.takeIf { uri.path == "/api/whatsapp/calling" }
+        val bound = ChatFiles.scope(app)
+        // After a cold start only a read-only, authenticated request may restore
+        // the previously registered owner. POSTs always require a bound session.
+        val restore = expected != null && !previewOnly && data == null && bound.isEmpty() &&
+            uri.getQueryParameter("action") in setOf("ice", "events") &&
+            AndroidAlertRegistration.incomingOwner(app) == expected
+        if (expected != null && !restore && (expected.isBlank() || expected != bound))
+            throw Failure(409, "Sign in to the original workspace to answer this call.")
+        if (!restore && (data != null || target != "$origin/api/mobile/workspace" || bound.isNotEmpty()))
             PhoneSync.requireEnabled(app)
         val cookies = CookieManager.getInstance()
         val session = cookies.getCookie(endpoint)
@@ -143,6 +171,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
             connection.setRequestProperty("Cookie", session)
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Origin", origin)
+            if (expected != null) connection.setRequestProperty("X-Workspace-Scope", expected)
             if (data != null) {
                 connection.requestMethod = "POST"
                 if (scope != null) {
@@ -170,15 +199,22 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
             val refreshedCookies=connection.headerFields.entries
                 .filter { it.key?.equals("Set-Cookie", true) == true }
                 .flatMap { it.value }
-            refreshedCookies.forEach { value -> cookies.setCookie(endpoint, value) }
             val result = runCatching { JSONObject(input?.bufferedReader()?.use { it.readText() } ?: "{}") }.getOrDefault(JSONObject())
+            val verifiedScope = NativeSessionBinding.scope(uri.path.orEmpty(), result)
+            if (cookies.getCookie(endpoint) != session) throw Failure(409, "Sign-in changed")
+            if (expected != null && status in 200..299) {
+                if ((verifiedScope != null && verifiedScope != expected) ||
+                    (restore && (verifiedScope != expected || AndroidAlertRegistration.incomingOwner(app) != expected)) ||
+                    !PhoneSync.enabled(app, expected)) throw Failure(403, "Sign in to the original workspace.")
+            }
+            refreshedCookies.forEach { value -> cookies.setCookie(endpoint, value) }
             if (status !in 200..299) {
                 val safe = result.optString("message").take(180).ifBlank { "Calling request failed ($status)" }
                 throw Failure(status, safe)
             }
             val refreshed=cookies.getCookie(endpoint).orEmpty()
-            val verifiedScope=NativeSessionBinding.scope(Uri.parse(target).path.orEmpty(),result)
-            if(verifiedScope!=null && NativeSessionBinding.matches(session,refreshedCookies,refreshed)) {
+            if(verifiedScope!=null && (uri.path != "/api/whatsapp/calling" || verifiedScope == (expected ?: bound)) &&
+                NativeSessionBinding.matches(session,refreshedCookies,refreshed)) {
                 // Only a successful authenticated identity-bearing response may
                 // rebind storage after token rotation. Compare the exact cookie
                 // transition so an unrelated login never inherits this scope.
@@ -186,6 +222,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
                 if(cookies.getCookie(endpoint)==refreshed)
                     ChatFiles.bind(app,verifiedScope,localSession)
             }
+            if (restore && ChatFiles.scope(app) != expected) throw Failure(409, "Sign in again to answer calls.")
             return result
         } finally { connection.disconnect() }
     }
