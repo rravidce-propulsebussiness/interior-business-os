@@ -3023,3 +3023,32 @@
     height: 38px;
   }
 }
+
+.wa-message-bubble .wa-rich-card,
+.wa-message-bubble .wa-rich-details[open] {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wa-message-bubble .wa-rich-details,
+.wa-message-bubble .wa-unsupported-message small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--wa-muted, #667781);
+}
+
+.wa-message-bubble .wa-rich-details summary {
+  cursor: pointer;
+}
+
+.wa-unsupported-message .wa-request-resend {
+  justify-self: start;
+  padding: 6px 0;
+  color: var(--wa-green-dark, #008069);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}

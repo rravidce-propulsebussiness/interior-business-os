@@ -591,3 +591,67 @@ test('a lost queue acknowledgement keeps one durable message and never reports a
     ),
   ).toBe(0);
 });
+
+for (const offline of [true, false]) {
+  test(
+    'incoming rich replies and customer-controlled resend draft ' +
+      (offline ? 'offline' : 'online'),
+    async ({ page }) => {
+      await setup(page, { offline });
+      await page.evaluate(() => {
+        const f = (window as unknown as FixtureWindow).phoneFixture;
+        const base = f.messages[0]!;
+        const add = (id: string, type: string, body: string) =>
+          f.messages.push({
+            ...base,
+            id,
+            type,
+            body,
+            direction: 'inbound',
+            status: 'received',
+          });
+        add(
+          'permission',
+          'interactive',
+          '[[WA_JSON:interactive]]\n{"interactive":{"call_permission_reply":{"response":"accept"}}}',
+        );
+        add(
+          'form',
+          'interactive',
+          '[[WA_JSON:interactive]]\n{"interactive":{"nfm_reply":{"response_json":{"city":"Sample City","flow_token":"not-visible"}}}}',
+        );
+        add('literal', 'text', '[unsupported message]');
+        add(
+          'missing',
+          'unsupported',
+          '[[WA_JSON:unsupported]]\n{"unsupported":{"type":"unknown"},"errors":[{"code":"131051"}]}',
+        );
+      });
+      await page.locator('.wa-chat-row').click();
+      await expect(
+        page.getByText('Call permission granted', { exact: true }),
+      ).toBeVisible();
+      await expect(
+        page.getByText('city — Sample City', { exact: true }),
+      ).toBeVisible();
+      await expect(page.locator('body')).not.toContainText('not-visible');
+      await expect(
+        page.getByText('[unsupported message]', { exact: true }),
+      ).toBeVisible();
+      await expect(page.getByText('WhatsApp code 131051')).toBeVisible();
+      const request = page.getByRole('button', { name: 'Ask to resend' });
+      const composer = page.getByLabel('Write a WhatsApp reply');
+      await request.click();
+      await expect(composer).toHaveValue(/please resend/);
+      await composer.fill('Unsaved staff note');
+      await request.click();
+      await expect(composer).toHaveValue('Unsaved staff note');
+      expect(
+        await page.evaluate(() => {
+          const f = (window as unknown as FixtureWindow).phoneFixture;
+          return f.sentPosts + f.queue.length;
+        }),
+      ).toBe(0);
+    },
+  );
+}
