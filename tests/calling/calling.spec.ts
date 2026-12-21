@@ -545,6 +545,76 @@ test('a hidden browser tab cannot auto-connect a permission request', async ({
   expect(state.connects).toBe(0);
 });
 
+for (const direction of ['incoming', 'outgoing', 'blocked']) {
+  test('WebRTC route recovery · ' + direction, async ({ page }) => {
+    const state = await open(page, true, undefined, direction !== 'outgoing');
+    await page.evaluate((blocked) => {
+      const scope = window as unknown as {
+        attempts: number;
+        RTCPeerConnection: typeof RTCPeerConnection;
+      };
+      scope.attempts = 0;
+      const Base = scope.RTCPeerConnection;
+      scope.RTCPeerConnection = class extends Base {
+        constructor() {
+          super();
+          scope.attempts++;
+          if (blocked || scope.attempts === 1)
+            Object.defineProperty(this, 'localDescription', {
+              value: {
+                type: 'offer',
+                sdp: 'v=0\na=candidate:1 1 udp 10 10.0.0.2 50000 typ host\n',
+              },
+            });
+        }
+      };
+    }, direction === 'blocked');
+    const steps: string[] = [];
+    page.on('request', (req) => {
+      if (
+        req.method() === 'POST' &&
+        new URL(req.url()).pathname === '/api/whatsapp/calling'
+      )
+        steps.push(String(req.postDataJSON().action));
+    });
+    await page
+      .getByRole('button', {
+        name:
+          direction === 'outgoing' ? 'Call Example customer' : 'Answer call',
+        exact: true,
+      })
+      .click();
+    await expect
+      .poll(() =>
+        steps.includes(
+          direction === 'blocked'
+            ? 'release'
+            : direction === 'incoming'
+              ? 'accept'
+              : 'connect',
+        ),
+      )
+      .toBe(true);
+    expect(state.accepts).toBe(direction === 'incoming' ? 1 : 0);
+    expect(state.connects).toBe(direction === 'outgoing' ? 1 : 0);
+    expect(steps.filter((x) => x === 'claim')).toHaveLength(
+      direction === 'outgoing' ? 0 : 1,
+    );
+    expect(steps.filter((x) => x === 'pre_accept')).toHaveLength(
+      direction === 'incoming' ? 1 : 0,
+    );
+    expect(
+      await page.evaluate(() => {
+        const w = window as unknown as {
+          mediaRequests: number;
+          attempts: number;
+        };
+        return [w.mediaRequests, w.attempts];
+      }),
+    ).toEqual([1, 2]);
+  });
+}
+
 test('cancelling while an incoming answer is being claimed never accepts a late call', async ({
   page,
 }) => {

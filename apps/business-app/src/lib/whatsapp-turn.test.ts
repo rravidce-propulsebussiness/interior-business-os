@@ -62,12 +62,14 @@ describe('Cloudflare TURN relay', () => {
         { urls: ['stun:stun.cloudflare.com:3478'] },
         {
           urls: [
-            'turn:turn.cloudflare.com:3478?transport=udp',
             'turns:turn.cloudflare.com:443?transport=tcp',
+            'turn:turn.cloudflare.com:3478?transport=udp',
+            'turn:turn.cloudflare.com:80?transport=tcp',
           ],
           username: 'short-lived-user',
           credential: 'short-lived-pass',
         },
+        { urls: 'stun:stun.l.google.com:19302' },
       ],
     });
     expect(JSON.stringify(result)).not.toContain(
@@ -100,6 +102,7 @@ describe('Cloudflare TURN relay', () => {
     expect(result.relayConfigured).toBe(false);
     expect(result.iceServers).toEqual([
       { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
     ]);
     warn.mockRestore();
   });
@@ -133,6 +136,7 @@ describe('WhatsApp WebRTC ICE configuration', () => {
     expect(result.relayConfigured).toBe(false);
     expect(result.iceServers).toEqual([
       { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
     ]);
     expect(result.credentialExpiresAt).toBeNull();
   });
@@ -166,4 +170,28 @@ describe('WhatsApp WebRTC ICE configuration', () => {
       'turns:secure.example:5349',
     ]);
   });
+});
+
+it('adds secure TCP on 443 for Cloudflare credentials only', async () => {
+  for (const host of ['turn.cloudflare.com', 'relay.example.org']) {
+    const result = await whatsappIceConfigFromEnvironment(cloudflareEnv, {
+      fetchImpl: async () =>
+        Response.json({
+          iceServers: [
+            {
+              urls: 'turn:' + host + ':3478?transport=udp',
+              username: 'user',
+              credential: 'temporary',
+            },
+          ],
+        }),
+    });
+    const urls = result.iceServers
+      .filter((s) => s.credential)
+      .flatMap((s) => s.urls);
+    expect(urls.includes('turns:turn.cloudflare.com:443?transport=tcp')).toBe(
+      host === 'turn.cloudflare.com',
+    );
+    expect(urls.includes('turn:' + host + ':3478?transport=udp')).toBe(true);
+  }
 });
