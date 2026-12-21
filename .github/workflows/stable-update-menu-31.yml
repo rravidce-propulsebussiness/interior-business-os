@@ -1,0 +1,93 @@
+name: Verify Stable update menu
+on:
+  push:
+    branches: ['verify/stable-update-menu-31']
+permissions: {}
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools emulator system-images;android-34;default;x86_64'
+      - name: Install the public APK on an empty Android 14 emulator
+        run: |
+          set -euo pipefail
+          sudo setfacl -m "u:$(whoami):rw" /dev/kvm || sudo chown "$(whoami)" /dev/kvm
+          export PATH="$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --force -n stablecheck --package "system-images;android-34;default;x86_64" --device pixel_5
+          cfg="$(find "$HOME" -name stablecheck.ini -type f -print -quit)"
+          test -f "$cfg"
+          export ANDROID_AVD_HOME="$(dirname "$cfg")"
+          emulator -list-avds | grep stablecheck
+          emulator -avd stablecheck -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          for attempt in {1..90}; do
+            if ! kill -0 "$pid"; then tail -35 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+            if adb devices | grep -Eq '^emulator-.*device$'; then break; fi
+            sleep 2
+          done
+          adb devices | grep -Eq '^emulator-.*device$' || (tail -40 "$RUNNER_TEMP/emulator.log"; exit 1)
+          curl -fsSL --max-time 100 --retry 2 -o app.apk "https://github.com/rravidce-propulsebussiness/interior-business-os/releases/download/business-os-android-31/Business-OS-Stable-1.0.31.apk"
+          echo '7d34d57223bbe9be894d29561339c765f53fd191854defe14f6cbb29e95c0148  app.apk' | sha256sum -c -
+          for i in {1..90}; do
+            test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 && break
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent 82
+          adb install app.apk
+          id=com.propulse.businessos.stable
+          adb shell dumpsys package "$id" | grep 'versionCode=31 '
+          adb shell am start -W -n "$id/com.propulse.businessos.hybrid.MainActivity"
+          sleep 12
+          adb shell pidof "$id"
+          adb shell dumpsys activity activities | grep -F "$id/com.propulse.businessos.hybrid.MainActivity" | head -3
+          adb shell pm get-app-links "$id" | head -10
+          adb shell logcat -d -b crash | grep 'Process: com.propulse.businessos.stable,' && exit 1 || true
+
+      - name: Check the updater from the signed-out app on the disposable emulator
+        run: |
+          python3 - <<'PY'
+          import subprocess as sp, re, time, xml.etree.ElementTree as ET
+          def shell(*args):
+              return sp.check_output(['adb','shell',*map(str,args)],text=True,timeout=24)
+          def screen():
+              shell('uiautomator','dump','/sdcard/screen.xml')
+              return list(ET.fromstring(shell('cat','/sdcard/screen.xml')).iter('node'))
+          def tap(node):
+              l,t,r,b=map(int,re.findall(r'\d+',node.get('bounds')))
+              shell('input','tap',(l+r)//2,(t+b)//2)
+          w,h=map(int,re.search('([0-9]+)x([0-9]+)',shell('wm','size')).groups())
+          for x,y in [(0.03,0.23),(0.96,0.67),(0.5,0.88),(0.5,0.19),(0.09,0.86)]:
+              px,py=int(w*x),int(h*y)
+              shell('input','swipe',px,py,px,py,1200)
+              nodes=screen()
+              check=next((n for n in nodes if 'Check for updates' in n.get('text','')),None)
+              if check is not None:
+                  print('Found native menu',check.get('text'))
+                  assert '1.0.31' in check.get('text')
+                  break
+              print('Waiting for login. Visible labels:',[n.get('text')[:42] for n in nodes if n.get('text')][:5])
+              if any('Allow' in n.get('text','') or 'Copy' in n.get('text','') for n in nodes):shell('input','keyevent',4)
+          else: raise SystemExit('Did not find the update menu')
+          tap(check)
+          started=time.time()
+          while time.time()-started<30:
+              toast=shell('dumpsys','notification','--noredact')
+              if '1.0.31 is up to date' in toast:
+                  print('Business OS Stable 1.0.31 is up to date. Verified by native updater.')
+                  break
+              if 'Could not verify the update' in toast: raise SystemExit('Native check rejected the published feed')
+              if 'Checking for updates' in toast and time.time()-started<1:print('Checking for updates…')
+              time.sleep(.25)
+          else: raise SystemExit('Could not observe the final Android toast')
+          PY
+          adb emu kill
