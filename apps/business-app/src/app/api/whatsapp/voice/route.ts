@@ -168,17 +168,15 @@ export async function POST(request: Request) {
         return reply('Private storage unavailable.', 503);
       const key =
         team.path + source + '-' + number.slice(-4) + '-' + randomUUID();
-      const result = await db.storage
-        .from(bucket)
-        .upload(key, bytes, {
-          contentType,
-          upsert: false,
-          metadata: {
-            consentConfirmedBy: userId,
-            consentConfirmedAt: new Date().toISOString(),
-            call: request.headers.get('X-Voice-Call') ?? '',
-          },
-        });
+      const result = await db.storage.from(bucket).upload(key, bytes, {
+        contentType,
+        upsert: false,
+        metadata: {
+          consentConfirmedBy: userId,
+          consentConfirmedAt: new Date().toISOString(),
+          call: request.headers.get('X-Voice-Call') ?? '',
+        },
+      });
       return result.error
         ? reply('Could not save recording.', 503)
         : reply('Recording saved.', 201);
