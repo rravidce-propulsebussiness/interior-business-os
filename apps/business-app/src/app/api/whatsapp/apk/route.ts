@@ -1,5 +1,14 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { createOwnerProvisioningDatabase } from '@business-os/database/server';
+import { randomBytes } from 'node:crypto';
+import {
+  apkBinding,
+  day,
+  prefix,
+  storage,
+  directory,
+  metadata,
+  read,
+  type Store,
+} from './storage';
 import { APK_CHUNK, APK_LIMIT, APK_TYPE, apkName } from '@/lib/whatsapp-apk';
 import {
   getConnection,
@@ -11,11 +20,6 @@ import { whatsappFailure } from '@/lib/whatsapp-meta-error';
 
 export const dynamic = 'force-dynamic';
 
-const day = 24 * 60 * 60 * 1000;
-const prefix = 'whatsapp-apk-shares';
-const tokenFormat = /^(\d{13})-[a-f0-9]{48}$/;
-const digest = (value: string) =>
-  createHash('sha256').update(value).digest('hex');
 const headers = {
   ...privateHeaders,
   'X-Content-Type-Options': 'nosniff',
@@ -26,41 +30,6 @@ const fail = (message: string, status: number) =>
   Response.json({ message }, { status, headers });
 const invalid = () => fail('Choose a valid Android APK file.', 400);
 const missing = () => fail('This APK link is invalid or has expired.', 404);
-
-function storage() {
-  return createOwnerProvisioningDatabase().storage.from('business-chat-files');
-}
-type Store = ReturnType<typeof storage>;
-type Metadata = { name: string; size: number; binding: string };
-
-// Only the sender and the resulting message receive the random capability.
-// Never use a client-provided filename, user ID or raw download token as a storage path.
-function directory(token: string) {
-  const stamp = tokenFormat.exec(token)?.[1];
-  if (!stamp || Date.now() < Number(stamp) || Date.now() >= Number(stamp) + day)
-    return '';
-  return prefix + '/' + stamp + '-' + digest(token);
-}
-
-async function read(store: Store, path: string) {
-  const { data, error } = await store.download(path);
-  if (error || !data) return null;
-  return Buffer.from(await data.arrayBuffer());
-}
-
-async function metadata(store: Store, path: string) {
-  const bytes = await read(store, path);
-  if (!bytes) return null;
-  const info = JSON.parse(bytes.toString()) as Metadata;
-  return typeof info.name === 'string' &&
-    info.name &&
-    apkName(info.name) === info.name &&
-    Number.isSafeInteger(info.size) &&
-    info.size > 0 &&
-    info.size <= APK_LIMIT
-    ? info
-    : null;
-}
 
 async function put(store: Store, path: string, data: Buffer) {
   const result = await store.upload(path, data, {
@@ -187,9 +156,7 @@ export async function POST(request: Request) {
     const info = {
       name,
       size,
-      binding: digest(
-        JSON.stringify([userId, organizationId, line, to, name, size]),
-      ),
+      binding: apkBinding(userId, organizationId, line, to, name, size),
     };
     const store = storage();
     if (!first) {
@@ -209,7 +176,7 @@ export async function POST(request: Request) {
       });
       if (allowed.error || !allowed.data)
         return fail(
-          'Send a link within 24 hours of the customer’s last message.',
+          'Send a download button within 24 hours of the customer’s last message.',
           400,
         );
     }

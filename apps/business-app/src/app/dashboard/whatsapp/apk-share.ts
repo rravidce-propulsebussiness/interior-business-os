@@ -1,7 +1,13 @@
-import { APK_CHUNK, APK_LIMIT, apkName } from '@/lib/whatsapp-apk';
+import {
+  APK_CAPTION_LIMIT,
+  APK_CHUNK,
+  APK_LIMIT,
+  APK_TOKEN,
+  apkName,
+} from '@/lib/whatsapp-apk';
 import { readApiResponse } from '@/lib/whatsapp-response';
 
-export async function prepareApkLink(
+export async function prepareApkCard(
   file: File,
   connectionId: string,
   to: string,
@@ -13,9 +19,11 @@ export async function prepareApkLink(
   if (!name || !file.size) throw new Error('Choose a non-empty .apk file.');
   if (file.size > APK_LIMIT)
     throw new Error('Android apps can be up to 100 MB.');
-  if (caption.length > 3000)
+  if (caption.length > APK_CAPTION_LIMIT)
     throw new Error(
-      'Shorten the message to 3,000 characters to leave room for the link.',
+      'Shorten the caption to ' +
+        APK_CAPTION_LIMIT +
+        ' characters for the Download APK button.',
     );
   let upload = '';
   for (let offset = 0; offset < file.size; offset += APK_CHUNK) {
@@ -40,27 +48,18 @@ export async function prepareApkLink(
     };
     if (!response.ok)
       throw new Error(
-        result.message ?? 'Could not prepare the APK link. Try again.',
+        result.message ?? 'Could not prepare the APK button. Try again.',
       );
     if (
       !result.upload ||
-      !/^\d{13}-[a-f0-9]{48}$/.test(result.upload) ||
+      !APK_TOKEN.test(result.upload) ||
       (upload && upload !== result.upload)
     )
       throw new Error('The upload was interrupted. Select the APK again.');
     upload = result.upload;
     progress(Math.floor(((offset + part.size) * 100) / file.size));
     if (offset + part.size === file.size && result.ready === true) {
-      const download = new URL('/api/whatsapp/apk', window.location.origin);
-      download.searchParams.set('download', upload);
-      return [
-        caption,
-        'Android app (APK) · ' + name,
-        'Download within 24 hours',
-        download.href,
-      ]
-        .filter(Boolean)
-        .join('\n');
+      return { upload, name, size: file.size, caption };
     }
   }
   throw new Error('The upload did not finish. Try again.');

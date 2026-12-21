@@ -258,10 +258,10 @@ const apkFile = {
   buffer: Buffer.alloc(4 * 1024 * 1024 + 100),
 };
 
-test('APK selection waits for Send and sends one quoted text link instead of a media upload', async ({
+test('APK selection waits for Send and sends one quoted button instead of a plain URL or media upload', async ({
   page,
 }) => {
-  const upload = '1700000000000-' + 'a'.repeat(48);
+  const upload = Date.now() + '-' + 'a'.repeat(48);
   let parts = 0;
   let media = 0;
   const sent: unknown[] = [];
@@ -281,28 +281,27 @@ test('APK selection waits for Send and sends one quoted text link instead of a m
   await page.keyboard.press('Enter');
   await page.locator('#whatsapp-reply').fill('Install this preview');
   await page.locator('input[type=file][accept*=".apk"]').setInputFiles(apkFile);
-  await expect(
-    page.getByText(/Anyone with the link can download/),
-  ).toBeVisible();
+  await expect(page.locator('.wa-attach-preview')).toContainText(
+    'Download APK',
+  );
+  await expect(page.locator('.wa-attach-preview')).toContainText(
+    'Anyone with the link',
+  );
   expect(parts).toBe(0);
   expect(sent).toHaveLength(0);
   await page
-    .getByRole('button', { name: 'Send download link', exact: true })
+    .getByRole('button', { name: 'Send APK button', exact: true })
     .click();
   await expect.poll(() => sent.length).toBe(1);
   expect(parts).toBe(2);
   expect(media).toBe(0);
   expect(sent[0]).toEqual({
-    messageType: 'text',
+    messageType: 'apk',
     connectionId: 'test',
     to: '+10000',
     replyToId: '00000000-0000-4000-8000-000000000001',
-    body: [
-      'Install this preview',
-      'Android app (APK) · ' + apkFile.name,
-      'Download within 24 hours',
-      new URL(page.url()).origin + '/api/whatsapp/apk?download=' + upload,
-    ].join('\n'),
+    caption: 'Install this preview',
+    upload,
   });
 });
 
@@ -326,7 +325,7 @@ test('an interrupted APK upload keeps the file and caption and never sends a mes
   await page.locator('#whatsapp-reply').fill('Check before sending');
   await page.locator('input[type=file][accept*=".apk"]').setInputFiles(apkFile);
   const send = page.getByRole('button', {
-    name: 'Send download link',
+    name: 'Send APK button',
     exact: true,
   });
   await send.click();
@@ -337,4 +336,55 @@ test('an interrupted APK upload keeps the file and caption and never sends a mes
   );
   await expect(page.locator('.wa-attach-preview')).toContainText(apkFile.name);
   expect(messages).toBe(0);
+});
+
+test('saved APKs show a document card in chat with an expiring download button and no raw token', async ({
+  page,
+}) => {
+  const upload = Date.now() + '-' + 'a'.repeat(48);
+  const expired = String(Date.now() - 86400001) + '-' + 'b'.repeat(48);
+  await page.route('**/api/whatsapp/**', async (route) => {
+    if (new URL(route.request().url()).searchParams.get('section') !== 'thread')
+      return route.fallback();
+    return route.fulfill({
+      json: {
+        contact: { wa_id: '10000', id: '0', name: 'Customer 0' },
+        rows: [upload, expired].map((token, i) => ({
+          id: '00000000-0000-4000-8000-00000000000' + (i + 1),
+          type: 'interactive',
+          direction: 'outbound',
+          status: 'sent',
+          occurred_at: '2026-01-01T12:00:00Z',
+          body:
+            '[[WA_JSON:apk]]\n' +
+            JSON.stringify({
+              upload: token,
+              name: apkFile.name,
+              size: apkFile.buffer.length,
+              caption: 'Install this preview',
+            }),
+        })),
+      },
+    });
+  });
+  await page.locator('.wa-chat-row').first().click();
+  const button = page.getByRole('link', { name: 'Download APK', exact: true });
+  await expect(button).toBeVisible();
+  await expect(button).toHaveAttribute(
+    'href',
+    '/api/whatsapp/apk?download=' + upload,
+  );
+  await expect(button).toHaveAttribute('download', apkFile.name);
+  await expect(page.getByText('Download expired')).toBeVisible();
+  await expect(page.locator('.wa-apk-card').first()).toContainText(
+    'Install this preview',
+  );
+  await expect(page.locator('body')).not.toContainText(upload);
+  await expect(page.locator('body')).not.toContainText('/api/whatsapp/apk');
+  await expect(page.locator('body')).not.toContainText('[[WA_JSON:');
+  expect(
+    await button.evaluate(
+      (el) => el.getBoundingClientRect().right <= window.innerWidth,
+    ),
+  ).toBe(true);
 });

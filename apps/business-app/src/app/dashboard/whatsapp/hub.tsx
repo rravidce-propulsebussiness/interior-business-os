@@ -22,8 +22,17 @@ import { createRecentCache } from './recent-cache';
 import { SwipeMessage } from './swipe-message';
 import { playIncomingTone } from './alert-audio';
 import { VoicePreferences } from './voice-tools';
-import { isAndroidPackage } from '@/lib/whatsapp-apk';
-import { prepareApkLink } from './apk-share';
+import {
+  APK_TOKEN,
+  APK_LIMIT,
+  apkCardBody,
+  apkDownloadPath,
+  apkName,
+  apkSize,
+  isAndroidPackage,
+  type ApkCard,
+} from '@/lib/whatsapp-apk';
+import { prepareApkCard } from './apk-share';
 import { WhatsAppCalling } from './calling';
 import { CallTimelineCard, type ConversationCall } from './call-view';
 import { readApiResponse } from '@/lib/whatsapp-response';
@@ -2011,12 +2020,13 @@ function InboxPanel({
       (!body.trim() && !attachment)
     )
       return;
-    let text = body.trim();
+    const text = body.trim();
+    let card: ApkCard | undefined;
     if (apk && attachment) {
       // A temporary app link must never be sent to Meta as media or put into the phone media outbox.
       if (isAndroidOffline() || !navigator.onLine) {
         setNotice(
-          'Connect to send an APK download link. Your draft is still here.',
+          'Connect to send the Download APK button. Your draft is still here.',
         );
         return;
       }
@@ -2025,7 +2035,7 @@ function InboxPanel({
       setApkProgress(0);
       setNotice('');
       try {
-        text = await prepareApkLink(
+        card = await prepareApkCard(
           attachment,
           connectionId,
           '+' + contact.wa_id,
@@ -2129,8 +2139,12 @@ function InboxPanel({
         ...(quoted ? { reply_to: quoted } : {}),
         provider_id: '',
         direction: 'outbound',
-        type: file ? 'document' : 'text',
-        body: file ? `📎 ${file.name}${text ? `\n${text}` : ''}` : text,
+        type: card ? 'interactive' : file ? 'document' : 'text',
+        body: card
+          ? apkCardBody(card)
+          : file
+            ? `📎 ${file.name}${text ? `\n${text}` : ''}`
+            : text,
         status: 'sending',
         error_code: '',
         occurred_at: new Date().toISOString(),
@@ -2145,10 +2159,11 @@ function InboxPanel({
     lastTypingRef.current = 0;
     try {
       let payload: Record<string, unknown> = {
-        messageType: 'text',
         connectionId,
         to: `+${waId}`,
-        body: text,
+        ...(card
+          ? { messageType: 'apk', upload: card.upload, caption: card.caption }
+          : { messageType: 'text', body: text }),
       };
       if (file) {
         const form = new FormData();
@@ -3152,8 +3167,8 @@ function InboxPanel({
                       disabled={
                         apkProgress !== null || (!body.trim() && !attachment)
                       }
-                      aria-label={apk ? 'Send download link' : 'Send message'}
-                      title={apk ? 'Send download link' : 'Send message'}
+                      aria-label={apk ? 'Send APK button' : 'Send message'}
+                      title={apk ? 'Send APK button' : 'Send message'}
                     >
                       <NavIcon kind="send" />
                     </button>
@@ -3379,9 +3394,9 @@ function InboxPanel({
                       )}
                       {apk && (
                         <p className="text-sm text-stone-700">
-                          WhatsApp will send a download link. Anyone with the
-                          link can download this Android app for 24 hours. Only
-                          share apps you trust.
+                          WhatsApp will show a <strong>Download APK</strong>{' '}
+                          button. Anyone with the link can download this app for
+                          24 hours. Only share apps you trust.
                         </p>
                       )}
                       <div className="flex items-center justify-between gap-2">
@@ -3391,7 +3406,7 @@ function InboxPanel({
                         >
                           {apk
                             ? apkProgress === null
-                              ? 'Send as a link · Up to 100 MB'
+                              ? 'Download button · Up to 100 MB'
                               : 'Uploading APK · ' + apkProgress + '%'
                             : attachment.name +
                               ' · add a caption below, then send'}
@@ -3487,6 +3502,70 @@ function MissingContent({
   );
 }
 
+function ApkDownloadCard({ content }: { content: Record<string, unknown> }) {
+  const { upload, name, size, caption } = content;
+  const valid = typeof upload === 'string' && APK_TOKEN.test(upload);
+  const expires = valid ? Number(upload.slice(0, 13)) + 86400000 : 0;
+  const [expired, setExpired] = useState(() => expires <= Date.now());
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setExpired(true),
+      Math.max(0, expires - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [expires]);
+  if (
+    !valid ||
+    typeof name !== 'string' ||
+    !name ||
+    apkName(name) !== name ||
+    typeof size !== 'number' ||
+    size <= 0 ||
+    size > APK_LIMIT ||
+    !Number.isSafeInteger(size)
+  )
+    return <p>Android app unavailable</p>;
+  return (
+    <div className="wa-apk-card">
+      <div className="wa-doc-card">
+        <span className="wa-doc-icon" aria-hidden="true">
+          APK
+        </span>
+        <div>
+          <strong>{name}</strong>
+          <small>{apkSize(size)} · Android app</small>
+        </div>
+      </div>
+      {typeof caption === 'string' && caption && (
+        <p className="whitespace-pre-wrap break-words">{caption}</p>
+      )}
+      {expired ? (
+        <small>Download expired</small>
+      ) : (
+        <>
+          <small>Download within 24 hours</small>
+          <a href={apkDownloadPath(upload)} download={name} rel="noreferrer">
+            <svg
+              aria-hidden="true"
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+            </svg>
+            Download APK
+          </a>
+        </>
+      )}
+    </div>
+  );
+}
+
 function MessageBody({
   message,
   connectionId,
@@ -3512,6 +3591,12 @@ function MessageBody({
   if (/^\[(unsupported|unknown) message\]$/.test(message.body.trim()))
     return <MissingContent onRequestResend={onRequestResend} />;
   const rich = parseWhatsAppRichMessage(message.body);
+  if (
+    rich?.type === 'apk' &&
+    message.type === 'interactive' &&
+    message.direction === 'outbound'
+  )
+    return <ApkDownloadCard key={message.id} content={rich.content} />;
   if (rich)
     return <RichMessageBody message={rich} onRequestResend={onRequestResend} />;
   const unreadableRichType = /^\[\[WA_JSON:([a-z][a-z0-9_]{0,63})\]\]/.exec(

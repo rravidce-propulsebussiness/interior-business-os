@@ -5,6 +5,8 @@ import {
   APK_TYPE,
   isAndroidPackage,
 } from './whatsapp-apk';
+import { POST as sendMessage } from '../app/api/whatsapp/messages/route';
+import { whatsappMessagePreview } from './whatsapp-message-label';
 import { GET, POST } from '../app/api/whatsapp/apk/route';
 
 const state = vi.hoisted(() => ({
@@ -12,7 +14,13 @@ const state = vi.hoisted(() => ({
   sender: 'sender',
   canSend: true,
   open: true,
+  graph: vi.fn(),
+  log: vi.fn(),
 }));
+vi.mock(
+  '@/lib/whatsapp-rich-messages',
+  () => import('./whatsapp-rich-messages'),
+);
 vi.mock('@/lib/whatsapp-apk', () => import('./whatsapp-apk'));
 vi.mock('@/lib/whatsapp-cloud', async () => ({
   ...(await import('./whatsapp-origin')),
@@ -30,13 +38,25 @@ vi.mock('@/lib/whatsapp-cloud', async () => ({
       },
     };
   },
-  getConnection: async (_org: string, id: string) => ({ id }),
+  getConnection: async (_org: string, id: string) => ({
+    id,
+    phone_number_id: 'number',
+    accessToken: 'test',
+  }),
+  graphRequest: async (_path: string, _key: string, init: RequestInit) => {
+    state.graph(JSON.parse(String(init.body)));
+    return { messages: [{ id: 'accepted' }] };
+  },
 }));
 vi.mock('@/lib/whatsapp-meta-error', () => ({
   whatsappFailure: () => ({ status: 403, body: { message: 'Forbidden' } }),
 }));
 vi.mock('@business-os/database/server', () => ({
   createOwnerProvisioningDatabase: () => ({
+    rpc: async (fn: string, params: unknown) => {
+      state.log(fn, params);
+      return { error: null };
+    },
     storage: {
       from: () => ({
         async upload(path: string, data: Buffer, options: { upsert: boolean }) {
@@ -119,6 +139,8 @@ const download = (token: string) =>
 beforeEach(() => {
   vi.stubEnv('APP_ORIGIN', origin);
   state.files.clear();
+  state.graph.mockClear();
+  state.log.mockClear();
   state.open = state.canSend = true;
   state.sender = 'sender';
 });
@@ -192,4 +214,124 @@ it('expires a completed link even before the next upload cleans up old parts', a
   expect((await download(token)).status).toBe(404);
   expect((await upload(archive())).status).toBe(200);
   expect(previous.some((path) => state.files.has(path))).toBe(false);
+});
+
+async function sendCard(upload: string, changes: Record<string, unknown> = {}) {
+  return sendMessage(
+    new Request(origin + '/api/whatsapp/messages', {
+      method: 'POST',
+      headers: { origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messageType: 'apk',
+        connectionId: '11111111-1111-4111-8111-111111111111',
+        to: '+12125550100',
+        caption: 'Install this preview',
+        upload,
+        ...changes,
+      }),
+    }),
+  );
+}
+
+it('sends a single interactive Download APK button using verified upload details and keeps the URL out of visible text', async () => {
+  const bytes = archive();
+  const { upload: token } = await (await upload(bytes)).json();
+  expect((await sendCard(token)).status).toBe(202);
+  expect(state.graph).toHaveBeenCalledTimes(1);
+  expect(state.graph).toHaveBeenCalledWith({
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to: '12125550100',
+    type: 'interactive',
+    interactive: {
+      type: 'cta_url',
+      body: { text: 'Example.apk · 1 KB\nInstall this preview' },
+      footer: { text: 'Download within 24 hours' },
+      action: {
+        name: 'cta_url',
+        parameters: {
+          display_text: 'Download APK',
+          url: endpoint + '?download=' + token,
+        },
+      },
+    },
+  });
+  const saved = state.log.mock.calls[0]?.[1];
+  expect(saved.p_type).toBe('interactive');
+  expect(whatsappMessagePreview(saved.p_body)).toBe('APK · Example.apk');
+  const response = await GET(
+    new Request(
+      state.graph.mock.calls[0]?.[0].interactive.action.parameters.url,
+    ),
+  );
+  expect(Buffer.from(await response.arrayBuffer()).equals(bytes)).toBe(true);
+});
+it('refuses forged URLs, wrong senders, different chats, closed windows and expired uploads before contacting WhatsApp', async () => {
+  const { upload: token } = await (await upload(archive())).json();
+  expect((await sendCard(token, { url: 'https://other.example' })).status).toBe(
+    400,
+  );
+  expect((await sendCard(token, { caption: 'x'.repeat(881) })).status).toBe(
+    400,
+  );
+  expect((await sendCard(token, { to: '+12125550101' })).status).toBe(409);
+  expect(
+    (
+      await sendCard(token, {
+        connectionId: '22222222-2222-4222-8222-222222222222',
+      })
+    ).status,
+  ).toBe(409);
+  state.sender = 'different';
+  expect((await sendCard(token)).status).toBe(409);
+  state.sender = 'sender';
+  state.open = false;
+  expect((await sendCard(token)).status).toBe(400);
+  state.open = true;
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 86400001);
+  expect((await sendCard(token)).status).toBe(409);
+  expect(state.graph).not.toHaveBeenCalled();
+  expect(state.log).not.toHaveBeenCalled();
+});
+it('keeps text messages and normal PDF attachments on their own paths', async () => {
+  const send = (data: Record<string, unknown>) =>
+    sendMessage(
+      new Request(origin + '/api/whatsapp/messages', {
+        method: 'POST',
+        headers: { origin, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          connectionId: '11111111-1111-4111-8111-111111111111',
+          to: '+12125550100',
+          ...data,
+        }),
+      }),
+    );
+  expect((await send({ messageType: 'text', body: 'Invoice' })).status).toBe(
+    202,
+  );
+  expect(state.graph).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: 'text',
+      text: { preview_url: false, body: 'Invoice' },
+    }),
+  );
+  expect(
+    (
+      await send({
+        messageType: 'media',
+        mediaId: 'receipt',
+        mediaType: 'document',
+        filename: 'receipt.pdf',
+      })
+    ).status,
+  ).toBe(202);
+  expect(state.graph).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: 'document',
+      document: expect.objectContaining({
+        id: 'receipt',
+        filename: 'receipt.pdf',
+      }),
+    }),
+  );
 });

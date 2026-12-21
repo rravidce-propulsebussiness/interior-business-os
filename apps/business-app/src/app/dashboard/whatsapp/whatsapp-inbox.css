@@ -3823,3 +3823,40 @@ details.wa-pref:not([open]) {
   outline: 2px solid #007660;
   outline-offset: 1px;
 }
+
+.wa-apk-card {
+  display: grid;
+  max-width: min(310px, 68vw);
+  gap: 6px;
+}
+.wa-apk-card .wa-doc-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wa-apk-card .wa-doc-icon {
+  background: #087a60;
+}
+.wa-apk-card strong,
+.wa-apk-card small {
+  display: block;
+}
+.wa-apk-card > small {
+  font-size: 12px;
+  color: #49655d;
+}
+.wa-apk-card a {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-top: 1px solid rgba(0, 80, 60, 0.16);
+  color: #006851;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.wa-apk-card a:hover,
+.wa-apk-card a:focus-visible {
+  text-decoration: underline;
+}

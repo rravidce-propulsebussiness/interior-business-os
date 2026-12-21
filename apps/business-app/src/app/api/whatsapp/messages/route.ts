@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import {
+  APK_CAPTION_LIMIT,
+  APK_TOKEN,
+  apkCardBody,
+  apkDownloadPath,
+  apkSize,
+} from '../../../../lib/whatsapp-apk';
+import { readyApk } from '../apk/storage';
 import { createOwnerProvisioningDatabase } from '@business-os/database/server';
 import {
   getConnection,
@@ -99,6 +107,16 @@ const templateSchema = z
     recipientHasOptedIn: z.literal(true),
   })
   .strict();
+const apkSchema = z
+  .object({
+    connectionId: z.uuid(),
+    messageType: z.literal('apk'),
+    replyToId: z.uuid().optional(),
+    to: z.string().regex(/^\+[1-9]\d{7,14}$/),
+    upload: z.string().regex(APK_TOKEN),
+    caption: z.string().trim().max(APK_CAPTION_LIMIT).default(''),
+  })
+  .strict();
 const textSchema = z
   .object({
     connectionId: z.string().uuid().optional(),
@@ -196,15 +214,22 @@ export async function POST(request: Request) {
       );
     }
     const parsed = (
-      raw?.messageType === 'text'
-        ? textSchema
-        : raw?.messageType === 'media'
-          ? mediaSchema
-          : templateSchema
+      raw?.messageType === 'apk'
+        ? apkSchema
+        : raw?.messageType === 'text'
+          ? textSchema
+          : raw?.messageType === 'media'
+            ? mediaSchema
+            : templateSchema
     ).safeParse({ ...raw, messageType: raw?.messageType ?? 'template' });
     if (!parsed.success)
       return Response.json(
-        { message: 'Enter a valid recipient and approved template.' },
+        {
+          message:
+            raw?.messageType === 'apk'
+              ? 'Check the APK upload and caption.'
+              : 'Enter a valid recipient and approved template.',
+        },
         { status: 400, headers: privateHeaders },
       );
     const { organizationId, client, userId } = await whatsappContext(
@@ -229,7 +254,10 @@ export async function POST(request: Request) {
       target,
     );
     if (!quote) return quoteUnavailable();
-    if (parsed.data.messageType === 'text') {
+    if (
+      parsed.data.messageType === 'text' ||
+      parsed.data.messageType === 'apk'
+    ) {
       const allowed = await client.rpc('whatsapp_window_open', {
         p_organization_id: organizationId,
         p_connection_id: connection.id,
@@ -243,6 +271,53 @@ export async function POST(request: Request) {
           },
           { status: 400, headers: privateHeaders },
         );
+      let logBody: string;
+      let message;
+      if (parsed.data.messageType === 'apk') {
+        const { upload, to, caption } = parsed.data;
+        const info = await readyApk(
+          upload,
+          userId,
+          organizationId,
+          connection.id,
+          to,
+        );
+        if (!info)
+          return Response.json(
+            {
+              message:
+                'This APK has expired or belongs to another chat. Attach it again.',
+            },
+            { status: 409, headers: privateHeaders },
+          );
+        // validSameOrigin has verified the public browser origin. Never accept
+        // an arbitrary URL, display label or filename from a client.
+        const origin = new URL(request.headers.get('origin')!).origin;
+        const url = new URL(apkDownloadPath(upload), origin).href;
+        message = {
+          type: 'interactive',
+          interactive: {
+            type: 'cta_url',
+            body: {
+              text: [info.name + ' · ' + apkSize(info.size), caption]
+                .filter(Boolean)
+                .join('\n'),
+            },
+            footer: { text: 'Download within 24 hours' },
+            action: {
+              name: 'cta_url',
+              parameters: { display_text: 'Download APK', url },
+            },
+          },
+        };
+        logBody = apkCardBody({ ...info, caption, upload });
+      } else {
+        message = {
+          type: 'text',
+          text: { preview_url: false, body: parsed.data.body },
+        };
+        logBody = parsed.data.body;
+      }
       const result = await graphRequest<{
         messages?: Array<{ id?: string; message_status?: string }>;
       }>(`${connection.phone_number_id}/messages`, connection.accessToken, {
@@ -252,8 +327,7 @@ export async function POST(request: Request) {
           recipient_type: 'individual',
           ...quote,
           to: parsed.data.to.replace(/^\+/, ''),
-          type: 'text',
-          text: { preview_url: false, body: parsed.data.body },
+          ...message,
         }),
       });
       const messageId = result.messages?.[0]?.id;
@@ -263,8 +337,8 @@ export async function POST(request: Request) {
         p_connection_id: connection.id,
         p_to: parsed.data.to.replace(/^\+/, ''),
         p_provider_id: messageId,
-        p_body: parsed.data.body,
-        p_type: 'text',
+        p_body: logBody,
+        p_type: message.type,
       });
       return Response.json(
         { sent: true, messageId, logged: !logged.error },
