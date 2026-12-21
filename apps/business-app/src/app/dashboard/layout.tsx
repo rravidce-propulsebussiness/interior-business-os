@@ -50,8 +50,12 @@ export default async function DashboardLayout({
       });
     else if (!wa.manager) delete existing.children;
   }
+  const visible =
+    wa?.manager || wa?.line
+      ? navigation
+      : navigation.filter((item) => item.href !== '/dashboard/whatsapp');
   return (
-    <CompanyNavigationProvider navigation={navigation}>
+    <CompanyNavigationProvider navigation={visible}>
       {context && (
         <LiveWorkspace
           key={`${context.organizationId}:${context.userId}`}

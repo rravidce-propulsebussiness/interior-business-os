@@ -561,6 +561,20 @@ export function WhatsAppHub({
       : currentTab;
   const [switching, setSwitching] = useState(false);
   const picker = useRef<HTMLDialogElement>(null);
+  const [callTarget, setCallTarget] = useState('');
+  const [callRequest, setCallRequest] = useState(0);
+  const [callInProgress, setCallInProgress] = useState(false);
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [notice, setNotice] = useState('');
+  const [contactModal, setContactModal] = useState<{
+    name: string;
+    phone: string;
+    consentSource: string;
+    confirmOptIn: boolean;
+  } | null>(null);
+  const [contactSaving, setContactSaving] = useState(false);
+  const [contactRefresh, setContactRefresh] = useState(0);
+
   const callLocked = useRef(false);
   const setCallLocked = useCallback((locked: boolean) => {
     callLocked.current = locked;
@@ -586,7 +600,20 @@ export function WhatsAppHub({
     contactId: initialContactId,
     waId: initialWaId,
   });
-  const allowedLines = allConnections.map((item) => item.id).join(',');
+  const selectedLine = useRef(connectionId);
+  const changeLine = useCallback((line: string) => {
+    if (selectedLine.current === line || callLocked.current) return;
+    selectedLine.current = line;
+    setConnectionId(line);
+    setCallTarget('');
+    setCallRequest(0);
+    setTemplates([]);
+    setNotice('');
+    setContactModal(null);
+    setSwitching(false);
+    setAutomationFormOpen(false);
+  }, []);
+  const allowedLines = connections.map((item) => item.id).join(',');
   useEffect(() => {
     // A saved document can represent the base URL while an Android notification
     // targets a particular chat. Resolve that target against this user's lines.
@@ -616,28 +643,14 @@ export function WhatsAppHub({
       const waId = /^[1-9][0-9]{7,14}$/.test(number) ? number : '';
       const contact = /^[a-fA-F0-9-]{36}$/.test(contactId) ? contactId : '';
       if (!waId && !contact && !detail && !routeTab) return;
-      setConnectionId(line);
+      changeLine(line);
       setRequestedChat({ connectionId: line, contactId: contact, waId });
       setTab(requestedTab);
     };
     openChat();
     window.addEventListener('business-open-chat', openChat);
     return () => window.removeEventListener('business-open-chat', openChat);
-  }, [allowedLines]);
-  const [callTarget, setCallTarget] = useState('');
-  const [callRequest, setCallRequest] = useState(0);
-  const [callInProgress, setCallInProgress] = useState(false);
-  const [templates, setTemplates] = useState<Template[]>([]);
-  const [notice, setNotice] = useState('');
-  const [contactModal, setContactModal] = useState<{
-    name: string;
-    phone: string;
-    consentSource: string;
-    confirmOptIn: boolean;
-  } | null>(null);
-  const [contactSaving, setContactSaving] = useState(false);
-  const [contactRefresh, setContactRefresh] = useState(0);
-
+  }, [allowedLines, changeLine]);
   const loadTemplates = useCallback(async () => {
     if (!connectionId || isAndroidOffline()) return;
     const response = await fetch(
@@ -650,7 +663,8 @@ export function WhatsAppHub({
     };
     if (!response.ok)
       throw new Error(result.message ?? 'Could not load templates.');
-    setTemplates(result.templates ?? []);
+    if (selectedLine.current === connectionId)
+      setTemplates(result.templates ?? []);
   }, [connectionId]);
 
   useEffect(() => {
@@ -658,7 +672,7 @@ export function WhatsAppHub({
     const refresh = () => {
       if (isAndroidOffline()) return;
       void loadTemplates().catch((error: unknown) => {
-        if (!isAndroidOffline())
+        if (!isAndroidOffline() && selectedLine.current === connectionId)
           setNotice(friendlyError(error, 'Could not load WhatsApp templates.'));
       });
     };
@@ -892,12 +906,7 @@ export function WhatsAppHub({
                   if (callLocked.current) return;
                   setSwitching(false);
                   if (item.id === connectionId) return;
-                  setConnectionId(item.id);
-                  setCallTarget('');
-                  setCallRequest(0);
-                  setTemplates([]);
-                  setNotice('');
-                  setContactModal(null);
+                  changeLine(item.id);
                   setRequestedChat({
                     connectionId: item.id,
                     waId: undefined,

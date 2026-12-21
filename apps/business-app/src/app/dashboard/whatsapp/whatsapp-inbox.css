@@ -3806,3 +3806,20 @@ details.wa-pref:not([open]) {
   max-height: 6em;
   overflow: auto;
 }
+
+.wa-switch,
+.wa-picker button {
+  border: 0;
+}
+.wa-picker button:not(:hover, [aria-pressed='true']) {
+  background: transparent;
+}
+.wa-app-frame:has(.wa-preferences) .wa-app-header > .wa-switch {
+  visibility: hidden;
+}
+.wa-picker button:focus-visible,
+.wa-switch:focus-visible,
+.wa-connect:focus-visible {
+  outline: 2px solid #007660;
+  outline-offset: 1px;
+}

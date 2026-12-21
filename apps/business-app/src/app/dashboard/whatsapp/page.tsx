@@ -1,3 +1,4 @@
+import { DomainError } from '@business-os/shared';
 import { whatsappContext } from '@/lib/whatsapp-cloud';
 import { RoleLines } from './role-lines';
 import { WhatsAppSetup } from './setup';
@@ -18,7 +19,22 @@ export default async function WhatsAppPage({
   }>;
 }) {
   const query = await searchParams;
-  const services = await whatsappContext('automation.view');
+  const services = await whatsappContext('automation.view').catch(
+    (error: unknown) => {
+      if (error instanceof DomainError && error.code === 'FORBIDDEN')
+        return null;
+      throw error;
+    },
+  );
+  if (!services)
+    return (
+      <main id="main-content" tabIndex={-1} className="p-6">
+        <h2>WhatsApp access</h2>
+        <p>
+          Ask your workspace owner to check the number assigned to your role.
+        </p>
+      </main>
+    );
   const [{ data: workspace }, { data, error }, canUseMetaTestSender] =
     await Promise.all([
       services.client

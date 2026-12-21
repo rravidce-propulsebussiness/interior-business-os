@@ -358,11 +358,6 @@ export function WhatsAppSetup({
           <summary>
             Manage numbers <small>Billing, registration and disconnect</small>
           </summary>
-          {connections.length === 0 && (
-            <p className="rounded-lg border border-dashed p-5 text-sm text-neutral-600">
-              No WhatsApp Business Account is connected to this workspace.
-            </p>
-          )}
           {connections.map((connection) => (
             <details
               key={connection.id}

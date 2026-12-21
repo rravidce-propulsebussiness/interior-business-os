@@ -211,6 +211,7 @@ export function VoiceTools({
   const stopRecording = useRef<(() => void) | null>(null);
   const stopAI = useRef<(() => void) | null>(null);
   const mix = useRef<{
+    microphone: MediaStreamAudioSourceNode;
     context: AudioContext;
     destination: MediaStreamAudioDestinationNode;
   } | null>(null);
@@ -235,7 +236,9 @@ export function VoiceTools({
     const context = new AudioContext();
     try {
       const destination = context.createMediaStreamDestination();
-      for (const stream of [mic, remote, robot.current])
+      const microphone = context.createMediaStreamSource(mic);
+      if (!robot.current) microphone.connect(destination);
+      for (const stream of [remote, robot.current])
         if (stream)
           context.createMediaStreamSource(stream).connect(destination);
       const recorder = new MediaRecorder(destination.stream, {
@@ -260,7 +263,7 @@ export function VoiceTools({
           .catch(() => notify('Recording upload failed. No copy was saved.'));
       };
       recorder.start(4000);
-      mix.current = { context, destination };
+      mix.current = { context, destination, microphone };
       setRecording(true);
       stopRecording.current = () => {
         stopRecording.current = null;
@@ -296,11 +299,17 @@ export function VoiceTools({
     const abort = new AbortController();
     const channel = ai.createDataChannel('oai-events');
     let stopped = false;
-    const wasEnabled = local.enabled;
+    // An SDP answer can arrive before the media path is ready. Keep the
+    // employee on the call until both the output track and channel are ready.
+    let output: MediaStreamTrack | undefined;
+    let ready = false;
+    let switched = false;
+    let timeout: number | undefined;
     let source: MediaStreamAudioSourceNode | undefined;
     const finish = () => {
       if (stopped) return;
       stopped = true;
+      window.clearTimeout(timeout);
       stopAI.current = null;
       abort.abort();
       source?.disconnect();
@@ -308,8 +317,9 @@ export function VoiceTools({
       ai.close();
       setMode('');
       setHint('');
-      if (kind === 'agent') {
-        local.enabled = wasEnabled;
+      if (switched) {
+        if (mix.current)
+          mix.current.microphone.connect(mix.current.destination);
         void sender
           .replaceTrack(local)
           .catch(() => notify('Check your microphone before speaking.'));
@@ -321,6 +331,7 @@ export function VoiceTools({
         notify('AI stopped. Please continue the call.');
       }
     };
+    timeout = window.setTimeout(fail, 18000);
     stopAI.current = finish;
     setMode(kind);
     setHint('Connecting…');
@@ -329,34 +340,50 @@ export function VoiceTools({
       ai.onconnectionstatechange = () => {
         if (['disconnected', 'failed'].includes(ai.connectionState)) fail();
       };
-      ai.ontrack = (e) => {
-        if (stopped || kind !== 'agent') return;
-        const stream = new MediaStream([e.track]);
+      const activate = () => {
+        if (!ready || stopped || switched) return;
+        if (kind === 'assist') {
+          window.clearTimeout(timeout);
+          setHint('Listening for customer questions…');
+          return;
+        }
+        if (!output) return;
+        switched = true;
+        const stream = new MediaStream([output]);
         robot.current = stream;
         if (mix.current) {
+          mix.current.microphone.disconnect();
           source = mix.current.context.createMediaStreamSource(stream);
           source.connect(mix.current.destination);
         }
-        local.enabled = false;
-        void sender.replaceTrack(e.track).catch(fail);
+        void sender
+          .replaceTrack(output)
+          .then(() => {
+            if (stopped) return;
+            window.clearTimeout(timeout);
+            setHint('AI speaking · Take over to resume');
+            channel.send(
+              JSON.stringify({
+                type: 'response.create',
+                response: {
+                  instructions:
+                    'Introduce yourself as the AI assistant, offer a human at any time, and ask what project they are planning.',
+                },
+              }),
+            );
+          })
+          .catch(fail);
+      };
+      ai.ontrack = (e) => {
+        if (stopped || kind !== 'agent') return;
+        output = e.track;
+        output.onended = fail;
+        activate();
       };
       channel.onclose = fail;
       channel.onopen = () => {
-        setHint(
-          kind === 'agent'
-            ? 'AI speaking · Take over to resume'
-            : 'Listening for customer questions…',
-        );
-        if (kind === 'agent')
-          channel.send(
-            JSON.stringify({
-              type: 'response.create',
-              response: {
-                instructions:
-                  'Introduce yourself as the AI assistant, offer a human at any time, and ask what project they are planning.',
-              },
-            }),
-          );
+        ready = true;
+        activate();
       };
       channel.onmessage = (e) => {
         const event = JSON.parse(e.data);
