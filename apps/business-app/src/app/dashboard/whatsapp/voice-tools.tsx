@@ -282,34 +282,6 @@ export function VoiceTools({
     },
     [],
   );
-  useEffect(() => {
-    if (features && (!features.record || !features.autoStart))
-      stopRecording.current?.();
-    if (
-      !features?.record ||
-      !features.autoStart ||
-      tried.current ||
-      stopRecording.current
-    )
-      return;
-    const attempt = () => {
-      const current = media();
-      if (
-        !current.mic ||
-        !current.remote ||
-        !current.call ||
-        !current.peer ||
-        tried.current ||
-        stopAI.current
-      )
-        return;
-      tried.current = true;
-      void record();
-    };
-    attempt();
-    const timer = window.setInterval(attempt, 500);
-    return () => window.clearInterval(timer);
-  });
   async function record() {
     const { mic, remote, call, peer } = media();
     const local = mic?.getAudioTracks()[0];
@@ -382,34 +354,60 @@ export function VoiceTools({
       for (const stream of [remote, robot.current])
         if (stream)
           context.createMediaStreamSource(stream).connect(destination);
-      const recorder = new MediaRecorder(destination.stream, {
-        audioBitsPerSecond: 48000,
-      });
-      const chunks: Blob[] = [];
-      let length = 0;
-      recorder.ondataavailable = (e) => {
-        chunks.push(e.data);
-        length += e.data.size;
-        if (length > maxVoiceBytes - 256000) stopRecording.current?.();
+      // Store independently playable parts so a long call never reaches the
+      // request size limit. A new part does not replay the opening notice.
+      let active: MediaRecorder | null = null;
+      const startPart = () => {
+        const recorder = new MediaRecorder(destination.stream, {
+          audioBitsPerSecond: 48000,
+        });
+        const chunks: Blob[] = [];
+        let length = 0;
+        recorder.ondataavailable = (e) => {
+          chunks.push(e.data);
+          length += e.data.size;
+          if (
+            active === recorder &&
+            recorder.state === 'recording' &&
+            length >= maxVoiceBytes / 8
+          ) {
+            recorder.stop();
+            try {
+              startPart();
+            } catch {
+              stopRecording.current?.();
+              notify('Recording stopped. Check your microphone.');
+            }
+          }
+        };
+        recorder.onstop = () => {
+          if (!length) return;
+          void upload(
+            line,
+            new Blob(chunks, { type: recorder.mimeType }),
+            'whatsapp',
+            call,
+          )
+            .then(() => {
+              if (!active) notify('Recording saved.');
+            })
+            .catch(() =>
+              notify('Recording upload failed. This part was not saved.'),
+            );
+        };
+        recorder.start(4000);
+        active = recorder;
       };
-      recorder.onstop = () => {
-        void context.close();
-        void upload(
-          line,
-          new Blob(chunks, { type: recorder.mimeType }),
-          'whatsapp',
-          call,
-        )
-          .then(() => notify('Recording saved.'))
-          .catch(() => notify('Recording upload failed. No copy was saved.'));
-      };
-      recorder.start(4000);
+      startPart();
       mix.current = { context, destination, microphone };
       setRecording(true);
       stopRecording.current = () => {
         stopRecording.current = null;
         mix.current = null;
-        if (recorder.state !== 'inactive') recorder.stop();
+        const last = active;
+        active = null;
+        if (last && last.state !== 'inactive') last.stop();
+        void context.close();
         setRecording(false);
       };
     } catch {
@@ -420,6 +418,37 @@ export function VoiceTools({
       notify('Recording did not start. Check the call audio.');
     }
   }
+  useEffect(() => {
+    if (features && (!features.record || !features.autoStart))
+      stopRecording.current?.();
+    if (
+      !features?.record ||
+      !features.autoStart ||
+      tried.current ||
+      stopRecording.current
+    )
+      return;
+    const attempt = () => {
+      const current = media();
+      if (
+        !current.mic ||
+        !current.remote ||
+        !current.call ||
+        !current.peer ||
+        tried.current ||
+        stopAI.current
+      )
+        return;
+      tried.current = true;
+      void record();
+    };
+    const initial = window.setTimeout(attempt, 0);
+    const timer = window.setInterval(attempt, 500);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+    };
+  });
   async function startAI(kind: 'agent' | 'assist') {
     if (announcing) return;
     const { remote, call, peer, mic } = media();

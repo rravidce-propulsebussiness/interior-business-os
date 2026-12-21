@@ -163,3 +163,100 @@ test('private suggestions, conversational audio and handoff over a simulated AI 
   await expect(page.getByText('Let AI speak')).toBeVisible();
   expect(await page.evaluate('window.usingMic()')).toBe(true);
 });
+
+test('toggle once, start a second call, cancel before recording, no restart, disable for third call', async ({
+  page,
+}) => {
+  const app = resolve('apps/business-app');
+  const bundle = await build({
+    stdin: {
+      resolveDir: app,
+      loader: 'tsx',
+      contents: `
+import {createRoot} from 'react-dom/client';
+import {VoiceTools,VoicePreferences} from './src/app/dashboard/whatsapp/voice-tools';
+const ctx=new AudioContext();
+function tone(freq){
+ const src=ctx.createOscillator(),out=ctx.createMediaStreamDestination();
+ src.frequency.value=freq;src.connect(out);src.start();return out.stream;
+}
+const mic=tone(330),remote=tone(660);
+const peer=new RTCPeerConnection(), sender=peer.addTrack(mic.getAudioTracks()[0],mic);
+const root=createRoot(document.body);
+window.restored=()=>sender.track===mic.getAudioTracks()[0];
+window.demo=(id)=>root.render(<><VoicePreferences line="sales"/>{id&&<VoiceTools key={id} line="sales" media={()=>({mic,remote,peer,call:id})} notify={text=>document.title=text}/>}</>);
+window.demo(null);
+`,
+    },
+    bundle: true,
+    jsx: 'automatic',
+    tsconfig: resolve(app, 'tsconfig.json'),
+    write: false,
+    define: { 'process.env.NODE_ENV': '"production"' },
+  });
+  let on = false,
+    posts = 0,
+    dialog = 0,
+    notices = 0;
+  page.on('dialog', async (d) => {
+    dialog++;
+    await d.dismiss();
+  });
+  await page.route('**/*', async (r) => {
+    const req = r.request(),
+      url = new URL(req.url());
+    if (req.isNavigationRequest())
+      return r.fulfill({ body: '<body></body>', contentType: 'text/html' });
+    if (url.pathname.endsWith('quality-v1.txt')) {
+      notices++;
+      return r.fulfill({
+        path: resolve(app, 'public/call-audio/quality-v1.txt'),
+      });
+    }
+    expect(url.searchParams.get('line')).toBe('sales');
+    if (req.method() === 'PATCH') on = req.postDataJSON().enabled;
+    if (req.method() === 'POST') {
+      posts++;
+      return r.fulfill({ status: 201, body: 'saved' });
+    }
+    return r.fulfill({
+      json: {
+        record: on,
+        autoStart: on && url.searchParams.get('notice') === 'quality-v1',
+        assist: false,
+        cloud: false,
+      },
+    });
+  });
+  await page.goto('https://calls.test/');
+  await page.addScriptTag({ content: bundle.outputFiles[0]!.text });
+  await page.getByText('Automatic recording off', { exact: true }).click();
+  const toggle = page.getByRole('switch');
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  for (const id of ['one', 'two']) {
+    await page.evaluate('window.demo("' + id + '")');
+    const btn = page.getByText(/Playing notice/);
+    await expect(btn).toBeVisible();
+    await expect.poll(() => page.evaluate('window.restored()')).toBe(false);
+    if (id === 'one') {
+      await page.getByText(/Stop recording/).click();
+      await expect.poll(() => posts).toBe(1);
+    } else await btn.click();
+    await expect.poll(() => page.evaluate('window.restored()')).toBe(true);
+    await expect(btn).toHaveCount(0);
+  }
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(
+    page.getByText('Automatic recording off', { exact: true }),
+  ).toBeVisible();
+  await page.evaluate('window.demo("three")');
+  await page.waitForTimeout(1300);
+  expect({ on, posts, dialog, notices }).toEqual({
+    on: false,
+    posts: 1,
+    dialog: 0,
+    notices: 2,
+  });
+});
