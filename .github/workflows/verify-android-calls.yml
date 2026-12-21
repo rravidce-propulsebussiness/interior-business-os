@@ -1,0 +1,43 @@
+name: Check production call release
+on:
+  push:
+    branches: ['verify/whatsapp-calls-9a606a1']
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - name: Verify live revision and signed-out call protection
+        run: |
+          node --input-type=module <<'NODE'
+          import { setTimeout as sleep } from 'node:timers/promises';
+          const expected = ['10c2cd394d4f','82edb096da84'];
+          const get = path => fetch('https://sghomesinterior.in' + path + (path.includes('?') ? '&' : '?') + 'probe=' + Date.now(), {
+            signal: AbortSignal.timeout(8500), redirect: 'manual', headers: { 'Cache-Control': 'no-cache', 'User-Agent': 'Business-OS-release-check' }
+          });
+          for (let attempt=1;attempt<=27;attempt++) {
+            try {
+              const login=await get('/login');
+              const html=await login.text();
+              const revision=html.match(/business-os-([a-f0-9]{12}|unknown)-[a-f0-9]{12,}/)?.[1];
+              console.log('Serving',revision||'unavailable','expected',expected.join(' or '),'attempt',attempt);
+              if (login.ok && expected.includes(revision)) {
+                const [live,ready,ice,device] = await Promise.all(['/api/health','/api/ready','/api/whatsapp/calling?action=ice&connectionId=00000000-0000-4000-8000-000000000001','/api/whatsapp/calling/android-push'].map(get));
+                const alive=live.ok && (await live.json()).status==='alive';
+                const db=ready.ok && (await ready.json()).status==='ready';
+                console.log('Health',alive,'ready',db,'signed-out ICE',ice.status,'signed-out registration',device.status);
+                if (alive && db && [401,403].includes(ice.status) && [401,403].includes(device.status)) {
+                  console.log('Verified release',revision,'and call endpoint access checks.');
+                  process.exit(0);
+                }
+                if (ice.ok || device.ok) throw new Error('Unexpected public access');
+              }
+            } catch (err) {
+              if (err.message === 'Unexpected public access') process.exit(1);
+              console.log('Retrying',err.name);
+            }
+            await sleep(24000);
+          }
+          process.exitCode=1;
+          NODE
