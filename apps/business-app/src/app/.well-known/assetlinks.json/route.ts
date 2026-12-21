@@ -6,6 +6,8 @@ const releaseCertificate =
 // It must not grant the same association to the separate Lite package.
 const hybridCertificate13 =
   '9A:A8:AB:6F:DC:73:56:42:3E:18:DA:B3:E7:4E:5C:DE:F2:BB:83:D9:03:3A:18:53:67:97:81:01:73:74:5F:9D';
+const stableCertificate =
+  '78:89:3C:1E:BA:EF:74:38:80:0B:9B:68:5B:DB:72:27:AB:07:9B:AB:4C:93:56:11:90:AF:AF:28:2F:B8:83:78';
 export const dynamic = 'force-dynamic';
 
 const fingerprintPattern = /^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/;
@@ -37,6 +39,12 @@ export function GET(request: Request) {
       value:
         process.env.ANDROID_HYBRID_SHA256_FINGERPRINTS ??
         (production ? `${releaseCertificate},${hybridCertificate13}` : ''),
+    },
+    {
+      packageName: 'com.propulse.businessos.stable',
+      value:
+        process.env.ANDROID_STABLE_SHA256_FINGERPRINTS ??
+        (production ? stableCertificate : ''),
     },
   ].flatMap(({ packageName, value }) => {
     const fingerprints = [

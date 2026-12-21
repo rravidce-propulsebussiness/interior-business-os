@@ -19,7 +19,7 @@ const fixture = (overrides = {}) => ({
     {
       client_info: {
         mobilesdk_app_id: '1:123456789012:android:abcdef123456',
-        android_client_info: { package_name: 'com.propulse.businessos' },
+        android_client_info: { package_name: 'com.propulse.businessos.stable' },
       },
       api_key: [{ current_key: 'synthetic_build_check_key' }],
     },
@@ -67,7 +67,7 @@ try {
     client: [
       {
         client_info: {
-          android_client_info: { package_name: 'com.propulse.businessos' },
+          android_client_info: { package_name: 'com.propulse.businessos.stable' },
         },
       },
     ],

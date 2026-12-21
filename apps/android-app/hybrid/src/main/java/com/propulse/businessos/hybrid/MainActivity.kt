@@ -809,6 +809,7 @@ class MainActivity : ComponentActivity() {
     }
     private val draftPrint by lazy { DraftPrint(this) }
     private var identifying=false
+    private val updates by lazy { StableUpdates(this, nativeGoogleScope) }
     private var settingsOpen=false
     private fun publishSyncState(){
         val page=Uri.parse(web.url.orEmpty())
@@ -868,6 +869,13 @@ class MainActivity : ComponentActivity() {
             orientation=android.widget.LinearLayout.VERTICAL
             addView(toggle)
             addView(book)
+            if (packageName == "com.propulse.businessos.stable") {
+                addView(android.widget.Button(this@MainActivity).apply {
+                    text = updates.label
+                    isAllCaps = false
+                    setOnClickListener { updates.check(true) }
+                })
+            }
             addView(android.widget.Button(this@MainActivity).apply {
                 text = "WhatsApp message notifications"
                 isAllCaps = false
@@ -946,6 +954,7 @@ class MainActivity : ComponentActivity() {
         if(!foreground||isFinishing||isDestroyed)return
         val page=Uri.parse(web.url.orEmpty())
         if(!trusted(page)||!dashboard(page))return
+        if (!settingsOpen && PhoneSync.enabled(this) && SavedWebsite.connected(this)) updates.check(false)
         val recover=failedUrl?.takeIf { retryGet && errorPanel.visibility==View.VISIBLE && it==web.url }
         val address=web.url
         val epoch=visibilityEpoch
@@ -1015,6 +1024,7 @@ class MainActivity : ComponentActivity() {
     private var printPage:String?=null
     override fun onResume() {
         super.onResume()
+        if (::web.isInitialized) web.post { updates.resumed() }
         val printed=printPage
         printPage=null
         if(printed!=null && ::web.isInitialized && web.url==printed && trusted(Uri.parse(printed)))

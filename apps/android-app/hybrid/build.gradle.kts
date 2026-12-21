@@ -13,7 +13,7 @@ require(parsedOrigin.scheme == "https" && parsedOrigin.host != null &&
     parsedOrigin.rawQuery == null && parsedOrigin.rawFragment == null) {
     "businessOsOrigin must be a bare HTTPS origin without a trailing slash"
 }
-val releaseCode = providers.gradleProperty("businessOsVersionCode").orElse("30").get().toInt()
+val releaseCode = providers.gradleProperty("businessOsVersionCode").orElse("31").get().toInt()
 require(releaseCode > 0)
 val signingFile = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
 val signingPassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
@@ -29,7 +29,11 @@ val firebaseValues = when {
         require(firebaseEnvironment.values.all { it.isNotEmpty() }) {
             "Set all four FCM_ANDROID_* values together, or use hybrid/google-services.json. Partial Firebase configuration is not supported."
         }
-        firebaseEnvironment
+        // The existing repository variables belong to the original app on this same project.
+        if (firebaseEnvironment["FCM_ANDROID_PROJECT_ID"] == "propulse-business-os" &&
+            firebaseEnvironment["FCM_ANDROID_APP_ID"] == "1:425444502827:android:0a430a38a8a93f7d74696e") {
+            firebaseEnvironment + ("FCM_ANDROID_APP_ID" to "1:425444502827:android:e504be58fd60a76874696e")
+        } else firebaseEnvironment
     }
     firebaseConfigFile.isFile -> {
         val json = try {
@@ -45,9 +49,9 @@ val firebaseValues = when {
         val client = clients.singleOrNull {
             val info = it["client_info"] as? Map<*, *>
             val androidInfo = info?.get("android_client_info") as? Map<*, *>
-            androidInfo?.get("package_name") == "com.propulse.businessos"
+            androidInfo?.get("package_name") == "com.propulse.businessos.stable"
         }
-        require(client != null) { "Firebase configuration must contain exactly one Android client for com.propulse.businessos." }
+        require(client != null) { "Firebase configuration must contain exactly one Android client for com.propulse.businessos.stable." }
         val info = client["client_info"] as? Map<*, *>
         val apiKeys = (client["api_key"] as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
         mapOf(
@@ -89,13 +93,13 @@ android {
     sourceSets.getByName("main").assets.srcDir("../../business-app/public/call-audio")
 
     defaultConfig {
-        applicationId = if (compileOnly) "com.propulse.businessos.validation" else "com.propulse.businessos"
+        applicationId = if (compileOnly) "com.propulse.businessos.validation" else "com.propulse.businessos.stable"
         minSdk = 26
         targetSdk = 36
         versionCode = releaseCode
         versionName = "1.0.$releaseCode" + if (compileOnly) "-build-check" else ""
         resValue("string", "business_os_origin", origin)
-        resValue("string", "business_os_app_name", if (compileOnly) "Business OS Build Check" else "Propulse Business OS")
+        resValue("string", "business_os_app_name", if (compileOnly) "Business OS Build Check" else "Business OS Stable")
         manifestPlaceholders["businessOsHost"] = parsedOrigin.host
         for ((key, value) in firebaseValues) {
             resValue("string", key.lowercase(), value)
@@ -119,6 +123,12 @@ android {
         }
     }
     buildTypes {
+        debug {
+            if (!compileOnly) {
+                applicationIdSuffix = ".test"
+                resValue("string", "business_os_app_name", "Business OS Test")
+            }
+        }
         release {
             if (signingFile != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
