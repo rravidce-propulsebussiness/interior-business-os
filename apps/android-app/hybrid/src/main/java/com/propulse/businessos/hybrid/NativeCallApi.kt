@@ -85,7 +85,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
     fun recordingPolicy(call:String): JSONObject {
         check(owner.isNotBlank() && owner == ChatFiles.scope(app))
         val url = Uri.parse("$origin/api/whatsapp/voice").buildUpon()
-            .appendQueryParameter("line",connectionId).appendQueryParameter("call",call).build()
+            .appendQueryParameter("line",connectionId).appendQueryParameter("call",call).appendQueryParameter("notice","quality-v1").build()
         return request(url.toString(),null,3500)
     }
 
@@ -105,7 +105,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String)
             http.setRequestProperty("X-Workspace-Scope",owner)
             http.setRequestProperty("X-Voice-Call",call)
             http.setRequestProperty("X-Voice-Source","whatsapp")
-            http.setRequestProperty("X-Recording-Consent","confirmed")
+            http.setRequestProperty("X-Recording-Notice","quality-v1")
             http.setRequestProperty("Content-Type","audio/wav")
             http.doOutput=true
             http.setFixedLengthStreamingMode(bytes.size)

@@ -36,4 +36,25 @@ class CallRoutesTest {
         assertNull(PhoneBook.number("123"))
         assertNull(PhoneBook.number("9876543210 ext 567"))
     }
+
+    @Test fun announceOnceBeforeCaptureAndCancelWithoutStarting() {
+        val notice = RecordingNotice(byteArrayOf(1, -2, 3, 4))
+        val buffer = ByteBuffer.allocateDirect(48).order(ByteOrder.LITTLE_ENDIAN)
+        var starts = 0
+        notice.write(buffer, 2, 48000, 48)
+        assertEquals(0, buffer.getShort(0).toInt())
+        notice.start { starts++ }
+        notice.write(buffer, 2, 48000, 48)
+        assertEquals(256, buffer.getShort(0).toInt())
+        assertEquals(-512, buffer.getShort(46).toInt())
+        assertEquals(0, buffer.position())
+        assertEquals(0, starts)
+        notice.cancel()
+        notice.write(buffer, 2, 48000, 48)
+        assertEquals(0, starts)
+        notice.start { starts++ }
+        repeat(3) { notice.write(buffer, 2, 48000, 48) }
+        assertEquals(1, starts)
+        assertFalse(notice.playing)
+    }
 }

@@ -13,7 +13,7 @@ require(parsedOrigin.scheme == "https" && parsedOrigin.host != null &&
     parsedOrigin.rawQuery == null && parsedOrigin.rawFragment == null) {
     "businessOsOrigin must be a bare HTTPS origin without a trailing slash"
 }
-val releaseCode = providers.gradleProperty("businessOsVersionCode").orElse("28").get().toInt()
+val releaseCode = providers.gradleProperty("businessOsVersionCode").orElse("29").get().toInt()
 require(releaseCode > 0)
 val signingFile = providers.environmentVariable("ANDROID_KEYSTORE_PATH").orNull
 val signingPassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD").orNull
@@ -86,6 +86,7 @@ tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(verifyFirebas
 android {
     namespace = "com.propulse.businessos.hybrid"
     compileSdk = 36
+    sourceSets.getByName("main").assets.srcDir("../../business-app/public/call-audio")
 
     defaultConfig {
         applicationId = if (compileOnly) "com.propulse.businessos.validation" else "com.propulse.businessos"

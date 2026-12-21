@@ -83,7 +83,16 @@ class BusinessMessagingService : FirebaseMessagingService() {
         val intent = if (isCall) IncomingCallActivity.open(this, path, callExpiry, caller, recipient)
         else WhatsAppRoute.open(this, connection, recipient, contact) ?: return
         val open = PendingIntent.getActivity(this, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(this, if (isCall) CALLS else MESSAGES)
+        val channel = if (isCall) CALLS else MESSAGES
+        // Give Android a safe lock-screen version when message previews are hidden.
+        val redacted = NotificationCompat.Builder(this, channel)
+            .setSmallIcon(R.drawable.ic_launcher)
+            .setCategory(if (isCall) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
+            .setContentTitle(if (isCall) "Incoming WhatsApp call" else "New WhatsApp message")
+            .setContentIntent(open)
+            .build()
+        val notification = NotificationCompat.Builder(this, channel)
+            .setPublicVersion(redacted)
             .setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle(if (isCall) caller else preview?.optString("title")?.takeIf { it.isNotBlank() } ?: "New WhatsApp message")
             .setContentText(preview?.optString("body") ?: if (isCall) "Open Business OS to answer" else "Open Business OS to view")

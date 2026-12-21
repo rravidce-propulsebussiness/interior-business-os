@@ -239,4 +239,28 @@ class BackgroundAlertsTest {
         assertEquals("New WhatsApp message", alert.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertEquals(path, WhatsAppRoute.takeMessage(shadowOf(alert.contentIntent).savedIntent))
     }
+    @Test fun lockedIdlePhonePostsBothAlertsWithoutAnActivityAndRedactsThePreview() {
+        confirm()
+        val lock = context.getSystemService(android.app.KeyguardManager::class.java)
+        val power = context.getSystemService(android.os.PowerManager::class.java)
+        shadowOf(lock).setKeyguardLocked(true)
+        shadowOf(power).setIsDeviceIdleMode(true)
+        assertTrue(lock.isKeyguardLocked && power.isDeviceIdleMode)
+        val service = Robolectric.buildService(BusinessMessagingService::class.java).create().get()
+        service.deliver(payload("call"), true) { _, _, _ -> JSONObject().put("title", "Private caller") }
+        val message = payload("message") + ("eventId" to "second-event")
+        service.deliver(message, true) { _, _, _ -> JSONObject().put("body", "Private text") }
+        val call = shadowOf(manager).getNotification("test-event".hashCode())
+        val chat = shadowOf(manager).getNotification("second-event".hashCode())
+        assertTrue(call.flags and Notification.FLAG_INSISTENT != 0)
+        assertTrue(call.actions.size >= 2)
+        assertEquals(Notification.CATEGORY_MESSAGE, chat.category)
+        assertNotNull(chat.contentIntent)
+        assertEquals("Incoming WhatsApp call", call.publicVersion.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("New WhatsApp message", chat.publicVersion.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertNull(chat.publicVersion.extras.getCharSequence(Notification.EXTRA_TEXT))
+        service.deliver(payload("stop"), true) { _, _, _ -> error("Unexpected lookup") }
+        assertNull(shadowOf(manager).getNotification("test-event".hashCode()))
+        assertNotNull(shadowOf(manager).getNotification("second-event".hashCode()))
+    }
 }
