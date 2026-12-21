@@ -152,7 +152,7 @@ begin
     like '%A message%', 'preserve customer content despite unknown type');
   perform pg_temp.call_assert(private.whatsapp_compact_missing_body('[[WA_JSON:unknown]]{broken')
     ='[unsupported message]', 'malformed diagnostic must not break a thread');
-end $;
+end $$;
 
 set local request.jwt.claim.sub='81c00000-0000-4000-8000-000000000001';
 set local request.jwt.claim.role='authenticated';
