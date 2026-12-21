@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -743,9 +743,187 @@ for (const offline of [true, false]) {
   );
 }
 
+async function touchMessage(
+  target: Locator,
+  type: 'touchstart' | 'touchmove' | 'touchend' | 'touchcancel',
+  dx = 0,
+  dy = 0,
+  fingers = 1,
+) {
+  await target.evaluate(
+    (el, input) => {
+      const points = Array.from(
+        { length: input.fingers },
+        (_, i) =>
+          new Touch({
+            identifier: i + 1,
+            target: el,
+            clientX: 40 + input.dx + i * 20,
+            clientY: 160 + input.dy,
+          }),
+      );
+      el.dispatchEvent(
+        new TouchEvent(input.type, {
+          bubbles: true,
+          touches:
+            input.type === 'touchend' || input.type === 'touchcancel'
+              ? []
+              : points,
+          changedTouches: points,
+        }),
+      );
+    },
+    { type, dx, dy, fingers },
+  );
+}
+
+test('swiping a sent document tracks the finger, cancels safely and leaves taps usable', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await setup(page, { offline: true });
+  await page.locator('.wa-chat-row').click();
+  const bubble = page.locator('.wa-message-out');
+  const link = bubble.locator('.wa-doc-card');
+  const icon = bubble.locator('.wa-reply-action');
+  const preview = page.locator('.wa-composer .wa-quote');
+  await expect(link).toBeVisible();
+  await expect(icon).toHaveCSS('opacity', '0');
+  await expect(icon).toHaveCSS('pointer-events', 'none');
+  await expect(bubble.locator('.wa-message-meta button')).toHaveCount(0);
+  await link.evaluate((el) =>
+    el.addEventListener('click', (event) => {
+      event.preventDefault();
+      el.setAttribute('data-opened', 'true');
+    }),
+  );
+  const left = () => bubble.evaluate((el) => el.getBoundingClientRect().left);
+  const start = await left();
+  for (const [dx, dy] of [
+    [25, 0],
+    [-80, 0],
+    [90, 110],
+  ] as const) {
+    await touchMessage(link, 'touchstart');
+    await touchMessage(link, 'touchmove', dx, dy);
+    await touchMessage(link, 'touchend', dx, dy);
+    await expect(preview).toHaveCount(0);
+  }
+  for (const cancel of ['reverse', 'interrupt', 'pinch']) {
+    await touchMessage(link, 'touchstart');
+    await touchMessage(link, 'touchmove', 80);
+    await expect(bubble).toHaveAttribute('data-reply-swipe', 'ready');
+    if (cancel === 'reverse') await touchMessage(link, 'touchmove', 10);
+    if (cancel === 'pinch') await touchMessage(link, 'touchstart', 80, 0, 2);
+    await touchMessage(
+      link,
+      cancel === 'interrupt' ? 'touchcancel' : 'touchend',
+      cancel === 'reverse' ? 10 : 80,
+    );
+    await expect(preview).toHaveCount(0);
+    await expect(icon).toHaveCSS('opacity', '0');
+  }
+  await expect.poll(left).toBeCloseTo(start, 0);
+  await touchMessage(link, 'touchstart');
+  await touchMessage(link, 'touchmove', 32);
+  expect(await left()).toBeCloseTo(start + 32, 0);
+  await touchMessage(link, 'touchmove', 90);
+  expect(await left()).toBeGreaterThan(start + 50);
+  await expect(icon).toHaveCSS('opacity', '1');
+  await expect(preview).toHaveCount(0);
+  await touchMessage(link, 'touchend', 90);
+  await link.dispatchEvent('click', { detail: 1 });
+  await expect(link).not.toHaveAttribute('data-opened', 'true');
+  await expect(preview).toContainText('You');
+  await expect(page.getByLabel('Write a WhatsApp reply')).toBeFocused();
+  await expect.poll(left).toBeCloseTo(start, 0);
+  await expect(icon).toHaveCSS('opacity', '0');
+  await touchMessage(link, 'touchstart');
+  await touchMessage(link, 'touchend');
+  await link.dispatchEvent('click', { detail: 1 });
+  await expect(link).toHaveAttribute('data-opened', 'true');
+  expect(
+    await page.evaluate(
+      () => (window as unknown as FixtureWindow).phoneFixture.queue,
+    ),
+  ).toHaveLength(0);
+});
+
+test('a photo swipe keeps the thread anchored when the reply preview and keyboard appear', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 384, height: 812 });
+  await setup(page, { offline: true });
+  await page.evaluate(() => {
+    const f = (window as unknown as FixtureWindow).phoneFixture;
+    const photo = {
+      ...f.messages[0]!,
+      direction: 'inbound',
+      status: 'received',
+      type: 'image',
+      body: '[[WA_MEDIA:fixture-image:image]]\nDesign sample',
+    };
+    f.messages = Array.from({ length: 24 }, (_, i) => ({
+      ...photo,
+      id: photo.id.slice(0, -3) + String(100 + i),
+      type: 'text',
+      body: 'Work update ' + i,
+    }));
+    f.messages.push(photo);
+  });
+  await page.locator('.wa-chat-row').click();
+  const history = page.locator('.wa-message-history');
+  const photo = history.getByRole('img', { name: 'Design sample' });
+  await expect(photo).toBeVisible();
+  const gap = () =>
+    history.evaluate(
+      (box) => box.scrollHeight - box.scrollTop - box.clientHeight,
+    );
+  await history.evaluate((box) => {
+    box.scrollTop = box.scrollHeight;
+  });
+  await touchMessage(photo, 'touchstart');
+  await touchMessage(photo, 'touchmove', 95);
+  await touchMessage(photo, 'touchend', 95);
+  await expect(page.locator('.wa-composer .wa-quote')).toContainText(
+    'Design sample',
+  );
+  await expect.poll(gap).toBeLessThan(3);
+  await page.setViewportSize({ width: 384, height: 550 });
+  await expect.poll(gap).toBeLessThan(3);
+  await page.getByRole('button', { name: 'Cancel reply' }).click();
+  await history.evaluate((box) => {
+    box.scrollTop = 200;
+  });
+  const older = history.locator('.wa-message-in').nth(4);
+  await touchMessage(older, 'touchstart');
+  await touchMessage(older, 'touchmove', 85);
+  await touchMessage(older, 'touchend', 85);
+  await expect(page.locator('.wa-composer .wa-quote')).toContainText(
+    'Work update 4',
+  );
+  await expect(older).toBeInViewport();
+  expect(await gap()).toBeGreaterThan(200);
+});
+
+test('a mouse can reply on hover without a permanent action in the message', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await setup(page, { offline: false });
+  await page.locator('.wa-chat-row').click();
+  const bubble = page.locator('.wa-message-out');
+  const reply = bubble.getByRole('button', { name: 'Reply to this message' });
+  await expect(reply).toHaveCSS('opacity', '0');
+  await bubble.hover();
+  await expect(reply).toHaveCSS('opacity', '1');
+  await reply.click();
+  await expect(page.locator('.wa-composer .wa-quote')).toContainText('You');
+});
+
 for (const offline of [true, false]) {
   test(
-    'reply to a business card by swipe or button ' +
+    'reply to a business card by swipe or keyboard ' +
       (offline ? 'offline' : 'online'),
     async ({ page }) => {
       await page.setViewportSize({ width: 360, height: 760 });
@@ -819,32 +997,24 @@ for (const offline of [true, false]) {
       );
       const composer = page.getByLabel('Write a WhatsApp reply');
       await composer.fill('Can we talk tomorrow?');
-      await page.getByRole('button', { name: 'Reply to this message' }).click();
+      await page
+        .getByRole('button', { name: 'Reply to this message' })
+        .press('Enter');
       const preview = page.locator('.wa-composer .wa-quote');
       await expect(preview).toContainText('A new candidate is available.');
       await expect(preview).toContainText('Example customer');
       await page.getByRole('button', { name: 'Cancel reply' }).click();
       await expect(preview).toHaveCount(0);
       await expect(composer).toHaveValue('Can we talk tomorrow?');
-      await card.evaluate((el) => {
-        for (const type of ['touchstart', 'touchend']) {
-          const start = type === 'touchstart';
-          const touch = new Touch({
-            identifier: 1,
-            target: el,
-            clientX: start ? 25 : 125,
-            clientY: 160,
-          });
-          el.dispatchEvent(
-            new TouchEvent(type, {
-              bubbles: true,
-              touches: start ? [touch] : [],
-              changedTouches: [touch],
-            }),
-          );
-        }
-      });
-      await expect(preview).toBeVisible();
+      await touchMessage(card, 'touchstart');
+      await touchMessage(card, 'touchmove', 85);
+      await expect(preview).toHaveCount(0);
+      await touchMessage(card, 'touchend', 85);
+      await expect(preview).toContainText('A new candidate is available.');
+      await expect(preview).toContainText('Example customer');
+      await expect(composer).toBeFocused();
+      await expect(composer).toHaveValue('Can we talk tomorrow?');
+      expect(sent).toHaveLength(0);
       await page
         .getByRole('button', { name: 'Send message', exact: true })
         .click();
