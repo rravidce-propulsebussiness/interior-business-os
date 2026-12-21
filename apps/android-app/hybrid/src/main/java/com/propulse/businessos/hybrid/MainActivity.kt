@@ -446,7 +446,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        val restored = savedInstanceState != null && web.restoreState(savedInstanceState) != null
+        // A system-displayed Firebase alert can arrive on the launcher intent,
+        // even when Android is also restoring a previously saved WebView.
+        val chat = WhatsAppRoute.takeMessage(intent)
+        val restored = chat == null && savedInstanceState != null && web.restoreState(savedInstanceState) != null
         // A new sign-in callback takes precedence over a restored login page
         // when Android recreates the Activity after the authentication window.
         if (!consumeProviderCallback(intent) && !restored) {
@@ -454,7 +457,7 @@ class MainActivity : ComponentActivity() {
                 BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) else null
             val module = WorkspaceActivity.nextPage.getAndSet(null)
             val section = module ?: DashboardResume.section(this)
-            web.loadUrl(origin.toString() + (notification ?: section))
+            web.loadUrl(origin.toString() + (chat ?: notification ?: section))
         }
     }
 
@@ -462,16 +465,16 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (consumeProviderCallback(intent)) return
+        WhatsAppRoute.takeMessage(intent)?.let { path ->
+            WorkspaceActivity.nextPage.getAndSet(null)
+            openChatPath(path)
+            return
+        }
         if (intent.action == Intent.ACTION_MAIN) {
             WorkspaceActivity.nextPage.getAndSet(null)?.let {web.loadUrl(origin.toString()+it)}
             return
         }
         WorkspaceActivity.nextPage.getAndSet(null)?.let {web.loadUrl(origin.toString()+it);return}
-        val notification = BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path"))
-        if (notification != null && Uri.parse(notification).getQueryParameter("tab") == "chats") {
-            openChatPath(notification)
-            return
-        }
         if (intent.getBooleanExtra("return_to_inbox", false) &&
             web.url?.contains("/dashboard/whatsapp") == true) return
         BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path"))?.let {
@@ -865,6 +868,11 @@ class MainActivity : ComponentActivity() {
             orientation=android.widget.LinearLayout.VERTICAL
             addView(toggle)
             addView(book)
+            addView(android.widget.Button(this@MainActivity).apply {
+                text = "WhatsApp message notifications"
+                isAllCaps = false
+                setOnClickListener { CallNotificationSettings.openMessages(this@MainActivity) }
+            })
         }
         settingsOpen=true
         AlertDialog.Builder(this).setTitle("Settings · Sync")
@@ -901,15 +909,24 @@ class MainActivity : ComponentActivity() {
                 publishSyncState()
                 networkState(SavedWebsite.connected(this))
                 if(toggle.isChecked){
+                    if (!enabled && AndroidAlertRegistration.resumeAfterSync(this, owner) &&
+                        FirebaseApp.getApps(this).isNotEmpty()) {
+                        FirebaseMessaging.getInstance().isAutoInitEnabled = true
+                    }
                     AlertRegistrationJob.scheduleIfPending(this)
                     if(SavedWebsite.connected(this)){
                         SavedWebsite.visit(applicationContext,Uri.parse(web.url.orEmpty()),web.settings.userAgentString,true)
                         if (!book.isChecked || PhoneBook.granted(this)) offerFirstRunCallSetup()
                     }else Toast.makeText(this,"Sync will start when connected.",Toast.LENGTH_LONG).show()
                 }else{
-                    AlertRegistrationJob.cancel(this)
-                    IncomingRingService.stop()
-                    getSystemService(android.app.NotificationManager::class.java).cancelAll()
+                    // System-displayed alerts can arrive without our service running.
+                    // Retire the device token while paused, retaining consent only
+                    // for the previously registered workspace on this phone.
+                    val resume = AndroidAlertRegistration.mayResume(this, owner)
+                    disableLocalAlerts()
+                    val alerts = getSharedPreferences("alerts", MODE_PRIVATE).edit().putBoolean("asked", true)
+                    if (resume) alerts.putString("resume_scope", owner)
+                    alerts.apply()
                     Toast.makeText(this,"Sync off · Using saved copies",Toast.LENGTH_LONG).show()
                 }
             }.setOnDismissListener { settingsOpen=false }.show()
