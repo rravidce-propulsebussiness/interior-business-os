@@ -90,13 +90,16 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
         else PackageManager.GET_SIGNATURES
     @Suppress("DEPRECATION")
     private val installed by lazy { manager.getPackageInfo(activity.packageName, flags) }
+    val supported get() = activity.packageName == PACKAGE
     val label get() = "Check for updates · " + installed.versionName
     private var busy = false
+    private var lastAttempt = 0L
     private var awaitingPermission: Pair<StableRelease, File>? = null
 
     private fun available() = !activity.isFinishing && !activity.isDestroyed &&
         activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-        NativeCallService.snapshot.phase == "idle" && ActiveCallActivity.pendingStatus(activity) == null
+        NativeCallService.snapshot.phase == "idle" && !IncomingRingService.isRinging() &&
+        ActiveCallActivity.pendingStatus(activity) == null
 
     private fun notice(text: String) = Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
 
@@ -105,16 +108,19 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
             if (manual) notice("Try again after the current call or update finishes.")
             return
         }
-        if (activity.packageName != PACKAGE || installed.currentSigner() != CERT) {
+        if (!supported || installed.currentSigner() != CERT) {
             if (manual) notice("Updates are available only in the signed Business OS Stable app.")
             return
         }
         val now = System.currentTimeMillis()
-        if (!manual && now - prefs.getLong("lastCheck", 0) in 0L until DAY) return
+        if (!manual && (now - prefs.getLong("lastCheck", 0) in 0L until DAY ||
+            now - lastAttempt in 0L until 60_000L)) return
         if (!SavedWebsite.internet(activity)) {
             if (manual) notice("Connect to the internet to check for updates.")
             return
         }
+        lastAttempt = now
+        if (manual) notice("Checking for updates…")
         runTask(manual) {
             val release = withContext(Dispatchers.IO) {
                 val buffer = ByteArrayOutputStream()

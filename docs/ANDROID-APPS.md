@@ -2,10 +2,10 @@
 
 Two installable Android applications share the existing hosted Next.js application, authorization and database. The Android device migration is required for hybrid notifications; Meta call authorization is unchanged.
 
-| Target     | Package                               | Behavior                                                                                                                                                     |
-| ---------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Lite / TWA | `com.propulse.businessos.lite`        | Chrome/compatible browser session, existing web push and WebRTC                                                                                              |
-| Hybrid     | `com.propulse.businessos.stable`      | Origin-restricted Android WebView, runtime microphone permission, native file picker, authenticated HTTPS downloads, native phone dialer, connectivity retry |
+| Target     | Package                          | Behavior                                                                                                                                                     |
+| ---------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Lite / TWA | `com.propulse.businessos.lite`   | Chrome/compatible browser session, existing web push and WebRTC                                                                                              |
+| Hybrid     | `com.propulse.businessos.stable` | Origin-restricted Android WebView, runtime microphone permission, native file picker, authenticated HTTPS downloads, native phone dialer, connectivity retry |
 
 Both use Android API 36 and require Android 8 or newer. Default origin is `https://sghomesinterior.in`; override using the bare HTTPS `businessOsOrigin` Gradle property or repository variable `BUSINESS_OS_ANDROID_ORIGIN`. Build from this directory with JDK 17, Gradle 8.13, Android SDK platform 36 and build-tools 35.0.0:
 
