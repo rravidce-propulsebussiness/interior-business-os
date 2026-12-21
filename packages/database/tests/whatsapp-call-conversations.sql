@@ -137,6 +137,40 @@ begin
       'test-page-message-'||n,'inbound','text','Actual message','received',now()-interval '6 hours'
     from generate_series(1,101) n;
 
+  -- Reply targets are scoped to the selected line and contact.
+  perform pg_temp.call_assert(not has_function_privilege('authenticated',
+    'public.whatsapp_log_quoted_reply(uuid,uuid,text,text,text,text,uuid)','EXECUTE'),'no direct client logging');
+  insert into public.whatsapp_contacts(organization_id,connection_id,wa_id,display_name,last_message_at)
+    values(org_a,line_a,'15555550110','Quoted fixture',now());
+  insert into public.whatsapp_messages(id,organization_id,connection_id,contact_id,provider_message_id,direction,message_type,body,status,occurred_at)
+    select '82000000-0000-4000-8000-000000000001',org_a,line_a,c.id,'fixture-parent','inbound','text','Original','received',now()-interval '2 minutes'
+    from public.whatsapp_contacts c where c.organization_id=org_a and c.connection_id=line_a and c.wa_id='15555550110';
+  perform public.whatsapp_log_quoted_reply(org_a,line_a,'15555550110','fixture-quote','Response','text',
+    '82000000-0000-4000-8000-000000000001');
+  perform pg_temp.call_denied(format('select public.whatsapp_log_quoted_reply(%L,%L,%L,%L,%L,%L,%L)',
+    org_a,line_a,'15555550109','wrong-chat','Wrong chat','text','82000000-0000-4000-8000-000000000001'),'P0002','cross-chat reply blocked');
+  perform public.whatsapp_message_ingest(org_a,line_a,jsonb_build_object('value',jsonb_build_object('messages',jsonb_build_array(
+    jsonb_build_object('from','15555550110','id','fixture-incoming','timestamp',extract(epoch from now())::bigint+30,
+      'type','text','text',jsonb_build_object('body','Thanks'),'context',jsonb_build_object('id','fixture-quote'))))));
+  perform pg_temp.call_assert((select content like '%View sample%' and kind='template' from private.whatsapp_incoming_content(
+    '{"type":"unsupported","template":{"body":"Sample","buttons":[{"type":"url","text":"View sample","url":"https://example.org/"}]}}')),
+    'card with a delivered URL survives the decoder');
+  -- The same provider ID may arrive first as an empty error. Repair it
+  -- only when the matching sender actually supplies the card.
+  perform public.whatsapp_message_ingest(org_a,line_a,
+    '{"value":{"messages":[{"from":"15555550111","id":"fixture-retry","type":"unsupported","unsupported":{"raw_type":"unknown"},"errors":[{"code":131051}]}]}}');
+  perform public.whatsapp_message_ingest(org_a,line_a,
+    '{"value":{"messages":[{"from":"15555550110","id":"fixture-retry","type":"text","text":{"body":"Other chat"}}]}}');
+  perform pg_temp.call_assert((select body like '%131051%' from public.whatsapp_messages where
+    connection_id=line_a and provider_message_id='fixture-retry'),'same ID in another chat cannot repair a message');
+  perform pg_temp.call_assert(public.whatsapp_message_ingest(org_a,line_a,
+    '{"value":{"messages":[{"from":"15555550111","id":"fixture-retry","type":"unsupported","unsupported":{"raw_type":"hsm","body":{"text":"Sample role"},"buttons":[{"type":"URL","text":"View Resume","url":"https://example.org/resume"}]}}]}}')=0,
+    'adding missing details does not emit a second incoming message');
+  perform public.whatsapp_message_ingest(org_a,line_a,
+    '{"value":{"messages":[{"from":"15555550111","id":"fixture-retry","type":"text","text":{"body":"Late duplicate"}}]}}');
+  perform pg_temp.call_assert((select count(*)=1 and bool_and(message_type='template'
+    and body like '%Sample role%' and body like '%https://example.org/resume%') from public.whatsapp_messages where
+    connection_id=line_a and provider_message_id='fixture-retry'),'retain one genuine card after retries');
   -- Use the real decoder, then read the same item through all three chat APIs.
   insert into public.whatsapp_contacts(organization_id,connection_id,wa_id,display_name,last_message_at)
     values(org_a,line_a,'15555550109','Compatibility fixture',now());
@@ -166,6 +200,10 @@ declare
   third_page jsonb;
   all_rows jsonb;
 begin
+  r:=public.whatsapp_workspace_read(org,'thread',line,'15555550110');
+  perform pg_temp.call_assert(r#>>'{rows,1,reply_to,body}'='Original','outbound quote linked');
+  r:=public.whatsapp_conversation_history(org,line,'15555550110');
+  perform pg_temp.call_assert(r#>>'{rows,2,reply_to,body}'='Response','inbound quote linked on phone');
   r:=public.whatsapp_workspace_read(org,'inbox',line,null,'15555550109');
   perform pg_temp.call_assert(r#>>'{rows,0,last_message}'='[unsupported message]', 'compact chat preview');
   r:=public.whatsapp_workspace_read(org,'thread',line,'15555550109');

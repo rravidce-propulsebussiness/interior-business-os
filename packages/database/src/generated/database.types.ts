@@ -11676,6 +11676,7 @@ export interface Database {
           error_code: string;
           occurred_at: string;
           created_at: string;
+          reply_to_provider_id: string | null;
         };
         Insert: {
           id?: string;
@@ -11690,6 +11691,7 @@ export interface Database {
           error_code?: string;
           occurred_at?: string;
           created_at?: string;
+          reply_to_provider_id?: string | null;
         };
         Update: {
           id?: string;
@@ -11704,6 +11706,7 @@ export interface Database {
           error_code?: string;
           occurred_at?: string;
           created_at?: string;
+          reply_to_provider_id?: string | null;
         };
         Relationships: [
           {
@@ -14518,6 +14521,18 @@ export interface Database {
           p_before?: string;
         };
         Returns: Json;
+      };
+      whatsapp_log_quoted_reply: {
+        Args: {
+          p_organization_id: string;
+          p_connection_id: string;
+          p_to: string;
+          p_provider_id: string;
+          p_body: string;
+          p_type: string;
+          p_parent_id: string;
+        };
+        Returns: string;
       };
       whatsapp_message_ingest: {
         Args: {

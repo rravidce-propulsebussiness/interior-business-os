@@ -31,6 +31,7 @@ const documentMessage = {
   occurred_at: '2026-12-20T02:00:00Z',
 };
 type QueueRow = {
+  replyToId?: string;
   id: string;
   provider_id: string;
   direction: string;
@@ -171,7 +172,7 @@ async function setup(
         }
         if(request.action==='document') { f.actions.push('document'); return; }
         const id=request.localId;
-        f.queue.push({id,provider_id:'',type:'text',direction:'outbound',body:request.payload.body,status:'queued',error_code:'',occurred_at:new Date().toISOString()});
+        f.queue.push({id,provider_id:'',type:'text',direction:'outbound',replyToId:request.payload.replyToId,body:request.payload.body,status:'queued',error_code:'',occurred_at:new Date().toISOString()});
         if(!f.loseAck) reply(this,request,{queued:true,localId:id});
         queueMicrotask(() => window.dispatchEvent(new Event('business-phone-data-updated')));
       }
@@ -737,6 +738,133 @@ for (const offline of [true, false]) {
             );
           }),
         ).toBe(true);
+      }
+    },
+  );
+}
+
+for (const offline of [true, false]) {
+  test(
+    'reply to a business card by swipe or button ' +
+      (offline ? 'offline' : 'online'),
+    async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 760 });
+      await setup(page, { offline });
+      const sent: Array<Record<string, unknown>> = [];
+      page.on('request', (r) => {
+        if (new URL(r.url()).pathname === '/api/whatsapp/messages')
+          sent.push(r.postDataJSON());
+      });
+      await page.evaluate(() => {
+        const f = (window as unknown as FixtureWindow).phoneFixture;
+        f.messages[0] = {
+          ...f.messages[0]!,
+          direction: 'inbound',
+          status: 'received',
+          type: 'template',
+          body:
+            '[[WA_JSON:template]]\n' +
+            JSON.stringify({
+              template: {
+                components: [
+                  { type: 'BODY', text: 'A new candidate is available.' },
+                  { type: 'FOOTER', text: 'Recruitment team' },
+                  {
+                    type: 'BUTTONS',
+                    buttons: [
+                      {
+                        type: 'URL',
+                        text: 'View Candidate',
+                        url: 'https://example.org/profile',
+                      },
+                      {
+                        type: 'URL',
+                        text: 'View Resume',
+                        url: 'https://example.org/resume',
+                      },
+                      {
+                        type: 'PHONE_NUMBER',
+                        text: 'Call Us',
+                        phone_number: '+15555550123',
+                      },
+                      {
+                        type: 'URL',
+                        text: 'Bad link',
+                        url: 'javascript:alert(1)',
+                      },
+                      {
+                        type: 'URL',
+                        text: 'Unfilled link',
+                        url: 'https://example.org/{{1}}',
+                      },
+                    ],
+                  },
+                ],
+              },
+            }),
+        };
+      });
+      await page.locator('.wa-chat-row').click();
+      const card = page.locator('.wa-business-card');
+      await expect(card.getByRole('link')).toHaveCount(3);
+      await expect(
+        card.getByRole('link', { name: 'View Resume' }),
+      ).toHaveAttribute('href', 'https://example.org/resume');
+      await expect(
+        card.getByRole('link', { name: 'View Candidate' }),
+      ).toHaveAttribute('href', 'https://example.org/profile');
+      await expect(card.getByRole('link', { name: 'Call Us' })).toHaveAttribute(
+        'href',
+        'tel:+15555550123',
+      );
+      const composer = page.getByLabel('Write a WhatsApp reply');
+      await composer.fill('Can we talk tomorrow?');
+      await page.getByRole('button', { name: 'Reply to this message' }).click();
+      const preview = page.locator('.wa-composer .wa-quote');
+      await expect(preview).toContainText('A new candidate is available.');
+      await expect(preview).toContainText('Example customer');
+      await page.getByRole('button', { name: 'Cancel reply' }).click();
+      await expect(preview).toHaveCount(0);
+      await expect(composer).toHaveValue('Can we talk tomorrow?');
+      await card.evaluate((el) => {
+        for (const type of ['touchstart', 'touchend']) {
+          const start = type === 'touchstart';
+          const touch = new Touch({
+            identifier: 1,
+            target: el,
+            clientX: start ? 25 : 125,
+            clientY: 160,
+          });
+          el.dispatchEvent(
+            new TouchEvent(type, {
+              bubbles: true,
+              touches: start ? [touch] : [],
+              changedTouches: [touch],
+            }),
+          );
+        }
+      });
+      await expect(preview).toBeVisible();
+      await page
+        .getByRole('button', { name: 'Send message', exact: true })
+        .click();
+      await expect(preview).toHaveCount(0);
+      if (offline) {
+        await expect(page.locator('.wa-message-out .wa-quote')).toContainText(
+          'A new candidate',
+        );
+        const queue = await page.evaluate(
+          () => (window as unknown as FixtureWindow).phoneFixture.queue,
+        );
+        expect(queue).toHaveLength(1);
+        expect(queue[0]?.replyToId).toBe(documentMessage.id);
+        expect(sent).toHaveLength(0);
+      } else {
+        await expect.poll(() => sent.length).toBe(1);
+        expect(sent[0]).toMatchObject({
+          replyToId: documentMessage.id,
+          body: 'Can we talk tomorrow?',
+        });
       }
     },
   );

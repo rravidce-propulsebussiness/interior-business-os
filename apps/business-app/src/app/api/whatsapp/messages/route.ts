@@ -18,10 +18,69 @@ import {
 
 export const dynamic = 'force-dynamic';
 
+// Resolve a local row ID on the server. Never accept a raw provider ID
+// from a phone, and never turn an invalid quote into an ordinary send.
+async function resolveQuote(
+  org: string,
+  line: string,
+  recipient: string,
+  id?: string,
+) {
+  if (!id) return {};
+  const admin = createOwnerProvisioningDatabase();
+  const contact = await admin
+    .from('whatsapp_contacts')
+    .select('id')
+    .eq('organization_id', org)
+    .eq('connection_id', line)
+    .eq('wa_id', digitsOnly(recipient))
+    .maybeSingle();
+  if (contact.error || !contact.data) return null;
+  const parent = await admin
+    .from('whatsapp_messages')
+    .select('provider_message_id,status')
+    .eq('organization_id', org)
+    .eq('connection_id', line)
+    .eq('contact_id', contact.data.id)
+    .eq('id', id)
+    .maybeSingle();
+  if (
+    parent.error ||
+    !parent.data?.provider_message_id ||
+    parent.data.status === 'failed'
+  )
+    return null;
+  return { context: { message_id: parent.data.provider_message_id } };
+}
+function quoteUnavailable() {
+  return Response.json(
+    {
+      message:
+        'This message is unavailable in this chat. Choose another message to reply to.',
+    },
+    { status: 409, headers: privateHeaders },
+  );
+}
+type MessageLog = {
+  p_organization_id: string;
+  p_connection_id: string;
+  p_to: string;
+  p_provider_id: string;
+  p_type: string;
+  p_body: string;
+};
+function logSent(id: string | undefined, entry: MessageLog) {
+  const admin = createOwnerProvisioningDatabase();
+  return id
+    ? admin.rpc('whatsapp_log_quoted_reply', { ...entry, p_parent_id: id })
+    : admin.rpc('whatsapp_message_log_outbound', entry);
+}
+
 const mediaSchema = z
   .object({
     connectionId: z.string().uuid().optional(),
     messageType: z.literal('media'),
+    replyToId: z.uuid().optional(),
     to: z.string().regex(/^\+[1-9]\d{7,14}$/),
     mediaId: z.string().regex(/^[A-Za-z0-9._-]{1,200}$/),
     mediaType: z.enum(['image', 'video', 'audio', 'document']),
@@ -44,6 +103,7 @@ const textSchema = z
   .object({
     connectionId: z.string().uuid().optional(),
     messageType: z.literal('text'),
+    replyToId: z.uuid().optional(),
     to: z.string().regex(/^\+[1-9]\d{7,14}$/),
     body: z.string().trim().min(1).max(4096),
   })
@@ -77,7 +137,9 @@ export async function POST(request: Request) {
           : raw.messageType === 'contacts'
             ? contactCardSchema
             : buttonsSchema
-      ).safeParse(raw);
+      )
+        .extend({ replyToId: z.uuid().optional() })
+        .safeParse(raw);
       if (!rich.success)
         return Response.json(
           { message: 'Check the details and try again.' },
@@ -101,26 +163,30 @@ export async function POST(request: Request) {
           },
           { status: 400, headers: privateHeaders },
         );
+      const quote = await resolveQuote(
+        organizationId,
+        connection.id,
+        rich.data.to,
+        rich.data.replyToId,
+      );
+      if (!quote) return quoteUnavailable();
       const built = richMessagePayload(rich.data);
       const result = await graphRequest<{
         messages?: Array<{ id?: string }>;
       }>(`${connection.phone_number_id}/messages`, connection.accessToken, {
         method: 'POST',
-        body: JSON.stringify(built.payload),
+        body: JSON.stringify({ ...built.payload, ...quote }),
       });
       const messageId = result.messages?.[0]?.id;
       if (!messageId) throw new Error('META_MESSAGE_ID_MISSING');
-      const logged = await createOwnerProvisioningDatabase().rpc(
-        'whatsapp_message_log_outbound',
-        {
-          p_organization_id: organizationId,
-          p_connection_id: connection.id,
-          p_to: digitsOnly(rich.data.to),
-          p_provider_id: messageId,
-          p_body: built.logBody,
-          p_type: built.logType,
-        },
-      );
+      const logged = await logSent(rich.data.replyToId, {
+        p_organization_id: organizationId,
+        p_connection_id: connection.id,
+        p_to: digitsOnly(rich.data.to),
+        p_provider_id: messageId,
+        p_body: built.logBody,
+        p_type: built.logType,
+      });
       return Response.json(
         { sent: true, messageId, logged: !logged.error },
         { status: 202, headers: privateHeaders },
@@ -146,6 +212,17 @@ export async function POST(request: Request) {
       organizationId,
       parsed.data.connectionId,
     );
+    const target =
+      parsed.data.messageType === 'template'
+        ? undefined
+        : parsed.data.replyToId;
+    const quote = await resolveQuote(
+      organizationId,
+      connection.id,
+      parsed.data.to,
+      target,
+    );
+    if (!quote) return quoteUnavailable();
     if (parsed.data.messageType === 'text') {
       const allowed = await client.rpc('whatsapp_window_open', {
         p_organization_id: organizationId,
@@ -167,6 +244,7 @@ export async function POST(request: Request) {
         body: JSON.stringify({
           messaging_product: 'whatsapp',
           recipient_type: 'individual',
+          ...quote,
           to: parsed.data.to.replace(/^\+/, ''),
           type: 'text',
           text: { preview_url: false, body: parsed.data.body },
@@ -174,17 +252,14 @@ export async function POST(request: Request) {
       });
       const messageId = result.messages?.[0]?.id;
       if (!messageId) throw new Error('META_MESSAGE_ID_MISSING');
-      const logged = await createOwnerProvisioningDatabase().rpc(
-        'whatsapp_message_log_outbound',
-        {
-          p_organization_id: organizationId,
-          p_connection_id: connection.id,
-          p_to: parsed.data.to.replace(/^\+/, ''),
-          p_provider_id: messageId,
-          p_body: parsed.data.body,
-          p_type: 'text',
-        },
-      );
+      const logged = await logSent(target, {
+        p_organization_id: organizationId,
+        p_connection_id: connection.id,
+        p_to: parsed.data.to.replace(/^\+/, ''),
+        p_provider_id: messageId,
+        p_body: parsed.data.body,
+        p_type: 'text',
+      });
       return Response.json(
         { sent: true, messageId, logged: !logged.error },
         { status: 202, headers: privateHeaders },
@@ -227,6 +302,7 @@ export async function POST(request: Request) {
         body: JSON.stringify({
           messaging_product: 'whatsapp',
           recipient_type: 'individual',
+          ...quote,
           to: mediaRequest.to.replace(/^\+/, ''),
           type: mediaRequest.mediaType,
           [mediaRequest.mediaType]: attachment,
@@ -234,23 +310,20 @@ export async function POST(request: Request) {
       });
       const messageId = result.messages?.[0]?.id;
       if (!messageId) throw new Error('META_MESSAGE_ID_MISSING');
-      const logged = await createOwnerProvisioningDatabase().rpc(
-        'whatsapp_message_log_outbound',
-        {
-          p_organization_id: organizationId,
-          p_connection_id: connection.id,
-          p_to: mediaRequest.to.replace(/^\+/, ''),
-          p_provider_id: messageId,
-          // Documents keep their file name so the chat shows a proper card.
-          p_body: `[[WA_MEDIA:${mediaRequest.mediaId}:${mediaRequest.mediaType}]]${
-            mediaRequest.caption ||
-            (mediaRequest.mediaType === 'document' && mediaRequest.filename)
-              ? `\n${mediaRequest.caption || mediaRequest.filename}`
-              : ''
-          }`,
-          p_type: mediaRequest.mediaType,
-        },
-      );
+      const logged = await logSent(target, {
+        p_organization_id: organizationId,
+        p_connection_id: connection.id,
+        p_to: mediaRequest.to.replace(/^\+/, ''),
+        p_provider_id: messageId,
+        // Documents keep their file name so the chat shows a proper card.
+        p_body: `[[WA_MEDIA:${mediaRequest.mediaId}:${mediaRequest.mediaType}]]${
+          mediaRequest.caption ||
+          (mediaRequest.mediaType === 'document' && mediaRequest.filename)
+            ? `\n${mediaRequest.caption || mediaRequest.filename}`
+            : ''
+        }`,
+        p_type: mediaRequest.mediaType,
+      });
       return Response.json(
         { sent: true, messageId, logged: !logged.error },
         { status: 202, headers: privateHeaders },

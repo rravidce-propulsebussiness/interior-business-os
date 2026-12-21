@@ -87,19 +87,20 @@ internal object LocalWork {
     }
     fun queue(c: Context) = read(c,"queue").optJSONArray("rows") ?: JSONArray()
     fun store(c: Context,rows: JSONArray) = save(c,"queue",JSONObject().put("rows",rows))
-    fun add(c: Context,scope: String,line: String,to: String,body: String,localId:String=java.util.UUID.randomUUID().toString()): String {
+    fun add(c: Context,scope: String,line: String,to: String,body: String,localId:String=java.util.UUID.randomUUID().toString(),replyToId:String=""): String {
         val rows=queue(c)
         require(scope.length==73 && localId.matches(Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")))
+        require(PhoneOutbox.validParent(replyToId))
         val existing=(0 until rows.length()).map{rows.getJSONObject(it)}.find{it.optString("id")==localId}
         if(existing!=null) {
             require(existing.optString("scope")==scope && existing.optString("line")==line &&
-                existing.optString("to")==to && existing.optString("body")==body)
+                existing.optString("to")==to && existing.optString("body")==body && existing.optString("replyToId")==replyToId)
             return localId
         }
         require(rows.length()<100)
         val id=localId
         rows.put(JSONObject().put("scope",scope).put("line",line).put("to",to)
-            .put("body",body).put("created",System.currentTimeMillis()).put("id",id))
+            .put("body",body).put("replyToId",replyToId).put("created",System.currentTimeMillis()).put("id",id))
         store(c,rows)
         schedule(c)
         ReplyPump.kick(c)
