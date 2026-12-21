@@ -286,13 +286,23 @@ class MainActivity : ComponentActivity() {
         if(early)WebViewCompat.addDocumentStartJavaScript(web,script,setOf(origin.toString()))
         web.setOnLongClickListener {
             val page=Uri.parse(web.url.orEmpty())
-            if(trusted(page) && dashboard(page) && web.hitTestResult.type==WebView.HitTestResult.UNKNOWN_TYPE){
-                AlertDialog.Builder(this).setItems(arrayOf("Saved records and pending changes","Sync settings")){_,which->
-                    if(which==0)startActivity(Intent(this,WorkspaceActivity::class.java).putExtra("path",page.path))
-                    else syncSettings()
+            if (!trusted(page) || web.hitTestResult.type != WebView.HitTestResult.UNKNOWN_TYPE) {
+                false
+            } else if (dashboard(page)) {
+                val items = mutableListOf("Saved records and pending changes", "Sync settings")
+                if (updates.supported) items.add(updates.label)
+                AlertDialog.Builder(this).setItems(items.toTypedArray()) { _, which ->
+                    when (which) {
+                        0 -> startActivity(Intent(this, WorkspaceActivity::class.java).putExtra("path", page.path))
+                        1 -> syncSettings()
+                        2 -> updates.check(true)
+                    }
                 }.show()
                 true
-            }else false
+            } else if (updates.supported && page.path == "/login") {
+                AlertDialog.Builder(this).setItems(arrayOf(updates.label)) { _, _ -> updates.check(true) }.show()
+                true
+            } else false
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view:WebView,request:WebResourceRequest):android.webkit.WebResourceResponse? =
@@ -809,6 +819,7 @@ class MainActivity : ComponentActivity() {
     }
     private val draftPrint by lazy { DraftPrint(this) }
     private var identifying=false
+    private val updates by lazy { StableUpdates(this, nativeGoogleScope) }
     private var settingsOpen=false
     private fun publishSyncState(){
         val page=Uri.parse(web.url.orEmpty())
@@ -868,6 +879,13 @@ class MainActivity : ComponentActivity() {
             orientation=android.widget.LinearLayout.VERTICAL
             addView(toggle)
             addView(book)
+            if (updates.supported) {
+                addView(android.widget.Button(this@MainActivity).apply {
+                    text = updates.label
+                    isAllCaps = false
+                    setOnClickListener { updates.check(true) }
+                })
+            }
             addView(android.widget.Button(this@MainActivity).apply {
                 text = "WhatsApp message notifications"
                 isAllCaps = false
@@ -946,6 +964,7 @@ class MainActivity : ComponentActivity() {
         if(!foreground||isFinishing||isDestroyed)return
         val page=Uri.parse(web.url.orEmpty())
         if(!trusted(page)||!dashboard(page))return
+        if (!settingsOpen && SavedWebsite.connected(this)) updates.check(false)
         val recover=failedUrl?.takeIf { retryGet && errorPanel.visibility==View.VISIBLE && it==web.url }
         val address=web.url
         val epoch=visibilityEpoch
@@ -1015,6 +1034,12 @@ class MainActivity : ComponentActivity() {
     private var printPage:String?=null
     override fun onResume() {
         super.onResume()
+        if (::web.isInitialized) web.post {
+            updates.resumed()
+            val current = Uri.parse(web.url.orEmpty())
+            if (!settingsOpen && trusted(current) && dashboard(current) && SavedWebsite.connected(this))
+                updates.check(false)
+        }
         val printed=printPage
         printPage=null
         if(printed!=null && ::web.isInitialized && web.url==printed && trusted(Uri.parse(printed)))

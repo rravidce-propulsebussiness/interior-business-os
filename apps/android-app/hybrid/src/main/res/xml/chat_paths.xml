@@ -1,1 +1,4 @@
-<paths><cache-path name="chat" path="chat-view/"/></paths>
+<paths>
+    <cache-path name="chat" path="chat-view/"/>
+    <cache-path name="app_updates" path="updates/"/>
+</paths>

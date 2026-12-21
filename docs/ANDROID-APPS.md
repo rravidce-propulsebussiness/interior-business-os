@@ -2,10 +2,10 @@
 
 Two installable Android applications share the existing hosted Next.js application, authorization and database. The Android device migration is required for hybrid notifications; Meta call authorization is unchanged.
 
-| Target     | Package                        | Behavior                                                                                                                                                     |
-| ---------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Lite / TWA | `com.propulse.businessos.lite` | Chrome/compatible browser session, existing web push and WebRTC                                                                                              |
-| Hybrid     | `com.propulse.businessos`      | Origin-restricted Android WebView, runtime microphone permission, native file picker, authenticated HTTPS downloads, native phone dialer, connectivity retry |
+| Target     | Package                          | Behavior                                                                                                                                                     |
+| ---------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Lite / TWA | `com.propulse.businessos.lite`   | Chrome/compatible browser session, existing web push and WebRTC                                                                                              |
+| Hybrid     | `com.propulse.businessos.stable` | Origin-restricted Android WebView, runtime microphone permission, native file picker, authenticated HTTPS downloads, native phone dialer, connectivity retry |
 
 Both use Android API 36 and require Android 8 or newer. Default origin is `https://sghomesinterior.in`; override using the bare HTTPS `businessOsOrigin` Gradle property or repository variable `BUSINESS_OS_ANDROID_ORIGIN`. Build from this directory with JDK 17, Gradle 8.13, Android SDK platform 36 and build-tools 35.0.0:
 
@@ -15,6 +15,20 @@ gradle :twa:assembleDebug :hybrid:assembleDebug :twa:lintDebug :hybrid:lintDebug
 ```
 
 The Android APKs GitHub Actions workflow builds and uploads separate debug APKs on a PR touching the Android project. Debug APKs are for device testing, not distribution. A normal hybrid APK requires valid Firebase Android configuration. With no configuration, CI explicitly builds `com.propulse.businessos.validation`, labelled **Business OS Build Check**, and names its artifacts `build-check`. That application cannot update the normal Business OS installation. Local compilation without Firebase also requires `-PbusinessOsCompileOnly=true`. Build signed APKs and AABs from main with the manual release input and a monotonically increasing version code. Configure GitHub Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Keep the release key protected and backed up. Do not commit keystores or credentials. If enabling Play App Signing, configure the app-signing certificate in addition to the upload certificate as needed.
+
+## Stable Android updates
+
+Business OS Stable starts at 1.0.31. Keep the old test app installed until every unsynced edit and file has been checked. The two Android packages have separate private storage. Sign in and enable sync in Stable. Test builds use a separate application ID. Stable checks the latest GitHub release once a day while the dashboard is online with sync enabled. Long-press a blank area and use **Check for updates** in Sync settings to check immediately. Android requires user confirmation and may ask you to allow installation from this source.
+
+For each update, increase `businessOsVersionCode`, review the build and sign the unsigned hybrid release offline with the same permanent key. Never put the signing key or password in the repository, the release directory or the release notes. With Android build tools 35.0.0 installed, run the following from `apps/android-app` on the signing machine. Use a fresh output directory and substitute the actual release version and reviewed commit.
+
+```sh
+apksigner sign --ks "$PRIVATE_KEYSTORE" --ks-key-alias business-os-stable --out signed.apk hybrid-release-unsigned.apk
+python3 checks/stable-release.py signed.apk public-release
+gh release create business-os-android-31 public-release/Business-OS-Android.json public-release/Business-OS-Stable-1.0.31.apk --latest --target "$REVIEWED_SHA" --title "Business OS Stable 1.0.31" --notes "Android direct installation"
+```
+
+Keep the current Android version marked latest. Download both public assets again and verify the SHA-256 digest, version and signing certificate before sharing. The current production Firebase project maps the original repository app ID to the registered Stable Android client. Other projects must provide their own matching client.
 
 ## Trusted Web Activity
 
@@ -30,7 +44,7 @@ Before a production release, test on physical Android devices: signed Lite verif
 
 ## Native notification configuration
 
-Save the Firebase Android configuration for `com.propulse.businessos` as the ignored `apps/android-app/hybrid/google-services.json`, or select a private local file with `-PgoogleServicesFile=/absolute/path/google-services.json`. For GitHub Actions, set `ANDROID_GOOGLE_SERVICES_JSON` as a repository secret, or set repository variables FCM_ANDROID_APP_ID, FCM_ANDROID_PROJECT_ID and FCM_ANDROID_SENDER_ID together with the FCM_ANDROID_API_KEY repository secret. A legacy FCM_ANDROID_API_KEY variable remains supported. A complete environment configuration takes precedence over the file; partial values, a different Android package and mismatched sender/application IDs stop the build. Never use a Firebase service-account file in the APK. On the server set FCM_PROJECT_ID, FCM_CLIENT_EMAIL and FCM_PRIVATE_KEY using a dedicated Firebase Messaging service account. The private key is server-only. Apply the committed Android device migration through the normal database deployment process before enabling alerts. Sign in, open WhatsApp Calling and enable alerts. The hybrid app registers its device to the current company, refreshes registration when the calling screen checks status, and shows generic notifications with a bounded lifetime. Incoming notifications open the existing call answering screen; they do not themselves accept or reject the Meta call. Native background media and OAuth handoff require signed physical-device acceptance.
+Save the Firebase Android configuration for `com.propulse.businessos.stable` as the ignored `apps/android-app/hybrid/google-services.json`, or select a private local file with `-PgoogleServicesFile=/absolute/path/google-services.json`. For GitHub Actions, set `ANDROID_GOOGLE_SERVICES_JSON` as a repository secret, or set repository variables FCM_ANDROID_APP_ID, FCM_ANDROID_PROJECT_ID and FCM_ANDROID_SENDER_ID together with the FCM_ANDROID_API_KEY repository secret. A legacy FCM_ANDROID_API_KEY variable remains supported. A complete environment configuration takes precedence over the file; partial values, a different Android package and mismatched sender/application IDs stop the build. Never use a Firebase service-account file in the APK. On the server set FCM_PROJECT_ID, FCM_CLIENT_EMAIL and FCM_PRIVATE_KEY using a dedicated Firebase Messaging service account. The private key is server-only. Apply the committed Android device migration through the normal database deployment process before enabling alerts. Sign in, open WhatsApp Calling and enable alerts. The hybrid app registers its device to the current company, refreshes registration when the calling screen checks status, and shows generic notifications with a bounded lifetime. Incoming notifications open the existing call answering screen; they do not themselves accept or reject the Meta call. Native background media and OAuth handoff require signed physical-device acceptance.
 
 ## Native calling (hybrid)
 
@@ -38,7 +52,7 @@ The hybrid call controls now use the Android WebRTC SDK and a microphone foregro
 
 ## Provider sign-in configuration
 
-Set `ANDROID_HYBRID_SHA256_FINGERPRINTS` to the hybrid APK or Play app-signing certificate fingerprints. Add the exact configured origin plus `/auth/android/callback` to the Supabase OAuth redirect allowlist. Verify the installed APK's HTTPS association and sign-in return on a physical device. The certificate must belong to the actual installed APK; a local test signer and a production signer may differ. Preserve the original signing key to update an existing installation without uninstalling it. The code returns to the existing authenticated callback without putting access or refresh tokens in the link.
+Use `ANDROID_STABLE_SHA256_FINGERPRINTS` to override the production Stable association. The original package still uses `ANDROID_HYBRID_SHA256_FINGERPRINTS`. Add the exact configured origin plus `/auth/android/callback` to the Supabase OAuth redirect allowlist. Verify the installed APK's HTTPS association and sign-in return on a physical device. The certificate must belong to the actual installed APK; a local test signer and a production signer may differ. Preserve the original signing key to update an existing installation without uninstalling it. The code returns to the existing authenticated callback without putting access or refresh tokens in the link.
 
 Version 1.0.14 selects Auth Tab by browser capability before checking Android's supported-links setting. It prefers the default browser when supported, then checks other installed Custom Tabs providers. Auth Tab verifies the HTTPS domain association in the browser and returns the authorization result directly to the Activity; it does not depend on Android routing an App Link. The legacy Custom Tab flow still requires supported links on Android 12 and newer. A failed Auth Tab verification does not grant a session or silently switch to that legacy flow. PKCE and the exact callback origin, path and pending-flow checks apply to both paths.
 
@@ -83,7 +97,7 @@ The Google ID token goes directly from the Android activity to the fixed HTTPS a
 Complete these steps before enabling the endpoint or distributing a native-picker APK:
 
 1. In Google Auth Platform, select the project containing the **existing Web application OAuth client used by Supabase Google sign-in**. Firebase Messaging configuration alone does not register a Google sign-in client; the Firebase project may be different.
-2. Create or verify an **Android** OAuth client for `com.propulse.businessos` with the SHA-1 fingerprint of the actual distributed APK. Use the Google Play app-signing certificate if distributing through Play App Signing, rather than assuming the upload certificate is the app signer. Register separate debug certificates only when testing those builds.
+2. Create or verify an **Android** OAuth client for `com.propulse.businessos.stable` with the SHA-1 fingerprint of the actual distributed APK. Use the Google Play app-signing certificate if distributing through Play App Signing, rather than assuming the upload certificate is the app signer. Register separate debug certificates only when testing those builds.
 3. Use the existing **Web** client ID as `ANDROID_GOOGLE_WEB_CLIENT_ID` on the Business App server. Preserve the current Google provider and secret in Supabase. If the deployment uses additional client IDs, follow Supabase's Google provider configuration and retain the existing Web client first; keep nonce verification enabled.
 4. Deploy the endpoint and confirm its response is `{ "enabled": true, "clientId": "<web-client-id>" }`. Never put the Google client secret, a service-account key, or a Firebase server credential in this response or in the APK.
 5. Build a new monotonically versioned APK with the existing signing key. Test the native picker, consent, cancellation, retry, the resulting authenticated dashboard, client-portal routing, sign-out/account changes and explicit browser fallback on a physical device before calling the release complete.

@@ -20,7 +20,7 @@ on:
       version_code:
         description: Monotonically increasing Android version code
         type: string
-        default: '18'
+        default: ''
 
 permissions:
   contents: read
@@ -159,6 +159,13 @@ jobs:
           test -s "$lib"
           echo "$(basename "$(dirname "$lib")")  $lib" | sha1sum -c -
           cp "$lib" offline/apksig.jar
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" offline/apksigner.jar
+          if [[ "${{ steps.firebase.outputs.compile_only }}" == false ]]; then
+            "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging offline/hybrid-release-unsigned.apk > "$RUNNER_TEMP/badging"
+            grep -F "package: name='com.propulse.businessos.stable' versionCode='$(sed -n 's/^businessOsVersionCode=//p' gradle.properties)'" "$RUNNER_TEMP/badging"
+            grep -F 'android.permission.REQUEST_INSTALL_PACKAGES' "$RUNNER_TEMP/badging"
+            ! grep -q '^application-debuggable' "$RUNNER_TEMP/badging"
+          fi
           cp /usr/share/common-licenses/Apache-2.0 offline/LICENSE-apksig.txt
           echo "Android Open Source Project - $(basename "$lib")" > offline/NOTICE.txt
           cd offline
@@ -184,7 +191,9 @@ jobs:
           test -n "$ANDROID_KEYSTORE_PASSWORD"
           test -n "$ANDROID_KEY_ALIAS"
           test -n "$ANDROID_KEY_PASSWORD"
-          [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ ]]
+          current=$(sed -n 's/^businessOsVersionCode=//p' gradle.properties)
+          VERSION_CODE=${VERSION_CODE:-$current}
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ && "$VERSION_CODE" -ge "$current" ]]
           umask 077
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/business-os-release.jks"
           trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
@@ -201,6 +210,7 @@ jobs:
             "$tools/zipalign" -c -P 16 -v 4 "$apk"
             sha256sum "$apk"
           done
+          python3 checks/stable-release.py hybrid/build/outputs/apk/release/*.apk "$RUNNER_TEMP/public-release"
           for bundle in twa/build/outputs/bundle/release/*.aab hybrid/build/outputs/bundle/release/*.aab; do
             test -f "$bundle"
             jarsigner -verify "$bundle"

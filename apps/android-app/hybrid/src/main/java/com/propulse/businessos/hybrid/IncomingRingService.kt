@@ -70,6 +70,7 @@ class IncomingRingService : Service() {
 
     companion object {
         private var current: IncomingRingService? = null
+        internal fun isRinging() = current != null
         fun stop(id: Int? = null) {
             Handler(Looper.getMainLooper()).post {
                 current?.let { if (id == null || it.alertId == id) it.finishRing() }

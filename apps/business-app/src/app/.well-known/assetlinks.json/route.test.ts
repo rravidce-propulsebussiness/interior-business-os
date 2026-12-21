@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { GET } from './route';
 
 const fingerprint = Array.from({ length: 32 }, () => 'AB').join(':');
@@ -11,9 +11,30 @@ const request = (host = 'sghomesinterior.in') =>
     headers: { host },
   });
 
+beforeEach(() => {
+  vi.stubEnv('ANDROID_STABLE_SHA256_FINGERPRINTS', '');
+});
 afterEach(() => vi.unstubAllEnvs());
 
 describe('Android Digital Asset Links', () => {
+  it('associates the permanent certificate only with Stable in production', async () => {
+    vi.stubEnv('APP_ORIGIN', 'https://sghomesinterior.in');
+    vi.stubEnv('ANDROID_STABLE_SHA256_FINGERPRINTS', undefined);
+    vi.stubEnv('ANDROID_HYBRID_SHA256_FINGERPRINTS', '');
+    vi.stubEnv('ANDROID_TWA_SHA256_FINGERPRINTS', '');
+    const links = await GET(request()).json();
+    expect(links).toHaveLength(1);
+    expect(links[0].target).toEqual({
+      namespace: 'android_app',
+      package_name: 'com.propulse.businessos.stable',
+      sha256_cert_fingerprints: [
+        '78:89:3C:1E:BA:EF:74:38:80:0B:9B:68:5B:DB:72:27:AB:07:9B:AB:4C:93:56:11:90:AF:AF:28:2F:B8:83:78',
+      ],
+    });
+    vi.stubEnv('APP_ORIGIN', 'https://staging.example.com');
+    expect(GET(request('staging.example.com')).status).toBe(404);
+  });
+
   it('trusts the issued 1.0.13 signer only for Hybrid and retains the legacy associations', async () => {
     vi.stubEnv('APP_ORIGIN', 'https://sghomesinterior.in');
     vi.stubEnv('ANDROID_TWA_SHA256_FINGERPRINTS', undefined);
