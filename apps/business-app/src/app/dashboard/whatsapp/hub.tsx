@@ -496,6 +496,35 @@ function businessDisplayName(value: string) {
   );
 }
 
+function useDismissibleMenu(open: boolean, setOpen: (open: boolean) => void) {
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: Event) {
+      if (
+        event.target instanceof Node &&
+        !menuRef.current?.contains(event.target)
+      )
+        setOpen(false);
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setOpen(false);
+      menuRef.current?.querySelector('button')?.focus();
+    }
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('focusin', dismiss);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('focusin', dismiss);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open, setOpen]);
+  return menuRef;
+}
+
 export function WhatsAppHub({
   cacheScope,
   connections: allConnections,
@@ -527,13 +556,7 @@ export function WhatsAppHub({
     'lead-forms' | 'replies'
   >('lead-forms');
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, []);
+  const toolsRef = useDismissibleMenu(toolsMenuOpen, setToolsMenuOpen);
   const [connectionId, setConnectionId] = useState(
     connections.find((item) => item.id === initialConnectionId)?.id ??
       connections[0]?.id ??
@@ -718,22 +741,28 @@ export function WhatsAppHub({
     }
   }
 
+  const connection = connections.find((item) => item.id === connectionId);
+  const businessName = businessDisplayName(
+    connection?.name || 'WhatsApp Business',
+  );
+
   return (
     <section className="wa-skin wa-app-frame">
       <header className="wa-app-header">
         <div className="wa-business-identity">
           <span className="wa-business-avatar" aria-hidden="true">
-            SG
+            {businessName.slice(0, 2).toUpperCase()}
           </span>
           <span className="wa-business-name">
-            <strong>
-              {businessDisplayName(
-                connections.find((item) => item.id === connectionId)?.name ??
-                  'SG Homes',
-              )}
-            </strong>
+            <strong>{businessName}</strong>
             <small>
-              <i /> Connected
+              {connection?.status === 'connected' ? (
+                <>
+                  <i /> Connected
+                </>
+              ) : (
+                'Disconnected'
+              )}
             </small>
           </span>
         </div>
@@ -772,7 +801,7 @@ export function WhatsAppHub({
         >
           <NavIcon kind="automation" />
         </button>
-        <div className="wa-tools-wrap">
+        <div className="wa-tools-wrap" ref={toolsRef}>
           <button
             type="button"
             aria-label="More WhatsApp tools"
@@ -1018,6 +1047,7 @@ export function WhatsAppHub({
             aria-current={tab === id ? 'page' : undefined}
             onClick={() => {
               setTab(id as Tab);
+              setToolsMenuOpen(false);
               setNotice('');
             }}
           >
@@ -1495,8 +1525,20 @@ function InboxPanel({
   const labelState = useLabels(connectionId);
   const [labelFilter, setLabelFilter] = useState('');
   const [labelMenuOpen, setLabelMenuOpen] = useState(false);
+  const labelsRef = useDismissibleMenu(labelMenuOpen, setLabelMenuOpen);
+  const attachmentsRef = useDismissibleMenu(attachMenu, setAttachMenu);
   const [showProfile, setShowProfile] = useState(false);
+  useEffect(() => {
+    if (!showProfile) return;
+    function closeProfile(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !event.defaultPrevented)
+        setShowProfile(false);
+    }
+    document.addEventListener('keydown', closeProfile);
+    return () => document.removeEventListener('keydown', closeProfile);
+  }, [showProfile]);
   const [newLabel, setNewLabel] = useState('');
+  const lastTypingRef = useRef(0);
   const selectedRef = useRef('');
   const threadRequest = useRef(0);
   const currentDraft = useRef({ text: body, quote: quoted, file: attachment });
@@ -1535,6 +1577,9 @@ function InboxPanel({
       setThread(snapshot?.rows ?? []);
       setContact(snapshot?.contact ?? null);
       setSelected(waId);
+      setAttachMenu(false);
+      setLabelMenuOpen(false);
+      lastTypingRef.current = 0;
       setShowProfile(false);
     },
     [
@@ -1551,7 +1596,6 @@ function InboxPanel({
     ],
   );
   const lastReceiptRef = useRef('');
-  const lastTypingRef = useRef(0);
   const newestInboundRef = useRef<string | null>(null);
   useEffect(() => {
     newestInboundRef.current = new Date().toISOString();
@@ -1665,6 +1709,7 @@ function InboxPanel({
   );
 
   useEffect(() => {
+    // Only open explicit notification targets. Filtering the list must not change the recipient.
     if (pendingContact.current.id || pendingContact.current.waId) {
       const target = state.rows.find(
         (row) =>
@@ -1684,14 +1729,6 @@ function InboxPanel({
         return;
       }
       if (selected) pendingContact.current = { id: undefined, waId: undefined };
-      else return;
-    }
-    const first = state.rows.at(0);
-    const appWidth =
-      document.querySelector('.wa-app-frame')?.getBoundingClientRect().width ??
-      window.innerWidth;
-    if (!selected && first && appWidth > 680) {
-      selectChat(first.wa_id);
     }
   }, [selected, state.rows, selectChat]);
   useEffect(() => {
@@ -2145,6 +2182,15 @@ function InboxPanel({
             <div className="flex items-center gap-1">
               <button
                 type="button"
+                className="wa-round-icon wa-new-chat"
+                aria-label="Start a new chat"
+                title="Start a new chat"
+                onClick={() => onNavigate('contacts')}
+              >
+                <NavIcon kind="compose" />
+              </button>
+              <button
+                type="button"
                 className="wa-round-icon"
                 title="Refresh"
                 aria-label="Refresh chats"
@@ -2162,17 +2208,19 @@ function InboxPanel({
               onChange={(event) =>
                 setStateSearch(state.setSearch, event.target.value)
               }
-              placeholder="Search or start a new chat"
+              type="search"
+              placeholder="Search by name or number"
               aria-label="Search conversations"
             />
           </label>
           <div
             className="wa-chips"
-            role="tablist"
+            role="group"
             aria-label="Conversation filters"
           >
             <button
               type="button"
+              aria-pressed={conversationFilter === 'all' && !labelFilter}
               className={
                 conversationFilter === 'all' && !labelFilter
                   ? 'wa-chip-active'
@@ -2187,6 +2235,7 @@ function InboxPanel({
             </button>
             <button
               type="button"
+              aria-pressed={conversationFilter === 'unread'}
               className={
                 conversationFilter === 'unread' ? 'wa-chip-active' : ''
               }
@@ -2196,6 +2245,7 @@ function InboxPanel({
             </button>
             <button
               type="button"
+              aria-pressed={conversationFilter === 'favorites'}
               className={
                 conversationFilter === 'favorites' ? 'wa-chip-active' : ''
               }
@@ -2208,6 +2258,7 @@ function InboxPanel({
             </button>
             <button
               type="button"
+              aria-pressed={conversationFilter === 'groups'}
               className={
                 conversationFilter === 'groups' ? 'wa-chip-active' : ''
               }
@@ -2222,6 +2273,7 @@ function InboxPanel({
               <button
                 key={label.id}
                 type="button"
+                aria-pressed={labelFilter === label.id}
                 className={labelFilter === label.id ? 'wa-chip-active' : ''}
                 onClick={() =>
                   setLabelFilter((value) =>
@@ -2238,16 +2290,44 @@ function InboxPanel({
           {state.busy && state.rows.length === 0 && (
             <p className="p-5 text-sm text-stone-500">Loading conversations…</p>
           )}
-          {!state.busy && state.rows.length === 0 && (
-            <div className="p-6">
-              <p className="font-semibold text-stone-800">
-                Your inbox is ready
-              </p>
-              <p className="mt-2 text-sm leading-6 text-stone-500">
-                Incoming WhatsApp messages will appear here with the sender’s
-                name, conversation history and reply window.
-              </p>
-            </div>
+          {!state.busy &&
+            !state.error &&
+            visibleRows.length === 0 &&
+            (state.search || labelFilter || conversationFilter !== 'all') && (
+              <div className="wa-no-results">
+                <strong>No matching chats</strong>
+                <button
+                  type="button"
+                  onClick={() => {
+                    state.setSearch('');
+                    setLabelFilter('');
+                    setConversationFilter('all');
+                  }}
+                >
+                  Clear search and filters
+                </button>
+              </div>
+            )}
+          {!state.busy &&
+            !state.error &&
+            !state.search &&
+            !labelFilter &&
+            conversationFilter === 'all' &&
+            state.rows.length === 0 && (
+              <div className="p-6">
+                <p className="font-semibold text-stone-800">
+                  Your inbox is ready
+                </p>
+                <p className="mt-2 text-sm leading-6 text-stone-500">
+                  Incoming WhatsApp messages will appear here with the sender’s
+                  name, conversation history and reply window.
+                </p>
+              </div>
+            )}
+          {state.error && (
+            <p className="wa-global-notice" role="status">
+              {state.error}
+            </p>
           )}
           {visibleRows.map((row) => {
             const rowLabels = (labelState.assignments[row.id] ?? [])
@@ -2258,10 +2338,12 @@ function InboxPanel({
                 key={row.wa_id}
                 type="button"
                 onClick={() => {
+                  pendingContact.current = { id: undefined, waId: undefined };
                   if (selected !== row.wa_id) selectChat(row.wa_id);
                   if (canManage)
                     void markRead(row.wa_id).catch(() => undefined);
                 }}
+                aria-current={selected === row.wa_id ? 'true' : undefined}
                 className={`wa-chat-row${selected === row.wa_id ? ' wa-chat-row-active' : ''}`}
               >
                 <span
@@ -2300,30 +2382,28 @@ function InboxPanel({
             );
           })}
         </div>
-        {!selected && (
-          <button
-            type="button"
-            className="wa-floating-compose"
-            aria-label="Start a new chat"
-            title="Start a new chat"
-            onClick={() => onNavigate('contacts')}
-          >
-            <NavIcon kind="compose" />
-          </button>
-        )}
       </aside>
       <div className="wa-thread-column">
         {!selected || !contact ? (
-          <div className="m-auto max-w-sm px-6 text-center">
-            <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-[#f8e9e3] text-2xl">
-              ✉
-            </div>
-            <h3 className="mt-4 font-bold text-stone-900">
-              {selected ? 'Opening conversation…' : 'Select a conversation'}
-            </h3>
-            <p className="mt-1 text-sm leading-6 text-stone-500">
-              Choose a customer on the left to read messages and reply.
-            </p>
+          <div className="wa-thread-placeholder">
+            {selected ? (
+              <>
+                <p role="status">
+                  {notice
+                    ? 'Conversation unavailable'
+                    : 'Opening conversation…'}
+                </p>
+                <button type="button" onClick={() => selectChat('')}>
+                  Back to chats
+                </button>
+              </>
+            ) : (
+              <>
+                <NavIcon kind="message" />
+                <h3>WhatsApp Business</h3>
+                <p>Select a chat to read messages and reply.</p>
+              </>
+            )}
           </div>
         ) : (
           <>
@@ -2360,8 +2440,7 @@ function InboxPanel({
                     {(labelState.assignments[contact.id] ?? [])
                       .map((id) => labelById.get(id)?.name)
                       .filter(Boolean)
-                      .join(' · ') ||
-                      `+${contact.wa_id} · click for contact info`}
+                      .join(' · ') || `+${contact.wa_id}`}
                   </small>
                 </span>
               </button>
@@ -2375,7 +2454,7 @@ function InboxPanel({
                 >
                   <NavIcon kind="phone" />
                 </button>
-                <div className="relative">
+                <div className="relative" ref={labelsRef}>
                   <button
                     type="button"
                     className="wa-round-icon"
@@ -2468,7 +2547,7 @@ function InboxPanel({
                 </button>
               </div>
             </header>
-            <div className="wa-message-history" ref={historyRef}>
+            <div key={selected} className="wa-message-history" ref={historyRef}>
               {thread.length === 0 &&
                 !pending.some((item) => item.waId === contact.wa_id) && (
                   <p className="rounded-xl bg-white p-4 text-sm text-stone-500">
@@ -2677,7 +2756,7 @@ function InboxPanel({
                     );
                   })()}
                   <div className="wa-composer-row">
-                    <div className="relative">
+                    <div className="relative" ref={attachmentsRef}>
                       <button
                         type="button"
                         className="wa-composer-attachment"
@@ -3101,12 +3180,12 @@ function InboxPanel({
             </form>
           </>
         )}
-        {(notice || state.error) && (
+        {notice && (
           <p
             role="status"
             className="border-t border-stone-200 bg-amber-50 px-4 py-2 text-sm text-amber-900"
           >
-            {notice || state.error}
+            {notice}
           </p>
         )}
       </div>
