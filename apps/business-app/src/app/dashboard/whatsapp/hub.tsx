@@ -26,6 +26,11 @@ import { readApiResponse } from '@/lib/whatsapp-response';
 import { createLatestRequest } from '@/lib/latest-request';
 import {
   parseWhatsAppRichMessage,
+  flowAnswers,
+  messageFields,
+  messageText,
+  permissionReply,
+  richMessagePreview,
   whatsappMessagePreview,
   whatsappPlaceholderLabel,
 } from '@/lib/whatsapp-message-label';
@@ -1431,6 +1436,7 @@ function InboxPanel({
     },
     [attachmentUrl],
   );
+  const replyField = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [conversationFilter, setConversationFilter] = useState<
     'all' | 'unread' | 'favorites' | 'groups'
@@ -2369,6 +2375,24 @@ function InboxPanel({
                         <MessageBody
                           message={item}
                           connectionId={connectionId}
+                          onRequestResend={
+                            canManage &&
+                            !contact.opted_out &&
+                            item.direction === 'inbound'
+                              ? () => {
+                                  if (body || attachment || richForm) {
+                                    setNotice(
+                                      'Finish your current draft before requesting a resend.',
+                                    );
+                                  } else {
+                                    setBody(
+                                      'I couldn’t view one of your messages here. Could you please resend it as text, a photo, a voice note or a document?',
+                                    );
+                                  }
+                                  replyField.current?.focus();
+                                }
+                              : undefined
+                          }
                           onCall={
                             canManage
                               ? () => onCallContact(contact.wa_id)
@@ -2619,6 +2643,7 @@ function InboxPanel({
                       <span className="sr-only">Write a WhatsApp reply</span>
                       <textarea
                         id="whatsapp-reply"
+                        ref={replyField}
                         rows={1}
                         maxLength={4096}
                         value={body}
@@ -2949,35 +2974,70 @@ function setStateSearch(set: (value: string) => void, value: string) {
   set(value);
 }
 
+function MissingContent({
+  code,
+  reason,
+  onRequestResend,
+}: {
+  code?: string | undefined;
+  reason?: string | undefined;
+  onRequestResend?: (() => void) | undefined;
+}) {
+  return (
+    <div className="wa-unsupported-message">
+      <span aria-hidden="true">ⓘ</span>
+      <span>
+        <strong>WhatsApp didn’t include this message</strong>
+        {reason && code !== '131051' && <small>{reason}</small>}
+        {code && <small>WhatsApp code {code}</small>}
+        {onRequestResend && (
+          <button
+            type="button"
+            className="wa-request-resend"
+            onClick={onRequestResend}
+            title="Prepare a reply for review"
+          >
+            Ask to resend
+          </button>
+        )}
+      </span>
+    </div>
+  );
+}
+
 function MessageBody({
   message,
   connectionId,
   onCall,
+  onRequestResend,
 }: {
   message: Message;
   connectionId: string;
   onCall?: (() => void) | undefined;
+  onRequestResend?: (() => void) | undefined;
 }) {
   if (message.type === 'call' && message.call) {
     return <CallTimelineCard call={message.call} onCall={onCall} />;
   }
-  if (message.body.trim() === '[unsupported message]') {
+  // Literal text, including bracketed text from a customer, is never
+  // interpreted as a file reference or a system notification.
+  if (message.type === 'text' && message.direction === 'inbound')
     return (
-      <div className="wa-unsupported-message">
-        <span aria-hidden="true">i</span>
-        <span>
-          <strong>Content unavailable from Meta</strong>
-          <small>
-            WhatsApp did not send this item’s content to the Business Platform.
-            Ask the customer to resend it as text, photo, audio or document.
-          </small>
-        </span>
-      </div>
+      <p className="whitespace-pre-wrap break-words text-sm leading-6">
+        {message.body}
+      </p>
     );
-  }
+  if (/^\[(unsupported|unknown) message\]$/.test(message.body.trim()))
+    return (
+      <MissingContent
+        onRequestResend={onRequestResend}
+        code={message.error_code}
+      />
+    );
   const rich = parseWhatsAppRichMessage(message.body);
-  if (rich) return <RichMessageBody message={rich} />;
-  const unreadableRichType = /^\[\[WA_JSON:([a-z_]{1,40})\]\]/.exec(
+  if (rich)
+    return <RichMessageBody message={rich} onRequestResend={onRequestResend} />;
+  const unreadableRichType = /^\[\[WA_JSON:([a-z][a-z0-9_]{0,63})\]\]/.exec(
     message.body,
   )?.[1];
   if (unreadableRichType) {
@@ -3078,44 +3138,58 @@ function richObject(value: unknown): Record<string, unknown> {
 
 function RichMessageBody({
   message,
+  onRequestResend,
 }: {
   message: NonNullable<ReturnType<typeof parseWhatsAppRichMessage>>;
+  onRequestResend?: (() => void) | undefined;
 }) {
   const { type, payload, content } = message;
-  const details = (
-    <details className="wa-rich-details">
-      <summary>Message details</summary>
-      <pre>{JSON.stringify(payload, null, 2)}</pre>
-    </details>
-  );
-
-  if (type === 'unsupported') {
-    const errors = Array.isArray(payload.errors) ? payload.errors : [];
-    const firstError = richObject(errors[0]);
-    const reason =
-      richString(firstError.title) ||
-      richString(firstError.message) ||
-      richString(content.title) ||
-      richString(content.message);
+  const fields = messageFields(content);
+  const details =
+    fields.length > 0 ? (
+      <details className="wa-rich-details">
+        <summary>Message details</summary>
+        {fields.map((line, index) => (
+          <span key={index}>{line}</span>
+        ))}
+      </details>
+    ) : null;
+  if (type === 'unsupported' || type === 'unknown') {
+    const available = messageText(content);
+    if (available)
+      return (
+        <div className="wa-rich-card">
+          <span>{available}</span>
+        </div>
+      );
+    const error = richObject(
+      Array.isArray(payload.errors) ? payload.errors[0] : undefined,
+    );
     return (
-      <div className="wa-unsupported-message">
-        <span aria-hidden="true">i</span>
-        <span>
-          <strong>Content unavailable from Meta</strong>
-          <small>
-            {reason ||
-              'Ask the customer to resend it as text, photo, audio or document.'}
-          </small>
-          {details}
-        </span>
-      </div>
+      <MissingContent
+        code={richString(error.code)}
+        reason={
+          richString(error.details) ||
+          richString(error.title) ||
+          richString(error.message)
+        }
+        onRequestResend={onRequestResend}
+      />
     );
   }
-
+  if (content.truncated === true)
+    return (
+      <div className="wa-rich-card">
+        <strong>{messageText(content) || 'Large message'}</strong>
+        <small>Only part of this message could be saved.</small>
+      </div>
+    );
   if (type === 'location') {
     const latitude = Number(content.latitude);
     const longitude = Number(content.longitude);
     const hasCoordinates =
+      richString(content.latitude).trim() !== '' &&
+      richString(content.longitude).trim() !== '' &&
       Number.isFinite(latitude) &&
       Number.isFinite(longitude) &&
       latitude >= -90 &&
@@ -3197,6 +3271,7 @@ function RichMessageBody({
     return (
       <div className="wa-rich-card">
         <strong>Order received</strong>
+        {richString(content.text) && <span>{richString(content.text)}</span>}
         {items.slice(0, 30).map((value, index) => {
           const item = richObject(value);
           const quantity = richString(item.quantity) || '1';
@@ -3220,38 +3295,87 @@ function RichMessageBody({
     return (
       <div className="wa-rich-reaction">
         <span aria-hidden="true">{richString(content.emoji) || '↪'}</span>
-        <span>Reaction</span>
+        <span>
+          {richString(content.emoji) ? 'Reaction' : 'Reaction removed'}
+        </span>
         {details}
       </div>
     );
   }
 
-  if (type === 'interactive' || type === 'button') {
+  if (
+    type === 'interactive' ||
+    type === 'button' ||
+    type === 'call_permission_reply'
+  ) {
+    const permission = permissionReply(
+      type === 'call_permission_reply'
+        ? { call_permission_reply: content }
+        : content,
+    );
+    if (permission)
+      return (
+        <div className="wa-rich-card">
+          <strong>{permission}</strong>
+          {details}
+        </div>
+      );
     const reply =
       type === 'button'
         ? content
         : richObject(
             content.button_reply ?? content.list_reply ?? content.nfm_reply,
           );
-    const title = richString(reply.title) || richString(reply.text);
+    const answers = flowAnswers(reply.response_json);
+    const title =
+      richString(reply.title) || richString(reply.text) || messageText(content);
     const description = richString(reply.description) || richString(reply.body);
+    const action = richObject(content.action);
+    const options = [
+      ...(Array.isArray(action.buttons)
+        ? action.buttons.map((b) => richObject(richObject(b).reply).title)
+        : []),
+      ...(Array.isArray(action.sections)
+        ? action.sections.flatMap((section) => {
+            const rows = richObject(section).rows;
+            return Array.isArray(rows)
+              ? rows.map((r) => richObject(r).title)
+              : [];
+          })
+        : []),
+    ]
+      .map(richString)
+      .filter(Boolean);
     return (
       <div className="wa-rich-card">
         <strong>
-          {title || (type === 'button' ? 'Button reply' : 'Interactive reply')}
+          {title ||
+            (content.nfm_reply
+              ? 'Form submitted'
+              : type === 'button'
+                ? 'Button reply'
+                : 'Interactive reply')}
         </strong>
-        {description && <span>{description}</span>}
-        {details}
+        {description && description !== title && <span>{description}</span>}
+        {answers.map((line, index) => (
+          <span key={index}>{line}</span>
+        ))}
+        {options.map((line, index) => (
+          <span key={'option' + index}>• {line}</span>
+        ))}
+        {!content.nfm_reply && details}
       </div>
     );
   }
-
-  const label =
-    whatsappPlaceholderLabel(`[${type} message]`) || 'WhatsApp message';
+  const preview = richMessagePreview(message);
   return (
     <div className="wa-rich-card">
-      <strong>{label}</strong>
-      {details}
+      <strong>{preview}</strong>
+      {!messageText(content) &&
+        fields
+          .slice(0, 3)
+          .map((line, index) => <span key={index}>{line}</span>)}
+      {(fields.length > 3 || messageText(content)) && details}
     </div>
   );
 }
