@@ -57,12 +57,16 @@ class BusinessMessagingService : FirebaseMessagingService() {
             return
         }
         if (kind == "call" && (ended.getLong(key, 0L) > now || NativeCallService.snapshot.phase != "idle")) return
-        val owner = ChatFiles.scope(this)
-        if (!PhoneSync.enabled(this, owner)) return
         val isCall = kind == "call"
+        // Post the system ringtone synchronously. No cookie lookup, network
+        // preview or Activity is required while Android is idle.
+        val owner = if (isCall) AndroidAlertRegistration.incomingOwner(this) ?: return
+            else ChatFiles.scope(this)
+        if (!PhoneSync.enabled(this, owner)) return
         val connection = Uri.parse(path).getQueryParameter("connectionId") ?: return
         val eventId = data["eventId"].orEmpty()
-        if (isCall && (!NativeCallUiPolicy.validConnection(connection) || !NativeCallUiPolicy.validCall(eventId) ||
+        if (isCall && (Uri.parse(path).getQueryParameter("tab") != "calling" ||
+                !NativeCallUiPolicy.validConnection(connection) || !NativeCallUiPolicy.validCall(eventId) ||
                 Uri.parse(path).getQueryParameter("call") != eventId)) return
         if (isCall) {
             // Local diagnostic only. Receipt does not establish that Android played sound.
@@ -73,8 +77,9 @@ class BusinessMessagingService : FirebaseMessagingService() {
         if (!isCall) getSharedPreferences("alerts", MODE_PRIVATE).edit()
             .putString("last_message_owner", LocalWork.digest(owner)).putLong("last_message_received", now).apply()
         val callExpiry = minOf(expiry, now + 60_000L)
-        val preview = quickPreview(if (isCall) 650L else 1_000L) { fetch(connection, kind, eventId) }
-        if (expiry <= System.currentTimeMillis() || owner != ChatFiles.scope(this) ||
+        val preview = if (isCall) null else quickPreview(1_000L) { fetch(connection, kind, eventId) }
+        val stillOwner = if (isCall) AndroidAlertRegistration.incomingOwner(this) else ChatFiles.scope(this)
+        if (expiry <= System.currentTimeMillis() || owner != stillOwner ||
             !PhoneSync.enabled(this, owner) || !getSharedPreferences("alerts", MODE_PRIVATE).getBoolean("enabled", false)) return
         if (isCall && !IncomingRingService.available(this, id, callExpiry)) return
         val contact = preview?.optString("contactId").orEmpty()
@@ -90,9 +95,7 @@ class BusinessMessagingService : FirebaseMessagingService() {
             .setCategory(if (isCall) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
             .setContentTitle(if (isCall) "Incoming WhatsApp call" else "New WhatsApp message")
             .setContentIntent(open)
-            .build()
         val notification = NotificationCompat.Builder(this, channel)
-            .setPublicVersion(redacted)
             .setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle(if (isCall) caller else preview?.optString("title")?.takeIf { it.isNotBlank() } ?: "New WhatsApp message")
             .setContentText(preview?.optString("body") ?: if (isCall) "Open Business OS to answer" else "Open Business OS to view")
@@ -134,9 +137,15 @@ class BusinessMessagingService : FirebaseMessagingService() {
             }
             val decline = action("decline")
             val answer = action("answer")
+            // Android can substitute this public version on a locked phone.
+            // Keep controls usable without revealing any caller information.
+            notification.setPublicVersion(redacted
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Decline", decline)
+                .addAction(android.R.drawable.ic_menu_call, "Answer", answer)
+                .build())
             buildIncomingAlert(notification, caller, open, decline, answer,
                 callExpiry - System.currentTimeMillis(), IncomingCallActivity.fullScreenAllowed(this))
-        } else notification.build()
+        } else notification.setPublicVersion(redacted.build()).build()
         if (isCall && !IncomingRingService.available(this, id, callExpiry)) return
         // Re-posting an ONLY_ALERT_ONCE notification stops ongoing system audio.
         // Duplicate pushes must not silence or extend an already ringing offer.

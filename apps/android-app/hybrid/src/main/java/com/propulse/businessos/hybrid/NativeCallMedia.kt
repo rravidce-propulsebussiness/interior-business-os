@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
  * SDK callbacks only complete the corresponding bounded wait.
  */
 internal class NativeCallMedia(context: Context, ice: JSONObject) : AutoCloseable {
+    private val hasRelay = ice.optBoolean("relayConfigured")
     private val factory: PeerConnectionFactory
     private val source: AudioSource
     private val track: AudioTrack
@@ -142,10 +143,10 @@ internal class NativeCallMedia(context: Context, ice: JSONObject) : AutoCloseabl
         peer.setLocalDescription(applied, sdp)
         applied.await()
         // Meta uses non-trickle SDP. Do not send a host-only candidate.
-        route.await(11, TimeUnit.SECONDS)
-        relay.await(1800, TimeUnit.MILLISECONDS)
+        if (route.await(7500, TimeUnit.MILLISECONDS) && hasRelay)
+            relay.await(1500, TimeUnit.MILLISECONDS)
         val description = peer.localDescription?.description ?: error("Missing local SDP")
-        return CallRoutes.select(description)
+        return CallRoutes.select(description, hasRelay)
     }
 
     fun offer(): String = localDescription(true)

@@ -33,13 +33,12 @@ class IncomingCallActivity : Activity() {
     private var message = ""
     private var offerGeneration = 0
     private var promptGeneration = -1
-    private var stopped = false
 
     private fun available(): Boolean {
         val ended = getSharedPreferences("ended_calls", MODE_PRIVATE).getLong(callId.hashCode().toString(), 0)
         return NativeCallUiPolicy.incomingAvailable(expires, System.currentTimeMillis(), ended,
             NativeCallService.snapshot.phase != "idle") &&
-            getSharedPreferences("alerts", MODE_PRIVATE).getBoolean("enabled", false)
+            (AndroidAlertRegistration.incomingOwner(this) != null)
     }
 
     private val update = object : Runnable {
@@ -81,7 +80,7 @@ class IncomingCallActivity : Activity() {
         val nextExpiry = candidate.getLongExtra("expires", 0)
         val ended = getSharedPreferences("ended_calls", MODE_PRIVATE).getLong(nextCall.hashCode().toString(), 0)
         if (!NativeCallUiPolicy.validConnection(nextConnection) || !NativeCallUiPolicy.validCall(nextCall) ||
-            !getSharedPreferences("alerts", MODE_PRIVATE).getBoolean("enabled", false) ||
+            AndroidAlertRegistration.incomingOwner(this) == null ||
             !NativeCallUiPolicy.incomingAvailable(nextExpiry, System.currentTimeMillis(), ended, NativeCallService.snapshot.phase != "idle")) return false
         connection = nextConnection; callId = nextCall; expires = nextExpiry
         caller = NativeCallUiPolicy.caller(candidate.getStringExtra("caller").orEmpty(), candidate.getStringExtra("number").orEmpty())
@@ -114,12 +113,18 @@ class IncomingCallActivity : Activity() {
         val line = connection
         val incoming = callId
         network.execute {
-            val result = runCatching { NativeCallApi(applicationContext, line).get("events").getJSONArray("events") }
+            // This check must never race Answer to write rotated login cookies.
+            val result = runCatching { NativeCallApi(applicationContext, line).ringEvents() }
             main.post {
                 if (ticket != offerGeneration) return@post
                 checkRunning = false
                 if (isDestroyed || isFinishing || ending) return@post
                 result.onSuccess { events ->
+                    if (caller == "WhatsApp caller") {
+                        (0 until events.length()).mapNotNull { events.optJSONObject(it) }.firstOrNull {
+                            it.optString("id") == incoming && it.optString("event") == "connect"
+                        }?.let { caller = NativeCallUiPolicy.caller("", it.optString("from")) }
+                    }
                     if ((0 until events.length()).any {
                         val row = events.optJSONObject(it)
                         row?.optString("id") == incoming && row.optString("event") == "terminate"
@@ -136,7 +141,6 @@ class IncomingCallActivity : Activity() {
 
     private fun answer() {
         if (!visible || ending || microphonePrompt || !available()) return
-        silence(this, callId)
         val missing = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= 33) missing.add(Manifest.permission.POST_NOTIFICATIONS)
         val permissions = missing.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -150,7 +154,8 @@ class IncomingCallActivity : Activity() {
 
     private fun startAnswer() {
         if (!visible || ending || !available()) return
-        runCatching { NativeCallService.begin(this, connection, callId, true, caller) }
+        val owner = AndroidAlertRegistration.incomingOwner(this) ?: return
+        runCatching { NativeCallService.begin(this, connection, callId, true, caller, owner) }
             .onSuccess {
                 silence(this, callId)
                 startActivity(Intent(this, ActiveCallActivity::class.java).putExtra("caller", caller))
@@ -171,7 +176,7 @@ class IncomingCallActivity : Activity() {
         val line = connection
         val incoming = callId
         network.execute {
-            val result = runCatching { NativeCallApi(applicationContext, line).post("reject", "callId" to incoming) }
+            val result = runCatching { NativeCallApi(applicationContext, line).decline(incoming) }
             main.post {
                 if (isDestroyed || isFinishing || ticket != offerGeneration) return@post
                 screen.identity(caller, if (result.isSuccess) "Call declined" else "Call dismissed",
@@ -198,19 +203,19 @@ class IncomingCallActivity : Activity() {
         if (requestCode != MICROPHONE_REQUEST + promptGeneration % 1000 || promptGeneration != offerGeneration) return
         microphonePrompt = false
         if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) {
-            if (visible) startAnswer() else if (!stopped) answerOnResume = true
+            if (visible) startAnswer() else if (available()) answerOnResume = true
         } else message = "Microphone access is needed to answer. You can still decline."
     }
 
     override fun onResume() {
         super.onResume()
         if (!::screen.isInitialized) return
-        visible = true; stopped = false
+        visible = true
         if (answerOnResume) { answerOnResume = false; answer() }
         main.post(update)
     }
     override fun onPause() { visible = false; main.removeCallbacks(update); super.onPause() }
-    override fun onStop() { stopped = true; answerOnResume = false; super.onStop() }
+    override fun onStop() { answerOnResume = false; super.onStop() }
     override fun onDestroy() { main.removeCallbacksAndMessages(null); network.shutdown(); super.onDestroy() }
 
     companion object {

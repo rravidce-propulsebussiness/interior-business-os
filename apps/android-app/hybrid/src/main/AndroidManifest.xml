@@ -51,7 +51,7 @@
         <activity android:name=".ActiveCallActivity" android:exported="false" android:launchMode="singleTop" android:showWhenLocked="true"/>
         <activity android:name=".IncomingCallActivity" android:exported="false" android:launchMode="singleTop"
             android:excludeFromRecents="true" android:showWhenLocked="true" android:turnScreenOn="true"/>
-        <activity android:name=".CallActionActivity" android:exported="false" android:excludeFromRecents="true"/>
+        <activity android:name=".CallActionActivity" android:exported="false" android:showWhenLocked="true" android:excludeFromRecents="true"/>
         <service android:name=".NativeCallService" android:exported="false" android:foregroundServiceType="microphone"/>
         <service android:name=".BusinessMessagingService" android:exported="false">
             <intent-filter>
