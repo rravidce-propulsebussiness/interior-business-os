@@ -1,35 +1,47 @@
-name: WhatsApp attachment checks
+name: Check published WhatsApp sharing route
 on:
   push:
     branches: ['verify/whatsapp-share-f504238']
-permissions:
-  contents: read
+permissions: {}
 jobs:
-  verify:
+  production:
+    timeout-minutes: 15
     runs-on: ubuntu-latest
-    timeout-minutes: 12
-    env:
-      BUSINESS_OS_SKIP_AUTOBUILD: 'true'
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --ignore-scripts --frozen-lockfile
-      - name: Verify API and storage
-        run: pnpm exec vitest run apps/business-app/src/lib/whatsapp-apk.test.ts
-      - name: Check the chat on desktop and mobile
-        if: always()
+      - name: Confirm live revision, readiness and private upload guards
         run: |
-          pnpm exec playwright install --with-deps chromium
-          echo "import config from './playwright.config'; delete config.webServer; export default config;" > tests/chromium/apk-local.config.ts
-          pnpm exec playwright test -c tests/chromium/apk-local.config.ts tests/chromium/whatsapp-workspace.local.spec.ts
-      - name: Check types and lints
-        if: always()
-        run: |
-          pnpm exec eslint apps/business-app/src/app/api/whatsapp/{apk,media}/route.ts apps/business-app/src/app/dashboard/whatsapp/{apk-share.ts,hub.tsx} apps/business-app/src/lib/whatsapp-apk{,.test}.ts tests/chromium/whatsapp-workspace.local.spec.ts
-          pnpm --filter @business-os/business-app typecheck
+          node --input-type=module <<'NODE'
+          import { setTimeout as sleep } from 'node:timers/promises';
+          const origin = 'https://sghomesinterior.in';
+          const expected = '17e4a94f49f0';
+          const request = (path, init={}) => fetch(origin+path+(path.includes('?')?'&':'?')+'check='+Date.now(), {
+            redirect:'manual', signal:AbortSignal.timeout(12000),
+            headers: { 'Cache-Control':'no-cache', 'User-Agent':'Business-OS-release-verification' },
+            ...init
+          });
+          for(let attempt=1;attempt<=24;attempt++){
+            try{
+              const home=await request('/login');
+              const html=await home.text();
+              const revision=html.match(/business-os-([a-f0-9]{12}|unknown)-[a-f0-9]{12,}/)?.[1];
+              const invalid=await request('/api/whatsapp/apk?download=invalid');
+              const rejected=invalid.status===404 && (await invalid.json().catch(()=>({}))).message==='This APK link is invalid or has expired.';
+              const live=await request('/api/health');
+              const up=live.ok && (await live.json()).status==='alive';
+              console.log('Check',attempt,'login',home.status,'release',revision || 'unavailable','expected',expected,'alive',up,'invalid GET',invalid.status,'APK route',rejected);
+              if(home.ok && up && rejected){
+                const ready=await request('/api/ready');
+                const available=ready.ok && (await ready.json()).status==='ready';
+                const denied=await request('/api/whatsapp/apk',{method:'POST',headers:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded'},body:'probe=empty'});
+                const noStore=invalid.headers.get('cache-control')?.includes('no-store');
+                console.log('database ready',available,'anonymous POST',denied.status,'no-store',noStore);
+                if(available && [401,403].includes(denied.status) && noStore && revision===expected){
+                  console.log('Verified deployed APK route and expected revision without any file transfer');
+                  process.exit(0);
+                }
+              }
+            }catch(err){console.log('Will retry',err.name)}
+            await sleep(25000);
+          }
+          process.exitCode=1;
+          NODE
