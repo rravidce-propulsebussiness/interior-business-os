@@ -155,6 +155,22 @@ begin
   perform pg_temp.call_assert((select content like '%View sample%' and kind='template' from private.whatsapp_incoming_content(
     '{"type":"unsupported","template":{"body":"Sample","buttons":[{"type":"url","text":"View sample","url":"https://example.org/"}]}}')),
     'card with a delivered URL survives the decoder');
+  -- The same provider ID may arrive first as an empty error. Repair it
+  -- only when the matching sender actually supplies the card.
+  perform public.whatsapp_message_ingest(org_a,line_a,
+    '{"value":{"messages":[{"from":"15555550111","id":"fixture-retry","type":"unsupported","unsupported":{"raw_type":"unknown"},"errors":[{"code":131051}]}]}}');
+  perform public.whatsapp_message_ingest(org_a,line_a,
+    '{"value":{"messages":[{"from":"15555550110","id":"fixture-retry","type":"text","text":{"body":"Other chat"}}]}}');
+  perform pg_temp.call_assert((select body like '%131051%' from public.whatsapp_messages where
+    connection_id=line_a and provider_message_id='fixture-retry'),'same ID in another chat cannot repair a message');
+  perform pg_temp.call_assert(public.whatsapp_message_ingest(org_a,line_a,
+    '{"value":{"messages":[{"from":"15555550111","id":"fixture-retry","type":"unsupported","unsupported":{"raw_type":"hsm","body":{"text":"Sample role"},"buttons":[{"type":"URL","text":"View Resume","url":"https://example.org/resume"}]}}]}}')=0,
+    'adding missing details does not emit a second incoming message');
+  perform public.whatsapp_message_ingest(org_a,line_a,
+    '{"value":{"messages":[{"from":"15555550111","id":"fixture-retry","type":"text","text":{"body":"Late duplicate"}}]}}');
+  perform pg_temp.call_assert((select count(*)=1 and bool_and(message_type='template'
+    and body like '%Sample role%' and body like '%https://example.org/resume%') from public.whatsapp_messages where
+    connection_id=line_a and provider_message_id='fixture-retry'),'retain one genuine card after retries');
   -- Use the real decoder, then read the same item through all three chat APIs.
   insert into public.whatsapp_contacts(organization_id,connection_id,wa_id,display_name,last_message_at)
     values(org_a,line_a,'15555550109','Compatibility fixture',now());

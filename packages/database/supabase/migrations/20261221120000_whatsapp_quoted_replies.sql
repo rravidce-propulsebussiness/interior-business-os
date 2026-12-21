@@ -27,7 +27,7 @@ begin
     if jsonb_typeof(m->kind) = 'object' then
       envelope := (m->kind) || m;
     end if;
-    foreach item in array array['template','interactive','text','image','video','audio','document','sticker',
+    foreach item in array array['template','hsm','interactive','text','image','video','audio','document','sticker',
       'location','contacts','button','reaction','order','system'] loop
       part := envelope->item;
       if (item='text' and nullif(part->>'body','') is not null)
@@ -40,14 +40,24 @@ begin
     end loop;
   end if;
   part := envelope->kind;
+  if kind='hsm' and jsonb_typeof(part)='object' and part ?| array['body','components','buttons','text'] then
+    kind := 'template';
+  end if;
   marker := kind;
   -- Handle rendered business cards with adjacent actions.
-  if kind in ('unknown','unsupported','text') and
+  if kind in ('unknown','unsupported') and jsonb_typeof(envelope->'components')='array'
+    and envelope->'components'<>'[]'::jsonb then
+    kind := 'template';
+    marker := kind;
+    part := jsonb_strip_nulls(jsonb_build_object(
+      'components',envelope->'components','body',envelope->'body',
+      'footer',envelope->'footer','buttons',envelope->'buttons'));
+  elsif kind in ('unknown','unsupported','text') and
     jsonb_typeof(envelope->'buttons')='array' and envelope->'buttons'<>'[]'::jsonb then
     kind := 'template';
     marker := kind;
     part := jsonb_strip_nulls(jsonb_build_object(
-      'body',coalesce(envelope#>>'{text,body}',envelope->>'body',part->>'body'),
+      'body',coalesce(envelope#>'{text,body}',envelope->'body',part->'body',envelope->'text'),
       'footer',envelope->'footer','buttons',envelope->'buttons'));
   end if;
   if kind = 'text' and jsonb_typeof(part->'body')='string' then
@@ -117,9 +127,9 @@ declare
   s jsonb;
   wa text;
   msg_id text;
-  contact_id uuid;
+  incoming_contact_id uuid;
   profile_name text;
-  body text;
+  incoming_body text;
   msg_type text;
   at_time timestamptz;
   count_added integer := 0;
@@ -153,7 +163,7 @@ begin
     where c.value->>'wa_id'=wa
     limit 1;
 
-    select d.kind,d.content into msg_type,body
+    select d.kind,d.content into msg_type,incoming_body
     from private.whatsapp_incoming_content(m) d;
     if not found then continue; end if;
 
@@ -172,21 +182,33 @@ begin
       end,
       last_message_at = greatest(whatsapp_contacts.last_message_at,excluded.last_message_at),
       updated_at = now()
-    returning id into contact_id;
+    returning id into incoming_contact_id;
 
     insert into public.whatsapp_messages as stored(
       organization_id,connection_id,contact_id,provider_message_id,direction,
       message_type,body,status,occurred_at,reply_to_provider_id
     )
     values(
-      p_organization_id,p_connection_id,contact_id,msg_id,'inbound',
-      msg_type,body,'received',at_time,
+      p_organization_id,p_connection_id,incoming_contact_id,msg_id,'inbound',
+      msg_type,incoming_body,'received',at_time,
       case when length(m#>>'{context,id}') between 1 and 512 and m#>>'{context,id}'<>msg_id
         then m#>>'{context,id}' end
     )
     on conflict(connection_id,provider_message_id) do nothing;
     if found then
       count_added := count_added + 1;
+    elsif msg_type in ('template','interactive','text') and nullif(btrim(incoming_body),'') is not null then
+      -- A more complete delivery can fill a missing card. Never replace a
+      -- real message, or count an update as a new message for notifications.
+      update public.whatsapp_messages as original
+      set message_type=msg_type, body=incoming_body,
+        reply_to_provider_id=coalesce(original.reply_to_provider_id,
+          case when length(m#>>'{context,id}') between 1 and 512 and m#>>'{context,id}'<>msg_id
+            then m#>>'{context,id}' end)
+      where original.organization_id=p_organization_id and original.connection_id=p_connection_id
+        and original.contact_id=incoming_contact_id and original.provider_message_id=msg_id
+        and original.direction='inbound' and original.message_type in ('unsupported','unknown')
+        and private.whatsapp_compact_missing_body(original.body) in ('[unsupported message]','[unknown message]');
     end if;
   end loop;
 
