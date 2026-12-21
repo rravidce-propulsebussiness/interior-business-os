@@ -134,6 +134,34 @@ class BackgroundAlertsTest {
         } finally { gate.countDown() }
     }
 
+    @Test fun highPriorityCallIsVisibleWithoutAServiceAndAnswerSilencesIt() {
+        confirm()
+        val service = Robolectric.buildService(BusinessMessagingService::class.java).create().get()
+        val id = "test-event".hashCode()
+        service.deliver(payload("call"), true) { _, _, _ -> JSONObject().put("title", "Caller") }
+        assertTrue(BusinessMessagingService.ringing(context, id))
+        assertTrue(CallNotificationSettings.backgroundStatus(context).contains("Last incoming call alert received"))
+        val first = shadowOf(manager).getNotification(id)
+        service.deliver(payload("call"), true) { _, _, _ -> JSONObject() }
+        assertSame(first, shadowOf(manager).getNotification(id))
+        IncomingCallActivity.silence(context, "test-event")
+        assertFalse(BusinessMessagingService.ringing(context, id))
+    }
+
+    @Test fun coldStartRestoresOnlyAnAllowedSectionForTheSameAccount() {
+        DashboardResume.remember(context, "/dashboard/whatsapp/private-conversation")
+        assertEquals("/dashboard/whatsapp", DashboardResume.section(context))
+        val other = owner.take(37) + line
+        ChatFiles.bind(context, other)
+        assertEquals("/dashboard", DashboardResume.section(context))
+        DashboardResume.remember(context, "/dashboard/projects-unsafe")
+        assertEquals("/dashboard", DashboardResume.section(context))
+        DashboardResume.remember(context, "/dashboard/crm/leads/123")
+        assertEquals("/dashboard/crm/leads", DashboardResume.section(context))
+        CookieManager.getInstance().removeAllCookies(null)
+        assertEquals("/dashboard", DashboardResume.section(context))
+    }
+
     @Test fun messageWithoutPreviewStillOpensInboxAndPausedSyncSuppressesAlerts() {
         confirm()
         val service = Robolectric.buildService(BusinessMessagingService::class.java).create().get()

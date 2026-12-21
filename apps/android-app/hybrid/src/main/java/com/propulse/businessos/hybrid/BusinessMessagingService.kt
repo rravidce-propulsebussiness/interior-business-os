@@ -64,6 +64,12 @@ class BusinessMessagingService : FirebaseMessagingService() {
         val eventId = data["eventId"].orEmpty()
         if (isCall && (!NativeCallUiPolicy.validConnection(connection) || !NativeCallUiPolicy.validCall(eventId) ||
                 Uri.parse(path).getQueryParameter("call") != eventId)) return
+        if (isCall) {
+            // Local diagnostic only. Receipt does not establish that Android played sound.
+            getSharedPreferences("alerts", MODE_PRIVATE).edit()
+                .putString("last_call_owner", LocalWork.digest(owner))
+                .putLong("last_call_received", now).apply()
+        }
         val callExpiry = minOf(expiry, now + 60_000L)
         val preview = quickPreview(if (isCall) 650L else 1_000L) { fetch(connection, kind, eventId) }
         if (expiry <= System.currentTimeMillis() || owner != ChatFiles.scope(this) ||
@@ -123,11 +129,11 @@ class BusinessMessagingService : FirebaseMessagingService() {
         if (isCall && !IncomingRingService.available(this, id, callExpiry)) return
         // Re-posting an ONLY_ALERT_ONCE notification stops ongoing system audio.
         // Duplicate pushes must not silence or extend an already ringing offer.
-        if (isCall && manager.activeNotifications.any { it.id == id && it.notification.category == Notification.CATEGORY_CALL }) return
-        if (isCall && id != 0 && highPriority) {
-            // Android owns the ringtone, vibration and presentation. A silent
-            // foreground notification would suppress both heads-up and full screen.
-            // Keep this exact alert for the service and its ordinary fallback.
+        if (isCall && ringing(this, id)) return
+        // Android 12+ ranks incoming CallStyle alerts directly. Post in the FCM
+        // callback instead of relying on a second service starting after it returns.
+        // Older Android versions still use a foreground service for call priority.
+        if (Build.VERSION.SDK_INT < 31 && isCall && id != 0 && highPriority) {
             val service = Intent(this, IncomingRingService::class.java)
                 .putExtra("alert", id).putExtra("expires", callExpiry)
                 .putExtra("notification", alert)
@@ -140,6 +146,11 @@ class BusinessMessagingService : FirebaseMessagingService() {
     companion object {
         const val CALLS = "business_os_calls"
         const val MESSAGES = "business_os_messages"
+
+        internal fun ringing(context: Context, id: Int): Boolean =
+            context.getSystemService(NotificationManager::class.java).activeNotifications.any {
+                it.id == id && it.notification.category == Notification.CATEGORY_CALL
+            }
 
         // FCM gives the process only a short delivery window. Never queue a call
         // behind a slow preview. The generic notification uses the same actions.

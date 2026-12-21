@@ -136,7 +136,7 @@ class IncomingCallActivity : Activity() {
 
     private fun answer() {
         if (!visible || ending || microphonePrompt || !available()) return
-        IncomingRingService.stop(callId.hashCode())
+        silence(this, callId)
         val missing = mutableListOf(Manifest.permission.RECORD_AUDIO)
         if (Build.VERSION.SDK_INT >= 33) missing.add(Manifest.permission.POST_NOTIFICATIONS)
         val permissions = missing.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }

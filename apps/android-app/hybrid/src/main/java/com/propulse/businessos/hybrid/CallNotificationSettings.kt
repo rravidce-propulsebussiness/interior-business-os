@@ -32,7 +32,12 @@ internal object CallNotificationSettings {
         val checks = mutableListOf<String>()
         if (Build.VERSION.SDK_INT >= 28 && context.getSystemService(ActivityManager::class.java).isBackgroundRestricted)
             checks.add("Android restricts background activity. Open App info and check Battery.")
-        if (settings.warning.isNotEmpty()) checks.add(settings.warning)
+        if (!settings.notificationsAllowed) checks.add("Allow Business OS notifications in Android settings.")
+        else {
+            if (!settings.callChannelHighImportance) checks.add("Allow pop-ups for Incoming WhatsApp calls.")
+            if (!settings.callChannelSoundEnabled) checks.add("Choose a sound for Incoming WhatsApp calls.")
+            if (!settings.fullScreenAllowed) checks.add("Allow full-screen notifications for lock-screen calls.")
+        }
         if (notifications.getNotificationChannel(BusinessMessagingService.MESSAGES)?.importance == NotificationManager.IMPORTANCE_NONE)
             checks.add("Allow WhatsApp messages in Android notification settings.")
         val registration = AndroidAlertRegistration(context, "notification_status").saved()
@@ -40,6 +45,13 @@ internal object CallNotificationSettings {
             registration.optBoolean("registrationPending") -> checks.add("Waiting to reconnect alerts.")
             !registration.optBoolean("subscribed") -> checks.add("Enable call and message alerts in WhatsApp settings.")
             checks.isEmpty() -> checks.add("Call and message alerts registered on this phone.")
+        }
+        val alerts = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
+        if (alerts.getString("last_call_owner", null) == LocalWork.digest(ChatFiles.scope(context))) {
+            val time = alerts.getLong("last_call_received", 0L)
+            if (time > 0) checks.add("Last incoming call alert received " +
+                android.text.format.DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(),
+                    android.text.format.DateUtils.SECOND_IN_MILLIS))
         }
         return checks.joinToString("\n")
     }
