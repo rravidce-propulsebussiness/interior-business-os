@@ -1,0 +1,165 @@
+name: Publish and verify Business OS Stable 1.0.31
+on:
+  push:
+    branches: ['release/business-os-stable-31-60414e5']
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'rravidce-propulsebussiness/interior-business-os' && github.ref == 'refs/heads/release/business-os-stable-31-60414e5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Retrieve the reviewed unsigned build of PR 741
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/741" --jq '.merge_commit_sha')" = '60414e5e09596fae73d9fd5fffdf46ae7d87b73e'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17475474535/zip" > kit.zip
+          echo 'b3a84e7b64b9f0cf85267052e07ff64073ab624ca00f740dde484f169ef4f415  kit.zip' | sha256sum -c -
+      - name: Restore the exact offline-signed file and verify with Android build tools
+        run: |
+          set -euo pipefail
+          echo '71b2de2e13dc49178ebef2b9dc617c0ed597420b7a9c41370038efc645645d3a  .github/stable-31.patch' | sha256sum -c -
+          echo 'ce7f7251ff75dbc7fa2040b9001096cdd7135f441a53977da167999a8fd47f17  apps/android-app/checks/stable-release.py' | sha256sum -c -
+          unzip -p kit.zip hybrid-release-unsigned.apk > release.apk
+          echo '196efca6d87715ddd8e409d5e6a82dfcf78028287d58caa2348120680b4b41ae  release.apk' | sha256sum -c -
+          # Binary delta contains only the differences between the two public APK files.
+          git apply --binary -p2 .github/stable-31.patch
+          echo '7d34d57223bbe9be894d29561339c765f53fd191854defe14f6cbb29e95c0148  release.apk' | sha256sum -c -
+          python3 apps/android-app/checks/stable-release.py release.apk verified
+          echo 'e03ae4ec96d2da7bf0f6b2df5067253f29640898cba3c8603c9fe35c310ec859  verified/Business-OS-Android.json' | sha256sum -c -
+          echo '7d34d57223bbe9be894d29561339c765f53fd191854defe14f6cbb29e95c0148  verified/Business-OS-Stable-1.0.31.apk' | sha256sum -c -
+          cat verified/Business-OS-Android.json
+      - name: Publish the two validated release assets at the reviewed merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view business-os-android-31 >/dev/null 2>&1; then
+            echo 'The release already exists. Refusing to replace it.'
+            exit 1
+          fi
+          gh release create business-os-android-31 verified/Business-OS-Stable-1.0.31.apk verified/Business-OS-Android.json \
+            --latest --target '60414e5e09596fae73d9fd5fffdf46ae7d87b73e' \
+            --title 'Business OS Stable 1.0.31' \
+            --notes 'Install the APK alongside the old test app. Keep the old app until you have synced its pending work and checked any local files. Sign in to Stable and enable Sync. Future updates appear in the app and require Android confirmation. To check manually, long-press a blank area on the dashboard and choose Check for updates.'
+  current:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - name: Download the public feed and the versioned APK like the app
+        run: |
+          python3 - <<'PY'
+          import urllib.request, urllib.parse, hashlib, json, time
+          class Releases(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, url):
+                  parts=urllib.parse.urlparse(url)
+                  assert parts.scheme=='https' and parts.netloc in ('github.com','objects.githubusercontent.com','release-assets.githubusercontent.com')
+                  print('Redirect', code, parts.netloc)
+                  return super().redirect_request(req,fp,code,msg,headers,url)
+          client=urllib.request.build_opener(Releases)
+          client.addheaders=[('User-Agent','Business-OS-Android'),('Accept-Encoding','identity')]
+          root='https://github.com/rravidce-propulsebussiness/interior-business-os/releases'
+          for attempt in range(8):
+              try:
+                  with client.open(root+'/latest/download/Business-OS-Android.json',timeout=25) as r:
+                      feed=r.read(8193)
+                  assert len(feed)<=8192
+                  meta=json.loads(feed)
+                  assert meta=={"packageName":"com.propulse.businessos.stable","versionCode":31,"versionName":"1.0.31","certificateSha256":"78893c1ebaef7438800b9b685bdb7227ab079bab4c93561190afaf282fb88378","sha256":"7d34d57223bbe9be894d29561339c765f53fd191854defe14f6cbb29e95c0148","bytes":52931168}
+                  with client.open(root+'/download/business-os-android-31/Business-OS-Stable-1.0.31.apk',timeout=40) as r:
+                      apk=r.read(meta['bytes']+1)
+                  assert len(apk)==meta['bytes'] and hashlib.sha256(apk).hexdigest()==meta['sha256']
+                  open('app.apk','wb').write(apk)
+                  print('Verified latest feed, size, digest and exact APK')
+                  break
+              except Exception as e:
+                  print('Waiting for release assets', attempt, type(e).__name__)
+                  time.sleep(12)
+          else: raise SystemExit('Release not verified')
+          PY
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -d "$tools" ]]; then tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"; fi
+          "$tools/apksigner" verify --verbose --print-certs app.apk | tee verify
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 78893c1ebaef7438800b9b685bdb7227ab079bab4c93561190afaf282fb88378' verify
+          "$tools/zipalign" -c -P 16 4 app.apk
+          "$tools/aapt" dump badging app.apk > badging
+          grep -F "package: name='com.propulse.businessos.stable' versionCode='31' versionName='1.0.31'" badging
+          grep -F "application-label:'Business OS Stable'" badging
+      - name: Check the production domain and its Android signing association
+        run: |
+          node --input-type=module <<'NODE'
+          import {setTimeout as delay} from 'node:timers/promises';
+          const get=path=>fetch('https://sghomesinterior.in'+path+'?probe='+Date.now(),{redirect:'manual',signal:AbortSignal.timeout(10000),headers:{'Cache-Control':'no-cache','User-Agent':'Business-OS-Stable-check'}})
+          for(let i=1;i<=32;i++){
+            try{
+              const [links,health,ready,login]=await Promise.all(['/.well-known/assetlinks.json','/api/health','/api/ready','/login'].map(get))
+              const statements=links.ok?await links.json():[]
+              const match=statements.some(s=>s.target?.package_name==='com.propulse.businessos.stable'&&s.target.sha256_cert_fingerprints.includes('78:89:3C:1E:BA:EF:74:38:80:0B:9B:68:5B:DB:72:27:AB:07:9B:AB:4C:93:56:11:90:AF:AF:28:2F:B8:83:78')&&s.relation?.includes('delegate_permission/common.handle_all_urls'))
+              const status=health.ok && (await health.json()).status==='alive' && ready.ok && (await ready.json()).status==='ready'
+              const rev=(await login.text()).match(/business-os-([a-f0-9]{12}|unknown)-[a-f0-9]{12,}/)?.[1]
+              console.log('Check',i,'stable association',match,'health',status,'revision',rev)
+              if(match&&status&&login.ok){process.exit(0)}
+            }catch(e){console.log(e.name)}
+            await delay(15000)
+          }
+          process.exit(1)
+          NODE
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    needs: current
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools emulator system-images;android-34;default;x86_64'
+      - name: Install the public APK on an empty Android 14 emulator
+        run: |
+          set -euo pipefail
+          sudo setfacl -m "u:$(whoami):rw" /dev/kvm || sudo chown "$(whoami)" /dev/kvm
+          export PATH="$ANDROID_HOME/emulator:$PATH"
+          export ANDROID_USER_HOME="$HOME/.android" ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd --force -n stablecheck --package "system-images;android-34;default;x86_64" --device pixel_5
+          cfg="$(find "$HOME" -name stablecheck.ini -type f -print -quit)"
+          test -f "$cfg"
+          export ANDROID_AVD_HOME="$(dirname "$cfg")"
+          emulator -list-avds | grep stablecheck
+          emulator -avd stablecheck -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          pid=$!
+          for attempt in {1..90}; do
+            if ! kill -0 "$pid"; then tail -35 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+            if adb devices | grep -Eq '^emulator-.*device$'; then break; fi
+            sleep 2
+          done
+          adb devices | grep -Eq '^emulator-.*device$' || (tail -40 "$RUNNER_TEMP/emulator.log"; exit 1)
+          curl -fsSL --max-time 100 --retry 2 -o app.apk "https://github.com/rravidce-propulsebussiness/interior-business-os/releases/download/business-os-android-31/Business-OS-Stable-1.0.31.apk"
+          echo '7d34d57223bbe9be894d29561339c765f53fd191854defe14f6cbb29e95c0148  app.apk' | sha256sum -c -
+          for i in {1..90}; do
+            test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 && break
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent 82
+          adb install app.apk
+          id=com.propulse.businessos.stable
+          adb shell dumpsys package "$id" | grep 'versionCode=31 '
+          adb shell am start -W -n "$id/com.propulse.businessos.hybrid.MainActivity"
+          sleep 12
+          adb shell pidof "$id"
+          adb shell dumpsys activity activities | grep -F "$id/com.propulse.businessos.hybrid.MainActivity" | sed -n '1,3p'
+          adb shell pm get-app-links "$id" | sed -n '1,10p'
+          adb shell logcat -d -b crash | grep 'Process: com.propulse.businessos.stable,' && exit 1 || true
+          adb emu kill
