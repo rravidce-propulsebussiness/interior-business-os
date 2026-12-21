@@ -1,0 +1,43 @@
+name: Verify Android push deployment
+on:
+  push:
+    branches: ['verify/android-push-4f9b8ef']
+permissions: {}
+jobs:
+  readiness:
+    timeout-minutes: 13
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm published revision and service readiness
+        run: |
+          node --input-type=module <<'NODE'
+          import {setTimeout as sleep} from 'node:timers/promises';
+          const origin='https://sghomesinterior.in';
+          const expected='89ba53969f13';
+          const check=path=>fetch(origin+path+'?diagnostic='+Date.now(),{
+            redirect:'manual',signal:AbortSignal.timeout(10000),
+            headers:{'Cache-Control':'no-cache','User-Agent':'Business-OS-release-verification'}
+          });
+          for(let attempt=1;attempt<=23;attempt++){
+            try{
+              const login=await check('/login');
+              const html=await login.text();
+              const revision=html.match(/business-os-([a-f0-9]{12}|unknown)-[a-f0-9]{12,}/)?.[1];
+              const live=await check('/api/health');
+              const alive=live.ok && (await live.json()).status==='alive';
+              console.log('Probe',attempt,'login',login.status,'release',revision||'unavailable','expected',expected,'alive',alive);
+              if(login.ok && alive && revision===expected){
+                const ready=await check('/api/ready');
+                const available=ready.ok && (await ready.json()).status==='ready';
+                const registration=await check('/api/whatsapp/calling/android-push');
+                console.log('DB ready',available,'anonymous registration status',registration.status);
+                if(available && [401,403].includes(registration.status)){
+                  console.log('Verified release ID, database readiness and registration guard.');
+                  process.exit(0);
+                }
+              }
+            }catch(err){console.log('Retrying',err.name)}
+            await sleep(25000);
+          }
+          process.exitCode=1;
+          NODE
