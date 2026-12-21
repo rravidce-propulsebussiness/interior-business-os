@@ -15,7 +15,10 @@ type AndroidEvent = {
 
 export async function sendAndroidPush(event: AndroidEvent) {
   const config = androidPushCredentials();
-  if (!config) return 0;
+  if (!config) {
+    console.warn('android.push_unavailable', { stage: 'configuration' });
+    return 0;
+  }
   const database = createOwnerProvisioningDatabase();
   const cutoff = new Date(Date.now() - 30 * 86400_000).toISOString();
   const devices = await database
@@ -24,7 +27,11 @@ export async function sendAndroidPush(event: AndroidEvent) {
     .eq('organization_id', event.organizationId)
     .gte('updated_at', cutoff)
     .limit(500);
-  if (devices.error || !devices.data?.length) return 0;
+  if (devices.error) {
+    console.warn('android.push_unavailable', { stage: 'device_lookup' });
+    return 0;
+  }
+  if (!devices.data?.length) return 0;
   const p_org = event.organizationId;
   const p_line = new URL(
     event.url,
@@ -35,20 +42,39 @@ export async function sendAndroidPush(event: AndroidEvent) {
     p_org,
     p_line,
   });
+  if (recipients.error) {
+    console.warn('android.push_unavailable', { stage: 'access_check' });
+    return 0;
+  }
   const active = new Set(recipients.data ?? []);
-  const accessToken = await androidPushAccessToken(config);
+  const targets = devices.data.filter((device) => active.has(device.user_id));
+  if (!targets.length) return 0;
+  const accessToken = await androidPushAccessToken(config).catch(() => {
+    console.warn('android.push_unavailable', { stage: 'firebase_auth' });
+    return null;
+  });
+  if (!accessToken) return 0;
   const kind =
     event.tag === 'stop'
       ? 'stop'
       : event.tag.startsWith('whatsapp-call-')
         ? 'call'
         : 'message';
+  // FCM displays notification + data messages itself when the app is in
+  // the background. Foreground delivery still goes to BusinessMessagingService.
+  // Calls and stop events must always reach its native ringing logic.
+  const chat = kind === 'message';
+  const display = chat
+    ? {
+        title: 'New WhatsApp message',
+        body: 'Open Business OS to view the message.',
+      }
+    : undefined;
   let sent = 0;
   // Bound concurrent network calls; never include customer identity or text.
-  for (let i = 0; i < devices.data.length; i += 20) {
+  for (let i = 0; i < targets.length; i += 20) {
     await Promise.allSettled(
-      devices.data.slice(i, i + 20).map(async (device) => {
-        if (!active.has(device.user_id)) return;
+      targets.slice(i, i + 20).map(async (device) => {
         const response = await fetch(
           `https://fcm.googleapis.com/v1/projects/${config.projectId}/messages:send`,
           {
@@ -62,13 +88,29 @@ export async function sendAndroidPush(event: AndroidEvent) {
             body: JSON.stringify({
               message: {
                 token: device.token,
+                ...(display ? { notification: display } : {}),
                 data: {
                   kind,
                   path: event.url,
+                  ...(chat ? { notification_path: event.url } : {}),
                   eventId: event.eventId,
                   expires: String(Date.now() + event.ttl * 1000),
                 },
-                android: { priority: 'HIGH', ttl: `${event.ttl}s` },
+                android: {
+                  priority: 'HIGH',
+                  ttl: `${event.ttl}s`,
+                  ...(chat
+                    ? {
+                        notification: {
+                          channel_id: 'business_os_messages',
+                          sound: 'default',
+                          visibility: 'PRIVATE',
+                          notification_priority: 'PRIORITY_HIGH',
+                          tag: event.tag,
+                        },
+                      }
+                    : {}),
+                },
               },
             }),
           },
@@ -80,6 +122,10 @@ export async function sendAndroidPush(event: AndroidEvent) {
         const body = (await response.json().catch(() => null)) as {
           error?: { details?: Array<{ errorCode?: string }> };
         } | null;
+        console.warn('android.push_rejected', {
+          kind,
+          status: response.status,
+        });
         if (
           response.status === 404 &&
           body?.error?.details?.some(
@@ -96,6 +142,12 @@ export async function sendAndroidPush(event: AndroidEvent) {
       }),
     );
   }
+  // This counts FCM acceptance only. Never log tokens, message IDs or customers.
+  console.info('android.push_result', {
+    kind,
+    attempted: targets.length,
+    accepted: sent,
+  });
   return sent;
 }
 

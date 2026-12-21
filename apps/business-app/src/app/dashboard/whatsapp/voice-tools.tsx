@@ -163,7 +163,7 @@ export function VoicePreferences({ line }: { line: string }) {
       <p>
         All incoming and outgoing WhatsApp calls on this number will play “This
         call will be recorded for quality and training.” Recording starts after
-        the notice on web and Android 1.0.28 or newer. Staff can stop it if
+        the notice on web and Android 1.0.29 or newer. Staff can stop it if
         someone objects. Obtain any required permissions before enabling.
       </p>
       <h4>WhatsApp Web</h4>

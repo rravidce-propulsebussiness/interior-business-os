@@ -6,6 +6,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.job.JobScheduler
 import android.content.Context
+import android.content.Intent
 import android.webkit.CookieManager
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -177,6 +178,67 @@ class BackgroundAlertsTest {
         assertNull(shadowOf(manager).getNotification(id))
     }
 
+    @Test fun launcherMessageTapOpensTheInboxOnlyOnceAndCannotRedirect() {
+        val intent = Intent(Intent.ACTION_MAIN).putExtra("notification_path",
+            "/dashboard/whatsapp?tab=chats&connectionId=$line")
+        assertEquals(WhatsAppRoute.path(line), WhatsAppRoute.takeMessage(intent))
+        assertNull(WhatsAppRoute.takeMessage(intent))
+        assertNull(WhatsAppRoute.takeMessage(Intent(Intent.ACTION_MAIN)))
+        for (extra in listOf("redirect=https://other.invalid", "redirect=https%3A%2F%2Fother.invalid", "connectionId=$line")) {
+            val unexpected = Intent(Intent.ACTION_MAIN).putExtra("notification_path",
+                "/dashboard/whatsapp?tab=chats&connectionId=$line&$extra")
+            assertNull(WhatsAppRoute.takeMessage(unexpected))
+        }
+        val external = Intent().putExtra("notification_path", "https://other.invalid/dashboard/whatsapp?tab=chats")
+        assertNull(WhatsAppRoute.takeMessage(external))
+        val call = Intent().putExtra("notification_path", "/dashboard/whatsapp?tab=calling&connectionId=$line")
+        assertNull(WhatsAppRoute.takeMessage(call))
+        assertTrue(call.hasExtra("notification_path"))
+    }
+
+    @Test fun resumingSyncRestoresOnlyTheSamePreviouslySubscribedWorkspace() {
+        assertFalse(AndroidAlertRegistration.mayResume(context, owner))
+        confirm()
+        assertTrue(PhoneSync.set(context, owner, false))
+        assertTrue(AndroidAlertRegistration.mayResume(context, owner))
+        prefs.edit().clear().putString("resume_scope", owner).commit()
+        assertFalse(AndroidAlertRegistration.resumeAfterSync(context, owner))
+        val other = owner.take(37) + line
+        ChatFiles.bind(context, other)
+        assertTrue(PhoneSync.set(context, other, true))
+        assertFalse(AndroidAlertRegistration.resumeAfterSync(context, other))
+        assertFalse(AndroidAlertRegistration.hasPending(context))
+        ChatFiles.bind(context, owner)
+        assertTrue(PhoneSync.set(context, owner, true))
+        assertTrue(AndroidAlertRegistration.resumeAfterSync(context, owner))
+        assertTrue(AndroidAlertRegistration.hasPending(context))
+        assertFalse(AndroidAlertRegistration.resumeAfterSync(context, owner))
+    }
+
+    @Test fun firebasePostsAGenericMessageOnALockedPhoneWithoutAnActivityOrWebSession() {
+        // Exercise Firebase's Android display path with the bundle delivered by
+        // Play services. No account, WebView, real FCM token or network is used.
+        CookieManager.getInstance().removeAllCookies(null)
+        val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
+        shadowOf(keyguard).setKeyguardLocked(true)
+        shadowOf(keyguard).setInRestrictedInputMode(true)
+        assertTrue(keyguard.isKeyguardLocked)
+        val path = WhatsAppRoute.path(line)!!
+        val service = Robolectric.buildService(BusinessMessagingService::class.java).create().get()
+        val bundle = Intent("com.google.android.c2dm.intent.RECEIVE")
+            .putExtra("gcm.n.e", "1")
+            .putExtra("gcm.n.title", "New WhatsApp message")
+            .putExtra("gcm.n.body", "Open Business OS to view the message.")
+            .putExtra("gcm.n.android_channel_id", BusinessMessagingService.MESSAGES)
+            .putExtra("gcm.n.tag", "whatsapp-message-example")
+            .putExtra("kind", "message")
+            .putExtra("notification_path", path)
+        service.handleIntent(bundle)
+        val alert = manager.activeNotifications.single { it.tag == "whatsapp-message-example" }.notification
+        assertEquals(BusinessMessagingService.MESSAGES, alert.channelId)
+        assertEquals("New WhatsApp message", alert.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals(path, WhatsAppRoute.takeMessage(shadowOf(alert.contentIntent).savedIntent))
+    }
     @Test fun lockedIdlePhonePostsBothAlertsWithoutAnActivityAndRedactsThePreview() {
         confirm()
         val lock = context.getSystemService(android.app.KeyguardManager::class.java)
