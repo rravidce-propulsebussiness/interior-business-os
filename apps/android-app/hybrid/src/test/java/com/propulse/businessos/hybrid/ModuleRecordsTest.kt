@@ -95,7 +95,7 @@ class ModuleRecordsTest {
     }
 
     @Test fun updateCommitsManifestAndOnlyNewBodiesAndRejectsStaleWriters() {
-        val app=RuntimeEnvironment.getApplication<Application>()
+        val app=RuntimeEnvironment.getApplication()
         val legacy=AtomicFile(File(app.noBackupFilesDir,"module-delta.legacy"))
         WorkspaceDb(app,File(app.noBackupFilesDir,"module-delta.sqlite")).use { db ->
             db.saveJson(id,legacy,document(1000)){_,bytes->bytes}
@@ -117,7 +117,7 @@ class ModuleRecordsTest {
     }
 
     @Test fun failedWritesAndAccessChangesRollBackTheWholeDelta() {
-        val app=RuntimeEnvironment.getApplication<Application>()
+        val app=RuntimeEnvironment.getApplication()
         val legacy=AtomicFile(File(app.noBackupFilesDir,"module-rollback.legacy"))
         WorkspaceDb(app,File(app.noBackupFilesDir,"module-rollback.sqlite")).use { db ->
             db.saveJson(id,legacy,document(100)){_,bytes->bytes}
@@ -137,7 +137,7 @@ class ModuleRecordsTest {
     }
 
     @Test fun completelyDeletedCollectionsRemainEmptyAndCanBeRepopulated() {
-        val app=RuntimeEnvironment.getApplication<Application>()
+        val app=RuntimeEnvironment.getApplication()
         val legacy=AtomicFile(File(app.noBackupFilesDir,"module-empty.legacy"))
         WorkspaceDb(app,File(app.noBackupFilesDir,"module-empty.sqlite")).use { db ->
             db.saveJson(id,legacy,document(100)){_,bytes->bytes}
@@ -167,7 +167,7 @@ class ModuleRecordsTest {
     }
 
     @Test fun missingRetainedRowsRejectTheUpdateWithoutReplacingTheManifest() {
-        val app=RuntimeEnvironment.getApplication<Application>()
+        val app=RuntimeEnvironment.getApplication()
         val legacy=AtomicFile(File(app.noBackupFilesDir,"module-missing.legacy"))
         WorkspaceDb(app,File(app.noBackupFilesDir,"module-missing.sqlite")).use { db ->
             db.saveJson(id,legacy,document(100)){_,bytes->bytes}

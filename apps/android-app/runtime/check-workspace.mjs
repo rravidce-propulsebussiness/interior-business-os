@@ -676,6 +676,9 @@ try {
     );
     assert.equal(await chat.evaluate(() => window.messageAttempts), 0);
     await chat
+      .getByRole('button', { name: 'Back to chats', exact: true })
+      .click();
+    await chat
       .locator('.wa-chat-row')
       .filter({ hasText: 'Saved client' })
       .click();
