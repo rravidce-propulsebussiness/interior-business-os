@@ -66,6 +66,7 @@ export async function GET(request: Request) {
       {
         mobileScope,
         version,
+        offlineSeconds: 604800,
         ...(new URL(request.url).searchParams.get('version') === version
           ? {}
           : { options }),

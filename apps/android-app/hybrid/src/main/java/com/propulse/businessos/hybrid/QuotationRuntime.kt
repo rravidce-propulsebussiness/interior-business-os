@@ -8,7 +8,6 @@ import org.json.JSONObject
 /** Staged entry point. Never issue a hosted request for a local document. */
 internal object QuotationRuntime {
     const val PATH = "/dashboard/device-quotation"
-    private const val TTL = 86400000L
     private val versionPattern = Regex("[0-9a-f]{64}")
 
     fun key(c: Context): String? {
@@ -39,7 +38,8 @@ internal object QuotationRuntime {
         require(versionPattern.matches(next))
         val value = if (next == version) prior else response
         require(value.has("options") && value.getString("mobileScope") == owner)
-        if (current()) LocalWork.save(c, storageKey, value.put("verified", System.currentTimeMillis()))
+        val lease = OfflineGrant.duration("quotations",response.optLong("offlineSeconds",-1))
+        if (current()) LocalWork.save(c, storageKey, value.put("verified", System.currentTimeMillis()).put("leaseMs",lease))
     }
 
     fun response(type: String, content: java.io.InputStream, workspace:Boolean=false) =
@@ -59,11 +59,14 @@ internal object QuotationRuntime {
             val storageKey = requireNotNull(key(c))
             val saved = LocalWork.read(c, storageKey)
             val owner = saved.getString("mobileScope")
-            require(System.currentTimeMillis() - saved.getLong("verified") in 0L..TTL)
+            val issued = saved.getLong("verified")
+            val duration = saved.optLong("leaseMs",OfflineGrant.DAY)
+            require(OfflineGrant.valid(issued,duration,System.currentTimeMillis()))
             require(storageKey == key(c) && owner == ChatFiles.scope(c) && owner.matches(Regex("[0-9a-fA-F:-]{73}")))
             val scratch = LocalWork.read(c, storageKey.removeSuffix(":quotation-options")).optJSONObject("contactDraft")
             require(storageKey == key(c))
-            val options = saved.getJSONObject("options").put("contactDraft",scratch).toString().replace("<", "\\u003c")
+            val options = saved.getJSONObject("options").put("contactDraft",scratch)
+                .put("verified",issued).put("expires",issued+duration).toString().replace("<", "\\u003c")
             """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <link rel="stylesheet" href="/_device/studio.css"></head><body>
             <div id="studio" data-editor-owner="$owner"></div>

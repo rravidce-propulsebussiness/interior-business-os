@@ -1,3 +1,4 @@
+import { remaining, showLock, watchAccess } from './lease.mjs';
 import { useState } from 'react';
 import { PackageLibrary } from '@dash/quotations/packages/package-library';
 import { CatalogView } from '@dash/marketplace/catalog-view';
@@ -180,29 +181,15 @@ import { flushSync } from 'react-dom';
 const app = createRoot(root);
 const pages = new Map();
 const scroll = new Map();
-const expires = (entry) => entry.expires ?? entry.verified + 86400000;
-let expiryTimer;
-function guardActive() {
-  clearTimeout(expiryTimer);
-  const entry = pages.get(active);
-  if (!entry || !Number.isFinite(expires(entry))) return;
-  const now = Date.now();
-  if (now < entry.verified || now >= expires(entry)) {
+const guardActive = watchAccess(
+  () => pages.get(active),
+  () => {
     pages.clear();
+    scroll.clear();
     app.unmount();
-    root.textContent =
-      'Offline access has expired. Reconnect and sync this workspace. Saved drafts remain on this device.';
-    const retry = document.createElement('button');
-    retry.textContent = 'Refresh access';
-    retry.onclick = () => location.reload();
-    root.appendChild(retry);
-    return;
-  }
-  expiryTimer = setTimeout(guardActive, Math.min(60000, expires(entry) - now));
-}
-document.addEventListener('visibilitychange', guardActive);
-window.addEventListener('pageshow', guardActive);
-
+    showLock(root);
+  },
+);
 let active = location.href;
 function render(url, data) {
   scroll.set(active, window.scrollY);
@@ -213,12 +200,13 @@ function render(url, data) {
   for (const [key, old] of pages) {
     if (
       pages.size > (navigator.deviceMemory >= 6 ? 8 : 5) ||
-      Date.now() >= expires(old)
+      !remaining(old, Date.now())
     ) {
       pages.delete(key);
       scroll.delete(key);
     }
   }
+  if (!guardActive()) return;
   const { shell } = data;
   flushSync(() =>
     app.render(
@@ -234,7 +222,6 @@ function render(url, data) {
     ),
   );
   window.scrollTo(0, scroll.get(active) || 0);
-  guardActive();
 }
 render(active, initial);
 const bridge = window.BusinessModules;
@@ -272,7 +259,7 @@ if (bridge && initial.module !== 'whatsapp') {
   });
   bridge.onmessage = (event) => {
     const { url, options } = JSON.parse(event.data);
-    if (url !== waiting?.url) return;
+    if (url !== waiting?.url || !guardActive()) return;
     clearTimeout(waiting.timer);
     if (!options) return waiting.fallback();
     if (!waiting.pop)

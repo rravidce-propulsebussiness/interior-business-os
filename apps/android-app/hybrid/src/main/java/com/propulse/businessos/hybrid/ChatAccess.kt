@@ -22,7 +22,7 @@ internal object ChatAccess {
     fun allowed(c:Context,scope:String,line:String):Boolean {
         if (scope.length!=73 || !NativeCallUiPolicy.validConnection(line) || scope!=ChatFiles.scope(c)) return false
         val prefs=identity(c)
-        return System.currentTimeMillis()-prefs.getLong("chat_verified",0L) in 0L..TTL &&
+        return OfflineGrant.valid(prefs.getLong("chat_verified",0L),TTL,System.currentTimeMillis()) &&
             LocalWork.digest("$scope:$line") in prefs.getStringSet("chat_grants",emptySet()).orEmpty()
     }
 

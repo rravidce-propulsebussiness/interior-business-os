@@ -20,6 +20,8 @@ try {
     const failures = [];
     page.on('pageerror', (e) => failures.push(e.message));
     const options = {
+      verified: Date.now(),
+      expires: Date.now() + 604800000,
       defaultCurrency: 'INR',
       industries: [{ key: 'construction', name: 'Construction' }],
       leads: [

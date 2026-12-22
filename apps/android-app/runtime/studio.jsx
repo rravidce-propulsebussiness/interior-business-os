@@ -1,3 +1,4 @@
+import { showLock, watchAccess } from './lease.mjs';
 import { saveContactDraft } from '../../business-app/src/app/dashboard/phone-editor';
 import { PhoneSync } from '../../business-app/src/app/dashboard/phone-sync';
 import { useSyncExternalStore } from 'react';
@@ -34,4 +35,12 @@ function Studio() {
     </div>
   );
 }
-createRoot(root).render(<Studio />);
+const app = createRoot(root);
+const checkAccess = watchAccess(
+  () => options,
+  () => {
+    app.unmount();
+    showLock(root);
+  },
+);
+if (checkAccess()) app.render(<Studio />);

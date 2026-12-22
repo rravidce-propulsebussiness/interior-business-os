@@ -59,6 +59,7 @@ it('rechecks permissions before confirming unchanged inputs and returns deletion
   expect(await (await load(undefined, version)).json()).toEqual({
     mobileScope: 'user:company',
     version,
+    offlineSeconds: 604800,
   });
   expect(mock.service).toHaveBeenCalledTimes(2);
   expect(mock.service).toHaveBeenCalledWith('quotation.create', 'quotation');
