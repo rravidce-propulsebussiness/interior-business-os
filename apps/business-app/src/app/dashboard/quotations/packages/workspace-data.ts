@@ -3,7 +3,9 @@ import { pageServices } from '@business-os/auth/server';
 import { createConstructionRatesRepository } from '@business-os/database/construction-rates';
 import { createConstructionPackagesRepository } from '@business-os/database/construction-packages';
 import { createQuotationPackagesRepository } from '@business-os/database/quotation-packages';
-export async function loadPackageLibrary() {
+export async function loadPackageLibrary(
+  ratesRepository = createConstructionRatesRepository,
+) {
   const { org, canManagePrice } = await catalogPage(true);
   const { client, repository, authorization } = await pageServices();
   const [organization, user, industries, construction, rates, configurable] =
@@ -12,7 +14,7 @@ export async function loadPackageLibrary() {
       authorization.requireAuthenticatedUser(),
       repository.industries(),
       createConstructionPackagesRepository(client).list(org),
-      createConstructionRatesRepository(client).list(org),
+      ratesRepository(client).list(org),
       createQuotationPackagesRepository(client)
         .list(org)
         .catch(() => null),

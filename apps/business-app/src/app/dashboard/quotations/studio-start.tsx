@@ -213,7 +213,9 @@ export function QuotationStudioStart({
           initialMode="sft"
           initialFloorCount={savedPhone.floors ?? null}
           initialPackageId={String(
-            savedPhone.estimate?.packageId ?? initialPackageId,
+            savedPhone.estimate?.packageId ??
+              savedPhone.pricingDraft?.packageId ??
+              initialPackageId,
           )}
           quoteNumber="Phone quotation"
         />

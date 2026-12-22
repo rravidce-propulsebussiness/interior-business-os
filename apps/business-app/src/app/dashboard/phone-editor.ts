@@ -23,6 +23,7 @@ export type PhoneRow = {
   error?: string;
   remote?: string;
   estimate?: Input;
+  pricingDraft?: Input;
   floors?: number;
 };
 type Store = { rows: PhoneRow[]; version: number };
@@ -170,6 +171,15 @@ export async function storeQuote(row: PhoneRow) {
     } else rows.push(row);
   });
 }
+// Unconfirmed dimensions belong to a draft. Only storeEstimate can queue them.
+export function savePricingDraft(id: string, draft: Input) {
+  return access((rows) => {
+    const old = rows.find((row) => row.key === id);
+    if (!old || old.kind !== 'quote' || old.state !== 'draft' || old.remote)
+      throw Error('Quotation is no longer a local draft.');
+    old.pricingDraft = draft;
+  });
+}
 export async function storeEstimate(
   id: string,
   label: string,
@@ -180,6 +190,7 @@ export async function storeEstimate(
     const old = rows.find((item) => item.key === id);
     if (old) writable(old);
     if (old?.kind === 'quote' && !old.remote) {
+      delete old.pricingDraft;
       old.estimate = input;
       old.state = 'pending';
       return;

@@ -92,7 +92,7 @@ internal object RecordStore {
                 stmt.bindString(2,key)
                 stmt.bindString(3,revision)
                 stmt.bindBlob(4,seal("$id:item:$revision",body))
-                stmt.executeInsert()
+                stmt.execute()
             }
         }
         for (obsolete in known)

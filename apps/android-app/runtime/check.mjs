@@ -128,6 +128,20 @@ try {
     const totals = await page.locator('.qs-work-summary').innerText();
     assert.match(totals, /1,980 SFT/);
     assert.match(totals, /39,60,000/);
+    await page.waitForFunction(
+      () => window.saved.rows[0].pricingDraft?.rows?.[0]?.heightFeet === '11',
+    );
+    assert.equal(
+      await page.evaluate(() => window.saved.rows[0].state),
+      'draft',
+    );
+    await page.goto(address);
+    await page.getByText('Continue quotation').click();
+    await page.waitForFunction(() =>
+      document
+        .querySelector('.qs-work-summary')
+        ?.innerText.includes('39,60,000'),
+    );
     await page.getByText('Save draft PDF').click();
     assert.match(
       JSON.stringify(await page.evaluate(() => window.printed)),
@@ -135,6 +149,10 @@ try {
     );
     await page.locator('[data-studio-save="quote"]').click();
     await page.waitForFunction(() => window.saved.rows[0].state === 'pending');
+    assert.equal(
+      await page.evaluate(() => window.saved.rows[0].pricingDraft),
+      undefined,
+    );
     assert.equal(await page.evaluate(() => window.saved.rows.length), 1);
     await page.goto(address);
     await page.reload();

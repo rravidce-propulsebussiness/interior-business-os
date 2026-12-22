@@ -5,6 +5,7 @@ import {
   phoneOffline,
   phoneRows,
   storeEstimate,
+  savePricingDraft,
   hasPhone,
 } from '../phone-editor';
 import { isSavedConstructionPackage } from './construction-package-selection';
@@ -13,7 +14,7 @@ import { quotedSteelSpecification } from '@business-os/core/construction-boq';
 
 import { STEEL_GRADES } from '@business-os/core/construction-boq';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   calculateSftEstimate,
@@ -384,6 +385,7 @@ export function PremiumSftBuilder({
   // Switching package is an unsaved change even before any row is edited.
   const unsaved = dirty || changedPackage;
   const [savedVersion, setSavedVersion] = useState(version);
+  const touched = useRef(false);
   const [phoneCopy, setPhoneCopy] = useState(false);
   useEffect(() => {
     if (!hasPhone()) return;
@@ -393,8 +395,11 @@ export function PremiumSftBuilder({
         const local = records.find(
           (row) => row.key === revisionId && row.state !== 'done',
         );
-        if (!live || !local) return;
-        const value = (local.estimate ??
+        if (!live || !local || touched.current) return;
+        const scratch =
+          local.state === 'draft' ? local.pricingDraft : undefined;
+        const value = (scratch ??
+          local.estimate ??
           (local.kind === 'sft' ? local.input.input : null)) as {
           rows: Work[];
           packageId?: string;
@@ -404,7 +409,7 @@ export function PremiumSftBuilder({
         } | null;
         if (
           !value ||
-          value.packageId !== selectedPackageId ||
+          (value.packageId ?? '') !== (selectedPackageId ?? '') ||
           !Array.isArray(value.rows)
         )
           return;
@@ -412,10 +417,14 @@ export function PremiumSftBuilder({
         setSections(value.sections);
         setMaterialIds(value.materialIds);
         setSlabThicknessIn(value.slabThicknessIn ?? '');
-        setPhoneCopy(true);
+        setPhoneCopy(!scratch);
         setSaved(false);
-        setDirty(false);
-        setMessage(local.error || 'Saved on this phone. Pending sync.');
+        setDirty(Boolean(scratch));
+        setMessage(
+          scratch
+            ? 'Restored an unfinished quotation. Review and save to queue it.'
+            : local.error || 'Saved on this phone. Pending sync.',
+        );
       })
       .catch(() => {});
     return () => {
@@ -483,6 +492,53 @@ export function PremiumSftBuilder({
         nonempty(s.allowanceValue),
     ),
   };
+  useEffect(() => {
+    if (
+      !hasPhone() ||
+      quoteNumber !== 'Phone quotation' ||
+      !dirty ||
+      !touched.current ||
+      phoneCopy
+    )
+      return;
+    let written = false;
+    const flush = () => {
+      if (written) return;
+      written = true;
+      void savePricingDraft(revisionId, {
+        rows,
+        sections,
+        materialIds,
+        slabThicknessIn,
+        packageId: selectedPackageId ?? '',
+      }).catch(() => {
+        setMessage(
+          'Automatic recovery failed. Save this quotation before leaving.',
+        );
+      });
+    };
+    const hide = () => {
+      if (document.hidden) flush();
+    };
+    const timer = window.setTimeout(flush, 200);
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', hide);
+    };
+  }, [
+    dirty,
+    phoneCopy,
+    quoteNumber,
+    revisionId,
+    rows,
+    sections,
+    materialIds,
+    slabThicknessIn,
+    selectedPackageId,
+  ]);
   const estimate = (() => {
     try {
       return calculateSftEstimate(savePayload, usedMaterials);
@@ -549,6 +605,7 @@ export function PremiumSftBuilder({
     return '';
   })();
   const touch = () => {
+    touched.current = true;
     setSaved(false);
     setDirty(true);
     setMessage('');

@@ -117,8 +117,16 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
     }
 
     @Synchronized fun clear(queue: Boolean) {
-        writableDatabase.delete("item_versions", "family=?", arrayOf(if (queue) "1" else "0"))
-        writableDatabase.delete("documents", "bucket=?", arrayOf(if (queue) "1" else "0"))
+        val db = writableDatabase
+        val args = arrayOf(if (queue) "1" else "0")
+        db.beginTransaction()
+        try {
+            db.delete("item_versions", "family=?", args)
+            db.delete("documents", "bucket=?", args)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     companion object {
