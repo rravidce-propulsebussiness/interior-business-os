@@ -46,3 +46,9 @@ jobs:
           )
           pnpm exec prettier --write "${files[@]}"
           git diff --exit-code -- "${files[@]}"
+      - name: Validate packaged React screens with synthetic records
+        run: |
+          node apps/android-app/runtime/build.mjs
+          pnpm exec playwright install --with-deps chromium
+          node apps/android-app/runtime/check.mjs
+          node apps/android-app/runtime/check-workspace.mjs
