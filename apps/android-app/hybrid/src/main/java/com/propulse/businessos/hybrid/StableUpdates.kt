@@ -111,7 +111,8 @@ private fun PackageInfo.currentSigner(): String? {
     return MessageDigest.getInstance("SHA-256").digest(bytes).updateHex()
 }
 
-internal class StableUpdates(private val activity: ComponentActivity, private val scope: CoroutineScope) {
+internal class StableUpdates(private val activity: ComponentActivity, private val scope: CoroutineScope,
+                             private val onStateChanged: () -> Unit = {}) {
     private val prefs = activity.getSharedPreferences("app-updates", Context.MODE_PRIVATE)
     private val manager = activity.packageManager
     @Suppress("DEPRECATION")
@@ -122,7 +123,11 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
     private val original get() = activity.packageName == ORIGINAL
     private val title get() = if(original) "Business OS" else "Business OS Stable"
     val supported get() = original || activity.packageName == PACKAGE
-    val label get() = "Check for updates · " + installed.versionName
+    val currentVersion get() = installed.versionName.orEmpty()
+    val label get() = "Check for updates · " + currentVersion
+    var latestVersion: String? = null
+        private set
+    val inProgress get() = busy
     private var busy = false
     private var lastAttempt = 0L
     private var awaitingPermission: Pair<StableRelease, File>? = null
@@ -163,6 +168,8 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
                     StableRelease.parse(JSONObject(buffer.toString("UTF-8")))
                 }
             }
+            latestVersion=release?.takeIf { it.code > PackageInfoCompat.getLongVersionCode(installed) }?.version
+            onStateChanged()
             if (!available() || (!manual && (!activity.hasWindowFocus() || !SavedWebsite.connected(activity)))) return@runTask
             if (release == null || release.code <= PackageInfoCompat.getLongVersionCode(installed)) {
                 prefs.edit().putLong("lastCheck", now).apply()
@@ -220,6 +227,7 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
     private fun runTask(report: Boolean, block: suspend () -> Unit) {
         if (busy) return
         busy = true
+        onStateChanged()
         scope.launch {
             try {
                 block()
@@ -229,6 +237,7 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
                 if (report && available()) notice("Could not verify the update. Your app is unchanged. Try again later.")
             } finally {
                 busy = false
+                onStateChanged()
             }
         }
     }

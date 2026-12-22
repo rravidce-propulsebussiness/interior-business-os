@@ -521,11 +521,12 @@ internal object SavedWebsite {
         response.data.close()
         active(c,scope)
     }.getOrDefault(false)
-    // Only a launcher reopen can use a recent root from this exact login.
-    // Keep reloads, deep links, detail pages and every API request live.
-    fun launch(c:Context, u:Uri):WebResourceResponse? = runCatching {
+    // Fresh, account-bound section roots only. Keep reloads, deep links,
+    // detail pages and every API request live.
+    fun launch(c:Context, u:Uri, menuNavigation:Boolean=false):WebResourceResponse? = runCatching {
         if (!connected(c) || !page(c,u) || u.encodedQuery != null || u.fragment != null ||
-            u.encodedPath != DashboardResume.section(c)) return null
+            (if(menuNavigation) !DashboardResume.fastSection(u.encodedPath)
+             else u.encodedPath != DashboardResume.section(c))) return null
         val scope = ChatFiles.scope(c)
         val session = LocalWork.session(c)
         if (!active(c,scope) || session.isEmpty()) return null

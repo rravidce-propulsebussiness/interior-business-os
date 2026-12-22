@@ -1,6 +1,7 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
+import { useEffect } from 'react';
 import {
   useRealtimeRefresh,
   type RealtimeTable,
@@ -47,6 +48,19 @@ export function LiveWorkspace({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  useEffect(() => {
+    const phone = window as Window & {
+      BusinessSyncSettings?: unknown;
+      __businessRefreshRoute?: () => void;
+    };
+    if (!phone.BusinessSyncSettings) return;
+    const refresh = () => router.refresh();
+    phone.__businessRefreshRoute = refresh;
+    return () => {
+      if (phone.__businessRefreshRoute === refresh)
+        delete phone.__businessRefreshRoute;
+    };
+  }, [router]);
   const tables = workspaceRealtimeTables(
     pathname ?? '',
     organizationId,

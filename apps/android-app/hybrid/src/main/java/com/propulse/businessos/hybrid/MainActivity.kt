@@ -230,6 +230,7 @@ class MainActivity : ComponentActivity() {
                     when(message.data){
                         "open" -> syncSettings()
                         "status" -> publishSyncState()
+                        "updates" -> if(updates.supported) updates.check(true)
                         "print" -> if(OfflineRoutes.printable(page.path.orEmpty())) {
                             printPage=web.url
                             val printer=getSystemService(android.print.PrintManager::class.java)
@@ -311,6 +312,10 @@ class MainActivity : ComponentActivity() {
                     request.method == "GET" && !request.isRedirect && !request.hasGesture()) {
                     SavedWebsite.launch(applicationContext,request.url)?.let { return it }
                 }
+                if (request.isForMainFrame && request.method == "GET" && !request.isRedirect &&
+                    request.hasGesture() && savedRecoveryUrl != request.url.toString()) {
+                    SavedWebsite.launch(applicationContext,request.url,menuNavigation=true)?.let { return it }
+                }
                 return SavedWebsite.intercept(applicationContext,request,agent, savedRecoveryUrl == request.url.toString())
             }
 
@@ -333,6 +338,8 @@ class MainActivity : ComponentActivity() {
             }
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
                 refreshAfterResume=null
+                failedUrl=null
+                retryGet=false
                 if (savedRecoveryUrl != url) savedRecoveryUrl = null
                 // A permission result from a previous page cannot answer a call.
                 callPermissionReply = null
@@ -359,8 +366,10 @@ class MainActivity : ComponentActivity() {
                         web.evaluateJavascript("window.__businessNetwork?.("+SavedWebsite.connected(this@MainActivity)+")",null)
                         syncVisiblePage(false)
                     }
-                    SavedWebsite.visit(applicationContext,page,agent)
-                    web.post { prepareSync() }
+                    if(errorPanel.visibility!=View.VISIBLE){
+                        SavedWebsite.visit(applicationContext,page,agent)
+                        web.post { prepareSync() }
+                    }
                 }
                 // Recovery is for this one failed document only. A later
                 // refresh must be able to request the current server page.
@@ -371,32 +380,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
             override fun onReceivedHttpError(view:WebView,request:WebResourceRequest,response:android.webkit.WebResourceResponse) {
-                if(request.isForMainFrame && response.statusCode==503 && PhoneSync.paused(this@MainActivity)){
-                    retryGet=request.method=="GET"
-                    showPageRecovery(request.url)
+                if(request.isForMainFrame && trusted(request.url)){
+                    // Do not substitute saved records for an authentication or permission failure.
+                    recoverMainPage(request, response.statusCode in setOf(500,502,503,504))
                 }
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame && trusted(request.url)) {
-                    failedUrl = request.url.toString()
-                    retryGet = request.method=="GET"
-                    progress.visibility = View.GONE
-                    if (retryGet && dashboard(request.url) && savedRecoveryUrl != failedUrl) {
-                        val address = failedUrl
-                        LocalWork.io.execute {
-                            val available = SavedWebsite.hasPage(applicationContext, request.url)
-                            runOnUiThread {
-                                if (!isDestroyed && !isFinishing && failedUrl == address && web.url == address) {
-                                    if (available) {
-                                        savedRecoveryUrl = address
-                                        web.loadUrl(checkNotNull(address))
-                                    } else if(!SavedWebsite.connected(this@MainActivity)) {
-                                        showPageRecovery(request.url)
-                                    } else errorPanel.visibility = View.VISIBLE
-                                }
-                            }
-                        }
-                    } else errorPanel.visibility = View.VISIBLE
+                    recoverMainPage(request, error.errorCode in setOf(
+                        ERROR_HOST_LOOKUP, ERROR_CONNECT, ERROR_IO, ERROR_TIMEOUT))
                 }
             }
         }
@@ -839,12 +831,21 @@ class MainActivity : ComponentActivity() {
     }
     private val draftPrint by lazy { DraftPrint(this) }
     private var identifying=false
-    private val updates by lazy { StableUpdates(this, nativeGoogleScope) }
+    private val updates by lazy { StableUpdates(this, nativeGoogleScope) { publishUpdateState() } }
     private var settingsOpen=false
+    private fun publishUpdateState(){
+        if(!::web.isInitialized || isFinishing || isDestroyed)return
+        val page=Uri.parse(web.url.orEmpty())
+        if(!trusted(page)||!dashboard(page)||!updates.supported)return
+        web.evaluateJavascript("window.__businessUpdate?.("+
+            JSONObject.quote(updates.currentVersion)+","+
+            JSONObject.quote(updates.latestVersion.orEmpty())+","+updates.inProgress+")",null)
+    }
     private fun publishSyncState(){
         val page=Uri.parse(web.url.orEmpty())
         if(!trusted(page)||!dashboard(page))return
         web.evaluateJavascript("window.__businessSync?.("+PhoneSync.enabled(this)+","+SavedWebsite.connected(this)+")",null)
+        publishUpdateState()
     }
     private fun prepareSync(explicit:Boolean=false){
         if(isDestroyed || isFinishing || identifying)return
@@ -928,6 +929,13 @@ class MainActivity : ComponentActivity() {
                     setOnClickListener { updates.check(true) }
                 })
             }
+            addView(android.widget.Button(this@MainActivity).apply {
+                text = "Incoming call settings"
+                isAllCaps = false
+                setOnClickListener {
+                    if(CallNotificationSettings.open(this@MainActivity)) notificationSettingsPage=web.url
+                }
+            })
             addView(android.widget.Button(this@MainActivity).apply {
                 text = "WhatsApp message notifications"
                 isAllCaps = false
@@ -1130,22 +1138,13 @@ class MainActivity : ComponentActivity() {
         if (!trusted(page) || !dashboard(page) || errorPanel.visibility == View.VISIBLE) return
         val prefs = getSharedPreferences("call_permission_onboarding", MODE_PRIVATE)
         if (prefs.getBoolean("shown_v1", false)) return
+        if(notificationPermissionReply!=null || settingsOpen || !hasWindowFocus())return
         prefs.edit().putBoolean("shown_v1", true).apply()
-        AlertDialog.Builder(this)
-            .setTitle("Enable Business OS alerts")
-            .setMessage("Allow notifications for new leads, WhatsApp calls and messages. Android may also require a separate full-screen call setting for your lock screen.")
-            .setPositiveButton("Continue") { _, _ ->
-                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                    if (notificationPermissionReply == null) {
-                        notificationPermissionReply = { granted ->
-                            if (granted) offerFullScreenCallSetting()
-                        }
-                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
-                    }
-                } else offerFullScreenCallSetting()
-            }
-            .setNegativeButton("Not now", null)
-            .show()
+        // Sync was enabled by the user. Let Android show its runtime dialog directly.
+        if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+            notificationPermissionReply={ granted -> if(granted) offerFullScreenCallSetting() }
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),NOTIFICATION_REQUEST)
+        }else offerFullScreenCallSetting()
     }
 
     private fun offerFullScreenCallSetting() {
@@ -1153,18 +1152,28 @@ class MainActivity : ComponentActivity() {
             !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
         val page = Uri.parse(web.url.orEmpty())
         if (!trusted(page) || !dashboard(page)) return
-        if (Build.VERSION.SDK_INT >= 34 && !CallNotificationSettings.status(this).fullScreenAllowed) {
-            AlertDialog.Builder(this)
-                .setTitle("Allow full-screen incoming calls")
-                .setMessage("Android requires a separate switch to display incoming Business OS calls over the lock screen. Turn on Allow full-screen notifications for Business OS in the next Settings screen.")
-                .setPositiveButton("Open Android settings") { _, _ ->
-                    if (CallNotificationSettings.open(this))
-                        notificationSettingsPage = page.toString()
-                }
-                .setNegativeButton("Not now", null)
-                .show()
-        }
+        // Android 14+ full-screen access is a user-controlled system setting.
+        // Open it from Incoming call settings, not a duplicate permission dialog.
         web.evaluateJavascript("window.dispatchEvent(new Event('android-call-setup-completed'));", null)
+    }
+
+    private fun recoverMainPage(request:WebResourceRequest, allowSaved:Boolean) {
+        val address=request.url.toString()
+        if(failedUrl==address && errorPanel.visibility==View.VISIBLE)return
+        retryGet=allowSaved && request.method=="GET"
+        progress.visibility=View.GONE
+        showPageRecovery(request.url)
+        if(!retryGet || !dashboard(request.url) || savedRecoveryUrl==address)return
+        LocalWork.io.execute {
+            val available=SavedWebsite.hasPage(applicationContext,request.url)
+            runOnUiThread {
+                if(available && !isDestroyed && !isFinishing && failedUrl==address &&
+                    web.url==address && errorPanel.visibility==View.VISIBLE){
+                    savedRecoveryUrl=address
+                    web.loadUrl(address)
+                }
+            }
+        }
     }
 
     private fun showPageRecovery(page:Uri) {

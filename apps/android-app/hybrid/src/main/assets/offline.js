@@ -36,11 +36,39 @@
     };
     // Before the native handshake, never let navigator.onLine release an outbox.
     validated = false;
+    let updateVersion = '',
+      availableVersion = '',
+      updating = false;
+    const paintUpdates = (root, path) => {
+      if (!updateVersion) return;
+      let button = document.getElementById('business-app-updates');
+      if (!root || (path !== '/dashboard/settings' && !availableVersion)) {
+        button?.remove();
+        return;
+      }
+      if (!button) {
+        button = document.createElement('button');
+        button.type = 'button';
+        button.id = 'business-app-updates';
+        button.style.cssText =
+          'display:block;margin:12px;padding:12px 18px;border:1px solid #88352b;background:#88352b;color:white;border-radius:12px;font-weight:600';
+        root.prepend(button);
+      }
+      const label = updating
+        ? 'Checking / downloading update…'
+        : availableVersion
+          ? 'Update available · ' + availableVersion
+          : 'App updates · ' + updateVersion;
+      if (button.textContent !== label) button.textContent = label;
+      button.disabled = updating;
+      button.onclick = () => settings.postMessage('updates');
+    };
     const paint = () => {
       const path = location.pathname.replace(/\/$/, '');
       const root = document.querySelector(
         'main.us-shell, main#main-content, main',
       );
+      paintUpdates(root, path);
       const action =
         path === '/dashboard/settings'
           ? 'open'
@@ -72,6 +100,12 @@
             : 'Sync · Off';
       if (button.textContent !== label) button.textContent = label;
       button.onclick = () => settings.postMessage(action);
+    };
+    window.__businessUpdate = (current, latest, busy) => {
+      updateVersion = typeof current === 'string' ? current : '';
+      availableVersion = typeof latest === 'string' ? latest : '';
+      updating = busy === true;
+      paint();
     };
     window.__businessSync = (value, connected) => {
       enabled = value === true;
@@ -143,9 +177,9 @@
       )
     )
       return;
-    window.__businessRefresh(url);
+    window.__businessRefresh(url, true);
   };
-  window.__businessRefresh = (url) => {
+  window.__businessRefresh = (url, deployment = false) => {
     if (applying) return;
     if (
       !online() ||
@@ -160,6 +194,11 @@
       )
     )
       return;
+    // Ordinary synced data should not reload the document.
+    if (!deployment && typeof window.__businessRefreshRoute === 'function') {
+      window.__businessRefreshRoute();
+      return;
+    }
     applying = true;
     location.reload();
   };

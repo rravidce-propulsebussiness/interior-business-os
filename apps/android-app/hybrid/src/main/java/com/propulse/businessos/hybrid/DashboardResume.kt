@@ -10,6 +10,8 @@ internal object DashboardResume {
         "/dashboard/crm/leads", "/dashboard/quotations", "/dashboard/company/team", "/dashboard/notifications",
         "/dashboard/execution/boq", "/dashboard/execution/cutlist", "/dashboard/operations")
 
+    fun fastSection(path: String?) = path == HOME || path == "/dashboard/settings" || path in sections
+
     private fun preferences(c: Context) = c.getSharedPreferences("workspace_resume", Context.MODE_PRIVATE)
 
     fun remember(c: Context, path: String) {
