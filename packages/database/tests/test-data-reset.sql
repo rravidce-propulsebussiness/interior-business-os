@@ -31,6 +31,21 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.project_live_updates WHERE organization_id=org) THEN
     RAISE EXCEPTION 'FAIL: project refresh signal fixture missing'; END IF;
 
+  -- A completed private receipt is immutable during ordinary use but remains
+  -- part of its project's explicitly confirmed owner-only test-data reset.
+  -- This is a trusted reset fixture, not a manufactured business acceptance.
+  INSERT INTO private.project_stage_item_schedule_receipts(
+    organization_id,actor_id,submission_id,project_id,request,receipt,completed_at)
+  SELECT org,'11111111-1111-4111-8111-111111111111',
+    'f1111111-1111-4111-8111-111111111111',p.id,
+    jsonb_build_object('organization_id',org,'project_id',p.id,
+      'stage_id','f2222222-2222-4222-8222-222222222222','kind','work','index',0,
+      'title','Reset receipt fixture only','planned_start',current_date,
+      'planned_finish',current_date,'note','Reset fixture only','expected_version',0),
+    '{"saved":true,"version":1}'::jsonb,now()
+  FROM public.projects p WHERE p.organization_id=org ORDER BY p.id LIMIT 1;
+  IF NOT FOUND THEN RAISE EXCEPTION 'FAIL: reset receipt fixture missing'; END IF;
+
   -- GST compliance tables arrived after the original reset allowlist. Seed the
   -- tenant-owned tables so FK safety and cleanup remain covered permanently.
   INSERT INTO private.gst_compliance_settings(
@@ -55,6 +70,9 @@ BEGIN
   preview:=public.owner_test_data_reset_preview(org);
   IF (preview->>'total')::bigint<1 THEN
     RAISE EXCEPTION 'FAIL: expected seeded operational test records'; END IF;
+  IF (preview->'counts'->>'private.project_stage_item_schedule_receipts')::bigint IS DISTINCT FROM 1 THEN
+    RAISE EXCEPTION 'FAIL: reset preview omitted the accepted planning receipt'; END IF;
+  RAISE NOTICE 'PASS: reset preview includes project schedule receipts';
   RAISE NOTICE 'PASS: demo Owner sees tenant-scoped deletion preview';
 
   BEGIN
@@ -84,6 +102,9 @@ BEGIN
     RAISE EXCEPTION 'FAIL: transactional reset left operational data behind'; END IF;
   IF EXISTS (SELECT 1 FROM public.project_live_updates WHERE organization_id=org) THEN
     RAISE EXCEPTION 'FAIL: reset left project refresh signals behind'; END IF;
+  IF EXISTS (SELECT 1 FROM private.project_stage_item_schedule_receipts WHERE organization_id=org) THEN
+    RAISE EXCEPTION 'FAIL: reset left project schedule receipts behind'; END IF;
+  RAISE NOTICE 'PASS: confirmed owner reset clears its project schedule receipts';
   IF EXISTS (SELECT 1 FROM public.lead_activities WHERE organization_id=org) THEN
     RAISE EXCEPTION 'FAIL: reset left lead activity history behind'; END IF;
   IF EXISTS (SELECT 1 FROM private.gst_document_compliance WHERE organization_id=org)
