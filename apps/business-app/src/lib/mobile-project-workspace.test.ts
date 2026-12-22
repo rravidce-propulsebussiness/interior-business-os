@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as ProjectScheduleData from '../app/dashboard/projects/project-schedule-data';
 const mock = vi.hoisted(() => ({
   context: vi.fn(),
   workspace: vi.fn(),
@@ -19,9 +20,7 @@ vi.mock('../app/dashboard/projects/project-client-access-data', () => ({
 vi.mock(
   '../app/dashboard/projects/project-schedule-data',
   async (importOriginal) => ({
-    ...(await importOriginal<
-      typeof import('../app/dashboard/projects/project-schedule-data')
-    >()),
+    ...(await importOriginal<typeof ProjectScheduleData>()),
     loadProjectScheduleContext: mock.schedule,
   }),
 );
