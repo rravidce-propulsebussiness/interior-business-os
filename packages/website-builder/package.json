@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "acorn": "8.18.0",
-    "parse5": "8.0.0",
+    "parse5": "8.1.1",
     "postcss": "8.5.28",
     "zod": "4.6.6"
   }
