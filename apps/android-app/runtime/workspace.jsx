@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { remaining, showLock, watchAccess } from './lease.mjs';
 import { RegisterView, RecordView } from '@dash/operations/register-view';
 import { OrdersView } from '@dash/marketplace/orders/orders-view';
@@ -139,9 +140,11 @@ function Screen({
       return (
         <main className="pv2-page" id="main-content">
           <nav className="pv2-crumb" aria-label="Breadcrumb">
-            <a href="/dashboard/projects">Projects</a>
+            <Link href="/dashboard/projects">Projects</Link>
             <span>›</span>
-            <a href={'/dashboard/projects/' + p.project.id}>{p.project.name}</a>
+            <Link href={'/dashboard/projects/' + p.project.id}>
+              {p.project.name}
+            </Link>
             <span>›</span>
             <strong>{checks ? 'Checks' : 'Site reports'}</strong>
           </nav>
