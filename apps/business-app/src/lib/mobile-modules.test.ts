@@ -115,16 +115,19 @@ describe('APK module data', () => {
   });
   it('authorizes one exact milestone form module independently of the register', async () => {
     const id = '11111111-1111-4111-8111-111111111111';
-    const module = 'operation-workspaces:milestone_progress:' + id;
+    const moduleName = 'operation-workspaces:milestone_progress:' + id;
     mock.nav.mockReturnValue([{ href: '/dashboard/projects' }]);
     const props = {
       access: { action: 'milestone_progress', sourceId: id },
       details: [],
     };
     mock.operationDetail.mockResolvedValue(props);
-    const response = await request(module);
+    const response = await request(moduleName);
     expect(response.status).toBe(200);
-    expect((await response.json()).options).toMatchObject({ module, props });
+    expect((await response.json()).options).toMatchObject({
+      module: moduleName,
+      props,
+    });
     expect(mock.operationDetail).toHaveBeenCalledExactlyOnceWith(
       'user',
       'org',
@@ -132,19 +135,19 @@ describe('APK module data', () => {
       id,
     );
     mock.operationDetail.mockResolvedValue(null);
-    expect((await request(module)).status).toBe(403);
+    expect((await request(moduleName)).status).toBe(403);
     mock.operationDetail.mockClear();
     for (const invalid of [
       'operation-workspaces',
       'operation-workspaces:task_progress:' + id,
-      module + '&module=' + module,
-      module + '&project=' + id,
-      module + '&version=one&version=two',
+      moduleName + '&module=' + moduleName,
+      moduleName + '&project=' + id,
+      moduleName + '&version=one&version=two',
     ])
       expect((await request(invalid)).status).toBe(400);
     expect(mock.operationDetail).not.toHaveBeenCalled();
     mock.nav.mockReturnValue([]);
-    expect((await request(module)).status).toBe(403);
+    expect((await request(moduleName)).status).toBe(403);
     expect(mock.operationDetail).not.toHaveBeenCalled();
   });
   it('rechecks current membership after loading before granting or renewing a module', async () => {
