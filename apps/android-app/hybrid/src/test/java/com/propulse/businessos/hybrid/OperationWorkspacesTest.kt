@@ -29,13 +29,13 @@ class OperationWorkspacesTest {
         .put("choices",JSONObject()))))
     private fun row(id:String=this.id,status:String="in_progress")=JSONObject().put("id",id).put("project_id",project).put("version",3).put("status",status)
 
-    @Test fun onlyOneCanonicalActionAndPinnedQueryIdentityEnterTheRuntime() {
+    @Test fun onlyFixedCanonicalActionsAndPinnedQueryIdentityEnterTheRuntime() {
         for(query in listOf("id=$id","id=$id&project=$project","project=$project&id=$id"))
             assertEquals(OperationWorkspaces.PREFIX+id,ModuleRuntime.module(uri(query),true))
         for(query in listOf("","project=$project","id=$id&id=$other","id=$id&project=$project&project=$other",
             "id=$id&plan=$other","id=$id&predecessor=$other","%69d=$id","id=%31${id.substring(1)}","id=$id&","id=$id#old"))
             assertNull(OperationWorkspaces.module(uri(query)))
-        for(path in listOf("${OperationWorkspaces.PATH}/","/dashboard/operations/command/%6dilestone_progress","/dashboard/operations/command/task_progress"))
+        for(path in listOf("${OperationWorkspaces.PATH}/","/dashboard/operations/command/%6dilestone_progress","/dashboard/operations/command/unknown_action"))
             assertNull(OperationWorkspaces.module(Uri.parse("$path?id=$id")))
         assertTrue(OperationWorkspaces.permits(header(),uri("id=$id&project=$project"),owner))
         assertFalse(OperationWorkspaces.permits(header(),uri("id=$id&project=$other"),owner))

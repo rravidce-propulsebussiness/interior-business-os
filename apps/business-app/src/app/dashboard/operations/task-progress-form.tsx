@@ -99,7 +99,8 @@ function TaskProgressEditor({ id, version, status, progress, access }: Props) {
     <form
       className="flex max-w-xl flex-wrap items-end gap-3 rounded-md border p-3"
       data-task-progress-form
-      action={() => {
+      onSubmit={(event) => {
+        event.preventDefault();
         if (disabled || completionBlocked || cancelledAt100) return;
         start(async () => {
           if (draft.local) {
