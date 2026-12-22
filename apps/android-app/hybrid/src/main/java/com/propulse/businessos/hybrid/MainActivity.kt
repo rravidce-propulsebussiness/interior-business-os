@@ -60,6 +60,7 @@ import kotlin.coroutines.resume
  * origin from an intent, bypass TLS errors or grant arbitrary WebView permissions.
  */
 class MainActivity : ComponentActivity() {
+    @Volatile private var moduleLease: String? = null
     private lateinit var web: WebView
     private lateinit var progress: ProgressBar
     private lateinit var errorPanel: LinearLayout
@@ -240,6 +241,24 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            if (ModuleRuntime.enabled(this)) WebViewCompat.addWebMessageListener(web,"BusinessModules",setOf(origin.toString())) { _,message,source,main,reply ->
+                val current=Uri.parse(web.url.orEmpty())
+                val lease=moduleLease
+                if (main && trusted(source) && trusted(current) && dashboard(current) && lease!=null && lease==QuotationRuntime.key(applicationContext)) {
+                    val target=Uri.parse(message.data.orEmpty())
+                    val app=applicationContext
+                    LocalWork.io.execute {
+                        val result=runCatching {
+                            if (trusted(target) && dashboard(target)) ModuleRuntime.read(app,target,lease) else null
+                        }.getOrNull()
+                        val answer=JSONObject().put("url",target.toString()).put("options",result).toString()
+                        runOnUiThread {
+                            if (!isDestroyed && lease==moduleLease && lease==QuotationRuntime.key(app) && web.url==current.toString())
+                                runCatching { reply.postMessage(answer) }
+                        }
+                    }
+                }
+            }
             WebViewCompat.addWebMessageListener(web,"BusinessEditorStore",setOf(origin.toString())) { _,message,source,main,reply ->
                 val current=Uri.parse(web.url.orEmpty())
                 if(main && trusted(source) && trusted(current) && dashboard(current)){
@@ -311,7 +330,16 @@ class MainActivity : ComponentActivity() {
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view:WebView,request:WebResourceRequest):android.webkit.WebResourceResponse? {
+                if (request.isForMainFrame) moduleLease=null
                 if (trusted(request.url) && request.method == "GET") {
+                    val app=applicationContext
+                    if (ModuleRuntime.enabled(app)) {
+                        val lease=QuotationRuntime.key(app)
+                        runCatching { ModuleRuntime.serve(app,request.url,request.isForMainFrame) }.getOrNull()?.let {
+                            if (request.isForMainFrame) moduleLease=lease
+                            return it
+                        }
+                    }
                     QuotationRuntime.serve(applicationContext,request.url,request.isForMainFrame)?.let { return it }
                 }
                 if (request.isForMainFrame && launchPage.getAndSet(null) == request.url.toString() &&
@@ -359,7 +387,7 @@ class MainActivity : ComponentActivity() {
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                 rememberPage(url)
                 val page=Uri.parse(url)
-                if(trusted(page)&&dashboard(page)&&page.path!=QuotationRuntime.PATH)SavedWebsite.visit(applicationContext,page,agent)
+                if(trusted(page)&&dashboard(page)&&moduleLease==null&&page.path!=QuotationRuntime.PATH)SavedWebsite.visit(applicationContext,page,agent)
             }
             override fun onPageFinished(view: WebView, url: String) {
                 rememberPage(url)
@@ -367,9 +395,13 @@ class MainActivity : ComponentActivity() {
                 CookieManager.getInstance().flush()
                 val page=Uri.parse(url)
                 if(trusted(page)&&dashboard(page)){
-                    DocumentSync.visible = page.path != QuotationRuntime.PATH
+                    DocumentSync.visible = moduleLease==null && page.path != QuotationRuntime.PATH
                     if (page.path == QuotationRuntime.PATH) return
                     if(!early)web.evaluateJavascript(script,null)
+                    if(moduleLease!=null) {
+                        syncVisiblePage(false)
+                        return
+                    }
                     if(errorPanel.visibility!=View.VISIBLE){
                         web.evaluateJavascript("window.__businessNetwork?.("+SavedWebsite.connected(this@MainActivity)+")",null)
                         syncVisiblePage(false)
@@ -1025,7 +1057,7 @@ class MainActivity : ComponentActivity() {
         val page=Uri.parse(web.url.orEmpty())
         if(!trusted(page)||!dashboard(page))return
         if (!settingsOpen && SavedWebsite.connected(this)) updates.check(false)
-        if (page.path == QuotationRuntime.PATH) {
+        if (moduleLease!=null || page.path == QuotationRuntime.PATH) {
             HybridSync.refresh(applicationContext, Uri.parse(origin.toString()+"/dashboard"), web.settings.userAgentString, reconnect)
             return
         }
@@ -1119,7 +1151,7 @@ class MainActivity : ComponentActivity() {
     private var printPage:String?=null
     override fun onResume() {
         super.onResume()
-        DocumentSync.visible= !::web.isInitialized || Uri.parse(web.url.orEmpty()).path != QuotationRuntime.PATH
+        DocumentSync.visible= !::web.isInitialized || moduleLease==null && Uri.parse(web.url.orEmpty()).path != QuotationRuntime.PATH
         if (::web.isInitialized) web.post {
             offerFirstRunCallSetup()
             updates.resumed()
@@ -1247,7 +1279,7 @@ class MainActivity : ComponentActivity() {
         if(request.optString("action")=="outbox"){
             val line=request.optString("connectionId")
             val to=request.optString("waId")
-            if(scope.length!=73 || !line.matches(Regex("[0-9a-fA-F-]{36}")) || !to.matches(Regex("[1-9][0-9]{7,14}"))) {
+            if(!ChatAccess.allowed(applicationContext,scope,line) || !line.matches(Regex("[0-9a-fA-F-]{36}")) || !to.matches(Regex("[1-9][0-9]{7,14}"))) {
                 reply.postMessage(JSONObject().put("id",id).put("rows",org.json.JSONArray()).toString())
                 return
             }
@@ -1283,6 +1315,7 @@ class MainActivity : ComponentActivity() {
                 require(raw.length<=30000 && scope.length==73 && scope==ChatFiles.scope(applicationContext))
                 val payload=request.getJSONObject("payload")
                 val line=payload.getString("connectionId")
+                require(ChatAccess.allowed(applicationContext,scope,line))
                 val number=payload.getString("to").removePrefix("+")
                 val body=payload.getString("body").trim()
                 require(payload.optString("messageType")=="text" && number.matches(Regex("[1-9][0-9]{7,14}")) && body.length in 1..4096)
@@ -1342,12 +1375,17 @@ class MainActivity : ComponentActivity() {
                 return
             }
             val connection = request.optString("scope").takeLast(36)
+            val owner = ChatFiles.scope(applicationContext)
+            if (!ChatAccess.matches(owner,request.optString("scope")) || !ChatAccess.allowed(applicationContext,owner,connection)) {
+                respond(JSONObject())
+                return
+            }
             if (action == "inbox_save" && connection.matches(Regex("[a-fA-F0-9-]{36}")))
                 resumePrefs.edit().putString("connection", connection).apply()
             InboxPreview.access(applicationContext, action.substringBefore('_') + ":" + request.optString("scope"),
                 if (action.endsWith("_save")) request.optJSONObject("preview")?.toString() ?: "{}" else null) { result ->
                 runOnUiThread {
-                    if (!isDestroyed && web.url == page.toString()) respond(result)
+                    if (!isDestroyed && web.url == page.toString()) respond(if(ChatAccess.allowed(applicationContext,owner,connection)) result else JSONObject())
                 }
             }
             return

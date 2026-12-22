@@ -1,12 +1,22 @@
+import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 const dir = fileURLToPath(new URL('.', import.meta.url));
 const app = path.resolve(dir, '../../business-app');
+const appRequire = createRequire(path.join(app, 'package.json'));
+const tailwind = appRequire('@tailwindcss/postcss');
+const postcss = createRequire(appRequire.resolve('@tailwindcss/postcss'))(
+  'postcss',
+);
 const result = await build({
   absWorkingDir: dir,
-  entryPoints: ['studio.jsx'],
+  alias: {
+    '@dash': path.join(app, 'src/app/dashboard'),
+    '@': path.join(app, 'src'),
+  },
+  entryPoints: ['studio.jsx', 'workspace.jsx'],
   outdir: '../hybrid/build/generated/runtime/studio',
   platform: 'browser',
   target: 'chrome100',
@@ -28,6 +38,24 @@ const result = await build({
           },
           () => ({ path: path.join(dir, 'navigation.jsx') }),
         );
+        b.onResolve(
+          {
+            filter:
+              /(^|\/)([a-z-]+-)?actions$|quick-add-action$|realtime-refresh$/,
+          },
+          () => ({ path: path.join(dir, 'server-actions.js') }),
+        );
+        b.onLoad({ filter: /\/globals\.css$/ }, async ({ path: file }) => {
+          const result = await postcss([tailwind({ base: app })]).process(
+            await readFile(file, 'utf8'),
+            { from: file },
+          );
+          return {
+            loader: 'css',
+            resolveDir: path.dirname(file),
+            contents: result.css,
+          };
+        });
         b.onLoad(
           { filter: /\/(clean-create|studio)\.css$/ },
           async ({ path: file }) => ({

@@ -5,7 +5,7 @@ const source = (relative: string) =>
   readFileSync(new URL(relative, import.meta.url), 'utf8');
 
 describe('BOQ project selection and save invariants', () => {
-  const page = source('./boq/page.tsx');
+  const page = source('./boq/workspace-data.ts');
   const editor = source('./boq-workspace.tsx');
   const createStep = source('./boq-create-step.tsx');
   const save = source('./boq-actions.ts');
@@ -21,7 +21,7 @@ describe('BOQ project selection and save invariants', () => {
     expect(page).toContain("'boq_effective_project_quotes'");
     expect(page).toContain('p_project_ids: projectIds');
     expect(page).toContain('projectsReadyForNewBoq(');
-    expect(page).toContain('newProjects={newProjects}');
+    expect(page).toContain('newProjects: newProjects');
     expect(page).not.toContain(")('quotation_final_choices'");
     expect(defaultFinalMigration).toContain('coalesce(pinned.id, newest.id)');
     expect(defaultFinalMigration).toContain(

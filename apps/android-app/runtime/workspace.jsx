@@ -1,0 +1,241 @@
+import { QuotationDirectory } from '@dash/quotations/directory';
+import '@dash/quotations/studio.css';
+import '@dash/../globals.css';
+import '@dash/dashboard-shared-theme.css';
+import { createRoot } from 'react-dom/client';
+import { OwnerShell } from '@dash/owner-shell';
+import { CompanyNavigationProvider } from '@dash/company-navigation-provider';
+import { CommandCentre } from '@dash/command-centre';
+import { LeadsWorkspace } from '@dash/crm/leads/workspace';
+import { PendingLeads } from '@dash/crm/leads/pending-leads';
+import { ProjectsDirectory } from '@dash/projects/project-v2-list';
+import { BoqWorkspace } from '@dash/execution/boq-workspace';
+import { InteriorBoqHome } from '@dash/execution/interior-boq-home';
+import { InteriorNewProject } from '@dash/execution/interior-new-project';
+import { InteriorProjectEditor } from '@dash/execution/interior-project-editor';
+import { InteriorCutlistSettings } from '@dash/execution/interior-cutlist-settings';
+import { SettingsHome } from '@dash/settings/settings-home';
+import { FinanceOverview } from '@dash/finance/overview';
+import { ReportOverview } from '@dash/reports/overview';
+import { WhatsAppHub } from '@dash/whatsapp/hub';
+import './base.css';
+import '@dash/whatsapp/whatsapp-inbox.css';
+import '@dash/whatsapp/call-view.css';
+import '@dash/crm/leads/leads.css';
+import '@dash/crm/leads/lead-category.css';
+import '@dash/crm/leads/leads-premium.css';
+import '@dash/crm/leads/leads-activity.css';
+import '@dash/projects/project-v2.css';
+import '@dash/execution/execution-premium.css';
+import '@dash/execution/boq-stage-builder.css';
+import '@dash/execution/boq-labour.css';
+import '@dash/execution/boq-register-landing.css';
+import '@dash/execution/boq-final-floor-pricing.css';
+import '@dash/execution/boq-create-step.css';
+import '@dash/execution/boq-structural-concrete-card.css';
+import '@dash/execution/boq-wizard-flow.css';
+import '@dash/execution/boq-compact-fixes.css';
+import '@dash/execution/interior-cutlist.css';
+import '@dash/execution/interior-boq-home.css';
+import '@dash/execution/interior-hub.css';
+import '@dash/finance/finance-home.css';
+import '@dash/reports/reports-home.css';
+import '@dash/settings/settings.css';
+const root = document.getElementById('workspace');
+const initial = JSON.parse(document.getElementById('options').textContent);
+window.__businessRefreshRoute = () =>
+  window.dispatchEvent(new Event('business-inbox-refresh'));
+if (initial.module !== 'whatsapp') window.businessPhoneOffline = () => true;
+function Screen({ data: { module: name, props: p, verified }, path }) {
+  switch (name) {
+    case 'quotations':
+      return (
+        <div className="qs-layout qs-unified-workspace">
+          <main className="qs-main" id="main-content" tabIndex={-1}>
+            <QuotationDirectory {...p} />
+          </main>
+        </div>
+      );
+    case 'dashboard':
+      return <CommandCentre {...p} />;
+    case 'leads':
+      return (
+        <>
+          <PendingLeads owner={root.dataset.editorOwner} />
+          <LeadsWorkspace
+            {...p}
+            asOf={new Date(verified).toISOString()}
+            activityPanel={null}
+          />
+        </>
+      );
+    case 'projects':
+      return <ProjectsDirectory {...p} />;
+    case 'boq':
+      return (
+        <div className="execution-workspace">
+          <BoqWorkspace
+            {...p}
+            initialMode={path.endsWith('/new') ? 'new' : p.initialMode}
+          />
+        </div>
+      );
+    case 'cutlist': {
+      const [id, tool] = path.split('/').slice(4);
+      const project = p.projects.find((x) => x.id === id);
+      return (
+        <div className="execution-workspace">
+          {id === 'new' && p.canCreate ? (
+            <InteriorNewProject
+              choices={p.choices}
+              defaults={p.defaults}
+              initialChoice=""
+            />
+          ) : id === 'settings' ? (
+            <InteriorCutlistSettings
+              initialOptions={p.defaults}
+              canEdit={p.canEdit}
+            />
+          ) : project ? (
+            <InteriorProjectEditor
+              project={project}
+              choices={p.choices}
+              companyDefaults={p.defaults}
+              org={p.org}
+              canEdit={p.canEdit}
+              tool={tool}
+            />
+          ) : (
+            <InteriorBoqHome {...p} />
+          )}
+        </div>
+      );
+    }
+    case 'settings':
+      return (
+        <main id="main-content" className="us-shell">
+          <SettingsHome {...p} />
+        </main>
+      );
+    case 'finance':
+    case 'expenses':
+      return <FinanceOverview {...p} />;
+    case 'reports':
+      return <ReportOverview {...p} canExport={false} />;
+    case 'whatsapp':
+      return (
+        <main id="main-content" tabIndex={-1}>
+          <WhatsAppHub
+            {...p}
+            initialContactId=""
+            initialConnectionId=""
+            initialWaId=""
+            initialTab="inbox"
+            settingsPanel={null}
+          />
+        </main>
+      );
+  }
+}
+import { Activity } from 'react';
+import { flushSync } from 'react-dom';
+const app = createRoot(root);
+const pages = new Map();
+const scroll = new Map();
+let active = location.href;
+function render(url, data) {
+  scroll.set(active, window.scrollY);
+  active = url;
+  pages.delete(url);
+  pages.set(url, data);
+  // Keep recent forms mounted. Never retain a previous permission set on navigation.
+  for (const [key, old] of pages) {
+    if (pages.size > 5 || Date.now() - old.verified > 86400000) {
+      pages.delete(key);
+      scroll.delete(key);
+    }
+  }
+  const { shell } = data;
+  flushSync(() =>
+    app.render(
+      <CompanyNavigationProvider navigation={shell.navigation}>
+        <OwnerShell {...shell}>
+          {[...pages].map(([key, value]) => (
+            <Activity key={key} mode={key === active ? 'visible' : 'hidden'}>
+              <Screen data={value} path={new URL(key).pathname} />
+            </Activity>
+          ))}
+        </OwnerShell>
+      </CompanyNavigationProvider>,
+    ),
+  );
+  window.scrollTo(0, scroll.get(active) || 0);
+}
+render(active, initial);
+const bridge = window.BusinessModules;
+if (bridge && initial.module !== 'whatsapp') {
+  history.scrollRestoration = 'manual';
+  let waiting;
+  function navigate(url, pop) {
+    clearTimeout(waiting?.timer);
+    const fallback = () => {
+      waiting = null;
+      if (pop) location.reload();
+      else location.assign(url);
+    };
+    waiting = { url, pop, fallback, timer: setTimeout(fallback, 3000) };
+    bridge.postMessage(url);
+  }
+  bridge.onmessage = (event) => {
+    const { url, options } = JSON.parse(event.data);
+    if (url !== waiting?.url) return;
+    clearTimeout(waiting.timer);
+    if (!options) return waiting.fallback();
+    if (!waiting.pop) history.pushState({}, '', url);
+    waiting = null;
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    render(url, options);
+  };
+  window.addEventListener(
+    'click',
+    (event) => {
+      const a = event.target.closest?.('a[href]');
+      if (
+        !a ||
+        event.defaultPrevented ||
+        event.button ||
+        event.ctrlKey ||
+        event.metaKey ||
+        a.target ||
+        a.hasAttribute('download')
+      )
+        return;
+      const url = new URL(a.href);
+      if (
+        url.origin === location.origin &&
+        url.pathname === '/dashboard/quotations/new' &&
+        !url.search &&
+        !url.hash
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        location.assign(
+          new URL('/dashboard/device-quotation', location.origin).href,
+        );
+        return;
+      }
+      if (
+        url.origin !== location.origin ||
+        url.hash ||
+        !/^\/dashboard(?:\/|$)/.test(url.pathname) ||
+        url.pathname.startsWith('/dashboard/whatsapp')
+      )
+        return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      navigate(url.href, false);
+    },
+    true,
+  );
+  window.addEventListener('popstate', () => navigate(location.href, true));
+}

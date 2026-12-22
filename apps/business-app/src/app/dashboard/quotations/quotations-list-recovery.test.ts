@@ -1,7 +1,9 @@
 import { describe, it } from 'vitest';
 import { expectSource as expect } from '../source-test-expect';
 import { readFileSync } from 'node:fs';
-const page = readFileSync(new URL('./page.tsx', import.meta.url), 'utf8');
+const page = ['./page.tsx', './workspace-data.ts', './directory.tsx']
+  .map((f) => readFileSync(new URL(f, import.meta.url), 'utf8'))
+  .join('\n');
 
 describe('Quotations list gracefully handles optional metadata errors', () => {
   it('keeps core tenant-scoped authenticated search mandatory', () => {

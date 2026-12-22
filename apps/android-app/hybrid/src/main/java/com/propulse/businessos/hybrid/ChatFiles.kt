@@ -43,12 +43,12 @@ internal object ChatFiles {
         LocalWork.save(c,key,meta.put("removed",true))
     }
     fun image(c:Context,owner:String,line:String,id:String,range:String?=null):android.webkit.WebResourceResponse? = runCatching {
-        if(scope(c)!=owner || !listOf(line,id).all{it.matches(Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"))})return null
+        if(!ChatAccess.allowed(c,owner,line) || !listOf(line,id).all{it.matches(Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}"))})return null
         val key=key(owner,line,id)
         val meta=LocalWork.read(c,key)
         if(meta.optBoolean("removed"))return null
         val bytes=LocalWork.bytes(c,"data:$key")?:return null
-        PhoneImages.playback(meta.optString("mime"),bytes,range)?.takeIf{scope(c)==owner}
+        PhoneImages.playback(meta.optString("mime"),bytes,range)?.takeIf{ChatAccess.allowed(c,owner,line)}
     }.getOrNull()
 
     fun fetch(c:Context,owner:String,line:String,id:String,name:String,open:Boolean,done:(Result<Intent?>)->Unit){
@@ -56,7 +56,7 @@ internal object ChatFiles {
         if(!open && !pending.add(key))return
         worker.execute {
             val result=runCatching {
-                require(scope(c)==owner)
+                require(ChatAccess.allowed(c,owner,line))
                 var meta=LocalWork.read(c,key)
                 if(!open && (meta.optBoolean("removed")||meta.optBoolean("backed")))return@runCatching null
                 var bytes=if(open)LocalWork.bytes(c,"data:$key")else null
@@ -64,7 +64,7 @@ internal object ChatFiles {
                     if(!open && meta.has("mime"))return@runCatching null
                     if(!open && c.noBackupFilesDir.usableSpace<256L*1024*1024)return@runCatching null
                     val file=NativeCallApi(c,line).download(owner,id)
-                    require(scope(c)==owner)
+                    require(ChatAccess.allowed(c,owner,line))
                     LocalWork.saveBytes(c,"data:$key",file.bytes)
                     meta=JSONObject().put("mime",file.type).put("backed",file.backed)
                     LocalWork.save(c,key,meta)

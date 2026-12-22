@@ -55,6 +55,7 @@ internal object HybridSync {
                 ReplyPump.kick(app)
                 SavedWebsite.update(app, page, agent, ::current) { changed ->
                     runCatching { QuotationRuntime.refresh(app, ::current) }
+                    runCatching { ModuleRuntime.refresh(app, ::current) }
                     running.set(false)
                     done(changed)
                 }

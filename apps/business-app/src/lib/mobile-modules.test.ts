@@ -1,0 +1,139 @@
+vi.mock('../app/dashboard/quotations/workspace-data', () => ({
+  loadQuotations: vi.fn(),
+}));
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { GET } from '../app/api/mobile/modules/route';
+const mock = vi.hoisted(() => ({
+  nav: vi.fn(),
+  lead: vi.fn(),
+  auth: vi.fn(),
+  access: vi.fn(),
+}));
+vi.mock('@business-os/auth/server', () => ({
+  activeOrganization: mock.auth,
+  serverServices: async () => ({
+    client: {
+      auth: { getUser: async () => ({ data: { user: { id: 'user' } } }) },
+      from: () => ({
+        select: () => ({
+          eq: () => ({ single: async () => ({ data: { name: 'Company' } }) }),
+        }),
+      }),
+    },
+  }),
+}));
+vi.mock('@business-os/auth', () => ({ canAccess: () => false }));
+vi.mock('@/lib/whatsapp-cloud', () => ({
+  privateHeaders: { 'Cache-Control': 'private, no-store' },
+  validSameOrigin: (r: Request) =>
+    r.headers.get('origin') === 'https://local.test',
+  whatsappContext: mock.access,
+}));
+vi.mock('../app/dashboard/owner-workspace-navigation', () => ({
+  ownerWorkspaceNavigation: mock.nav,
+}));
+vi.mock('../app/dashboard/workspace-data', () => ({ loadDashboard: vi.fn() }));
+vi.mock('../app/dashboard/projects/workspace-data', () => ({
+  loadProjects: vi.fn(),
+}));
+vi.mock('../app/dashboard/crm/leads/workspace-data', () => ({
+  loadLeads: mock.lead,
+}));
+vi.mock('../app/dashboard/execution/boq/workspace-data', () => ({
+  loadBoq: vi.fn(),
+}));
+vi.mock('../app/dashboard/execution/cutlist/data', () => ({
+  interiorWorkspaceData: vi.fn(),
+}));
+vi.mock('../app/dashboard/settings/sections', () => ({
+  settingsSections: vi.fn(),
+}));
+vi.mock('../app/dashboard/finance/workspace-data', () => ({
+  loadFinanceOverview: vi.fn(),
+}));
+vi.mock('../app/dashboard/reports/workspace-data', () => ({
+  loadReportOverview: vi.fn(),
+}));
+function request(
+  name: string,
+  owner = 'user:org',
+  origin = 'https://local.test',
+) {
+  return GET(
+    new Request('https://local.test/api/mobile/modules?module=' + name, {
+      headers: { origin, 'X-Workspace-Scope': owner },
+    }),
+  );
+}
+describe('APK module data', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mock.auth.mockResolvedValue({ userId: 'user', organizationId: 'org' });
+    mock.nav.mockReturnValue([
+      { href: '/dashboard/crm/leads' },
+      { href: '/dashboard/whatsapp' },
+    ]);
+    mock.lead.mockResolvedValue({
+      shell: {},
+      props: { rows: [], asOf: 'today' },
+      s: { secret: 'internal' },
+    });
+  });
+  it('does not run loaders for a foreign company, foreign origin or revoked route', async () => {
+    expect((await request('leads', 'user:other')).status).toBe(403);
+    expect(
+      (await request('leads', 'user:org', 'https://other.test')).status,
+    ).toBe(403);
+    mock.nav.mockReturnValue([]);
+    expect((await request('leads')).status).toBe(403);
+    expect(mock.lead).not.toHaveBeenCalled();
+  });
+  it('refuses unsupported names including inherited keys', async () => {
+    expect((await request('constructor')).status).toBe(400);
+  });
+  it('only returns view data and suppresses unchanged payloads', async () => {
+    const first = await request('leads');
+    expect(first.headers.get('cache-control')).toContain('no-store');
+    const value = await first.json();
+    expect(value.options.props).toEqual({ rows: [] });
+    expect(JSON.stringify(value)).not.toContain('internal');
+    mock.lead.mockResolvedValue({
+      shell: {},
+      props: { rows: [], asOf: 'later' },
+    });
+    expect(
+      await (await request('leads&version=' + value.version)).json(),
+    ).toEqual({ mobileScope: 'user:org', version: value.version });
+  });
+  it('restricts employees to the assigned WhatsApp connection', async () => {
+    const lines = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+    };
+    lines.eq.mockImplementation((field: string) =>
+      field === 'id'
+        ? { data: [{ id: 'one', status: 'connected', token: 'private' }] }
+        : lines,
+    );
+    mock.access.mockResolvedValue({
+      userId: 'user',
+      organizationId: 'org',
+      access: { manager: false, line: 'one' },
+      client: { from: () => lines },
+    });
+    const result = await (await request('whatsapp')).json();
+    expect(lines.eq).toHaveBeenCalledWith('organization_id', 'org');
+    expect(lines.eq).toHaveBeenCalledWith('id', 'one');
+    expect(result.options.props.canManageAccounts).toBe(false);
+    expect(JSON.stringify(result)).not.toContain('private');
+  });
+  it('denies an unassigned phone line', async () => {
+    mock.access.mockResolvedValue({
+      userId: 'user',
+      organizationId: 'org',
+      access: { manager: false, line: null },
+    });
+    expect((await request('whatsapp')).status).toBe(403);
+  });
+});

@@ -1,0 +1,64 @@
+import { useEffect } from 'react';
+export function useRealtimeRefresh({ scope, refresh }) {
+  useEffect(() => {
+    if (!scope) return;
+    window.addEventListener('online', refresh);
+    window.addEventListener('business-inbox-refresh', refresh);
+    return () => {
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('business-inbox-refresh', refresh);
+    };
+  }, [scope, refresh]);
+}
+const unavailable = async () => ({
+  success: false,
+  ok: false,
+  saved: false,
+  status: 'error',
+  error: 'Open the connected workspace for this action.',
+  message: 'Open the connected workspace for this action.',
+});
+export {
+  unavailable as quotationCommand,
+  unavailable as markQuotationFinal,
+  unavailable as authorizeWhatsAppPdfAttachment,
+  unavailable as bulkUpdateLeads,
+  unavailable as changeLeadPriority,
+  unavailable as connectPropulseLeads,
+  unavailable as createQuickLead,
+  unavailable as createStudioQuotation,
+  unavailable as disconnectPropulseLeads,
+  unavailable as initializeCrmForImports,
+  unavailable as loadLeadBrochureAutomationData,
+  unavailable as logLeadUpdate,
+  unavailable as openOrCreateWonLeadProject,
+  unavailable as previewConstructionPackage,
+  unavailable as removeManualBoq,
+  unavailable as runCrmCommand,
+  unavailable as saveCustomBrandQuote,
+  unavailable as saveInteriorDefaults,
+  unavailable as saveInteriorProject,
+  unavailable as saveLeadBrochureAutomation,
+  unavailable as saveManualBoq,
+  unavailable as scheduleLeadActivity,
+  unavailable as scheduleLeadFollowUp,
+  unavailable as syncPropulseLeads,
+};
+export async function signOut() {
+  try {
+    const res = await fetch('/api/mobile/logout', {
+      method: 'POST',
+      headers: {
+        'X-Workspace-Scope':
+          document.getElementById('workspace').dataset.editorOwner,
+      },
+    });
+    if (res.ok && (await res.json()).signedOut === true) {
+      location.replace('/login');
+      return;
+    }
+  } catch {
+    /* Connection failed. Keep the session until confirmed. */
+  }
+  window.alert('Sign out was not confirmed. Reconnect and try again.');
+}

@@ -42,11 +42,11 @@ internal object QuotationRuntime {
         if (current()) LocalWork.save(c, storageKey, value.put("verified", System.currentTimeMillis()))
     }
 
-    private fun response(type: String, content: java.io.InputStream) =
+    fun response(type: String, content: java.io.InputStream, workspace:Boolean=false) =
         WebResourceResponse(type, "UTF-8", 200, "OK", mapOf(
             "Cache-Control" to "no-store",
             "X-Content-Type-Options" to "nosniff",
-            "Content-Security-Policy" to "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+            "Content-Security-Policy" to (if (workspace) "connect-src 'self'; media-src 'self' blob: data:; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" else "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         ), content)
 
     fun serve(c: Context, uri: Uri, main: Boolean): WebResourceResponse? {

@@ -9,7 +9,7 @@ const file = (name: string) =>
 describe('lead quotation preview and secure WhatsApp PDF sharing', () => {
   const preview = file('../crm/leads/lead-quote-preview.tsx');
   const workspace = file('../crm/leads/workspace.tsx');
-  const leadsPage = file('../crm/leads/page.tsx');
+  const leadsPage = file('../crm/leads/workspace-data.ts');
   const styles = file('../crm/leads/leads-premium.css');
   const share = file('./sharing-actions.ts');
 
@@ -56,7 +56,7 @@ describe('lead quotation preview and secure WhatsApp PDF sharing', () => {
 
   it('shows the share action only to permitted users on desktop and mobile', () => {
     expect(leadsPage).toContain(
-      "canShareQuote={s.allowed('quotation.share', 'quotation')}",
+      "canShareQuote: s.allowed('quotation.share', 'quotation')",
     );
     expect(workspace).toContain('canShareQuote: boolean;');
     expect(workspace.match(/canShare=\{canShareQuote\}/g)?.length).toBe(2);
@@ -70,7 +70,8 @@ describe('lead quotation preview and secure WhatsApp PDF sharing', () => {
 
 describe('consistent premium quotation document across previews and PDF routes', () => {
   const leadsPreview = file('../crm/leads/lead-quote-preview.tsx');
-  const quoteList = file('./page.tsx');
+  const quoteList =
+    file('./page.tsx') + file('./workspace-data.ts') + file('./directory.tsx');
   const quoteStudio = file('./studio-editor.tsx');
   const privatePreview = file('./[id]/preview/route.ts');
   const privatePdf = file('./[id]/pdf/route.ts');
@@ -450,7 +451,8 @@ describe('automatic CRN reuse from selected lead', () => {
 });
 
 describe('customer-grouped quotation list without Draft presentation', () => {
-  const list = file('./page.tsx');
+  const list =
+    file('./page.tsx') + file('./workspace-data.ts') + file('./directory.tsx');
   const css = file('./quotations-list.css');
 
   it('removes draft tabs, filters, badges and metrics while retaining editing permissions', () => {
@@ -502,7 +504,8 @@ describe('customer-grouped quotation list without Draft presentation', () => {
 });
 
 describe('latest quote per customer with expandable prior history', () => {
-  const page = file('./page.tsx');
+  const page =
+    file('./page.tsx') + file('./workspace-data.ts') + file('./directory.tsx');
   const css = file('./quotations-list.css');
 
   it('orders by newly created quotation date rather than revised snapshot date', () => {
@@ -540,7 +543,8 @@ describe('latest quote per customer with expandable prior history', () => {
 });
 
 describe('premium mobile quotation actions and matching workspace navigation', () => {
-  const page = file('./page.tsx');
+  const page =
+    file('./page.tsx') + file('./workspace-data.ts') + file('./directory.tsx');
   const mobile = file('./quotation-mobile-disclosures.tsx');
   const css = file('./quotations-list.css');
   const frame = file('./studio-frame.tsx');
@@ -693,7 +697,10 @@ describe('PDF attachment sharing and reliable file operations', () => {
   });
 
   it('opens the same premium HTML preview in Leads and the quotations list, keeping PDF output separate', () => {
-    const list = file('./page.tsx');
+    const list =
+      file('./page.tsx') +
+      file('./workspace-data.ts') +
+      file('./directory.tsx');
     const studio = file('./studio-editor.tsx');
     expect(list).toContain(
       "const preview = '/dashboard/quotations/' + row.id + '/preview'",
@@ -1051,7 +1058,8 @@ describe('mobile package library visual layout', () => {
 });
 
 describe('customer final quotation selection', () => {
-  const quotes = file('./page.tsx');
+  const quotes =
+    file('./page.tsx') + file('./workspace-data.ts') + file('./directory.tsx');
   const action = file('./final-quotation-actions.ts');
   const button = file('./quotation-final-button.tsx');
   const migration = file(
@@ -1185,7 +1193,7 @@ describe('Payment Settings keeps work-area entry textual and removes unrelated s
 });
 
 describe('Settings category dashboard keeps one canonical settings workspace', () => {
-  const page = file('../settings/page.tsx');
+  const page = file('../settings/page.tsx') + file('../settings/sections.ts');
   const cards = file('../settings/settings-home.tsx');
   const css = file('../settings/settings.css');
   it('opens the new card dashboard by default and preserves seven original detail tabs', () => {

@@ -1,0 +1,194 @@
+import { loadQuotations } from '../../../dashboard/quotations/workspace-data';
+import { createHash } from 'node:crypto';
+import { DomainError } from '@business-os/shared';
+import { canAccess } from '@business-os/auth';
+import { activeOrganization, serverServices } from '@business-os/auth/server';
+import {
+  privateHeaders as headers,
+  validSameOrigin,
+  whatsappContext,
+} from '@/lib/whatsapp-cloud';
+import { ownerWorkspaceNavigation } from '../../../dashboard/owner-workspace-navigation';
+import { loadDashboard } from '../../../dashboard/workspace-data';
+import { loadProjects } from '../../../dashboard/projects/workspace-data';
+import { loadLeads } from '../../../dashboard/crm/leads/workspace-data';
+import { loadBoq } from '../../../dashboard/execution/boq/workspace-data';
+import { interiorWorkspaceData } from '../../../dashboard/execution/cutlist/data';
+import { settingsSections } from '../../../dashboard/settings/sections';
+import { loadFinanceOverview } from '../../../dashboard/finance/workspace-data';
+import { loadReportOverview } from '../../../dashboard/reports/workspace-data';
+
+const routes = {
+  quotations: '/dashboard/quotations',
+  dashboard: '/dashboard',
+  leads: '/dashboard/crm/leads',
+  projects: '/dashboard/projects',
+  boq: '/dashboard/execution/boq',
+  cutlist: '/dashboard/execution/interior',
+  settings: '/dashboard/settings',
+  finance: '/dashboard/finance',
+  expenses: '/dashboard/finance',
+  reports: '/dashboard/reports',
+  whatsapp: '/dashboard/whatsapp',
+};
+export async function GET(request: Request) {
+  const deny = (status: number) => Response.json({}, { status, headers });
+  if (!validSameOrigin(request)) return deny(403);
+  const q = new URL(request.url).searchParams;
+  const name = q.get('module') as keyof typeof routes;
+  if (!Object.hasOwn(routes, name)) return deny(400);
+  try {
+    const context = await activeOrganization();
+    if (!context) return deny(403);
+    const { userId, organizationId } = context;
+    const mobileScope = userId + ':' + organizationId;
+    if (request.headers.get('X-Workspace-Scope') !== mobileScope)
+      return deny(403);
+    const navigation = ownerWorkspaceNavigation(context);
+    const currentHref = routes[name];
+    if (
+      !navigation.some(
+        (item) =>
+          item.href === currentHref ||
+          item.children?.some((child) => child.href === currentHref),
+      )
+    )
+      return deny(403);
+    const has = (permission: string, moduleKey?: string) =>
+      canAccess(context, {
+        organizationId,
+        permission,
+        ...(moduleKey ? { moduleKey } : {}),
+      });
+    const { client } = await serverServices();
+    const {
+      data: { user },
+    } = await client.auth.getUser();
+    if (!user || user.id !== userId) return deny(403);
+    const { data: company, error } = await client
+      .from('organizations')
+      .select('name')
+      .eq('id', organizationId)
+      .single();
+    if (error) return deny(503);
+    if (!company) return deny(403);
+    const requestData = { searchParams: Promise.resolve({}) };
+    const serialize = (props: object, specific: object = {}) => {
+      const shell = {
+        companyName: company.name,
+        accountLabel: user.email?.split('@')[0] || 'Account',
+        accountEmail: user.email ?? '',
+        planLabel: 'Business workspace',
+        search: '',
+        dashboardBrand: true,
+        ...specific,
+        navigation,
+        currentHref,
+        notificationsEnabled: false,
+      };
+      const options = { module: name, shell, props };
+      const version = createHash('sha256')
+        .update(JSON.stringify({ mobileScope, options }))
+        .digest('hex');
+      return Response.json(
+        {
+          mobileScope,
+          version,
+          ...(q.get('version') === version ? {} : { options }),
+        },
+        { headers },
+      );
+    };
+    switch (name) {
+      case 'quotations': {
+        const { organization, props } = await loadQuotations(requestData);
+        return serialize(
+          { organization, props },
+          {
+            searchAction: '/dashboard/quotations',
+            searchPlaceholder: 'Search quotations...',
+          },
+        );
+      }
+      case 'dashboard': {
+        const data = await loadDashboard(requestData);
+        return data ? serialize(data.props, data.shell) : deny(403);
+      }
+      case 'projects': {
+        const data = await loadProjects(requestData);
+        return serialize(data.props, data.shell);
+      }
+      case 'leads': {
+        const { props, shell } = await loadLeads(requestData);
+        return serialize({ ...props, asOf: undefined }, shell);
+      }
+      case 'boq': {
+        const { props } = await loadBoq(requestData);
+        return props.canViewCost ? serialize(props) : deny(403);
+      }
+      case 'cutlist': {
+        if (!has('lead.view', 'crm') || !has('project.view', 'projects'))
+          return deny(403);
+        return serialize(await interiorWorkspaceData());
+      }
+      case 'finance':
+      case 'expenses': {
+        const tab = name === 'expenses' ? 'expenses' : 'invoices';
+        const data = await loadFinanceOverview({
+          searchParams: Promise.resolve({ tab }),
+        });
+        return data.props?.tab === tab ? serialize(data.props) : deny(403);
+      }
+      case 'reports': {
+        const data = await loadReportOverview(requestData);
+        return data.props ? serialize(data.props) : deny(403);
+      }
+      case 'settings':
+        return has('organization.view')
+          ? serialize({ sections: settingsSections(has) })
+          : deny(403);
+      case 'whatsapp': {
+        const s = await whatsappContext('automation.view');
+        if (
+          s.userId !== userId ||
+          s.organizationId !== organizationId ||
+          (!s.access.manager && !s.access.line)
+        )
+          return deny(403);
+        let lines = s.client
+          .from('whatsapp_business_connections')
+          .select(
+            'id,business_name,verified_name,display_phone_number,phone_number_id,status',
+          )
+          .eq('organization_id', organizationId)
+          .eq('status', 'connected')
+          .order('created_at', { ascending: false });
+        if (!s.access.manager) lines = lines.eq('id', s.access.line!);
+        const { data, error } = await lines;
+        if (error) return deny(503);
+        if (!s.access.manager && !data?.length) return deny(403);
+        return serialize({
+          cacheScope: JSON.stringify([organizationId, userId]),
+          canManage: true,
+          canManageAccounts: s.access.manager,
+          connections: data.map((c) => ({
+            id: c.id,
+            name: c.business_name || c.verified_name || 'WhatsApp Business',
+            phone: c.display_phone_number || c.phone_number_id,
+            status: c.status,
+          })),
+        });
+      }
+    }
+  } catch (e) {
+    if (e instanceof DomainError && e.code === 'UNAUTHENTICATED')
+      return deny(401);
+    if (e instanceof DomainError && e.code === 'FORBIDDEN') return deny(403);
+    if (
+      e instanceof Error &&
+      /^(NEXT_REDIRECT|NEXT_HTTP_ERROR_FALLBACK)/.test(e.message)
+    )
+      return deny(403);
+    return deny(503);
+  }
+}

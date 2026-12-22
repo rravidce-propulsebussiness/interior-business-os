@@ -1,0 +1,112 @@
+package com.propulse.businessos.hybrid
+
+import android.content.Context
+import android.net.Uri
+import android.webkit.WebResourceResponse
+import org.json.JSONObject
+
+/** Validation builds only. Pages are shared React components, never cached HTML. */
+internal object ModuleRuntime {
+    private val routes = mapOf(
+        "/dashboard/quotations" to "quotations",
+        "/dashboard" to "dashboard", "/dashboard/crm/leads" to "leads",
+        "/dashboard/projects" to "projects", "/dashboard/execution/boq" to "boq",
+        "/dashboard/execution/interior" to "cutlist", "/dashboard/finance" to "finance",
+        "/dashboard/reports" to "reports", "/dashboard/settings" to "settings",
+        "/dashboard/whatsapp" to "whatsapp"
+    )
+    private val tools = Regex("/dashboard/execution/cutlist(/(settings|new|[a-fA-F0-9-]{36}/(cabinets|cutlist|hardware|boards|labels)))?")
+    private val hash = Regex("[a-f0-9]{64}")
+    fun enabled(c:Context) = c.packageName == "com.propulse.businessos.validation"
+    fun module(uri:Uri):String? {
+        val path = uri.encodedPath ?: return null
+        if (path == "/dashboard/finance" && uri.encodedQuery == "tab=expenses") return "expenses"
+        if (path == "/dashboard/finance" && uri.encodedQuery == "tab=invoices") return "finance"
+        if (uri.encodedQuery != null) return null
+        if (tools.matches(path)) return "cutlist"
+        if (path == "/dashboard/execution/boq/new") return "boq"
+        return routes[path]
+    }
+
+    fun refresh(c:Context,active:()->Boolean) {
+        if (!enabled(c) || !active()) return
+        val owner = ChatFiles.scope(c)
+        val base = QuotationRuntime.key(c) ?: return
+        fun current() = active() && owner == ChatFiles.scope(c) && base == QuotationRuntime.key(c) && PhoneSync.enabled(c,owner)
+        val snapshot = LocalWork.read(c,"snapshot")
+        if (snapshot.optString("scope") != owner) return
+        val menu = snapshot.getJSONArray("menu")
+        val allowed = mutableSetOf<String>()
+        for (i in 0 until menu.length()) {
+            val item = menu.getJSONObject(i)
+            routes[item.optString("href")]?.let { allowed.add(it) }
+            val children = item.optJSONArray("children") ?: continue
+            for (j in 0 until children.length()) routes[children.getJSONObject(j).optString("href")]?.let { allowed.add(it) }
+        }
+        if ("finance" in allowed) allowed.add("expenses")
+        for (name in allowed) {
+            if (!current()) return
+            val key = "$base:module:$name"
+            try {
+                val prior = LocalWork.read(c,key)
+                val now = System.currentTimeMillis()
+                if (now-prior.optLong("verified") in 0L..120000L) continue
+                val version = prior.optString("version").takeIf { hash.matches(it) && prior.has("options") } ?: ""
+                if (!current()) return
+                val response = NativeCallApi(c,"").module(owner,name,version)
+                if (!current()) return
+                val next = response.getString("version")
+                require(hash.matches(next) && response.getString("mobileScope")==owner)
+                val value = if (version==next) prior else response
+                require(value.getString("mobileScope")==owner && value.getJSONObject("options").getString("module")==name)
+                if (current()) LocalWork.save(c,key,value.put("verified",now))
+            } catch (e:NativeCallApi.Failure) {
+                if (e.apiResponse && e.status in listOf(401,403,404) && current()) LocalWork.forget(c,key)
+                if (e.status==401) return
+            } catch (_:Exception) { /* Keep the last verified snapshot until its lease expires. */ }
+        }
+    }
+
+    fun read(c:Context,uri:Uri,base:String):JSONObject? {
+        val name = module(uri) ?: return null
+        if (!enabled(c) || base!=QuotationRuntime.key(c)) return null
+        val data = LocalWork.read(c,"$base:module:$name")
+        if (System.currentTimeMillis()-data.optLong("verified") !in 0L..86400000L ||
+            data.optString("mobileScope")!=ChatFiles.scope(c) || base!=QuotationRuntime.key(c)) return null
+        val options = data.optJSONObject("options") ?: return null
+        if (options.optString("module")!=name) return null
+        if (name=="whatsapp") {
+            val lines=options.getJSONObject("props").getJSONArray("connections")
+            if ((0 until lines.length()).any { !ChatAccess.allowed(c,data.getString("mobileScope"),lines.getJSONObject(it).getString("id")) }) return null
+        }
+        if (name=="cutlist") {
+            val id=uri.pathSegments.getOrNull(3)
+            val props=options.getJSONObject("props")
+            if (id=="new" && !props.optBoolean("canCreate")) return null
+            if (id?.length==36) {
+                val projects=props.getJSONArray("projects")
+                if ((0 until projects.length()).none { projects.getJSONObject(it).optString("id")==id }) return null
+            }
+        }
+        return options.put("verified",data.getLong("verified"))
+    }
+
+    fun serve(c:Context,uri:Uri,main:Boolean):WebResourceResponse? {
+        if (!enabled(c)) return null
+        if (!main) return when (uri.encodedPath) {
+            "/_device/workspace.js" -> QuotationRuntime.response("application/javascript",c.assets.open("studio/workspace.js"))
+            "/_device/workspace.css" -> QuotationRuntime.response("text/css",c.assets.open("studio/workspace.css"))
+            else -> null
+        }
+        val base=QuotationRuntime.key(c) ?: return null
+        val owner=ChatFiles.scope(c)
+        if (!owner.matches(Regex("[0-9a-fA-F:-]{73}"))) return null
+        val options=read(c,uri,base)?.toString()?.replace("<","\\u003c") ?: return null
+        if (base!=QuotationRuntime.key(c) || owner!=ChatFiles.scope(c)) return null
+        val html="""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <link rel="stylesheet" href="/_device/workspace.css"></head><body>
+        <div id="workspace" data-editor-owner="$owner"></div>
+        <script type="application/json" id="options">$options</script><script src="/_device/workspace.js"></script></body></html>"""
+        return QuotationRuntime.response("text/html",html.byteInputStream(),true)
+    }
+}

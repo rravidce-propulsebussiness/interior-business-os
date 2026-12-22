@@ -352,6 +352,7 @@ internal object SavedWebsite {
         val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
         prefs.edit().putString("menu",LocalWork.digest(menu.toString())).apply()
         val lines=records.optJSONArray("WhatsApp")?:JSONArray()
+        ChatAccess.replace(c,scope,lines)
         for(i in 0 until lines.length())ChatSync.start(c,scope,lines.getJSONObject(i).optString("connection"))
         ReplyPump.kick(c)
         last[session]=android.os.SystemClock.elapsedRealtime()
@@ -414,6 +415,7 @@ internal object SavedWebsite {
 
     private fun inbox(c:Context,scope:String,u:Uri,preview:Boolean=false):WebResourceResponse?{
         val line=u.getQueryParameter("connectionId")?:return null
+        if (!ChatAccess.allowed(c,scope,line)) return unavailable()
         val section=u.getQueryParameter("section")
         if(!line.matches(Regex("[0-9a-fA-F-]{36}")) || section !in listOf("thread","inbox","contacts"))return null
         val to=if(section=="thread")u.getQueryParameter("waId")?:return null else ""

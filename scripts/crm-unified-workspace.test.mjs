@@ -111,10 +111,9 @@ test('lead list retains inline Add and ProPulse but uses separate import routes'
 });
 
 test('Pipeline is Board View inside Leads, with its old URL redirected', () => {
-  const leadPage = readFileSync(
-    fileURLToPath(new URL('page.tsx', root)),
-    'utf8',
-  );
+  const leadPage = ['page.tsx', 'workspace-data.ts']
+    .map((file) => readFileSync(new URL('' + file, root), 'utf8'))
+    .join('\n');
   const board = readFileSync(
     fileURLToPath(new URL('board-view.tsx', root)),
     'utf8',
@@ -161,10 +160,9 @@ test('Upload Leads and Google Sheets have distinct protected pages', () => {
     fileURLToPath(new URL('import/sheet-import-form.tsx', root)),
     'utf8',
   );
-  const leadPage = readFileSync(
-    fileURLToPath(new URL('page.tsx', root)),
-    'utf8',
-  );
+  const leadPage = ['page.tsx', 'workspace-data.ts']
+    .map((file) => readFileSync(new URL('' + file, root), 'utf8'))
+    .join('\n');
   const crmLayout = readFileSync(
     fileURLToPath(new URL('../layout.tsx', root)),
     'utf8',
@@ -280,14 +278,14 @@ test('legacy CRM overview and commercial response pages redirect to their canoni
     fileURLToPath(new URL('../layout.tsx', root)),
     'utf8',
   );
-  const quotationsPage = readFileSync(
-    fileURLToPath(new URL('../../quotations/page.tsx', root)),
-    'utf8',
-  );
-  const leadPage = readFileSync(
-    fileURLToPath(new URL('page.tsx', root)),
-    'utf8',
-  );
+  const quotationsPage = ['page.tsx', 'workspace-data.ts', 'directory.tsx']
+    .map((file) =>
+      readFileSync(new URL('../../quotations/' + file, root), 'utf8'),
+    )
+    .join('\n');
+  const leadPage = ['page.tsx', 'workspace-data.ts']
+    .map((file) => readFileSync(new URL('' + file, root), 'utf8'))
+    .join('\n');
 
   assert.match(crmPage, /redirect\('\/dashboard\/crm\/leads'\)/);
   assert.match(commercialPage, /response_status/);
@@ -544,18 +542,16 @@ test('one lead supports multiple package quotations and previews newest, with si
     '../apps/business-app/src/app/dashboard/',
     import.meta.url,
   );
-  const quoteList = readFileSync(
-    fileURLToPath(new URL('quotations/page.tsx', appRoot)),
-    'utf8',
-  );
+  const quoteList = ['page.tsx', 'workspace-data.ts', 'directory.tsx']
+    .map((file) => readFileSync(new URL('quotations/' + file, appRoot), 'utf8'))
+    .join('\n');
   const createQuote = readFileSync(
     fileURLToPath(new URL('quotations/studio-actions.ts', appRoot)),
     'utf8',
   );
-  const leadPage = readFileSync(
-    fileURLToPath(new URL('crm/leads/page.tsx', appRoot)),
-    'utf8',
-  );
+  const leadPage = ['page.tsx', 'workspace-data.ts']
+    .map((file) => readFileSync(new URL('crm/leads/' + file, appRoot), 'utf8'))
+    .join('\n');
   const summarySql = readFileSync(
     fileURLToPath(
       new URL(

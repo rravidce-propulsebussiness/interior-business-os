@@ -2,7 +2,7 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
-## Running the first module
+## Running the validation build
 
 Use the repository's Node and pnpm versions and install dependencies from the lockfile. Gradle runs the frontend bundler before packaging Android assets. From the repository root run the following checks.
 
@@ -11,6 +11,7 @@ pnpm install --frozen-lockfile
 node apps/android-app/runtime/build.mjs
 pnpm exec playwright install chromium
 node apps/android-app/runtime/check.mjs
+node apps/android-app/runtime/check-workspace.mjs
 node --test apps/android-app/tests/*.mjs
 pnpm exec vitest run
 cd apps/android-app
@@ -20,6 +21,16 @@ gradle -PbusinessOsCompileOnly=true :hybrid:testDebugUnitTest :hybrid:assembleDe
 The compile-only application has a distinct package and no production Firebase registration. For integration testing, point the build at an isolated HTTPS deployment of this branch using the businessOsOrigin Gradle property. Use a test company and a user with quotation creation permission. Enable Sync, allow an authorized workspace refresh, then long-press an empty dashboard area and select **Create quotation on device**. Repeat with Sync disabled and with airplane mode. Never test against live customer phone numbers.
 
 The Android route reads a Keystore-encrypted snapshot and serves bundled React and CSS. The website and device use the same quotation form, lead classification, package selector, SFT calculations and field validation. Only the device route forces local saves. The existing native document worker submits eligible operations. A local draft PDF uses Android printing. Official issuance and custom-brand server actions still require the hosted editor.
+
+## Shared screen validation
+
+The separate validation package enables the APK workspace. After Sync has populated a module, open its default URL on the phone. The native interceptor uses the same signed-in origin and serves an APK script, stylesheet and encrypted view data. It treats unrecognized paths and query parameters as unsupported, retaining the existing application's fallback. Production channels keep their previous navigation while the validation package is under test.
+
+The shared screens cover Dashboard, the first Leads and Quotations pages, Projects directory, construction BOQ, interior cutlist, Finance invoices and expenses, Reports overview, Settings categories and WhatsApp inbox. The local router retains the last five views in memory. The WhatsApp document is separate to preserve call lifecycle. The browser check uses synthetic empty directories and simulated native messages, plus a synthetic WhatsApp contact. It checks network isolation for the directory navigation and retention of Settings search text across Back and Forward. It does not prove full visual parity, data restoration or working calls.
+
+The module endpoint checks the current company and menu before loading each view. The phone checks for changes per module with a two-minute minimum interval and rejects snapshots older than 24 hours on read. Servers recompute view data before comparing content versions. This is page-level synchronization. Changes to a single row can still require a new page payload. Offline WhatsApp access requires a recent server-authorized number grant, so existing users need an authorized sync to populate these grants. Revoked lines retain encrypted data and pending operations for review.
+
+Server-only mutations return an unavailable result in the validation bundle unless the corresponding shared UI already uses a native queue. Posting payments, changing official quotation status and other final approvals require the server. Project details, many filtered pages, settings forms, chat administration, complete media history and several editor workflows still use the existing implementation. Do not promote the validation build until these routes, large histories, draft eviction, local import and recovery are verified.
 
 ## Data and recovery
 

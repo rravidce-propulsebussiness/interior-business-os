@@ -154,6 +154,9 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         request("$origin/api/mobile/lead-alerts?since=$since",null,4000,owner)
     fun uploadDocument(owner:String,kind:String,input:JSONObject) =
         request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner)
+    fun module(owner:String,name:String,version:String) =
+        request("$origin/api/mobile/modules?module=$name&version=$version",null,10000,owner)
+
     fun quotationOptions(owner:String,version:String) =
         request("$origin/api/mobile/quotation-options?version=$version",null,10000,owner)
     // No workspace payload before the installation has a verified consent key.
@@ -196,7 +199,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Origin", origin)
             if (expected != null) connection.setRequestProperty("X-Workspace-Scope", expected)
-            if (uri.path == "/api/mobile/quotation-options" || uri.path == "/api/mobile/lead-alerts" || uri.path == "/api/mobile/editor") {
+            if ((uri.path == "/api/mobile/quotation-options" || uri.path == "/api/mobile/modules") || uri.path == "/api/mobile/lead-alerts" || uri.path == "/api/mobile/editor") {
                 if (scope.isNullOrBlank() || scope != bound) throw Failure(403,"Workspace changed.")
                 connection.setRequestProperty("X-Workspace-Scope",scope)
                 if (uri.path == "/api/mobile/editor") connection.setRequestProperty("X-Business-Editor","1")
@@ -243,7 +246,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
                 (verifiedScope != bound || bound != ChatFiles.scope(app) || !PhoneSync.enabled(app, bound)))
                 throw Failure(409, "Workspace changed.")
             if (cookies.getCookie(endpoint) != session) throw Failure(409, "Sign-in changed")
-            if (uri.path == "/api/mobile/quotation-options" && status in 200..299 &&
+            if ((uri.path == "/api/mobile/quotation-options" || uri.path == "/api/mobile/modules") && status in 200..299 &&
                 (verifiedScope != bound || bound != ChatFiles.scope(app) || !PhoneSync.enabled(app, bound)))
                 throw Failure(409, "Workspace changed.")
             if (expected != null && status in 200..299) {

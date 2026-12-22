@@ -3,6 +3,7 @@ export default function Link(props) {
 }
 export function useRouter() {
   return {
+    replace: (url) => location.replace(url),
     push: (url) => location.assign(url),
     refresh: () => {
       throw Error('Server navigation unavailable');
@@ -19,5 +20,7 @@ export {
 };
 
 export function usePathname() {
-  return '/dashboard/quotations';
+  return location.pathname === '/dashboard/device-quotation'
+    ? '/dashboard/quotations'
+    : location.pathname;
 }

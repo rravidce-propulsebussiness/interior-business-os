@@ -8,7 +8,7 @@ const file = (path: string) =>
 
 describe('delivery project creation starts from a customer quotation', () => {
   const projectStart = file('./new-project-for-customer.tsx');
-  const projectsPage = file('./page.tsx');
+  const projectsPage = file('./workspace-data.ts');
   const quoteStart = file('../quotations/studio-start.tsx');
   const quotePage = file('../quotations/new/choices.ts');
   const quoteAction = file('../quotations/studio-actions.ts');

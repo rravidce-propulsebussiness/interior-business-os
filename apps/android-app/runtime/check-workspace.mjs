@@ -1,0 +1,331 @@
+import { chromium } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const dir = new URL(
+  '../hybrid/build/generated/runtime/studio/',
+  import.meta.url,
+);
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH || undefined,
+});
+const fixtures = {
+  dashboard: [
+    '',
+    {
+      accountLabel: 'Ravi',
+      dateLabel: 'Monday',
+      metrics: [],
+      actions: [],
+      attention: [],
+      projects: [],
+      finance: null,
+      team: null,
+      invoices: [],
+      expenses: [],
+      navigation: [],
+    },
+  ],
+  quotations: [
+    '/quotations',
+    {
+      organization: { name: 'SG Homes', default_currency: 'INR' },
+      props: {
+        filter: { page: 1 },
+        viewStatus: '',
+        cards: [],
+        mobileCustomers: [],
+        quotes: [],
+        revisionEntries: [],
+        finalEntries: [],
+        finalEligibility: {},
+        manualByCustomer: {},
+        sharingAvailable: true,
+      },
+    },
+  ],
+  projects: [
+    '/projects',
+    { projects: [], customers: [], quotesByCustomer: {} },
+  ],
+  settings: [
+    '/settings',
+    {
+      sections: [
+        {
+          id: 'business',
+          title: 'Business & Company',
+          description: 'Company',
+          cards: [],
+        },
+      ],
+    },
+  ],
+  leads: [
+    '/crm/leads',
+    {
+      rows: [],
+      stats: [],
+      tabs: [],
+      stages: [],
+      sources: [],
+      services: [],
+      requirementFields: [],
+      assignees: [],
+      branches: [],
+      lostReasons: [],
+      params: {},
+      page: 1,
+      count: 0,
+      timeZone: 'Asia/Kolkata',
+      propulseConnection: {},
+      initialTool: 'none',
+    },
+  ],
+  cutlist: [
+    '/execution/interior',
+    { projects: [], choices: [], canCreate: true },
+  ],
+  finance: [
+    '/finance',
+    {
+      tab: 'invoices',
+      period: 'all',
+      invoiceRows: [],
+      expenseRows: [],
+      bottomNav: [],
+      issuedTotal: 0,
+      recordedTotal: 0,
+      billCount: 0,
+      paidTotal: 0,
+    },
+  ],
+  expenses: [
+    '/finance?tab=expenses',
+    {
+      tab: 'expenses',
+      period: 'all',
+      invoiceRows: [],
+      expenseRows: [],
+      bottomNav: [],
+      issuedTotal: 0,
+      recordedTotal: 0,
+      billCount: 0,
+      paidTotal: 0,
+      acceptedOrders: [],
+    },
+  ],
+  reports: [
+    '/reports',
+    {
+      allowedKinds: [],
+      visibleFamilies: [],
+      projects: [],
+      saved: [],
+      filters: {},
+      insights: [],
+      period: 'month',
+      ring: [],
+      documents: [],
+      totalProjects: 0,
+      invoiceTotal: 0,
+      expenseTotal: 0,
+      zone: 'Asia/Kolkata',
+    },
+  ],
+  boq: [
+    '/execution/boq',
+    {
+      documents: [],
+      projects: [],
+      quotes: [],
+      newProjects: [],
+      initialMode: 'view',
+      rates: [],
+      structural: null,
+      defaultUnit: 'ft',
+      showConstruction: true,
+    },
+  ],
+};
+const base = 'https://local.test/dashboard';
+const navigation = Object.entries(fixtures).map(([label, [path]]) => ({
+  label,
+  href: '/dashboard' + path,
+  icon: 'dashboard',
+}));
+const data = Object.fromEntries(
+  Object.entries(fixtures).map(([module, [path, props]]) => [
+    base + path,
+    {
+      module,
+      props,
+      verified: Date.now(),
+      shell: {
+        companyName: 'SG Homes',
+        accountLabel: 'Ravi',
+        accountEmail: '',
+        planLabel: 'Workspace',
+        navigation,
+        search: '',
+        currentHref: '/dashboard' + path,
+      },
+    },
+  ]),
+);
+try {
+  for (const offline of [false, true]) {
+    const context = await browser.newContext({
+      offline,
+      viewport: { width: 390, height: 840 },
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => {
+      errors.push(e.message);
+      console.error(e.stack?.slice(0, 380));
+    });
+    let documents = 0;
+    await page.route('**/*', async (r) => {
+      const url = r.request().url();
+      if (url === base) {
+        documents++;
+        return r.fulfill({
+          contentType: 'text/html',
+          body: `<div id="workspace" data-editor-owner="fixture"></div><script id="options" type="application/json">${JSON.stringify(data[base])}</script><link rel="stylesheet" href="/workspace.css"><script src="/workspace.js"></script>`,
+        });
+      }
+      if (/^https:\/\/local\.test\/workspace\.(js|css)$/.test(url))
+        return r.fulfill({
+          body: await readFile(new URL(url.split('/').pop(), dir)),
+          contentType: url.endsWith('js')
+            ? 'application/javascript'
+            : 'text/css',
+        });
+      errors.push(url);
+      return r.abort();
+    });
+    await page.addInitScript((values) => {
+      window.BusinessModules = {
+        postMessage(url) {
+          queueMicrotask(() =>
+            this.onmessage({
+              data: JSON.stringify({ url, options: values[url] }),
+            }),
+          );
+        },
+      };
+    }, data);
+    await page.goto(base);
+    page.setDefaultTimeout(2500);
+    for (const [name, [path]] of Object.entries(fixtures)) {
+      if (path)
+        await page.evaluate((url) => {
+          const a = document.createElement('a');
+          a.href = url;
+          document.body.append(a);
+          a.click();
+          a.remove();
+        }, base + path);
+      await page.waitForURL(base + path);
+      await page.waitForTimeout(80);
+      if (name === 'settings')
+        await page.getByPlaceholder('Search settings...').fill('Company');
+      if (name === 'leads') {
+        await page.goBack();
+        await page.waitForURL(base + '/settings');
+        assert.equal(
+          await page.getByPlaceholder('Search settings...').inputValue(),
+          'Company',
+        );
+        await page.goForward();
+        await page.waitForURL(base + path);
+      }
+      assert.deepEqual(errors, [], name + JSON.stringify(errors));
+      assert.ok(
+        (await page.locator('#workspace').innerText()).length > 40,
+        name,
+      );
+    }
+    await page.goBack();
+    await page.waitForURL(base + '/reports');
+    assert.equal(documents, 1);
+    assert.deepEqual(errors, []);
+    console.log(
+      offline ? 'offline' : 'online',
+      Object.keys(fixtures).join(', '),
+      'and Back with one document',
+    );
+    const chat = await context.newPage();
+    chat.on('pageerror', (e) => errors.push(e.message));
+    const wa = {
+      ...data[base],
+      module: 'whatsapp',
+      props: {
+        cacheScope: '["org","user"]',
+        canManage: true,
+        canManageAccounts: false,
+        connections: [
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            name: 'Company',
+            phone: '12345678901',
+            status: 'connected',
+          },
+        ],
+      },
+    };
+    await chat.route('**/*', async (r) => {
+      const url = new URL(r.request().url());
+      if (url.pathname === '/dashboard/whatsapp')
+        return r.fulfill({
+          contentType: 'text/html',
+          body: `<div id="workspace" data-editor-owner="fixture"></div><script id="options" type="application/json">${JSON.stringify(wa)}</script><link rel="stylesheet" href="/workspace.css"><script src="/workspace.js"></script>`,
+        });
+      if (/^\/workspace\.(js|css)$/.test(url.pathname))
+        return r.fulfill({
+          body: await readFile(new URL(url.pathname.slice(1), dir)),
+          contentType: url.pathname.endsWith('js')
+            ? 'application/javascript'
+            : 'text/css',
+        });
+      errors.push(url.pathname);
+      return r.abort();
+    });
+    await chat.addInitScript(() => {
+      window.fetch = async (input) => {
+        const url = new URL(input, location.origin);
+        const rows =
+          url.pathname === '/api/whatsapp/inbox'
+            ? [
+                {
+                  wa_id: '911111111111',
+                  name: 'Saved client',
+                  body: 'Estimate',
+                  occurred_at: '2026-12-01T00:00:00Z',
+                  status: 'read',
+                  unread: false,
+                },
+              ]
+            : [];
+        return Response.json({
+          rows,
+          total: rows.length,
+          labels: [],
+          templates: [],
+        });
+      };
+    });
+    await chat.goto(base + '/whatsapp');
+    await chat.waitForTimeout(400);
+    assert.deepEqual(errors, []);
+    const content = await chat.locator('#workspace').innerText();
+    assert.match(content, /Saved client/);
+    console.log(
+      offline ? 'offline' : 'online',
+      'shared WhatsApp inbox with simulated local data',
+    );
+    await context.close();
+  }
+} finally {
+  await browser.close();
+}
