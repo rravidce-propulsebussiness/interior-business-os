@@ -308,3 +308,17 @@ test('a code-only deployment refreshes one idle root once, never an edit, call o
   dirty.window.__businessRelease(dirty.location.href, 'business-os-2');
   assert.equal(dirty.reloads(), 0);
 });
+
+
+test('hydrated Android data refresh retains the document and protects edits', () => {
+  const p = android();
+  let refreshes = 0;
+  p.window.__businessRefreshRoute = () => refreshes++;
+  p.refresh();
+  assert.equal(refreshes, 1);
+  assert.equal(p.reloads(), 0);
+  p.window.businessEditorBusy = true;
+  p.refresh();
+  assert.equal(refreshes, 1);
+  assert.equal(p.reloads(), 0);
+});
