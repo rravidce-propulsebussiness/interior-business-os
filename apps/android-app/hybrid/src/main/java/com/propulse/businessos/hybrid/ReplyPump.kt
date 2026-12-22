@@ -32,7 +32,7 @@ internal object ReplyPump {
             val id=msg.getString("id")
             val key="$line:$to"
             if(msg.getString("scope")!=scope || key in blocked)continue
-            if(msg.optBoolean("check")){blocked.add(key);continue}
+            if(!ChatAccess.allowed(c,owner,line) || msg.optBoolean("check")){blocked.add(key);continue}
             val expired=System.currentTimeMillis()-msg.getLong("created") !in 0L..86400000L
             val ready=queue {
                 val rows=LocalWork.queue(c)
@@ -48,7 +48,7 @@ internal object ReplyPump {
             if(!ready){blocked.add(key);notifyChat?.invoke();continue}
             inFlight=id
             notifyChat?.invoke()
-            val sent=runCatching { check(current()); NativeCallApi(c,line).reply(to,msg.getString("body"),scope,msg.optString("replyToId")) }
+            val sent=runCatching { check(current() && ChatAccess.allowed(c,owner,line)); NativeCallApi(c,line).reply(to,msg.getString("body"),scope,msg.optString("replyToId")) }
             val safeRetry=sent.exceptionOrNull() is java.net.UnknownHostException || sent.exceptionOrNull() is java.net.ConnectException
             try{
                 queue {

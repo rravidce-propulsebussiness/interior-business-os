@@ -533,18 +533,65 @@ try {
       return r.abort();
     });
     await chat.addInitScript(() => {
+      window.messageAttempts = 0;
       window.fetch = async (input) => {
         const url = new URL(input, location.origin);
+        if (url.pathname === '/api/whatsapp/messages') window.messageAttempts++;
+        if (
+          url.pathname === '/api/whatsapp/inbox' &&
+          url.searchParams.get('section') === 'thread'
+        ) {
+          const wa_id = url.searchParams.get('waId');
+          return Response.json({
+            contact: {
+              wa_id,
+              name:
+                wa_id === '911111111111' ? 'Saved client' : 'Test recipient',
+              opted_out: false,
+            },
+            rows:
+              wa_id === '911111111111'
+                ? [
+                    {
+                      id: '33333333-3333-4333-8333-333333333333',
+                      provider_id: '',
+                      direction: 'inbound',
+                      type: 'text',
+                      body: 'Updated tile estimate',
+                      status: 'read',
+                      occurred_at: '2026-12-01T00:00:00Z',
+                    },
+                  ]
+                : [],
+          });
+        }
         const rows =
           url.pathname === '/api/whatsapp/inbox'
             ? [
                 {
+                  id: 'first',
                   wa_id: '911111111111',
                   name: 'Saved client',
                   body: 'Estimate',
                   occurred_at: '2026-12-01T00:00:00Z',
                   status: 'read',
                   unread: false,
+                },
+                {
+                  id: 'second',
+                  wa_id: '922222222222',
+                  name: 'Test recipient',
+                  unread: false,
+                  opted_out: false,
+                  last_message_at: '2026-12-01T00:00:00Z',
+                },
+                {
+                  id: 'third',
+                  wa_id: '933333333333',
+                  name: 'Blocked recipient',
+                  unread: false,
+                  opted_out: true,
+                  last_message_at: '2026-12-01T00:00:00Z',
                 },
               ]
             : [];
@@ -561,6 +608,22 @@ try {
     assert.deepEqual(errors, []);
     const content = await chat.locator('#workspace').innerText();
     assert.match(content, /Saved client/);
+    chat.setDefaultTimeout(4500);
+    await chat
+      .locator('.wa-chat-row')
+      .filter({ hasText: 'Saved client' })
+      .click();
+    await chat.getByRole('button', { name: 'Forward', exact: true }).click();
+    const picker = chat.getByRole('dialog', { name: 'Forward message' });
+    assert.equal(await picker.getByText(/Blocked recipient/).count(), 0);
+    await picker.getByRole('button', { name: /Test recipient/ }).click();
+    await chat.locator('#whatsapp-reply').waitFor();
+    assert.equal(
+      await chat.locator('#whatsapp-reply').inputValue(),
+      'Updated tile estimate',
+    );
+    assert.equal(await chat.evaluate(() => window.messageAttempts), 0);
+    assert.deepEqual(errors, []);
     console.log(
       offline ? 'offline' : 'online',
       'shared WhatsApp inbox with simulated local data',

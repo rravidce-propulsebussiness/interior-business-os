@@ -18,6 +18,12 @@ internal object ChatHistory {
         check(ChatAccess.allowed(c,scope,line))
         return data
     }
+    fun contact(c:Context,scope:String,line:String,number:String):JSONObject? {
+        require(NativeCallUiPolicy.validNumber(number) && ChatAccess.allowed(c,scope,line))
+        val contact=LocalWork.history(c,key(scope,line,""),null,number).optJSONObject("contact")
+        check(ChatAccess.allowed(c,scope,line))
+        return contact
+    }
     @Synchronized fun window(c:Context,scope:String,line:String,number:String,before:String?):JSONObject {
         require(number.matches(Regex("[1-9][0-9]{7,14}")) && ChatAccess.allowed(c,scope,line))
         val contact=LocalWork.history(c,key(scope,line,""),null,number).getJSONObject("contact")
@@ -86,11 +92,10 @@ internal object ChatSync {
                 if(!PhoneSync.enabled(c)||ChatFiles.scope(c)!=scope)return@execute
                 val page=NativeCallApi(c,line).inbox(to)
                 require(page.optString("mobileScope")==scope && page.getJSONObject("contact").getString("wa_id")==to)
-                val prior=ChatHistory.read(c,scope,line,"")
-                val index=prior.optJSONArray("rows")?:JSONArray()
+                val prior=ChatHistory.contact(c,scope,line,to)
                 // A notification may open a conversation before the full inbox
                 // finishes syncing. Keep a verified contact entry with that page.
-                if((0 until index.length()).none{index.getJSONObject(it).optString("wa_id")==to}) {
+                if(prior==null) {
                     val contact=page.getJSONObject("contact")
                     ChatHistory.merge(c,scope,line,"",JSONObject().put("mobileScope",scope)
                         .put("rows",JSONArray().put(contact)).put("page",1),true)
@@ -149,7 +154,7 @@ internal object ChatSync {
                         val contact=rows.getJSONObject(i)
                         val from=contact.optString("wa_id")
                         if(!from.matches(Regex("[1-9][0-9]{7,14}")))continue
-                        val previous=ChatHistory.read(c,scope,line,from)
+                        val previous=ChatHistory.page(c,scope,line,from,0,40)
                         val stamp=contact.optString("conversation_updated_at").ifBlank { contact.optString("last_message_at") }
                         val current=try {
                             if(stamp.isNotBlank() && previous.optString("stamp")==stamp)previous
@@ -157,7 +162,10 @@ internal object ChatSync {
                         }catch(e:NativeCallApi.Failure){
                             if(e.status==404)continue else throw e
                         }
-                        documents(current.getJSONArray("rows"))
+                        // Only examine the latest window on ordinary refreshes. Older pages are
+                        // handled by the backlog or on demand when opened.
+                        val messages=current.getJSONArray("rows")
+                        documents(JSONArray((maxOf(0,messages.length()-40) until messages.length()).map { messages.getJSONObject(it) }))
                         if(current.optString("older").isNotEmpty())backlog.add(from)
                     }
                     if(rows.length()<25)break

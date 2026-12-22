@@ -136,3 +136,9 @@ The hybrid pull request workflow has a separate API 34 emulator job. It runs a r
 The native worker claims pending site surveys, schedules, gate entries, curing, plans, drawings, material requests, uploads and the existing automatic work actions. It streams authenticated chunks of up to 8 MiB per file as one multipart request. Files stay encrypted at rest. Interrupted or unconfirmed mutations remain in sending or review and hold dependent operations for the same project. Only an explicit successful response releases file references after the local transaction commits. Draft decisions, approval actions and direct payments remain outside automatic replay. Resuming a partial server-side multipart upload still requires backend support.
 
 [Android hybrid CI at 77bd3bd](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51037283418) passed packaged browser checks and the Android 14 validation upgrade rehearsal. Validation uses synthetic inputs, an isolated package and one debug signer. This does not qualify either production signing channel.
+
+## WhatsApp forwarding and history
+
+The shared inbox offers forwarding for saved text through the current account's loaded chats. The picker excludes opted-out numbers and the source chat, and protects an existing recipient draft. Selecting a recipient fills a composer and requires the normal Send action. No source reply ID or attachment is transferred. Forwarding rich media, persisting unsubmitted forward drafts across process death and live provider confirmation are still open.
+
+The Android worker now reads the latest 40 messages when checking an unchanged conversation. New and older history pages still use the existing merge path. Newly queued text must reference a saved number in the encrypted contact index. The outbox checks the active line grant before claiming and again before posting. These checks supplement server authorization.

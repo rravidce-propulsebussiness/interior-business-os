@@ -1723,6 +1723,27 @@ function InboxPanel({
   const lastTypingRef = useRef(0);
   const selectedRef = useRef('');
   const threadRequest = useRef(0);
+  const forwardPicker = useRef<HTMLDialogElement>(null);
+  const [forwardId, setForwardId] = useState('');
+  const [forwardSearch, setForwardSearch] = useState('');
+  const [existingDrafts, setExistingDrafts] = useState<string[]>([]);
+  const forwardMessage = forwardId
+    ? thread.find(
+        (row) => row.id === forwardId && !row.local && row.type === 'text',
+      )
+    : undefined;
+  function canForward(row: Message) {
+    return (
+      canManage &&
+      !busy &&
+      !row.local &&
+      row.type === 'text' &&
+      row.body.trim().length > 0 &&
+      row.body.length <= 4096 &&
+      !row.body.includes('[[WA_') &&
+      !['failed', 'queued', 'sending', 'uncertain'].includes(row.status)
+    );
+  }
   const currentDraft = useRef({ text: body, quote: quoted, file: attachment });
   useEffect(() => {
     currentDraft.current = { text: body, quote: quoted, file: attachment };
@@ -2532,6 +2553,84 @@ function InboxPanel({
         selected ? ' wa-mobile-thread-open' : ''
       }`}
     >
+      <dialog
+        ref={forwardPicker}
+        aria-label="Forward message"
+        className="m-auto w-[min(92vw,26rem)] rounded-2xl border border-stone-200 bg-white p-4 shadow-xl backdrop:bg-black/30"
+        onClose={() => {
+          setForwardId('');
+          setForwardSearch('');
+        }}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <strong>Forward message</strong>
+          <button type="button" onClick={() => forwardPicker.current?.close()}>
+            Cancel
+          </button>
+        </div>
+        {forwardMessage && canForward(forwardMessage) ? (
+          <>
+            <p className="my-3 line-clamp-3 rounded-xl bg-emerald-50 p-3 text-sm">
+              {forwardMessage.body}
+            </p>
+            <p className="mb-2 text-sm">
+              Choose a chat and review the draft before sending. Chats with
+              drafts are unavailable.
+            </p>
+            <input
+              aria-label="Find a recipient"
+              placeholder="Find a recipient"
+              type="search"
+              className="w-full rounded-lg border p-2"
+              value={forwardSearch}
+              onChange={(event) => setForwardSearch(event.target.value)}
+            />
+            <div className="max-h-[45vh] overflow-auto">
+              {state.rows
+                .filter(
+                  (row) =>
+                    row.wa_id !== selected &&
+                    !row.opted_out &&
+                    /^[1-9][0-9]{7,14}$/.test(row.wa_id) &&
+                    (row.name + ' ' + row.wa_id)
+                      .toLowerCase()
+                      .includes(forwardSearch.trim().toLowerCase()),
+                )
+                .slice(0, 50)
+                .map((row) => (
+                  <button
+                    key={row.wa_id}
+                    type="button"
+                    className="block w-full border-b p-3 text-left disabled:opacity-50"
+                    disabled={existingDrafts.includes(row.wa_id)}
+                    onClick={() => {
+                      if (
+                        drafts.current.has(row.wa_id) ||
+                        selectedRef.current !== selected ||
+                        !canForward(forwardMessage)
+                      )
+                        return;
+                      const draft = {
+                        text: forwardMessage.body,
+                        quote: null,
+                        file: null,
+                      };
+                      drafts.current.set(row.wa_id, draft);
+                      forwardPicker.current?.close();
+                      selectChat(row.wa_id);
+                    }}
+                  >
+                    {row.name} · +{row.wa_id}
+                  </button>
+                ))}
+            </div>
+          </>
+        ) : (
+          <p className="mt-4">
+            This message is no longer available to forward.
+          </p>
+        )}
+      </dialog>
       <aside className="wa-conversation-panel">
         <div className="wa-conversation-toolbar">
           <div className="wa-chats-head">
@@ -3001,6 +3100,21 @@ function InboxPanel({
                           }
                         />
                         <p className="wa-message-meta">
+                          {canForward(item) && (
+                            <button
+                              type="button"
+                              className="mr-2 hover:underline"
+                              onClick={() => {
+                                setExistingDrafts(
+                                  Array.from(drafts.current.keys()),
+                                );
+                                setForwardId(item.id);
+                                forwardPicker.current?.showModal();
+                              }}
+                            >
+                              Forward
+                            </button>
+                          )}
                           <span>{clockTime(item.occurred_at)}</span>
                           {item.direction === 'outbound' &&
                             item.type !== 'call' && (

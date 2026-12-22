@@ -1326,8 +1326,7 @@ class MainActivity : ComponentActivity() {
                 val number=payload.getString("to").removePrefix("+")
                 val body=payload.getString("body").trim()
                 require(payload.optString("messageType")=="text" && number.matches(Regex("[1-9][0-9]{7,14}")) && body.length in 1..4096)
-                val rows=ChatHistory.read(applicationContext,scope,line,"").optJSONArray("rows")?:org.json.JSONArray()
-                require((0 until rows.length()).any {rows.getJSONObject(it).optString("wa_id")==number})
+                require(ChatHistory.contact(applicationContext,scope,line,number)!=null)
                 LocalWork.add(applicationContext,scope,line,number,body,
                     request.optString("localId").ifEmpty { java.util.UUID.randomUUID().toString() },
                     payload.optString("replyToId"))
