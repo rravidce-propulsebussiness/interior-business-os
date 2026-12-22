@@ -1,0 +1,29 @@
+name: Android public login configuration
+on:
+  push:
+    branches: ['verify/android-google-routing-36']
+permissions: {}
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          node --input-type=module <<'NODE'
+          const origin = 'https://sghomesinterior.in';
+          const send = (path, opts={})=>fetch(origin+path,{redirect:'manual',...opts,headers:{Origin:origin,'Content-Type':'application/json'}});
+          const g=await send('/auth/android/google');
+          const info=await g.json();
+          console.log('Native enabled',g.status,info.enabled,'expected project',info.clientId?.startsWith('425444502827-'));
+          const links=await send('/.well-known/assetlinks.json');
+          console.log('Packages',(await links.json()).map(s=>s.target.package_name).join(','));
+          const start=await send('/auth/android/start',{method:'POST',body:JSON.stringify({provider:'google'})});
+          console.log('Browser start',start.status,'cookies',start.headers.getSetCookie().length);
+          if(start.ok){
+            const url=new URL((await start.json()).url);
+            console.log('callback matches',url.searchParams.get('redirect_to')===origin+'/auth/android/callback','challenge',url.searchParams.has('code_challenge'));
+            if(url.protocol==='https:'&&url.hostname.endsWith('.supabase.co')){
+              const r=await fetch(url,{redirect:'manual'});
+              console.log('provider redirect',r.status,new URL(r.headers.get('location')||origin).host);
+            }
+          }
+          NODE
