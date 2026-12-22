@@ -174,9 +174,12 @@ internal object ProjectScheduleDrafts {
         require(saved.toString().toByteArray().size<=6*1024*1024)
         return Submission(next,saved,row)
     }
-    fun ready(row:JSONObject):Boolean=ProjectScheduleCommands.marked(row) && ProjectScheduleCommands.schedule(row) && row.optString("state")=="pending" &&
+    private fun protectedRow(row:JSONObject):Boolean=ProjectScheduleCommands.marked(row) && ProjectScheduleCommands.schedule(row) &&
         !row.has("recovery") && NativeCallUiPolicy.validConnection(row.optString("key")) && row.optJSONObject("input")?.let(ProjectScheduleCommands::valid)==true &&
         row.optJSONObject("projectSchedule")?.let {it.opt("format")==1 && NativeCallUiPolicy.validConnection(it.optString("epoch")) && it.optString("sourceId")==ProjectScheduleCommands.target(row.getJSONObject("input")).id}==true
+    fun ready(row:JSONObject):Boolean=protectedRow(row) && row.optString("state")=="pending"
+    fun receiptReady(row:JSONObject):Boolean=protectedRow(row) && row.optString("state") in setOf("sending","review") &&
+        row.getJSONObject("projectSchedule").opt("receiptVersion")==1
     private fun original(data:JSONObject,row:JSONObject):JSONObject {
         require(ProjectScheduleCommands.schedule(row) && ProjectScheduleCommands.valid(row.getJSONObject("input")))
         val value=requireNotNull(slot(data));val target=ProjectScheduleSources.target(value.getJSONObject("target"))
@@ -184,6 +187,7 @@ internal object ProjectScheduleDrafts {
         require(marker.opt("format")==1 && marker.getString("sourceId")==target.id && marker.getString("epoch")==value.getString("epoch") &&
             submission.getString("key")==row.getString("key") && submission.getString("fingerprint")==EditorRecovery.fingerprint(value.getJSONObject("values")) &&
             EditorRecovery.fingerprint(ProjectScheduleCommands.derive(target,value.getJSONObject("values")))==EditorRecovery.fingerprint(row.getJSONObject("input")))
+        if(marker.has("receiptVersion") || submission.has("receiptVersion"))require(marker.opt("receiptVersion")==1 && submission.opt("receiptVersion")==1)
         return value
     }
     data class Transition(val data:JSONObject,val queue:JSONObject,val row:JSONObject,val claimed:Boolean=false,val acknowledged:Boolean=false)
@@ -196,6 +200,10 @@ internal object ProjectScheduleDrafts {
         val phase=if(held)"review" else "sending"
         row.put("state",phase)
         if(held)row.put("error","The planning source or an earlier project save needs review. Original dates and notes remain saved.") else row.put("claim",claim)
+        if(!held) {
+            row.getJSONObject("projectSchedule").put("receiptVersion",1)
+            value.getJSONObject("submission").put("receiptVersion",1)
+        }
         value.getJSONObject("submission").put("phase",phase);saved.put("version",saved.optLong("version")+1)
         return Transition(next,saved,row,!held)
     }
@@ -204,19 +212,47 @@ internal object ProjectScheduleDrafts {
         val next=copy(data);val saved=copy(queue);val row=rows(saved.optJSONArray("rows")).single {it.optString("key")==operation}
         require(row.optString("state")=="sending" && row.optString("claim")==claim)
         val value=original(next,row);require(value.getJSONObject("submission").getString("phase")=="sending")
+        return finish(next,saved,row,value,result)
+    }
+    private fun finish(next:JSONObject,saved:JSONObject,row:JSONObject,value:JSONObject,result:JSONObject):Transition {
         val target=ProjectScheduleCommands.target(row.getJSONObject("input"))
-        val confirmed=result.opt("ok")==true && result.optString("operation")=="schedule" && result.optString("projectId")==target.projectId &&
-            result.optString("stageId")==target.stageId && result.optString("kind")==target.kind && result.opt("index")==target.index &&
-            result.opt("version").let {it is Int || it is Long} && result.optLong("version")==target.version+1
+        val confirmed=ProjectScheduleCommands.receipt(row.getJSONObject("input"),result)
         val phase=if(confirmed)"done" else "review"
         row.remove("claim");row.put("state",phase);value.getJSONObject("submission").put("phase",phase)
         if(confirmed) {
+            row.remove("error")
             row.put("remote",target.id).put("acknowledgedVersion",target.version+1)
             value.getJSONObject("submission").put("acknowledgedVersion",target.version+1)
             next.put("acknowledgedVersion",maxOf(acknowledged(next),target.version+1))
         } else row.put("error",result.optString("message").take(240).ifBlank {"Delivery unconfirmed. Review the online dates before another submission."})
         saved.put("version",saved.optLong("version")+1)
         return Transition(next,saved,row,acknowledged=confirmed)
+    }
+    /** Read-only preparation binds the exact retained source and all current
+     * read grants. It never claims, rearms or advances a queued operation. */
+    fun prepareReceipt(data:JSONObject,queue:JSONObject,operation:String,stamps:Map<String,String>):JSONObject {
+        val row=rows(queue.optJSONArray("rows")).single {it.optString("key")==operation}
+        require(receiptReady(row)) {"This earlier save has no recorded receipt lookup. Its original inputs remain held."}
+        val value=original(data,row);require(value.getJSONObject("submission").optString("phase")==row.optString("state"))
+        val target=ProjectScheduleCommands.target(row.getJSONObject("input"));val owner=data.getString("owner");val menu=data.getString("menu")
+        document(owner,menu,target,data)
+        val base="editor:$owner:$menu:quotation-options"
+        require(stamps.keys==setOf(key(owner,menu,target),EditorRecovery.store(owner,menu),"$base:module:projects","$base:module:${ProjectWorkspaces.PREFIX}${target.projectId}") &&
+            stamps.values.all(hash::matches))
+        val expected=JSONObject();for((id,stamp) in stamps)expected.put(id,stamp)
+        val proof=LocalWork.digest("project-schedule-receipt-v1\u0000"+owner+"\u0000"+menu+"\u0000"+operation+"\u0000"+
+            EditorRecovery.fingerprint(value)+"\u0000"+EditorRecovery.fingerprint(row)+"\u0000"+EditorRecovery.fingerprint(expected))
+        return JSONObject().put("row",copy(row)).put("receiptProof",proof)
+    }
+    fun reconcile(data:JSONObject,queue:JSONObject,operation:String,proof:String,result:JSONObject,stamps:Map<String,String>):Transition {
+        val prepared=prepareReceipt(data,queue,operation,stamps)
+        require(hash.matches(proof) && prepared.getString("receiptProof")==proof) {"The saved copy or project access changed during receipt review. Original inputs remain held."}
+        val prior=prepared.getJSONObject("row")
+        // A missing, malformed or wrong receipt must leave even the original
+        // sending/review phase and stamps unchanged.
+        if(!ProjectScheduleCommands.receipt(prior.getJSONObject("input"),result))return Transition(data,queue,prior)
+        val next=copy(data);val saved=copy(queue);val row=rows(saved.optJSONArray("rows")).single {it.optString("key")==operation}
+        return finish(next,saved,row,original(next,row),result)
     }
     private fun space(c:Context,vararg values:JSONObject)=require(c.noBackupFilesDir.usableSpace>32L*1024*1024+values.sumOf {it.toString().toByteArray().size.toLong()}) {
         "More phone storage is needed to preserve both planning copies. No saved copy was removed."
@@ -295,5 +331,35 @@ internal object ProjectScheduleDrafts {
         val next=resolve(data,queue.value,operation,claim,result)
         require(LocalWork.editorTransaction(c,mapOf(storage to before.stamp,queueKey to queue.stamp),mapOf(storage to next.data,queueKey to next.queue)) {EditorRecovery.current(c,owner,menu)})
         return JSONObject().put("resolved",true).put("acknowledged",next.acknowledged).put("projectId",target.projectId).put("sourceId",target.id)
+    }
+    private data class ReceiptContext(val data:JSONObject,val queue:JSONObject,val target:ProjectScheduleSources.Target,
+                                      val storage:String,val queueKey:String,val stamps:Map<String,String>,val access:ProjectScheduleSources.ReadSnapshot)
+    private fun receiptContext(c:Context,owner:String,menu:String,operation:String):ReceiptContext {
+        require(EditorRecovery.current(c,owner,menu) && PhoneSync.enabled(c,owner))
+        val queueKey=EditorRecovery.store(owner,menu);val queue=LocalWork.editorSnapshot(c,queueKey)
+        val row=rows(queue.value.optJSONArray("rows")).single {it.optString("key")==operation};require(receiptReady(row))
+        val target=ProjectScheduleCommands.target(row.getJSONObject("input"));val storage=key(owner,menu,target)
+        val before=LocalWork.editorSnapshot(c,storage);val data=document(owner,menu,target,before.value)
+        val access=ProjectScheduleSources.readProject(c,owner,menu,target.projectId)
+        return ReceiptContext(data,queue.value,target,storage,queueKey,mapOf(storage to before.stamp,queueKey to queue.stamp)+access.expected,access)
+    }
+    private fun receiptCurrent(c:Context,owner:String,menu:String,context:ReceiptContext):Boolean=runCatching {
+        PhoneSync.enabled(c,owner) && EditorRecovery.current(c,owner,menu) &&
+            ProjectScheduleSources.readProject(c,owner,menu,context.target.projectId).expected==context.access.expected
+    }.getOrDefault(false)
+    fun prepareReceipt(c:Context,owner:String,menu:String,operation:String):JSONObject {
+        val context=receiptContext(c,owner,menu,operation)
+        val result=prepareReceipt(context.data,context.queue,operation,context.stamps)
+        require(receiptCurrent(c,owner,menu,context))
+        return result
+    }
+    fun reconcile(c:Context,owner:String,menu:String,operation:String,proof:String,result:JSONObject):JSONObject {
+        val context=receiptContext(c,owner,menu,operation)
+        val next=reconcile(context.data,context.queue,operation,proof,result,context.stamps)
+        require(receiptCurrent(c,owner,menu,context))
+        if(next.acknowledged)require(LocalWork.editorTransaction(c,context.stamps,mapOf(context.storage to next.data,context.queueKey to next.queue)) {
+            receiptCurrent(c,owner,menu,context)
+        }) {"The original planning save changed before its receipt was recorded. All copies remain retained."}
+        return JSONObject().put("reconciled",true).put("acknowledged",next.acknowledged).put("projectId",context.target.projectId).put("sourceId",context.target.id)
     }
 }

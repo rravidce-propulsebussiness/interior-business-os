@@ -19,6 +19,37 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[34],application=Application::class)
 class EditorStoreGenerationTest {
+    @Test fun receiptPreparationAndReconciliationRejectSyncOffBeforeReadingOrChangingOriginals() {
+        val app=RuntimeEnvironment.getApplication();val owner="${UUID.randomUUID()}:${UUID.randomUUID()}";val menu="a".repeat(64)
+        val target=ProjectScheduleSources.Target(UUID.randomUUID().toString(),UUID.randomUUID().toString(),"work",0,"Foundation work",0)
+        CookieManager.getInstance().setCookie(app.getString(R.string.business_os_origin),"session=receipt-consent-fixture; Path=/")
+        ChatFiles.bind(app,owner);app.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().putString("menu",menu).commit()
+        assertTrue(PhoneSync.set(app,owner,false))
+        val storage=ProjectScheduleDrafts.key(owner,menu,target);val queue=EditorRecovery.store(owner,menu)
+        val archive="$storage:archive:${LocalWork.digest("retained-receipt-raw")}";val db=WorkspaceDb.open(app)
+        fun legacy(key:String)=AtomicFile(File(app.noBackupFilesDir,"receipt-consent-${LocalWork.digest(key)}"))
+        fun snapshot(key:String)=db.editorSnapshot(key,legacy(key)){_,bytes->bytes}
+        val initial=linkedMapOf(storage to JSONObject().put("raw","Original uncertain dates"),queue to JSONObject().put("rows",JSONArray()),archive to JSONObject().put("raw","Earlier note"))
+        assertTrue(db.editorTransaction(initial.keys.associateWith {""},initial,::legacy,{true}){_,bytes->bytes})
+        val before=initial.keys.associateWith {snapshot(it).stamp}
+        val message="Turn on Sync to check the original planning receipt. Saved dates and notes remain on this phone."
+        try {
+            for(action in listOf("prepareReceipt","reconcile")) {
+                val request=JSONObject().put("id",UUID.randomUUID().toString()).put("owner",owner).put("generation",EditorRecovery.generation(queue))
+                    .put("projectScheduleCommand",JSONObject().put("action",action).put("key",UUID.randomUUID().toString()))
+                val denied=JSONObject(EditorStore.handle(app,owner,request.toString(),Uri.parse("/dashboard/projects/${target.projectId}/timeline")))
+                assertFalse(denied.getBoolean("ok"));assertEquals(message,denied.getString("message"));assertEquals(before,initial.keys.associateWith {snapshot(it).stamp})
+                assertTrue(PhoneSync.set(app,owner,true))
+                val noGrant=JSONObject(EditorStore.handle(app,owner,request.toString(),Uri.parse("/dashboard/projects/${target.projectId}/timeline")))
+                assertFalse(noGrant.getBoolean("ok"));assertNotEquals(message,noGrant.optString("message"));assertEquals(before,initial.keys.associateWith {snapshot(it).stamp})
+                assertTrue(PhoneSync.set(app,owner,false))
+            }
+        } finally {
+            for(key in initial.keys)db.forget(key,legacy(key))
+            app.getSharedPreferences("phone_sync",Context.MODE_PRIVATE).edit().clear().commit()
+            app.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().commit();CookieManager.getInstance().removeAllCookies(null)
+        }
+    }
     @Test fun everyPlanningMutationRejectsMissingOrStaleGenerationBeforeSourceQueueOrArchiveReads() {
         val app=RuntimeEnvironment.getApplication();val owner="${UUID.randomUUID()}:${UUID.randomUUID()}";val menu="a".repeat(64)
         val target=ProjectScheduleSources.Target(UUID.randomUUID().toString(),UUID.randomUUID().toString(),"work",0,"Foundation work",0)
@@ -36,7 +67,7 @@ class EditorStoreGenerationTest {
         val observed=initial.keys+setOf(proposed,lineage);val before=observed.associateWith {snapshot(it).stamp}
         val commands=listOf("save","submit","start","startFresh").map {action ->
             JSONObject().put("projectScheduleDraft",JSONObject().put("action",action).put("target",target.json()))
-        }+listOf("claim","resolve").map {action ->JSONObject().put("projectScheduleCommand",JSONObject().put("action",action).put("key",UUID.randomUUID().toString()))}
+        }+listOf("claim","resolve","prepareReceipt","reconcile").map {action ->JSONObject().put("projectScheduleCommand",JSONObject().put("action",action).put("key",UUID.randomUUID().toString()))}
         try {
             for(command in commands)for(generation in listOf<String?>(null,"",EditorRecovery.generation(EditorRecovery.store(owner,"c".repeat(64))))) {
                 val request=JSONObject(command.toString()).put("id",UUID.randomUUID().toString()).put("owner",owner)

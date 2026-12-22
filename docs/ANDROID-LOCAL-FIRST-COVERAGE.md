@@ -15,8 +15,14 @@ follow-up's Foundation result is 237 test files / 2,163 tests, 42 browser tests
 with 93 configured skips, and eight recovery tests. Earlier complete and partial
 checkpoints remain below, including the task-progress form reset defect and
 outdated route assertion repaired without weakening retained-value or queue
-assertions. Phase 11's project-item planning work is separate and has not yet
-been captured or validated by either checkpoint.
+assertions. Phase 11's first checkpoint `43c3ecfe2efb910b8722ac964bdf75c42a237f74`
+passed six workflows, including its new packaged schedule scenarios and Android
+builds. Foundation stopped at one test-file import-style lint error before its
+full Vitest, browser and recovery steps. The isolated repair
+`9e779e524dd0bac20cb18301ec4687f1f5593da8` has passed Hybrid but its APK job
+is blocked by a confirmed HTTP 429 during Robolectric dependency retrieval;
+Foundation and calling are still active. Phase 12's lost-receipt reconciliation below is implemented separately and
+still awaits its own hosted gates.
 
 The capability matrix in [ANDROID-LOCAL-FIRST.md](ANDROID-LOCAL-FIRST.md) tracks
 viewing, creation, editing, deletion, search, filtering, attachments, calculations,
@@ -65,7 +71,7 @@ the inspected implementation, not physical-device validation.
 | Hardware and materials                                  | `/execution/cutlist/:id/hardware`; shared rates                                                        | Saved hardware and calculation subsets                                                                                                                                                                                                                          | Catalog/stock mutations, procurement relationships and complete media workflows still use hosted operations.                                                                                                               |
 | Projects                                                | `/projects`, `/site-projects`, `/projects/:id`; `ProjectsDirectory`, `ProjectWorkspaceView`            | Saved directory, search, status/customer filters, exact-project shared detail and typed five-field edit queue                                                                                                                                                   | Creation from quotations, removal, agreement decisions and every linked command still require separate local action coverage.                                                                                              |
 | Milestones                                              | `/projects/:id` plus `/overview`, `/timeline`, `/milestones`; `/operations/project_milestones`, `/:id` | Shared project flow and authorized register/details; exact milestone_progress shared form with durable raw drafts and explicit queue passed the complete Phase 7 checkpoint                                                                                     | Construction-stage commands, dependent mutations, reviews and final approvals remain separate from the register milestone command and still need explicit local adapters and end-to-end coverage.                          |
-| Project item schedules                                  | Inline work/check planning forms in `ProjectWorkspaceView`                                             | Phase 11 implements exact-source raw date/note drafts, explicit protected schedule queue, item-only review and acknowledged/unsent archive paths; its own CI is pending                                                                                         | Other scheduling kinds require their own exact grants. Execution, quality approval, material ordering, cross-menu schedule recovery and authoritative resolution of an uncertain submission remain separate.               |
+| Project item schedules                                  | Inline work/check planning forms in `ProjectWorkspaceView`                                             | Exact-source raw date/note drafts, protected queue, item-only review and acknowledged/unsent archives passed Phase 11 packaged scenarios and Android gates. Phase 12 adds exact original-receipt reconciliation, pending its own CI.                            | Other scheduling kinds require exact grants. Execution, quality approval, material ordering, cross-menu recovery, pre-wrapper ambiguous saves and submissions without a matching authoritative receipt remain separate.    |
 | Task site notes                                         | `/operations/project_tasks`, `/:id`, `/operations/command/site_note?id=…`                              | Shared task-note form, raw text drafts, fixed explicit queue and confirmed archive/restart passed the complete Phase 8 checkpoint, including scoped SQL and packaged online/offline scenarios                                                                   | Task creation, dependency changes, daily site reports, media and quality approvals remain separate operations.                                                                                                             |
 | Task progress                                           | `/operations/project_tasks/:id`, `/operations/command/task_progress?id=…`; shared compact task editor  | Raw status/percentage/reason drafts, fixed queue, predecessor completion gate and same-task note interlocks passed the complete Phase 9 checkpoint, including SQL and packaged online/offline scenarios                                                         | Creation, dependency editing, daily reports, quality checks and broader execution lifecycle remain separate.                                                                                                               |
 | Project tasks and handovers                             | `/operations/project_tasks`, `/operations/handover_records`, details                                   | Authorized registers/details                                                                                                                                                                                                                                    | Command forms, dependent updates, closure and approval flows are not supplied by the register reader.                                                                                                                      |
@@ -849,7 +855,7 @@ passed. Its unsigned artifact
 [`17576675312`](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51123247266/artifacts/17576675312)
 is 215,281,792 bytes and is bound to the follow-up SHA in artifact metadata.
 
-### Phase 11 canonical project-item planning work awaiting CI
+### Phase 11 canonical project-item planning and partial checkpoint evidence
 
 This slice adds planning dates for existing construction-stage **work** and
 **check** references in the shared project view. It does not create stages,
@@ -898,8 +904,10 @@ behavior, canonical index bounds, exact version receipts and immutable history,
 stale replay rejection, independent work/check versions, current-title and
 removed-source behavior, maximum-version reads, malformed metadata rejection,
 assigned-engineer planning, read-only/revoked roles, membership, entitlement,
-project activity, tenant and anonymous boundaries. Actual SQL execution and
-generated-catalog comparison await the new checkpoint's PostgreSQL gates.
+project activity, tenant and anonymous boundaries. The first checkpoint passed
+migration and generated-catalog checks, but its lint failure prevented the full
+Vitest step that runs this independent SQL harness. Actual execution of its
+20-marker suite still awaits a completed repaired checkpoint.
 Local checks cover harness and TypeScript syntax, formatting, marker wiring and
 fixture UUID/savepoint consistency. They are not SQL execution evidence.
 
@@ -943,7 +951,7 @@ Local verification passed 80 phone-helper tests, including 12 new schedule
 cases, and strict helper/test TypeScript checks. The native contribution authors
 25 new cases: eleven source/index tests, thirteen draft/queue/history tests and
 one actual EditorStore generation rejection test. Two refresh-hint tests are
-additional. Their Android execution awaits this checkpoint's JVM gates. The
+additional. The first checkpoint's Android build/lint and JVM gate passed. The
 shared schema, raw-form, review-policy and authority suite passed 65 tests with
 strict standalone TypeScript; nine owned source files passed syntax parsing.
 All three runtime syntax checks and the twelve-file formatting check passed.
@@ -951,10 +959,148 @@ The new packaged browser scenario uses three deliberate documents and covers
 lazy reads, restored blank dates and whitespace, immediate-navigation tails,
 independent work/check queues, exact receipt/current-seed restart, stale unsent
 archives, first-read races, removed sibling retention, uncertainty holds and
-permission changes. It is authored for both online and offline runs; actual
-Chromium, full application typecheck/build/lint and emulator execution remain
-pending for the new commit. None of Phase 10's successful runs validates these
-new Phase 11 files.
+permission changes. Both its online and offline packaged Chromium runs passed
+at the first Phase 11 checkpoint. Full application and monorepo typecheck/build,
+the Hybrid emulator job and Android APK gates also passed there. Full Foundation
+validation remains separate from these successful jobs.
+
+The exact first Phase 11 commit is
+`43c3ecfe2efb910b8722ac964bdf75c42a237f74`. Its six successful workflows and
+one blocked workflow are:
+
+| Workflow                             | Exact run                                                                                                  | Outcome                                                     |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Foundation checks                    | [51128314865](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51128314865) | Failed at the test-file `consistent-type-imports` lint rule |
+| Business app typecheck and build     | [51128314739](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51128314739) | Passed                                                      |
+| BOQ cost integrity                   | [51128314893](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51128314893) | Passed                                                      |
+| WhatsApp broadcast regression checks | [51128314970](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51128314970) | Passed                                                      |
+| WhatsApp calling regression checks   | [51128314812](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51128314812) | Passed                                                      |
+| Android hybrid check                 | [51128314923](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51128314923) | Passed                                                      |
+| Android APKs                         | [51128315053](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51128315053) | Passed                                                      |
+
+Foundation job `157891981438` completed database verification, catalog/type/seed
+checks and builds before ESLint rejected the inline import type in
+`mobile-project-workspace.test.ts`. It did not reach the full Vitest, Foundation
+browser or recovery stages; no test totals are attributed to those skipped
+stages. Hybrid job `157891982632` passed 35 Android Node tests, five selector
+tests, 36 focused mobile API tests and the actual packaged scenarios. Its
+emulator job `157891981833` passed. The APK job `157891982775` passed build/lint,
+native JVM, packaging and unsigned-artifact checks; unsigned artifact
+[`17578620146`](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51128315053/artifacts/17578620146)
+is 215,519,669 bytes with metadata bound to the exact commit. These are validation
+artifacts, not production signing or physical-device installation evidence.
+
+The single-file import-style repair is
+`9e779e524dd0bac20cb18301ec4687f1f5593da8`. Its ten focused workspace tests and
+formatting passed locally. Its Foundation and calling workflows remain active at
+this appendix checkpoint, including
+[Foundation 51130376653](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51130376653).
+App build, BOQ, broadcast and Hybrid passed. The completed packaged sync job
+`157899205715` passed its scenarios and the emulator job also passed. However,
+[APK run 51130376617](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51130376617)
+failed in job `157899208147`: the XML diagnostic identifies HTTP 429 fetching
+Robolectric's `android-all-instrumented:14-robolectric-10818077-i7` POM and
+checksum from Maven Central. The runner reported 102 tests with 46 class
+initialization failures; these counts do not represent completed business
+assertions. Packaging and artifact steps were skipped. No mirror, assertion or
+test-skip change is used to turn that failure into a pass. This is not a complete
+repaired checkpoint.
+
+### Phase 12 exact original schedule receipts awaiting hosted validation
+
+An accepted schedule write can lose its response before the phone records
+success. A newer current schedule version does not prove which submission
+succeeded. Phase 12 adds an authoritative receipt for the exact original
+submission, without changing the canonical schedule writer or automatically
+replaying an uncertain phone save.
+
+The additive
+[receipt migration](../packages/database/supabase/migrations/20261222050000_project_item_schedule_receipts.sql)
+defines `project_stage_item_schedule_commit` and the read-only
+`project_stage_item_schedule_receipt_read` with identical required arguments,
+including the original expected version and submission UUID. The private key is
+organization, originating authenticated actor and submission UUID. The stored
+request binds the project, stage, kind, index, canonical trimmed title, dates,
+untrimmed note and original version. A changed request under the same key is
+rejected. Concurrent identical commits serialize on that key and invoke the
+unchanged canonical writer once; the placeholder, schedule/history write and
+exact `{saved:true, version:base+1}` receipt commit atomically. Any failure rolls
+them back together. Completed receipts cannot be rewritten.
+
+A first mutation still requires the canonical planning authority. Duplicate
+commit results and receipt reads require the originating actor and current
+construction-project read access, active project and exact organization scope.
+Loss of write permission alone does not hide an already accepted receipt while
+read access remains. The original receipt survives unrelated later schedule
+versions. An absent or uncommitted receipt returns unknown; the stable lookup
+does not wait on the writer, insert a claim or attempt the mutation. The private
+table denies direct authenticated/anonymous access, and only the two narrow
+public functions receive authenticated execution grants.
+
+The mobile protocol uses distinct new envelope kinds: `project-schedule` for
+the protected first send and `project-schedule-receipt` for lookup. Both bind
+`submissionId` and the unchanged schedule input; the local queue retains its
+existing `site` kind. This separation is required because older editor servers
+strip unknown fields from the legacy envelope: a boolean `receiptOnly` on
+`site` could otherwise be mistaken for an ordinary write. Older servers reject
+the new kinds. Missing wrapper support never falls back to the legacy writer.
+The [route regression suite](../apps/business-app/src/lib/mobile-project-schedule-protocol.test.ts)
+checks that compatibility boundary and read-versus-write dispatch. The six-file
+server/API regression run passed 214 tests locally.
+
+Native claim records `receiptVersion:1` in both the immutable queue marker and
+source submission only when a new protected claim durably succeeds. Earlier
+sending/review copies without this provenance cannot invent receipt support.
+Inspection pins the exact source, queue, original epoch/input and ciphertext
+stamps for both the current Projects directory and exact project detail read
+grant. Current owner/menu identity, Sync permission and read membership are
+rechecked before preparation and atomic completion. The original item may have
+been removed and planning permission may have been revoked, but current project
+read access remains mandatory. A broad site grant cannot replace it.
+
+Only the exact original seven-field API receipt can mark the source and queue
+done, recording the original next version and preserving the raw dates/note.
+Missing, malformed, wrong-target or changed-version results leave even the
+sending/review phase and storage stamps unchanged. A changed proof or any
+source/queue/directory/detail race rejects completion without partial writes.
+Existing Sync-on processing performs bounded, rotating read lookups; it does
+not rearm uncertain rows, schedule a replay or adopt a fresh mounted draft token.
+Starting another copy still requires explicit review and archive/current-seed
+acknowledgment. Pre-wrapper ambiguity and a lookup without authoritative proof
+remain held.
+
+The independent
+[SQL suite](../packages/database/tests/project-item-schedule-receipts.sql)
+and [two integration tests](../packages/database/src/project-item-schedule-receipts.integration.test.ts)
+require 30 behavior markers and four real concurrency markers. The normal suite
+covers lost responses, exact immutable history, later versions, actor/tenant
+scope, permission revocation, missing receipts, direct table denial and rollback
+after a failure following the canonical write. The separate concurrency harness
+creates a generated disposable local database, uses real competing PostgreSQL
+sessions, and checks nonblocking in-flight lookup, equal retry, rollback with a
+waiting identical request, and a changed-payload collision. It never commits
+the fixture into the shared test database. These SQL/concurrency cases and
+generated database-type comparison await the Phase 12 hosted PostgreSQL gates;
+local syntax, formatting and marker checks are not execution evidence.
+
+The new native receipt suite authors eleven cases covering protocol provenance,
+exact proof matching, current read authority, retained input, bounded rotation,
+all four SQLite stamp races and rollback after storage/access failure. One
+additional actual EditorStore bridge case tests Sync-off rejection, bringing the
+new native total to twelve; the existing generation case also covers both
+receipt actions. Their JVM execution remains pending. All 92 phone-helper tests,
+including twelve new receipt cases, passed with strict TypeScript and formatting.
+Four changed browser fixture files passed formatting
+and Node syntax. A local smoke used the actual transpiled phone helper with the
+fixture transport to exercise one lost-response mutation, a receipt miss, the
+original receipt after the source advanced to version three, retained raw data
+and explicit archive/current restart. This is helper/transport evidence only.
+The two-document
+[packaged scenario](../apps/android-app/runtime/check-project-schedule-receipts.mjs)
+also asserts zero automatic mutation on raw save/queue, wrong actor/key/input
+rejection and a pre-wrapper hold. Its online/offline Chromium execution, full
+app compilation/lint, native tests, emulator and APK gates await the exact new
+checkpoint. No signing or physical-device gate is implied.
 
 The final release commit must have its own complete results. The two Android workflows now include shared
 business-app, package, lockfile and compiler/test configuration changes in their

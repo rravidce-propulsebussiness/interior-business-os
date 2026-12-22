@@ -23,6 +23,7 @@ import {
   openQuotationDraft,
   openOperationDraft,
   openProjectScheduleDraft,
+  canCheckProjectScheduleReceipt,
   removeReviewed,
   type QuotationDraftSection,
   type OperationDraftAction,
@@ -3259,10 +3260,17 @@ describe('pinned project schedule drafts', () => {
       expect(d.projectScheduleDraft.mock.calls).toHaveLength(1);
     }
   });
-  it('persists a dedicated claim before one exact site request and retains input after acknowledged resolution', async () => {
+  it('persists a dedicated claim before one exact schedule request and retains input after acknowledged resolution', async () => {
     const d = device();
     const original = planningRow();
-    const sending = { ...original, state: 'sending' as const };
+    const sending = {
+      ...original,
+      state: 'sending' as const,
+      projectSchedule: {
+        ...original.projectSchedule!,
+        receiptVersion: 1 as const,
+      },
+    };
     d.seed([original]);
     d.online();
     d.projectScheduleCommand.mockImplementation((command) => {
@@ -3291,8 +3299,9 @@ describe('pinned project schedule drafts', () => {
       expect(d.projectScheduleCommand.mock.calls[0]?.[0].action).toBe('claim');
       expect(JSON.parse(String(request.body))).toEqual({
         owner: 'account',
-        kind: 'site',
+        kind: 'project-schedule',
         input: original.input,
+        submissionId: original.key,
       });
       return Response.json({
         ok: true,
@@ -3312,25 +3321,39 @@ describe('pinned project schedule drafts', () => {
     ).toEqual(['claim', 'resolve']);
     expect(d.requests.some((request) => request.rows)).toBe(false);
   });
-  it('passes an ambiguous response to native resolution, retains review evidence and never retries it automatically', async () => {
+  it('retains an ambiguous response and checks its receipt without retrying the mutation', async () => {
     const d = device();
     const original = planningRow();
     d.seed([original]);
     d.online();
+    let row: PhoneRow = {
+      ...original,
+      state: 'sending',
+      projectSchedule: { ...original.projectSchedule!, receiptVersion: 1 },
+    };
     d.projectScheduleCommand.mockImplementation((command) => {
       if (command.action === 'claim') {
-        const row = { ...original, state: 'sending' as const };
         d.seed([row]);
         return { claim: 'native-claim', row };
       }
+      if (command.action === 'prepareReceipt')
+        return { row, receiptProof: 'a'.repeat(64) };
       expect(command.result).toEqual({ ok: true });
-      d.seed([{ ...original, state: 'review' }]);
+      if (command.action === 'reconcile')
+        return { reconciled: true, acknowledged: false };
+      row = { ...row, state: 'review' };
+      d.seed([row]);
       return { resolved: true, acknowledged: false };
     });
     d.post.mockResolvedValue(Response.json({ ok: true }));
     await syncEditors();
     await syncEditors();
-    expect(d.post).toHaveBeenCalledTimes(1);
+    expect(d.post).toHaveBeenCalledTimes(2);
+    expect(
+      d.post.mock.calls.map(
+        ([, request]) => JSON.parse(String(request.body)).kind,
+      ),
+    ).toEqual(['project-schedule', 'project-schedule-receipt']);
     expect((await phoneRows())[0]?.input).toEqual(original.input);
     await expect(removeReviewed(original.key)).rejects.toThrow('remain saved');
     expect(d.requests.some((request) => request.rows)).toBe(false);
@@ -3350,5 +3373,394 @@ describe('pinned project schedule drafts', () => {
     await syncEditors();
     expect(d.post).not.toHaveBeenCalled();
     expect(d.requests.some((request) => request.rows)).toBe(false);
+  });
+});
+
+function receiptPlanningRow(
+  state: PhoneRow['state'] = 'review',
+  index = 0,
+): PhoneRow {
+  const row = planningRow(state);
+  row.key = `33333333-3333-4333-8333-${index.toString().padStart(12, '0')}`;
+  (row.input.target as Record<string, unknown>).index = index;
+  row.projectSchedule = {
+    ...row.projectSchedule!,
+    sourceId: `${planningTarget.stageId}:work:${index}`,
+    receiptVersion: 1,
+  };
+  return row;
+}
+function planningReceipt(row: PhoneRow = planningRow()) {
+  const target = row.input.target as Record<string, unknown>;
+  return {
+    ok: true,
+    operation: 'schedule',
+    projectId: row.input.projectId,
+    stageId: target.stageId,
+    kind: target.kind,
+    index: target.index,
+    version: Number(target.version) + 1,
+  };
+}
+
+describe('read-only project schedule receipt reconciliation', () => {
+  it('recovers an original lost response using the stable submission and distinct lookup kind', async () => {
+    const d = device();
+    let row = planningRow();
+    const original = structuredClone(row.input);
+    d.seed([row]);
+    d.online();
+    let authoritativeReceipt: ReturnType<typeof planningReceipt> | undefined;
+    d.projectScheduleCommand.mockImplementation((command) => {
+      if (command.action === 'claim') {
+        row = {
+          ...row,
+          state: 'sending',
+          projectSchedule: { ...row.projectSchedule!, receiptVersion: 1 },
+        };
+        d.seed([row]);
+        return { row, claim: 'original-claim' };
+      }
+      if (command.action === 'resolve') {
+        expect(command.result).toEqual({});
+        row = { ...row, state: 'review' };
+        d.seed([row]);
+        return { resolved: true, acknowledged: false };
+      }
+      if (command.action === 'prepareReceipt')
+        return { row, receiptProof: 'b'.repeat(64) };
+      expect(command.action).toBe('reconcile');
+      expect(command.receiptProof).toBe('b'.repeat(64));
+      expect(command.result).toEqual(authoritativeReceipt);
+      row = { ...row, state: 'done' };
+      d.seed([row]);
+      return {
+        reconciled: true,
+        acknowledged: true,
+        projectId: planningTarget.projectId,
+      };
+    });
+    d.post.mockImplementation(async (_path, request) => {
+      const envelope = JSON.parse(String(request.body));
+      expect(envelope.input).toEqual(original);
+      expect(envelope.submissionId).toBe(row.key);
+      expect(envelope.owner).toBe('account');
+      expect(envelope).not.toHaveProperty('receiptOnly');
+      if (envelope.kind === 'project-schedule') {
+        authoritativeReceipt = planningReceipt(row);
+        throw Error('Original response lost');
+      }
+      expect(envelope.kind).toBe('project-schedule-receipt');
+      return Response.json(authoritativeReceipt);
+    });
+    await syncEditors();
+    expect((await phoneRows())[0]?.state).toBe('review');
+    await syncEditors();
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(2);
+    expect((await phoneRows())[0]?.state).toBe('done');
+    expect((await phoneRows())[0]?.input).toEqual(original);
+    expect(
+      d.projectScheduleCommand.mock.calls.map(([command]) => command.action),
+    ).toEqual(['claim', 'resolve', 'prepareReceipt', 'reconcile']);
+    expect(
+      d.requests.some(
+        (request) => request.rows || request.projectScheduleDraft,
+      ),
+    ).toBe(false);
+  });
+  it('inspects a sending copy left by process death without creating another claim', async () => {
+    const d = device();
+    const row = receiptPlanningRow('sending');
+    d.seed([row]);
+    d.online();
+    d.projectScheduleCommand.mockImplementation((command) => {
+      if (command.action === 'prepareReceipt')
+        return { row, receiptProof: 'c'.repeat(64) };
+      expect(command.action).toBe('reconcile');
+      d.seed([{ ...row, state: 'done' }]);
+      return { reconciled: true, acknowledged: true };
+    });
+    d.post.mockResolvedValue(Response.json(planningReceipt(row)));
+    await syncEditors();
+    expect(
+      d.projectScheduleCommand.mock.calls.map(([command]) => command.action),
+    ).toEqual(['prepareReceipt', 'reconcile']);
+    expect(JSON.parse(String(d.post.mock.calls[0]?.[1].body)).kind).toBe(
+      'project-schedule-receipt',
+    );
+    expect((await phoneRows())[0]?.input).toEqual(row.input);
+  });
+  it('passes missing and mismatched receipts to native without rearming or replacing the uncertain copy', async () => {
+    for (const result of [
+      { ok: false, message: 'No receipt' },
+      {},
+      { ...planningReceipt(), version: 2 },
+      { ...planningReceipt(), projectId: 'another-project' },
+    ]) {
+      const d = device();
+      const row = receiptPlanningRow();
+      d.seed([row]);
+      d.online();
+      d.projectScheduleCommand.mockImplementation((command) => {
+        if (command.action === 'prepareReceipt')
+          return { row, receiptProof: 'd'.repeat(64) };
+        expect(command.action).toBe('reconcile');
+        expect(command.result).toEqual(result);
+        return { reconciled: true, acknowledged: false };
+      });
+      d.post.mockResolvedValue(Response.json(result));
+      await syncEditors();
+      await syncEditors();
+      expect(d.post).toHaveBeenCalledTimes(1);
+      expect((await phoneRows())[0]).toEqual(row);
+      expect(d.requests.some((request) => request.rows)).toBe(false);
+    }
+  });
+  it('keeps pre-wrapper or unsupported uncertain rows held without probing or falling back to site delivery', async () => {
+    const d = device();
+    const old = planningRow('review');
+    const legacy = planningRow('sending');
+    delete legacy.projectSchedule;
+    d.seed([old, legacy]);
+    d.online();
+    expect(canCheckProjectScheduleReceipt(old)).toBe(false);
+    expect(canCheckProjectScheduleReceipt(legacy)).toBe(false);
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+    expect(d.projectScheduleCommand).not.toHaveBeenCalled();
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+  });
+  it('does not send a newly claimed protected save if older native code cannot confirm receipt support', async () => {
+    const d = device();
+    const row = planningRow();
+    d.seed([row]);
+    d.online();
+    d.projectScheduleCommand.mockReturnValue({
+      row: { ...row, state: 'sending' },
+      claim: 'old-native-claim',
+    });
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+  });
+  it('refuses a lookup ticket whose source, epoch, retained input or proof differs from the reviewed row', async () => {
+    const original = receiptPlanningRow();
+    const wrongEpoch = structuredClone(original);
+    wrongEpoch.projectSchedule!.epoch = planningTarget.projectId;
+    const wrongRaw = structuredClone(original);
+    (wrongRaw.input.values as Record<string, unknown>).note =
+      'Changed original';
+    const wrongTarget = structuredClone(original);
+    (wrongTarget.input.target as Record<string, unknown>).version = 1;
+    for (const ticket of [
+      { row: wrongEpoch, receiptProof: 'e'.repeat(64) },
+      { row: wrongRaw, receiptProof: 'e'.repeat(64) },
+      { row: wrongTarget, receiptProof: 'e'.repeat(64) },
+      { row: original, receiptProof: 'not-a-proof' },
+      {
+        row: { ...original, key: planningTarget.projectId },
+        receiptProof: 'e'.repeat(64),
+      },
+    ]) {
+      const d = device();
+      d.seed([original]);
+      d.online();
+      d.projectScheduleCommand.mockReturnValue(ticket);
+      await syncEditors();
+      expect(d.post).not.toHaveBeenCalled();
+      expect((await phoneRows())[0]).toEqual(original);
+      expect(
+        d.projectScheduleCommand.mock.calls.map(([command]) => command.action),
+      ).toEqual(['prepareReceipt']);
+    }
+  });
+  it('keeps a confirmed server response held when the original native proof no longer matches', async () => {
+    const d = device();
+    const row = receiptPlanningRow();
+    d.seed([row]);
+    d.online();
+    d.projectScheduleCommand.mockImplementation((command) => {
+      if (command.action === 'prepareReceipt')
+        return { row, receiptProof: 'f'.repeat(64) };
+      expect(command.action).toBe('reconcile');
+      throw Error('Source or current project read grant changed');
+    });
+    d.post.mockResolvedValue(Response.json(planningReceipt(row)));
+    await syncEditors();
+    expect((await phoneRows())[0]).toEqual(row);
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+  });
+  it('requires Sync consent before preparation and again before the read-only HTTP request', async () => {
+    const d = device();
+    const row = receiptPlanningRow();
+    d.seed([row]);
+    await syncEditors();
+    expect(d.projectScheduleCommand).not.toHaveBeenCalled();
+    d.online();
+    d.projectScheduleCommand.mockImplementation(() => {
+      d.offline();
+      return { row, receiptProof: 'a'.repeat(64) };
+    });
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+    expect((await phoneRows())[0]).toEqual(row);
+  });
+  it('requires the current generation before receipt preparation and never reconciles after Sync is turned off', async () => {
+    const stale = device();
+    const row = receiptPlanningRow();
+    stale.seed([row]);
+    stale.online();
+    stale.changeBeforeWrite();
+    await syncEditors();
+    expect(stale.post).not.toHaveBeenCalled();
+    expect(stale.projectScheduleCommand).not.toHaveBeenCalled();
+    const d = device();
+    d.seed([row]);
+    d.online();
+    d.projectScheduleCommand.mockReturnValue({
+      row,
+      receiptProof: 'a'.repeat(64),
+    });
+    d.post.mockImplementation(async () => {
+      d.offline();
+      return Response.json(planningReceipt(row));
+    });
+    await syncEditors();
+    expect(
+      d.projectScheduleCommand.mock.calls.map(([command]) => command.action),
+    ).toEqual(['prepareReceipt']);
+    expect((await phoneRows())[0]).toEqual(row);
+  });
+  it('bounds and rotates a receipt pass and does not poll the same miss in a tight loop', async () => {
+    const d = device();
+    const rows = Array.from({ length: 7 }, (_, index) =>
+      receiptPlanningRow('review', index),
+    );
+    d.seed(rows);
+    d.online();
+    const time = vi.spyOn(Date, 'now').mockReturnValue(100000);
+    try {
+      d.projectScheduleCommand.mockImplementation((command) =>
+        command.action === 'prepareReceipt'
+          ? {
+              row: rows.find((row) => row.key === command.key),
+              receiptProof: 'a'.repeat(64),
+            }
+          : { reconciled: true, acknowledged: false },
+      );
+      d.post.mockResolvedValue(
+        Response.json({ ok: false, message: 'Missing receipt' }),
+      );
+      await syncEditors();
+      await syncEditors();
+      expect(d.post).toHaveBeenCalledTimes(4);
+      time.mockReturnValue(160001);
+      await syncEditors();
+      expect(d.post).toHaveBeenCalledTimes(8);
+      const envelopes = d.post.mock.calls.map(([, request]) =>
+        JSON.parse(String(request.body)),
+      );
+      expect(new Set(envelopes.map((entry) => entry.submissionId)).size).toBe(
+        7,
+      );
+      expect(
+        envelopes.every(
+          (entry) =>
+            entry.kind === 'project-schedule-receipt' &&
+            !('receiptOnly' in entry),
+        ),
+      ).toBe(true);
+      expect(await phoneRows()).toEqual(rows);
+      expect(d.requests.some((request) => request.rows)).toBe(false);
+    } finally {
+      time.mockRestore();
+    }
+  });
+  it('rejects old-server unsupported kinds without a legacy mutation fallback', async () => {
+    const d = device();
+    const row = receiptPlanningRow();
+    d.seed([row]);
+    d.online();
+    d.projectScheduleCommand.mockImplementation((command) =>
+      command.action === 'prepareReceipt'
+        ? { row, receiptProof: 'a'.repeat(64) }
+        : { reconciled: true, acknowledged: false },
+    );
+    d.post.mockResolvedValue(
+      Response.json({ message: 'Unsupported kind' }, { status: 422 }),
+    );
+    await syncEditors();
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect((await phoneRows())[0]).toEqual(row);
+    expect(JSON.parse(String(d.post.mock.calls[0]?.[1].body)).kind).toBe(
+      'project-schedule-receipt',
+    );
+  });
+  it('unblocks another already-pending item only after native receipt acknowledgement without restarting the original form', async () => {
+    const d = device();
+    const original = receiptPlanningRow();
+    const other = receiptPlanningRow('pending', 1);
+    delete other.projectSchedule!.receiptVersion;
+    let rows = [original, other];
+    d.seed(rows);
+    d.online();
+    d.projectScheduleCommand.mockImplementation((command) => {
+      if (command.action === 'prepareReceipt')
+        return { row: original, receiptProof: 'a'.repeat(64) };
+      if (command.action === 'reconcile') {
+        expect(command.key).toBe(original.key);
+        rows = rows.map((row) =>
+          row.key === original.key ? { ...row, state: 'done' as const } : row,
+        );
+        d.seed(rows);
+        return { reconciled: true, acknowledged: true };
+      }
+      expect(command.key).toBe(other.key);
+      if (command.action === 'claim') {
+        const sending = {
+          ...other,
+          state: 'sending' as const,
+          projectSchedule: {
+            ...other.projectSchedule!,
+            receiptVersion: 1 as const,
+          },
+        };
+        rows = rows.map((row) => (row.key === other.key ? sending : row));
+        d.seed(rows);
+        return { row: sending, claim: 'second-item-claim' };
+      }
+      expect(command.action).toBe('resolve');
+      rows = rows.map((row) =>
+        row.key === other.key ? { ...row, state: 'done' as const } : row,
+      );
+      d.seed(rows);
+      return { resolved: true, acknowledged: true };
+    });
+    d.post.mockImplementation(async (_path, request) => {
+      const envelope = JSON.parse(String(request.body));
+      return Response.json(
+        planningReceipt(
+          envelope.submissionId === original.key ? original : other,
+        ),
+      );
+    });
+    await syncEditors();
+    expect(
+      d.post.mock.calls.map(
+        ([, request]) => JSON.parse(String(request.body)).kind,
+      ),
+    ).toEqual(['project-schedule-receipt', 'project-schedule']);
+    expect((await phoneRows()).map((row) => row.state)).toEqual([
+      'done',
+      'done',
+    ]);
+    expect((await phoneRows())[0]?.input).toEqual(original.input);
+    expect(
+      d.requests.some(
+        (request) => request.projectScheduleDraft || request.rows,
+      ),
+    ).toBe(false);
   });
 });

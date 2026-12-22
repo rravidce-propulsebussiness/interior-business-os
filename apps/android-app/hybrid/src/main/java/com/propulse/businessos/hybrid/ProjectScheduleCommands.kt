@@ -34,6 +34,20 @@ internal object ProjectScheduleCommands {
         require(EditorRecovery.fingerprint(derive(target,JSONObject().put("form",input.getJSONObject("values"))))==EditorRecovery.fingerprint(input))
         true
     }.getOrDefault(false)
+    fun envelope(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean):JSONObject {
+        require(owner.length==73 && NativeCallUiPolicy.validConnection(owner.substringBefore(':')) &&
+            NativeCallUiPolicy.validConnection(owner.substringAfter(':')) && NativeCallUiPolicy.validConnection(submissionId) && valid(input))
+        // Distinct kinds fail closed on old servers which strip unknown fields.
+        return JSONObject().put("owner",owner).put("kind",if(receiptOnly)"project-schedule-receipt" else "project-schedule")
+            .put("input",JSONObject(input.toString())).put("submissionId",submissionId)
+    }
+    fun receipt(input:JSONObject,result:JSONObject):Boolean=runCatching {
+        require(valid(input));val target=target(input)
+        result.keys().asSequence().toSet()==setOf("ok","operation","projectId","stageId","kind","index","version") &&
+            result.opt("ok")==true && result.optString("operation")=="schedule" && result.optString("projectId")==target.projectId &&
+            result.optString("stageId")==target.stageId && result.optString("kind")==target.kind && result.opt("index")==target.index &&
+            result.opt("version").let {it is Int || it is Long} && result.optLong("version")==target.version+1
+    }.getOrDefault(false)
     fun same(a:ProjectScheduleSources.Target,b:ProjectScheduleSources.Target)=a.projectId==b.projectId && a.id==b.id
     data class Evidence(val pending:Boolean=false,val acknowledgedVersion:Long=0)
     fun evidence(queue:JSONObject,target:ProjectScheduleSources.Target,exclude:String?=null):Evidence {

@@ -26,13 +26,18 @@ const receiptSchema = z
     version: z.number().int().min(1).max(2147483647),
   })
   .strict();
-/** Dates are planning-only: no stage start/completion/QC or payment side effect. */
-export async function saveProjectItemSchedule(
+async function projectScheduleResult(
   value: z.input<typeof inputSchema>,
   form: FormData,
+  submissionId?: string,
+  lookup = false,
 ): Promise<Result> {
   try {
     const item = inputSchema.parse(value);
+    const submission =
+      submissionId === undefined ? undefined : z.uuid().parse(submissionId);
+    if (lookup && !submission)
+      throw new Error('The original submission identity is required.');
     const start = date.parse(String(form.get('planned_start') ?? ''));
     const finish = date.parse(String(form.get('planned_finish') ?? ''));
     if (finish < start)
@@ -45,8 +50,13 @@ export async function saveProjectItemSchedule(
     await services.authorization.requireAuthenticatedUser();
     const active = await activeOrganization();
     if (!active) throw new Error('Select a company');
+    const procedure = lookup
+      ? 'project_stage_item_schedule_receipt_read'
+      : submission
+        ? 'project_stage_item_schedule_commit'
+        : 'project_stage_item_schedule_save';
     const response = await services.client.rpc(
-      'project_stage_item_schedule_save' as never,
+      procedure as never,
       {
         p_org: active.organizationId,
         p_project: item.projectId,
@@ -58,9 +68,16 @@ export async function saveProjectItemSchedule(
         p_finish: finish,
         p_note: note,
         p_expected_version: item.version,
+        ...(submission ? { p_submission: submission } : {}),
       } as never,
     );
     if (response.error) throw new Error(response.error.message);
+    if (lookup && response.data === null)
+      return {
+        saved: false,
+        message:
+          'No receipt has been confirmed for this original save. Its saved copy remains held for review.',
+      };
     const receipt = receiptSchema.safeParse(response.data);
     if (!receipt.success || receipt.data.version !== item.version + 1)
       return {
@@ -78,7 +95,9 @@ export async function saveProjectItemSchedule(
     }
     return {
       saved: true,
-      message: 'Planned dates saved. Physical work and QC remain unchanged.',
+      message: lookup
+        ? 'The original planned-date save was confirmed by its stored server receipt.'
+        : 'Planned dates saved. Physical work and QC remain unchanged.',
       version: receipt.data.version,
     };
   } catch (error) {
@@ -88,4 +107,26 @@ export async function saveProjectItemSchedule(
         error instanceof Error ? error.message : 'Unable to schedule work',
     };
   }
+}
+
+/** Dates are planning-only: no stage start/completion/QC or payment side effect.
+ * A protected phone send supplies its original UUID; older website/phone calls
+ * retain the existing canonical transaction without inventing a receipt key. */
+export async function saveProjectItemSchedule(
+  value: z.input<typeof inputSchema>,
+  form: FormData,
+  submissionId?: string,
+): Promise<Result> {
+  return projectScheduleResult(value, form, submissionId);
+}
+
+/** A missing or unavailable receipt is unknown, never permission to submit.
+ * The database checks the originating actor, project read scope and exact
+ * original payload before returning that submission's immutable receipt. */
+export async function lookupProjectItemScheduleReceipt(
+  value: z.input<typeof inputSchema>,
+  form: FormData,
+  submissionId: string,
+): Promise<Result> {
+  return projectScheduleResult(value, form, submissionId, true);
 }

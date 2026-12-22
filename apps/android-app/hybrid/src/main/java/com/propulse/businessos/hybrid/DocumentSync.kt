@@ -9,6 +9,9 @@ import java.util.UUID
  * durable claim precedes I/O, so a lost response cannot replay a creation. */
 internal object DocumentSync {
     @Volatile var visible=false
+    private var receiptScope=""
+    private var receiptAfter=""
+    private var receiptCheckedAt=-60000L
     private val supported=setOf("boq","cutlist","defaults","quote","sft","crm")
     private val automatic=setOf("gate_add","upload","survey","schedule","curing","plan","drawing","materials")
     fun ready(row:JSONObject):Boolean {
@@ -49,6 +52,21 @@ internal object DocumentSync {
         return null
     }
     fun hasPending(rows:JSONArray)=next(rows)!=null
+
+    fun receiptCandidates(rows:JSONArray,after:String="",limit:Int=4):List<JSONObject> {
+        require(limit in 1..4)
+        val eligible=(0 until rows.length()).map {rows.getJSONObject(it)}.filter(ProjectScheduleDrafts::receiptReady).sortedBy {it.getString("key")}
+        if(eligible.isEmpty())return emptyList()
+        val start=(eligible.indexOfFirst {it.getString("key")==after}+1)%eligible.size
+        return (0 until minOf(limit,eligible.size)).map {eligible[(start+it)%eligible.size]}
+    }
+    @Synchronized private fun dueReceipts(scope:String,rows:JSONArray):List<String> {
+        val now=android.os.SystemClock.elapsedRealtime()
+        if(receiptScope!=scope) {receiptScope=scope;receiptAfter="";receiptCheckedAt=-60000L}
+        if(now-receiptCheckedAt<60000L)return emptyList()
+        receiptCheckedAt=now
+        return receiptCandidates(rows,receiptAfter).map {it.getString("key")}.also {if(it.isNotEmpty())receiptAfter=it.last()}
+    }
 
     fun resolve(row:JSONObject,result:JSONObject){
         require(!ProjectScheduleCommands.marked(row)) {"Planning saves require their original claim and source."}
@@ -99,6 +117,27 @@ internal object DocumentSync {
         var changed=false
         val excluded=mutableSetOf<String>()
         try{
+            // The existing Sync-on pass may inspect a few original receipts.
+            // A miss creates no job, claim, queue write or mutation retry.
+            val receipts=LocalWork.io.submit<List<String>> {
+                if(!current() || !PhoneSync.enabled(c,owner))emptyList()
+                else dueReceipts(key,LocalWork.read(c,key).optJSONArray("rows")?:JSONArray())
+            }.get()
+            for(operation in receipts) {
+                if(!active() || visible || !current() || !PhoneSync.enabled(c,owner) || !SavedWebsite.connected(c))return false
+                val ticket=runCatching {LocalWork.io.submit<JSONObject> {ProjectScheduleDrafts.prepareReceipt(c,owner,menu,operation)}.get()}.getOrNull()?:continue
+                val input=ticket.getJSONObject("row").getJSONObject("input")
+                if(!active() || visible || !current() || !PhoneSync.enabled(c,owner) || !SavedWebsite.connected(c))return false
+                val result=runCatching {api.projectSchedule(owner,input,operation,true)}.getOrDefault(JSONObject())
+                if(!active() || !current() || !PhoneSync.enabled(c,owner))return false
+                val checked=runCatching {LocalWork.io.submit<JSONObject> {
+                    ProjectScheduleDrafts.reconcile(c,owner,menu,operation,ticket.getString("receiptProof"),result)
+                }.get()}.getOrNull()?:continue
+                if(checked.opt("acknowledged")==true) {
+                    changed=true
+                    ModuleRuntime.projectScheduleChanged(c,owner,menu,checked.getString("projectId"))
+                }
+            }
             repeat(20){
                 if(!active() || visible || !current() || !SavedWebsite.connected(c))return true
                 val token=UUID.randomUUID().toString()
@@ -166,7 +205,7 @@ internal object DocumentSync {
                     if(ticket==null || ticket.optBoolean("held")) {excluded.add(operation);return@repeat}
                     val sending=ticket.getJSONObject("row")
                     val result=if(active() && !visible && current() && SavedWebsite.connected(c))runCatching {
-                        api.uploadDocument(owner,"site",sending.getJSONObject("input"),null)
+                        api.projectSchedule(owner,sending.getJSONObject("input"),operation)
                     }.getOrDefault(JSONObject()) else JSONObject()
                     if(!current())return true
                     val resolved=runCatching {LocalWork.io.submit<JSONObject> {

@@ -83,6 +83,7 @@ internal object LocalWork {
     fun workspaceGrant(c:Context)=WorkspaceDb.open(c).workspaceGrant(file(c,"snapshot"),::decrypt)
 
     fun editorSnapshot(c:Context,id:String)=WorkspaceDb.open(c).editorSnapshot(id,file(c,id),::decrypt)
+    fun moduleSnapshot(c:Context,id:String)=WorkspaceDb.open(c).moduleSnapshot(id,file(c,id),::decrypt)
     fun projectSchedule(c:Context,id:String,sourceId:String,body:Boolean=false)=
         WorkspaceDb.open(c).projectSchedule(id,file(c,id),sourceId,body,::decrypt)
     fun editorTransaction(c:Context,expected:Map<String,String>,values:Map<String,JSONObject>,current:()->Boolean)=

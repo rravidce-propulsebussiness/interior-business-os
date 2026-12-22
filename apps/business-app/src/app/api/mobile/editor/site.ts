@@ -8,7 +8,10 @@ import {
   saveProjectSiteSurvey,
   prepareProjectAdvanceInvoice,
 } from '../../../dashboard/projects/project-next-actions';
-import { saveProjectItemSchedule } from '../../../dashboard/projects/[id]/site/stage-schedule-actions';
+import {
+  lookupProjectItemScheduleReceipt,
+  saveProjectItemSchedule,
+} from '../../../dashboard/projects/[id]/site/stage-schedule-actions';
 import {
   recordCuringRound,
   createCuringPlan,
@@ -132,7 +135,17 @@ const schedule = z
   })
   .strict();
 const check = work.extend({ kind: z.enum(['work', 'check']) });
-export async function deliverSite(input: unknown, file: File | null) {
+const receiptDelivery = z
+  .object({
+    submissionId: z.uuid(),
+    receiptOnly: z.literal(true).optional(),
+  })
+  .strict();
+export async function deliverSite(
+  input: unknown,
+  file: File | null,
+  delivery?: z.input<typeof receiptDelivery>,
+) {
   const parsed = command.safeParse(input);
   const invalid = {
     ok: false,
@@ -241,12 +254,25 @@ export async function deliverSite(input: unknown, file: File | null) {
     }
   }
   try {
+    const receipt =
+      delivery === undefined ? undefined : receiptDelivery.parse(delivery);
+    if (receipt && operation !== 'schedule') return invalid;
     if (operation === 'schedule') {
       const item = schedule.parse(target);
-      const result = await saveProjectItemSchedule(
-        { ...item, projectId },
-        form,
-      );
+      const exactTarget = { ...item, projectId };
+      const result = receipt?.receiptOnly
+        ? await lookupProjectItemScheduleReceipt(
+            exactTarget,
+            form,
+            receipt.submissionId,
+          )
+        : receipt
+          ? await saveProjectItemSchedule(
+              exactTarget,
+              form,
+              receipt.submissionId,
+            )
+          : await saveProjectItemSchedule(exactTarget, form);
       if (result.saved !== true) return { ok: false, message: result.message };
       if (
         !Number.isInteger(result.version) ||

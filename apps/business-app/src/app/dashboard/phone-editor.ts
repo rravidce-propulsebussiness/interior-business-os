@@ -150,7 +150,12 @@ export type PhoneRow = {
   estimate?: Input;
   pricingDraft?: Input;
   floors?: number;
-  projectSchedule?: { format: 1; sourceId: string; epoch: string };
+  projectSchedule?: {
+    format: 1;
+    sourceId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
   recovery?: {
     handle: string;
     state: string;
@@ -213,6 +218,8 @@ type Store = {
   projectScheduleCommand?: Omit<QuotationCommandReply, 'revisionId'> & {
     sourceId?: string;
     projectId?: string;
+    receiptProof?: string;
+    reconciled?: boolean;
   };
   recoveryAvailable?: boolean;
   recovery?: {
@@ -1000,6 +1007,156 @@ function scheduleRowTarget(row: PhoneRow): ProjectScheduleTarget | undefined {
   const target = { ...row.input.target, projectId: row.input.projectId };
   return projectScheduleTarget(target) ? target : undefined;
 }
+function sameScheduleInput(a: PhoneRow, b: PhoneRow) {
+  const first = scheduleRowTarget(a);
+  const second = scheduleRowTarget(b);
+  const fields = ['planned_finish', 'planned_start', 'note'].sort();
+  const values = (row: PhoneRow) => row.input.values;
+  const left = values(a);
+  const right = values(b);
+  return Boolean(
+    first &&
+    second &&
+    sameScheduleTarget(first, second) &&
+    first.title === second.title &&
+    first.version === second.version &&
+    [a, b].every(
+      (row) =>
+        Object.keys(row.input).sort().join(',') ===
+          'operation,projectId,target,values' &&
+        Object.keys(row.input.target as object)
+          .sort()
+          .join(',') === 'index,kind,stageId,title,version',
+    ) &&
+    left &&
+    right &&
+    typeof left === 'object' &&
+    typeof right === 'object' &&
+    !Array.isArray(left) &&
+    !Array.isArray(right) &&
+    Object.keys(left).sort().join(',') === fields.join(',') &&
+    Object.keys(right).sort().join(',') === fields.join(',') &&
+    fields.every(
+      (field) =>
+        typeof (left as Input)[field] === 'string' &&
+        (left as Input)[field] === (right as Input)[field],
+    ),
+  );
+}
+export function canCheckProjectScheduleReceipt(row: PhoneRow) {
+  const target = scheduleRowTarget(row);
+  return Boolean(
+    isProjectSchedule(row) &&
+    !row.recovery &&
+    target &&
+    (row.state === 'sending' || row.state === 'review') &&
+    row.projectSchedule?.format === 1 &&
+    row.projectSchedule.receiptVersion === 1 &&
+    row.projectSchedule.sourceId ===
+      `${target.stageId}:${target.kind}:${target.index}` &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(row.key) &&
+    /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(
+      row.projectSchedule.epoch,
+    ),
+  );
+}
+const scheduleReceiptPasses = new WeakMap<
+  object,
+  { owner: string; after: string; at: number }
+>();
+async function checkProjectScheduleReceipts(account: string) {
+  const list = (await access())
+    .filter(canCheckProjectScheduleReceipt)
+    .sort((a, b) => a.key.localeCompare(b.key));
+  if (!list.length || phoneOffline() || owner() !== account) return;
+  const previous = scheduleReceiptPasses.get(window);
+  const now = Date.now();
+  if (
+    previous?.owner === account &&
+    now >= previous.at &&
+    now - previous.at < 60000
+  )
+    return;
+  const start =
+    previous?.owner === account
+      ? (list.findIndex((row) => row.key === previous.after) + 1) % list.length
+      : 0;
+  const items = Array.from(
+    { length: Math.min(4, list.length) },
+    (_, index) => list[(start + index) % list.length]!,
+  );
+  scheduleReceiptPasses.set(window, {
+    owner: account,
+    after: items[items.length - 1]!.key,
+    at: now,
+  });
+  for (const item of items) {
+    if (phoneOffline() || owner() !== account) return;
+    try {
+      const ticket = (
+        await transact((send) =>
+          send({
+            projectScheduleCommand: { action: 'prepareReceipt', key: item.key },
+          }),
+        )
+      ).projectScheduleCommand;
+      if (
+        !ticket?.receiptProof ||
+        !/^[0-9a-f]{64}$/.test(ticket.receiptProof) ||
+        !ticket.row ||
+        !canCheckProjectScheduleReceipt(ticket.row) ||
+        ticket.row.key !== item.key ||
+        ticket.row.state !== item.state ||
+        ticket.row.projectSchedule?.epoch !== item.projectSchedule?.epoch ||
+        !sameScheduleInput(item, ticket.row)
+      )
+        continue;
+      if (phoneOffline() || owner() !== account) return;
+      let result: Input = {};
+      try {
+        const response = await fetch('/api/mobile/editor', {
+          method: 'POST',
+          cache: 'no-store',
+          redirect: 'error',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Business-Editor': '1',
+          },
+          body: JSON.stringify({
+            owner: account,
+            kind: 'project-schedule-receipt',
+            input: ticket.row.input,
+            submissionId: item.key,
+          }),
+          signal: AbortSignal.timeout(15000),
+        });
+        const body: unknown = await response.json().catch(() => null);
+        if (body && typeof body === 'object' && !Array.isArray(body))
+          result = body as Input;
+        if (!response.ok) result = { ...result, ok: false };
+      } catch {
+        // Read-only misses never rearm or retry the original mutation.
+      }
+      if (phoneOffline() || owner() !== account) return;
+      const checked = (
+        await transact((send) =>
+          send({
+            projectScheduleCommand: {
+              action: 'reconcile',
+              key: item.key,
+              receiptProof: ticket.receiptProof,
+              result,
+            },
+          }),
+        )
+      ).projectScheduleCommand;
+      if (checked?.reconciled === true && checked.acknowledged === true)
+        window.dispatchEvent(new Event('phone-editor-updated'));
+    } catch {
+      // A changed source, scope or grant keeps the original uncertain copy.
+    }
+  }
+}
 async function syncProjectSchedule(account: string, item: PhoneRow) {
   const key = item.key;
   const ticket = (
@@ -1025,9 +1182,11 @@ async function syncProjectSchedule(account: string, item: PhoneRow) {
     before.title !== target.title ||
     before.version !== target.version ||
     ticket.row.projectSchedule?.format !== 1 ||
+    ticket.row.projectSchedule.receiptVersion !== 1 ||
     ticket.row.projectSchedule.sourceId !==
       `${target.stageId}:${target.kind}:${target.index}` ||
-    ticket.row.projectSchedule.epoch !== item.projectSchedule?.epoch
+    ticket.row.projectSchedule.epoch !== item.projectSchedule?.epoch ||
+    !sameScheduleInput(item, ticket.row)
   )
     throw Error(
       'The planning submission claim was not confirmed. Reopen to review.',
@@ -1046,8 +1205,9 @@ async function syncProjectSchedule(account: string, item: PhoneRow) {
         },
         body: JSON.stringify({
           owner: account,
-          kind: 'site',
+          kind: 'project-schedule',
           input: ticket.row.input,
+          submissionId: key,
         }),
         signal: AbortSignal.timeout(90000),
       });
@@ -1637,6 +1797,7 @@ export async function syncEditors() {
   (window as Device).businessEditorBusy = true;
   const account = owner();
   try {
+    if (account) await checkProjectScheduleReceipts(account);
     while (account && account === owner() && !phoneOffline()) {
       const list = await access();
       const item = list.find(

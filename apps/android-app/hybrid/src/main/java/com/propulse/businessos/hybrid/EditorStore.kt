@@ -31,6 +31,8 @@ internal object EditorStore {
                 request.has("conditionsCommand") || request.has("quotationCommand") || request.optJSONObject("quotationDraft")?.optString("action") in setOf("save","submit","start") ||
                 request.optJSONObject("recovery")?.optString("action") in setOf("restore","release","contact_restore"))
                 require(request.optString("generation")==generation) { "Workspace changed. Reopen before saving." }
+            if(request.optJSONObject("projectScheduleCommand")?.optString("action") in setOf("prepareReceipt","reconcile"))
+                require(PhoneSync.enabled(c,scope)) { "Turn on Sync to check the original planning receipt. Saved dates and notes remain on this phone." }
             val policy=access()
             result.put("generation",generation)
             if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("quotationDraft") || request.has("operationDraft") || request.has("projectScheduleDraft") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
@@ -49,6 +51,8 @@ internal object EditorStore {
                 val answer=when(command.getString("action")) {
                     "claim" -> ProjectScheduleDrafts.claim(c,scope,menu,operation)
                     "resolve" -> ProjectScheduleDrafts.resolve(c,scope,menu,operation,command.getString("claim"),command.getJSONObject("result"))
+                    "prepareReceipt" -> ProjectScheduleDrafts.prepareReceipt(c,scope,menu,operation)
+                    "reconcile" -> ProjectScheduleDrafts.reconcile(c,scope,menu,operation,command.getString("receiptProof"),command.getJSONObject("result"))
                     else -> error("Unknown planning command action")
                 }
                 if(answer.opt("acknowledged")==true)ModuleRuntime.projectScheduleChanged(c,scope,menu,answer.getString("projectId"))

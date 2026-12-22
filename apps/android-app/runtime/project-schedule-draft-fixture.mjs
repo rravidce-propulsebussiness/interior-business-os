@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 
 /** Synthetic bridge states for the real shared UI. Native tests independently
  * prove grants, encrypted durability, source/queue CAS and receipt admission. */
@@ -17,6 +18,9 @@ export function projectScheduleDraftFixture({
   const failed = new Set();
   const legacy = new Set();
   const unsupported = new Set();
+  const commandTraffic = [];
+  const receiptProofs = new Map();
+  let ticket = 0;
   const key = (target) => `${target.stageId}:${target.kind}:${target.index}`;
   const current = (id) =>
     entries[rootUrl].props.scheduleSources?.find((row) => row.id === id);
@@ -143,6 +147,7 @@ export function projectScheduleDraftFixture({
     failed,
     legacy,
     unsupported,
+    commandTraffic,
     key,
     confirm(operation, receipt) {
       const row = store.rows.find((item) => item.key === operation);
@@ -161,9 +166,106 @@ export function projectScheduleDraftFixture({
       row.state = 'done';
       row.acknowledgedVersion = receipt.version;
       slot.status = 'done';
+      slot.message = '';
       slot.acknowledgedVersion = receipt.version;
       slot.epoch++;
       store.version++;
+    },
+    command(request, pageUrl) {
+      assert.equal(request.generation, generation);
+      assert.ok(
+        entries[pageUrl],
+        'The bridge remains on an authorized workspace route',
+      );
+      const command = request.projectScheduleCommand;
+      commandTraffic.push(structuredClone(command));
+      const row = store.rows.find((entry) => entry.key === command.key);
+      const slot = row && drafts.get(key(row.input.target));
+      const held = () => ({ ok: true, projectScheduleCommand: { held: true } });
+      if (!row?.projectSchedule || !slot || slot.submission !== row.key)
+        return held();
+      const id = key(row.input.target);
+      if (command.action === 'claim') {
+        if (
+          row.state !== 'pending' ||
+          slot.status !== 'pending' ||
+          evidence(id, slot).pending ||
+          row.input.target.version !== current(id)?.version ||
+          !access()?.submit
+        )
+          return held();
+        const claim =
+          '97000000-0000-4000-8000-' + String(++ticket).padStart(12, '0');
+        row.state = 'sending';
+        slot.status = 'sending';
+        row.claim = claim;
+        row.projectSchedule.receiptVersion = 1;
+        slot.receiptVersion = 1;
+        store.version++;
+        return {
+          ok: true,
+          projectScheduleCommand: { claim, row: structuredClone(row) },
+        };
+      }
+      if (command.action === 'prepareReceipt') {
+        if (
+          !['sending', 'review'].includes(row.state) ||
+          row.projectSchedule.receiptVersion !== 1 ||
+          slot.receiptVersion !== 1
+        )
+          return held();
+        const receiptProof = (++ticket).toString(16).padStart(64, '0');
+        receiptProofs.set(receiptProof, {
+          key: row.key,
+          input: JSON.stringify(row.input),
+          epoch: slot.epoch,
+          state: row.state,
+        });
+        return {
+          ok: true,
+          projectScheduleCommand: { row: structuredClone(row), receiptProof },
+        };
+      }
+      const receipt = command.result;
+      const target = row.input.target;
+      const expected = {
+        ok: true,
+        operation: 'schedule',
+        projectId: row.input.projectId,
+        stageId: target.stageId,
+        kind: target.kind,
+        index: target.index,
+        version: target.version + 1,
+      };
+      const confirmed = isDeepStrictEqual(receipt, expected);
+      if (command.action === 'resolve') {
+        assert.equal(row.state, 'sending');
+        assert.equal(command.claim, row.claim);
+        delete row.claim;
+        if (confirmed) this.confirm(row.key, receipt);
+        else this.unconfirmed(row.key);
+        return { ok: true, projectScheduleCommand: { resolved: true } };
+      }
+      assert.equal(command.action, 'reconcile');
+      const proof = receiptProofs.get(command.receiptProof);
+      assert.deepEqual(proof, {
+        key: row.key,
+        input: JSON.stringify(row.input),
+        epoch: slot.epoch,
+        state: row.state,
+      });
+      assert.equal(row.projectSchedule.receiptVersion, 1);
+      assert.equal(slot.receiptVersion, 1);
+      if (confirmed) this.confirm(row.key, receipt);
+      return {
+        ok: true,
+        projectScheduleCommand: {
+          reconciled: true,
+          acknowledged: confirmed,
+          projectId: row.input.projectId,
+          sourceId: id,
+        },
+      };
     },
     unconfirmed(operation) {
       const row = store.rows.find((item) => item.key === operation);
@@ -272,6 +374,7 @@ export function projectScheduleDraftFixture({
           slot.conflict = false;
           delete slot.submission;
           delete slot.acknowledgedVersion;
+          delete slot.receiptVersion;
           slot.epoch++;
         } else {
           if (slot.status !== 'draft' || reply(id, slot).conflict)
@@ -312,7 +415,13 @@ export function projectScheduleDraftFixture({
                 },
                 values: structuredClone(fields),
               },
-              projectSchedule: { format: 1, sourceId: id, epoch: slot.epoch },
+              projectSchedule: {
+                format: 1,
+                sourceId: id,
+                epoch:
+                  '96000000-0000-4000-8000-' +
+                  String(slot.epoch).padStart(12, '0'),
+              },
               state: 'pending',
               created: Date.now(),
             };

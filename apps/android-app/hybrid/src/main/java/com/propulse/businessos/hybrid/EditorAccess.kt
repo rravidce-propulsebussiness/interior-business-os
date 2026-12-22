@@ -113,8 +113,9 @@ internal object EditorAccess {
                     NativeCallUiPolicy.validConnection(project) && projectMember(project) &&
                         if(ProjectScheduleCommands.marked(row)) {
                             ProjectScheduleCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
-                                ProjectScheduleSources.grant(module(ProjectWorkspaces.PREFIX+project),owner,project,
-                                    ProjectScheduleCommands.target(input).id,now,true)!=null
+                                (if(ProjectScheduleDrafts.receiptReady(row))ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
+                                else ProjectScheduleSources.grant(module(ProjectWorkspaces.PREFIX+project),owner,project,
+                                    ProjectScheduleCommands.target(input).id,now,true)!=null)
                         } else (grant("sites") || grant(ProjectWorkspaces.PREFIX+project))
                 } else hosted("/dashboard/projects") || hosted("/dashboard/site-projects")
                 "finance" -> permitted("finance","/dashboard/finance")

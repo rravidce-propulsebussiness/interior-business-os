@@ -36,8 +36,13 @@ const envelope = z.object({
     'crm',
     'project',
     'operation',
+    'project-schedule',
+    'project-schedule-receipt',
   ]),
   input: z.record(z.string(), z.unknown()),
+  submissionId: z.uuid().optional(),
+  // Receipt lookup is a distinct kind, never an ignorable wire flag.
+  receiptOnly: z.never().optional(),
 });
 function reply(body: unknown, status = 200) {
   return Response.json(body, {
@@ -99,9 +104,25 @@ export async function POST(request: Request) {
       .catch(() => null),
   );
   if (!parsed.success) return reply({ ok: false }, 400);
-  const { owner, kind, input } = parsed.data;
+  const { owner, kind, input, submissionId } = parsed.data;
   if (owner !== context.userId + ':' + context.organizationId)
     return reply({ ok: false }, 403);
+  // Distinct kinds are essential: older endpoints reject their enum values.
+  // An unknown flag on legacy kind:'site' could otherwise be stripped and a
+  // read-only receipt lookup accidentally dispatched as another mutation.
+  if (kind === 'project-schedule' || kind === 'project-schedule-receipt') {
+    if (!submissionId || file || input.operation !== 'schedule')
+      return reply({ ok: false }, 400);
+    return reply(
+      await deliverSite(input, null, {
+        submissionId,
+        ...(kind === 'project-schedule-receipt'
+          ? { receiptOnly: true as const }
+          : {}),
+      }),
+    );
+  }
+  if (submissionId !== undefined) return reply({ ok: false }, 400);
   if (kind === 'site') return reply(await deliverSite(input, file));
   if (file) return reply({ ok: false }, 400);
   if (kind === 'operation') {

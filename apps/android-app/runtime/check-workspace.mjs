@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { checkProjectWorkspace } from './check-project-workspace.mjs';
 import { checkProjectScheduleWorkspace } from './check-project-schedule-workspace.mjs';
+import { checkProjectScheduleReceipts } from './check-project-schedule-receipts.mjs';
 import { checkLeadWorkspace } from './check-lead-workspace.mjs';
 import { checkPhoneRecovery } from './check-phone-recovery.mjs';
 import { checkQuotationDirectory } from './check-quotation-directory.mjs';
@@ -578,6 +579,12 @@ try {
       shell: data[base].shell,
     });
     await checkProjectScheduleWorkspace({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkProjectScheduleReceipts({
       context,
       offline,
       dir,

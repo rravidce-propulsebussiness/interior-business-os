@@ -191,6 +191,10 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         request("$origin/api/mobile/lead-alerts?since=$since",null,4000,owner)
     fun uploadDocument(owner:String,kind:String,input:JSONObject,file:SiteUpload?=null) =
         request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner,upload=file)
+    fun projectSchedule(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false):JSONObject {
+        require(NativeCallUiPolicy.validConnection(submissionId) && ProjectScheduleCommands.valid(input))
+        return request("$origin/api/mobile/editor",ProjectScheduleCommands.envelope(owner,input,submissionId,receiptOnly),if(receiptOnly)15000 else 90000,owner)
+    }
     fun module(owner:String,name:String,version:String,inventory:JSONObject?=null):JSONObject {
         val format=if(name=="quotations")"&format=quotation-directory-v1" else ""
         return request("$origin/api/mobile/modules?module=$name&version=$version$format",inventory,

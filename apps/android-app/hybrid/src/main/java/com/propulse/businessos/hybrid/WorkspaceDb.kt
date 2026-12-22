@@ -109,6 +109,17 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         return EditorSnapshot(value,LocalWork.digest(bytes))
     }
 
+    // Receipt inspection binds current read authorization to the same
+    // ciphertext snapshot without opening any unrelated business rows.
+    @Synchronized fun moduleSnapshot(id:String,legacy:AtomicFile,open:(String,ByteArray)->ByteArray):EditorSnapshot {
+        require(id.startsWith("editor:") && id.contains(":module:"))
+        val bytes=editorBytes(readableDatabase,id,legacy)?:return EditorSnapshot(JSONObject(),"")
+        val value=RecordStore.moduleHeader(JSONObject(String(open(id,bytes),Charsets.UTF_8)),false) {
+            error("A current indexed module header is required")
+        }
+        return EditorSnapshot(value,LocalWork.digest(bytes))
+    }
+
     // Queue, source retirement, immutable archive, uploads and owner ledger
     // become visible together. Attachment bytes are verified before this call.
     @Synchronized fun editorTransaction(expected:Map<String,String>,values:Map<String,JSONObject>,

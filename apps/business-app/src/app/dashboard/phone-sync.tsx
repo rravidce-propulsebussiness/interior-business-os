@@ -21,6 +21,7 @@ import {
   isQuotationCommand,
   isOperationDraftAction,
   isProjectSchedule,
+  canCheckProjectScheduleReceipt,
   type PhoneRow,
 } from './phone-editor';
 
@@ -167,6 +168,13 @@ export function PhoneSync({
                   ? 'Waiting for confirmation'
                   : row.error || 'Pending sync'}
               {row.recovery && <RecoveredReview row={row} />}
+              {canCheckProjectScheduleReceipt(row) && (
+                <span>
+                  {' '}
+                  · Sync checks the original server receipt. Your dates and note
+                  stay saved until confirmation.
+                </span>
+              )}
               {isProjectSchedule(row) && (
                 <a
                   href={

@@ -52,6 +52,35 @@ internal object ProjectScheduleSources {
     data class Grant(val target:Target,val submit:Boolean) {
         val writable get()=submit && target.version<MAX_VERSION
     }
+    fun readable(header:JSONObject,owner:String,projectId:String,now:Long,member:Boolean):Boolean=runCatching {
+        require(member && owner.length==73 && NativeCallUiPolicy.validConnection(owner.substringBefore(':')) &&
+            NativeCallUiPolicy.validConnection(owner.substringAfter(':')) && NativeCallUiPolicy.validConnection(projectId))
+        val duration=header.optLong("leaseMs",OfflineGrant.DAY)
+        header.optString("module")==ProjectWorkspaces.PREFIX+projectId && header.optString("mobileScope")==owner &&
+            hash.matches(header.optString("version")) && duration<=OfflineGrant.DAY &&
+            OfflineGrant.valid(header.optLong("verified"),duration,now) &&
+            ProjectWorkspaces.permits(header,Uri.parse("/dashboard/projects/$projectId"),owner)
+    }.getOrDefault(false)
+    fun projectMember(header:JSONObject,owner:String,projectId:String,now:Long):Boolean=runCatching {
+        val duration=header.optLong("leaseMs",OfflineGrant.DAY);val ids=header.getJSONArray("directoryIds")
+        require(ids.length()<=250)
+        val members=(0 until ids.length()).map {ids.getString(it)}
+        header.optString("module")=="projects" && header.optString("mobileScope")==owner && hash.matches(header.optString("version")) &&
+            duration<=OfflineGrant.duration("projects",Long.MAX_VALUE) && OfflineGrant.valid(header.optLong("verified"),duration,now) &&
+            members.distinct().size==members.size && members.all(NativeCallUiPolicy::validConnection) && projectId in members
+    }.getOrDefault(false)
+    data class ReadSnapshot(val expected:Map<String,String>)
+    fun readProject(c:Context,owner:String,menu:String,projectId:String):ReadSnapshot {
+        require(EditorRecovery.current(c,owner,menu))
+        val base="editor:$owner:$menu:quotation-options";val directoryKey="$base:module:projects"
+        val moduleKey="$base:module:${ProjectWorkspaces.PREFIX}$projectId"
+        val directory=LocalWork.moduleSnapshot(c,directoryKey);val module=LocalWork.moduleSnapshot(c,moduleKey)
+        val now=System.currentTimeMillis()
+        require(readable(module.value,owner,projectId,now,projectMember(directory.value,owner,projectId,now)) && EditorRecovery.current(c,owner,menu)) {
+            "Current project read access is needed to check the saved receipt. Original dates and notes remain on this phone."
+        }
+        return ReadSnapshot(mapOf(directoryKey to directory.stamp,moduleKey to module.stamp))
+    }
     fun grant(header:JSONObject,owner:String,projectId:String,sourceId:String,now:Long,member:Boolean):Grant?=runCatching {
         require(member && owner.length==73 && NativeCallUiPolicy.validConnection(owner.substringBefore(':')) && NativeCallUiPolicy.validConnection(owner.substringAfter(':')))
         val module=ProjectWorkspaces.PREFIX+projectId

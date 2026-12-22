@@ -1,8 +1,13 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
-const mock = vi.hoisted(() => ({ schedule: vi.fn(), other: vi.fn() }));
+const mock = vi.hoisted(() => ({
+  schedule: vi.fn(),
+  lookup: vi.fn(),
+  other: vi.fn(),
+}));
 vi.mock('../app/dashboard/projects/[id]/site/stage-schedule-actions', () => ({
   saveProjectItemSchedule: mock.schedule,
+  lookupProjectItemScheduleReceipt: mock.lookup,
 }));
 vi.mock('../app/dashboard/projects/[id]/site/actions', () => ({
   saveProjectSite: mock.other,
@@ -55,6 +60,7 @@ import { deliverSite } from '../app/api/mobile/editor/site';
 
 const projectId = '11111111-1111-4111-8111-111111111111';
 const stageId = '22222222-2222-4222-8222-222222222222';
+const submissionId = '33333333-3333-4333-8333-333333333333';
 const input = () => ({
   operation: 'schedule',
   projectId,
@@ -78,7 +84,102 @@ beforeEach(() => {
     message: 'Planned dates saved.',
     version: 8,
   });
+  mock.lookup.mockResolvedValue({
+    saved: true,
+    message: 'Original receipt confirmed.',
+    version: 8,
+  });
   mock.other.mockResolvedValue({ saved: true, message: 'Other action saved.' });
+});
+
+it('passes the original UUID only to the protected commit adapter', async () => {
+  expect(await deliverSite(input(), null, { submissionId })).toMatchObject({
+    ok: true,
+    version: 8,
+  });
+  expect(mock.schedule.mock.calls[0]?.[2]).toBe(submissionId);
+  expect(mock.lookup).not.toHaveBeenCalled();
+  expect(mock.other).not.toHaveBeenCalled();
+});
+
+it('routes receipt inspection exclusively to the read-only adapter with the exact original input', async () => {
+  expect(
+    await deliverSite(input(), null, { submissionId, receiptOnly: true }),
+  ).toEqual({
+    ok: true,
+    operation: 'schedule',
+    projectId,
+    stageId,
+    kind: 'work',
+    index: 2,
+    version: 8,
+  });
+  expect(mock.lookup).toHaveBeenCalledTimes(1);
+  const [target, form, key] = mock.lookup.mock.calls[0]!;
+  expect(target).toEqual({ projectId, ...input().target });
+  expect([...form.entries()]).toEqual(Object.entries(input().values));
+  expect(key).toBe(submissionId);
+  expect(mock.schedule).not.toHaveBeenCalled();
+  expect(mock.other).not.toHaveBeenCalled();
+});
+
+it.each([
+  { saved: false, message: 'Receipt unknown' },
+  { saved: true },
+  { saved: true, version: 7 },
+  { saved: true, version: 9 },
+  { saved: 'true', version: 8 },
+  { saved: true, version: '8' },
+])(
+  'retains an unknown or invalid lookup without sending the mutation: %j',
+  async (result) => {
+    mock.lookup.mockResolvedValue(result);
+    const response = await deliverSite(input(), null, {
+      submissionId,
+      receiptOnly: true,
+    });
+    expect(response).toMatchObject({ ok: false });
+    expect(response).not.toHaveProperty('version');
+    expect(mock.lookup).toHaveBeenCalledTimes(1);
+    expect(mock.schedule).not.toHaveBeenCalled();
+    expect(mock.other).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  { submissionId: '' },
+  { submissionId: 'wrong' },
+  { receiptOnly: true },
+  { submissionId, receiptOnly: false },
+  { submissionId, replay: true },
+])(
+  'rejects malformed internal receipt delivery options: %j',
+  async (delivery) => {
+    expect(await deliverSite(input(), null, delivery as never)).toMatchObject({
+      ok: false,
+    });
+    expect(mock.lookup).not.toHaveBeenCalled();
+    expect(mock.schedule).not.toHaveBeenCalled();
+    expect(mock.other).not.toHaveBeenCalled();
+  },
+);
+
+it('does not apply receipt lookup or commit options to a different site operation', async () => {
+  const survey = {
+    operation: 'survey',
+    projectId,
+    target: {},
+    values: { kind: 'site', details: 'Survey text' },
+  };
+  expect(
+    await deliverSite(survey, null, { submissionId, receiptOnly: true }),
+  ).toMatchObject({ ok: false });
+  expect(await deliverSite(survey, null, { submissionId })).toMatchObject({
+    ok: false,
+  });
+  expect(mock.lookup).not.toHaveBeenCalled();
+  expect(mock.schedule).not.toHaveBeenCalled();
+  expect(mock.other).not.toHaveBeenCalled();
 });
 
 it('returns the exact submitted identity and canonical next version without dropping the receipt', async () => {
