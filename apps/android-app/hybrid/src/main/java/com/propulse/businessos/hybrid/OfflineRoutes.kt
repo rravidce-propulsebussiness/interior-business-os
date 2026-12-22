@@ -27,6 +27,8 @@ internal object OfflineRoutes {
         val body=if(start<0)html else html.substring(start)
         return whitespace.replace(markup.replace(body," ")," ").trim()
     }
+    private val release=Regex("""<html\b[^>]{0,8192}?\bdata-dpl-id="([a-zA-Z0-9_-]{1,160})"""", RegexOption.IGNORE_CASE)
+    fun deployment(html:String)=release.find(html.take(9000))?.groupValues?.get(1)
     fun cacheDocument(html:String):Boolean {
         if(!html.contains("/_next/static/") || !html.contains("</html>") ||
             html.contains("NEXT_REDIRECT") || html.contains("NEXT_HTTP_ERROR_FALLBACK"))return false

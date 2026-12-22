@@ -119,7 +119,34 @@
     window.addEventListener('business-network-changed', recover);
     recover();
   }
+  let applying = false;
+  // Android passes a deployment identifier only after saving the complete
+  // document and its assets. This function never accepts a destination URL.
+  window.__businessRelease = (url, next) => {
+    const current = document.documentElement?.getAttribute('data-dpl-id');
+    if (!current || !/^[a-zA-Z0-9_-]{1,160}$/.test(next) || next === current)
+      return;
+    if (
+      ![
+        '/dashboard',
+        '/dashboard/quotations',
+        '/dashboard/crm/leads',
+        '/dashboard/projects',
+        '/dashboard/notifications',
+        '/dashboard/execution/boq',
+        '/dashboard/execution/cutlist',
+      ].includes(location.pathname) ||
+      location.search ||
+      location.hash ||
+      document.querySelector(
+        'form:focus-within, [aria-modal="true"], audio:not([paused]), video',
+      )
+    )
+      return;
+    window.__businessRefresh(url);
+  };
   window.__businessRefresh = (url) => {
+    if (applying) return;
     if (
       !online() ||
       dirty ||
@@ -133,6 +160,7 @@
       )
     )
       return;
+    applying = true;
     location.reload();
   };
 

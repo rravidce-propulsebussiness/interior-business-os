@@ -109,6 +109,18 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
     }
 
     fun saveAudio(call:String, bytes:ByteArray) {
+        val part=java.util.UUID.randomUUID().toString()
+        for(attempt in 0..2){
+            try {
+                savePart(call,bytes,part)
+                return
+            } catch(e:java.io.IOException){
+                if(attempt==2 || !PhoneSync.enabled(app,owner) || owner!=ChatFiles.scope(app))throw e
+                Thread.sleep(if(attempt==0) 1500L else 4500L)
+            }
+        }
+    }
+    private fun savePart(call:String, bytes:ByteArray,part:String) {
         val cookies = CookieManager.getInstance().getCookie(endpoint)
         check(!cookies.isNullOrBlank() && owner.isNotBlank() && owner==ChatFiles.scope(app))
         PhoneSync.requireEnabled(app)
@@ -123,13 +135,16 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
             http.setRequestProperty("Origin",origin)
             http.setRequestProperty("X-Workspace-Scope",owner)
             http.setRequestProperty("X-Voice-Call",call)
+            http.setRequestProperty("X-Voice-Part",part)
             http.setRequestProperty("X-Voice-Source","whatsapp")
             http.setRequestProperty("X-Recording-Notice","quality-v1")
             http.setRequestProperty("Content-Type","audio/wav")
             http.doOutput=true
             http.setFixedLengthStreamingMode(bytes.size)
             http.outputStream.use { it.write(bytes) }
-            check(http.responseCode==201)
+            val status=http.responseCode
+            if(status in 500..599 || status==408)throw java.io.IOException("Recording delivery interrupted")
+            check(status==201)
         } finally { http.disconnect() }
     }
     fun contacts(data: JSONObject, scope:String) =

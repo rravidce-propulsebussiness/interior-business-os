@@ -64,6 +64,7 @@ function android() {
     document,
     listeners,
     sent,
+    location,
     refresh: () => window.__businessRefresh(location.href),
     reloads: () => reloads,
     reply: (index, fields) =>
@@ -276,4 +277,34 @@ test('release the stock retry key only after a confirmed save', async () => {
     await result;
     assert.equal(releases, queued ? 1 : 0);
   }
+});
+
+test('a code-only deployment refreshes one idle root once, never an edit, call or offline screen', () => {
+  const p = android();
+  p.document.documentElement = { getAttribute: () => 'business-os-1' };
+  const go = (path, build = 'business-os-2') => {
+    p.location.pathname = path;
+    p.location.href = 'https://sghomesinterior.in' + path;
+    p.window.__businessRelease(p.location.href, build);
+  };
+  go('/dashboard/whatsapp');
+  go('/dashboard/quotations/new');
+  go('/dashboard', 'business-os-1');
+  go('/dashboard', 'https://example.test');
+  p.window.__businessNetwork(false);
+  go('/dashboard');
+  p.window.__businessNetwork(true);
+  p.window.businessEditorBusy = true;
+  go('/dashboard');
+  p.window.businessEditorBusy = false;
+  assert.equal(p.reloads(), 0);
+  go('/dashboard');
+  go('/dashboard');
+  assert.equal(p.reloads(), 1);
+  const dirty = android();
+  dirty.document.documentElement = p.document.documentElement;
+  dirty.location.pathname = '/dashboard/execution/boq';
+  dirty.listeners.input();
+  dirty.window.__businessRelease(dirty.location.href, 'business-os-2');
+  assert.equal(dirty.reloads(), 0);
 });

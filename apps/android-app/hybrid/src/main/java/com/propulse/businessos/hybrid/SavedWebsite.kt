@@ -23,6 +23,12 @@ internal object SavedWebsite {
     private val pages=Executors.newSingleThreadExecutor()
     private val assets=Executors.newFixedThreadPool(3)
     private val pending=ConcurrentHashMap.newKeySet<String>()
+    private val deployments=ConcurrentHashMap<String,String>()
+    fun readyDeployment(c:Context,target:Uri):String? {
+        val owner=ChatFiles.scope(c)
+        if(!active(c,owner)||!connected(c)||!page(c,target))return null
+        return deployments[saved(c,owner,target)]
+    }
     private val rendered=ConcurrentHashMap<String,String>()
     private val last=ConcurrentHashMap<String,Long>()
     private val pagePath=Regex("/dashboard(?:/[A-Za-z0-9_-]+)*/?")
@@ -148,6 +154,7 @@ internal object SavedWebsite {
         if(required.isEmpty() || required.any { !it.get() })return
         if(!active(c,scope)||LocalWork.session(c)!=session||saved(c,scope,u)!=k)return
         save(c,k,result)
+        OfflineRoutes.deployment(html)?.let { deployments[k]=it }
         editorReady(c,scope,u,html)
         val base=c.getString(R.string.business_os_origin)
         for(path in OfflineRoutes.documents(html)+OfflineRoutes.photos(html))
@@ -359,12 +366,21 @@ internal object SavedWebsite {
         prefs.edit().putStringSet("sync-roots:$scope",paths.keys.filter { OfflineRoutes.isPrimary(it) }.toSet()).apply()
         for((path,refresh) in paths.entries.sortedBy { OfflineRoutes.priority(it.key) })
             if(path!=key(u))warm(c,Uri.parse(origin+path),scope,agent,refresh)
-        OfflineLibrary.start(c,scope,LocalWork.digest(menu.toString()),paths.keys.toSet(),agent,force||changed)
         val currentKey=saved(c,scope,u)
         val before=rendered[currentKey]
         if(force||changed)last.remove(currentKey)
         runCatching { snapshot(c,u,scope,agent) }
         if(before!=null && before!=rendered[currentKey])changed=true
+        // Never invalidate a working copy until the replacement assets are present.
+        val build=deployments[currentKey]
+        val marker="offline-release:$scope:"+LocalWork.digest(menu.toString())
+        if(build!=null && active(c,scope) && build!=prefs.getString(marker,null)){
+            prefs.edit().putString(marker,build).apply()
+            changed=true
+            for(path in paths.keys)if(path!=key(u) && OfflineRoutes.isPrimary(path))
+                warm(c,Uri.parse(origin+path),scope,agent,true)
+        }
+        OfflineLibrary.start(c,scope,LocalWork.digest(menu.toString()),paths.keys.toSet(),agent,force||changed)
         if(!activeJob()||!active(c,scope))return false
         return changed
     }

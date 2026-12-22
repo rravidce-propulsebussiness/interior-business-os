@@ -1025,6 +1025,12 @@ class MainActivity : ComponentActivity() {
                         if(changed || reconnect)refreshAfterResume=address
                         return@runOnUiThread
                     }
+                    val release=SavedWebsite.readyDeployment(this,page)
+                    if(release!=null && !settingsOpen && !IncomingRingService.isRinging() &&
+                        ActiveCallActivity.pendingStatus(this)==null){
+                        web.evaluateJavascript("window.__businessRelease?.("+JSONObject.quote(address.orEmpty())+","+
+                            JSONObject.quote(release)+")",null)
+                    }
                     if(!changed && !reconnect && refreshAfterResume!=address)return@runOnUiThread
                     refreshAfterResume=null
                     web.evaluateJavascript("window.__businessRefresh?.("+JSONObject.quote(address.orEmpty())+")",null)

@@ -1,0 +1,70 @@
+name: Publish verified native update
+on:
+  push:
+    branches: ['publish/android-native-*']
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.repository == 'rravidce-propulsebussiness/interior-business-os' && startsWith(github.event.head_commit.message, 'Publish verified Android release ')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # The only change on the release branch is a public binary delta from
+      # the tested APK to the locally signed APK. No signing credentials.
+      - name: Verify source and retrieve the tested build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          file=.release/native.json
+          test "$(git diff --name-only HEAD^ HEAD)" = "$file"
+          test -f "$file" && test ! -L "$file"
+          source=$(git rev-parse HEAD^)
+          api="repos/$GITHUB_REPOSITORY"
+          test "$(gh api "$api/branches/main" --jq .commit.sha)" = "$source"
+          code=$(jq -er '.code' "$file")
+          run=$(jq -er '.run' "$file")
+          [[ "$code" =~ ^[1-9][0-9]{1,8}$ && "$run" =~ ^[1-9][0-9]+$ ]]
+          test "$GITHUB_REF_NAME" = "publish/android-native-$code"
+          build=$(gh api "$api/actions/runs/$run" --jq 'select(.conclusion=="success" and .event=="pull_request" and .path==".github/workflows/android-build.yml") | .head_sha')
+          [[ "$build" =~ ^[0-9a-f]{40}$ ]]
+          test "$(gh api "$api/git/commits/$build" --jq .tree.sha)" = "$(git rev-parse 'HEAD~1^{tree}')"
+          gh run download "$run" --name business-os-unsigned-offline --dir "$RUNNER_TEMP/build"
+          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "SOURCE_SHA=$source" >> "$GITHUB_ENV"
+      - name: Restore signed bytes and verify the original app
+        run: |
+          set -euo pipefail
+          file=.release/native.json
+          apk="Business-OS-Native-1.0.$VERSION_CODE-Update.apk"
+          input="$RUNNER_TEMP/build/original-release-unsigned.apk"
+          test -f "$input" && test ! -L "$input"
+          test "$(sha256sum "$input" | cut -d' ' -f1)" = "$(jq -er .base "$file")"
+          jq -er .patch "$file" | base64 -d > "$RUNNER_TEMP/update.zst"
+          zstd -d --long=27 --patch-from="$input" "$RUNNER_TEMP/update.zst" -o "$apk"
+          test "$(sha256sum "$apk" | cut -d' ' -f1)" = "$(jq -er .digest "$file")"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [ ! -x "$tools/apksigner" ]; then sdkmanager 'build-tools;35.0.0'; fi
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/signers"
+          test "$(sed -n 's/^Signer #[0-9]* certificate SHA-256 digest: //p' "$RUNNER_TEMP/signers")" = '9aa8ab6fdc7356423e18dab3e74e5cdef2bb83d9033a18536797810173745f9d'
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest"
+          grep -F "package: name='com.propulse.businessos' versionCode='$VERSION_CODE' versionName='1.0.$VERSION_CODE'" "$RUNNER_TEMP/manifest"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/manifest"; then exit 1; fi
+      - name: Publish without changing the Stable latest link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "business-os-native-$VERSION_CODE" "Business-OS-Native-1.0.$VERSION_CODE-Update.apk" \
+            --target "$SOURCE_SHA" --latest=false \
+            --title "Business OS 1.0.$VERSION_CODE for Android" \
+            --notes "Signed update for the original Business OS app. Install over the existing app without uninstalling. Business OS Stable uses a separate release."

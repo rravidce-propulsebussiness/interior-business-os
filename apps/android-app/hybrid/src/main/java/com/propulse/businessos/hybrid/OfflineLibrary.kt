@@ -63,7 +63,8 @@ internal object OfflineLibrary {
                         complete=false
                         continue
                     }
-                    targets.putAll(entries(root,html))
+                    val deployment=OfflineRoutes.deployment(html).orEmpty()
+                    for((target,version) in entries(root,html))targets[target]="$deployment:$version"
                     next(root,page,html)?.let { queue.addLast(it) }
                 }
                 if(!valid())return@execute
