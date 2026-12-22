@@ -34,6 +34,11 @@ internal object ModuleRuntime {
         QuotationWorkspaces.module(uri)?.let { return it }
         OperationWorkspaces.module(uri)?.let { return it }
         val path = uri.encodedPath ?: return null
+        if (path=="/dashboard/execution/cutlist/new" && uri.encodedFragment!=null) {
+            val fragment=uri.encodedFragment.orEmpty()
+            if (uri.encodedQuery!=null || !fragment.startsWith("local-") ||
+                !NativeCallUiPolicy.validConnection(fragment.removePrefix("local-"))) return null
+        }
         if(path.startsWith("/dashboard/projects/") && uri.encodedQuery==null){
             val parts=path.split('/')
             if(parts.size==5 && NativeCallUiPolicy.validConnection(parts[3]) && parts[4] in setOf("checks","execution"))return "sites"
@@ -138,6 +143,12 @@ internal object ModuleRuntime {
             if (names.any { it!="mode" && !NativeCallUiPolicy.validConnection(uri.getQueryParameter(it).orEmpty()) }) return null
             if ("open" in names && (path.endsWith("/new") || uri.getQueryParameter("mode")=="new")) return null
             return "boq"
+        }
+        if (path in setOf("/dashboard/execution/cutlist","/dashboard/execution/cutlist/new") && uri.encodedQuery!=null) {
+            val key=if (path.endsWith("/new")) "source" else "project"
+            if (uri.queryParameterNames!=setOf(key) || uri.getQueryParameters(key).size!=1) return null
+            val source=uri.getQueryParameter(key).orEmpty()
+            return if (NativeCallUiPolicy.validConnection(source.removePrefix("lead:"))) "cutlist" else null
         }
         if (uri.encodedQuery != null) return null
         if (tools.matches(path)) return "cutlist"
@@ -700,7 +711,12 @@ internal object ModuleRuntime {
         if (name=="cutlist") {
             val id=uri.pathSegments.getOrNull(3)
             val props=options.getJSONObject("props")
-            if (id=="new" && !props.optBoolean("canCreate")) return null
+            val source=uri.getQueryParameter(if (id=="new") "source" else "project")
+            if ((id=="new" || source!=null) && !props.optBoolean("canCreate")) return null
+            if (source!=null) {
+                val choices=props.optJSONArray("choices") ?: return null
+                if ((0 until choices.length()).none { choices.optJSONObject(it)?.optString("id")==source }) return null
+            }
             if (id?.length==36) {
                 val projects=props.getJSONArray("projects")
                 if ((0 until projects.length()).none { projects.getJSONObject(it).optString("id")==id }) return null

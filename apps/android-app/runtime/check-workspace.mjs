@@ -1,3 +1,5 @@
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -15,6 +17,24 @@ import { checkTaskProgressWorkspace } from './check-task-progress-workspace.mjs'
 const dir = new URL(
   '../hybrid/build/generated/runtime/studio/',
   import.meta.url,
+);
+const cutlistModule = await build({
+  entryPoints: [
+    fileURLToPath(
+      new URL(
+        '../../business-app/src/app/dashboard/execution/interior-cutlist.ts',
+        import.meta.url,
+      ),
+    ),
+  ],
+  platform: 'node',
+  format: 'esm',
+  bundle: true,
+  write: false,
+});
+const { DEFAULT_CUTLIST_OPTIONS } = await import(
+  'data:text/javascript;base64,' +
+    Buffer.from(cutlistModule.outputFiles[0].contents).toString('base64')
 );
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
@@ -219,7 +239,12 @@ const fixtures = {
   ],
   cutlist: [
     '/execution/interior',
-    { projects: [], choices: [], canCreate: true },
+    {
+      projects: [],
+      choices: [],
+      defaults: DEFAULT_CUTLIST_OPTIONS,
+      canCreate: true,
+    },
   ],
   finance: [
     '/finance',
@@ -416,6 +441,15 @@ for (const from of ['2026-12-10', '2026-11-01']) {
     data[base + '/finance?tab=gst'];
 }
 data[base + '/marketplace?q=birch'] = data[base + '/marketplace'];
+const interior = data[base + '/execution/interior'];
+const handoffs = [
+  ['/execution/cutlist?project=', customerId, 'Kitchen'],
+  ['/execution/cutlist/new?source=', 'lead:' + customerId, 'Wardrobe'],
+];
+for (const [prefix, id, projectName] of handoffs) {
+  interior.props.choices.push({ id, projectName, label: projectName });
+  data[base + prefix + encodeURIComponent(id)] = interior;
+}
 try {
   for (const offline of [false, true]) {
     const context = await browser.newContext({
@@ -453,7 +487,12 @@ try {
         postMessage(raw) {
           const request = raw.startsWith('{') ? JSON.parse(raw) : { url: raw };
           const { url, version } = request;
-          const entry = values[url];
+          const entry =
+            values[url] ??
+            (/^#local-[a-f0-9-]{36}$/.test(new URL(url).hash) &&
+            new URL(url).pathname === '/dashboard/execution/cutlist/new'
+              ? values[new URL(url).origin + '/dashboard/execution/interior']
+              : undefined);
           if (request.remember) {
             if (entry && entry.version === version)
               entry.viewState = {
@@ -636,6 +675,76 @@ try {
             .inputValue(),
           'birch',
         );
+      }
+      if (name === 'cutlist') {
+        await page.evaluate(() => {
+          let rows = [];
+          window.BusinessEditorStore = {
+            postMessage(raw) {
+              const request = JSON.parse(raw);
+              if (request.rows) rows = request.rows;
+              const data = JSON.stringify({
+                ok: true,
+                generation: 'fixture',
+                version: 1,
+                id: request.id,
+                rows,
+              });
+              queueMicrotask(() => this.onmessage({ data }));
+            },
+          };
+        });
+        for (const [prefix, id, projectName] of handoffs) {
+          const href = base + prefix + encodeURIComponent(id);
+          await page.evaluate((url) => {
+            const a = document.createElement('a');
+            a.href = url;
+            document.body.append(a);
+            a.click();
+            a.remove();
+          }, href);
+          await page.waitForURL(href);
+          const form = page.locator('.interior-new-project-form:visible');
+          assert.equal(await form.locator('select').first().inputValue(), id);
+          assert.equal(
+            await form.getByLabel('Project name', { exact: true }).inputValue(),
+            projectName,
+          );
+          await form.getByRole('button', { name: 'Create Project' }).click();
+          await page.waitForURL(/cutlist\/new#local-[a-f0-9-]{36}$/);
+          const draft = page.url();
+          const hero = page.locator('.interior-cutlist-hero:visible');
+          await hero.getByText(projectName, { exact: false }).first().waitFor();
+          await page.goBack();
+          await page.waitForURL(base + path);
+          await page.goForward();
+          await page.waitForURL(draft);
+          await hero.getByText(projectName, { exact: false }).first().waitFor();
+          await page.goBack();
+          await page.waitForURL(base + path);
+        }
+        await page.evaluate(
+          (href) => {
+            const a = document.createElement('a');
+            a.href = href;
+            document.body.append(a);
+            a.click();
+            a.remove();
+          },
+          base + '/execution/cutlist/new#local-' + customerId,
+        );
+        await page
+          .getByText('Unable to read this phone cutlist. Check saved changes.')
+          .waitFor();
+        assert.equal(
+          await page.locator('.interior-new-project-form:visible').count(),
+          0,
+        );
+        await page.goBack();
+        await page.waitForURL(base + path);
+        await page.evaluate(() => {
+          delete window.BusinessEditorStore;
+        });
       }
       if (name === 'projects') {
         const openProjectRoute = async (href) => {

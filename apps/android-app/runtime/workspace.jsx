@@ -317,14 +317,28 @@ function Screen({
       );
     case 'cutlist': {
       const [id, tool] = path.split('/').slice(4);
+      const source =
+        new URL(url).searchParams.get(id === 'new' ? 'source' : 'project') ??
+        '';
+      if (
+        (id === 'new' || source) &&
+        (!p.canCreate || (source && !p.choices?.some((c) => c.id === source)))
+      ) {
+        return (
+          <p role="alert">
+            This interior lead or project is unavailable in the saved workspace.
+          </p>
+        );
+      }
       const project = p.projects.find((x) => x.id === id);
       return (
         <div className="execution-workspace">
-          {id === 'new' && p.canCreate ? (
+          {id === 'new' || source ? (
             <InteriorNewProject
               choices={p.choices}
               defaults={p.defaults}
-              initialChoice=""
+              initialChoice={source}
+              bundledDraft={cutlistDraft(new URL(url))}
             />
           ) : id === 'settings' ? (
             <InteriorCutlistSettings
@@ -430,6 +444,15 @@ const guardActive = watchAccess(
 );
 let active = location.href;
 let saveTimer;
+function cutlistDraft(url) {
+  if (url.pathname !== '/dashboard/execution/cutlist/new' || url.search)
+    return '';
+  return (
+    /^#local-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.exec(
+      url.hash,
+    )?.[1] ?? ''
+  );
+}
 const bridge = window.BusinessModules;
 function persist() {
   clearTimeout(saveTimer);
@@ -702,7 +725,7 @@ if (bridge && initial.module !== 'whatsapp') {
     const url = new URL(event.detail.url, location.href);
     if (
       url.origin !== location.origin ||
-      url.hash ||
+      (url.hash && !cutlistDraft(url)) ||
       !/^\/dashboard(?:\/|$)/.test(url.pathname) ||
       url.pathname.startsWith('/dashboard/whatsapp')
     )
@@ -755,6 +778,17 @@ if (bridge && initial.module !== 'whatsapp') {
           options.props?.sourceId !== reviewed.id)
     )
       return waiting.fallback(true);
+    if (
+      waiting.replace &&
+      !resumed &&
+      !reviewed &&
+      active !== url &&
+      cutlistDraft(new URL(url))
+    ) {
+      pages.delete(active);
+      instances.delete(active);
+      scroll.delete(active);
+    }
     if (!waiting.pop && !resumed && !reviewed)
       history[waiting.replace ? 'replaceState' : 'pushState']({}, '', url);
     waiting = null;
@@ -889,7 +923,7 @@ if (bridge && initial.module !== 'whatsapp') {
       }
       if (
         url.origin !== location.origin ||
-        url.hash ||
+        (url.hash && !cutlistDraft(url)) ||
         !/^\/dashboard(?:\/|$)/.test(url.pathname) ||
         url.pathname.startsWith('/dashboard/whatsapp')
       )

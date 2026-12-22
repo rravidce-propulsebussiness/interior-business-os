@@ -22,6 +22,21 @@ class ModuleRuntimeTest {
         assertFalse(ChatAccess.matches("$org:$user",key))
         assertFalse(ChatAccess.matches("$user:$org",key+"x"))
     }
+    @Test fun cutlistHandoffsRequireOneTypedSource() {
+        val root="/execution/cutlist"
+        val id="11111111-1111-4111-8111-111111111111"
+        for (prefix in listOf("$root?project=", "$root/new?source=")) {
+            assertEquals("cutlist",route(prefix+id))
+            assertEquals("cutlist",route(prefix+"lead%3A"+id))
+            for (bad in listOf("", "lead:lead:$id", "lead:bad", "$id&extra=1", "$id&source=$id", "$id&project=$id"))
+                assertNull(route(prefix+bad))
+        }
+        assertEquals("cutlist",route("$root/new#local-$id"))
+        assertNull(route("$root/new#local-bad"))
+        assertNull(route("$root/new?source=$id#local-$id"))
+        assertNull(route("$root?source=$id"))
+        assertNull(route("$root/new?project=$id"))
+    }
     @Test fun exactLocalRoutes() {
         assertEquals("marketplace",route("/marketplace"))
         assertEquals("marketplace",route("/marketplace?q=birch&industry=11111111-1111-4111-8111-111111111111"))

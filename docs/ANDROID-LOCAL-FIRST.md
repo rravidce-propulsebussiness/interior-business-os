@@ -390,3 +390,9 @@ Marketplace product searches now use bundled URLs for the industry and search te
 The bundled GST register uses the existing authorized sales and purchase response. It accepts inclusive dates inside the saved interval, normally the first of the month through the sync day. It hides totals and downloads when the request extends beyond available coverage. Official filing, imports and dates outside that interval require server access.
 
 The four summary and item downloads use the website CSV encoder. Android uses its document picker, checks the workspace, page and GST version again, and limits each CSV to two million characters. The destination chosen by the user is outside encrypted app storage. Seven local tests passed for range selection, unavailable versus empty data, date limits and CSV content. Device-provider interaction and production-signed upgrades remain release checks.
+
+## Interior project handoffs and cutlist recovery
+
+The bundled editor recognizes the project shortcut and the new form's source link. Both require creation rights and a matching choice from the saved workspace. The editor uses its own route to prefill the form. After a successful phone save it replaces the creation route with the saved cutlist key. Recovery reads the scoped phone queue and validates the document. A missing draft shows a recovery error and no creation form.
+
+Packaged browser scenarios cover both source formats, Back and Forward, and a missing queue record using synthetic data. These scenarios exercise the JavaScript bridge with a test store. Physical process termination, conflict reconciliation and low-storage recovery still require separate evidence.

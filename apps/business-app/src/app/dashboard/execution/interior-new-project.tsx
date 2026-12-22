@@ -18,10 +18,12 @@ export function InteriorNewProject({
   choices,
   defaults,
   initialChoice = '',
+  bundledDraft,
 }: {
   choices: InteriorProjectChoice[];
   defaults: CutlistBuildOptions;
   initialChoice?: string;
+  bundledDraft?: string;
 }) {
   const router = useRouter();
   const initial = choices.find((c) => c.id === initialChoice);
@@ -41,14 +43,20 @@ export function InteriorNewProject({
   useEffect(() => {
     if (!hasPhone()) return;
     let mounted = true;
-    const id = location.hash.match(/^#local-([0-9a-f-]{36})$/)?.[1];
+    const id =
+      bundledDraft ?? location.hash.match(/^#local-([0-9a-f-]{36})$/)?.[1];
     void phoneRows()
       .then((rows) => {
         if (!mounted) return;
         const config = rows.find(
           (r) => r.kind === 'defaults' && r.state === 'draft',
         );
-        if (!id && !initialChoice && phoneOffline()) {
+        if (
+          bundledDraft === undefined &&
+          !id &&
+          !initialChoice &&
+          phoneOffline()
+        ) {
           const source = new URL(location.href).searchParams.get('source');
           const selected = choices.find((c) => c.id === source);
           if (selected) {
@@ -60,12 +68,12 @@ export function InteriorNewProject({
         }
         if (config && phoneOffline())
           setWorkshop(config.input as CutlistBuildOptions);
-        if (!id) return;
+        if (!id || local) return;
         const r = rows.find((row) => row.kind === 'cutlist' && row.key === id);
         if (r?.remote && r.state === 'done') {
-          location.replace(
-            '/dashboard/execution/cutlist/' + r.remote + '/cutlist',
-          );
+          const href = '/dashboard/execution/cutlist/' + r.remote + '/cutlist';
+          if (bundledDraft !== undefined) router.replace(href);
+          else location.replace(href);
           return;
         }
         const draft = interiorDraftSchema.safeParse(r?.input.document);
@@ -79,7 +87,16 @@ export function InteriorNewProject({
     return () => {
       mounted = false;
     };
-  }, [choices, initialChoice]);
+  }, [choices, initialChoice, bundledDraft, local, router]);
+  if (bundledDraft && !local) {
+    if (!hasPhone() || error)
+      return (
+        <p role="alert">
+          {error || 'Phone storage unavailable. Reopen saved changes.'}
+        </p>
+      );
+    return <p role="status">Opening saved cutlist…</p>;
+  }
   if (local)
     return (
       <InteriorCutlistWorkspace
@@ -136,8 +153,17 @@ export function InteriorNewProject({
               allowRotation: true,
             };
             if (hasPhone() && phoneOffline()) {
+              const originUrl = location.href;
               const key = crypto.randomUUID();
               await storeCutlist(key, document);
+              if (bundledDraft !== undefined) {
+                if (location.href === originUrl)
+                  router.replace(
+                    '/dashboard/execution/cutlist/new#local-' + key,
+                  );
+                else setError('Cutlist saved. Open it from saved changes.');
+                return;
+              }
               history.replaceState(null, '', '#local-' + key);
               setLocal({ key, document });
               return;

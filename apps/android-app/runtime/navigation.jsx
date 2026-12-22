@@ -14,14 +14,15 @@ function route(url, replace) {
     else location.assign(url);
   }
 }
+const localRouter = {
+  replace: (url) => route(url, true),
+  push: (url) => route(url, false),
+  refresh: () => {
+    throw Error('Server navigation unavailable');
+  },
+};
 export function useRouter() {
-  return {
-    replace: (url) => route(url, true),
-    push: (url) => route(url, false),
-    refresh: () => {
-      throw Error('Server navigation unavailable');
-    },
-  };
+  return localRouter;
 }
 const online = async () => ({
   message: 'Open the online studio for custom brand pricing.',
