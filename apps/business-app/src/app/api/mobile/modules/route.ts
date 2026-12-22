@@ -20,6 +20,9 @@ import { loadFinanceOverview } from '../../../dashboard/finance/workspace-data';
 import { loadReportOverview } from '../../../dashboard/reports/workspace-data';
 
 const routes = {
+  ratecard: '/dashboard/execution/boq/pricing',
+  rates: '/dashboard/pricing/construction',
+  orders: '/dashboard/marketplace/orders',
   packages: '/dashboard/quotations/packages',
   marketplace: '/dashboard/marketplace',
   quotations: '/dashboard/quotations',
@@ -135,6 +138,33 @@ async function load(request: Request, inventory: string[] | null) {
       );
     };
     switch (name) {
+      case 'orders': {
+        const { loadOrders } =
+          await import('../../../dashboard/marketplace/orders/workspace-data');
+        const data = await loadOrders();
+        if (
+          !data ||
+          data.userId !== userId ||
+          data.organizationId !== organizationId
+        )
+          return deny(403);
+        return serialize({ orders: data.orders });
+      }
+      case 'rates': {
+        const { loadRates } =
+          await import('../../../dashboard/pricing/construction/workspace-data');
+        const data = await loadRates();
+        if (data.org !== organizationId) return deny(403);
+        return serialize({ rates: data.rates, canManagePrice: false });
+      }
+      case 'ratecard': {
+        const { loadRateCard } =
+          await import('../../../dashboard/execution/boq/pricing/workspace-data');
+        const data = await loadRateCard();
+        if (data.org !== organizationId || data.userId !== userId)
+          return deny(403);
+        return serialize({ ...data.props, canEdit: false });
+      }
       case 'packages': {
         const { loadPackageLibrary } =
           await import('../../../dashboard/quotations/packages/workspace-data');

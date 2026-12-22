@@ -48,6 +48,7 @@ export {
   unavailable as saveInteriorDefaults,
   unavailable as saveInteriorProject,
   unavailable as saveLeadBrochureAutomation,
+  unavailable as saveBoqRates,
   unavailable as saveManualBoq,
   unavailable as scheduleLeadActivity,
   unavailable as scheduleLeadFollowUp,

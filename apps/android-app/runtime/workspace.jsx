@@ -1,4 +1,7 @@
 import { remaining, showLock, watchAccess } from './lease.mjs';
+import { OrdersView } from '@dash/marketplace/orders/orders-view';
+import { RatesView } from '@dash/pricing/construction/rates-view';
+import { BoqRateCard } from '@dash/execution/boq-rate-card';
 import { useState } from 'react';
 import { PackageLibrary } from '@dash/quotations/packages/package-library';
 import { CatalogView } from '@dash/marketplace/catalog-view';
@@ -80,6 +83,16 @@ function LocalMarketplace({ catalog }) {
 }
 function Screen({ data: { module: name, props: p, verified }, path }) {
   switch (name) {
+    case 'orders':
+      return <OrdersView orders={p.orders} />;
+    case 'rates':
+      return <RatesView rates={p.rates} canManagePrice={false} />;
+    case 'ratecard':
+      return (
+        <div className="execution-workspace">
+          <BoqRateCard {...p} canEdit={false} />
+        </div>
+      );
     case 'marketplace':
       return <LocalMarketplace catalog={p} />;
     case 'packages':
