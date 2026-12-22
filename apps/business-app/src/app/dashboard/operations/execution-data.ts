@@ -1,6 +1,6 @@
 import 'server-only';
 import { operationsPermissions } from '@business-os/core/operations';
-import { orderedBatches } from '@/lib/mobile-pages';
+import { orderedBatches } from '../../../lib/mobile-pages';
 import { operationsServices } from './service';
 import { sections } from './sections';
 type Row = Record<string, unknown>;

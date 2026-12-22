@@ -1,5 +1,5 @@
 import 'server-only';
-import { completePages, orderedBatches } from '@/lib/mobile-pages';
+import { completePages, orderedBatches } from '../../../../lib/mobile-pages';
 
 import { canAccess } from '@business-os/auth';
 import { redirect } from 'next/navigation';

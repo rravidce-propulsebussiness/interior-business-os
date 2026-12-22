@@ -1,4 +1,4 @@
-import { completePages } from '@/lib/mobile-pages';
+import { completePages } from '../../../lib/mobile-pages';
 type Row = Record<string, unknown>;
 const visible = new Set([
   'id',

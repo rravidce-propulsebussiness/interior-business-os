@@ -1,4 +1,4 @@
-import { orderedBatches } from '@/lib/mobile-pages';
+import { orderedBatches } from '../../../lib/mobile-pages';
 import { projectIndex } from './project-v2-data';
 import { serverServices } from '@business-os/auth/server';
 import { projectSiteRows } from './site-projection';
