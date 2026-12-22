@@ -13858,6 +13858,10 @@ export interface Database {
         Args: { p_org: string; p_project: string };
         Returns: Json;
       };
+      project_stage_item_schedule_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
       project_stage_item_schedule_read: {
         Args: { p_org: string; p_project: string };
         Returns: Json;

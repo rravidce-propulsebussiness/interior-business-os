@@ -2,6 +2,10 @@ import 'server-only';
 import { activeOrganization } from '@business-os/auth/server';
 import { projectWorkspace } from './project-v2-data';
 import { loadProjectClientAccess } from './project-client-access-data';
+import {
+  coherentProjectSchedulePlans,
+  loadProjectScheduleContext,
+} from './project-schedule-data';
 
 /** One already-authorized project per transfer. Background reads must never
  * initialize timeline stages, bind payment requests or issue financial actions. */
@@ -19,6 +23,7 @@ export async function loadProjectWorkspace(
     );
   };
   if (!(await current())) return null;
+  const before = await loadProjectScheduleContext(organizationId, projectId);
   const data = await projectWorkspace(projectId, false, { readOnly: true });
   if (data.org !== organizationId || data.project.id !== projectId) return null;
   const clientAccess = await loadProjectClientAccess({
@@ -26,7 +31,17 @@ export async function loadProjectWorkspace(
     customerId: data.project.customerId,
     organizationId,
   });
+  const schedule = await loadProjectScheduleContext(organizationId, projectId);
+  if (JSON.stringify(before) !== JSON.stringify(schedule))
+    throw new Error(
+      'Project planning sources changed during the read. Retry the project refresh.',
+    );
   if (!(await current())) return null;
+  const itemPlans = coherentProjectSchedulePlans(
+    data.stages,
+    data.itemPlans,
+    schedule,
+  );
   return {
     access: {
       projectId,
@@ -37,7 +52,9 @@ export async function loadProjectWorkspace(
       manageSite: data.site?.canManage ?? false,
       qualityReview: data.stageQc?.canReview ?? false,
       materialApproval: data.materialAccess?.canApprove ?? false,
+      schedule: schedule.access,
     },
-    details: [{ id: projectId, data, clientAccess }],
+    scheduleSources: schedule.sources,
+    details: [{ id: projectId, data: { ...data, itemPlans }, clientAccess }],
   };
 }

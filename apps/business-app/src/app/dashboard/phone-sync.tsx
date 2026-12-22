@@ -20,6 +20,7 @@ import {
   removeReviewed,
   isQuotationCommand,
   isOperationDraftAction,
+  isProjectSchedule,
   type PhoneRow,
 } from './phone-editor';
 
@@ -166,6 +167,31 @@ export function PhoneSync({
                   ? 'Waiting for confirmation'
                   : row.error || 'Pending sync'}
               {row.recovery && <RecoveredReview row={row} />}
+              {isProjectSchedule(row) && (
+                <a
+                  href={
+                    '/dashboard/projects/' +
+                    String(row.input.projectId) +
+                    '/timeline#project-schedule-' +
+                    String(
+                      (row.input.target as { stageId?: string } | undefined)
+                        ?.stageId,
+                    ) +
+                    '-' +
+                    String(
+                      (row.input.target as { kind?: string } | undefined)?.kind,
+                    ) +
+                    '-' +
+                    String(
+                      (row.input.target as { index?: number } | undefined)
+                        ?.index,
+                    )
+                  }
+                >
+                  {' '}
+                  · Review saved dates
+                </a>
+              )}
               {row.kind === 'cutlist' && row.state === 'pending' && (
                 <a
                   href={
@@ -695,52 +721,57 @@ function WorkReview({ row }: { row: PhoneRow }) {
         // eslint-disable-next-line @next/next/no-img-element -- Decrypted local blob URL, never sent to a server.
         <img alt="Saved evidence" src={image} style={{ maxWidth: '100%' }} />
       )}
-      {row.state === 'draft' && (
-        <button
-          type="button"
-          className="erp-button"
-          disabled={busy}
-          onClick={() => {
-            if (phoneOffline()) {
-              setNotice('Turn on Sync and connect before submitting.');
-              return;
-            }
-            if (
-              window.confirm(
-                'Submit ' +
-                  row.label +
-                  ' to your company now? Check the live record first to avoid duplicates.',
+      {row.state === 'draft' &&
+        !isProjectSchedule(row) &&
+        !(row.kind === 'site' && row.input.operation === 'schedule') && (
+          <button
+            type="button"
+            className="erp-button"
+            disabled={busy}
+            onClick={() => {
+              if (phoneOffline()) {
+                setNotice('Turn on Sync and connect before submitting.');
+                return;
+              }
+              if (
+                window.confirm(
+                  'Submit ' +
+                    row.label +
+                    ' to your company now? Check the live record first to avoid duplicates.',
+                )
               )
-            )
-              void run(() => submitDraft(row.key));
-          }}
-        >
-          Submit online
-        </button>
-      )}
+                void run(() => submitDraft(row.key));
+            }}
+          >
+            Submit online
+          </button>
+        )}
       {row.state === 'sending' && (
         <p>
           Delivery not confirmed. Check the online record before making another
           entry.
         </p>
       )}
-      {row.state !== 'pending' && !row.recovery && (
-        <button
-          type="button"
-          className="erp-button"
-          disabled={busy}
-          onClick={() => {
-            if (
-              window.confirm(
-                'Remove this phone copy including its attachment? A submission already in progress cannot be cancelled.',
+      {row.state !== 'pending' &&
+        !row.recovery &&
+        !isProjectSchedule(row) &&
+        !(row.kind === 'site' && row.input.operation === 'schedule') && (
+          <button
+            type="button"
+            className="erp-button"
+            disabled={busy}
+            onClick={() => {
+              if (
+                window.confirm(
+                  'Remove this phone copy including its attachment? A submission already in progress cannot be cancelled.',
+                )
               )
-            )
-              void run(() => removeReviewed(row.key));
-          }}
-        >
-          Discard phone copy
-        </button>
-      )}
+                void run(() => removeReviewed(row.key));
+            }}
+          >
+            Discard phone copy
+          </button>
+        )}
       <p role="status">{notice}</p>
     </details>
   );

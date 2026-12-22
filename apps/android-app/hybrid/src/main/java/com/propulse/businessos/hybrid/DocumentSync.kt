@@ -14,6 +14,7 @@ internal object DocumentSync {
     fun ready(row:JSONObject):Boolean {
         if(row.has("recovery"))return false
         if(row.optString("state")!="pending")return false
+        if(ProjectScheduleCommands.marked(row))return ProjectScheduleDrafts.ready(row)
         if(row.optString("kind") in QuotationCommands.kinds)return QuotationDrafts.ready(row)
         if(row.optString("kind")=="operation")return OperationDrafts.ready(row)
         val input=row.optJSONObject("input") ?: return false
@@ -50,6 +51,7 @@ internal object DocumentSync {
     fun hasPending(rows:JSONArray)=next(rows)!=null
 
     fun resolve(row:JSONObject,result:JSONObject){
+        require(!ProjectScheduleCommands.marked(row)) {"Planning saves require their original claim and source."}
         val kind=row.getString("kind")
         val input=row.getJSONObject("input")
         val remote=when(kind){
@@ -103,6 +105,7 @@ internal object DocumentSync {
                 var claim:JSONObject?=null
                 var quotation:String?=null
                 var milestone:String?=null
+                var schedule:String?=null
                 val claimed=mutate { rows->
                     val row=next(rows,excluded)?:return@mutate false
                     if(visible || !active())return@mutate false
@@ -112,6 +115,10 @@ internal object DocumentSync {
                     }
                     if(row.optString("kind")=="operation") {
                         milestone=row.getString("key")
+                        return@mutate false
+                    }
+                    if(ProjectScheduleCommands.marked(row)) {
+                        schedule=row.getString("key")
                         return@mutate false
                     }
                     claim=row.put("state","sending").put("claim",token)
@@ -150,6 +157,24 @@ internal object DocumentSync {
                     if(resolved.opt("acknowledged")==true) {
                         changed=true
                         ModuleRuntime.operationChanged(c,owner,menu,resolved.getString("sourceId"),resolved.getString("projectId"),resolved.getString("operation"))
+                    }
+                    return@repeat
+                }
+                if(schedule!=null) {
+                    val operation=requireNotNull(schedule)
+                    val ticket=runCatching {LocalWork.io.submit<JSONObject> {ProjectScheduleDrafts.claim(c,owner,menu,operation)}.get()}.getOrNull()
+                    if(ticket==null || ticket.optBoolean("held")) {excluded.add(operation);return@repeat}
+                    val sending=ticket.getJSONObject("row")
+                    val result=if(active() && !visible && current() && SavedWebsite.connected(c))runCatching {
+                        api.uploadDocument(owner,"site",sending.getJSONObject("input"),null)
+                    }.getOrDefault(JSONObject()) else JSONObject()
+                    if(!current())return true
+                    val resolved=runCatching {LocalWork.io.submit<JSONObject> {
+                        ProjectScheduleDrafts.resolve(c,owner,menu,operation,ticket.getString("claim"),result)
+                    }.get()}.getOrNull()?:return true
+                    if(resolved.opt("acknowledged")==true) {
+                        changed=true
+                        ModuleRuntime.projectScheduleChanged(c,owner,menu,resolved.getString("projectId"))
                     }
                     return@repeat
                 }

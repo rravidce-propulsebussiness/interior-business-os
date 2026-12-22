@@ -21,6 +21,12 @@ internal object OperationRefresh {
         for(name in listOf(type.entity,"operations","projects",ProjectWorkspaces.PREFIX+project)+OperationWorkspaces.actionsForEntity(type.entity).map {it.name(id)})next.put(name,token)
         return checked(next)
     }
+    fun recordProject(value:JSONObject,project:String,token:String):JSONObject {
+        require(NativeCallUiPolicy.validConnection(project) && NativeCallUiPolicy.validConnection(token))
+        val next=JSONObject(checked(value).toString())
+        for(name in listOf("projects",ProjectWorkspaces.PREFIX+project))next.put(name,token)
+        return checked(next)
+    }
     fun token(value:JSONObject,module:String):String?=checked(value).optString(module).takeIf {known(module) && it.isNotEmpty()}
     fun targets(value:JSONObject,action:String=OperationWorkspaces.ACTION)=checked(value).keys().asSequence()
         .filter {OperationWorkspaces.forModule(it)?.action==action}.mapNotNull(OperationWorkspaces::id).toList()
@@ -35,6 +41,11 @@ internal object OperationRefresh {
     @Synchronized fun changed(c:Context,owner:String,base:String,id:String,project:String,action:String=OperationWorkspaces.ACTION) {
         if(!current(c,owner,base))return
         val next=record(LocalWork.read(c,key(base)),id,project,UUID.randomUUID().toString(),action)
+        if(current(c,owner,base))LocalWork.save(c,key(base),next)
+    }
+    @Synchronized fun changedProject(c:Context,owner:String,base:String,project:String) {
+        if(!current(c,owner,base))return
+        val next=recordProject(LocalWork.read(c,key(base)),project,UUID.randomUUID().toString())
         if(current(c,owner,base))LocalWork.save(c,key(base),next)
     }
     @Synchronized fun snapshot(c:Context,owner:String,base:String):JSONObject =

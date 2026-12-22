@@ -30,6 +30,8 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
         fun index(module:String,path:List<String>,rows:JSONArray):JSONArray? {
             if(module in OperationWorkspaces.entities && path==listOf("options","props","records"))
                 return runCatching {OperationWorkspaces.inventory(rows,module)}.getOrNull()
+            if(ProjectWorkspaces.id(module)!=null && path==listOf("options","props","scheduleSources"))
+                return runCatching {ProjectScheduleSources.inventory(rows)}.getOrNull()
             val keys=when {
                 module=="leads" && path==listOf("options","props","rows") ->
                     fields.values+search+listOf("id","createdAt","updatedAt","nextFollowUpAt","budgetMax","budgetMin")
@@ -71,7 +73,7 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
     fun select(path:List<String>,index:JSONArray):List<Int> {
         val all=(0 until index.length()).toList()
         fun eq(field:String,value:String)=all.filter { index.getJSONObject(it).optString(field)==value }
-        ProjectWorkspaces.id(name)?.let { return eq("id",it) }
+        ProjectWorkspaces.id(name)?.let { return if(path.last()=="scheduleSources")all else eq("id",it) }
         QuotationWorkspaces.id(name)?.let { return eq("id",it) }
         OperationWorkspaces.id(name)?.let { return eq("id",it) }
         LeadWorkspaces.id(name)?.let { lead ->

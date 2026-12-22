@@ -1,6 +1,12 @@
 import { ExecutionView } from '@dash/operations/execution-view';
 import { OperationCommandView } from '@dash/operations/command-view';
 import { ProjectWorkspaceView } from '@dash/projects/project-workspace-view';
+import {
+  projectScheduleIndex,
+  selectProjectSchedule,
+  sameProjectScheduleTarget,
+} from '@dash/projects/project-schedule-draft-model';
+import { sameProjectScheduleAuthority } from '@dash/projects/project-schedule-review';
 import { ProjectClientAccessView } from '@dash/projects/project-client-access-view';
 import Link from 'next/link';
 import { remaining, showLock, watchAccess } from './lease.mjs';
@@ -121,6 +127,8 @@ function Screen({
         data={p.data}
         view={view}
         navigation={shell.navigation}
+        scheduleAccess={p.scheduleAccess}
+        scheduleSources={p.scheduleSources}
         clientAccess={<ProjectClientAccessView data={p.clientAccess} />}
       />
     );
@@ -481,6 +489,27 @@ if (initial.persistViews && initial.module !== 'whatsapp') {
 if (bridge && initial.module !== 'whatsapp') {
   history.scrollRestoration = 'manual';
   let waiting;
+  function scheduleSelection(entry, target) {
+    if (
+      !target ||
+      entry?.module !== 'project-workspaces:' + target.projectId ||
+      entry.props?.id !== target.projectId ||
+      entry.props?.data?.project?.id !== target.projectId
+    )
+      return null;
+    const index = projectScheduleIndex({
+      projectId: target.projectId,
+      organizationId: entry.props.data.org,
+      access: entry.props.scheduleAccess,
+      sources: entry.props.scheduleSources,
+    });
+    const selected = selectProjectSchedule(index, target);
+    return selected &&
+      selected.target.version === target.version &&
+      sameProjectScheduleTarget(selected.target, target)
+      ? selected
+      : null;
+  }
   function navigate(
     url,
     pop,
@@ -534,7 +563,9 @@ if (bridge && initial.module !== 'whatsapp') {
     };
     const cached = pages.get(url);
     bridge.postMessage(
-      cached?.version && remaining(cached, Date.now())
+      cached?.version &&
+        remaining(cached, Date.now()) &&
+        (!cached.retainedProjectBody || review)
         ? JSON.stringify({ url, version: cached.version })
         : url,
     );
@@ -568,8 +599,33 @@ if (bridge && initial.module !== 'whatsapp') {
     // A deliberate clean-copy review is the only path that replaces an
     // operation Activity. A grant refresh retains the original mounted token.
     navigate(active, false, false, false, undefined, {
+      kind: 'operation',
       action: request.action,
       id: request.id,
+      moduleVersion: entry.version,
+      complete: request.complete,
+    });
+  });
+  window.addEventListener('business-project-schedule-review', (event) => {
+    const request = event.detail;
+    const entry = pages.get(active);
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      typeof request.complete !== 'function' ||
+      !scheduleSelection(entry, request.target)
+    )
+      return;
+    event.preventDefault();
+    // The descriptor is refreshed without rotating the Project Activity. Its
+    // caller may replace only the one durably saved inline editor it reviewed.
+    navigate(active, false, false, false, undefined, {
+      kind: 'project-schedule',
+      target: { ...request.target },
+      organizationId: entry.props.data.org,
       moduleVersion: entry.version,
       complete: request.complete,
     });
@@ -594,15 +650,29 @@ if (bridge && initial.module !== 'whatsapp') {
     const cached = pages.get(url);
     if (options.unchanged && (!cached || cached.version !== options.version))
       return waiting.fallback(true);
+    if (options.unchanged && cached?.retainedProjectBody && !waiting.review)
+      return waiting.fallback(true);
     const resumed = waiting.resume;
     const reviewed = waiting.review;
     if (
+      reviewed?.kind === 'project-schedule' &&
+      !options.unchanged &&
+      !sameProjectScheduleAuthority(cached, options)
+    )
+      return waiting.fallback(true);
+    if (
       reviewed &&
       !options.unchanged &&
-      (options.module !==
-        'operation-workspaces:' + reviewed.action + ':' + reviewed.id ||
-        options.props?.action !== reviewed.action ||
-        options.props?.sourceId !== reviewed.id)
+      (reviewed.kind === 'project-schedule'
+        ? options.module !==
+            'project-workspaces:' + reviewed.target.projectId ||
+          options.props?.id !== reviewed.target.projectId ||
+          options.props?.data?.project?.id !== reviewed.target.projectId ||
+          options.props?.data?.org !== reviewed.organizationId
+        : options.module !==
+            'operation-workspaces:' + reviewed.action + ':' + reviewed.id ||
+          options.props?.action !== reviewed.action ||
+          options.props?.sourceId !== reviewed.id)
     )
       return waiting.fallback(true);
     if (!waiting.pop && !resumed && !reviewed)
@@ -613,12 +683,33 @@ if (bridge && initial.module !== 'whatsapp') {
       : options;
     if (reviewed) {
       const changed = next.version !== reviewed.moduleVersion;
-      render(url, next, { review: true, remount: !changed });
+      const schedule = reviewed.kind === 'project-schedule';
+      const selected = !schedule || scheduleSelection(next, reviewed.target);
+      const projected = schedule
+        ? {
+            ...cached,
+            version: next.version,
+            verified: next.verified,
+            expires: next.expires,
+            props: {
+              ...cached.props,
+              scheduleAccess: next.props.scheduleAccess,
+              scheduleSources: next.props.scheduleSources,
+            },
+            // The rich body deliberately stays mounted, including removed items
+            // with an unconfirmed tail. Normal navigation/resume must fetch it fully.
+            retainedProjectBody:
+              cached.retainedProjectBody === true || !options.unchanged,
+          }
+        : next;
+      render(url, projected, { review: true, remount: !schedule && !changed });
       reviewed.complete(
-        !changed,
+        !changed && Boolean(selected),
         changed
           ? 'The record changed during review. Review the current form again.'
-          : undefined,
+          : !selected
+            ? 'Current planning access could not be confirmed. Your saved dates remain held.'
+            : undefined,
       );
       return;
     }

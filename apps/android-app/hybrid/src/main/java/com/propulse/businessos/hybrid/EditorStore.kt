@@ -26,13 +26,14 @@ internal object EditorStore {
             val key="editor:$scope:$menu"
             val generation=EditorRecovery.generation(key)
             if(request.has("rows") || request.has("contactDraft") || request.has("part") ||
+                request.has("projectScheduleCommand") || request.optJSONObject("projectScheduleDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.has("operationCommand") || request.optJSONObject("operationDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.has("conditionsCommand") || request.has("quotationCommand") || request.optJSONObject("quotationDraft")?.optString("action") in setOf("save","submit","start") ||
                 request.optJSONObject("recovery")?.optString("action") in setOf("restore","release","contact_restore"))
                 require(request.optString("generation")==generation) { "Workspace changed. Reopen before saving." }
             val policy=access()
             result.put("generation",generation)
-            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("quotationDraft") || request.has("operationDraft") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
+            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("quotationDraft") || request.has("operationDraft") || request.has("projectScheduleDraft") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
                 EditorLineage.capture(c,scope,setOf(menu))
             val snapshot=LocalWork.editorSnapshot(c,key)
             val stored=snapshot.value
@@ -40,7 +41,19 @@ internal object EditorStore {
             val version=stored.optLong("version",0)
             fun rowAllowed(row:JSONObject,p:EditorAccess.Policy)=p.allows(row) &&
                 (!row.has("recovery") || RecoveryAccess.allowed(c,scope,menu,row))
-            if(request.has("operationDraft")) {
+            if(request.has("projectScheduleDraft")) {
+                result.put("projectScheduleDraft",ProjectScheduleDrafts.handle(c,scope,menu,page,request.getJSONObject("projectScheduleDraft")))
+            }else if(request.has("projectScheduleCommand")) {
+                val command=request.getJSONObject("projectScheduleCommand");val operation=command.getString("key")
+                require(NativeCallUiPolicy.validConnection(operation))
+                val answer=when(command.getString("action")) {
+                    "claim" -> ProjectScheduleDrafts.claim(c,scope,menu,operation)
+                    "resolve" -> ProjectScheduleDrafts.resolve(c,scope,menu,operation,command.getString("claim"),command.getJSONObject("result"))
+                    else -> error("Unknown planning command action")
+                }
+                if(answer.opt("acknowledged")==true)ModuleRuntime.projectScheduleChanged(c,scope,menu,answer.getString("projectId"))
+                result.put("projectScheduleCommand",answer)
+            }else if(request.has("operationDraft")) {
                 result.put("operationDraft",OperationDrafts.handle(c,scope,menu,page,request.getJSONObject("operationDraft")))
             }else if(request.has("operationCommand")) {
                 val command=request.getJSONObject("operationCommand")
@@ -126,11 +139,11 @@ internal object EditorStore {
                 val historicalContact=stored.optBoolean("contactRecovered")
                 EditorFiles.validate(c,key,rows)
                 QuotationEdits.validateChanges(c,scope,menu,prior,rows)
-                OperationDrafts.merge(prior,rows,access()::allows)
+                ProjectScheduleCommands.merge(prior,rows,access()::allows,ModuleRuntime.enabled(c))
                 ContactDrafts.consume(stored,rows,fromContact)
                 // Recheck after attachment validation and immediately before
                 // the transaction. A revoked or newly expired row stays saved.
-                val next=OperationDrafts.merge(prior,rows,access()::allows)
+                val next=ProjectScheduleCommands.merge(prior,rows,access()::allows,ModuleRuntime.enabled(c))
                 require(next.toString().length<=6*1024*1024)
                 stored.put("version",version+1).put("rows",next)
                 QuotationEdits.validateChanges(c,scope,menu,prior,rows)

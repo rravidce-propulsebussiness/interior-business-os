@@ -19,6 +19,42 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[34],application=Application::class)
 class EditorStoreGenerationTest {
+    @Test fun everyPlanningMutationRejectsMissingOrStaleGenerationBeforeSourceQueueOrArchiveReads() {
+        val app=RuntimeEnvironment.getApplication();val owner="${UUID.randomUUID()}:${UUID.randomUUID()}";val menu="a".repeat(64)
+        val target=ProjectScheduleSources.Target(UUID.randomUUID().toString(),UUID.randomUUID().toString(),"work",0,"Foundation work",0)
+        CookieManager.getInstance().setCookie(app.getString(R.string.business_os_origin),"session=planning-generation-fixture; Path=/")
+        ChatFiles.bind(app,owner);app.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().putString("menu",menu).commit()
+        assertEquals(owner,ChatFiles.scope(app))
+        val storage=ProjectScheduleDrafts.key(owner,menu,target);val queue=EditorRecovery.store(owner,menu)
+        val archive="$storage:archive:${LocalWork.digest("retained-schedule")}"
+        val proposed="$storage:archive:${LocalWork.digest("new-schedule")}";val lineage="editor:$owner:menu-history"
+        val db=WorkspaceDb.open(app)
+        fun legacy(key:String)=AtomicFile(File(app.noBackupFilesDir,"planning-generation-${LocalWork.digest(key)}"))
+        fun snapshot(key:String)=db.editorSnapshot(key,legacy(key)){_,bytes->bytes}
+        val initial=linkedMapOf(storage to JSONObject().put("raw","Unsent dates"),queue to JSONObject().put("rows",JSONArray()),archive to JSONObject().put("raw","Earlier note"))
+        assertTrue(db.editorTransaction(initial.keys.associateWith {""},initial,::legacy,{true}){_,bytes->bytes})
+        val observed=initial.keys+setOf(proposed,lineage);val before=observed.associateWith {snapshot(it).stamp}
+        val commands=listOf("save","submit","start","startFresh").map {action ->
+            JSONObject().put("projectScheduleDraft",JSONObject().put("action",action).put("target",target.json()))
+        }+listOf("claim","resolve").map {action ->JSONObject().put("projectScheduleCommand",JSONObject().put("action",action).put("key",UUID.randomUUID().toString()))}
+        try {
+            for(command in commands)for(generation in listOf<String?>(null,"",EditorRecovery.generation(EditorRecovery.store(owner,"c".repeat(64))))) {
+                val request=JSONObject(command.toString()).put("id",UUID.randomUUID().toString()).put("owner",owner)
+                if(generation!=null)request.put("generation",generation)
+                val denied=JSONObject(EditorStore.handle(app,owner,request.toString(),Uri.parse("/dashboard/projects/${target.projectId}/timeline")))
+                assertFalse(denied.getBoolean("ok"));assertEquals("Workspace changed. Reopen before saving.",denied.getString("message"))
+                assertEquals(before,observed.associateWith {snapshot(it).stamp})
+            }
+            val current=JSONObject(commands.first().toString()).put("id",UUID.randomUUID().toString()).put("owner",owner).put("generation",EditorRecovery.generation(queue))
+            val denied=JSONObject(EditorStore.handle(app,owner,current.toString(),Uri.parse("/dashboard/projects/${target.projectId}/timeline")))
+            assertFalse(denied.getBoolean("ok"));assertNotEquals("Workspace changed. Reopen before saving.",denied.optString("message"))
+            assertEquals(before,observed.associateWith {snapshot(it).stamp})
+        } finally {
+            for(key in observed)db.forget(key,legacy(key))
+            app.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().commit();CookieManager.getInstance().removeAllCookies(null)
+        }
+    }
+
     @Test fun freshStartMissingOrStaleGenerationStopsBeforeReadingOrMutatingSourceArchiveAndQueue() {
         val app=RuntimeEnvironment.getApplication()
         val owner="${UUID.randomUUID()}:${UUID.randomUUID()}"

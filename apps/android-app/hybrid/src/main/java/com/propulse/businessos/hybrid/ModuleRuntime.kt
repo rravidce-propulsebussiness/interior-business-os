@@ -198,6 +198,10 @@ internal object ModuleRuntime {
         if(!enabled(c))return
         runCatching {OperationRefresh.changed(c,owner,"editor:$owner:$menu:quotation-options",id,project,action)}
     }
+    fun projectScheduleChanged(c:Context,owner:String,menu:String,projectId:String) {
+        if(!enabled(c))return
+        runCatching {OperationRefresh.changedProject(c,owner,"editor:$owner:$menu:quotation-options",projectId)}
+    }
     internal fun available(menu:org.json.JSONArray):Set<String> {
         val allowed = mutableSetOf<String>()
         for (i in 0 until menu.length()) {

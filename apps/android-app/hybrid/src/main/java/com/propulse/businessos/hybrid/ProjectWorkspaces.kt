@@ -30,7 +30,8 @@ internal object ProjectWorkspaces {
         val access=props.optJSONObject("access")?:return null
         if(access.optString("projectId")!=expected || access.optString("organizationId")!=row.getJSONObject("data").optString("org"))return null
         if(uri.lastPathSegment=="payments" && (!access.optBoolean("payments") || !row.getJSONObject("data").getJSONObject("permissions").optBoolean("payments")))return null
-        return row
+        return JSONObject(row.toString()).put("scheduleAccess",access.optJSONObject("schedule")?.let {JSONObject(it.toString())}?:JSONObject.NULL)
+            .put("scheduleSources",props.optJSONArray("scheduleSources")?.let {JSONArray(it.toString())}?:JSONArray())
     }
 
     fun permits(header:JSONObject,uri:Uri,owner:String):Boolean {
@@ -43,16 +44,21 @@ internal object ProjectWorkspaces {
 
     fun member(c:Context,base:String,owner:String,project:String):Boolean {
         if(!NativeCallUiPolicy.validConnection(project))return false
-        val uri=Uri.parse("/dashboard/projects/$project")
-        val saved=LocalWork.directory(c,"$base:module:projects",DirectoryQuery("projects",uri))
+        val header=LocalWork.header(c,"$base:module:projects")
+        val ids=header.optJSONArray("directoryIds")
+        val saved=if(ids!=null)header else LocalWork.directory(c,"$base:module:projects",DirectoryQuery("projects",Uri.parse("/dashboard/projects/$project")))
         val duration=saved.optLong("leaseMs",OfflineGrant.DAY)
         if(saved.optString("mobileScope")!=owner || !saved.optString("version").matches(Regex("[0-9a-f]{64}")) ||
             duration>OfflineGrant.duration("projects",Long.MAX_VALUE) || !OfflineGrant.valid(saved.optLong("verified"),
                 duration,System.currentTimeMillis()))return false
-        val options=saved.optJSONObject("options")?:return false
-        if(options.optString("module")!="projects")return false
-        val rows=options.getJSONObject("props").getJSONArray("projects")
-        return (0 until rows.length()).any { rows.getJSONObject(it).optString("id")==project } && base==QuotationRuntime.key(c) && owner==ChatFiles.scope(c)
+        val present=if(ids!=null)saved.optString("module")=="projects" && (0 until ids.length()).any {ids.getString(it)==project}
+        else {
+            val options=saved.optJSONObject("options")?:return false
+            if(options.optString("module")!="projects")return false
+            val rows=options.getJSONObject("props").getJSONArray("projects")
+            (0 until rows.length()).any {rows.getJSONObject(it).optString("id")==project}
+        }
+        return present && base==QuotationRuntime.key(c) && owner==ChatFiles.scope(c)
     }
 
     // Resume after the last attempted project so a background deadline never

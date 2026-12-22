@@ -22,12 +22,14 @@ import {
   saveSavedSftDraft,
   openQuotationDraft,
   openOperationDraft,
+  openProjectScheduleDraft,
   removeReviewed,
   type QuotationDraftSection,
   type OperationDraftAction,
   type ContactDraft,
   type PhoneRow,
 } from './phone-editor';
+import type { ProjectScheduleTarget } from './projects/project-schedule-types';
 
 afterEach(() => vi.unstubAllGlobals());
 function device() {
@@ -57,6 +59,12 @@ function device() {
   const operationCommand = vi.fn<
     (command: Record<string, unknown>) => Record<string, unknown>
   >(() => ({}));
+  const projectScheduleDraft = vi.fn<
+    (command: Record<string, unknown>) => Record<string, unknown>
+  >(() => ({}));
+  const projectScheduleCommand = vi.fn<
+    (command: Record<string, unknown>) => Record<string, unknown>
+  >(() => ({}));
   const bridge = {
     onmessage: vi.fn<(event: { data: string }) => void>(),
     postMessage(raw: string) {
@@ -80,6 +88,10 @@ function device() {
         input.conditionsCommand ||
         input.quotationCommand ||
         input.operationCommand ||
+        input.projectScheduleCommand ||
+        ['save', 'submit', 'start', 'startFresh'].includes(
+          input.projectScheduleDraft?.action,
+        ) ||
         ['save', 'submit', 'start', 'startFresh'].includes(
           input.operationDraft?.action,
         ) ||
@@ -114,6 +126,26 @@ function device() {
             input.recovery.action === 'contact_inspect'
               ? { contactRecovery: value }
               : { recovery: value },
+          );
+        } catch (error) {
+          reply({ ok: false, message: (error as Error).message });
+        }
+        return;
+      }
+      if (input.projectScheduleDraft || input.projectScheduleCommand) {
+        try {
+          reply(
+            input.projectScheduleDraft
+              ? {
+                  projectScheduleDraft: projectScheduleDraft(
+                    input.projectScheduleDraft,
+                  ),
+                }
+              : {
+                  projectScheduleCommand: projectScheduleCommand(
+                    input.projectScheduleCommand,
+                  ),
+                },
           );
         } catch (error) {
           reply({ ok: false, message: (error as Error).message });
@@ -205,6 +237,8 @@ function device() {
     conditions,
     operationDraft,
     operationCommand,
+    projectScheduleDraft,
+    projectScheduleCommand,
     reopen,
     contact: () => contact,
     contactToken,
@@ -2908,5 +2942,413 @@ describe('explicit fresh starts for unsent operation drafts', () => {
       expect(session.view.values).toEqual(operationValues());
       expect(session.view.canStartFresh).toBe(false);
     }
+  });
+});
+
+const planningTarget: ProjectScheduleTarget = {
+  projectId: '11111111-1111-4111-8111-111111111111',
+  stageId: '22222222-2222-4222-8222-222222222222',
+  kind: 'work',
+  index: 0,
+  title: 'Foundation work',
+  version: 0,
+};
+const planningValues = (
+  note = '  Original note\n保留  ',
+  finish = '2027-03-05',
+) => ({
+  form: { planned_start: '2027-03-03', planned_finish: finish, note },
+});
+function planningReply(
+  target: ProjectScheduleTarget = planningTarget,
+  extra: Record<string, unknown> = {},
+) {
+  return {
+    supported: true,
+    token: 'planning-token',
+    target: { ...target },
+    currentTarget: { ...target },
+    version: target.version,
+    currentVersion: target.version,
+    values: null,
+    currentValues: null,
+    status: 'draft',
+    conflict: false,
+    message: '',
+    canStartCurrent: false,
+    canStartFresh: false,
+    ...extra,
+  };
+}
+function planningRow(state: PhoneRow['state'] = 'pending'): PhoneRow {
+  const { projectId, ...target } = planningTarget;
+  return {
+    key: '33333333-3333-4333-8333-333333333333',
+    kind: 'site',
+    state,
+    label: 'Work dates · Foundation work',
+    projectSchedule: {
+      format: 1,
+      sourceId: `${target.stageId}:${target.kind}:${target.index}`,
+      epoch: '44444444-4444-4444-8444-444444444444',
+    },
+    input: {
+      operation: 'schedule',
+      projectId,
+      target,
+      values: planningValues().form,
+    },
+  };
+}
+
+describe('pinned project schedule drafts', () => {
+  it('saves version zero and blank finish through the dedicated bridge without changing the mounted target or sending', async () => {
+    const d = device();
+    d.projectScheduleDraft.mockImplementation((command) =>
+      planningReply(
+        planningTarget,
+        command.action === 'save'
+          ? { token: 'saved-token', values: command.values }
+          : {},
+      ),
+    );
+    const props = { ...planningTarget };
+    const session = await openProjectScheduleDraft(props);
+    props.index = 1;
+    props.title = 'A later prop update';
+    props.version = 5;
+    await session.save(planningValues('unfinished note', ''));
+    expect(session.view.version).toBe(0);
+    expect(session.view.values).toEqual(planningValues('unfinished note', ''));
+    expect(d.projectScheduleDraft.mock.calls.at(-1)?.[0]).toEqual({
+      action: 'save',
+      target: planningTarget,
+      token: 'planning-token',
+      values: planningValues('unfinished note', ''),
+    });
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+  it('serializes two independent item forms and uses only each acknowledged token', async () => {
+    const d = device();
+    const saved = new Map<number, { epoch: number; values: unknown }>();
+    d.projectScheduleDraft.mockImplementation((command) => {
+      const target = command.target as ProjectScheduleTarget;
+      const entry = saved.get(target.index) ?? { epoch: 0, values: null };
+      if (command.action === 'save') {
+        expect(command.token).toBe(`item-${target.index}-${entry.epoch}`);
+        entry.epoch++;
+        entry.values = structuredClone(command.values);
+        saved.set(target.index, entry);
+      }
+      return planningReply(target, {
+        token: `item-${target.index}-${entry.epoch}`,
+        values: entry.values,
+      });
+    });
+    const first = await openProjectScheduleDraft(planningTarget);
+    const second = await openProjectScheduleDraft({
+      ...planningTarget,
+      index: 1,
+      title: 'Independent work',
+    });
+    await Promise.all([
+      first.save(planningValues('First')),
+      second.save(planningValues('Other')),
+      first.save(planningValues('Latest first', '')),
+    ]);
+    expect(first.view.values).toEqual(planningValues('Latest first', ''));
+    expect(second.view.values).toEqual(planningValues('Other'));
+    expect(
+      d.projectScheduleDraft.mock.calls
+        .filter(([command]) => command.action === 'save')
+        .map(([command]) => command.token),
+    ).toEqual(['item-0-0', 'item-1-0', 'item-0-1']);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+  it('keeps a failed save unacknowledged and never refreshes a stale mounted form automatically', async () => {
+    const d = device();
+    let epoch = 0;
+    let values: unknown = null;
+    d.projectScheduleDraft.mockImplementation((command) => {
+      if (command.action === 'save') {
+        if (command.token !== `epoch-${epoch}`)
+          throw Error('This planning form changed');
+        epoch++;
+        values = command.values;
+      }
+      return planningReply(planningTarget, { token: `epoch-${epoch}`, values });
+    });
+    const first = await openProjectScheduleDraft(planningTarget);
+    const stale = await openProjectScheduleDraft(planningTarget);
+    await first.save(planningValues('Confirmed first'));
+    await expect(stale.save(planningValues('Stale overwrite'))).rejects.toThrow(
+      'planning form changed',
+    );
+    expect(stale.view.values).toBeNull();
+    expect(first.view.values).toEqual(planningValues('Confirmed first'));
+    expect(
+      d.projectScheduleDraft.mock.calls.filter(
+        ([command]) => command.action === 'read',
+      ),
+    ).toHaveLength(2);
+  });
+  it('requires the current generation for save and keeps its last acknowledged values on denial', async () => {
+    const d = device();
+    d.projectScheduleDraft.mockReturnValue(planningReply());
+    const session = await openProjectScheduleDraft(planningTarget);
+    d.changeBeforeWrite();
+    await expect(session.save(planningValues())).rejects.toThrow(
+      'Workspace changed',
+    );
+    expect(session.view.values).toBeNull();
+    expect(
+      d.projectScheduleDraft.mock.calls.filter(
+        ([command]) => command.action === 'save',
+      ),
+    ).toHaveLength(0);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+  it('rejects missing capability replies, foreign composite identities and inconsistent versions', async () => {
+    for (const reply of [
+      {},
+      planningReply({ ...planningTarget, index: 1 }),
+      planningReply(planningTarget, { version: 1 }),
+      planningReply(planningTarget, {
+        currentTarget: { ...planningTarget, version: -1 },
+      }),
+    ]) {
+      const d = device();
+      d.projectScheduleDraft.mockReturnValue(reply);
+      await expect(openProjectScheduleDraft(planningTarget)).rejects.toThrow(
+        'Update the Android app',
+      );
+      expect(d.post).not.toHaveBeenCalled();
+    }
+    for (const version of [-1, 2147483648, 0.5])
+      await expect(
+        openProjectScheduleDraft({ ...planningTarget, version }),
+      ).rejects.toThrow('exact project item');
+  });
+  it('uses a stable submission UUID after an unconfirmed bridge response and does not deliver automatically', async () => {
+    const d = device();
+    const ids: unknown[] = [];
+    d.projectScheduleDraft.mockImplementation((command) => {
+      if (command.action === 'submit') {
+        ids.push(command.submission);
+        if (ids.length === 1) throw Error('Acknowledgement lost');
+        return planningReply(planningTarget, {
+          status: 'pending',
+          values: planningValues(),
+          token: 'pending-token',
+        });
+      }
+      return planningReply(planningTarget, { values: planningValues() });
+    });
+    const session = await openProjectScheduleDraft(planningTarget);
+    await expect(session.submit()).rejects.toThrow('Acknowledgement lost');
+    expect(session.view.status).toBe('draft');
+    await session.submit();
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBe(ids[1]);
+    expect(session.view.status).toBe('pending');
+    expect(d.post).not.toHaveBeenCalled();
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+  });
+  it('history includes the original title and version zero without renewing the mounted write token', async () => {
+    const d = device();
+    d.projectScheduleDraft.mockImplementation((command) =>
+      command.action === 'history'
+        ? planningReply(planningTarget, {
+            token: 'inspection-only',
+            values: null,
+            history: {
+              items: [
+                {
+                  id: 'archive',
+                  version: 0,
+                  status: 'draft',
+                  target: planningTarget,
+                  values: planningValues('Earlier'),
+                },
+              ],
+              next: null,
+            },
+          })
+        : planningReply(
+            planningTarget,
+            command.action === 'save' ? { values: command.values } : {},
+          ),
+    );
+    const session = await openProjectScheduleDraft(planningTarget);
+    const history = await session.history();
+    expect(history.items[0]?.target.title).toBe('Foundation work');
+    expect(history.items[0]?.version).toBe(0);
+    await session.save(planningValues('After inspection'));
+    expect(d.projectScheduleDraft.mock.calls.at(-1)?.[0].token).toBe(
+      'planning-token',
+    );
+  });
+  it('requires explicit current/fresh capabilities and keeps distinct stable restart requests', async () => {
+    for (const mode of ['start', 'startFresh'] as const) {
+      const d = device();
+      const current = { ...planningTarget, version: 1 };
+      const calls: Record<string, unknown>[] = [];
+      d.projectScheduleDraft.mockImplementation((command) => {
+        if (command.action === mode) {
+          calls.push(command);
+          if (calls.length === 1) throw Error('Restart confirmation lost');
+          return planningReply(current, {
+            values: command.values,
+            token: 'new-token',
+          });
+        }
+        return planningReply(current, {
+          target: planningTarget,
+          version: 0,
+          values: planningValues('Earlier', ''),
+          conflict: true,
+          status: mode === 'start' ? 'done' : 'draft',
+          canStartCurrent: mode === 'start',
+          canStartFresh: mode === 'startFresh',
+        });
+      });
+      const session = await openProjectScheduleDraft(current);
+      const action =
+        mode === 'start' ? session.startCurrent : session.startFresh;
+      await expect(action(planningValues('Server seed'))).rejects.toThrow(
+        'Restart confirmation lost',
+      );
+      await action(planningValues('Server seed'));
+      expect(calls[0]?.restart).toBe(calls[1]?.restart);
+      expect(calls[0]?.token).toBe('planning-token');
+      expect(session.view.status).toBe('draft');
+      expect(session.view.version).toBe(1);
+      expect(d.post).not.toHaveBeenCalled();
+      expect(d.requests.some((request) => request.rows)).toBe(false);
+    }
+  });
+  it('missing restart flags deny older wire replies and renamed pending copies remain read-only under their original title', async () => {
+    for (const status of [
+      'draft',
+      'pending',
+      'sending',
+      'review',
+      'done',
+    ] as const) {
+      const d = device();
+      const current = { ...planningTarget, title: 'Renamed work', version: 1 };
+      const response = planningReply(current, {
+        target: planningTarget,
+        version: 0,
+        status,
+        conflict: true,
+        values: planningValues('Retained'),
+      });
+      delete (response as Record<string, unknown>).canStartCurrent;
+      delete (response as Record<string, unknown>).canStartFresh;
+      d.projectScheduleDraft.mockReturnValue(response);
+      const session = await openProjectScheduleDraft(current);
+      expect(session.view.target.title).toBe('Foundation work');
+      expect(session.view.currentTarget.title).toBe('Renamed work');
+      expect(session.view.canStartCurrent).toBe(false);
+      expect(session.view.canStartFresh).toBe(false);
+      await expect(session.save(planningValues('Overwrite'))).rejects.toThrow();
+      await expect(session.startCurrent(planningValues())).rejects.toThrow();
+      await expect(session.startFresh(planningValues())).rejects.toThrow();
+      expect(d.projectScheduleDraft.mock.calls).toHaveLength(1);
+    }
+  });
+  it('persists a dedicated claim before one exact site request and retains input after acknowledged resolution', async () => {
+    const d = device();
+    const original = planningRow();
+    const sending = { ...original, state: 'sending' as const };
+    d.seed([original]);
+    d.online();
+    d.projectScheduleCommand.mockImplementation((command) => {
+      if (command.action === 'claim') {
+        d.seed([sending]);
+        return { claim: 'native-claim', row: sending };
+      }
+      expect(command.claim).toBe('native-claim');
+      expect(command.result).toEqual({
+        ok: true,
+        operation: 'schedule',
+        projectId: planningTarget.projectId,
+        stageId: planningTarget.stageId,
+        kind: 'work',
+        index: 0,
+        version: 1,
+      });
+      d.seed([{ ...original, state: 'done' }]);
+      return {
+        resolved: true,
+        acknowledged: true,
+        projectId: planningTarget.projectId,
+      };
+    });
+    d.post.mockImplementation(async (_path, request) => {
+      expect(d.projectScheduleCommand.mock.calls[0]?.[0].action).toBe('claim');
+      expect(JSON.parse(String(request.body))).toEqual({
+        owner: 'account',
+        kind: 'site',
+        input: original.input,
+      });
+      return Response.json({
+        ok: true,
+        operation: 'schedule',
+        projectId: planningTarget.projectId,
+        stageId: planningTarget.stageId,
+        kind: 'work',
+        index: 0,
+        version: 1,
+      });
+    });
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect((await phoneRows())[0]?.input).toEqual(original.input);
+    expect(
+      d.projectScheduleCommand.mock.calls.map(([command]) => command.action),
+    ).toEqual(['claim', 'resolve']);
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+  });
+  it('passes an ambiguous response to native resolution, retains review evidence and never retries it automatically', async () => {
+    const d = device();
+    const original = planningRow();
+    d.seed([original]);
+    d.online();
+    d.projectScheduleCommand.mockImplementation((command) => {
+      if (command.action === 'claim') {
+        const row = { ...original, state: 'sending' as const };
+        d.seed([row]);
+        return { claim: 'native-claim', row };
+      }
+      expect(command.result).toEqual({ ok: true });
+      d.seed([{ ...original, state: 'review' }]);
+      return { resolved: true, acknowledged: false };
+    });
+    d.post.mockResolvedValue(Response.json({ ok: true }));
+    await syncEditors();
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect((await phoneRows())[0]?.input).toEqual(original.input);
+    await expect(removeReviewed(original.key)).rejects.toThrow('remain saved');
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+  });
+  it('does not send a claim returned for another composite target and has no generic fallback', async () => {
+    const d = device();
+    const original = planningRow();
+    d.seed([original]);
+    d.online();
+    const wrong = structuredClone(original);
+    wrong.state = 'sending';
+    (wrong.input.target as Record<string, unknown>).index = 1;
+    d.projectScheduleCommand.mockReturnValue({
+      claim: 'native-claim',
+      row: wrong,
+    });
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+    expect(d.requests.some((request) => request.rows)).toBe(false);
   });
 });

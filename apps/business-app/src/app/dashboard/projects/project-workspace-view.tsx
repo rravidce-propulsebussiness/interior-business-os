@@ -24,6 +24,11 @@ import { flowRole } from './project-flow';
 import { ProjectRemovalControl } from './project-removal-control';
 import { displayProjectCode, displayReference } from './project-display';
 import { projectTimelineStages } from './project-visible-stages';
+import { ProjectScheduleDraftProvider } from './project-schedule-draft-context';
+import type {
+  ProjectScheduleAccess,
+  ProjectScheduleSource,
+} from './project-schedule-types';
 import { MasterForm } from '../commercial/master-form';
 import { formatMoney, pretty, shortDate, stringValue } from './project-format';
 import type { WorkspaceData, SiteRow } from './project-v2-data';
@@ -1200,15 +1205,24 @@ export function ProjectWorkspaceView({
   view,
   clientAccess,
   navigation = [],
+  scheduleAccess,
+  scheduleSources,
 }: {
   data: WorkspaceData;
   view: ProjectPageSlug;
   clientAccess?: ReactNode;
   navigation?: MobileNavItem[];
+  scheduleAccess?: ProjectScheduleAccess | undefined;
+  scheduleSources?: readonly ProjectScheduleSource[] | undefined;
 }) {
   const Component = pages[view];
   return (
-    <>
+    <ProjectScheduleDraftProvider
+      projectId={data.project.id}
+      organizationId={data.org}
+      access={scheduleAccess}
+      sources={scheduleSources}
+    >
       <main className="pv2-page" id="main-content">
         <nav className="pv2-crumb" aria-label="Breadcrumb">
           <Link href="/dashboard/projects">Projects</Link>
@@ -1244,6 +1258,6 @@ export function ProjectWorkspaceView({
           )
           .slice(0, 5)}
       />
-    </>
+    </ProjectScheduleDraftProvider>
   );
 }

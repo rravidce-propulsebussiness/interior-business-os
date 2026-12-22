@@ -91,8 +91,19 @@ internal object RecordStore {
         val header=JSONObject()
         for (key in listOf("mobileScope","version","verified","leaseMs")) header.put(key,data.opt(key))
         header.put("module",data.optJSONObject("options")?.opt("module"))
-        if(ProjectWorkspaces.id(header.optString("module"))!=null)
+        if(ProjectWorkspaces.id(header.optString("module"))!=null) {
             header.put("projectAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
+            val sourcePath=listOf("options","props","scheduleSources")
+            val groups=envelope.optJSONArray("groups")?:JSONArray()
+            val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+                val path=it.getJSONArray("path");(0 until path.length()).map(path::getString)==sourcePath
+            }
+            val entries=if(group!=null)group.optJSONArray("directory") else data.optJSONObject("options")?.optJSONObject("props")?.optJSONArray("scheduleSources")
+            if(entries!=null)runCatching {
+                require(group==null || group.getJSONArray("order").length()==entries.length())
+                ProjectScheduleSources.inventory(entries,group!=null)
+            }.getOrNull()?.let {header.put("scheduleMembers",it)}
+        }
         if(LeadWorkspaces.id(header.optString("module"))!=null)
             header.put("leadAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
         if(QuotationWorkspaces.id(header.optString("module"))!=null)
@@ -121,17 +132,18 @@ internal object RecordStore {
                 header.put("directoryRevisionIds",it)
             }
         }
-        if(header.optString("module")=="leads") {
+        if(header.optString("module") in setOf("leads","projects")) {
             val props=data.optJSONObject("options")?.optJSONObject("props")
             header.put("directoryComplete",props?.optBoolean("directoryComplete")==true)
+            val collection=if(header.getString("module")=="projects")"projects" else "rows"
             val groups=envelope.optJSONArray("groups")?:JSONArray()
             val directory=(0 until groups.length()).map { groups.getJSONObject(it) }.singleOrNull {
                 val path=it.getJSONArray("path")
-                path.length()==3 && path.getString(0)=="options" && path.getString(1)=="props" && path.getString(2)=="rows"
-            }?.optJSONArray("directory")?:props?.optJSONArray("rows")
+                path.length()==3 && path.getString(0)=="options" && path.getString(1)=="props" && path.getString(2)==collection
+            }?.optJSONArray("directory")?:props?.optJSONArray(collection)
             if(directory!=null) {
                 val ids=(0 until directory.length()).map { directory.getJSONObject(it).optString("id") }
-                if(ids.size<=5000 && ids.distinct().size==ids.size && ids.all(NativeCallUiPolicy::validConnection))
+                if(ids.size<=(if(collection=="projects")250 else 5000) && ids.distinct().size==ids.size && ids.all(NativeCallUiPolicy::validConnection))
                     header.put("directoryIds",JSONArray(ids))
             }
         }
@@ -150,6 +162,28 @@ internal object RecordStore {
             header.put("batches",batches)
         }
         return header
+    }
+
+    /** Grant checks load no source body. An explicit open/restart may load only
+     * the selected source; the rest of the project stays encrypted on disk. */
+    fun projectSchedule(envelope:JSONObject,sourceId:String,body:Boolean,load:(String)->ByteArray):JSONObject {
+        val header=moduleHeader(envelope,false,load)
+        require(ProjectWorkspaces.id(header.optString("module"))!=null)
+        val members=header.optJSONArray("scheduleMembers")?:return header
+        val selected=(0 until members.length()).singleOrNull {members.getJSONObject(it).optString("id")==sourceId}?:return header
+        if(!body)return header.put("scheduleSource",members.getJSONObject(selected))
+        val data=data(envelope)
+        val groups=envelope.optJSONArray("groups")?:JSONArray()
+        val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+            val path=it.getJSONArray("path");path.length()==3 && path.getString(0)=="options" && path.getString(1)=="props" && path.getString(2)=="scheduleSources"
+        }
+        val source=if(group==null)data.getJSONObject("options").getJSONObject("props").getJSONArray("scheduleSources").getJSONObject(selected)
+        else {
+            val order=group.getJSONArray("order");require(order.length()==members.length())
+            JSONObject(String(load(order.getString(selected)),Charsets.UTF_8))
+        }
+        require(EditorRecovery.fingerprint(ProjectScheduleSources.index(source))==EditorRecovery.fingerprint(members.getJSONObject(selected)))
+        return header.put("scheduleSource",source)
     }
 
     // A stable message ID anchors each older page even if new messages arrive.

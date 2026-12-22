@@ -1,0 +1,84 @@
+import { z } from 'zod';
+
+const permissions = z
+  .object({
+    manage: z.boolean(),
+    finance: z.boolean(),
+    contractManage: z.boolean(),
+    payments: z.boolean(),
+    purchases: z.boolean(),
+    purchaseManage: z.boolean(),
+    team: z.boolean(),
+    quotation: z.boolean(),
+    linkQuotation: z.boolean(),
+  })
+  .catchall(z.boolean());
+
+// An item review may retain the old project body only under the same complete
+// authority descriptor. Planning grants are replaced separately on every read.
+const authoritySchema = z
+  .object({
+    module: z.string(),
+    props: z.object({
+      id: z.uuid(),
+      data: z.object({
+        project: z.object({ id: z.uuid(), status: z.string() }),
+        org: z.uuid(),
+        email: z.string(),
+        permissions,
+        site: z.object({ role: z.string(), canManage: z.boolean() }).nullable(),
+        stageQc: z.object({
+          canReview: z.boolean(),
+          isOwner: z.boolean(),
+          inspectorAssigned: z.boolean(),
+        }),
+        materialAccess: z
+          .object({
+            canOrder: z.boolean(),
+            canApprove: z.boolean(),
+            grants: z.array(z.json()),
+          })
+          .catchall(z.json()),
+        flow: z.object({
+          userId: z.uuid(),
+          curing: z
+            .object({ canPlan: z.boolean(), canRecord: z.boolean() })
+            .nullable(),
+        }),
+        agreement: z.object({ canAuthorizeException: z.boolean() }).nullable(),
+      }),
+      clientAccess: z.record(z.string(), z.json()).nullable(),
+    }),
+    shell: z.object({ navigation: z.array(z.json()) }),
+  })
+  .refine(
+    (entry) =>
+      entry.module === 'project-workspaces:' + entry.props.id &&
+      entry.props.data.project.id === entry.props.id,
+  );
+
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.entries(value)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, item]) => [key, canonical(item)]),
+    );
+  return value;
+}
+
+/** Missing or changed non-planning authority uses the existing access lock. */
+export function sameProjectScheduleAuthority(
+  current: unknown,
+  next: unknown,
+): boolean {
+  const before = authoritySchema.safeParse(current);
+  const after = authoritySchema.safeParse(next);
+  return (
+    before.success &&
+    after.success &&
+    JSON.stringify(canonical(before.data)) ===
+      JSON.stringify(canonical(after.data))
+  );
+}

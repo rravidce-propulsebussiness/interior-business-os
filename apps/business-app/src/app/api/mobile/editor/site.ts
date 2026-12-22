@@ -122,10 +122,15 @@ const item = z.object({
   index: z.number().int().nonnegative(),
 });
 const work = item.extend({ title: z.string().min(1).max(500) });
-const schedule = work.extend({
-  kind: z.enum(['work', 'material', 'check', 'test', 'qc']),
-  version: z.number().int().nonnegative(),
-});
+const schedule = z
+  .object({
+    stageId: z.uuid(),
+    kind: z.enum(['work', 'material', 'check', 'test', 'qc']),
+    index: z.number().int().min(0).max(49),
+    title: z.string().trim().min(2).max(180),
+    version: z.number().int().min(0).max(2147483646),
+  })
+  .strict();
 const check = work.extend({ kind: z.enum(['work', 'check']) });
 export async function deliverSite(input: unknown, file: File | null) {
   const parsed = command.safeParse(input);
@@ -171,11 +176,6 @@ export async function deliverSite(input: unknown, file: File | null) {
         return createCuringPlan(projectId, form);
       case 'drawing':
         return submitProjectDrawing(projectId, form);
-      case 'schedule':
-        return saveProjectItemSchedule(
-          { ...schedule.parse(target), projectId },
-          form,
-        );
       case 'work':
         return updateWorkItem({ ...work.parse(target), projectId }, form);
       case 'materials':
@@ -241,6 +241,32 @@ export async function deliverSite(input: unknown, file: File | null) {
     }
   }
   try {
+    if (operation === 'schedule') {
+      const item = schedule.parse(target);
+      const result = await saveProjectItemSchedule(
+        { ...item, projectId },
+        form,
+      );
+      if (result.saved !== true) return { ok: false, message: result.message };
+      if (
+        !Number.isInteger(result.version) ||
+        result.version !== item.version + 1
+      )
+        return {
+          ok: false,
+          message:
+            'The planned-date update could not be confirmed. Review the project before submitting again.',
+        };
+      return {
+        ok: true,
+        operation: 'schedule',
+        projectId,
+        stageId: item.stageId,
+        kind: item.kind,
+        index: item.index,
+        version: result.version,
+      };
+    }
     const r = await run();
     // A curing round can be accepted before its evidence fails. Retain that
     // local photo for review without automatically replaying the recorded round.

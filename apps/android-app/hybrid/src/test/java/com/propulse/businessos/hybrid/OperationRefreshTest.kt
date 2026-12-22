@@ -59,4 +59,24 @@ class OperationRefreshTest {
         assertEquals(newer,OperationRefresh.token(refreshed,OperationWorkspaces.definition(OperationWorkspaces.TASK_PROGRESS).name(id)))
         assertEquals(newer,OperationRefresh.token(refreshed,OperationWorkspaces.TASKS))
     }
+    @Test fun scheduleAcknowledgementRefreshesOnlyItsProjectAndDirectoryWithoutRenewingAccess() {
+        val only=OperationRefresh.recordProject(JSONObject(),project,old)
+        assertEquals(setOf("projects",ProjectWorkspaces.PREFIX+project),only.keys().asSequence().toSet())
+        assertEquals(listOf(project),OperationRefresh.projects(only))
+        assertTrue(OperationRefresh.targets(only).isEmpty())
+        assertFalse(only.has("verified"));assertFalse(only.has("leaseMs"))
+        val prior=OperationRefresh.record(JSONObject(),id,project,old,OperationWorkspaces.NOTE)
+        val next=OperationRefresh.recordProject(prior,project,newer)
+        assertEquals(old,OperationRefresh.token(next,OperationWorkspaces.definition(OperationWorkspaces.NOTE).name(id)))
+        assertEquals(newer,OperationRefresh.token(OperationRefresh.complete(next,ProjectWorkspaces.PREFIX+project,old),ProjectWorkspaces.PREFIX+project))
+        val finished=OperationRefresh.complete(next,ProjectWorkspaces.PREFIX+project,newer)
+        assertNull(OperationRefresh.token(finished,ProjectWorkspaces.PREFIX+project))
+        assertEquals(newer,OperationRefresh.token(finished,"projects"))
+        assertEquals(old,OperationRefresh.token(finished,OperationWorkspaces.TASKS))
+    }
+    @Test fun malformedProjectRefreshEvidenceCannotBecomeAnUnscopedRequest() {
+        assertThrows(IllegalArgumentException::class.java) {OperationRefresh.recordProject(JSONObject(),"../project",old)}
+        assertThrows(IllegalArgumentException::class.java) {OperationRefresh.recordProject(JSONObject(),project,"not-a-token")}
+        assertThrows(IllegalArgumentException::class.java) {OperationRefresh.recordProject(JSONObject().put("unknown",old),project,newer)}
+    }
 }

@@ -111,7 +111,11 @@ internal object EditorAccess {
                 "site" -> if(bundled) {
                     val project=input.optString("projectId")
                     NativeCallUiPolicy.validConnection(project) && projectMember(project) &&
-                        (grant("sites") || grant(ProjectWorkspaces.PREFIX+project))
+                        if(ProjectScheduleCommands.marked(row)) {
+                            ProjectScheduleCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
+                                ProjectScheduleSources.grant(module(ProjectWorkspaces.PREFIX+project),owner,project,
+                                    ProjectScheduleCommands.target(input).id,now,true)!=null
+                        } else (grant("sites") || grant(ProjectWorkspaces.PREFIX+project))
                 } else hosted("/dashboard/projects") || hosted("/dashboard/site-projects")
                 "finance" -> permitted("finance","/dashboard/finance")
                 "bill" -> when(input.optString("kind")) {

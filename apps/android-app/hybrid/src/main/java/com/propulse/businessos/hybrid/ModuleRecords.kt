@@ -88,8 +88,13 @@ internal object ModuleRecords {
                         removed.remove(entry)
                         if(directory!=null) {
                             val reusable=saved.index?.takeIf {
-                                module !in OperationWorkspaces.entities || fullPath!=listOf("options","props","records") ||
-                                    runCatching {OperationWorkspaces.index(it,module)}.isSuccess
+                                when {
+                                    module in OperationWorkspaces.entities && fullPath==listOf("options","props","records") -> runCatching {OperationWorkspaces.index(it,module)}.isSuccess
+                                    ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","scheduleSources") -> runCatching {
+                                        require(ProjectScheduleSources.metadata(it).getString("id")==it.getString("id"))
+                                    }.isSuccess
+                                    else -> true
+                                }
                             }
                             val position=reusable?:run {
                                 val row=JSONObject(String(load(local),Charsets.UTF_8))

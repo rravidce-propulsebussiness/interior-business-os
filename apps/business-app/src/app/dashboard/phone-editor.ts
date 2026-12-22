@@ -1,3 +1,8 @@
+import type {
+  ProjectScheduleTarget,
+  ProjectScheduleForm,
+} from './projects/project-schedule-types';
+
 type Input = Record<string, unknown>;
 export type ContactDraft = {
   key: string;
@@ -91,6 +96,32 @@ export type OperationDraftSession = {
   startFresh: (values: Input) => Promise<void>;
   history: (cursor?: string) => Promise<OperationDraftHistory>;
 };
+export type ProjectScheduleDraftValues = { form: ProjectScheduleForm };
+export type ProjectScheduleDraftView = QuotationDraftView & {
+  target: ProjectScheduleTarget;
+  currentTarget: ProjectScheduleTarget;
+  currentValues: Input | null;
+  canStartCurrent: boolean;
+  canStartFresh: boolean;
+};
+export type ProjectScheduleDraftHistory = {
+  items: Array<{
+    id: string;
+    version: number;
+    status: 'draft' | 'done';
+    values: Input;
+    target: ProjectScheduleTarget;
+  }>;
+  next: string | null;
+};
+export type ProjectScheduleDraftSession = {
+  readonly view: ProjectScheduleDraftView;
+  save: (values: ProjectScheduleDraftValues) => Promise<void>;
+  submit: () => Promise<void>;
+  startCurrent: (values: ProjectScheduleDraftValues) => Promise<void>;
+  startFresh: (values: ProjectScheduleDraftValues) => Promise<void>;
+  history: (cursor?: string) => Promise<ProjectScheduleDraftHistory>;
+};
 export type PhoneRow = {
   key: string;
   kind:
@@ -119,6 +150,7 @@ export type PhoneRow = {
   estimate?: Input;
   pricingDraft?: Input;
   floors?: number;
+  projectSchedule?: { format: 1; sourceId: string; epoch: string };
   recovery?: {
     handle: string;
     state: string;
@@ -165,6 +197,20 @@ type Store = {
     canStartFresh?: boolean;
   };
   operationCommand?: Omit<QuotationCommandReply, 'revisionId'> & {
+    sourceId?: string;
+    projectId?: string;
+  };
+  projectScheduleDraft?: Omit<
+    ProjectScheduleDraftView,
+    'canStartCurrent' | 'canStartFresh'
+  > & {
+    supported: boolean;
+    token: string;
+    canStartCurrent?: boolean;
+    canStartFresh?: boolean;
+    history?: ProjectScheduleDraftHistory;
+  };
+  projectScheduleCommand?: Omit<QuotationCommandReply, 'revisionId'> & {
     sourceId?: string;
     projectId?: string;
   };
@@ -219,7 +265,9 @@ type Exchange = (
     | { conditionsCommand: Input }
     | { quotationCommand: Input }
     | { operationDraft: Input }
-    | { operationCommand: Input },
+    | { operationCommand: Input }
+    | { projectScheduleDraft: Input }
+    | { projectScheduleCommand: Input },
 ) => Promise<Store & { data?: string; written?: boolean }>;
 function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
   const account = owner();
@@ -675,6 +723,356 @@ export async function openOperationDraft(
         return result.history;
       }),
   };
+}
+
+function projectScheduleTarget(value: unknown): value is ProjectScheduleTarget {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const target = value as ProjectScheduleTarget;
+  const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+  return (
+    typeof target.projectId === 'string' &&
+    uuid.test(target.projectId) &&
+    typeof target.stageId === 'string' &&
+    uuid.test(target.stageId) &&
+    ['work', 'check', 'test', 'qc', 'material'].includes(target.kind) &&
+    Number.isInteger(target.index) &&
+    target.index >= 0 &&
+    target.index <= 49 &&
+    typeof target.title === 'string' &&
+    target.title.length >= 2 &&
+    target.title.length <= 180 &&
+    target.title === target.title.trim() &&
+    Number.isSafeInteger(target.version) &&
+    target.version >= 0 &&
+    target.version <= 2147483647
+  );
+}
+function sameScheduleTarget(
+  a: ProjectScheduleTarget,
+  b: ProjectScheduleTarget,
+) {
+  return (
+    a.projectId === b.projectId &&
+    a.stageId === b.stageId &&
+    a.kind === b.kind &&
+    a.index === b.index
+  );
+}
+function projectScheduleReply(result: Store, expected: ProjectScheduleTarget) {
+  const value = result.projectScheduleDraft;
+  if (
+    value?.supported !== true ||
+    !value.token ||
+    !projectScheduleTarget(value.target) ||
+    !projectScheduleTarget(value.currentTarget) ||
+    !sameScheduleTarget(value.target, expected) ||
+    !sameScheduleTarget(value.currentTarget, expected) ||
+    value.version !== value.target.version ||
+    value.currentVersion !== value.currentTarget.version ||
+    typeof value.conflict !== 'boolean' ||
+    !['draft', 'pending', 'sending', 'review', 'done'].includes(value.status) ||
+    (value.values !== null &&
+      (!value.values ||
+        typeof value.values !== 'object' ||
+        Array.isArray(value.values))) ||
+    (value.currentValues != null &&
+      (typeof value.currentValues !== 'object' ||
+        Array.isArray(value.currentValues)))
+  )
+    throw Error(
+      'Update the Android app and reopen this item to use saved planning drafts. Earlier dates and notes are retained.',
+    );
+  return value;
+}
+export async function openProjectScheduleDraft(
+  target: ProjectScheduleTarget,
+): Promise<ProjectScheduleDraftSession> {
+  if (!projectScheduleTarget(target))
+    throw Error('Reopen the exact project item before editing its dates.');
+  // A caller's later prop update must not change an already mounted identity.
+  const pinned = { ...target };
+  const account = owner();
+  let current = projectScheduleReply(
+    await transact((send) =>
+      send({
+        projectScheduleDraft: { action: 'read', target: pinned },
+      }),
+    ),
+    pinned,
+  );
+  let submission: string | undefined;
+  let restart: string | undefined;
+  let fresh: string | undefined;
+  function check() {
+    if (!account || account !== owner())
+      throw Error(
+        'The account changed. Reopen the planning form before saving.',
+      );
+    if (current.conflict || current.status !== 'draft')
+      throw Error(
+        current.message ||
+          'These dates are retained for review or await confirmation.',
+      );
+  }
+  return {
+    get view() {
+      return {
+        values: current.values,
+        version: current.version,
+        currentVersion: current.currentVersion,
+        target: { ...current.target },
+        currentTarget: { ...current.currentTarget },
+        currentValues: current.currentValues ?? null,
+        conflict: current.conflict,
+        status: current.status,
+        message: current.message,
+        canStartCurrent: current.canStartCurrent === true,
+        canStartFresh: current.canStartFresh === true,
+      };
+    },
+    save: (values) =>
+      transact(async (send) => {
+        check();
+        current = projectScheduleReply(
+          await send({
+            projectScheduleDraft: {
+              action: 'save',
+              target: pinned,
+              token: current.token,
+              values,
+            },
+          }),
+          pinned,
+        );
+      }),
+    submit: () =>
+      transact(async (send) => {
+        check();
+        submission ??= crypto.randomUUID();
+        const next = projectScheduleReply(
+          await send({
+            projectScheduleDraft: {
+              action: 'submit',
+              target: pinned,
+              token: current.token,
+              submission,
+            },
+          }),
+          pinned,
+        );
+        if (next.status === 'draft')
+          throw Error(
+            'Planning submission unconfirmed. Reopen to check the saved copy.',
+          );
+        current = next;
+        window.dispatchEvent(new Event('phone-editor-updated'));
+      }),
+    startCurrent: (values) =>
+      transact(async (send) => {
+        if (
+          !account ||
+          account !== owner() ||
+          current.status !== 'done' ||
+          current.canStartCurrent !== true ||
+          current.currentVersion !== pinned.version
+        )
+          throw Error(
+            'Review the acknowledged copy and the current saved dates before starting another edit.',
+          );
+        restart ??= crypto.randomUUID();
+        const next = projectScheduleReply(
+          await send({
+            projectScheduleDraft: {
+              action: 'start',
+              target: pinned,
+              token: current.token,
+              restart,
+              values,
+            },
+          }),
+          pinned,
+        );
+        if (
+          next.conflict ||
+          next.status !== 'draft' ||
+          next.version !== pinned.version
+        )
+          throw Error(
+            'The new planning draft was not confirmed. Earlier copies remain saved.',
+          );
+        current = next;
+        submission = undefined;
+        window.dispatchEvent(new Event('phone-editor-updated'));
+      }),
+    startFresh: (values) =>
+      transact(async (send) => {
+        if (
+          !account ||
+          account !== owner() ||
+          current.status !== 'draft' ||
+          current.canStartFresh !== true ||
+          current.version >= pinned.version ||
+          current.currentVersion !== pinned.version
+        )
+          throw Error(
+            'Review the unsent copy and the current saved dates before starting a fresh draft.',
+          );
+        fresh ??= crypto.randomUUID();
+        const next = projectScheduleReply(
+          await send({
+            projectScheduleDraft: {
+              action: 'startFresh',
+              target: pinned,
+              token: current.token,
+              restart: fresh,
+              values,
+            },
+          }),
+          pinned,
+        );
+        if (
+          next.conflict ||
+          next.status !== 'draft' ||
+          next.version !== pinned.version ||
+          next.currentVersion !== pinned.version
+        )
+          throw Error(
+            'The fresh planning draft was not confirmed. Earlier copies remain saved.',
+          );
+        current = next;
+        submission = undefined;
+        window.dispatchEvent(new Event('phone-editor-updated'));
+      }),
+    history: (cursor = '') =>
+      transact(async (send) => {
+        if (!account || account !== owner())
+          throw Error('The account changed. Reopen the planning form.');
+        const result = projectScheduleReply(
+          await send({
+            projectScheduleDraft: {
+              action: 'history',
+              target: pinned,
+              cursor,
+            },
+          }),
+          pinned,
+        );
+        if (
+          !result.history ||
+          !Array.isArray(result.history.items) ||
+          (result.history.next !== null &&
+            typeof result.history.next !== 'string') ||
+          result.history.items.some(
+            (item) =>
+              !item ||
+              typeof item.id !== 'string' ||
+              !item.id ||
+              !projectScheduleTarget(item.target) ||
+              !sameScheduleTarget(item.target, pinned) ||
+              item.version !== item.target.version ||
+              !['draft', 'done'].includes(item.status) ||
+              !item.values ||
+              typeof item.values !== 'object' ||
+              Array.isArray(item.values),
+          )
+        )
+          throw Error(
+            'Earlier planning history could not be confirmed. Existing copies remain saved.',
+          );
+        // Inspecting another retained copy cannot refresh this form's write token.
+        return result.history;
+      }),
+  };
+}
+
+export function isProjectSchedule(row: PhoneRow) {
+  return Object.prototype.hasOwnProperty.call(row, 'projectSchedule');
+}
+function scheduleRowTarget(row: PhoneRow): ProjectScheduleTarget | undefined {
+  if (
+    row.kind !== 'site' ||
+    row.input.operation !== 'schedule' ||
+    !row.input.target ||
+    typeof row.input.target !== 'object' ||
+    Array.isArray(row.input.target)
+  )
+    return;
+  const target = { ...row.input.target, projectId: row.input.projectId };
+  return projectScheduleTarget(target) ? target : undefined;
+}
+async function syncProjectSchedule(account: string, item: PhoneRow) {
+  const key = item.key;
+  const ticket = (
+    await transact((send) =>
+      send({ projectScheduleCommand: { action: 'claim', key } }),
+    )
+  ).projectScheduleCommand;
+  if (ticket?.held) {
+    window.dispatchEvent(new Event('phone-editor-updated'));
+    return;
+  }
+  const before = scheduleRowTarget(item);
+  const target = ticket?.row && scheduleRowTarget(ticket.row);
+  if (
+    !ticket?.claim ||
+    !ticket.row ||
+    !isProjectSchedule(ticket.row) ||
+    ticket.row.state !== 'sending' ||
+    ticket.row.key !== key ||
+    !before ||
+    !target ||
+    !sameScheduleTarget(before, target) ||
+    before.title !== target.title ||
+    before.version !== target.version ||
+    ticket.row.projectSchedule?.format !== 1 ||
+    ticket.row.projectSchedule.sourceId !==
+      `${target.stageId}:${target.kind}:${target.index}` ||
+    ticket.row.projectSchedule.epoch !== item.projectSchedule?.epoch
+  )
+    throw Error(
+      'The planning submission claim was not confirmed. Reopen to review.',
+    );
+  let result: Input = {};
+  if (account !== owner()) return;
+  if (!phoneOffline()) {
+    try {
+      const response = await fetch('/api/mobile/editor', {
+        method: 'POST',
+        cache: 'no-store',
+        redirect: 'error',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Business-Editor': '1',
+        },
+        body: JSON.stringify({
+          owner: account,
+          kind: 'site',
+          input: ticket.row.input,
+        }),
+        signal: AbortSignal.timeout(90000),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (body && typeof body === 'object' && !Array.isArray(body))
+        result = body as Input;
+      if (!response.ok) result = { ...result, ok: false };
+    } catch {
+      // A persisted claim stays held after a missing or ambiguous response.
+    }
+  }
+  if (account !== owner()) return;
+  const reply = await transact((send) =>
+    send({
+      projectScheduleCommand: {
+        action: 'resolve',
+        key,
+        claim: ticket.claim,
+        result,
+      },
+    }),
+  );
+  if (reply.projectScheduleCommand?.resolved !== true)
+    throw Error('Planning acknowledgement was not saved. Reopen to review.');
+  window.dispatchEvent(new Event('phone-editor-updated'));
 }
 
 async function syncQuotation(account: string, item: PhoneRow) {
@@ -1210,15 +1608,20 @@ export async function storeBoq(input: Input) {
 export async function removeReviewed(key: string) {
   if (running) throw Error('Wait for the current sync to finish.');
   await access((rows) => {
-    if (
-      rows.some(
-        (row) =>
-          row.key === key &&
-          (isQuotationCommand(row.kind) || row.kind === 'operation'),
-      )
-    )
+    const retained = rows.find(
+      (row) =>
+        row.key === key &&
+        (isQuotationCommand(row.kind) ||
+          row.kind === 'operation' ||
+          isProjectSchedule(row) ||
+          (row.kind === 'site' && row.input.operation === 'schedule')),
+    );
+    if (retained)
       throw Error(
-        'Submitted section inputs remain saved for review. Check the current quotation before another submission.',
+        isProjectSchedule(retained) ||
+          (retained.kind === 'site' && retained.input.operation === 'schedule')
+          ? 'Planning dates and notes remain saved for review. Check the current project schedule before another submission.'
+          : 'Submitted section inputs remain saved for review. Check the current quotation before another submission.',
       );
     const index = rows.findIndex(
       (item) =>
@@ -1272,6 +1675,10 @@ export async function syncEditors() {
       }
       if (item.kind === 'operation') {
         await syncOperation(account, item);
+        continue;
+      }
+      if (isProjectSchedule(item)) {
+        await syncProjectSchedule(account, item);
         continue;
       }
       // Persist the claim before transmitting. A lost response must never
@@ -1532,7 +1939,12 @@ export async function submitDraft(key: string) {
           x.kind,
         ),
     );
-    if (!row) throw Error('Review the current phone copy.');
+    if (
+      !row ||
+      isProjectSchedule(row) ||
+      (row.kind === 'site' && row.input.operation === 'schedule')
+    )
+      throw Error('Review the current phone copy in its planning editor.');
     row.state = 'pending';
   });
   await syncEditors();

@@ -2,6 +2,7 @@ import { chromium } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { checkProjectWorkspace } from './check-project-workspace.mjs';
+import { checkProjectScheduleWorkspace } from './check-project-schedule-workspace.mjs';
 import { checkLeadWorkspace } from './check-lead-workspace.mjs';
 import { checkPhoneRecovery } from './check-phone-recovery.mjs';
 import { checkQuotationDirectory } from './check-quotation-directory.mjs';
@@ -571,6 +572,12 @@ try {
       'and Back with one document',
     );
     await checkProjectWorkspace({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkProjectScheduleWorkspace({
       context,
       offline,
       dir,
