@@ -79,6 +79,16 @@ class MainActivity : ComponentActivity() {
     private var callPermissionReply: ((Boolean) -> Unit)? = null
     private var providerStarting = false
     private val nativeGoogleScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val cutlistExport=CutlistExport(this,nativeGoogleScope) {
+        if(!::web.isInitialized || isDestroyed || isFinishing) null
+        else web.url?.let { url ->
+            val uri=Uri.parse(url)
+            val lease=moduleLease
+            if(trusted(uri) && ModuleRuntime.module(uri,true)=="cutlist" &&
+                lease!=null && lease==QuotationRuntime.key(this)) CutlistExport.Page(uri,lease,editorDocumentEpoch)
+            else null
+        }
+    }
     private var nativeGoogleJob: Job? = null
     private var nativeGoogleClearJob: Job? = null
     private val nativeGoogleNavigation = NativeGoogleSignInPolicy.SessionNavigation()
@@ -242,6 +252,9 @@ class MainActivity : ComponentActivity() {
                         else -> message.data?.takeIf { it.startsWith("{") }?.let { draftPrint.show(it,ChatFiles.scope(this)) }
                     }
                 }
+            }
+            if(ModuleRuntime.enabled(this)) WebViewCompat.addWebMessageListener(web,"BusinessCutlist",setOf(origin.toString())) { _,message,source,main,_ ->
+                if(main && trusted(source))cutlistExport.request(message.data.orEmpty())
             }
             if (ModuleRuntime.enabled(this)) WebViewCompat.addWebMessageListener(web,"BusinessModules",setOf(origin.toString())) { _,message,source,main,reply ->
                 val current=Uri.parse(web.url.orEmpty())

@@ -1,5 +1,6 @@
 'use client';
 
+import { cutlistCsv } from './cutlist-csv';
 import { phoneOffline } from '../phone-editor';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -598,11 +599,20 @@ export function InteriorCutlistWorkspace({
         }),
       ),
     ];
-    const csv = rows
-      .map((row) =>
-        row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(','),
-      )
-      .join('\n');
+    if (rows.length < 2) {
+      setSaveMessage('Generate board placements before exporting.');
+      return;
+    }
+    const csv = cutlistCsv(rows);
+    const phone = (
+      window as Window & {
+        BusinessCutlist?: { postMessage: (value: string) => void };
+      }
+    ).BusinessCutlist;
+    if (phone) {
+      phone.postMessage(csv);
+      return;
+    }
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     const anchor = document.createElement('a');
     anchor.href = url;
@@ -1403,6 +1413,9 @@ export function InteriorCutlistWorkspace({
                   Save cutlist
                 </button>
               )}
+              <button className="erp-button" type="button" onClick={exportCsv}>
+                Export CSV
+              </button>
               <button
                 className="erp-button"
                 type="button"
