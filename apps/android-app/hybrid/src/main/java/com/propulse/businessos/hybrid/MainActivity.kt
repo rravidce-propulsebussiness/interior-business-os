@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
     private val launchPage = java.util.concurrent.atomic.AtomicReference<String?>()
     private var fileResult: ValueCallback<Array<Uri>>? = null
     private var microphoneRequest: PermissionRequest? = null
-    private var pendingDownload: String? = null
+    private var pendingDownload: WorkspaceDownload? = null
     private var notificationPermissionReply: ((Boolean) -> Unit)? = null
     private var notificationSettingsPage: String? = null
     private var callPermissionReply: ((Boolean) -> Unit)? = null
@@ -513,7 +513,8 @@ class MainActivity : ComponentActivity() {
             } else {
                 val name = URLUtil.guessFileName(url, disposition, mime)
                     .replace(Regex("[^A-Za-z0-9._ -]"), "_").take(120).ifBlank { "download" }
-                pendingDownload = url
+                if(pendingDownload!=null)return@setDownloadListener
+                pendingDownload = WorkspaceDownload.capture(applicationContext,url)
                 val picker = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = mime?.takeIf { it.contains("/") } ?: "application/octet-stream"
@@ -1806,7 +1807,9 @@ class MainActivity : ComponentActivity() {
 
     // Do not use DownloadManager with session cookies: redirects could carry
     // credentials to another host. This downloader rejects every redirect.
-    private fun download(url: String, destination: Uri) {
+    private fun download(source: WorkspaceDownload, destination: Uri) {
+        val url=source.url
+        fun current()=source==WorkspaceDownload.capture(applicationContext,url)
         if (!trusted(Uri.parse(url)) || destination.scheme != "content") return
         val cookie = CookieManager.getInstance().getCookie(url)
         val userAgent = web.settings.userAgentString
@@ -1815,11 +1818,14 @@ class MainActivity : ComponentActivity() {
         Thread {
             var connection: HttpURLConnection? = null
             val success = try {
+                check(current())
                 if(mediaKey!=null && !SavedWebsite.connected(applicationContext)){
                     check(mediaKey==SavedMedia.key(applicationContext,uri))
                     val offline=checkNotNull(SavedMedia.offline(applicationContext,uri))
                     checkNotNull(contentResolver.openOutputStream(destination,"w")).use { output->
-                        offline.data.use { it.copyTo(output) }
+                        offline.data.use {
+                            WorkspaceDownload.transfer(it,output,-1L,offline.mimeType=="application/pdf",false,::current)
+                        }
                     }
                 }else{
                 PhoneSync.requireEnabled(applicationContext)
@@ -1830,26 +1836,23 @@ class MainActivity : ComponentActivity() {
                 request.readTimeout = 30000
                 request.setRequestProperty("User-Agent", userAgent)
                 if (!cookie.isNullOrEmpty()) request.setRequestProperty("Cookie", cookie)
-                check(request.responseCode in 200..299)
-                val mime = request.contentType.orEmpty().substringBefore(';').trim()
-                check(!mime.equals("text/html", ignoreCase = true))
-                contentResolver.openOutputStream(destination, "w")?.use { output ->
+                request.setRequestProperty("Accept-Encoding","identity")
+                check(request.responseCode==200 && current())
+                val mime = request.contentType.orEmpty().substringBefore(';').trim().lowercase()
+                check(mime!="text/html")
+                val pdf=mime=="application/pdf"
+                if(mediaKey!=null && uri.encodedPath.orEmpty().endsWith("/pdf"))check(pdf)
+                val saved=checkNotNull(contentResolver.openOutputStream(destination,"w")).use { output ->
                     request.inputStream.use { input ->
-                        if(mediaKey!=null && mime=="application/pdf" && request.contentLengthLong<=8388608L){
-                            val buffer=java.io.ByteArrayOutputStream()
-                            val chunk=ByteArray(16384)
-                            while(true){
-                                val n=input.read(chunk)
-                                if(n<0)break
-                                output.write(chunk,0,n)
-                                if(buffer.size()<=8388608)buffer.write(chunk,0,n)
-                            }
-                            if(buffer.size()<=8388608)runCatching {
-                                SavedMedia.remember(applicationContext,uri,mediaKey,mime,buffer.toByteArray())
-                            }
-                        }else input.copyTo(output)
+                        WorkspaceDownload.transfer(input,output,request.contentLengthLong,pdf,pdf && mediaKey!=null) {
+                            PhoneSync.enabled(applicationContext) && current()
+                        }
                     }
-                } ?: error("No output stream")
+                }
+                check(current())
+                if(mediaKey!=null && saved!=null)runCatching {
+                    SavedMedia.remember(applicationContext,uri,mediaKey,mime,saved)
+                }
                 }
                 true
             } catch (_: Exception) {

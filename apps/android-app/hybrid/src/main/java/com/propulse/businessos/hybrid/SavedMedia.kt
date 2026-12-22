@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.WebResourceResponse
-import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
@@ -15,7 +14,7 @@ import java.util.concurrent.Executors
  * A sign-out locks these files; current grants and record membership are
  * required to reopen retained bytes after the owner signs in again. */
 internal object SavedMedia {
-    private const val MAX = 8 * 1024 * 1024
+    private const val MAX = WorkspaceDownload.CACHE_LIMIT
     private val workers = Executors.newSingleThreadExecutor()
     private val pending = ConcurrentHashMap.newKeySet<String>()
     private val images = setOf("image/jpeg", "image/png", "image/webp")
@@ -35,7 +34,7 @@ internal object SavedMedia {
     fun remember(c:Context,u:Uri,k:String,mime:String,bytes:ByteArray){
         if(k!=key(c,u) || bytes.size !in 1..MAX)return
         if(mime=="application/pdf"){
-            if(!bytes.take(5).toByteArray().contentEquals("%PDF-".toByteArray()))return
+            if(!WorkspaceDownload.pdfComplete(bytes))return
         }else if(mime !in images)return
         val packed=(mime+"\n").toByteArray()+bytes
         LocalWork.io.execute {
@@ -53,6 +52,7 @@ internal object SavedMedia {
         if(offset !in 1..48 || k!=key(c,u) || !SavedMediaAccess.allowed(c,u))return null
         val mime=String(raw,0,offset,Charsets.UTF_8)
         if(mime !in images && mime!="application/pdf")return null
+        if(mime=="application/pdf" && !WorkspaceDownload.pdfComplete(raw,offset+1))return null
         val options=if(mime=="application/pdf")headers+("Content-Disposition" to "attachment") else headers
         return WebResourceResponse(mime,null,200,"OK",options,raw.inputStream(offset+1,raw.size-offset-1))
     }
@@ -77,6 +77,7 @@ internal object SavedMedia {
                 http.readTimeout=15000
                 http.useCaches=false
                 http.setRequestProperty("User-Agent",agent)
+                http.setRequestProperty("Accept-Encoding","identity")
                 http.setRequestProperty("Cookie",cookie)
                 if(http.responseCode!=200){
                     if(http.responseCode in listOf(401,403,404,410))LocalWork.forget(c,k)
@@ -87,17 +88,12 @@ internal object SavedMedia {
                 if(u.encodedPath.orEmpty().endsWith("/pdf")){
                     if(mime!="application/pdf")return@execute
                 }else if(mime !in images)return@execute
-                val out=ByteArrayOutputStream()
-                http.inputStream.use { input->
-                    val chunk=ByteArray(16384)
-                    while(true){
-                        val size=input.read(chunk)
-                        if(size<0)break
-                        if(out.size()+size>MAX)return@execute
-                        out.write(chunk,0,size)
+                val bytes=http.inputStream.use { input ->
+                    WorkspaceDownload.transfer(input,null,http.contentLengthLong,mime=="application/pdf",true) {
+                        PhoneSync.enabled(c,scope) && k==key(c,u)
                     }
-                }
-                remember(c,u,k,mime,out.toByteArray())
+                } ?: return@execute
+                remember(c,u,k,mime,bytes)
             }catch(_:Exception){}finally{ request?.disconnect();pending.remove(k) }
         }
     }
