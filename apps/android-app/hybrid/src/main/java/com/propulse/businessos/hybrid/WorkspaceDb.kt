@@ -2,6 +2,7 @@ package com.propulse.businessos.hybrid
 
 import android.content.Context
 import org.json.JSONObject
+import android.database.sqlite.SQLiteFullException
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.util.AtomicFile
@@ -13,7 +14,8 @@ import java.io.File
  * Only opaque SHA-256 keys and bounded ciphertext chunks reach SQLite.
  * Chunking keeps multi-megabyte histories below Android CursorWindow limits.
  */
-internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "business.sqlite")) :
+internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "business.sqlite"),
+                           private val availableBytes:()->Long = { path.parentFile?.usableSpace ?: 0L }) :
     SQLiteOpenHelper(c.applicationContext, path.absolutePath, null, 2, { error("Workspace database corrupt") }) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE documents (
@@ -139,7 +141,15 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         if (!legacy.baseFile.exists() && !File(legacy.baseFile.path + ".bak").exists()) return null
         val encrypted = legacy.readFully()
         val plain = decrypt(encrypted)
-        replace(id, encrypted)
+        // This is an authenticated legacy read, not a new mutation. Leave
+        // room for the rollback journal and pending edits. Retry migration
+        // on a later read. Never fall back after a SQLite read/auth failure.
+        if(availableBytes()<2L*encrypted.size+8L*1024*1024)return plain
+        try {
+            replace(id, encrypted)
+        } catch(_:SQLiteFullException) {
+            return plain
+        }
         check(encrypted.contentEquals(load(readableDatabase, id)))
         legacy.delete()
         return plain
