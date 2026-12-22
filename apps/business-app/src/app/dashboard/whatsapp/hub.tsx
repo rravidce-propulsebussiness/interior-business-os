@@ -1794,10 +1794,45 @@ function InboxPanel({
         connectionId,
         waId,
       });
+      // On a cold WebView the JS cache is empty, but Android may already
+      // have this thread encrypted. Paint it during the live request only.
+      let pendingLive = true;
+      if (
+        hasAndroidBridge() &&
+        !isAndroidOffline() &&
+        !recentThreads.read(cacheKey + ':' + waId)
+      ) {
+        void androidCommand('inbox_read', { scope: cacheKey, thread: waId })
+          .then((result) => {
+            const saved = result.thread as
+              { contact?: Contact; rows?: Message[] } | undefined;
+            if (
+              !pendingLive ||
+              selectedRef.current !== waId ||
+              request !== threadRequest.current ||
+              saved?.contact?.wa_id !== waId ||
+              !Array.isArray(saved.rows)
+            )
+              return;
+            setThread(saved.rows);
+            setContact(saved.contact);
+          })
+          .catch(() => undefined);
+      }
       const outboxRequest = phoneOutbox(connectionId, waId);
       const response = await fetch(`/api/whatsapp/inbox?${params}`, {
         cache: 'no-store',
+      }).finally(() => {
+        pendingLive = false;
       });
+      if (
+        (response.status === 401 || response.status === 403) &&
+        selectedRef.current === waId &&
+        request === threadRequest.current
+      ) {
+        setThread([]);
+        setContact(null);
+      }
       const data = (await readApiResponse(response)) as {
         rows?: Message[];
         contact?: Contact;

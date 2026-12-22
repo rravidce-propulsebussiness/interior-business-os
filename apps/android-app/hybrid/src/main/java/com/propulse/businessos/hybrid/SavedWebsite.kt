@@ -364,7 +364,7 @@ internal object SavedWebsite {
             .put("message","This conversation has not finished saving on this phone. Connect once to download it.")
             .toString().byteInputStream())
 
-    private fun inbox(c:Context,scope:String,u:Uri):WebResourceResponse?{
+    private fun inbox(c:Context,scope:String,u:Uri,preview:Boolean=false):WebResourceResponse?{
         val line=u.getQueryParameter("connectionId")?:return null
         val section=u.getQueryParameter("section")
         if(!line.matches(Regex("[0-9a-fA-F-]{36}")) || section !in listOf("thread","inbox","contacts"))return null
@@ -388,7 +388,8 @@ internal object SavedWebsite {
             val contact=(0 until index.length()).map{index.getJSONObject(it)}.find{it.optString("wa_id")==to}?:return unavailable()
             out.put("contact",contact)
             val history=ChatHistory.read(c,scope,line,to).optJSONArray("rows")?:return unavailable()
-            for(i in 0 until history.length()){
+            val first = if (preview) (history.length()-40).coerceAtLeast(0) else 0
+            for(i in first until history.length()){
                 val item=JSONObject(history.getJSONObject(i).toString()).put("provider_id","").put("error_code","")
                 item.put("body",item.optString("webBody",item.optString("body")))
                 // Let the website render its existing document card. This identifier
@@ -408,6 +409,22 @@ internal object SavedWebsite {
         }
         return WebResourceResponse("application/json","UTF-8",200,"OK",mapOf("Cache-Control" to "private, no-store"),out.put("rows",rows).toString().byteInputStream())
     }
+
+    // The WebView and the offline store encode user and company in opposite order.
+    // Never use a page-supplied workspace as the authority for a disk lookup.
+    fun threadPreview(c:Context, owner:String, key:String, phone:String):JSONObject? = runCatching {
+        if (!active(c,owner) || !phone.matches(Regex("[1-9][0-9]{7,14}"))) return null
+        val line = key.takeLast(36)
+        val expected = JSONArray().put(owner.substringAfter(':')).put(owner.substringBefore(':')).toString() + line
+        if (expected != key || !NativeCallUiPolicy.validConnection(line)) return null
+        val url = Uri.parse(c.getString(R.string.business_os_origin)+"/api/whatsapp/inbox")
+            .buildUpon().appendQueryParameter("connectionId",line)
+            .appendQueryParameter("section","thread").appendQueryParameter("waId",phone).build()
+        val response = inbox(c,owner,url,true) ?: return null
+        val data = response.data.bufferedReader().use { it.readText() }
+        if (response.statusCode != 200 || data.length > 250000 || !active(c,owner)) return null
+        JSONObject(data)
+    }.getOrNull()
 
     fun cachedInbox(c:Context,u:Uri):WebResourceResponse? = runCatching {
         if(!same(c,u) || u.path!="/api/whatsapp/inbox")return null
