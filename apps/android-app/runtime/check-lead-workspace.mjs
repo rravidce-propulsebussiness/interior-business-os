@@ -204,8 +204,10 @@ export async function checkLeadWorkspace({ context, offline, dir, shell }) {
     .waitFor();
   assert.equal(await page.evaluate(() => window.leadCommands.length), 1);
   const update = active.locator('.crm-update-form');
+  // The implicit label contains every option's text. Check the control's
+  // accessible name instead of matching that complete label text exactly.
   await update
-    .getByLabel('Outcome', { exact: true })
+    .getByRole('combobox', { name: 'Outcome', exact: true })
     .selectOption('Spoke with customer');
   await update
     .getByLabel('What did the customer say?', { exact: true })
