@@ -1,3 +1,4 @@
+import { recordChanges, recordInventory } from '@/lib/mobile-records';
 import { loadQuotations } from '../../../dashboard/quotations/workspace-data';
 import { createHash } from 'node:crypto';
 import { DomainError } from '@business-os/shared';
@@ -32,6 +33,20 @@ const routes = {
   whatsapp: '/dashboard/whatsapp',
 };
 export async function GET(request: Request) {
+  return load(request, null);
+}
+export async function POST(request: Request) {
+  if (!validSameOrigin(request))
+    return Response.json({}, { status: 403, headers });
+  const length = Number(request.headers.get('content-length'));
+  if (!Number.isInteger(length) || length < 1 || length > 900000)
+    return Response.json({}, { status: 413, headers });
+  const body = await request.json().catch(() => null);
+  const inventory = recordInventory(body?.versions);
+  if (!inventory) return Response.json({}, { status: 400, headers });
+  return load(request, inventory);
+}
+async function load(request: Request, inventory: string[] | null) {
   const deny = (status: number) => Response.json({}, { status, headers });
   if (!validSameOrigin(request)) return deny(403);
   const q = new URL(request.url).searchParams;
@@ -94,7 +109,25 @@ export async function GET(request: Request) {
         {
           mobileScope,
           version,
-          ...(q.get('version') === version ? {} : { options }),
+          ...(inventory
+            ? {
+                offlineSeconds: [
+                  'dashboard',
+                  'projects',
+                  'boq',
+                  'cutlist',
+                  'quotations',
+                  'leads',
+                ].includes(name)
+                  ? 604800
+                  : 86400,
+              }
+            : {}),
+          ...(q.get('version') === version
+            ? {}
+            : inventory
+              ? recordChanges(mobileScope, name, options, inventory)
+              : { options }),
         },
         { headers },
       );

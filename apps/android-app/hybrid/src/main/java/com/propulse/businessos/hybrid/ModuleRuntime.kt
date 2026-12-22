@@ -70,13 +70,21 @@ internal object ModuleRuntime {
                 if (now-prior.optLong("verified") in 0L..120000L) continue
                 val version = prior.optString("version").takeIf { hash.matches(it) && prior.has("options") } ?: ""
                 if (!current()) return
-                val response = NativeCallApi(c,"").module(owner,name,version)
+                val api = NativeCallApi(c,"")
+                val inventory = ModuleChanges.inventory(prior)
+                val response = try {
+                    api.module(owner,name,version,inventory)
+                } catch (failure:NativeCallApi.Failure) {
+                    if (failure.status != 405 || !current()) throw failure
+                    api.module(owner,name,version)
+                }
                 if (!current()) return
                 val next = response.getString("version")
                 require(hash.matches(next) && response.getString("mobileScope")==owner)
-                val value = if (version==next) prior else response
+                val value = if (version==next) prior else ModuleChanges.apply(prior,response)
                 require(value.getString("mobileScope")==owner && value.getJSONObject("options").getString("module")==name)
-                if (current()) LocalWork.save(c,key,value.put("verified",now))
+                val lease = OfflineGrant.duration(name,response.optLong("offlineSeconds",-1))
+                if (current()) LocalWork.save(c,key,value.put("verified",now).put("leaseMs",lease))
             } catch (e:NativeCallApi.Failure) {
                 if (e.apiResponse && e.status in listOf(401,403,404) && current()) LocalWork.forget(c,key)
                 if (e.status==401) return
@@ -88,7 +96,7 @@ internal object ModuleRuntime {
         val name = module(uri) ?: return null
         if (!enabled(c) || base!=QuotationRuntime.key(c)) return null
         val data = LocalWork.read(c,"$base:module:$name")
-        if (System.currentTimeMillis()-data.optLong("verified") !in 0L..86400000L ||
+        if (!OfflineGrant.valid(data.optLong("verified"),data.optLong("leaseMs",OfflineGrant.DAY),System.currentTimeMillis()) ||
             data.optString("mobileScope")!=ChatFiles.scope(c) || base!=QuotationRuntime.key(c)) return null
         val options = data.optJSONObject("options") ?: return null
         if (options.optString("module")!=name) return null
@@ -119,6 +127,7 @@ internal object ModuleRuntime {
             }
         }
         return options.put("verified",data.getLong("verified"))
+            .put("expires",data.getLong("verified")+data.optLong("leaseMs",OfflineGrant.DAY))
     }
 
     fun serve(c:Context,uri:Uri,main:Boolean):WebResourceResponse? {

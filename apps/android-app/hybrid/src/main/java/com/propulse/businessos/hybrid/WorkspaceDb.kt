@@ -1,6 +1,7 @@
 package com.propulse.businessos.hybrid
 
 import android.content.Context
+import org.json.JSONObject
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.util.AtomicFile
@@ -13,16 +14,18 @@ import java.io.File
  * Chunking keeps multi-megabyte histories below Android CursorWindow limits.
  */
 internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "business.sqlite")) :
-    SQLiteOpenHelper(c.applicationContext, path.absolutePath, null, 1, { error("Workspace database corrupt") }) {
+    SQLiteOpenHelper(c.applicationContext, path.absolutePath, null, 2, { error("Workspace database corrupt") }) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE documents (
             bucket INTEGER NOT NULL, token TEXT NOT NULL, part INTEGER NOT NULL,
             payload BLOB NOT NULL, PRIMARY KEY(bucket, token, part)
         ) WITHOUT ROWID""")
+        RecordStore.create(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        error("Missing workspace migration $oldVersion to $newVersion")
+        check(oldVersion == 1 && newVersion == 2)
+        RecordStore.create(db)
     }
 
     private fun bucket(id: String) = if (id == "queue") 1 else 0
@@ -41,7 +44,9 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         }
     }
 
-    private fun replace(id: String, data: ByteArray?) {
+    private fun replace(id: String, data: ByteArray?, items: (SQLiteDatabase) -> Unit = { db ->
+        db.delete("item_versions","family=? AND parent=?",arrayOf(bucket(id).toString(),LocalWork.digest(id)))
+    }) {
         val db = writableDatabase
         val key = LocalWork.digest(id)
         db.beginTransaction()
@@ -60,6 +65,8 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
                     }
                 }
             }
+            items(db)
+            if (data != null) check(data.contentEquals(load(db,id)))
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -87,7 +94,30 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         replace(id, null)
     }
 
+    @Synchronized fun saveJson(id: String, legacy: AtomicFile, value: JSONObject,
+                               seal: (String,ByteArray) -> ByteArray) {
+        val (envelope, rows) = RecordStore.split(id,value)
+        val bytes = seal(id,envelope.toString().toByteArray())
+        replace(id,bytes) { db -> RecordStore.replace(db,bucket(id),id,rows,seal) }
+        legacy.delete()
+    }
+
+    @Synchronized fun readJson(id: String, legacy: AtomicFile, offset: Int, limit: Int,
+                               open: (String,ByteArray) -> ByteArray): JSONObject {
+        val raw = read(id,legacy) { open(id,it) } ?: return JSONObject()
+        val parent = LocalWork.digest(id)
+        val family = bucket(id).toString()
+        return RecordStore.join(JSONObject(String(raw,Charsets.UTF_8)),offset,limit) { revision ->
+            readableDatabase.rawQuery("SELECT payload FROM item_versions WHERE family=? AND parent=? AND revision=?",
+                arrayOf(family,parent,revision)).use {
+                check(it.moveToFirst()) { "Offline record missing" }
+                open("$id:item:$revision",it.getBlob(0))
+            }
+        }
+    }
+
     @Synchronized fun clear(queue: Boolean) {
+        writableDatabase.delete("item_versions", "family=?", arrayOf(if (queue) "1" else "0"))
         writableDatabase.delete("documents", "bucket=?", arrayOf(if (queue) "1" else "0"))
     }
 

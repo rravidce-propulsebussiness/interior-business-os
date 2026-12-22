@@ -154,8 +154,8 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         request("$origin/api/mobile/lead-alerts?since=$since",null,4000,owner)
     fun uploadDocument(owner:String,kind:String,input:JSONObject) =
         request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner)
-    fun module(owner:String,name:String,version:String) =
-        request("$origin/api/mobile/modules?module=$name&version=$version",null,10000,owner)
+    fun module(owner:String,name:String,version:String,inventory:JSONObject?=null) =
+        request("$origin/api/mobile/modules?module=$name&version=$version",inventory,20000,owner)
 
     fun quotationOptions(owner:String,version:String) =
         request("$origin/api/mobile/quotation-options?version=$version",null,10000,owner)

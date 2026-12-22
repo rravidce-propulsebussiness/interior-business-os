@@ -55,11 +55,19 @@ internal object LocalWork {
         c.getSystemService(JobScheduler::class.java).cancel(7284)
         c.getSystemService(JobScheduler::class.java).cancel(7285)
         c.getSystemService(JobScheduler::class.java).cancel(HybridSync.JOB)
-        io.execute { folder(c).deleteRecursively(); WorkspaceDb.open(c).clear(false) }
-        queueIO.execute { file(c,"queue").delete(); WorkspaceDb.open(c).clear(true) }
+        // A login redirect can be a session expiry. Drop the unscoped snapshot,
+        // never the encrypted outbox, pending edits or scope-bound draft parts.
+        // Native entry points require a new authenticated owner/menu binding.
+        io.execute { forget(c,"snapshot") }
     }
     fun read(c:Context,id:String): JSONObject =
-        bytes(c,id)?.let { JSONObject(String(it,Charsets.UTF_8)) } ?: JSONObject()
+        if (WorkspaceDb.handles(id)) page(c,id,0,Int.MAX_VALUE)
+        else bytes(c,id)?.let { JSONObject(String(it,Charsets.UTF_8)) } ?: JSONObject()
+
+    fun page(c:Context,id:String,offset:Int,limit:Int):JSONObject {
+        require(WorkspaceDb.handles(id))
+        return WorkspaceDb.open(c).readJson(id,file(c,id),offset,limit,::decrypt)
+    }
     fun bytes(c: Context,id: String): ByteArray? {
         val f = file(c,id)
         if (WorkspaceDb.handles(id)) return WorkspaceDb.open(c).read(id,f) { decrypt(id,it) }
@@ -72,12 +80,18 @@ internal object LocalWork {
         cipher.updateAAD(id.toByteArray())
         return cipher.doFinal(bytes,12,bytes.size-12)
     }
-    fun save(c: Context,id: String,value: JSONObject) = saveBytes(c,id,value.toString().toByteArray())
-    fun saveBytes(c:Context,id:String,value:ByteArray) {
+    fun save(c: Context,id: String,value: JSONObject) {
+        if (WorkspaceDb.handles(id)) WorkspaceDb.open(c).saveJson(id,file(c,id),value,::encrypt)
+        else saveBytes(c,id,value.toString().toByteArray())
+    }
+    private fun encrypt(id:String,value:ByteArray):ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE,InboxPreview.key())
         cipher.updateAAD(id.toByteArray())
-        val bytes = cipher.iv + cipher.doFinal(value)
+        return cipher.iv + cipher.doFinal(value)
+    }
+    fun saveBytes(c:Context,id:String,value:ByteArray) {
+        val bytes = encrypt(id,value)
         val f = file(c,id)
         if (WorkspaceDb.handles(id)) return WorkspaceDb.open(c).write(id,f,bytes)
         val out = f.startWrite()

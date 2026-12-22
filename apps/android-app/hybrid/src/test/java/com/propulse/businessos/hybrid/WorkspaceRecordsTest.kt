@@ -1,0 +1,83 @@
+package com.propulse.businessos.hybrid
+
+import android.app.Application
+import android.database.sqlite.SQLiteDatabase
+import android.util.AtomicFile
+import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34], application=Application::class)
+class WorkspaceRecordsTest {
+    private val app get()=RuntimeEnvironment.getApplication()
+
+    @Test fun offlineAuthorizationIsBoundedAndRequiresAnExplicitGrant() {
+        val issue=123456789L
+        val day=OfflineGrant.DAY
+        val seven=OfflineGrant.duration("leads",604800)
+        for (elapsed in listOf(day,day*2,day*7-1))
+            assertTrue(OfflineGrant.valid(issue,seven,issue+elapsed))
+        for (elapsed in listOf(-1L,day*7,day*8))
+            assertFalse(OfflineGrant.valid(issue,seven,issue+elapsed))
+        for (name in listOf("whatsapp","settings","finance","expenses","reports","other"))
+            assertEquals(day,OfflineGrant.duration(name,604800))
+        assertEquals(day,OfflineGrant.duration("projects",-1))
+        assertEquals(0L,OfflineGrant.duration("dashboard",0))
+    }
+
+    @Test fun importsV1ReadsOnlyRequestedRowsAndRollsBackFailedUpdates() {
+        val path=File(app.noBackupFilesDir,"records-v1.sqlite")
+        val legacy=AtomicFile(File(app.noBackupFilesDir,"records.legacy"))
+        val id="history:scope:line:contact"
+        val data=JSONObject().put("rows",JSONArray((1..2000).map { JSONObject().put("id",it) }))
+        SQLiteDatabase.openOrCreateDatabase(path,null).use { db ->
+            db.execSQL("CREATE TABLE documents(bucket INTEGER,token TEXT,part INTEGER,payload BLOB,PRIMARY KEY(bucket,token,part)) WITHOUT ROWID")
+            db.execSQL("INSERT INTO documents VALUES(0,?,0,?)",arrayOf<Any>(LocalWork.digest(id),data.toString().toByteArray()))
+            db.version=1
+        }
+        WorkspaceDb(app,path).use { db ->
+            assertEquals(2000,db.readJson(id,legacy,0,Int.MAX_VALUE){_,bytes->bytes}.getJSONArray("rows").length())
+            db.saveJson(id,legacy,data){_,bytes->bytes}
+            var writes=0
+            db.saveJson(id,legacy,data){_,bytes->writes++;bytes}
+            assertEquals(1,writes)
+            val changed=JSONObject().put("rows",JSONArray().put(JSONObject().put("id",3000)))
+            assertThrows(IllegalStateException::class.java) {
+                db.saveJson(id,legacy,changed){key,bytes->if(key!=id)error("disk full") else bytes}
+            }
+        }
+        WorkspaceDb(app,path).use { db ->
+            var reads=0
+            val rows=db.readJson(id,legacy,40,40){_,bytes->reads++;bytes}.getJSONArray("rows")
+            assertEquals(41,reads)
+            assertEquals(1921,rows.getJSONObject(0).getInt("id"))
+            assertEquals(1960,rows.getJSONObject(39).getInt("id"))
+            assertEquals(0,db.readJson("history:other",legacy,0,40){_,bytes->bytes}.length())
+            db.forget(id,legacy)
+            assertEquals(0L,android.database.DatabaseUtils.queryNumEntries(db.readableDatabase,"item_versions"))
+        }
+    }
+
+    @Test fun rejectsCrossTenantDeltasAndRetiresMissingRows() {
+        fun view(scope:String,rows:JSONArray,order:JSONArray)=JSONObject().put("mobileScope",scope)
+            .put("options",JSONObject().put("module","projects").put("props",JSONObject().put("rows",rows)))
+            .put("batches",JSONArray().put(JSONObject().put("path",JSONArray(listOf("props","rows"))).put("order",order)))
+        val old=view("a",JSONArray().put(JSONObject().put("id",1)).put(JSONObject().put("id",2)),JSONArray(listOf("a".repeat(64),"b".repeat(64))))
+        val revision="c".repeat(64)
+        fun response(scope:String)=view(scope,JSONArray(),JSONArray().put(1).put(revision))
+            .put("changes",JSONObject().put(revision,JSONObject().put("id",3))).put("removed",JSONArray().put(0))
+        assertThrows(IllegalArgumentException::class.java){ModuleChanges.apply(old,response("b"))}
+        val next=ModuleChanges.apply(old,response("a"))
+        val rows=next.getJSONObject("options").getJSONObject("props").getJSONArray("rows")
+        assertEquals(2,rows.getJSONObject(0).getInt("id"))
+        assertEquals(3,rows.getJSONObject(1).getInt("id"))
+        assertEquals(revision,ModuleChanges.inventory(next).getJSONArray("versions").getString(1))
+    }
+}

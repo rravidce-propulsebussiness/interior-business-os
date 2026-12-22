@@ -230,7 +230,7 @@ internal object SavedWebsite {
     private val primaryPages=Executors.newFixedThreadPool(2)
     private val warmer=Executors.newSingleThreadExecutor()
     private fun warm(c:Context,target:Uri,scope:String,agent:String,force:Boolean=false,discover:Boolean=true){
-        if(!page(c,target))return
+        if(!page(c,target) || (ModuleRuntime.enabled(c) && ModuleRuntime.module(target)!=null))return
         val k=saved(c,scope,target)
         if(!pending.add("warm:$k"))return
         val executor=if(OfflineRoutes.isPrimary(key(target)))primaryPages else warmer
@@ -374,7 +374,7 @@ internal object SavedWebsite {
         val currentKey=saved(c,scope,u)
         val before=rendered[currentKey]
         if(force||changed)last.remove(currentKey)
-        runCatching { snapshot(c,u,scope,agent) }
+        if (!ModuleRuntime.enabled(c) || ModuleRuntime.module(u)==null) runCatching { snapshot(c,u,scope,agent) }
         if(before!=null && before!=rendered[currentKey])changed=true
         // Never invalidate a working copy until the replacement assets are present.
         val build=deployments[currentKey]
@@ -385,7 +385,8 @@ internal object SavedWebsite {
             for(path in paths.keys)if(path!=key(u) && OfflineRoutes.isPrimary(path))
                 warm(c,Uri.parse(origin+path),scope,agent,true)
         }
-        OfflineLibrary.start(c,scope,LocalWork.digest(menu.toString()),paths.keys.toSet(),agent,force||changed)
+        val hosted=if(ModuleRuntime.enabled(c)) paths.keys.filter { ModuleRuntime.module(Uri.parse(origin+it))==null }.toSet() else paths.keys.toSet()
+        OfflineLibrary.start(c,scope,LocalWork.digest(menu.toString()),hosted,agent,force||changed)
         if(!activeJob()||!active(c,scope))return false
         return changed
     }
@@ -440,7 +441,7 @@ internal object SavedWebsite {
         }else{
             val contact=(0 until index.length()).map{index.getJSONObject(it)}.find{it.optString("wa_id")==to}?:return unavailable()
             out.put("contact",contact)
-            val history=ChatHistory.read(c,scope,line,to).optJSONArray("rows")?:return unavailable()
+            val history=(if(preview) ChatHistory.page(c,scope,line,to,0,40) else ChatHistory.read(c,scope,line,to)).optJSONArray("rows")?:return unavailable()
             val first = if (preview) (history.length()-40).coerceAtLeast(0) else 0
             for(i in first until history.length()){
                 val item=JSONObject(history.getJSONObject(i).toString()).put("provider_id","").put("error_code","")
@@ -489,7 +490,7 @@ internal object SavedWebsite {
     private fun pageResponse(c:Context,scope:String,u:Uri):WebResourceResponse? {
         if(!page(c,u))return null
         val target=Uri.parse(c.getString(R.string.business_os_origin)+OfflineRoutes.resolve(key(u)))
-        if(!page(c,target))return null
+        if(!page(c,target) || (ModuleRuntime.enabled(c) && ModuleRuntime.module(target)!=null))return null
         val shell=OfflineRoutes.editorShell(target.path.orEmpty(),
             target.queryParameterNames.associateWith {target.getQueryParameter(it).orEmpty()})
         if(shell!=null){

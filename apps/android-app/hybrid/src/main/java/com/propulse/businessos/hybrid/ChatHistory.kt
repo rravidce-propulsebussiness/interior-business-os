@@ -11,6 +11,13 @@ internal object ChatHistory {
         require(scope.length==73 && scope==ChatFiles.scope(c))
         return LocalWork.read(c,key(scope,line,number))
     }
+    @Synchronized fun page(c:Context, scope:String, line:String, number:String, offset:Int, limit:Int):JSONObject {
+        require(limit in 1..200 && offset >= 0 && number.matches(Regex("[1-9][0-9]{7,14}")))
+        require(ChatAccess.allowed(c,scope,line))
+        val data=LocalWork.page(c,key(scope,line,number),offset,limit)
+        check(ChatAccess.allowed(c,scope,line))
+        return data
+    }
     @Synchronized fun forget(c:Context,scope:String,line:String,number:String) {
         LocalWork.forget(c,key(scope,line,number))
     }

@@ -143,6 +143,29 @@ import { flushSync } from 'react-dom';
 const app = createRoot(root);
 const pages = new Map();
 const scroll = new Map();
+const expires = (entry) => entry.expires ?? entry.verified + 86400000;
+let expiryTimer;
+function guardActive() {
+  clearTimeout(expiryTimer);
+  const entry = pages.get(active);
+  if (!entry || !Number.isFinite(expires(entry))) return;
+  const now = Date.now();
+  if (now < entry.verified || now >= expires(entry)) {
+    pages.clear();
+    app.unmount();
+    root.textContent =
+      'Offline access has expired. Reconnect and sync this workspace. Saved drafts remain on this device.';
+    const retry = document.createElement('button');
+    retry.textContent = 'Refresh access';
+    retry.onclick = () => location.reload();
+    root.appendChild(retry);
+    return;
+  }
+  expiryTimer = setTimeout(guardActive, Math.min(60000, expires(entry) - now));
+}
+document.addEventListener('visibilitychange', guardActive);
+window.addEventListener('pageshow', guardActive);
+
 let active = location.href;
 function render(url, data) {
   scroll.set(active, window.scrollY);
@@ -151,7 +174,10 @@ function render(url, data) {
   pages.set(url, data);
   // Keep recent forms mounted. Never retain a previous permission set on navigation.
   for (const [key, old] of pages) {
-    if (pages.size > 5 || Date.now() - old.verified > 86400000) {
+    if (
+      pages.size > (navigator.deviceMemory >= 6 ? 8 : 5) ||
+      Date.now() >= expires(old)
+    ) {
       pages.delete(key);
       scroll.delete(key);
     }
@@ -171,6 +197,7 @@ function render(url, data) {
     ),
   );
   window.scrollTo(0, scroll.get(active) || 0);
+  guardActive();
 }
 render(active, initial);
 const bridge = window.BusinessModules;
