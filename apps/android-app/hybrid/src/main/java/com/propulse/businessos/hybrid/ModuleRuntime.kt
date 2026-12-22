@@ -93,6 +93,16 @@ internal object ModuleRuntime {
             }
             return "reports"
         }
+        if (path=="/dashboard/billing/new") {
+            if (uri.queryParameterNames!=setOf("kind") || uri.getQueryParameters("kind").size!=1) return null
+            val fragment=uri.encodedFragment
+            if (fragment!=null && (!fragment.startsWith("bill-") || !NativeCallUiPolicy.validConnection(fragment.removePrefix("bill-")))) return null
+            return when(uri.getQueryParameter("kind")) {
+                "purchase_bill" -> "expenses"
+                "sales_invoice" -> "finance"
+                else -> null
+            }
+        }
         if (path=="/dashboard/finance") {
             val names=uri.queryParameterNames
             if(names.any { uri.getQueryParameters(it).size!=1 })return null
@@ -727,6 +737,10 @@ internal object ModuleRuntime {
             val requested=uri.getQueryParameter("connectionId")
             if (requested!=null && (0 until lines.length()).none { lines.getJSONObject(it).optString("id")==requested }) return null
             if ((0 until lines.length()).any { !ChatAccess.allowed(c,data.getString("mobileScope"),lines.getJSONObject(it).getString("id")) }) return null
+        }
+        if (uri.encodedPath=="/dashboard/billing/new") {
+            val props=options.getJSONObject("props")
+            if (!props.optBoolean("canCreate") || props.optJSONObject("billEditor")==null) return null
         }
         if (name=="boq") {
             val props=options.getJSONObject("props")

@@ -402,3 +402,11 @@ Packaged browser scenarios cover both source formats, Back and Forward, and a mi
 The native document lookup now checks pending phone creations when the requested ID has no downloaded BOQ. It requires the current owner and menu, a valid BOQ grant, creation permission, one pending row, an eligible project and a matching quotation revision. Editing still needs edit permission. Existing server IDs, held recovery rows and uncertain sends cannot substitute for a missing downloaded record. Opening a BOQ by ID rechecks the data even if its module version is unchanged.
 
 The bundled wizard waits for the phone queue and uses its own route. It blocks creation when the requested project already has pending work instead of selecting a different site. New, detail and edit navigation use the bundled router. Final issuance and reconciliation still require the server.
+
+## Invoice and supplier bill preparation
+
+The Finance and Expenses grants now carry the fields needed to prepare a new sales invoice or supplier bill for authorized invoice creators. The server checks organization membership and creation rights. Stage choices require lead viewing, conversion and project viewing. Only the sales form gets customer choices. The bundled editors reuse the website forms and calculations and save a draft through the scoped phone store. The supplier form keeps its existing 8 MB attachment limit.
+
+The first successful save changes the active route to the draft key. Reopening requires the same document type and an available draft. The forms do not submit to a server action in the bundle. Invoice issuance, supplier posting, accepted marketplace orders, amendments to server documents, payment allocation and approval still require connected workflows.
+
+The GST checkpoint at 4f6074a passed all seven workflows. The cutlist checkpoint at a73a95c passed the packaged browser and upgrade checks. The BOQ lint check caught a displaced legacy navigation annotation at 649ce0e and passed after the correction at 23508c3.

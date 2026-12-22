@@ -49,6 +49,9 @@ import { savedGstWindow } from '@dash/finance/gst-window';
 import { filingCsv } from '@dash/billing/gst-reports/filing-csv';
 import { FinanceOverview } from '@dash/finance/overview';
 import { savedReportFilters } from '@dash/reports/report-filters';
+import { DocumentEditor } from '@dash/billing/document-editor';
+import { PremiumSalesInvoice } from '@dash/billing/premium-sales-invoice';
+import { hasPhone } from '@dash/phone-editor';
 import { ReportOverview } from '@dash/reports/overview';
 import { WhatsAppHub } from '@dash/whatsapp/hub';
 import './base.css';
@@ -394,6 +397,67 @@ function Screen({
     case 'finance':
     case 'expenses': {
       const params = new URL(url).searchParams;
+      if (path === '/dashboard/billing/new') {
+        const target = new URL(url);
+        const draft = billDraft(target);
+        const purchase = name === 'expenses';
+        if (
+          !p.canCreate ||
+          !p.billEditor?.profile ||
+          !hasPhone() ||
+          (target.hash && !draft) ||
+          params.get('kind') !== (purchase ? 'purchase_bill' : 'sales_invoice')
+        )
+          return (
+            <p role="alert">
+              This billing form is unavailable. Check permissions and saved
+              workspace data.
+            </p>
+          );
+        const { profile, standard, choices, customers } = p.billEditor;
+        return (
+          <div className="finance-document-workspace">
+            {purchase ? (
+              <main
+                id="main-content"
+                className="mx-auto max-w-7xl space-y-5 px-4 py-8 text-slate-900 sm:px-7"
+              >
+                <Link
+                  href="/dashboard/finance"
+                  className="text-sm text-slate-500"
+                >
+                  ← Finance
+                </Link>
+                <h1 className="text-2xl font-extrabold">
+                  Supplier purchase bill
+                </h1>
+                <DocumentEditor
+                  bundledDraft={draft}
+                  profile={profile}
+                  standard={standard}
+                  requestedKind="purchase_bill"
+                />
+              </main>
+            ) : (
+              <PremiumSalesInvoice
+                bundledDraft={draft}
+                profile={profile}
+                standard={standard}
+                choices={choices}
+                customers={customers}
+                customerAccess
+                existing={null}
+                stageContext={null}
+                existingCustomerId={null}
+                existingWonLeadId={null}
+                initialLead=""
+                canCreateProject={false}
+                ownerCanAllowPartial={false}
+              />
+            )}
+          </div>
+        );
+      }
       const register = filterFinanceRegister(
         { ...p, acceptedOrders: p.acceptedOrders ?? [] },
         { period: params.get('period'), q: params.get('q') },
@@ -445,6 +509,18 @@ const guardActive = watchAccess(
 );
 let active = location.href;
 let saveTimer;
+function billDraft(url) {
+  if (
+    url.pathname !== '/dashboard/billing/new' ||
+    !['?kind=sales_invoice', '?kind=purchase_bill'].includes(url.search)
+  )
+    return '';
+  return (
+    /^#bill-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/.exec(
+      url.hash,
+    )?.[1] ?? ''
+  );
+}
 function cutlistDraft(url) {
   if (url.pathname !== '/dashboard/execution/cutlist/new' || url.search)
     return '';
@@ -726,7 +802,7 @@ if (bridge && initial.module !== 'whatsapp') {
     const url = new URL(event.detail.url, location.href);
     if (
       url.origin !== location.origin ||
-      (url.hash && !cutlistDraft(url)) ||
+      (url.hash && !cutlistDraft(url) && !billDraft(url)) ||
       !/^\/dashboard(?:\/|$)/.test(url.pathname) ||
       url.pathname.startsWith('/dashboard/whatsapp')
     )
@@ -785,6 +861,7 @@ if (bridge && initial.module !== 'whatsapp') {
       !reviewed &&
       active !== url &&
       (cutlistDraft(new URL(url)) ||
+        billDraft(new URL(url)) ||
         (pages.get(active)?.module === 'boq' &&
           (options.module ?? cached?.module) === 'boq'))
     ) {
@@ -928,7 +1005,7 @@ if (bridge && initial.module !== 'whatsapp') {
       }
       if (
         url.origin !== location.origin ||
-        (url.hash && !cutlistDraft(url)) ||
+        (url.hash && !cutlistDraft(url) && !billDraft(url)) ||
         !/^\/dashboard(?:\/|$)/.test(url.pathname) ||
         url.pathname.startsWith('/dashboard/whatsapp')
       )

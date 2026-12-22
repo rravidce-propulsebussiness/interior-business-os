@@ -529,6 +529,59 @@ async function load(
             gstInvalid,
           });
         }
+        if (data.props.canCreate && has('invoice.create')) {
+          await authorization.requirePermission(
+            organizationId,
+            'invoice.create',
+          );
+          const { createGstRepository } =
+            await import('@business-os/database/gst');
+          const { createGstTemplatesRepository } =
+            await import('@business-os/database/gst-templates');
+          const gst = createGstRepository(client);
+          const profile = await gst.profile(organizationId);
+          if (profile) {
+            const standard =
+              await createGstTemplatesRepository(client).standard(
+                organizationId,
+              );
+            const sale = tab === 'invoices';
+            const stages =
+              sale &&
+              has('lead.view') &&
+              has('lead.convert') &&
+              has('project.view');
+            const { invoiceStageChoices } =
+              await import('../../../dashboard/billing/stage-choices');
+            const { invoiceCustomerChoices } =
+              await import('../../../dashboard/billing/customer-choices');
+            const choices = invoiceStageChoices(
+              stages ? await gst.stageOptions(organizationId) : [],
+              profile.stateCode,
+            );
+            const customers = sale
+              ? invoiceCustomerChoices(
+                  await gst.invoiceCustomers(organizationId),
+                  choices,
+                  profile.stateCode,
+                )
+              : [];
+            const { stateCode, legalName, address, gstin } = profile;
+            const { layout, blankRows } = standard.config;
+            return await serialize({
+              ...data.props,
+              billEditor: {
+                profile: { stateCode, legalName, address, gstin },
+                standard: {
+                  name: standard.name,
+                  config: { layout, blankRows },
+                },
+                choices,
+                customers,
+              },
+            });
+          }
+        }
         return await serialize(data.props);
       }
       case 'reports': {

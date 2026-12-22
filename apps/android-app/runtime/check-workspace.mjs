@@ -441,6 +441,30 @@ for (const from of ['2026-12-10', '2026-11-01']) {
     data[base + '/finance?tab=gst'];
 }
 data[base + '/marketplace?q=birch'] = data[base + '/marketplace'];
+for (const [path, kind] of [
+  ['/finance', 'sales_invoice'],
+  ['/finance?tab=expenses', 'purchase_bill'],
+]) {
+  const entry = data[base + path];
+  Object.assign(entry.props, {
+    canCreate: true,
+    billEditor: {
+      profile: {
+        legalName: 'Synthetic Co',
+        address: 'Test Road',
+        stateCode: '36',
+        gstin: '',
+      },
+      standard: {
+        name: 'Standard',
+        config: { layout: 'Classic', blankRows: 1 },
+      },
+      choices: [],
+      customers: [],
+    },
+  });
+  data[base + '/billing/new?kind=' + kind] = entry;
+}
 const boq = data[base + '/execution/boq'];
 const projectId = '10000000-0000-4000-8000-000000000011';
 const otherProject = '10000000-0000-4000-8000-000000000012';
@@ -519,6 +543,9 @@ try {
           const { url, version } = request;
           const entry =
             values[url] ??
+            (/^#bill-[a-f0-9-]{36}$/.test(new URL(url).hash)
+              ? values[url.split('#')[0]]
+              : undefined) ??
             (/^#local-[a-f0-9-]{36}$/.test(new URL(url).hash) &&
             new URL(url).pathname === '/dashboard/execution/cutlist/new'
               ? values[new URL(url).origin + '/dashboard/execution/interior']
@@ -623,6 +650,62 @@ try {
         await page.goBack();
         await page.waitForURL(base + path);
         assert.equal(await rows.count(), 2);
+        const kind = name === 'finance' ? 'sales_invoice' : 'purchase_bill';
+        const target = base + '/billing/new?kind=' + kind;
+        await page.evaluate((url) => {
+          window.testBills = [];
+          window.BusinessEditorStore = {
+            postMessage(raw) {
+              const request = JSON.parse(raw);
+              if (request.rows) window.testBills = request.rows;
+              const data = JSON.stringify({
+                id: request.id,
+                generation: 'bill',
+                version: 1,
+                ok: true,
+                rows: window.testBills,
+              });
+              queueMicrotask(() => this.onmessage({ data }));
+            },
+          };
+          const a = document.createElement('a');
+          a.href = url;
+          document.body.append(a);
+          a.click();
+          a.remove();
+        }, target);
+        await page.waitForURL(target);
+        const billing = page.locator('.finance-document-workspace:visible');
+        const notes = billing.locator('textarea[name=notes]');
+        await notes.fill('Synthetic ' + kind);
+        const save = billing.locator('button[type=submit]:visible').first();
+        assert.equal(
+          (await save.innerText()).trim().toLowerCase(),
+          'save on phone',
+        );
+        await save.click();
+        await page.waitForURL(/#bill-[a-f0-9-]{36}$/);
+        await billing.getByText(/Phone draft\. Check all details/).waitFor();
+        assert.equal(await notes.inputValue(), 'Synthetic ' + kind);
+        await notes.fill('Updated ' + kind);
+        await save.click();
+        await page.waitForFunction(
+          (kind) =>
+            window.testBills.length === 1 &&
+            window.testBills[0].input.fields.notes === 'Updated ' + kind,
+          kind,
+        );
+        assert.deepEqual(
+          await page.evaluate(() =>
+            window.testBills.map((row) => [row.input.kind, row.state]),
+          ),
+          [[kind, 'draft']],
+        );
+        await page.goBack();
+        await page.waitForURL(base + path);
+        await page.evaluate(() => {
+          delete window.BusinessEditorStore;
+        });
       }
       if (name === 'reports') {
         const filters = page.locator('.rp-filters:visible');

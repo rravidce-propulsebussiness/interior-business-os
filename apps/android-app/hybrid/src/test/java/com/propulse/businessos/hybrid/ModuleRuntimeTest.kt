@@ -68,6 +68,15 @@ class ModuleRuntimeTest {
         props.put("canCreate",false)
         assertFalse(allowed())
     }
+    @Test fun billDraftRoutesNeverIncludeServerEditOrOrder() {
+        val root="/billing/new?kind="
+        val id="11111111-1111-4111-8111-111111111111"
+        assertEquals("finance",route(root+"sales_invoice"))
+        assertEquals("expenses",route(root+"purchase_bill#bill-$id"))
+        for (suffix in listOf("","other","sales_invoice&kind=purchase_bill","purchase_bill&edit=$id",
+                "sales_invoice&order=$id","sales_invoice#bill-no","purchase_bill#local-$id"))
+            assertNull(route(root+suffix))
+    }
     @Test fun exactLocalRoutes() {
         assertEquals("marketplace",route("/marketplace"))
         assertEquals("marketplace",route("/marketplace?q=birch&industry=11111111-1111-4111-8111-111111111111"))

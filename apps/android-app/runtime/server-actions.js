@@ -19,6 +19,7 @@ const unavailable = async () => ({
   message: 'Open the connected workspace for this action.',
 });
 export {
+  unavailable as saveGstDocument,
   unavailable as duplicateConstructionPackage,
   unavailable as deleteConstructionPackage,
   unavailable as installConstructionBrochurePackages,
