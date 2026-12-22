@@ -85,6 +85,18 @@ it.each([
   );
 });
 
+it('keeps Android permission setup out of the dashboard banner', () => {
+  const source = readFileSync(
+    new URL('../app/dashboard/whatsapp-alerts.tsx', import.meta.url),
+    'utf8',
+  );
+  expect(source).toContain(
+    'if (hasAndroidBridge() || !setup.issue) return null;',
+  );
+  expect(source).not.toContain('inlineWarning');
+  expect(source).toContain("'android-call-setup-completed'");
+});
+
 it('isolates recent chats, evicts older threads and expires inactive data', () => {
   vi.useFakeTimers();
   const cache = createRecentCache<string>(2);

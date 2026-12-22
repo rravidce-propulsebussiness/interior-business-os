@@ -10,6 +10,19 @@ internal data class CallNotificationReadiness(
 ) {
     enum class SettingsDestination { APP, FULL_SCREEN, CALL_CHANNEL }
 
+    enum class OnboardingAction { NONE, REQUEST_NOTIFICATIONS, OPEN_FULL_SCREEN }
+
+    // Ordinary runtime permission and Android 14 special access are two
+    // distinct requests. Never keep opening Settings after the user declines.
+    fun onboardingAction(sdk: Int, runtimeGranted: Boolean,
+                         notificationsRequested: Boolean, fullScreenRequested: Boolean): OnboardingAction =
+        when {
+            sdk >= 33 && !runtimeGranted && !notificationsRequested -> OnboardingAction.REQUEST_NOTIFICATIONS
+            sdk >= 34 && notificationsAllowed && runtimeGranted && !fullScreenAllowed &&
+                !fullScreenRequested -> OnboardingAction.OPEN_FULL_SCREEN
+            else -> OnboardingAction.NONE
+        }
+
     val settingsDestination: SettingsDestination
         get() = when {
             !notificationsAllowed -> SettingsDestination.APP
