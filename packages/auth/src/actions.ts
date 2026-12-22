@@ -2,6 +2,7 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import {
+  createOwnerProvisioningDatabase,
   createServerDatabase,
   isSupabaseConfigured,
 } from '@business-os/database/server';
@@ -74,8 +75,35 @@ export async function signUp(_state: { message: string }, form: FormData) {
 }
 export async function signOut() {
   const client = await createServerDatabase();
-  const { error } = await client.auth.signOut();
+  const { data } = await client.auth.getUser();
+  const { error } = await client.auth.signOut({ scope: 'global' });
   if (error) throw new DomainError('INTERNAL_ERROR');
+  // Global logout revokes every login for this authenticated user. Retire
+  // only that user's push subscriptions, never the company's other devices.
+  if (data.user) {
+    try {
+      const database = createOwnerProvisioningDatabase();
+      const results = await Promise.allSettled([
+        database
+          .from('android_push_devices')
+          .delete()
+          .eq('user_id', data.user.id),
+        database
+          .from('whatsapp_call_push_subscriptions')
+          .delete()
+          .eq('user_id', data.user.id),
+      ]);
+      if (
+        results.some(
+          (result) => result.status === 'rejected' || result.value.error,
+        )
+      )
+        console.warn('auth.signout.push_cleanup_failed');
+    } catch {
+      // Do not trap a user in a session when push cleanup is unavailable.
+      console.warn('auth.signout.push_cleanup_failed');
+    }
+  }
   (await cookies()).delete('business-os-organization');
   (await cookies()).delete('business-os-workspace-route');
   redirect('/login');

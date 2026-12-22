@@ -66,8 +66,7 @@ class ActiveCallActivity : Activity() {
                     screen.primary(NativeCallUiPolicy.recordAction(call.recording, call.announcing, call.recordAllowed)) {
                         NativeCallService.recording(this@ActiveCallActivity, call)
                     }
-                } else if (call.phase == "connecting") screen.primary("Recording · Waiting for audio")
-                else screen.primary()
+                } else screen.primary()
                 screen.controls(call.phase in setOf("connected", "dialing") && !call.held, call.muted, call.speaker)
             } else if (pending) {
                 if (session != LocalWork.session(this@ActiveCallActivity)) {

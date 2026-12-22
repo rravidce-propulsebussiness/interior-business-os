@@ -44,6 +44,8 @@ self.addEventListener('push', (event) => {
             signal: controller.signal,
           },
         );
+        // A revoked browser session must never display a notification.
+        if (result.status === 401 || result.status === 403) return;
         if (result.ok) {
           const preview = await result.json();
           if (preview.title && preview.body) {
@@ -54,7 +56,7 @@ self.addEventListener('push', (event) => {
           }
         }
       } catch {
-        /* Generic alert when offline or signed out. */
+        /* Generic alert during a temporary network interruption. */
       } finally {
         clearTimeout(timeout);
       }

@@ -97,6 +97,7 @@ class NativeCallService : Service() {
     private var lastGoodPoll = 0L
     private var answerApplied = false
     private var negotiationSince = 0L
+    private var mediaLostAt = 0L
     private var previousMode = AudioManager.MODE_NORMAL
     private var previousSpeaker = false
     private var audioConfigured = false
@@ -184,7 +185,7 @@ class NativeCallService : Service() {
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle(snapshot.displayName)
-            .setContentText(if (held) "On hold" else if (snapshot.announcing) "Recording notice" else if (snapshot.recording) "Recording call" else if (snapshot.phase == "connected") "Call in progress" else "Connecting call")
+            .setContentText(if (held) "On hold" else if (snapshot.phase == "connecting" && snapshot.connectedAtElapsed > 0L) "Reconnecting call" else if (snapshot.announcing) "Recording notice" else if (snapshot.recording) "Recording call" else if (snapshot.phase == "connected") "Call in progress" else "Connecting call")
             .setContentIntent(content)
             .setStyle(NotificationCompat.CallStyle.forOngoingCall(Person.Builder().setName(snapshot.displayName).build(), end))
             .setUsesChronometer(snapshot.phase == "connected" && snapshot.connectedAtElapsed > 0)
@@ -268,19 +269,20 @@ class NativeCallService : Service() {
         return true
     }
 
-    private fun prepareMedia(client: NativeCallApi, ice: JSONObject, offer: String?): String =
+    private fun prepareMedia(ice: JSONObject, offer: String?): String =
         CallRoutes.gather({ ending || finishing }) { retry ->
-            val config = if (retry) {
+            if (retry) {
                 updatePhase("connecting", "Trying another audio route")
-                // Never keep two audio devices alive while renegotiating.
                 media?.close()
                 media = null
-                client.get("ice")
-            } else ice
+            }
             check(!ending && !finishing)
-            val peer = NativeCallMedia(this, config) {
-                // WebRTC callbacks must never block on network or Telecom.
-                if (!ending && !finishing) runCatching { worker.execute { onAudioReady() } }
+            // Credentials just obtained for this call are still valid. Do not
+            // block on a second TURN API request before trying another peer.
+            val peer = NativeCallMedia(this, ice,
+                routeBudget = if (retry) 7500L else 5000L,
+                cancelled = { ending || finishing }) {
+                if (!ending && !finishing) runCatching { worker.execute { checkMediaState() } }
             }
             media = peer
             if (ending) peer.stopAudio() else peer.hold(held)
@@ -325,7 +327,7 @@ class NativeCallService : Service() {
                 callId = recipient
                 openTelecom(true)
                 check(!ending)
-                val sdp = prepareMedia(client, ice, match.getJSONObject("session").getString("sdp"))
+                val sdp = prepareMedia(ice, match.getJSONObject("session").getString("sdp"))
                 check(!ending)
                 preAccepted = true // Request may reach Meta even if its response is lost.
                 client.post("pre_accept", "callId" to callId, "sdp" to sdp)
@@ -338,7 +340,7 @@ class NativeCallService : Service() {
                 require(recipient.matches(Regex("[1-9][0-9]{7,14}")))
                 openTelecom(false)
                 check(!ending)
-                val sdp = prepareMedia(client, ice, null)
+                val sdp = prepareMedia(ice, null)
                 check(!ending)
                 // Server independently verifies Meta customer call permission.
                 callId = client.post("connect", "waId" to recipient, "sdp" to sdp).getString("callId")
@@ -364,14 +366,32 @@ class NativeCallService : Service() {
     private fun onAudioReady() {
         if (ending || finishing || held || !answerApplied || media?.connected != true ||
             snapshot.phase != "connecting") return
+        val firstConnection = snapshot.connectedAtElapsed == 0L
         try {
-            telecom?.active()
-            updatePhase("connected", "Call connected")
+            if (firstConnection) telecom?.active()
+            mediaLostAt = 0L
+            updatePhase("connected", if (firstConnection) "Call connected" else "Audio restored")
         } catch (_: Exception) {
             terminate("Android Telecom could not activate call audio")
             return
         }
-        checkRecording()
+        if (firstConnection) checkRecording()
+    }
+
+    // A temporary ICE interruption is not the end of a call. Preserve the
+    // original call ID, hold/mute state and recorder while audio recovers.
+    private fun checkMediaState() {
+        if (ending || finishing || held || !answerApplied) return
+        val peer = media ?: return
+        if (peer.connected) {
+            onAudioReady()
+            return
+        }
+        if (snapshot.connectedAtElapsed > 0L && mediaLostAt == 0L) {
+            mediaLostAt = SystemClock.elapsedRealtime()
+            negotiationSince = System.currentTimeMillis()
+            updatePhase("connecting", "Network changed or audio interrupted. Reconnecting…")
+        }
     }
 
     private fun poll() {
@@ -384,7 +404,12 @@ class NativeCallService : Service() {
             return
         }
         val peer = media ?: return
-        if (peer.failed) { terminate("Audio connection failed"); return }
+        checkMediaState()
+        if (peer.failed && snapshot.connectedAtElapsed == 0L) { terminate("Audio connection failed"); return }
+        if (mediaLostAt > 0L && SystemClock.elapsedRealtime() - mediaLostAt >= 15_000L) {
+            terminate("Audio connection could not recover. Please call again.")
+            return
+        }
         val client = api ?: return
         try {
             val events = client.get("events").getJSONArray("events")

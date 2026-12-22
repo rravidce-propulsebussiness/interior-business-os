@@ -57,26 +57,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('sends one system-displayable alert to an authorized phone with the foreground and tap paths intact', async () => {
+it('sends a data-only alert to an authorized phone without bypassing native session checks', async () => {
   expect(await sendAndroidPush(event)).toBe(1);
   expect(db.request).toHaveBeenCalledTimes(1);
   const message = sent();
   expect(message.token).toBe('phone-one');
-  expect(message.notification).toEqual({
-    title: 'New WhatsApp message',
-    body: 'Open Business OS to view the message.',
-  });
-  expect(message.android).toEqual({
-    priority: 'HIGH',
-    ttl: '300s',
-    notification: {
-      channel_id: 'business_os_messages',
-      sound: 'default',
-      visibility: 'PRIVATE',
-      notification_priority: 'PRIORITY_HIGH',
-      tag: event.tag,
-    },
-  });
+  expect(message.notification).toBeUndefined();
+  expect(message.android).toEqual({ priority: 'HIGH', ttl: '300s' });
   expect(message.data).toEqual({
     kind: 'message',
     path: event.url,

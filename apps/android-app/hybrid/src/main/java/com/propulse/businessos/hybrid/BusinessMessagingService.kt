@@ -64,8 +64,7 @@ class BusinessMessagingService : FirebaseMessagingService() {
         val isCall = kind == "call"
         // Post the system ringtone synchronously. No cookie lookup, network
         // preview or Activity is required while Android is idle.
-        val owner = if (isCall) AndroidAlertRegistration.incomingOwner(this) ?: return
-            else ChatFiles.scope(this)
+        val owner = AndroidAlertRegistration.incomingOwner(this) ?: return
         if (!PhoneSync.enabled(this, owner)) return
         val connection = Uri.parse(path).getQueryParameter("connectionId") ?: return
         val eventId = data["eventId"].orEmpty()
@@ -81,8 +80,19 @@ class BusinessMessagingService : FirebaseMessagingService() {
         if (!isCall) getSharedPreferences("alerts", MODE_PRIVATE).edit()
             .putString("last_message_owner", LocalWork.digest(owner)).putLong("last_message_received", now).apply()
         val callExpiry = minOf(expiry, now + 60_000L)
-        val preview = if (isCall) null else quickPreview(1_000L) { fetch(connection, kind, eventId) }
-        val stillOwner = if (isCall) AndroidAlertRegistration.incomingOwner(this) else ChatFiles.scope(this)
+        // A cold, previously registered device may show a generic alert, but
+        // private previews require the current bound workspace and session.
+        val session = LocalWork.session(this)
+        val preview = if (isCall || ChatFiles.scope(this) != owner) null else quickPreview(1_000L) {
+            try {
+                fetch(connection, kind, eventId)
+            } catch (error: NativeCallApi.Failure) {
+                if (error.status == 401 || error.status == 403)
+                    AndroidAlertRegistration.revoke(this, session)
+                throw error
+            }
+        }
+        val stillOwner = AndroidAlertRegistration.incomingOwner(this)
         if (expiry <= System.currentTimeMillis() || owner != stillOwner ||
             !PhoneSync.enabled(this, owner) || !getSharedPreferences("alerts", MODE_PRIVATE).getBoolean("enabled", false)) return
         if (isCall && !IncomingRingService.available(this, id, callExpiry)) return

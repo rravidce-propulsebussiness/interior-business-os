@@ -13,7 +13,9 @@ import java.util.concurrent.TimeUnit
  * SDK callbacks only complete the corresponding bounded wait.
  */
 internal class NativeCallMedia(context: Context, ice: JSONObject,
-                               private val audioReady: () -> Unit = {}) : AutoCloseable {
+                               private val routeBudget: Long = 5000L,
+                               private val cancelled: () -> Boolean = { false },
+                               private val mediaChanged: () -> Unit = {}) : AutoCloseable {
     private val hasRelay = ice.optBoolean("relayConfigured")
     private val factory: PeerConnectionFactory
     private val source: AudioSource
@@ -85,14 +87,16 @@ internal class NativeCallMedia(context: Context, ice: JSONObject,
             // Gather STUN and relay candidates together. A configured TURN server
             // may not actually be reachable on this device.
             iceTransportsType = PeerConnection.IceTransportsType.ALL
+            // Keep gathering candidates on Android's new network.
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
         }
         try {
             peer = factory.createPeerConnection(config, object : PeerConnection.Observer {
                 override fun onSignalingChange(state: PeerConnection.SignalingState) {}
                 override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
                     connected = state == PeerConnection.IceConnectionState.CONNECTED || state == PeerConnection.IceConnectionState.COMPLETED
-                    if (connected) audioReady()
-                    if (state == PeerConnection.IceConnectionState.FAILED || state == PeerConnection.IceConnectionState.CLOSED) failed = true
+                    failed = state == PeerConnection.IceConnectionState.FAILED || state == PeerConnection.IceConnectionState.CLOSED
+                    mediaChanged()
                 }
                 override fun onIceConnectionReceivingChange(receiving: Boolean) {}
                 override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) {
@@ -121,7 +125,7 @@ internal class NativeCallMedia(context: Context, ice: JSONObject,
         }
     }
 
-    private class SdpWait : SdpObserver {
+    private inner class SdpWait : SdpObserver {
         private val completed = CountDownLatch(1)
         private var result: SessionDescription? = null
         private var error: String? = null
@@ -130,9 +134,20 @@ internal class NativeCallMedia(context: Context, ice: JSONObject,
         override fun onCreateFailure(message: String) { error = message; completed.countDown() }
         override fun onSetFailure(message: String) { error = message; completed.countDown() }
         fun await(): SessionDescription? {
-            check(completed.await(12, TimeUnit.SECONDS)) { "WebRTC SDP timed out" }
+            check(waitFor(completed, 8000L)) { "WebRTC SDP timed out" }
             check(error == null) { "WebRTC negotiation failed" }
             return result
+        }
+    }
+
+    // Cancel bounded waits promptly; never keep the worker waiting on a stopped call.
+    private fun waitFor(latch: CountDownLatch, budget: Long): Boolean {
+        val deadline = android.os.SystemClock.elapsedRealtime() + budget
+        while (true) {
+            check(!cancelled()) { "Call ended" }
+            val remaining = deadline - android.os.SystemClock.elapsedRealtime()
+            if (remaining <= 0) return latch.count == 0L
+            if (latch.await(minOf(remaining, 100L), TimeUnit.MILLISECONDS)) return true
         }
     }
 
@@ -145,8 +160,9 @@ internal class NativeCallMedia(context: Context, ice: JSONObject,
         peer.setLocalDescription(applied, sdp)
         applied.await()
         // Meta uses non-trickle SDP. Do not send a host-only candidate.
-        if (route.await(7500, TimeUnit.MILLISECONDS) && hasRelay)
-            relay.await(1500, TimeUnit.MILLISECONDS)
+        if (waitFor(route, routeBudget) && hasRelay)
+            waitFor(relay, 700L)
+        check(!cancelled()) { "Call ended" }
         val description = peer.localDescription?.description ?: error("Missing local SDP")
         return CallRoutes.select(description, hasRelay)
     }

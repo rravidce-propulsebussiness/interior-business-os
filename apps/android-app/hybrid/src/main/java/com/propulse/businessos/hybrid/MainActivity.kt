@@ -1000,6 +1000,7 @@ class MainActivity : ComponentActivity() {
             }.setOnDismissListener { settingsOpen=false }.show()
     }
     private var validated=false
+    private var lastValidatedNetwork: android.net.Network? = null
     private var disconnected=false
     private val syncTick=object:Runnable {
         override fun run(){
@@ -1052,10 +1053,13 @@ class MainActivity : ComponentActivity() {
         if(trusted(page)&&dashboard(page))
             web.evaluateJavascript("window.__businessNetwork?.($online)",null)
         if(!online)disconnected=true
-        if(online&&!validated){
-            syncVisiblePage(disconnected, resuming)
+        val currentNetwork = if (online) connectivity.activeNetwork else null
+        val switched = online && lastValidatedNetwork != null && currentNetwork != lastValidatedNetwork
+        if(online && (!validated || switched)){
+            syncVisiblePage(disconnected || switched, resuming)
             disconnected=false
         }
+        lastValidatedNetwork = currentNetwork
         validated=online
     }
     private val onConnected=object:android.net.ConnectivityManager.NetworkCallback(){

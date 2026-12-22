@@ -60,16 +60,9 @@ export async function sendAndroidPush(event: AndroidEvent) {
       : event.tag.startsWith('whatsapp-call-')
         ? 'call'
         : 'message';
-  // FCM displays notification + data messages itself when the app is in
-  // the background. Foreground delivery still goes to BusinessMessagingService.
-  // Calls and stop events must always reach its native ringing logic.
+  // Data-only delivery lets Android enforce the current alert registration.
+  // System-displayed FCM notification payloads bypass that check.
   const chat = kind === 'message';
-  const display = chat
-    ? {
-        title: 'New WhatsApp message',
-        body: 'Open Business OS to view the message.',
-      }
-    : undefined;
   let sent = 0;
   // Bound concurrent network calls; never include customer identity or text.
   for (let i = 0; i < targets.length; i += 20) {
@@ -88,7 +81,6 @@ export async function sendAndroidPush(event: AndroidEvent) {
             body: JSON.stringify({
               message: {
                 token: device.token,
-                ...(display ? { notification: display } : {}),
                 data: {
                   kind,
                   path: event.url,
@@ -99,17 +91,6 @@ export async function sendAndroidPush(event: AndroidEvent) {
                 android: {
                   priority: 'HIGH',
                   ttl: `${event.ttl}s`,
-                  ...(chat
-                    ? {
-                        notification: {
-                          channel_id: 'business_os_messages',
-                          sound: 'default',
-                          visibility: 'PRIVATE',
-                          notification_priority: 'PRIORITY_HIGH',
-                          tag: event.tag,
-                        },
-                      }
-                    : {}),
                 },
               },
             }),
