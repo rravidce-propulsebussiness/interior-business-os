@@ -52,3 +52,52 @@ jobs:
           pnpm exec playwright install --with-deps chromium
           node apps/android-app/runtime/check.mjs
           node apps/android-app/runtime/check-workspace.mjs
+  device-storage:
+    name: Emulator encrypted storage and in-place upgrades
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0 emulator system-images;android-34;default;x86_64'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Run isolated Android storage rehearsal
+        working-directory: apps/android-app
+        run: |
+          set -euo pipefail
+          python3 checks/test_workspace_release.py
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          echo no | avdmanager create avd -n workspace -k 'system-images;android-34;default;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -avd workspace -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'kill "$emulator_pid" || true' EXIT
+          fixture=$(cat /proc/sys/kernel/random/uuid)
+          for code in 37 38 39; do
+            gradle -PbusinessOsCompileOnly=true -PbusinessOsOrigin=https://workspace.invalid -PbusinessOsVersionCode="$code" :hybrid:assembleDebug :hybrid:assembleDebugAndroidTest
+            timeout 180 adb wait-for-device
+            timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
+            adb install -r hybrid/build/outputs/apk/debug/hybrid-debug.apk
+            adb install -r hybrid/build/outputs/apk/androidTest/debug/hybrid-debug-androidTest.apk
+            phase=verify
+            if [[ "$code" == 37 ]]; then phase=seed; fi
+            adb shell am instrument -w -r -e fixture "$fixture" -e phase "$phase" com.propulse.businessos.validation.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/instrument-$code.log"
+            grep -F 'OK (2 tests)' "$RUNNER_TEMP/instrument-$code.log"
+          done

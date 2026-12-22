@@ -21,29 +21,6 @@ const fixtures = {
       finance: null,
       team: null,
       invoices: [],
-      payments: [
-        '/finance?tab=payments',
-        {
-          tab: 'payments',
-          period: 'all',
-          bottomNav: [],
-          canPayments: true,
-          ledger: {
-            contracts: [],
-            payments: [
-              {
-                id: 'one',
-                status: 'recorded',
-                amount: 250,
-                payment_number: 'Test receipt',
-              },
-            ],
-            safePage: 1,
-            total: 1,
-            selected: '',
-          },
-        },
-      ],
       expenses: [],
       navigation: [],
     },
@@ -195,6 +172,41 @@ const fixtures = {
       paidTotal: 0,
     },
   ],
+  payments: [
+    '/finance?tab=payments',
+    {
+      tab: 'payments',
+      period: 'all',
+      bottomNav: [],
+      canPayments: true,
+      ledger: {
+        contracts: [],
+        payments: [
+          {
+            id: 'one',
+            status: 'recorded',
+            amount: 250,
+            payment_number: 'Test receipt',
+          },
+        ],
+        safePage: 1,
+        total: 1,
+        selected: '',
+      },
+    },
+  ],
+  gst: [
+    '/finance?tab=gst',
+    {
+      tab: 'gst',
+      period: 'all',
+      bottomNav: [],
+      gstFrom: '2026-12-01',
+      gstTo: '2026-12-22',
+      gstInvalid: false,
+      gstReports: { sales: [], purchases: [] },
+    },
+  ],
   expenses: [
     '/finance?tab=expenses',
     {
@@ -342,6 +354,12 @@ try {
         }, base + path);
       await page.waitForURL(base + path);
       await page.waitForTimeout(80);
+      if (name === 'payments')
+        await page.getByText('Test receipt', { exact: true }).waitFor();
+      if (name === 'gst')
+        await page
+          .getByRole('heading', { name: 'GST reports & reconciliation' })
+          .waitFor();
       if (name === 'sites') {
         await page.getByText('Synthetic work', { exact: true }).waitFor();
         await page.getByText('＋ Add Work Update').click();

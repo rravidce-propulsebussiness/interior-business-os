@@ -105,6 +105,7 @@ android {
 
     defaultConfig {
         applicationId = if (compileOnly) "com.propulse.businessos.validation" else appPackage
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 36
         resValue("bool", "business_os_local_first", (compileOnly || localFirst).toString())
@@ -155,6 +156,8 @@ android {
 }
 
 dependencies {
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
     implementation("androidx.browser:browser:1.9.0")
