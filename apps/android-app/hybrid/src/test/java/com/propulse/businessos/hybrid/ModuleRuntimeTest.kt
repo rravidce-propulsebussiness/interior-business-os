@@ -3,6 +3,7 @@ package com.propulse.businessos.hybrid
 import android.app.Application
 import android.net.Uri
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,6 +37,36 @@ class ModuleRuntimeTest {
         assertNull(route("$root/new?source=$id#local-$id"))
         assertNull(route("$root?source=$id"))
         assertNull(route("$root/new?project=$id"))
+    }
+    @Test fun pendingBoqRequiresEligibleProjectAndRevision() {
+        val id="11111111-1111-4111-8111-111111111111"
+        val project="22222222-2222-4222-8222-222222222222"
+        val revision="33333333-3333-4333-8333-333333333333"
+        val input=JSONObject().put("projectId",project).put("quotationRevisionId",revision)
+        val row=JSONObject().put("key",id).put("kind","boq").put("state","pending").put("input",input)
+        val quote=JSONObject().put("id",revision).put("projectId",project)
+        val props=JSONObject().put("canCreate",true).put("newProjects",JSONArray().put(JSONObject().put("id",project)))
+            .put("quotes",JSONArray().put(quote))
+        fun allowed()=ModuleRuntime.pendingBoqMatches(props,row,id,null)
+        assertTrue(allowed())
+        assertFalse(ModuleRuntime.pendingBoqMatches(props,row,id,revision))
+        assertFalse(ModuleRuntime.pendingBoqMatches(props,row,revision,project))
+        for (state in listOf("sending","done","review")) {
+            row.put("state",state)
+            assertFalse(allowed())
+        }
+        row.put("state","pending").put("recovery",true)
+        assertFalse(allowed())
+        row.remove("recovery")
+        input.put("id",id)
+        assertFalse(allowed())
+        input.remove("id")
+        quote.put("projectId",revision)
+        assertFalse(allowed())
+        quote.put("projectId",project)
+        assertTrue(allowed())
+        props.put("canCreate",false)
+        assertFalse(allowed())
     }
     @Test fun exactLocalRoutes() {
         assertEquals("marketplace",route("/marketplace"))

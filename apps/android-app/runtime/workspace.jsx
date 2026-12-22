@@ -311,6 +311,7 @@ function Screen({
         <div className="execution-workspace">
           <BoqWorkspace
             {...p}
+            bundledUrl={url}
             initialMode={path.endsWith('/new') ? 'new' : p.initialMode}
           />
         </div>
@@ -783,8 +784,12 @@ if (bridge && initial.module !== 'whatsapp') {
       !resumed &&
       !reviewed &&
       active !== url &&
-      cutlistDraft(new URL(url))
+      (cutlistDraft(new URL(url)) ||
+        (pages.get(active)?.module === 'boq' &&
+          (options.module ?? cached?.module) === 'boq'))
     ) {
+      if (cached?.module === 'boq')
+        instances.set(url, (instances.get(url) ?? 0) + 1);
       pages.delete(active);
       instances.delete(active);
       scroll.delete(active);

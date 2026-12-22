@@ -620,6 +620,37 @@ internal object ModuleRuntime {
         if(base==QuotationRuntime.key(c)) LocalWork.save(c,id,data)
     }
 
+    internal fun pendingBoqMatches(props:JSONObject,row:JSONObject,id:String,project:String?):Boolean {
+        if (row.optString("key")!=id || row.optString("kind")!="boq" ||
+            row.optString("state")!="pending" || row.has("recovery") || !props.optBoolean("canCreate")) return false
+        val input=row.optJSONObject("input") ?: return false
+        if (!input.isNull("id")) return false // Existing records require a downloaded document.
+        val owner=input.optString("projectId")
+        val revision=input.optString("quotationRevisionId")
+        if (!NativeCallUiPolicy.validConnection(owner) || !NativeCallUiPolicy.validConnection(revision) ||
+            (project!=null && owner!=project)) return false
+        val eligible=props.optJSONArray("newProjects") ?: return false
+        val quotes=props.optJSONArray("quotes") ?: return false
+        return (0 until eligible.length()).any { eligible.optJSONObject(it)?.optString("id")==owner } &&
+            (0 until quotes.length()).any {
+                val quote=quotes.optJSONObject(it)
+                quote?.optString("projectId")==owner && quote.optString("id")==revision
+            }
+    }
+
+    private fun pendingBoq(c:Context,base:String,uri:Uri,props:JSONObject,id:String):Boolean {
+        val scope=ChatFiles.scope(c)
+        val menu=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).getString("menu",null) ?: return false
+        val key=EditorRecovery.store(scope,menu)
+        if (base!="$key:quotation-options") return false
+        val access=EditorAccess.policy(c,scope,menu)
+        if (!access.route(uri)) return false
+        val rows=LocalWork.editorSnapshot(c,key).value.optJSONArray("rows") ?: return false
+        val row=(0 until rows.length()).map { rows.getJSONObject(it) }.singleOrNull { it.optString("key")==id } ?: return false
+        return access.allows(row) && pendingBoqMatches(props,row,id,uri.getQueryParameter("project")) &&
+            scope==ChatFiles.scope(c) && base==QuotationRuntime.key(c)
+    }
+
     fun read(c:Context,uri:Uri,base:String,cachedVersion:String=""):JSONObject? {
         val name = module(uri,true) ?: return null
         if (!enabled(c) || base!=QuotationRuntime.key(c)) return null
@@ -629,7 +660,7 @@ internal object ModuleRuntime {
         LeadWorkspaces.id(name)?.let {
             if(!LeadWorkspaces.member(c,base,ChatFiles.scope(c),it))return null
         }
-        if(name!="whatsapp" && hash.matches(cachedVersion)){
+        if(name!="whatsapp" && !(name=="boq" && uri.getQueryParameter("open")!=null) && hash.matches(cachedVersion)){
             val header=LocalWork.header(c,"$base:module:$name")
             val verified=header.optLong("verified")
             val lease=header.optLong("leaseMs",OfflineGrant.DAY)
@@ -702,7 +733,9 @@ internal object ModuleRuntime {
             for ((parameter,collection) in mapOf("open" to "documents","project" to "projects")) {
                 val id=uri.getQueryParameter(parameter) ?: continue
                 val records=props.getJSONArray(collection)
-                if ((0 until records.length()).none { records.getJSONObject(it).optString("id")==id }) return null
+                val record=(0 until records.length()).map { records.getJSONObject(it) }.firstOrNull { it.optString("id")==id }
+                if (record==null && (parameter!="open" || !pendingBoq(c,base,uri,props,id))) return null
+                if (parameter=="open" && record!=null && uri.getQueryParameter("project")?.let { it!=record.optString("project_id") }==true) return null
             }
             val mode=if(uri.encodedPath?.endsWith("/new")==true) "new" else uri.getQueryParameter("mode") ?: "view"
             if (mode=="new" && !props.optBoolean("canCreate") || mode=="edit" && !props.optBoolean("canEdit")) return null

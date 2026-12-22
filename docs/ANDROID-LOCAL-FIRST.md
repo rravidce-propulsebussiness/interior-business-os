@@ -396,3 +396,9 @@ The four summary and item downloads use the website CSV encoder. Android uses it
 The bundled editor recognizes the project shortcut and the new form's source link. Both require creation rights and a matching choice from the saved workspace. The editor uses its own route to prefill the form. After a successful phone save it replaces the creation route with the saved cutlist key. Recovery reads the scoped phone queue and validates the document. A missing draft shows a recovery error and no creation form.
 
 Packaged browser scenarios cover both source formats, Back and Forward, and a missing queue record using synthetic data. These scenarios exercise the JavaScript bridge with a test store. Physical process termination, conflict reconciliation and low-storage recovery still require separate evidence.
+
+## Pending construction BOQs
+
+The native document lookup now checks pending phone creations when the requested ID has no downloaded BOQ. It requires the current owner and menu, a valid BOQ grant, creation permission, one pending row, an eligible project and a matching quotation revision. Editing still needs edit permission. Existing server IDs, held recovery rows and uncertain sends cannot substitute for a missing downloaded record. Opening a BOQ by ID rechecks the data even if its module version is unchanged.
+
+The bundled wizard waits for the phone queue and uses its own route. It blocks creation when the requested project already has pending work instead of selecting a different site. New, detail and edit navigation use the bundled router. Final issuance and reconciliation still require the server.

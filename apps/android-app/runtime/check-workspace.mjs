@@ -441,6 +441,36 @@ for (const from of ['2026-12-10', '2026-11-01']) {
     data[base + '/finance?tab=gst'];
 }
 data[base + '/marketplace?q=birch'] = data[base + '/marketplace'];
+const boq = data[base + '/execution/boq'];
+const projectId = '10000000-0000-4000-8000-000000000011';
+const otherProject = '10000000-0000-4000-8000-000000000012';
+const revision = '10000000-0000-4000-8000-000000000013';
+const draftKey = '10000000-0000-4000-8000-000000000014';
+const eligible = [projectId, otherProject].map((id, i) => ({
+  id,
+  name: 'Villa ' + i,
+  code: 'V' + i,
+}));
+Object.assign(boq.props, {
+  canCreate: true,
+  canEdit: true,
+  projects: eligible,
+  newProjects: eligible,
+  quotes: [
+    {
+      id: revision,
+      projectId,
+      label: 'Final villa',
+      isFinal: true,
+      lines: [],
+      schedule: null,
+    },
+  ],
+});
+const savedBoqUrl = base + '/execution/boq?open=' + draftKey;
+const duplicateUrl = base + '/execution/boq/new?project=' + projectId;
+data[savedBoqUrl] = boq;
+data[duplicateUrl] = boq;
 const interior = data[base + '/execution/interior'];
 const handoffs = [
   ['/execution/cutlist?project=', customerId, 'Kitchen'],
@@ -517,6 +547,37 @@ try {
     await page.goto(base);
     page.setDefaultTimeout(2500);
     for (const [name, [path]] of Object.entries(fixtures)) {
+      if (name === 'boq') {
+        await page.evaluate(
+          (row) => {
+            window.BusinessEditorStore = {
+              postMessage(raw) {
+                const request = JSON.parse(raw);
+                const data = JSON.stringify({
+                  id: request.id,
+                  ok: true,
+                  version: 1,
+                  generation: 'boq',
+                  rows: [row],
+                });
+                queueMicrotask(() => this.onmessage({ data }));
+              },
+            };
+          },
+          {
+            key: draftKey,
+            kind: 'boq',
+            state: 'pending',
+            label: 'Pending G+1',
+            input: {
+              projectId,
+              quotationRevisionId: revision,
+              items: [],
+              title: 'Pending G+1',
+            },
+          },
+        );
+      }
       if (path)
         await page.evaluate((url) => {
           const a = document.createElement('a');
@@ -675,6 +736,36 @@ try {
             .inputValue(),
           'birch',
         );
+      }
+      if (name === 'boq') {
+        for (const href of [savedBoqUrl, duplicateUrl]) {
+          await page.evaluate((href) => {
+            const a = document.createElement('a');
+            a.href = href;
+            document.body.append(a);
+            a.click();
+            a.remove();
+          }, href);
+          await page.waitForURL(href);
+          if (href === savedBoqUrl) {
+            assert.equal(
+              await page.locator('.boq-view-title:visible').innerText(),
+              'Pending G+1',
+            );
+          } else {
+            await page
+              .getByText(
+                'This project is unavailable for a new BOQ. Check saved BOQs and pending changes.',
+              )
+              .waitFor();
+            assert.equal(
+              await page.locator('#boq-create-project:visible').count(),
+              0,
+            );
+          }
+          await page.goBack();
+          await page.waitForURL(base + path);
+        }
       }
       if (name === 'cutlist') {
         await page.evaluate(() => {

@@ -214,6 +214,7 @@ const overrideKey = (
 ) => `${line.section}|${line.kind}|${output.name}|${output.unit}`.slice(0, 300);
 
 type WorkspaceProps = {
+  bundledUrl?: string;
   documents: Document[];
   projects: Project[];
   quotes: Quote[];
@@ -234,22 +235,34 @@ type WorkspaceProps = {
 // Android can serve the saved register at an editor URL. Read the URL after
 // hydration and overlay pending measurements before mounting the wizard.
 export function BoqWorkspace(props: WorkspaceProps) {
-  const [phone, setPhone] = useState<{ rows: PhoneRow[]; url: URL } | null>(
-    null,
-  );
+  const { bundledUrl } = props;
+  const [phone, setPhone] = useState<{
+    rows: PhoneRow[];
+    url: URL;
+    failed?: boolean;
+  } | null>(null);
   useEffect(() => {
     if (!hasPhone()) return;
     let live = true;
-    const url = new URL(window.location.href);
+    const url = new URL(bundledUrl ?? window.location.href);
     void phoneRows()
-      .catch(() => [])
       .then((rows) => {
         if (live) setPhone({ rows, url });
+      })
+      .catch(() => {
+        if (live) setPhone({ rows: [], url, failed: true });
       });
     return () => {
       live = false;
     };
-  }, []);
+  }, [bundledUrl]);
+  if (bundledUrl && (!hasPhone() || phone?.failed))
+    return (
+      <p role="alert">
+        Saved BOQs could not be checked. Reopen the workspace before editing.
+      </p>
+    );
+  if (bundledUrl && !phone) return <p role="status">Opening saved BOQs…</p>;
   if (!phone) return <BoqEditor {...props} />;
   const { url, rows } = phone;
   const requested = url.searchParams.get('open') ?? props.initialOpenId;
@@ -267,6 +280,20 @@ export function BoqWorkspace(props: WorkspaceProps) {
       row.state !== 'done' &&
       props.projects.some((p) => p.id === row.input.projectId),
   );
+  const available = props.newProjects.filter(
+    (p) => !pending.some((r) => r.input.projectId === p.id),
+  );
+  if (
+    bundledUrl &&
+    mode === 'new' &&
+    (!props.canCreate || (project && !available.some((p) => p.id === project)))
+  )
+    return (
+      <p role="alert">
+        This project is unavailable for a new BOQ. Check saved BOQs and pending
+        changes.
+      </p>
+    );
   const local: Document[] = pending.map(({ key, input, label }) => ({
     id: key,
     title: label,
@@ -282,7 +309,13 @@ export function BoqWorkspace(props: WorkspaceProps) {
     ...local,
     ...props.documents.filter((d) => !local.some((l) => l.id === d.id)),
   ];
-  if (open && !documents.some((d) => d.id === open))
+  if (
+    open &&
+    !documents.some(
+      (d) =>
+        d.id === open && (!bundledUrl || !project || d.project_id === project),
+    )
+  )
     return (
       <main className="erp-page">
         <p>This BOQ has not downloaded. Reconnect to open it.</p>
@@ -294,9 +327,7 @@ export function BoqWorkspace(props: WorkspaceProps) {
       key="phone"
       {...props}
       documents={documents}
-      newProjects={props.newProjects.filter(
-        (p) => !local.some((l) => l.project_id === p.id),
-      )}
+      newProjects={available}
       initialOpenId={open}
       initialProjectId={project}
       initialMode={
@@ -310,6 +341,7 @@ export function BoqWorkspace(props: WorkspaceProps) {
   );
 }
 function BoqEditor({
+  bundledUrl,
   documents,
   projects,
   quotes,
@@ -492,7 +524,13 @@ function BoqEditor({
   const router = useRouter();
   const localIds = useRef(new Set<string>());
   function navigate(url: string) {
-    if (phoneOffline()) window.history.replaceState(null, '', url);
+    if (bundledUrl) {
+      if (
+        location.href === bundledUrl &&
+        new URL(url, bundledUrl).href !== bundledUrl
+      )
+        router.replace(url);
+    } else if (phoneOffline()) window.history.replaceState(null, '', url);
     else router.replace(url);
   }
   async function persistBoq(input: Record<string, unknown>) {
@@ -862,7 +900,8 @@ function BoqEditor({
       return;
     }
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- The offline WebView must request the saved HTML document.
-    if (phoneOffline()) window.location.href = '/dashboard/execution/boq/new';
+    if (!bundledUrl && phoneOffline())
+      window.location.href = '/dashboard/execution/boq/new';
     else router.push('/dashboard/execution/boq/new');
   }
   function openDocument(document: Document, mode: 'view' | 'edit' = 'view') {
