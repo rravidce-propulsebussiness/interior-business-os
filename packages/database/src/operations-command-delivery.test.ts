@@ -62,3 +62,36 @@ it('holds a missing canonical receipt even when the transport reports no error',
     code: 'INTERNAL_ERROR',
   });
 });
+
+it('reads task-note eligibility through the narrow authenticated task RPC', async () => {
+  const data = { id, organization_id: organizationId, can_submit: false };
+  rpc.mockResolvedValue({ data, error: null });
+  expect(await repository.taskNote(id)).toEqual(data);
+  expect(rpc).toHaveBeenCalledExactlyOnceWith('operations_task_note_read', {
+    p_organization_id: organizationId,
+    p_task_id: id,
+  });
+});
+
+it('never interpolates an invalid task ID into the eligibility read', async () => {
+  await expect(repository.taskNote('../foreign')).rejects.toThrow();
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+it('delivers a note through the existing task transaction with original text and exact base version', async () => {
+  rpc.mockResolvedValue({ data: id, error: null });
+  expect(
+    await repository.command({
+      action: 'site_note',
+      input: { id, version: 7, note: '  Checked at site.  ' },
+    }),
+  ).toEqual({
+    id,
+    entity: 'project_tasks',
+  });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith('operations_task', {
+    p_organization_id: organizationId,
+    p_operation: 'note',
+    p_input: { id, version: 7, note: '  Checked at site.  ' },
+  });
+});

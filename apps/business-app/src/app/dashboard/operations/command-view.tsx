@@ -4,7 +4,7 @@ import { record, records, text } from '../execution/presentation';
 import { Panel, PremiumIcon } from '../premium-page';
 import { OperationForm } from './command-form';
 import { OperationsHeader } from './view-header';
-import type { MilestoneCommandAccess } from './milestone-command-types';
+import type { OperationCommandAccess } from './operation-draft-codecs';
 
 /** The website and packaged workspace render the same command content. */
 export function OperationCommandView({
@@ -18,17 +18,34 @@ export function OperationCommandView({
   initial: Record<string, unknown>;
   choices?: Record<string, { id: string; label: string }[]>;
   project?: string | undefined;
-  access?: MilestoneCommandAccess | undefined;
+  access?: OperationCommandAccess | undefined;
 }) {
   const definition = operationDefinitions[action];
   if (!definition || (access && access.permissions?.view !== true))
     return (
       <p role="status">This operation is not available with current access.</p>
     );
+  const parent =
+    action === 'milestone_progress'
+      ? {
+          label: 'Project milestones',
+          href: '/dashboard/operations/project_milestones',
+        }
+      : action === 'site_note'
+        ? {
+            label: 'Project tasks',
+            href: '/dashboard/operations/project_tasks',
+          }
+        : { label: 'Project execution', href: '/dashboard/operations' };
+  const parentLink = {
+    ...parent,
+    href: parent.href + (project ? `?project=${project}` : ''),
+  };
   return (
     <section className="bos-stack" data-operation-command={action}>
       <OperationsHeader
         project={project}
+        parent={parentLink}
         icon={
           definition.fields.some((field) => field.key === 'id')
             ? 'settings'
@@ -37,12 +54,9 @@ export function OperationCommandView({
         title={definition.label}
         description="Fields marked * are required."
         actions={
-          <Link
-            className="bos-btn bos-btn-secondary"
-            href={`/dashboard/operations${project ? `?project=${project}` : ''}`}
-          >
+          <Link className="bos-btn bos-btn-secondary" href={parentLink.href}>
             <PremiumIcon name="back" size={16} />
-            Project execution
+            {parent.label}
           </Link>
         }
       />

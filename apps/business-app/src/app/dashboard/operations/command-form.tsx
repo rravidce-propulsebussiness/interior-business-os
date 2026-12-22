@@ -8,10 +8,12 @@ import {
 } from '@business-os/core/operations-command';
 import { queueOperation, offlineOperations } from '../../../lib/mobile-form';
 import { operationCommand, operationChoices } from './actions';
-import type { MilestoneCommandAccess } from './milestone-command-types';
-import { milestoneDraftForm } from './milestone-draft-form';
-import { useMilestoneDraft } from './use-milestone-draft';
-import { MilestoneDraftControls } from './milestone-draft-controls';
+import {
+  operationDraftCodec,
+  type OperationCommandAccess,
+} from './operation-draft-codecs';
+import { useOperationDraft } from './use-operation-draft';
+import { OperationDraftControls } from './operation-draft-controls';
 type Choices = Record<string, { id: string; label: string }[]>;
 type Value = Record<string, unknown>;
 function Reference({
@@ -303,7 +305,7 @@ export function OperationForm({
   initial?: Value;
   choices?: Choices;
   project?: string | undefined;
-  access?: MilestoneCommandAccess | undefined;
+  access?: OperationCommandAccess | undefined;
 }) {
   const definition = operationDefinitions[action]!,
     router = useRouter();
@@ -318,17 +320,18 @@ export function OperationForm({
     [pending, start] = useTransition(),
     [message, setMessage] = useState(''),
     [retryKey, setRetryKey] = useState<string | null>(null);
-  const draft = useMilestoneDraft({
-    enabled: action === 'milestone_progress',
+  const codec = operationDraftCodec(action);
+  const draft = useOperationDraft({
+    action,
     access,
     initial,
-    form: milestoneDraftForm(value),
+    form: codec?.form(value) ?? {},
     restore: (form) => setValue((current) => ({ ...current, ...form })),
   });
   const localBlocked =
     draft.local && (!draft.ready || draft.blocked || pending);
   const permissionBlocked =
-    action === 'milestone_progress' && access?.permissions.submit === false;
+    codec !== null && access?.permissions.submit === false;
   return (
     <form
       className="grid max-w-3xl gap-4 rounded border p-4 sm:grid-cols-2"
@@ -387,9 +390,7 @@ export function OperationForm({
       <Fields
         fields={definition.fields}
         disabled={permissionBlocked || localBlocked}
-        limits={
-          draft.local ? { completion_percentage: 26, reason: 10000 } : undefined
-        }
+        limits={draft.local ? codec?.limits : undefined}
         choices={
           value.project_id && value.project_id !== project
             ? { projects: choices.projects ?? [] }
@@ -412,11 +413,11 @@ export function OperationForm({
           {draft.local
             ? draft.message
             : permissionBlocked
-              ? 'Current access allows viewing this milestone only.'
+              ? `Current access allows viewing this ${codec?.sourceLabel ?? 'record'} only.`
               : message}
         </p>
       </div>
-      <MilestoneDraftControls draft={draft} />
+      <OperationDraftControls draft={draft} />
     </form>
   );
 }

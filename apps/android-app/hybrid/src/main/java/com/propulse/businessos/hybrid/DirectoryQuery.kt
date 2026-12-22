@@ -28,8 +28,8 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
         }
 
         fun index(module:String,path:List<String>,rows:JSONArray):JSONArray? {
-            if(module==OperationWorkspaces.ENTITY && path==listOf("options","props","records"))
-                return runCatching {OperationWorkspaces.inventory(rows)}.getOrNull()
+            if(module in OperationWorkspaces.entities && path==listOf("options","props","records"))
+                return runCatching {OperationWorkspaces.inventory(rows,module)}.getOrNull()
             val keys=when {
                 module=="leads" && path==listOf("options","props","rows") ->
                     fields.values+search+listOf("id","createdAt","updatedAt","nextFollowUpAt","budgetMax","budgetMin")

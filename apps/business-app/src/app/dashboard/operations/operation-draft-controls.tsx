@@ -1,47 +1,50 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { decodeMilestoneDraft } from './milestone-draft-form';
-import type { useMilestoneDraft } from './use-milestone-draft';
+import type { OperationDraftCodec } from './operation-draft-codecs';
+import type { useOperationDraft } from './use-operation-draft';
 
-type Draft = ReturnType<typeof useMilestoneDraft>;
+type Draft = ReturnType<typeof useOperationDraft>;
 type Copy = Awaited<ReturnType<Draft['history']>>['items'][number];
 
-function EarlierValues({ values }: { values: Record<string, unknown> }) {
-  const form = decodeMilestoneDraft(values.form);
+function EarlierValues({
+  values,
+  codec,
+}: {
+  values: Record<string, unknown>;
+  codec: OperationDraftCodec;
+}) {
+  const form = codec.decode(values.form);
   return (
     <dl className="bos-facts">
-      <div>
-        <dt>Status</dt>
-        <dd>{form.status.replaceAll('_', ' ') || 'Empty'}</dd>
-      </div>
-      <div>
-        <dt>Progress %</dt>
-        <dd>{form.completion_percentage || 'Empty'}</dd>
-      </div>
-      <div>
-        <dt>Block reason</dt>
-        <dd className="whitespace-pre-wrap break-words">
-          {form.reason || 'Empty'}
-        </dd>
-      </div>
+      {codec.fields.map((field) => (
+        <div key={field.key}>
+          <dt>{field.label}</dt>
+          <dd className="whitespace-pre-wrap break-words">
+            {(field.humanize
+              ? form[field.key]?.replaceAll('_', ' ')
+              : form[field.key]) || 'Empty'}
+          </dd>
+        </div>
+      ))}
     </dl>
   );
 }
 
 /** A confirmed copy is retained before an explicit new update is started. */
-export function MilestoneDraftControls({ draft }: { draft: Draft }) {
+export function OperationDraftControls({ draft }: { draft: Draft }) {
   const [copies, setCopies] = useState<Copy[]>([]);
   const [next, setNext] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [message, setMessage] = useState('');
   const [pending, start] = useTransition();
-  if (!draft.local) return null;
+  const codec = draft.codec;
+  if (!draft.local || !codec) return null;
   const load = (cursor = '') =>
     start(async () => {
       try {
         const page = await draft.history(cursor);
-        page.items.forEach((copy) => decodeMilestoneDraft(copy.values.form));
+        page.items.forEach((copy) => codec.decode(copy.values.form));
         setCopies((current) =>
           cursor ? [...current, ...page.items] : page.items,
         );
@@ -57,7 +60,10 @@ export function MilestoneDraftControls({ draft }: { draft: Draft }) {
       }
     });
   return (
-    <div className="col-span-full space-y-3" data-milestone-draft-review>
+    <div
+      className="col-span-full space-y-3"
+      data-operation-draft-review={codec.action}
+    >
       {draft.canStartCurrent && (
         <button
           type="button"
@@ -75,13 +81,13 @@ export function MilestoneDraftControls({ draft }: { draft: Draft }) {
                 setMessage(
                   error instanceof Error
                     ? error.message
-                    : 'The current milestone could not be opened.',
+                    : `The current ${codec.sourceLabel} could not be opened.`,
                 );
               }
             })
           }
         >
-          {pending ? 'Starting…' : 'Start from current milestone'}
+          {pending ? 'Starting…' : codec.startLabel}
         </button>
       )}
       <details>
@@ -103,10 +109,12 @@ export function MilestoneDraftControls({ draft }: { draft: Draft }) {
           {copies.map((copy) => (
             <article
               key={copy.id}
-              aria-label={'Saved milestone version ' + copy.version}
+              aria-label={codec.savedLabel + ' version ' + copy.version}
             >
-              <h3>Saved milestone · Version {copy.version}</h3>
-              <EarlierValues values={copy.values} />
+              <h3>
+                {codec.savedLabel} · Version {copy.version}
+              </h3>
+              <EarlierValues values={copy.values} codec={codec} />
             </article>
           ))}
           {loaded && next && (

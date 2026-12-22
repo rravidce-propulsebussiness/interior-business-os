@@ -1152,7 +1152,7 @@ class MainActivity : ComponentActivity() {
                     (denied==null || denied==current || denied=="projects" && current?.startsWith(ProjectWorkspaces.PREFIX)==true ||
                         denied=="leads" && current?.startsWith(LeadWorkspaces.PREFIX)==true ||
                         denied=="quotations" && current?.startsWith(QuotationWorkspaces.PREFIX)==true ||
-                        denied==OperationWorkspaces.ENTITY && current?.startsWith(OperationWorkspaces.PREFIX)==true)){
+                        current!=null && OperationWorkspaces.forModule(current)?.entity==denied)){
                     web.evaluateJavascript("window.dispatchEvent(new Event('business-access-revoked'))",null)
                 }
             }

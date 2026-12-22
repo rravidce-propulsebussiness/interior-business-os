@@ -52,4 +52,48 @@ class OperationCommandsTest {
         val damaged=entry();damaged.getJSONObject("body").getJSONObject("fields").put("payload","interrupted")
         assertTrue(OperationCommands.legacy(JSONObject().put("key",damaged),owner,id))
     }
+    @Test fun noteProjectionPreservesRawWhitespaceButHoldsBlankOversizedAndUnknownFields() {
+        fun note(text:String)=JSONObject().put("form",JSONObject().put("note",text))
+        val raw="  Site delivery confirmed.\n"
+        val command=OperationCommands.derive(id,3,note(raw),OperationWorkspaces.NOTE)
+        assertEquals(raw,command.getJSONObject("input").getString("note"));assertTrue(OperationCommands.valid(command))
+        for(text in listOf("","  \n\t")) {
+            OperationCommands.validateValues(note(text),OperationWorkspaces.NOTE)
+            assertThrows(IllegalArgumentException::class.java) {OperationCommands.derive(id,3,note(text),OperationWorkspaces.NOTE)}
+        }
+        val large=note("界".repeat(6000));OperationCommands.validateValues(large,OperationWorkspaces.NOTE)
+        assertThrows(IllegalArgumentException::class.java) {OperationCommands.derive(id,3,large,OperationWorkspaces.NOTE)}
+        assertEquals(6000,large.getJSONObject("form").getString("note").length)
+        assertTrue(OperationCommands.valid(OperationCommands.derive(id,3,note("x".repeat(10000)),OperationWorkspaces.NOTE)))
+        assertThrows(IllegalArgumentException::class.java) {OperationCommands.validateValues(note("x".repeat(10001)),OperationWorkspaces.NOTE)}
+        assertThrows(IllegalArgumentException::class.java) {OperationCommands.validateValues(note(raw).apply {getJSONObject("form").put("id",other)},OperationWorkspaces.NOTE)}
+        assertFalse(OperationCommands.valid(JSONObject(command.toString()).apply {getJSONObject("input").put("project_id",other)}))
+        assertFalse(OperationCommands.valid(JSONObject(command.toString()).put("action","dependency_add")))
+        assertFalse(OperationCommands.valid(JSONObject(command.toString()).apply {getJSONObject("input").put("version","3")}))
+        assertTrue(OperationCommands.valid(OperationCommands.derive(id,OperationWorkspaces.MAX_VERSION,note(raw),OperationWorkspaces.NOTE)))
+        assertThrows(IllegalArgumentException::class.java) {OperationCommands.derive(id,OperationWorkspaces.MAX_VERSION+1,note(raw),OperationWorkspaces.NOTE)}
+    }
+    @Test fun legacyTaskPayloadAndFixedGenericTaskActionsHoldExactOwnerTargetWithoutBlockingOtherEntities() {
+        val owner="$id:$other"
+        fun entry(kind:String,target:String=id,scope:String=owner):JSONObject {
+            val input=JSONObject().put("id",target).put("version",3)
+            val payload=if(kind=="cmd_task")input.put("kind","task") else JSONObject().put("action",kind.removePrefix("cmd_op_")).put("input",input)
+            return JSONObject().put("body",JSONObject().put("scope",scope).put("kind",kind).put("fields",JSONObject().put("payload",payload.toString())))
+        }
+        for(kind in listOf("cmd_task","cmd_op_site_note","cmd_op_save_project_tasks","cmd_op_dependency_add","cmd_op_dependency_remove")) {
+            val row=entry(kind).put("error","Delivery unconfirmed")
+            assertTrue(OperationCommands.legacy(JSONObject().put("row",row),owner,id,OperationWorkspaces.NOTE))
+            assertFalse(OperationCommands.legacy(JSONObject().put("row",entry(kind,other)),owner,id,OperationWorkspaces.NOTE))
+            assertFalse(OperationCommands.legacy(JSONObject().put("row",entry(kind,scope="$other:$id")),owner,id,OperationWorkspaces.NOTE))
+            assertFalse(OperationCommands.legacy(JSONObject().put("row",row),owner,id,OperationWorkspaces.ACTION))
+            row.getJSONObject("body").getJSONObject("fields").put("payload","interrupted")
+            assertTrue(OperationCommands.legacy(JSONObject().put("row",row),owner,id,OperationWorkspaces.NOTE))
+        }
+        assertFalse(OperationCommands.legacy(JSONObject().put("row",entry("cmd_op_milestone_progress")),owner,id,OperationWorkspaces.NOTE))
+        val creation=entry("cmd_op_save_project_tasks").apply {getJSONObject("body").getJSONObject("fields").put("payload",JSONObject().put("action","save_project_tasks").put("input",JSONObject().put("project_id",other)).toString())}
+        assertFalse(OperationCommands.legacy(JSONObject().put("row",creation),owner,id,OperationWorkspaces.NOTE))
+        val dependency=entry("cmd_op_dependency_add",other)
+        dependency.getJSONObject("body").getJSONObject("fields").put("payload",JSONObject().put("action","dependency_add").put("input",JSONObject().put("id",other).put("predecessor_id",id)).toString())
+        assertFalse(OperationCommands.legacy(JSONObject().put("row",dependency),owner,id,OperationWorkspaces.NOTE))
+    }
 }

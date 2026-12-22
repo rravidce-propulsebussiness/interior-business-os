@@ -88,8 +88,8 @@ internal object ModuleRecords {
                         removed.remove(entry)
                         if(directory!=null) {
                             val reusable=saved.index?.takeIf {
-                                module!=OperationWorkspaces.ENTITY || fullPath!=listOf("options","props","records") ||
-                                    runCatching {OperationWorkspaces.index(it)}.isSuccess
+                                module !in OperationWorkspaces.entities || fullPath!=listOf("options","props","records") ||
+                                    runCatching {OperationWorkspaces.index(it,module)}.isSuccess
                             }
                             val position=reusable?:run {
                                 val row=JSONObject(String(load(local),Charsets.UTF_8))

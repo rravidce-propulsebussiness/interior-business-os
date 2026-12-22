@@ -127,7 +127,7 @@ async function load(
       requested,
     );
   const operation =
-    /^operation-workspaces:(milestone_progress):([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})$/.exec(
+    /^operation-workspaces:(milestone_progress|site_note):([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})$/.exec(
       requested,
     );
   const name = (
@@ -168,12 +168,22 @@ async function load(
     if (request.headers.get('X-Workspace-Scope') !== mobileScope)
       return deny(403);
     const navigation = ownerWorkspaceNavigation(context);
-    const currentHref = routes[name];
+    const currentHref = operation
+      ? `/dashboard/operations/command/${operation[1]}`
+      : routes[name];
+    const operationRegisterHref = operation
+      ? `/dashboard/operations/${operation[1] === 'site_note' ? 'project_tasks' : 'project_milestones'}`
+      : null;
     if (
       !navigation.some(
         (item) =>
           (currentHref === '/dashboard/projects' &&
             item.href === '/dashboard/site-projects') ||
+          (operationRegisterHref !== null &&
+            (item.href === operationRegisterHref ||
+              item.children?.some(
+                (child) => child.href === operationRegisterHref,
+              ))) ||
           (currentHref.startsWith('/dashboard/operations/') &&
             (item.href === '/dashboard/projects' ||
               item.children?.some(

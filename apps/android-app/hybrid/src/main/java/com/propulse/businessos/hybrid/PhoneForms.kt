@@ -75,8 +75,8 @@ internal object PhoneForms {
             val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
             val menu=requireNotNull(prefs.getString("menu",null))
             val kind=request.getString("kind")
-            require(!ModuleRuntime.enabled(c) || kind !in setOf("cmd_op_milestone_progress","cmd_op_save_project_milestones")) {
-                "Use the current milestone form and its dedicated phone save controls. Earlier commands remain saved."
+            require(!ModuleRuntime.enabled(c) || kind !in setOf("cmd_op_milestone_progress","cmd_op_save_project_milestones","cmd_op_site_note")) {
+                "Use the current operation form and its dedicated phone save controls. Earlier commands remain saved."
             }
             require(kind=="cmd_quote" || raw.length<=64000)
             fun authorized()=scope==ChatFiles.scope(c) && prefs.getString("menu",null)==menu &&

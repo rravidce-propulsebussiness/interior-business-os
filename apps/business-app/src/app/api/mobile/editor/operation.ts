@@ -1,4 +1,11 @@
+import { z } from 'zod';
 import { milestoneProgressCommandSchema } from '../../../dashboard/operations/milestone-command';
+import { siteNoteCommandSchema } from '../../../dashboard/operations/site-note-command';
+
+const commandSchema = z.discriminatedUnion('action', [
+  milestoneProgressCommandSchema,
+  siteNoteCommandSchema,
+]);
 
 function reply(body: unknown, status: number) {
   return Response.json(body, {
@@ -13,25 +20,28 @@ const uncertain = () =>
   reply(
     {
       ok: false,
-      message: 'Save unconfirmed. Check the milestone before resubmitting.',
+      message: 'Save unconfirmed. Check the source record before resubmitting.',
     },
     503,
   );
 
-/** A fixed adapter for the independently saved milestone form. The outer
+/** Fixed adapters for the independently saved milestone and task-note forms. The outer
  * editor route authenticates the owner and origin. No arbitrary operation or
  * caller-provided optimistic result can become an acknowledgement. */
 export async function deliverOperation(input: unknown) {
-  const parsed = milestoneProgressCommandSchema.safeParse(input);
+  const parsed = commandSchema.safeParse(input);
   if (!parsed.success)
     return reply(
-      { ok: false, message: 'Review the saved milestone progress.' },
+      { ok: false, message: 'Review the saved operation form.' },
       422,
     );
   try {
-    const { saveMilestoneProgress } =
+    const { saveMilestoneProgress, saveSiteNote } =
       await import('../../../dashboard/operations/actions');
-    const result = await saveMilestoneProgress(parsed.data);
+    const isMilestone = parsed.data.action === 'milestone_progress';
+    const result = isMilestone
+      ? await saveMilestoneProgress(parsed.data)
+      : await saveSiteNote(parsed.data);
     if (!result || typeof result !== 'object') return uncertain();
     if (result.ok === false) {
       const status =
@@ -44,7 +54,7 @@ export async function deliverOperation(input: unknown) {
           message:
             typeof result.message === 'string'
               ? result.message.slice(0, 500)
-              : 'Review the saved milestone before trying again.',
+              : 'Review the saved operation before trying again.',
         },
         status,
       );
@@ -52,7 +62,8 @@ export async function deliverOperation(input: unknown) {
     if (
       result.ok !== true ||
       result.id !== parsed.data.input.id ||
-      result.entity !== 'project_milestones' ||
+      result.entity !==
+        (isMilestone ? 'project_milestones' : 'project_tasks') ||
       result.version !== parsed.data.input.version + 1
     )
       return uncertain();

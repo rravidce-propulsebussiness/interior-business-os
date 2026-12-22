@@ -54,8 +54,8 @@ internal object EditorAccess {
                     LeadWorkspaces.permits(data,Uri.parse("/dashboard/crm/leads/$lead"),owner)) &&
                 (!name.startsWith(QuotationWorkspaces.PREFIX) || revision!=null && quotationMember(revision) &&
                     QuotationWorkspaces.permits(data,Uri.parse("/dashboard/quotations/$revision/studio"),owner)) &&
-                (!name.startsWith(OperationWorkspaces.PREFIX) || operation!=null &&
-                    OperationWorkspaces.permits(data,Uri.parse("${OperationWorkspaces.PATH}?id=$operation"),owner) &&
+                (!name.startsWith(OperationWorkspaces.ROOT_PREFIX) || operation!=null &&
+                    OperationWorkspaces.permits(data,Uri.parse("${requireNotNull(OperationWorkspaces.forModule(name)).path}?id=$operation"),owner) &&
                     operationMember(operation,data.getJSONObject("operationAccess")))
         }
 
@@ -100,7 +100,7 @@ internal object EditorAccess {
                         QuotationEdits.allowed(module(QuotationWorkspaces.PREFIX+id),owner,id,input.optLong("version"),now,false,false) &&
                         QuotationCommands.allowed(kind,module(QuotationWorkspaces.PREFIX+id).getJSONObject("quotationAccess").optJSONObject("quotationActions")?:JSONObject())
                 }
-                "operation" -> OperationCommands.valid(input) && grant(OperationWorkspaces.PREFIX+input.getJSONObject("input").getString("id"))
+                "operation" -> OperationCommands.valid(input) && grant(OperationWorkspaces.definition(input.getString("action")).name(input.getJSONObject("input").getString("id")))
                 "boq" -> permitted("boq","/dashboard/execution/boq")
                 "cutlist","defaults" -> permitted("cutlist","/dashboard/execution/interior") ||
                     (!bundled && hosted("/dashboard/execution/cutlist"))
@@ -123,7 +123,7 @@ internal object EditorAccess {
                 "media" -> line(input.optString("connectionId"))
                 "record" -> when(input.optString("section")) {
                     "lead" -> permitted("leads","/dashboard/crm/leads")
-                    "operations" -> (!bundled || input.optJSONObject("values")?.optString("action") !in setOf(OperationWorkspaces.ACTION,"save_project_milestones")) &&
+                    "operations" -> (!bundled || input.optJSONObject("values")?.optString("action") !in setOf(OperationWorkspaces.ACTION,OperationWorkspaces.NOTE,"save_project_milestones")) &&
                         permitted("operations","/dashboard/operations")
                     "branding" -> permitted("settings","/dashboard/settings")
                     "proof" -> permitted("payments","/dashboard/finance")

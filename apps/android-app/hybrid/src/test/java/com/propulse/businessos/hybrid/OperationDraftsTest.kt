@@ -200,4 +200,18 @@ class OperationDraftsTest {
             assertEquals(values().toString(),OperationDrafts.archived(owner,menu,id,retained.getString("fingerprint"),retained).getJSONObject("values").toString())
         }
     }
+    @Test fun earlierMilestoneSourceAndQueueMarkersRemainCompatibleAtTheSameStorageKey() {
+        val pending=submitted()
+        val data=copy(pending.data).apply {remove("sourceEntity")}
+        val queue=copy(pending.queue).apply {getJSONArray("rows").getJSONObject(0).getJSONObject("operationDraft").apply {remove("action");remove("sourceEntity")}}
+        assertEquals(storage,OperationDrafts.key(owner,menu,id))
+        assertEquals(data.toString(),OperationDrafts.document(owner,menu,id,data).toString())
+        val sending=OperationDrafts.claim(data,queue,operation,ticket,grant())
+        assertTrue(sending.claimed)
+        val done=OperationDrafts.resolve(sending.data,sending.queue,operation,ticket,receipt())
+        assertTrue(done.acknowledged);assertEquals(values().toString(),done.data.getJSONObject("slot").getJSONObject("values").toString())
+        val next=OperationDrafts.restart(storage,4,done.data,grant(4),token(done.data,4),other,values())
+        val archive=requireNotNull(next.archive).apply {remove("sourceEntity")}
+        assertEquals(values().toString(),OperationDrafts.archived(owner,menu,id,archive.getString("fingerprint"),archive).getJSONObject("values").toString())
+    }
 }

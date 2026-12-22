@@ -36,6 +36,8 @@ export async function loadRegister(
             milestoneProgress: canUseOperations(fresh, 'milestone.manage'),
           },
         }
-      : {}),
+      : entity === 'project_tasks'
+        ? { actions: { siteNote: canUseOperations(fresh, 'task.manage') } }
+        : {}),
   };
 }

@@ -48,9 +48,9 @@ internal object EditorStore {
                 val answer=when(command.getString("action")) {
                     "claim" -> OperationDrafts.claim(c,scope,menu,operation)
                     "resolve" -> OperationDrafts.resolve(c,scope,menu,operation,command.getString("claim"),command.getJSONObject("result"))
-                    else -> error("Unknown milestone command action")
+                    else -> error("Unknown operation command action")
                 }
-                if(answer.opt("acknowledged")==true)ModuleRuntime.operationChanged(c,scope,menu,answer.getString("sourceId"),answer.getString("projectId"))
+                if(answer.opt("acknowledged")==true)ModuleRuntime.operationChanged(c,scope,menu,answer.getString("sourceId"),answer.getString("projectId"),answer.getString("operation"))
                 result.put("operationCommand",answer)
             }else if(request.has("quotationDraft")) {
                 result.put("quotationDraft",QuotationDrafts.handle(c,scope,menu,page,request.getJSONObject("quotationDraft")))

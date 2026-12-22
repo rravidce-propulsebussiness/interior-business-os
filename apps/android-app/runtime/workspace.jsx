@@ -125,11 +125,18 @@ function Screen({
     );
   }
   if (name.startsWith('lead-workspaces:')) return <LeadDetailView {...p} />;
-  if (name.startsWith('operation-workspaces:milestone_progress:'))
+  if (
+    name.startsWith('operation-workspaces:milestone_progress:') ||
+    name.startsWith('operation-workspaces:site_note:')
+  )
     return (
       <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
         <OperationCommandView
-          action="milestone_progress"
+          action={
+            name.startsWith('operation-workspaces:site_note:')
+              ? 'site_note'
+              : 'milestone_progress'
+          }
           initial={p.initial}
           choices={p.choices}
           project={p.projectId}
@@ -189,6 +196,15 @@ function Screen({
                   href={`/dashboard/operations/command/milestone_progress?id=${p.row.id}&project=${p.row.project_id}`}
                 >
                   Update milestone
+                </Link>
+              </nav>
+            ) : name === 'project_tasks' && p.actions?.siteNote === true ? (
+              <nav className="bos-inline-actions" aria-label="Record actions">
+                <Link
+                  className="bos-btn bos-btn-secondary capitalize"
+                  href={`/dashboard/operations/command/site_note?id=${p.row.id}&project=${p.row.project_id}`}
+                >
+                  Add site note
                 </Link>
               </nav>
             ) : undefined

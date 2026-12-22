@@ -83,7 +83,14 @@ class ModuleRecordsTest {
     }
 
     @Test fun retainedMilestonesUpgradeOldMembershipIndexesOnceWithoutRewritingBodies() {
-        val module=OperationWorkspaces.ENTITY
+        retainedOperationIndexUpgrade(OperationWorkspaces.ACTION)
+    }
+    @Test fun retainedTasksUpgradeOldMembershipIndexesOnceWithoutRewritingBodies() {
+        retainedOperationIndexUpgrade(OperationWorkspaces.NOTE)
+    }
+    private fun retainedOperationIndexUpgrade(action:String) {
+        val type=OperationWorkspaces.definition(action)
+        val module=type.entity
         val storage="editor:user:company:menu:module:$module"
         val project="11111111-1111-4111-8111-111111111111"
         val milestones=JSONArray((1..2).map {
@@ -92,7 +99,7 @@ class ModuleRecordsTest {
         })
         fun ordering(order:JSONArray)=JSONArray().put(JSONObject().put("path",JSONArray(listOf("props","records"))).put("order",order))
         fun options(records:JSONArray)=JSONObject().put("module",module).put("props",JSONObject()
-            .put("entity",module).put("directoryComplete",true).put("actions",JSONObject().put("milestoneProgress",true)).put("records",records))
+            .put("entity",module).put("directoryComplete",true).put("actions",JSONObject().put(type.flag,true)).put("records",records))
         val original=JSONObject().put("mobileScope","user:company").put("version",version(20)).put("verified",100L).put("leaseMs",1000L)
             .put("options",options(milestones)).put("batches",ordering(JSONArray(listOf(version(21),version(22)))))
         val (envelope,bodies)=RecordStore.split(storage,original)

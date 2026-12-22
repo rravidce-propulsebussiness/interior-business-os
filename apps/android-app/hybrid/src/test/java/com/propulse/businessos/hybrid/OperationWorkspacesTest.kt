@@ -98,4 +98,67 @@ class OperationWorkspacesTest {
         assertFalse(policy(true).route(uri("id=$id&project=$other")))
         assertEquals(pending.toString(),OperationDrafts.merge(JSONArray().put(pending),JSONArray()){false}.getJSONObject(0).toString())
     }
+    private fun noteAccess(status:String="done",submit:Boolean=true)=access().put("action",OperationWorkspaces.NOTE).put("sourceEntity",OperationWorkspaces.TASKS)
+        .put("sourceStatus",status).put("permissions",JSONObject().put("view",true).put("submit",submit))
+    private fun noteHeader(status:String="done",submit:Boolean=true)=header().put("module","operation-workspaces:site_note:$id").put("operationAccess",noteAccess(status,submit))
+    private fun noteProps()=JSONObject().put("access",noteAccess()).put("details",JSONArray().put(JSONObject().put("id",id).put("data",noteAccess()
+        .put("initial",JSONObject().put("id",id).put("version",3).put("note","")).put("choices",JSONObject()))))
+    @Test fun siteNoteRoutesAndFlatGrantsCannotAliasMilestoneOrChangeSourceIdentity() {
+        val route=Uri.parse("/dashboard/operations/command/site_note?id=$id&project=$project")
+        assertEquals("operation-workspaces:site_note:$id",ModuleRuntime.module(route,true))
+        assertNotNull(OperationWorkspaces.select(noteProps(),route))
+        assertTrue(OperationWorkspaces.permits(noteHeader(),route,owner))
+        assertFalse(OperationWorkspaces.permits(noteHeader(),uri(),owner))
+        assertFalse(OperationWorkspaces.permits(header(),route,owner))
+        for(path in listOf("/dashboard/operations/command/site_note/","/dashboard/operations/command/%73ite_note","/dashboard/operations/command/site%5fnote")) {
+            val alias=Uri.parse("$path?id=$id")
+            assertNull(OperationWorkspaces.module(alias));assertTrue(OperationWorkspaces.routeFamily(alias))
+        }
+        for(query in listOf("id=$id&id=$other","id=$id&plan=$other","id=$id&predecessor=$other","id=$id&project=$project&project=$other","%69d=$id","id=%31${id.substring(1)}"))
+            assertNull(OperationWorkspaces.module(Uri.parse("/dashboard/operations/command/site_note?$query")))
+        fun reject(change:(JSONObject)->Unit) {val value=noteProps();change(value);assertNull(OperationWorkspaces.select(value,route))}
+        reject {it.getJSONObject("access").put("sourceEntity",OperationWorkspaces.ENTITY)}
+        reject {it.getJSONObject("access").put("sourceStatus","completed")}
+        reject {it.getJSONObject("access").getJSONObject("permissions").put("submit","true")}
+        reject {it.getJSONArray("details").getJSONObject(0).getJSONObject("data").getJSONObject("initial").put("version",4)}
+        reject {it.getJSONArray("details").getJSONObject(0).getJSONObject("data").getJSONObject("initial").put("note","Untrusted previous note")}
+        assertFalse(OperationWorkspaces.valid(noteHeader(),owner,id,start+OfflineGrant.DAY,OperationWorkspaces.NOTE))
+        assertFalse(OperationWorkspaces.valid(noteHeader(),"$other:${owner.substringAfter(':')}",id,start,OperationWorkspaces.NOTE))
+    }
+    @Test fun finalTasksRemainEligibleForNotesButClosedPlanAndRemovedMembershipCannotGrantSubmit() {
+        val props=JSONObject().put("entity",OperationWorkspaces.TASKS).put("directoryComplete",true)
+            .put("actions",JSONObject().put("siteNote",true)).put("records",JSONArray().put(row(status="done")).put(row(other,"cancelled")))
+        val detail=ModuleRuntime.registerPage(props,Uri.parse("/dashboard/operations/project_tasks/$id"))!!
+        assertTrue(detail.getJSONObject("actions").getBoolean("siteNote"))
+        assertEquals(listOf(id,other),OperationWorkspaces.pending(props.getJSONArray("records"),"",action=OperationWorkspaces.NOTE))
+        for(status in listOf("done","cancelled"))assertTrue(OperationDrafts.grant(noteHeader(status),owner,id,start,true,true,OperationWorkspaces.NOTE)!!.submit)
+        val closed=OperationDrafts.grant(noteHeader(submit=false),owner,id,start,true,true,OperationWorkspaces.NOTE)!!
+        assertEquals(3L,closed.version);assertFalse(closed.submit)
+        assertNull(OperationDrafts.grant(noteHeader(),owner,id,start,false,true,OperationWorkspaces.NOTE))
+        assertFalse(OperationDrafts.grant(noteHeader(),owner,id,start,true,false,OperationWorkspaces.NOTE)!!.submit)
+        props.getJSONObject("actions").put("siteNote","true")
+        assertFalse(OperationWorkspaces.canOpen(props,row(status="done"),OperationWorkspaces.NOTE))
+    }
+    @Test fun taskOnlyMenuAndTypedMembershipWorkWithoutBroadExecutionOrProjectNavigation() {
+        val route="/dashboard/operations/project_tasks"
+        val menu=JSONArray().put(JSONObject().put("href",route).put("children",JSONArray().put(JSONObject().put("href",route))))
+        assertEquals(setOf(OperationWorkspaces.TASKS),ModuleRuntime.available(menu))
+        assertEquals(setOf(OperationWorkspaces.ENTITY),ModuleRuntime.available(JSONArray().put(JSONObject().put("href","/dashboard/operations/project_milestones"))))
+        assertEquals("base:operation-sync",ModuleRuntime.operationCursor("base",OperationWorkspaces.ACTION))
+        assertEquals("base:operation-sync:site_note",ModuleRuntime.operationCursor("base",OperationWorkspaces.NOTE))
+        val props=JSONObject().put("entity",OperationWorkspaces.TASKS).put("directoryComplete",true)
+            .put("actions",JSONObject().put("siteNote",true)).put("records",JSONArray().put(row(status="done")))
+        val (sealed,_)=RecordStore.split("editor:scope:module:project_tasks",JSONObject().put("options",JSONObject().put("module",OperationWorkspaces.TASKS).put("props",props)))
+        val typedHeader=RecordStore.moduleHeader(sealed,false){error("Typed task membership must not open business bodies")}
+        assertTrue(typedHeader.getJSONObject("actions").getBoolean("siteNote"));assertTrue(typedHeader.getBoolean("directoryComplete"))
+        assertTrue(OperationWorkspaces.matches(typedHeader.getJSONArray("operationMembers").getJSONObject(0),noteAccess()))
+        fun policy(member:Boolean)=EditorAccess.Policy(owner,"a".repeat(64),"session",start,true,
+            {name->if(name=="operation-workspaces:site_note:$id")noteHeader() else header().put("module",name)},
+            {JSONObject()},{JSONObject()},{false},{false},{false},operationMember={target,access->member && target==id && OperationWorkspaces.matches(row(status="done"),access)})
+        val command=OperationCommands.derive(id,3,JSONObject().put("form",JSONObject().put("note","Retain this task note")),OperationWorkspaces.NOTE)
+        val pending=JSONObject().put("key",other).put("kind","operation").put("state","pending").put("input",command)
+        assertTrue(policy(true).allows(pending));assertTrue(policy(true).route(Uri.parse("/dashboard/operations/command/site_note?id=$id")))
+        assertFalse(policy(false).allows(pending));assertFalse(policy(false).route(Uri.parse("/dashboard/operations/command/site_note?id=$id")))
+        assertEquals(pending.toString(),OperationDrafts.merge(JSONArray().put(pending),JSONArray()){false}.getJSONObject(0).toString())
+    }
 }

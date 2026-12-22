@@ -149,7 +149,7 @@ internal object DocumentSync {
                     }.get()}.getOrNull()?:return true
                     if(resolved.opt("acknowledged")==true) {
                         changed=true
-                        ModuleRuntime.operationChanged(c,owner,menu,resolved.getString("sourceId"),resolved.getString("projectId"))
+                        ModuleRuntime.operationChanged(c,owner,menu,resolved.getString("sourceId"),resolved.getString("projectId"),resolved.getString("operation"))
                     }
                     return@repeat
                 }

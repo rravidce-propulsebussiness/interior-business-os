@@ -113,43 +113,124 @@ describe('APK module data', () => {
     expect((await request('leads')).status).toBe(403);
     expect(mock.lead).not.toHaveBeenCalled();
   });
-  it('authorizes one exact milestone form module independently of the register', async () => {
+  it.each(['milestone_progress', 'site_note'])(
+    'authorizes the exact %s form module independently of the register',
+    async (action) => {
+      const id = '11111111-1111-4111-8111-111111111111';
+      const moduleName = 'operation-workspaces:' + action + ':' + id;
+      mock.nav.mockReturnValue([{ href: '/dashboard/projects' }]);
+      const props = {
+        access: { action, sourceId: id },
+        details: [],
+      };
+      mock.operationDetail.mockResolvedValue(props);
+      const response = await request(moduleName);
+      expect(response.status).toBe(200);
+      expect((await response.json()).options).toMatchObject({
+        module: moduleName,
+        props,
+        shell: { currentHref: '/dashboard/operations/command/' + action },
+      });
+      expect(mock.operationDetail).toHaveBeenCalledExactlyOnceWith(
+        'user',
+        'org',
+        action,
+        id,
+      );
+      mock.operationDetail.mockResolvedValue(null);
+      expect((await request(moduleName)).status).toBe(403);
+      mock.operationDetail.mockClear();
+      for (const invalid of [
+        'operation-workspaces',
+        'operation-workspaces:task_progress:' + id,
+        moduleName + '&module=' + moduleName,
+        moduleName + '&project=' + id,
+        moduleName + '&version=one&version=two',
+      ])
+        expect((await request(invalid)).status).toBe(400);
+      expect(mock.operationDetail).not.toHaveBeenCalled();
+      mock.nav.mockReturnValue([]);
+      expect((await request(moduleName)).status).toBe(403);
+      expect(mock.operationDetail).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    ['site_note', 'project_tasks', 'project_milestones'],
+    ['milestone_progress', 'project_milestones', 'project_tasks'],
+  ])(
+    'allows %s from its exact restricted register navigation without unrelated plan access',
+    async (action, entity, otherEntity) => {
+      const id = '11111111-1111-4111-8111-111111111111';
+      const moduleName = 'operation-workspaces:' + action + ':' + id;
+      mock.operationDetail.mockResolvedValue({
+        access: { action, sourceId: id },
+        details: [],
+      });
+      for (const navigation of [
+        [{ href: '/dashboard/operations/' + entity }],
+        [
+          {
+            href: '/dashboard/site-projects',
+            children: [{ href: '/dashboard/operations/' + entity }],
+          },
+        ],
+      ]) {
+        mock.nav.mockReturnValue(navigation);
+        expect((await request(moduleName)).status).toBe(200);
+      }
+      mock.operationDetail.mockClear();
+      mock.nav.mockReturnValue([
+        { href: '/dashboard/operations/' + otherEntity },
+      ]);
+      expect((await request(moduleName)).status).toBe(403);
+      expect(mock.operationDetail).not.toHaveBeenCalled();
+    },
+  );
+
+  it('changes a task-note module version when parent eligibility changes at the same task version', async () => {
     const id = '11111111-1111-4111-8111-111111111111';
-    const moduleName = 'operation-workspaces:milestone_progress:' + id;
-    mock.nav.mockReturnValue([{ href: '/dashboard/projects' }]);
-    const props = {
-      access: { action: 'milestone_progress', sourceId: id },
-      details: [],
+    const moduleName = 'operation-workspaces:site_note:' + id;
+    mock.nav.mockReturnValue([{ href: '/dashboard/operations/project_tasks' }]);
+    const access = {
+      action: 'site_note',
+      sourceId: id,
+      sourceVersion: 7,
+      permissions: { view: true, submit: true },
     };
-    mock.operationDetail.mockResolvedValue(props);
-    const response = await request(moduleName);
-    expect(response.status).toBe(200);
-    expect((await response.json()).options).toMatchObject({
-      module: moduleName,
-      props,
+    mock.operationDetail.mockResolvedValue({
+      access,
+      details: [
+        {
+          id,
+          data: {
+            ...access,
+            initial: { id, version: 7, note: '' },
+            choices: {},
+          },
+        },
+      ],
     });
-    expect(mock.operationDetail).toHaveBeenCalledExactlyOnceWith(
-      'user',
-      'org',
-      'milestone_progress',
-      id,
-    );
-    mock.operationDetail.mockResolvedValue(null);
-    expect((await request(moduleName)).status).toBe(403);
-    mock.operationDetail.mockClear();
-    for (const invalid of [
-      'operation-workspaces',
-      'operation-workspaces:task_progress:' + id,
-      moduleName + '&module=' + moduleName,
-      moduleName + '&project=' + id,
-      moduleName + '&version=one&version=two',
-    ])
-      expect((await request(invalid)).status).toBe(400);
-    expect(mock.operationDetail).not.toHaveBeenCalled();
-    mock.nav.mockReturnValue([]);
-    expect((await request(moduleName)).status).toBe(403);
-    expect(mock.operationDetail).not.toHaveBeenCalled();
+    const first = await (await request(moduleName)).json();
+    const held = { ...access, permissions: { view: true, submit: false } };
+    mock.operationDetail.mockResolvedValue({
+      access: held,
+      details: [
+        {
+          id,
+          data: { ...held, initial: { id, version: 7, note: '' }, choices: {} },
+        },
+      ],
+    });
+    const second = await (
+      await request(moduleName + '&version=' + first.version)
+    ).json();
+    expect(second.version).not.toBe(first.version);
+    expect(second.options.props.access).toMatchObject({
+      sourceVersion: 7,
+      permissions: { submit: false },
+    });
   });
+
   it('rechecks current membership after loading before granting or renewing a module', async () => {
     const first = await (await request('leads')).json();
     mock.fresh.mockResolvedValue({

@@ -13341,6 +13341,10 @@ export interface Database {
         Args: { p_organization_id: string; p_operation: string; p_input: Json };
         Returns: string;
       };
+      operations_task_note_read: {
+        Args: { p_organization_id: string; p_task_id: string };
+        Returns: Json;
+      };
       operations_timeline: {
         Args: {
           p_organization_id: string;

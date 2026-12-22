@@ -8,20 +8,18 @@ import {
   useState,
 } from 'react';
 import { hasPhone, phoneOffline, openOperationDraft } from '../phone-editor';
-import type { MilestoneCommandAccess } from './milestone-command-types';
 import {
-  decodeMilestoneDraft,
-  milestoneDraftForm,
-  milestoneDraftScope,
-  type MilestoneDraftForm,
-} from './milestone-draft-form';
+  operationDraftCodec,
+  type OperationCommandAccess,
+  type OperationDraftForm,
+} from './operation-draft-codecs';
 
 type Session = Awaited<ReturnType<typeof openOperationDraft>>;
 type Binding = {
   scope: string;
   version: number;
   session: Session;
-  current: MilestoneDraftForm;
+  current: OperationDraftForm;
   acknowledged: string | null;
   restoring: string | null;
   blocked: boolean;
@@ -31,28 +29,31 @@ type Binding = {
   serial: Promise<void>;
 };
 
-/** A mounted milestone form retains one native token and one source version. */
-export function useMilestoneDraft({
-  enabled,
+/** Each fixed operation form retains one native token and source version. */
+export function useOperationDraft({
+  action,
   access,
   initial,
   form,
   restore,
 }: {
-  enabled: boolean;
-  access?: MilestoneCommandAccess | undefined;
+  action: string;
+  access?: OperationCommandAccess | undefined;
   initial: Record<string, unknown>;
-  form: MilestoneDraftForm;
-  restore: (form: MilestoneDraftForm) => void;
+  form: OperationDraftForm;
+  restore: (form: OperationDraftForm) => void;
 }) {
-  const local = enabled && hasPhone() && phoneOffline();
-  const scope = milestoneDraftScope(access, initial);
+  const codec = operationDraftCodec(action);
+  const noun = codec?.noun ?? 'operation';
+  const sourceLabel = codec?.sourceLabel ?? 'record';
+  const local = codec !== null && hasPhone() && phoneOffline();
+  const scope = codec?.scope(access, initial) ?? null;
   const id = access?.sourceId ?? '';
   const version = access?.sourceVersion ?? 0;
   const editable = scope !== null && access?.permissions.submit === true;
   const [originalScope] = useState(scope);
   const currentScope = useRef(scope);
-  const seed = useRef(milestoneDraftForm(initial));
+  const seed = useRef(codec?.form(initial) ?? {});
   const binding = useRef<Binding | null>(null);
   const epoch = useRef(0);
   const live = useRef(false);
@@ -70,67 +71,73 @@ export function useMilestoneDraft({
     if (binding.current?.scope === scope) binding.current.current = form;
   });
 
-  const fail = useCallback((entry: Binding | null, error: unknown) => {
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'The saved milestone needs review. Your values remain on this phone.';
-    if (entry) {
-      entry.blocked = true;
-      entry.failed = true;
-      entry.message = message;
-    }
-    if (!live.current || (entry && entry !== binding.current)) return;
-    setState({ ready: true, blocked: true, canStartCurrent: false, message });
-  }, []);
-
-  const save = useCallback((entry: Binding): Promise<void> => {
-    const form = entry.current;
-    const key = JSON.stringify(form);
-    const write = entry.serial.then(async () => {
-      if (
-        entry.scope !== currentScope.current ||
-        entry.blocked ||
-        !latest.current.editable
-      )
-        throw Error('This milestone form needs review before it can change.');
-      if (entry.acknowledged === key) return;
-      try {
-        await entry.session.save({ form });
-        const view = entry.session.view;
-        if (
-          view.conflict ||
-          view.version !== entry.version ||
-          view.status !== 'draft'
-        )
-          throw Error(
-            view.message ||
-              'This milestone form needs review before editing or submitting.',
-          );
-        entry.acknowledged = key;
-        entry.message = 'Unfinished changes saved on this phone.';
-        if (live.current && entry === binding.current && !entry.submitting)
-          setState({
-            ready: true,
-            blocked: false,
-            canStartCurrent: false,
-            message: entry.message,
-          });
-      } catch (error) {
+  const fail = useCallback(
+    (entry: Binding | null, error: unknown) => {
+      const message =
+        error instanceof Error
+          ? error.message
+          : `The saved ${noun} needs review. Your values remain on this phone.`;
+      if (entry) {
         entry.blocked = true;
-        throw error;
+        entry.failed = true;
+        entry.message = message;
       }
-    });
-    entry.serial = write.catch(() => {});
-    return write;
-  }, []);
+      if (!live.current || (entry && entry !== binding.current)) return;
+      setState({ ready: true, blocked: true, canStartCurrent: false, message });
+    },
+    [noun],
+  );
+
+  const save = useCallback(
+    (entry: Binding): Promise<void> => {
+      const form = entry.current;
+      const key = JSON.stringify(form);
+      const write = entry.serial.then(async () => {
+        if (
+          entry.scope !== currentScope.current ||
+          entry.blocked ||
+          !latest.current.editable
+        )
+          throw Error(`This ${noun} form needs review before it can change.`);
+        if (entry.acknowledged === key) return;
+        try {
+          await entry.session.save({ form });
+          const view = entry.session.view;
+          if (
+            view.conflict ||
+            view.version !== entry.version ||
+            view.status !== 'draft'
+          )
+            throw Error(
+              view.message ||
+                `This ${noun} form needs review before editing or submitting.`,
+            );
+          entry.acknowledged = key;
+          entry.message = 'Unfinished changes saved on this phone.';
+          if (live.current && entry === binding.current && !entry.submitting)
+            setState({
+              ready: true,
+              blocked: false,
+              canStartCurrent: false,
+              message: entry.message,
+            });
+        } catch (error) {
+          entry.blocked = true;
+          throw error;
+        }
+      });
+      entry.serial = write.catch(() => {});
+      return write;
+    },
+    [noun],
+  );
 
   useEffect(() => {
     const currentEpoch = ++epoch.current;
     const initialKey = JSON.stringify(latest.current.form);
     const previous = binding.current;
     live.current = true;
-    if (!local)
+    if (!local || !codec)
       return () => {
         live.current = false;
       };
@@ -139,8 +146,8 @@ export function useMilestoneDraft({
         previous,
         Error(
           !scope
-            ? 'Current milestone access is required. Reopen this form after refreshing access; your saved values will not be submitted.'
-            : 'The milestone version or access changed. Reopen this form to review its saved values before editing.',
+            ? `Current ${sourceLabel} access is required. Reopen this form after refreshing access; your saved values will not be submitted.`
+            : `The ${sourceLabel} version or access changed. Reopen this form to review its saved values before editing.`,
         ),
       );
       return () => {
@@ -173,13 +180,11 @@ export function useMilestoneDraft({
       canStartCurrent: false,
       message: '',
     });
-    void openOperationDraft(id, version)
+    void openOperationDraft(id, version, codec.action)
       .then((session) => {
         if (!alive || currentEpoch !== epoch.current) return;
         const view = session.view;
-        const restored = view.values
-          ? decodeMilestoneDraft(view.values.form)
-          : null;
+        const restored = view.values ? codec.decode(view.values.form) : null;
         if (JSON.stringify(latest.current.form) !== initialKey)
           throw Error(
             'The form changed while saved values were opening. Reopen it to review both copies.',
@@ -194,7 +199,7 @@ export function useMilestoneDraft({
         const message =
           view.message ||
           (blocked
-            ? 'This saved milestone needs review before editing or submitting.'
+            ? `This saved ${noun} needs review before editing or submitting.`
             : restored
               ? 'Restored unfinished changes from this phone.'
               : '');
@@ -231,7 +236,17 @@ export function useMilestoneDraft({
       alive = false;
       live.current = false;
     };
-  }, [id, version, scope, originalScope, local, fail]);
+  }, [
+    id,
+    version,
+    scope,
+    originalScope,
+    codec,
+    noun,
+    sourceLabel,
+    local,
+    fail,
+  ]);
 
   useEffect(() => {
     const entry = binding.current;
@@ -286,8 +301,7 @@ export function useMilestoneDraft({
       !state.ready
     )
       return (
-        state.message ||
-        'Wait for the saved milestone to open before submitting.'
+        state.message || `Wait for the saved ${noun} to open before submitting.`
       );
     entry.submitting = true;
     try {
@@ -298,7 +312,7 @@ export function useMilestoneDraft({
       entry.message =
         view.conflict || view.status === 'review'
           ? view.message ||
-            'This milestone is retained for review before another submission.'
+            `This ${noun} is retained for review before another submission.`
           : 'Saved on phone. Pending sync and server approval.';
       if (live.current && entry === binding.current)
         setState({
@@ -312,7 +326,7 @@ export function useMilestoneDraft({
       fail(entry, error);
       return error instanceof Error
         ? error.message
-        : 'Save was not confirmed. Review this milestone before trying again.';
+        : `Save was not confirmed. Review this ${noun} before trying again.`;
     }
   };
 
@@ -332,14 +346,14 @@ export function useMilestoneDraft({
       entry.session.view.currentVersion !== version
     )
       throw Error(
-        'Only a confirmed update can start again from the current milestone.',
+        `Only a confirmed update can start again from the current ${sourceLabel}.`,
       );
     entry.submitting = true;
     setState({
       ready: false,
       blocked: true,
       canStartCurrent: false,
-      message: 'Starting from the current milestone…',
+      message: `Starting from the current ${sourceLabel}…`,
     });
     try {
       await entry.serial;
@@ -348,7 +362,7 @@ export function useMilestoneDraft({
       if (view.conflict || view.status !== 'draft' || view.version !== version)
         throw Error(
           view.message ||
-            'The current milestone was not confirmed. Reopen it for review.',
+            `The current ${sourceLabel} was not confirmed. Reopen it for review.`,
         );
       const key = JSON.stringify(seed.current);
       entry.current = seed.current;
@@ -356,8 +370,7 @@ export function useMilestoneDraft({
       entry.restoring = key;
       entry.submitting = false;
       entry.blocked = false;
-      entry.message =
-        'Started a new unfinished update from the current milestone.';
+      entry.message = `Started a new unfinished update from the current ${sourceLabel}.`;
       latest.current.restore(seed.current);
       if (live.current)
         setState({
@@ -376,11 +389,12 @@ export function useMilestoneDraft({
   const history = async (cursor = '') => {
     const entry = binding.current;
     if (!local || !entry)
-      throw Error('Open the saved milestone before reviewing earlier copies.');
+      throw Error(`Open the saved ${noun} before reviewing earlier copies.`);
     return entry.session.history(cursor);
   };
 
   return {
+    codec,
     local,
     ready: !local || state.ready,
     blocked: local && (state.blocked || !editable || scope !== originalScope),

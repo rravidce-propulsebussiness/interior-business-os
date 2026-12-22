@@ -19,6 +19,7 @@ import {
   phoneOffline,
   removeReviewed,
   isQuotationCommand,
+  isOperationDraftAction,
   type PhoneRow,
 } from './phone-editor';
 
@@ -254,17 +255,26 @@ export function PhoneSync({
                   · Review saved section
                 </a>
               )}
-              {row.kind === 'operation' && (
-                <a
-                  href={
-                    '/dashboard/operations/command/milestone_progress?id=' +
-                    String((row.input.input as { id?: string } | undefined)?.id)
-                  }
-                >
-                  {' '}
-                  · Review milestone inputs
-                </a>
-              )}
+              {row.kind === 'operation' &&
+                isOperationDraftAction(row.input.action) && (
+                  <a
+                    href={
+                      '/dashboard/operations/command/' +
+                      row.input.action +
+                      '?id=' +
+                      String(
+                        (row.input.input as { id?: string } | undefined)?.id,
+                      )
+                    }
+                  >
+                    {' '}
+                    · Review{' '}
+                    {row.input.action === 'site_note'
+                      ? 'site note'
+                      : 'milestone'}{' '}
+                    inputs
+                  </a>
+                )}
               {row.kind === 'boq' && row.state === 'pending' && (
                 <a
                   href={

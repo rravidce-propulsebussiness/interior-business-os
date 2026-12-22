@@ -24,6 +24,7 @@ import {
   openOperationDraft,
   removeReviewed,
   type QuotationDraftSection,
+  type OperationDraftAction,
   type ContactDraft,
   type PhoneRow,
 } from './phone-editor';
@@ -505,22 +506,34 @@ function operationDevice() {
   let capability = true;
   let lostReply = false;
   let legacyHeld = false;
-  const get = (id: string, version: number) => {
-    if (!entries.has(id))
-      entries.set(id, { version, values: null, epoch: 0, status: 'draft' });
-    return entries.get(id)!;
+  const storage = (id: string, operation: OperationDraftAction) =>
+    operation === 'milestone_progress' ? id : `${operation}:${id}`;
+  const get = (
+    id: string,
+    version: number,
+    operation: OperationDraftAction,
+  ) => {
+    const key = storage(id, operation);
+    if (!entries.has(key))
+      entries.set(key, { version, values: null, epoch: 0, status: 'draft' });
+    return entries.get(key)!;
   };
   const token = (id: string, entry: Entry) =>
     `${id}:${entry.epoch}:${currentVersion}:${capability}`;
   d.operationDraft.mockImplementation((command) => {
-    if (!allowed || command.operation !== 'milestone_progress')
-      throw Error('Current milestone access is needed.');
+    if (
+      !allowed ||
+      !['milestone_progress', 'site_note'].includes(String(command.operation))
+    )
+      throw Error('Current operation access is needed.');
+    const operation = command.operation as OperationDraftAction;
     const id = String(command.id);
     const version = Number(command.version);
-    const entry = get(id, version);
+    const key = storage(id, operation);
+    const entry = get(id, version, operation);
     const response = () => ({
       supported: true,
-      token: token(id, entry),
+      token: token(key, entry),
       values: entry.values,
       version: entry.version,
       currentVersion,
@@ -544,7 +557,7 @@ function operationDevice() {
       return {
         ...response(),
         values: null,
-        history: { items: archives.get(id) ?? [], next: null },
+        history: { items: archives.get(key) ?? [], next: null },
       };
     if (
       command.action === 'submit' &&
@@ -559,22 +572,23 @@ function operationDevice() {
     )
       return response();
     if (
-      command.token !== token(id, entry) ||
+      command.token !== token(key, entry) ||
       version !== currentVersion ||
-      !capability
+      !capability ||
+      legacyHeld
     )
       throw Error('The milestone form changed.');
     if (command.action === 'start') {
       if (entry.status !== 'done')
         throw Error('Only an acknowledged update can start a new draft.');
-      const history = archives.get(id) ?? [];
+      const history = archives.get(key) ?? [];
       history.push({
         id: 'history-' + history.length,
         version: entry.version,
         status: 'done',
         values: structuredClone(entry.values!),
       });
-      archives.set(id, history);
+      archives.set(key, history);
       entry.version = version;
       entry.status = 'draft';
       delete entry.submission;
@@ -588,6 +602,11 @@ function operationDevice() {
     } else if (command.action === 'submit') {
       if (!entry.values) throw Error('Save this milestone form first.');
       const form = entry.values.form as Record<string, unknown>;
+      if (
+        operation === 'site_note' &&
+        (typeof form.note !== 'string' || !form.note.trim())
+      )
+        throw Error('Write a site note before submitting.');
       entry.submission = String(command.submission);
       entry.sourceToken = String(command.token);
       entry.status = 'pending';
@@ -596,16 +615,19 @@ function operationDevice() {
         key: entry.submission,
         kind: 'operation',
         state: 'pending',
-        label: 'Milestone progress',
+        label: operation === 'site_note' ? 'Site note' : 'Milestone progress',
         input: {
-          action: 'milestone_progress',
-          input: {
-            id,
-            version,
-            status: form.status,
-            completion_percentage: form.completion_percentage,
-            ...(form.reason ? { reason: form.reason } : {}),
-          },
+          action: operation,
+          input:
+            operation === 'site_note'
+              ? { id, version, note: form.note }
+              : {
+                  id,
+                  version,
+                  status: form.status,
+                  completion_percentage: form.completion_percentage,
+                  ...(form.reason ? { reason: form.reason } : {}),
+                },
         },
       });
       d.seed(rows);
@@ -619,12 +641,13 @@ function operationDevice() {
   d.operationCommand.mockImplementation((command) => {
     const row = rows.find((item) => item.key === command.key)!;
     const input = row.input.input as { id: string; version: number };
-    const entry = get(input.id, input.version);
+    const operation = row.input.action as OperationDraftAction;
+    const entry = get(input.id, input.version, operation);
     const claim = 'claim-' + row.key;
     if (command.action === 'claim') {
       if (!allowed || row.state !== 'pending')
         throw Error('Current milestone access is needed.');
-      if (!capability || currentVersion !== input.version) {
+      if (!capability || legacyHeld || currentVersion !== input.version) {
         row.state = 'review';
         entry.status = 'review';
         d.seed(rows);
@@ -642,7 +665,8 @@ function operationDevice() {
     const acknowledged =
       result.ok === true &&
       result.id === input.id &&
-      result.entity === 'project_milestones' &&
+      result.entity ===
+        (operation === 'site_note' ? 'project_tasks' : 'project_milestones') &&
       result.version === input.version + 1;
     row.state = acknowledged ? 'done' : 'review';
     entry.status = row.state;
@@ -1923,5 +1947,246 @@ describe('independent milestone drafts', () => {
     await expect(
       openOperationDraft('first', Number.MAX_SAFE_INTEGER),
     ).rejects.toThrow('Reopen');
+  });
+});
+
+describe('independent task site-note drafts', () => {
+  const note = (text = '  Delivery checked on site.\n') => ({
+    form: { note: text },
+  });
+  it('pins the action on every exchange and keeps an unfinished note separate from the same milestone id', async () => {
+    const d = operationDevice();
+    const milestone = await openOperationDraft('same-id', 3);
+    const session = await openOperationDraft('same-id', 3, 'site_note');
+    const stale = await openOperationDraft('same-id', 3, 'site_note');
+    await milestone.save(operationValues('Milestone remains separate'));
+    await session.save(note(''));
+    await expect(session.submit()).rejects.toThrow('Write a site note');
+    expect(await phoneRows()).toEqual([]);
+    await session.save(note());
+    await expect(stale.save(note('Old mounted text'))).rejects.toThrow(
+      'changed',
+    );
+    expect((await openOperationDraft('same-id', 3)).view.values).toEqual(
+      operationValues('Milestone remains separate'),
+    );
+    expect(
+      (await openOperationDraft('same-id', 3, 'site_note')).view.values,
+    ).toEqual(note());
+    await session.history();
+    const commands = d.operationDraft.mock.calls.map(([command]) => command);
+    expect(
+      commands
+        .filter((command) => command.operation === 'site_note')
+        .map((command) => command.action),
+    ).toContain('history');
+    expect(
+      commands
+        .filter(
+          (command) =>
+            command.action === 'save' &&
+            (command.values as { form?: { note?: string } })?.form?.note !==
+              undefined,
+        )
+        .every((command) => command.operation === 'site_note'),
+    ).toBe(true);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+  it('keeps note whitespace and one submission id through a lost local reply, then uses the exact task receipt', async () => {
+    const d = operationDevice();
+    const session = await openOperationDraft('task', 3, 'site_note');
+    await session.save(note());
+    d.loseSubmissionReply();
+    await expect(session.submit()).rejects.toThrow('interrupted');
+    await session.submit();
+    expect(await phoneRows()).toHaveLength(1);
+    const commands = d.operationDraft.mock.calls
+      .map(([command]) => command)
+      .filter((command) => command.action === 'submit');
+    expect(commands[0]?.submission).toBe(commands[1]?.submission);
+    expect(
+      commands.every(
+        (command) => command.operation === 'site_note' && !('input' in command),
+      ),
+    ).toBe(true);
+    d.post.mockImplementationOnce(async (_path, request) => {
+      expect(d.operationCommand.mock.calls[0]?.[0].action).toBe('claim');
+      expect(JSON.parse(String(request.body))).toEqual({
+        owner: 'account',
+        kind: 'operation',
+        input: {
+          action: 'site_note',
+          input: { id: 'task', version: 3, note: note().form.note },
+        },
+      });
+      return Response.json({
+        ok: true,
+        id: 'task',
+        entity: 'project_tasks',
+        version: 4,
+      });
+    });
+    d.online();
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect((await phoneRows())[0]).toMatchObject({
+      state: 'done',
+      input: {
+        action: 'site_note',
+        input: { version: 3, note: note().form.note },
+      },
+    });
+    expect(d.requests.some((request) => request.rows !== undefined)).toBe(
+      false,
+    );
+  });
+  it('holds a note on a milestone receipt and never replays the uncertain task command', async () => {
+    const d = operationDevice();
+    const session = await openOperationDraft('task', 3, 'site_note');
+    await session.save(note());
+    await session.submit();
+    d.post.mockResolvedValueOnce(
+      Response.json({
+        ok: true,
+        id: 'task',
+        entity: 'project_milestones',
+        version: 4,
+      }),
+    );
+    d.online();
+    await syncEditors();
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect((await phoneRows())[0]?.state).toBe('review');
+    const held = await openOperationDraft('task', 3, 'site_note');
+    expect(held.view.values).toEqual(note());
+    await expect(held.submit()).rejects.toThrow('review');
+    await expect(held.startCurrent(note('Replacement'))).rejects.toThrow(
+      'acknowledged',
+    );
+  });
+  it('holds a same-task dependency command but does not confuse the same UUID in another entity', async () => {
+    const d = operationDevice();
+    const session = await openOperationDraft('task', 3, 'site_note');
+    await session.save(note());
+    await session.submit();
+    const pending = (await phoneRows())[0]!;
+    const older: PhoneRow = {
+      key: 'older',
+      kind: 'record',
+      state: 'review',
+      label: 'Dependency',
+      input: {
+        section: 'operations',
+        values: { action: 'dependency_add', input: { id: 'task' } },
+      },
+    };
+    d.seed([pending, older]);
+    d.online();
+    await syncEditors();
+    expect(d.operationCommand).not.toHaveBeenCalled();
+    expect(d.post).not.toHaveBeenCalled();
+    d.seed([
+      pending,
+      {
+        ...older,
+        input: {
+          section: 'operations',
+          values: { action: 'milestone_progress', input: { id: 'task' } },
+        },
+      },
+    ]);
+    d.post.mockResolvedValueOnce(
+      Response.json({
+        ok: true,
+        id: 'task',
+        entity: 'project_tasks',
+        version: 4,
+      }),
+    );
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect((await phoneRows())[0]?.state).toBe('done');
+  });
+  it('archives an acknowledged note only after a current reopen and keeps the milestone draft untouched', async () => {
+    const d = operationDevice();
+    const milestone = await openOperationDraft('task', 3);
+    await milestone.save(operationValues('Keep milestone text'));
+    const session = await openOperationDraft('task', 3, 'site_note');
+    await session.save(note());
+    await session.submit();
+    d.post.mockResolvedValueOnce(
+      Response.json({
+        ok: true,
+        id: 'task',
+        entity: 'project_tasks',
+        version: 4,
+      }),
+    );
+    d.online();
+    await syncEditors();
+    d.freshVersion(4);
+    const current = await openOperationDraft('task', 4, 'site_note');
+    expect(current.view.canStartCurrent).toBe(true);
+    await current.startCurrent(note(''));
+    expect((await current.history()).items[0]?.values).toEqual(note());
+    await current.save(note('Second note'));
+    await current.submit();
+    expect((await phoneRows())[1]?.input).toEqual({
+      action: 'site_note',
+      input: { id: 'task', version: 4, note: 'Second note' },
+    });
+    expect(d.entries.get('task')?.values).toEqual(
+      operationValues('Keep milestone text'),
+    );
+    const start = d.operationDraft.mock.calls
+      .map(([command]) => command)
+      .find((command) => command.action === 'start');
+    expect(start?.operation).toBe('site_note');
+  });
+  it('keeps prior note text when plan eligibility changes without a task version change', async () => {
+    const d = operationDevice();
+    const session = await openOperationDraft('task', 3, 'site_note');
+    await session.save(note());
+    d.loseCapability();
+    await expect(session.save(note('Overwrite'))).rejects.toThrow('changed');
+    const held = await openOperationDraft('task', 3, 'site_note');
+    expect(held.view).toMatchObject({
+      version: 3,
+      currentVersion: 3,
+      conflict: true,
+      values: note(),
+    });
+    await expect(held.submit()).rejects.toThrow('review');
+    const count = d.operationDraft.mock.calls.length;
+    await expect(
+      openOperationDraft('task', 3, 'dependency_add' as OperationDraftAction),
+    ).rejects.toThrow('Reopen');
+    expect(d.operationDraft).toHaveBeenCalledTimes(count);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+  it('rejects a claimed row that changes the pinned action before any HTTP call', async () => {
+    const d = operationDevice();
+    const session = await openOperationDraft('task', 3, 'site_note');
+    await session.save(note());
+    await session.submit();
+    const original = (await phoneRows())[0]!;
+    d.operationCommand.mockReturnValue({
+      claim: 'wrong',
+      row: {
+        ...original,
+        state: 'sending',
+        input: {
+          action: 'milestone_progress',
+          input: { id: 'task', version: 3 },
+        },
+      },
+    });
+    d.online();
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+    expect(d.requests.some((request) => request.rows !== undefined)).toBe(
+      false,
+    );
   });
 });

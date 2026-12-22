@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { milestoneDraftFixture } from './milestone-draft-fixture.mjs';
+import { operationDraftFixture } from './operation-draft-fixture.mjs';
 
 /** Exercise the actual shared form. The node-owned synthetic store survives
  * fresh documents; Kotlin tests independently verify the native boundary. */
@@ -84,7 +84,7 @@ export async function checkMilestoneWorkspace({
     });
   }
   const store = { rows: [], version: 0 };
-  const drafts = milestoneDraftFixture({ entries, address, generation, store });
+  const drafts = operationDraftFixture({ entries, address, generation, store });
   drafts.legacy.add(legacyId);
   // A done source may coexist with an older global cmd_op save. Native's
   // explicit admission flag must keep even that confirmed source held.

@@ -34,6 +34,16 @@ export function createOperationsRepository(
 ) {
   const org = idSchema.parse(organizationId);
   return {
+    async taskNote(taskId: string) {
+      return operationsRowSchema.parse(
+        checked(
+          await client.rpc('operations_task_note_read', {
+            p_organization_id: org,
+            p_task_id: idSchema.parse(taskId),
+          }),
+        ),
+      );
+    },
     async scope(projectId: string, page = 1) {
       return operationsResultsSchema.parse(
         checked(

@@ -8,6 +8,7 @@ import { safeFailure } from '@business-os/shared';
 import { operationsServices } from './service';
 import { parseOperationCommand } from '@business-os/core/operations-command';
 import { commitMilestoneProgress } from './milestone-command';
+import { commitSiteNote } from './site-note-command';
 export async function saveMilestoneProgress(value: unknown) {
   const result = await commitMilestoneProgress(value);
   if (result.ok) {
@@ -20,6 +21,17 @@ export async function saveMilestoneProgress(value: unknown) {
   }
   return result;
 }
+export async function saveSiteNote(value: unknown) {
+  const result = await commitSiteNote(value);
+  if (result.ok) {
+    try {
+      revalidatePath('/dashboard', 'layout');
+    } catch {
+      // The committed receipt remains valid if cache refresh is unavailable.
+    }
+  }
+  return result;
+}
 export async function operationCommand(
   value: unknown,
 ): Promise<{ message: string; id?: string; entity?: string }> {
@@ -27,6 +39,7 @@ export async function operationCommand(
     const command = parseOperationCommand(value);
     if (command.action === 'milestone_progress')
       return saveMilestoneProgress(value);
+    if (command.action === 'site_note') return saveSiteNote(value);
     const s = await operationsServices(command.definition.permission);
     const result = await s.operations.command(value);
     revalidatePath('/dashboard', 'layout');

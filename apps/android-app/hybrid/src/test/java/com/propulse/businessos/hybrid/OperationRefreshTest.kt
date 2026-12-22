@@ -32,4 +32,17 @@ class OperationRefreshTest {
         assertThrows(IllegalArgumentException::class.java) {OperationRefresh.targets(JSONObject().put("operation-workspaces:unknown:$id",old))}
         assertThrows(IllegalArgumentException::class.java) {OperationRefresh.record(JSONObject(),id,"../project",old)}
     }
+    @Test fun taskAndMilestoneHintsWithTheSameUuidRemainIndependentAndRefreshTheirOwnRegister() {
+        val milestones=OperationRefresh.record(JSONObject(),id,project,old)
+        val both=OperationRefresh.record(milestones,id,project,newer,OperationWorkspaces.NOTE)
+        assertEquals(old,OperationRefresh.token(both,OperationWorkspaces.PREFIX+id))
+        assertEquals(old,OperationRefresh.token(both,OperationWorkspaces.ENTITY))
+        assertEquals(newer,OperationRefresh.token(both,"operation-workspaces:site_note:$id"))
+        assertEquals(newer,OperationRefresh.token(both,OperationWorkspaces.TASKS))
+        assertEquals(listOf(id),OperationRefresh.targets(both));assertEquals(listOf(id),OperationRefresh.targets(both,OperationWorkspaces.NOTE))
+        val after=OperationRefresh.complete(both,"operation-workspaces:site_note:$id",newer)
+        assertTrue(OperationRefresh.targets(after,OperationWorkspaces.NOTE).isEmpty())
+        assertEquals(listOf(id),OperationRefresh.targets(after));assertEquals(newer,OperationRefresh.token(after,ProjectWorkspaces.PREFIX+project))
+        assertFalse(after.has("leaseMs"));assertFalse(after.has("verified"))
+    }
 }

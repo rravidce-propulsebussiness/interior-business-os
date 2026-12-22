@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 const calls = vi.hoisted(() => ({
   context: vi.fn(),
   save: vi.fn(),
+  saveNote: vi.fn(),
   unexpected: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
@@ -14,6 +15,7 @@ vi.mock('../app/dashboard/operations/service', () => ({
 }));
 vi.mock('../app/dashboard/operations/actions', () => ({
   saveMilestoneProgress: calls.save,
+  saveSiteNote: calls.saveNote,
 }));
 vi.mock('../app/dashboard/execution/boq-actions', () => ({
   saveManualBoq: calls.unexpected,
@@ -169,4 +171,77 @@ it('holds unknown failures and interrupted responses without sending a second co
   calls.save.mockRejectedValue(new Error('Lost response'));
   expect((await deliverOperation(command)).status).toBe(503);
   expect(calls.save).toHaveBeenCalledTimes(2);
+});
+
+it('routes only the fixed site-note shape to its matching typed receipt', async () => {
+  const note = {
+    action: 'site_note',
+    input: { id, version: 7, note: 'Checked at site.' },
+  };
+  const result = { ...receipt, entity: 'project_tasks' };
+  calls.saveNote.mockResolvedValue(result);
+  const response = await send(note);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual(result);
+  expect(calls.saveNote).toHaveBeenCalledExactlyOnceWith(note);
+  expect(calls.save).not.toHaveBeenCalled();
+  expect(calls.unexpected).not.toHaveBeenCalled();
+});
+
+it.each([
+  { ...receipt, entity: 'project_milestones' },
+  { ...receipt, entity: 'project_tasks', id: user },
+  { ...receipt, entity: 'project_tasks', version: 9 },
+  { ...receipt, entity: 'project_tasks', version: '8' },
+  { ...receipt, entity: 'project_tasks', ok: undefined },
+  null,
+])(
+  'does not accept milestone, stale or uncertain receipts for a task note: %#',
+  async (result) => {
+    calls.saveNote.mockResolvedValue(result);
+    expect(
+      (
+        await send({
+          action: 'site_note',
+          input: { id, version: 7, note: 'Checked at site.' },
+        })
+      ).status,
+    ).toBe(503);
+    expect(calls.save).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  { action: 'site_note', input: { ...command.input, note: 'Wrong fields' } },
+  { action: 'site_note', input: { id, version: 7, note: '   ' } },
+  { action: 'site_note', input: { id, version: 7, note: 'x'.repeat(10001) } },
+  {
+    action: 'site_note',
+    input: { id, version: 7, note: 'Check', project_id: org },
+  },
+  {
+    action: 'site_note',
+    input: { id, version: 7, note: 'Check' },
+    permissions: { submit: true },
+  },
+])(
+  'does not send invalid or cross-action task note fields: %#',
+  async (value) => {
+    expect((await send(value)).status).toBe(422);
+    expect(calls.saveNote).not.toHaveBeenCalled();
+    expect(calls.save).not.toHaveBeenCalled();
+  },
+);
+
+it('applies the same owner/origin gate before a note and retains uncertain delivery', async () => {
+  const note = {
+    action: 'site_note',
+    input: { id, version: 7, note: 'Checked at site.' },
+  };
+  expect((await send(note, {}, org + ':' + user)).status).toBe(403);
+  expect((await send(note, { origin: 'https://other.test' })).status).toBe(403);
+  expect(calls.saveNote).not.toHaveBeenCalled();
+  calls.saveNote.mockRejectedValue(new Error('Lost acknowledgement'));
+  expect((await send(note)).status).toBe(503);
+  expect(calls.saveNote).toHaveBeenCalledTimes(1);
 });
