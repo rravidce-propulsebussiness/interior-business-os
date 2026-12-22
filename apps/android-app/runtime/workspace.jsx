@@ -1,4 +1,6 @@
 import { ExecutionView } from '@dash/operations/execution-view';
+import { ProjectWorkspaceView } from '@dash/projects/project-workspace-view';
+import { ProjectClientAccessView } from '@dash/projects/project-client-access-view';
 import Link from 'next/link';
 import { remaining, showLock, watchAccess } from './lease.mjs';
 import { RegisterView, RecordView } from '@dash/operations/register-view';
@@ -87,10 +89,21 @@ function LocalMarketplace({ catalog }) {
   );
 }
 function Screen({
-  data: { module: name, props: p, verified, viewState },
+  data: { module: name, props: p, verified, viewState, shell },
   path,
   url,
 }) {
+  if (name.startsWith('project-workspaces:')) {
+    const view = path.split('/')[4] || 'milestones';
+    return (
+      <ProjectWorkspaceView
+        data={p.data}
+        view={view}
+        navigation={shell.navigation}
+        clientAccess={<ProjectClientAccessView data={p.clientAccess} />}
+      />
+    );
+  }
   switch (name) {
     case 'operations':
       return <ExecutionView {...p} />;
@@ -313,6 +326,7 @@ function render(url, data) {
   // Keep recent forms mounted. Never retain a previous permission set on navigation.
   for (const [key, old] of pages) {
     if (
+      (old.module === data.module && old.version !== data.version) ||
       pages.size > (navigator.deviceMemory >= 6 ? 8 : 5) ||
       !remaining(old, Date.now())
     ) {
@@ -350,11 +364,23 @@ if (initial.persistViews && initial.module !== 'whatsapp') {
 if (bridge && initial.module !== 'whatsapp') {
   history.scrollRestoration = 'manual';
   let waiting;
-  function navigate(url, pop, replace = false) {
-    persist();
+  function navigate(url, pop, replace = false, resume = false, resumeVersion) {
+    if (!resume) persist();
     clearTimeout(waiting?.timer);
-    const fallback = () => {
+    const fallback = (denied = false) => {
       waiting = null;
+      if (resume) {
+        // Retain the view on timeout only when native confirms its version.
+        // Changed or missing version evidence cannot retain stale permissions.
+        if (
+          denied ||
+          typeof resumeVersion !== 'string' ||
+          !resumeVersion ||
+          resumeVersion !== pages.get(url)?.version
+        )
+          window.dispatchEvent(new Event('business-access-revoked'));
+        return;
+      }
       if (pop) location.reload();
       else if (replace) location.replace(url);
       else location.assign(url);
@@ -363,6 +389,7 @@ if (bridge && initial.module !== 'whatsapp') {
       url,
       pop,
       replace,
+      resume,
       fallback,
       timer: setTimeout(fallback, 3000),
     };
@@ -373,6 +400,11 @@ if (bridge && initial.module !== 'whatsapp') {
         : url,
     );
   }
+  window.addEventListener('business-workspace-resume', (event) => {
+    // A pending navigation already asks native for the latest authorized data.
+    if (!waiting && guardActive())
+      navigate(active, false, false, true, event.detail?.version);
+  });
   window.addEventListener('business-route', (event) => {
     const url = new URL(event.detail.url, location.href);
     if (
@@ -389,20 +421,26 @@ if (bridge && initial.module !== 'whatsapp') {
     const { url, options } = JSON.parse(event.data);
     if (url !== waiting?.url || !guardActive()) return;
     clearTimeout(waiting.timer);
-    if (!options) return waiting.fallback();
+    if (!options) return waiting.fallback(true);
     const cached = pages.get(url);
     if (options.unchanged && (!cached || cached.version !== options.version))
-      return waiting.fallback();
-    if (!waiting.pop)
+      return waiting.fallback(true);
+    const resumed = waiting.resume;
+    if (!waiting.pop && !resumed)
       history[waiting.replace ? 'replaceState' : 'pushState']({}, '', url);
     waiting = null;
+    const next = options.unchanged
+      ? { ...cached, verified: options.verified, expires: options.expires }
+      : options;
+    if (resumed) {
+      if (options.unchanged) {
+        pages.set(url, next);
+        guardActive();
+      } else render(url, next);
+      return;
+    }
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    render(
-      url,
-      options.unchanged
-        ? { ...cached, verified: options.verified, expires: options.expires }
-        : options,
-    );
+    render(url, next);
   };
   window.addEventListener(
     'click',

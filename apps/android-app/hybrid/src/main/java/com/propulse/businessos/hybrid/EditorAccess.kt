@@ -22,7 +22,8 @@ internal object EditorAccess {
         private val module:(String)->JSONObject,
         private val quotation:()->JSONObject,
         private val workspace:()->JSONObject,
-        private val line:(String)->Boolean
+        private val line:(String)->Boolean,
+        private val projectMember:(String)->Boolean
     ) {
         private val modules=mutableMapOf<String,Boolean>()
         private val snapshot by lazy { workspace() }
@@ -40,7 +41,9 @@ internal object EditorAccess {
 
         fun grant(name:String)=modules.getOrPut(name) {
             val data=module(name)
-            data.optString("module")==name && valid(data,name)
+            val project=ProjectWorkspaces.id(name)
+            data.optString("module")==name && valid(data,name) &&
+                (!name.startsWith(ProjectWorkspaces.PREFIX) || project!=null && projectMember(project))
         }
 
         fun workspaceValid():Boolean = owner.length==73 && hash.matches(menu) && session.isNotEmpty() &&
@@ -78,7 +81,11 @@ internal object EditorAccess {
                 "crm" -> permitted("leads","/dashboard/crm/leads")
                 "project" -> permitted("leads","/dashboard/crm/leads") &&
                     (permitted("projects","/dashboard/projects") || (!bundled && hosted("/dashboard/site-projects")))
-                "site" -> permitted("sites","/dashboard/projects") || (!bundled && hosted("/dashboard/site-projects"))
+                "site" -> if(bundled) {
+                    val project=input.optString("projectId")
+                    NativeCallUiPolicy.validConnection(project) && projectMember(project) &&
+                        (grant("sites") || grant(ProjectWorkspaces.PREFIX+project))
+                } else hosted("/dashboard/projects") || hosted("/dashboard/site-projects")
                 "finance" -> permitted("finance","/dashboard/finance")
                 "bill" -> when(input.optString("kind")) {
                     "sales_invoice" -> permitted("finance","/dashboard/finance")
@@ -124,7 +131,8 @@ internal object EditorAccess {
             { name -> LocalWork.header(c,"$base:module:$name") },
             { LocalWork.bytes(c,base)?.let { RecordStore.data(JSONObject(String(it,Charsets.UTF_8))) } ?: JSONObject() },
             { LocalWork.workspaceGrant(c) },
-            { line -> ChatAccess.allowed(c,owner,line) })
+            { line -> ChatAccess.allowed(c,owner,line) },
+            { project -> ProjectWorkspaces.member(c,base,owner,project) })
     }
 
     fun visible(rows:JSONArray,allows:(JSONObject)->Boolean)=JSONArray((0 until rows.length())

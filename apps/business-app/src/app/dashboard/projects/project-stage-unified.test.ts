@@ -4,7 +4,7 @@ const read = (file: string) =>
   readFileSync(new URL(file, import.meta.url), 'utf8');
 
 describe('One work item owns its progress and material workflow', () => {
-  const screen = read('./project-v2-view.tsx');
+  const screen = read('./project-workspace-view.tsx');
   const activity = read('./project-stage-checklist-item.tsx');
   const forms = read('./project-v2-forms.tsx');
   const actions = read('./[id]/site/stage-checklist-actions.ts');
@@ -60,7 +60,7 @@ describe('One work item owns its progress and material workflow', () => {
 });
 
 describe('Quotation-defined ordered site execution reuses existing records', () => {
-  const screen = read('./project-v2-view.tsx');
+  const screen = read('./project-workspace-view.tsx');
   const quotationEditor = read('../quotations/stage-execution-flow-editor.tsx');
   const qc = read('./project-onsite-qc-review.tsx');
   const importer = read(
@@ -111,7 +111,7 @@ describe('Quotation-defined ordered site execution reuses existing records', () 
 describe('quotation work sequence exposes real payment, edit and delete controls', () => {
   const editor = read('../quotations/stage-execution-flow-editor.tsx');
   const schedule = read('../quotations/payment-schedule-editor.tsx');
-  const handoff = read('./project-v2-view.tsx');
+  const handoff = read('./project-workspace-view.tsx');
   const migration = read(
     '../../../../../../packages/database/supabase/migrations/20261023133000_payment_stage_flow_references.sql',
   );

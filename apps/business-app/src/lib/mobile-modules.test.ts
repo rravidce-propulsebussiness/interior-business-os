@@ -8,6 +8,7 @@ const mock = vi.hoisted(() => ({
   lead: vi.fn(),
   auth: vi.fn(),
   access: vi.fn(),
+  project: vi.fn(),
 }));
 vi.mock('@business-os/auth/server', () => ({
   activeOrganization: mock.auth,
@@ -35,6 +36,9 @@ vi.mock('../app/dashboard/owner-workspace-navigation', () => ({
 vi.mock('../app/dashboard/workspace-data', () => ({ loadDashboard: vi.fn() }));
 vi.mock('../app/dashboard/projects/workspace-data', () => ({
   loadProjects: vi.fn(),
+}));
+vi.mock('../app/dashboard/projects/mobile-project-workspace', () => ({
+  loadProjectWorkspace: mock.project,
 }));
 vi.mock('../app/dashboard/crm/leads/workspace-data', () => ({
   loadLeads: mock.lead,
@@ -87,6 +91,43 @@ describe('APK module data', () => {
     mock.nav.mockReturnValue([]);
     expect((await request('leads')).status).toBe(403);
     expect(mock.lead).not.toHaveBeenCalled();
+  });
+  it('versions each authorized project separately and keeps its grant at 24 hours', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    mock.nav.mockReturnValue([{ href: '/dashboard/site-projects' }]);
+    mock.project.mockResolvedValue({
+      access: { projectId: id, organizationId: 'org', payments: false },
+      details: [{ id, data: { project: { id } } }],
+    });
+    expect((await request('project-workspaces')).status).toBe(400);
+    expect((await request('project-workspaces:bad')).status).toBe(400);
+    expect(
+      (await request('project-workspaces:' + id, 'user:other')).status,
+    ).toBe(403);
+    expect(mock.project).not.toHaveBeenCalled();
+    const body = JSON.stringify({ versions: [] });
+    const response = await POST(
+      new Request(
+        'https://local.test/api/mobile/modules?module=project-workspaces:' + id,
+        {
+          method: 'POST',
+          body,
+          headers: {
+            origin: 'https://local.test',
+            'X-Workspace-Scope': 'user:org',
+            'Content-Length': String(body.length),
+          },
+        },
+      ),
+    );
+    const result = await response.json();
+    expect(response.status).toBe(200);
+    expect(mock.project).toHaveBeenCalledExactlyOnceWith('user', 'org', id);
+    expect(result.options.module).toBe('project-workspaces:' + id);
+    expect(result.offlineSeconds).toBe(86400);
+    expect(result.options.props.access.payments).toBe(false);
+    mock.project.mockResolvedValue(null);
+    expect((await request('project-workspaces:' + id)).status).toBe(403);
   });
   it('requires authorized inventory requests and retires deleted IDs', async () => {
     const post = (versions: string[], scope = 'user:org') => {

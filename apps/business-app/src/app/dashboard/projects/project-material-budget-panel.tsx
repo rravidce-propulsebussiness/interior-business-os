@@ -1,8 +1,5 @@
-import {
-  formatMoney,
-  stringValue,
-  type WorkspaceData,
-} from './project-v2-data';
+import { formatMoney, stringValue } from './project-format';
+import type { WorkspaceData } from './project-v2-data';
 import {
   procurementVsBoq,
   type MaterialOrderInput,

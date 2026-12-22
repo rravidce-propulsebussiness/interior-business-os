@@ -1133,7 +1133,7 @@ class MainActivity : ComponentActivity() {
                 val page=Uri.parse(web.url.orEmpty())
                 val current=if(studioLease!=null)QuotationRuntime.PATH else ModuleRuntime.module(page,true)
                 if((moduleLease!=null || studioLease!=null) && trusted(page) && dashboard(page) &&
-                    (denied==null || denied==current)){
+                    (denied==null || denied==current || denied=="projects" && current?.startsWith(ProjectWorkspaces.PREFIX)==true)){
                     web.evaluateJavascript("window.dispatchEvent(new Event('business-access-revoked'))",null)
                 }
             }
@@ -1149,20 +1149,38 @@ class MainActivity : ComponentActivity() {
         val name=if(studio)QuotationRuntime.PATH else ModuleRuntime.module(page,true) ?: return
         val app=applicationContext
         LocalWork.io.execute {
+            var resumedVersion:String?=null
             val allowed=runCatching {
                 val owner=ChatFiles.scope(app)
                 if(lease!=QuotationRuntime.key(app))return@runCatching false
+                ProjectWorkspaces.id(name)?.let {
+                    if(!ProjectWorkspaces.member(app,lease,owner,it))return@runCatching false
+                }
                 val data=when {
                     studio -> LocalWork.read(app,lease)
                     name=="whatsapp" -> return@runCatching ModuleRuntime.read(app,page,lease)!=null
                     else -> LocalWork.header(app,"$lease:module:$name")
                 }
-                data.optString("mobileScope")==owner && (studio || data.optString("module")==name) &&
+                val valid=data.optString("mobileScope")==owner && (studio || data.optString("module")==name) &&
+                    data.optString("version").matches(Regex("[0-9a-f]{64}")) &&
+                    (ProjectWorkspaces.id(name)==null || ProjectWorkspaces.permits(data,page,owner)) &&
+                    data.optLong("leaseMs",OfflineGrant.DAY)<=OfflineGrant.duration(if(studio)"quotations" else name,Long.MAX_VALUE) &&
                     OfflineGrant.valid(data.optLong("verified"),data.optLong("leaseMs",OfflineGrant.DAY),System.currentTimeMillis()) &&
                     lease==QuotationRuntime.key(app)
+                if(valid)resumedVersion=data.getString("version")
+                valid
             }.getOrDefault(false)
-            if(!allowed) runOnUiThread {
-                if(!isDestroyed && foreground && web.url==address && (moduleLease ?: studioLease)==lease)grantListener(name)
+            runOnUiThread {
+                if(!isDestroyed && foreground && web.url==address && (moduleLease ?: studioLease)==lease) {
+                    if(!allowed) grantListener(name)
+                    else if(!studio && resumedVersion!=null) {
+                        // Permission updates may have arrived while onStop had
+                        // no listener. Reconcile the mounted view through the
+                        // scoped bridge, retaining forms when its version agrees.
+                        val detail=JSONObject().put("version",resumedVersion).toString()
+                        web.evaluateJavascript("window.dispatchEvent(new CustomEvent('business-workspace-resume',{detail:$detail}))",null)
+                    }
+                }
             }
         }
     }

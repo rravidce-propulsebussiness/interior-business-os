@@ -50,7 +50,12 @@ class ChatDraftsTest {
         assertEquals(number,state.getString("selected"))
         val restored=state.getJSONArray("rows").getJSONObject(0)
         assertEquals("Keep this draft",restored.getString("text"))
-        assertEquals(quote.toString(),restored.getJSONObject("quote").toString())
+        val restoredQuote=restored.getJSONObject("quote")
+        // Validation rebuilds the allowlisted fields; JSON object key order is
+        // not part of the saved quote. Check every value and reject extra keys.
+        assertEquals(quote.length(),restoredQuote.length())
+        for(field in listOf("id","type","body","direction"))
+            assertEquals(field,quote.getString(field),restoredQuote.getString(field))
         assertEquals(1,disk.bytes.size)
         assertTrue(disk.bytes.keys.single().startsWith("editor:whatsapp:$owner:$line"))
     }

@@ -26,6 +26,7 @@ import { loadFinanceOverview } from '../../../dashboard/finance/workspace-data';
 import { loadReportOverview } from '../../../dashboard/reports/workspace-data';
 
 const routes = {
+  'project-workspaces': '/dashboard/projects',
   operations: '/dashboard/operations',
   project_execution_members: '/dashboard/operations/project_execution_members',
   execution_plans: '/dashboard/operations/execution_plans',
@@ -106,8 +107,16 @@ async function load(
   const deny = (status: number) => Response.json({}, { status, headers });
   if (!validSameOrigin(request)) return deny(403);
   const q = new URL(request.url).searchParams;
-  const name = q.get('module') as keyof typeof routes;
+  const requested = q.get('module') ?? '';
+  const project =
+    /^project-workspaces:([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.exec(
+      requested,
+    );
+  const name = (
+    project ? 'project-workspaces' : requested
+  ) as keyof typeof routes;
   if (!Object.hasOwn(routes, name)) return deny(400);
+  if (name === 'project-workspaces' && !project) return deny(400);
   try {
     const context = await activeOrganization();
     if (!context) return deny(403);
@@ -164,7 +173,7 @@ async function load(
         currentHref,
         notificationsEnabled: false,
       };
-      const options = { module: name, shell, props };
+      const options = { module: requested, shell, props };
       const version = createHash('sha256')
         .update(JSON.stringify({ mobileScope, options }))
         .digest('hex');
@@ -172,7 +181,7 @@ async function load(
       const changed = q.get('version') !== version;
       const versions =
         changed && (summarize || compact)
-          ? currentVersions(mobileScope, name, options)
+          ? currentVersions(mobileScope, requested, options)
           : [];
       const prior =
         compact && changed
@@ -207,13 +216,23 @@ async function load(
                     : {}),
                 }
               : prior
-                ? recordChanges(mobileScope, name, options, prior)
+                ? recordChanges(mobileScope, requested, options, prior)
                 : { options }),
         },
         { headers },
       );
     };
     switch (name) {
+      case 'project-workspaces': {
+        const { loadProjectWorkspace } =
+          await import('../../../dashboard/projects/mobile-project-workspace');
+        const props = await loadProjectWorkspace(
+          userId,
+          organizationId,
+          project![1]!,
+        );
+        return props ? serialize(props) : deny(403);
+      }
       case 'operations': {
         const { loadExecution } =
           await import('../../../dashboard/operations/execution-data');

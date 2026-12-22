@@ -1,4 +1,5 @@
-import { formatMoney, pretty, type WorkspaceData } from './project-v2-data';
+import { formatMoney, pretty } from './project-format';
+import type { WorkspaceData } from './project-v2-data';
 import {
   OwnerAdvanceWaiver,
   PrepareAgreement,

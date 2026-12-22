@@ -68,6 +68,8 @@ describe('On-site company QC inspection', () => {
     expect(role).toContain("'quality_inspector'");
     expect(overview).toContain("'construction_stage_qc_item_read'");
     expect(overview).toContain('inspectorAssigned:');
-    expect(read('./project-v2-view.tsx')).toContain('<StageOnsiteQcReview');
+    expect(read('./project-workspace-view.tsx')).toContain(
+      '<StageOnsiteQcReview',
+    );
   });
 });

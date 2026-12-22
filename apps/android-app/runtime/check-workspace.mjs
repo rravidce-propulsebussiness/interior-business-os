@@ -1,6 +1,7 @@
 import { chromium } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import { checkProjectWorkspace } from './check-project-workspace.mjs';
 const dir = new URL(
   '../hybrid/build/generated/runtime/studio/',
   import.meta.url,
@@ -496,6 +497,12 @@ try {
       Object.keys(fixtures).join(', '),
       'and Back with one document',
     );
+    await checkProjectWorkspace({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
     const chat = await context.newPage();
     chat.on('pageerror', (e) => errors.push(e.message));
     const composers = { version: 0, selected: '', rows: [] };

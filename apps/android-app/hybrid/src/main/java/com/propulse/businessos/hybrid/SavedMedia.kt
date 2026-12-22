@@ -12,7 +12,8 @@ import java.util.concurrent.Executors
 
 /** Keep only same-origin project pictures and validated PDF copies.
  * The file key includes the live user, company and menu permission generation.
- * A sign-out clears these files with the rest of the private workspace. */
+ * A sign-out locks these files; current grants and record membership are
+ * required to reopen retained bytes after the owner signs in again. */
 internal object SavedMedia {
     private const val MAX = 8 * 1024 * 1024
     private val workers = Executors.newSingleThreadExecutor()
@@ -46,9 +47,10 @@ internal object SavedMedia {
     }
     fun offline(c:Context,u:Uri):WebResourceResponse?{
         val k=key(c,u)?:return null
+        if(!SavedMediaAccess.allowed(c,u))return null
         val raw=LocalWork.bytes(c,k)?:return null
         val offset=raw.indexOf(10.toByte())
-        if(offset !in 1..48 || k!=key(c,u))return null
+        if(offset !in 1..48 || k!=key(c,u) || !SavedMediaAccess.allowed(c,u))return null
         val mime=String(raw,0,offset,Charsets.UTF_8)
         if(mime !in images && mime!="application/pdf")return null
         val options=if(mime=="application/pdf")headers+("Content-Disposition" to "attachment") else headers

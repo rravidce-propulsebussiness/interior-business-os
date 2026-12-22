@@ -9,7 +9,7 @@ const form = read('./form.tsx');
 const legacyNew = read('./[entity]/new/page.tsx');
 const legacyList = read('./[entity]/page.tsx');
 const legacyDetail = read('./[entity]/[id]/page.tsx');
-const project = read('../projects/project-v2-view.tsx');
+const project = read('../projects/project-workspace-view.tsx');
 
 describe('Single Finance customer payments workspace', () => {
   it('shows one Finance Payments tab and uses the canonical ledger', () => {

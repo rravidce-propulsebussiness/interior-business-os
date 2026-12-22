@@ -35,6 +35,8 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
                 module=="sites" && path.size==3 && path.take(2)==listOf("options","props") && path.last() in listOf("reports","checks")->listOf("project_id")
                 module=="payments" && path==listOf("options","props","ledger","payments")->listOf("contract_id")
                 module=="operations" && path==listOf("options","props","details")->listOf("id")
+                ProjectWorkspaces.id(module)!=null && path==listOf("options","props","details")->listOf("id")
+                module=="projects" && path==listOf("options","props","projects")->listOf("id")
                 module in ModuleRuntime.registers && path==listOf("options","props","records")->listOf("id","project_id")
                 else -> return null
             }
@@ -54,6 +56,12 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
     fun select(path:List<String>,index:JSONArray):List<Int> {
         val all=(0 until index.length()).toList()
         fun eq(field:String,value:String)=all.filter { index.getJSONObject(it).optString(field)==value }
+        ProjectWorkspaces.id(name)?.let { return eq("id",it) }
+        if(name=="projects") {
+            val pathParts=uri.pathSegments
+            return if(pathParts.size>=3 && pathParts[1]=="projects" && NativeCallUiPolicy.validConnection(pathParts[2]))
+                eq("id",pathParts[2].lowercase()) else all
+        }
         val matches=when(name) {
             "operations" ->return eq("id",param("project"))
             "sites" ->return eq(if(path.last()=="projects")"id" else "project_id",uri.pathSegments[2])

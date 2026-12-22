@@ -5,7 +5,7 @@ const read = (name: string) =>
 const page = read('./page.tsx'),
   detail = read('./[id]/page.tsx'),
   sections = read('./[id]/[section]/page.tsx'),
-  ui = read('./project-v2-view.tsx'),
+  ui = read('./project-workspace-view.tsx'),
   loader = read('./project-v2-data.ts'),
   forms = read('./project-v2-forms.tsx');
 describe('Projects v2 one screen per route', () => {

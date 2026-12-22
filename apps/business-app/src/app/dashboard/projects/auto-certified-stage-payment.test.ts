@@ -5,7 +5,7 @@ const root = (path: string) =>
 const migration = root(
   '../../../../../../packages/database/supabase/migrations/20261021000500_certified_stage_payment_requests.sql',
 );
-const project = root('./project-v2-view.tsx');
+const project = root('./project-workspace-view.tsx');
 const linker = root('./project-stage-payment-linker.tsx');
 const client = root('../../client/client-dashboard.tsx');
 const loader = root('../../client/projects/[id]/page.tsx');

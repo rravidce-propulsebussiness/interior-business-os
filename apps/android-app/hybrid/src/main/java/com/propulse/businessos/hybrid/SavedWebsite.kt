@@ -356,7 +356,13 @@ internal object SavedWebsite {
         val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
         val digest=LocalWork.digest(menu.toString())
         val previousMenu=prefs.getString("menu",null)
-        prefs.edit().putString("menu",digest).apply()
+        val historyKey=EditorLineage.preference(scope)
+        val history=EditorLineage.collect(scope,previousMenu,digest,prefs.all.keys,
+            prefs.getStringSet(historyKey,emptySet()).orEmpty())
+        // Retain the locator in the same preference update as the grant change,
+        // then keep its durable owner-bound copy outside logout-cleared prefs.
+        prefs.edit().putStringSet(historyKey,history).putString("menu",digest).apply()
+        LocalWork.io.execute { runCatching { EditorLineage.capture(c,scope,history) } }
         if(previousMenu!=null && previousMenu!=digest) OfflineGrant.invalidated?.invoke(null)
         val lines=records.optJSONArray("WhatsApp")?:JSONArray()
         ChatAccess.replace(c,scope,lines)

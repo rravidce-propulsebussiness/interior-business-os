@@ -28,6 +28,7 @@ internal object ModuleRuntime {
     fun enabled(c:Context) = c.resources.getBoolean(R.bool.business_os_local_first)
     fun module(uri:Uri,indexed:Boolean=false):String? {
         if(indexed && DirectoryQuery.accepts(uri))return "leads"
+        ProjectWorkspaces.module(uri)?.let { return it }
         val path = uri.encodedPath ?: return null
         if(path.startsWith("/dashboard/projects/") && uri.encodedQuery==null){
             val parts=path.split('/')
@@ -182,7 +183,8 @@ internal object ModuleRuntime {
         if (!enabled(c) || !active()) return
         val owner = ChatFiles.scope(c)
         val base = QuotationRuntime.key(c) ?: return
-        fun current() = active() && owner == ChatFiles.scope(c) && base == QuotationRuntime.key(c) && PhoneSync.enabled(c,owner)
+        var authenticationDenied=false
+        fun current() = !authenticationDenied && active() && owner == ChatFiles.scope(c) && base == QuotationRuntime.key(c) && PhoneSync.enabled(c,owner)
         val snapshot = LocalWork.read(c,"snapshot")
         if (snapshot.optString("scope") != owner) return
         val menu = snapshot.getJSONArray("menu")
@@ -200,13 +202,13 @@ internal object ModuleRuntime {
             allowed.add("sites")
             allowed.addAll(registers)
         }
-        for (name in allowed) {
+        fun refreshOne(name:String) {
             if (!current()) return
             val key = "$base:module:$name"
             try {
                 val prior = LocalWork.header(c,key)
                 val now = System.currentTimeMillis()
-                if (now-prior.optLong("verified") in 0L..120000L) continue
+                if (now-prior.optLong("verified") in 0L..120000L) return
                 val version = prior.optString("version").takeIf { hash.matches(it) && prior.optString("module")==name && prior.optString("mobileScope")==owner } ?: ""
                 if (!current()) return
                 val api = NativeCallApi(c,"")
@@ -223,7 +225,7 @@ internal object ModuleRuntime {
                     if(probe!=null && probe.getString("version")==version)probe
                     else {
                         val header=if(version.isEmpty()) JSONObject() else LocalWork.header(c,key,true)
-                        if(version.isNotEmpty() && header.optString("version")!=version)continue
+                        if(version.isNotEmpty() && header.optString("version")!=version)return
                         if(!current())return
                         val full=ModuleChanges.inventory(header)
                         val compact=ModuleChanges.compact(full,probe)
@@ -241,23 +243,74 @@ internal object ModuleRuntime {
                 val next = response.getString("version")
                 require(hash.matches(next) && response.getString("mobileScope")==owner)
                 val lease = OfflineGrant.duration(name,response.optLong("offlineSeconds",-1))
+                val accessChanged=ProjectWorkspaces.id(name)!=null && prior.optJSONObject("projectAccess")!=null &&
+                    prior.optJSONObject("projectAccess").toString()!=response.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access")?.toString()
                 if(version==next) {
                     if(current())LocalWork.renew(c,key,prior,now,lease)
-                    continue
+                    return
                 }
-                if(version.isNotEmpty() && LocalWork.applyModule(c,key,prior,response,now,lease,::current)!=null)continue
+                if(version.isNotEmpty()) {
+                    val applied=LocalWork.applyModule(c,key,prior,response,now,lease,::current)
+                    if(applied!=null) {
+                        if(applied && accessChanged)OfflineGrant.invalidated?.invoke(name)
+                        return
+                    }
+                }
                 val previous=if(version.isEmpty()) JSONObject() else LocalWork.read(c,key)
-                if(version.isNotEmpty() && previous.optString("version")!=version)continue
+                if(version.isNotEmpty() && previous.optString("version")!=version)return
                 val value = ModuleChanges.apply(previous,response)
                 require(value.getString("mobileScope")==owner && value.getJSONObject("options").getString("module")==name)
-                if (current()) LocalWork.save(c,key,value.put("verified",now).put("leaseMs",lease))
+                if (current()) {
+                    LocalWork.save(c,key,value.put("verified",now).put("leaseMs",lease))
+                    if(accessChanged)OfflineGrant.invalidated?.invoke(name)
+                }
             } catch (e:NativeCallApi.Failure) {
                 if (e.apiResponse && e.status in listOf(401,403,404) && current()){
                     try { LocalWork.forget(c,key) } finally { OfflineGrant.invalidated?.invoke(name) }
                 }
-                if (e.status==401) return
+                if (e.status==401) { authenticationDenied=true; return }
             } catch (_:Exception) { /* Keep the last verified snapshot until its lease expires. */ }
         }
+        var projectRows:org.json.JSONArray?=null
+        for(name in allowed) {
+            if(!current())return
+            refreshOne(name)
+            if(name=="projects" && current())projectRows=runCatching { reconcileProjects(c,base,owner,::current) }.getOrNull()
+        }
+        if("projects" in allowed && current())runCatching {
+            val projects=projectRows?:return
+            val cursorKey="$base:project-sync"
+            val savedCursor=LocalWork.read(c,cursorKey)
+            val cursor=savedCursor.optString("after")
+            for(id in ProjectWorkspaces.pending(projects,cursor)) {
+                if(!current())return
+                refreshOne(ProjectWorkspaces.PREFIX+id)
+                if(current())LocalWork.save(c,cursorKey,savedCursor.put("after",id))
+            }
+        }
+    }
+
+    private fun reconcileProjects(c:Context,base:String,owner:String,current:()->Boolean):org.json.JSONArray {
+        val source=LocalWork.read(c,"$base:module:projects")
+        require(source.optString("mobileScope")==owner && hash.matches(source.optString("version")) &&
+            source.getJSONObject("options").getString("module")=="projects")
+        val duration=source.optLong("leaseMs",OfflineGrant.DAY)
+        require(duration<=OfflineGrant.duration("projects",Long.MAX_VALUE) &&
+            OfflineGrant.valid(source.optLong("verified"),duration,System.currentTimeMillis()))
+        val projects=source.getJSONObject("options").getJSONObject("props").getJSONArray("projects")
+        val ids=ProjectWorkspaces.pending(projects,"",250).toSet()
+        val cursorKey="$base:project-sync"
+        val cursor=LocalWork.read(c,cursorKey)
+        val previous=cursor.optJSONArray("ids")?:org.json.JSONArray()
+        for(i in 0 until previous.length()) {
+            val id=previous.getString(i)
+            if(NativeCallUiPolicy.validConnection(id) && id !in ids && current()) {
+                try { LocalWork.forget(c,"$base:module:${ProjectWorkspaces.PREFIX}$id") }
+                finally { OfflineGrant.invalidated?.invoke(ProjectWorkspaces.PREFIX+id) }
+            }
+        }
+        if(current())LocalWork.save(c,cursorKey,cursor.put("ids",org.json.JSONArray(ids)))
+        return projects
     }
 
     private fun positionKey(uri:Uri)=LocalWork.digest(uri.encodedPath.orEmpty()+"?"+uri.encodedQuery.orEmpty())
@@ -289,11 +342,16 @@ internal object ModuleRuntime {
     fun read(c:Context,uri:Uri,base:String,cachedVersion:String=""):JSONObject? {
         val name = module(uri,true) ?: return null
         if (!enabled(c) || base!=QuotationRuntime.key(c)) return null
+        ProjectWorkspaces.id(name)?.let {
+            if(!ProjectWorkspaces.member(c,base,ChatFiles.scope(c),it))return null
+        }
         if(name!="whatsapp" && hash.matches(cachedVersion)){
             val header=LocalWork.header(c,"$base:module:$name")
             val verified=header.optLong("verified")
             val lease=header.optLong("leaseMs",OfflineGrant.DAY)
             if(header.optString("version")==cachedVersion && header.optString("module")==name &&
+                (ProjectWorkspaces.id(name)==null || ProjectWorkspaces.permits(header,uri,ChatFiles.scope(c))) &&
+                lease<=OfflineGrant.duration(name,Long.MAX_VALUE) &&
                 OfflineGrant.valid(verified,lease,System.currentTimeMillis()) &&
                 header.optString("mobileScope")==ChatFiles.scope(c) && base==QuotationRuntime.key(c))
                 return JSONObject().put("unchanged",true).put("version",cachedVersion)
@@ -301,10 +359,16 @@ internal object ModuleRuntime {
         }
         val query=DirectoryQuery(name,uri)
         val data = LocalWork.directory(c,"$base:module:$name",query)
-        if (!OfflineGrant.valid(data.optLong("verified"),data.optLong("leaseMs",OfflineGrant.DAY),System.currentTimeMillis()) ||
+        if (!hash.matches(data.optString("version")) || data.optLong("leaseMs",OfflineGrant.DAY)>OfflineGrant.duration(name,Long.MAX_VALUE) ||
+            !OfflineGrant.valid(data.optLong("verified"),data.optLong("leaseMs",OfflineGrant.DAY),System.currentTimeMillis()) ||
             data.optString("mobileScope")!=ChatFiles.scope(c) || base!=QuotationRuntime.key(c)) return null
         val options = data.optJSONObject("options") ?: return null
         if (options.optString("module")!=name) return null
+        if(ProjectWorkspaces.id(name)!=null) {
+            val project=ProjectWorkspaces.select(options.getJSONObject("props"),uri) ?: return null
+            if(project.getJSONObject("data").optString("org")!=ChatFiles.scope(c).substringAfter(':'))return null
+            options.put("props",project)
+        }
         if(name=="operations")options.put("props",executionPage(options.getJSONObject("props"),uri) ?: return null)
         if(name=="sites")options.put("props",selectSite(options.getJSONObject("props"),uri.pathSegments[2]) ?: return null)
         if (name in registers) options.put("props",registerPage(options.getJSONObject("props"),uri,query.projectedTotal()) ?: return null)
@@ -359,7 +423,18 @@ internal object ModuleRuntime {
         val base=QuotationRuntime.key(c) ?: return null
         val owner=ChatFiles.scope(c)
         if (!owner.matches(Regex("[0-9a-fA-F:-]{73}"))) return null
-        val options=read(c,uri,base)?.put("persistViews",true)?.toString()?.replace("<","\\u003c") ?: return null
+        val requested=module(uri,true) ?: return null
+        val saved=runCatching { read(c,uri,base) }.getOrNull()
+        if(saved==null) {
+            if(ProjectWorkspaces.id(requested)==null)return null
+            // A supported project route without a current grant must not fall
+            // through to an older saved HTML page or reveal financial content.
+            return QuotationRuntime.response("text/html","""<!doctype html><html><head><meta charset="utf-8">
+                <meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
+                <main><h1>Project access needs verification</h1><p>Reconnect and sync this workspace. Saved drafts remain on this device.</p>
+                <a href="">Refresh access</a> <a href="/dashboard/projects">Projects</a></main></body></html>""".byteInputStream(),true)
+        }
+        val options=saved.put("persistViews",true).toString().replace("<","\\u003c")
         if (base!=QuotationRuntime.key(c) || owner!=ChatFiles.scope(c)) return null
         val html="""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <link rel="stylesheet" href="/_device/workspace.css"></head><body>

@@ -6,7 +6,7 @@ import { stagePlanPreview } from './project-stage-schedule-preview';
 const read = (name: string) =>
   readFileSync(new URL(name, import.meta.url), 'utf8');
 const component = read('./project-item-schedule.tsx');
-const view = read('./project-v2-view.tsx');
+const view = read('./project-workspace-view.tsx');
 const data = read('./project-v2-data.ts');
 const action = read('./[id]/site/stage-schedule-actions.ts');
 const migration = read(

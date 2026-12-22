@@ -1,5 +1,5 @@
-import { stringValue } from './project-format';
-export { stringValue, shortDate, pretty } from './project-format';
+import { stringValue, formatMoney } from './project-format';
+export { stringValue, shortDate, pretty, formatMoney } from './project-format';
 import 'server-only';
 import type { MaterialBudgetRow } from './project-material-budget';
 import { activeProjectRoles } from './project-roles';
@@ -530,15 +530,6 @@ function flowData(
     design: designFlow(design),
   };
 }
-export function formatMoney(value: number | null) {
-  return value === null
-    ? '—'
-    : new Intl.NumberFormat('en-IN', {
-        style: 'currency',
-        currency: 'INR',
-        maximumFractionDigits: 0,
-      }).format(value);
-}
 export function projectAddress(value: unknown) {
   if (typeof value !== 'object' || !value || Array.isArray(value))
     return 'Location not recorded';
@@ -707,6 +698,7 @@ async function projectMaterialBudget(
 export async function projectWorkspace(
   id: string,
   autoSynced = false,
+  options: { readOnly?: boolean } = {},
 ): Promise<WorkspaceData> {
   const s = await commercialServices('project.view', 'projects', true).catch(
     () => null,
@@ -892,6 +884,7 @@ export async function projectWorkspace(
     permissions.finance && !contract.error ? contract.data?.[0] : null;
   if (
     !autoSynced &&
+    !options.readOnly &&
     existingStages === 0 &&
     permissions.manage &&
     latestContract &&
@@ -900,7 +893,7 @@ export async function projectWorkspace(
     const synced = await syncQuotedConstructionTimeline(
       latestContract.id,
     ).catch(() => null);
-    if (synced?.created) return projectWorkspace(id, true);
+    if (synced?.created) return projectWorkspace(id, true, options);
   }
   const rawSite = siteResult.error ? null : obj(siteResult.data);
   const rawStages = stageResult.error ? {} : obj(stageResult.data);
@@ -1458,6 +1451,7 @@ export async function projectWorkspace(
     permissions.finance && !contract.error ? contract.data?.[0] : null;
   if (
     !autoSynced &&
+    !options.readOnly &&
     inferredLinks &&
     contractForLinks?.status === 'active' &&
     permissions.manage &&
@@ -1497,7 +1491,7 @@ export async function projectWorkspace(
         if (!r.error) linked += 1;
       }
     }
-    if (linked) return projectWorkspace(id, true);
+    if (linked) return projectWorkspace(id, true, options);
   }
   // Until the agreement creates real stages, show the plan the quote implies.
   let quotePlan: QuotePlan | null = null;

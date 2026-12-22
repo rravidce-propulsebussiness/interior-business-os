@@ -31,6 +31,9 @@ const result = await build({
     {
       name: 'android',
       setup(b) {
+        b.onResolve({ filter: /^next\/image$/ }, () => ({
+          path: path.join(dir, 'image.jsx'),
+        }));
         b.onResolve(
           {
             filter:
@@ -41,7 +44,7 @@ const result = await build({
         b.onResolve(
           {
             filter:
-              /(^|\/)([a-z-]+-)?actions$|quick-add-action$|realtime-refresh$/,
+              /(^|\/)([a-z-]+-)?actions?$|quick-add-action$|realtime-refresh$/,
           },
           () => ({ path: path.join(dir, 'server-actions.js') }),
         );

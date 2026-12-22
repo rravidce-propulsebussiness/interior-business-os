@@ -2,6 +2,7 @@ package com.propulse.businessos.hybrid
 
 import android.content.Context
 import android.net.Uri
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Accept typed edits and commands only from the signed-in dashboard. The
@@ -20,6 +21,19 @@ internal object PhoneForms {
     private val projects=setOf("cmd_report_add","cmd_check_add","cmd_request_materials")
     private val site=setOf("cmd_task","cmd_snag","cmd_stock")
     private val uuid=Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
+
+    // A recent-list descriptor cannot override the current detailed project's
+    // permissions or optimistic version in the bundled workspace.
+    internal fun editDescriptor(kind:String,id:String,version:Int,rows:JSONArray,bundled:Boolean,
+                                project:()->JSONObject?):JSONObject? {
+        val form=forms[kind]?:return null
+        if(kind=="projects" && bundled)return project()
+        return (0 until rows.length()).mapNotNull { rows.getJSONObject(it).optJSONObject("edit") }
+            .firstOrNull { it.optString("kind")==kind && it.optString("id")==id &&
+                it.optString("section")==form.section && it.optInt("version")==version }
+            ?: if(kind=="projects")project() else null
+    }
+
     private fun command(snapshot:JSONObject,path:String,kind:String,id:String,fields:JSONObject):JSONObject {
         val section=snapshot.getJSONObject("offlineCommands").getString(kind)
         fun under(root:String)=path==root||path.startsWith("$root/")
@@ -58,12 +72,14 @@ internal object PhoneForms {
             require(scope.length==73 && scope==ChatFiles.scope(c))
             val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
             val menu=requireNotNull(prefs.getString("menu",null))
+            val kind=request.getString("kind")
             fun authorized()=scope==ChatFiles.scope(c) && prefs.getString("menu",null)==menu &&
-                EditorAccess.policy(c,scope,menu).workspaceValid()
+                EditorAccess.policy(c,scope,menu).workspaceValid() &&
+                (kind!="projects" || !ModuleRuntime.enabled(c) || ProjectWorkspaces.member(c,
+                    "editor:$scope:$menu:quotation-options",scope,request.optString("record")))
             require(authorized())
             val snapshot=LocalWork.read(c,"snapshot")
             require(snapshot.getString("scope")==scope)
-            val kind=request.getString("kind")
             if(kind=="phone_leads"){
                 require(page.encodedPath==LeadAlerts.PATH && request.optString("owner")==scope)
                 require(snapshot.getJSONObject("offlineCommands").optString("cmd_create_lead")=="Leads")
@@ -87,6 +103,7 @@ internal object PhoneForms {
             val patch=request.getJSONObject("patch")
             val version=request.getInt("version")
             val all=Edits.read(c)
+            var projectGrant=false
             val edit=if(kind in crm || kind in site || kind in projects || kind=="cmd_quote" || kind.startsWith("cmd_op_")){
                 require(version==0)
                 val next=command(snapshot,path,kind,id,patch)
@@ -101,9 +118,11 @@ internal object PhoneForms {
                 val form=requireNotNull(forms[kind])
                 require(form.routes.any { path==it || path.startsWith("$it/") })
                 if(kind=="leads"||kind=="projects")require(path==form.routes.first()+"/"+id)
-                val rows=snapshot.getJSONObject("records").getJSONArray(form.section)
-                val row=(0 until rows.length()).mapNotNull { rows.getJSONObject(it).optJSONObject("edit") }
-                    .firstOrNull { it.optString("kind")==kind && it.optString("id")==id && it.optString("section")==form.section && it.optInt("version")==version }
+                val rows=snapshot.getJSONObject("records").optJSONArray(form.section)?:org.json.JSONArray()
+                val row=editDescriptor(kind,id,version,rows,ModuleRuntime.enabled(c)) {
+                    projectGrant=true
+                    ProjectEdit.read(c,scope,menu,id,version)
+                }
                     ?: (if(kind=="leads")SavedWebsite.leadEdit(c,scope,id) else null)
                     ?: return reply.put("reason","stale")
                 if(row.getInt("version")!=version)return reply.put("reason","stale")
@@ -118,6 +137,7 @@ internal object PhoneForms {
                 row
             }
             require(authorized())
+            if(projectGrant)require(ProjectEdit.read(c,scope,menu,id,version)!=null)
             if(all.has(scope+":"+Edits.key(edit)))return reply.put("reason","pending")
             Edits.change(c,scope,edit)
             reply.put("queued",true)

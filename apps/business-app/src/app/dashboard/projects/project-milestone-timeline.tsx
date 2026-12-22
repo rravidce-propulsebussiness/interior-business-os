@@ -1,5 +1,5 @@
 import type { WorkspaceData, Stage } from './project-v2-data';
-import { stringValue, pretty, shortDate } from './project-v2-data';
+import { stringValue, pretty, shortDate } from './project-format';
 import { projectTimelineStages } from './project-visible-stages';
 import {
   projectWorkItems,

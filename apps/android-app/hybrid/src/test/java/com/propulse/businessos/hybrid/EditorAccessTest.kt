@@ -26,8 +26,8 @@ class EditorAccessTest {
         .put("time",start).put("menu",menu)
     private fun policy(now:Long=start,grants:Map<String,JSONObject> = emptyMap(),
                        workspace:JSONObject=snapshot(),quote:JSONObject=grant("quotations",7),
-                       bundled:Boolean=true)=EditorAccess.Policy(owner,menuHash,"session",now,bundled,
-        {grants[it]?:JSONObject()},{quote},{workspace},{it=="line-allowed"})
+                       bundled:Boolean=true,projectMember:(String)->Boolean={true})=EditorAccess.Policy(owner,menuHash,"session",now,bundled,
+        {grants[it]?:JSONObject()},{quote},{workspace},{it=="line-allowed"},projectMember)
     private fun row(key:String,kind:String,input:JSONObject=JSONObject())=JSONObject()
         .put("key",key).put("kind",kind).put("state","pending").put("input",input)
 
@@ -123,5 +123,38 @@ class EditorAccessTest {
         val legacy=RecordStore.workspaceGrant(data) { error("Legacy projection must not request rows") }
         assertFalse(legacy.has("records"))
         assertTrue(policy(workspace=legacy).workspaceValid())
+    }
+
+    @Test fun aProjectGrantAuthorizesOnlyThatProjectsPendingSiteWork() {
+        val project="33333333-3333-4333-8333-333333333333"
+        val module="project-workspaces:$project"
+        val pending=row("site","site",JSONObject().put("projectId",project))
+        val grants=mapOf(module to grant(module))
+        assertTrue(policy(grants=grants).allows(pending))
+        assertFalse(policy(grants=grants,projectMember={false}).allows(pending))
+        val current=policy(grants=grants,projectMember={it==project})
+        assertTrue(current.route(Uri.parse("https://example.test/dashboard/projects/$project")))
+        val removed=policy(grants=grants,projectMember={false})
+        assertFalse(removed.route(Uri.parse("https://example.test/dashboard/projects/$project")))
+        assertSame(pending,EditorAccess.merge(JSONArray().put(pending),JSONArray(),removed::allows).getJSONObject(0))
+        assertFalse(policy(start+OfflineGrant.DAY,grants).allows(pending))
+        assertFalse(policy(grants=grants).allows(row("other","site",JSONObject()
+            .put("projectId","44444444-4444-4444-8444-444444444444"))))
+        assertFalse(policy(grants=grants).allows(row("invalid","site",JSONObject().put("projectId","arbitrary"))))
+    }
+
+    @Test fun legacySitesGrantCannotExposeOrDeleteARemovedProjectsPendingEvidence() {
+        val project="33333333-3333-4333-8333-333333333333"
+        val module=ProjectWorkspaces.PREFIX+project
+        val pending=row("site-evidence","site",JSONObject().put("projectId",project))
+            .put("file",JSONObject().put("key","staged-photo"))
+        val grants=mapOf("sites" to grant("sites"),module to grant(module))
+        val retained=policy(grants=grants,projectMember={it==project})
+        assertTrue(retained.allows(pending))
+        val removed=policy(grants=grants,projectMember={false})
+        assertFalse(removed.allows(pending))
+        assertEquals(0,EditorAccess.visible(JSONArray().put(pending),removed::allows).length())
+        assertSame(pending,EditorAccess.merge(JSONArray().put(pending),JSONArray(),removed::allows).getJSONObject(0))
+        assertFalse(retained.allows(row("missing-id","site")))
     }
 }

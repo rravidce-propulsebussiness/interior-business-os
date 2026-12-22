@@ -9,8 +9,8 @@ const activity = read('./activity/page.tsx');
 const navigation = read('../../owner-workspace-navigation.ts');
 const projects = read('../../projects/project-v2-list.tsx');
 const form = read('../../projects/new-project-for-customer.tsx');
-const access = read('../../projects/project-client-access.tsx');
-const view = read('../../projects/project-v2-view.tsx');
+const access = read('../../projects/project-client-access-data.ts');
+const view = read('../../projects/project-workspace-view.tsx');
 
 describe('Clients workspace retired without removing customer data or client app access', () => {
   it('removes the duplicate Clients sidebar and redirects old bookmarks', () => {
