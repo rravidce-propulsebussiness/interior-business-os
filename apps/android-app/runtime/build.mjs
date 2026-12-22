@@ -44,7 +44,7 @@ const result = await build({
         b.onResolve(
           {
             filter:
-              /(^|\/)([a-z-]+-)?actions?$|quick-add-action$|realtime-refresh$/,
+              /(^|\/)([a-z-]+-)?actions$|(?:quick-add|project-quotation-link)-action$|realtime-refresh$/,
           },
           () => ({ path: path.join(dir, 'server-actions.js') }),
         );
