@@ -95,3 +95,38 @@ it('delivers a note through the existing task transaction with original text and
     p_input: { id, version: 7, note: '  Checked at site.  ' },
   });
 });
+
+it('reads task progress eligibility through its fixed scoped read RPC', async () => {
+  const data = {
+    id,
+    organization_id: organizationId,
+    can_submit: true,
+    completion_allowed: false,
+  };
+  rpc.mockResolvedValue({ data, error: null });
+  expect(await repository.taskProgress(id)).toEqual(data);
+  expect(rpc).toHaveBeenCalledExactlyOnceWith('operations_task_progress_read', {
+    p_organization_id: organizationId,
+    p_task_id: id,
+  });
+});
+
+it('uses the canonical task update transaction without normalizing submitted strings', async () => {
+  const input = {
+    id,
+    version: 7,
+    status: 'in_progress',
+    completion_percentage: '025.125000',
+    reason: ' Original reason ',
+  };
+  rpc.mockResolvedValue({ data: id, error: null });
+  expect(await repository.command({ action: 'task_progress', input })).toEqual({
+    id,
+    entity: 'project_tasks',
+  });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith('operations_task', {
+    p_organization_id: organizationId,
+    p_operation: 'task',
+    p_input: input,
+  });
+});

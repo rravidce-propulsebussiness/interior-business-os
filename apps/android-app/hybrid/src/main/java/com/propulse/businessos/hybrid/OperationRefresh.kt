@@ -10,7 +10,7 @@ internal object OperationRefresh {
     private fun known(name:String)=name in OperationWorkspaces.entities+setOf("operations","projects") ||
         OperationWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null
     private fun checked(value:JSONObject):JSONObject {
-        require(value.length()<=20004)
+        require(value.length()<=25004)
         for(name in value.keys())require(known(name) && NativeCallUiPolicy.validConnection(value.getString(name)))
         return value
     }
@@ -18,7 +18,7 @@ internal object OperationRefresh {
         val type=OperationWorkspaces.definition(action)
         require(NativeCallUiPolicy.validConnection(id) && NativeCallUiPolicy.validConnection(project) && NativeCallUiPolicy.validConnection(token))
         val next=JSONObject(checked(value).toString())
-        for(name in listOf(type.entity,type.name(id),"operations","projects",ProjectWorkspaces.PREFIX+project))next.put(name,token)
+        for(name in listOf(type.entity,"operations","projects",ProjectWorkspaces.PREFIX+project)+OperationWorkspaces.actionsForEntity(type.entity).map {it.name(id)})next.put(name,token)
         return checked(next)
     }
     fun token(value:JSONObject,module:String):String?=checked(value).optString(module).takeIf {known(module) && it.isNotEmpty()}

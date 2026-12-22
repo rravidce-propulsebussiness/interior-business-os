@@ -3,6 +3,7 @@ import { operationDefinitions } from '@business-os/core/operations-command';
 import { record, records, text } from '../execution/presentation';
 import { Panel, PremiumIcon } from '../premium-page';
 import { OperationForm } from './command-form';
+import { TaskProgressForm } from './task-progress-form';
 import { OperationsHeader } from './view-header';
 import type { OperationCommandAccess } from './operation-draft-codecs';
 
@@ -31,7 +32,7 @@ export function OperationCommandView({
           label: 'Project milestones',
           href: '/dashboard/operations/project_milestones',
         }
-      : action === 'site_note'
+      : action === 'site_note' || action === 'task_progress'
         ? {
             label: 'Project tasks',
             href: '/dashboard/operations/project_tasks',
@@ -82,13 +83,23 @@ export function OperationCommandView({
           </ul>
         </Panel>
       )}
-      <OperationForm
-        action={action}
-        initial={record(initial)}
-        choices={choices}
-        project={project}
-        access={access}
-      />
+      {action === 'task_progress' ? (
+        <TaskProgressForm
+          id={String(initial.id ?? '')}
+          version={Number(initial.version)}
+          status={String(initial.status ?? '')}
+          progress={String(initial.completion_percentage ?? '')}
+          access={access?.action === 'task_progress' ? access : undefined}
+        />
+      ) : (
+        <OperationForm
+          action={action}
+          initial={record(initial)}
+          choices={choices}
+          project={project}
+          access={access}
+        />
+      )}
     </section>
   );
 }

@@ -1,6 +1,7 @@
 import type { OperationDraftAction } from '../phone-editor';
 import type { MilestoneCommandAccess } from './milestone-command-types';
 import type { SiteNoteCommandAccess } from './site-note-command-types';
+import type { TaskProgressCommandAccess } from './task-progress-command-types';
 import {
   decodeMilestoneDraft,
   milestoneDraftForm,
@@ -11,9 +12,14 @@ import {
   siteNoteDraftForm,
   siteNoteDraftScope,
 } from './site-note-draft-form';
+import {
+  decodeTaskProgressDraft,
+  taskProgressDraftForm,
+  taskProgressDraftScope,
+} from './task-progress-draft-form';
 
 export type OperationCommandAccess =
-  MilestoneCommandAccess | SiteNoteCommandAccess;
+  MilestoneCommandAccess | SiteNoteCommandAccess | TaskProgressCommandAccess;
 export type OperationDraftForm = Record<string, string>;
 export type OperationDraftCodec = {
   action: OperationDraftAction;
@@ -68,13 +74,35 @@ const codecs: Record<OperationDraftAction, OperationDraftCodec> = {
         initial,
       ),
   },
+  task_progress: {
+    action: 'task_progress',
+    noun: 'task progress',
+    sourceLabel: 'task',
+    startLabel: 'Start from current task',
+    savedLabel: 'Saved task progress',
+    fields: [
+      { key: 'status', label: 'Status', humanize: true },
+      { key: 'completion_percentage', label: 'Progress %' },
+      { key: 'reason', label: 'Reason' },
+    ],
+    limits: { completion_percentage: 25, reason: 3000 },
+    form: taskProgressDraftForm,
+    decode: decodeTaskProgressDraft,
+    scope: (access, initial) =>
+      taskProgressDraftScope(
+        access?.action === 'task_progress' ? access : undefined,
+        initial,
+      ),
+  },
 };
 
-/** Only these two fixed form codecs have a native draft/submission contract. */
+/** Only these fixed form codecs have a native draft/submission contract. */
 export function operationDraftCodec(
   action: string,
 ): OperationDraftCodec | null {
-  return action === 'milestone_progress' || action === 'site_note'
+  return action === 'milestone_progress' ||
+    action === 'site_note' ||
+    action === 'task_progress'
     ? codecs[action]
     : null;
 }

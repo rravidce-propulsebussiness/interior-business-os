@@ -4,6 +4,7 @@ const calls = vi.hoisted(() => ({
   context: vi.fn(),
   save: vi.fn(),
   saveNote: vi.fn(),
+  saveProgress: vi.fn(),
   unexpected: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
@@ -16,6 +17,7 @@ vi.mock('../app/dashboard/operations/service', () => ({
 vi.mock('../app/dashboard/operations/actions', () => ({
   saveMilestoneProgress: calls.save,
   saveSiteNote: calls.saveNote,
+  saveTaskProgress: calls.saveProgress,
 }));
 vi.mock('../app/dashboard/execution/boq-actions', () => ({
   saveManualBoq: calls.unexpected,
@@ -245,3 +247,94 @@ it('applies the same owner/origin gate before a note and retains uncertain deliv
   expect((await send(note)).status).toBe(503);
   expect(calls.saveNote).toHaveBeenCalledTimes(1);
 });
+
+it('sends task progress only through its fixed adapter with the original percentage and reason', async () => {
+  const progress = {
+    action: 'task_progress',
+    input: {
+      id,
+      version: 7,
+      status: 'in_progress',
+      completion_percentage: '025.125000',
+      reason: ' Exact site reason ',
+    },
+  };
+  const result = { ...receipt, entity: 'project_tasks' };
+  calls.saveProgress.mockResolvedValue(result);
+  const response = await send(progress);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual(result);
+  expect(calls.saveProgress).toHaveBeenCalledExactlyOnceWith(progress);
+  expect(calls.saveNote).not.toHaveBeenCalled();
+  expect(calls.save).not.toHaveBeenCalled();
+});
+
+it.each([
+  { ...receipt },
+  { ...receipt, entity: 'project_tasks', id: user },
+  { ...receipt, entity: 'project_tasks', version: 7 },
+  { ...receipt, entity: 'project_tasks', version: 9 },
+  { ...receipt, entity: 'project_tasks', ok: undefined },
+  null,
+])('holds mismatched or missing task-progress receipts: %#', async (result) => {
+  calls.saveProgress.mockResolvedValue(result);
+  expect(
+    (
+      await send({
+        action: 'task_progress',
+        input: {
+          id,
+          version: 7,
+          status: 'in_progress',
+          completion_percentage: '25',
+          reason: '',
+        },
+      })
+    ).status,
+  ).toBe(503);
+});
+
+it.each([
+  {
+    action: 'task_progress',
+    input: { id, version: 7, note: 'A note is not progress' },
+  },
+  {
+    action: 'task_progress',
+    input: {
+      id,
+      version: 7,
+      status: 'done',
+      completion_percentage: '100',
+      reason: '',
+      complete: true,
+    },
+  },
+  {
+    action: 'task_progress',
+    input: {
+      id,
+      version: 7,
+      status: 'cancelled',
+      completion_percentage: '100',
+      reason: '',
+    },
+  },
+  {
+    action: 'task_progress',
+    input: {
+      id,
+      version: 7,
+      status: 'blocked',
+      completion_percentage: '25',
+      reason: ' a ',
+    },
+  },
+])(
+  'rejects cross-action or malformed progress before delivery: %#',
+  async (value) => {
+    expect((await send(value)).status).toBe(422);
+    expect(calls.saveProgress).not.toHaveBeenCalled();
+    expect(calls.saveNote).not.toHaveBeenCalled();
+  },
+);

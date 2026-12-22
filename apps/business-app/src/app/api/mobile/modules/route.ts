@@ -127,7 +127,7 @@ async function load(
       requested,
     );
   const operation =
-    /^operation-workspaces:(milestone_progress|site_note):([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})$/.exec(
+    /^operation-workspaces:(milestone_progress|site_note|task_progress):([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})$/.exec(
       requested,
     );
   const name = (
@@ -172,7 +172,7 @@ async function load(
       ? `/dashboard/operations/command/${operation[1]}`
       : routes[name];
     const operationRegisterHref = operation
-      ? `/dashboard/operations/${operation[1] === 'site_note' ? 'project_tasks' : 'project_milestones'}`
+      ? `/dashboard/operations/${operation[1] === 'milestone_progress' ? 'project_milestones' : 'project_tasks'}`
       : null;
     if (
       !navigation.some(

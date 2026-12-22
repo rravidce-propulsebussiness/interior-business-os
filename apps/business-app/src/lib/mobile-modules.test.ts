@@ -113,7 +113,7 @@ describe('APK module data', () => {
     expect((await request('leads')).status).toBe(403);
     expect(mock.lead).not.toHaveBeenCalled();
   });
-  it.each(['milestone_progress', 'site_note'])(
+  it.each(['milestone_progress', 'site_note', 'task_progress'])(
     'authorizes the exact %s form module independently of the register',
     async (action) => {
       const id = '11111111-1111-4111-8111-111111111111';
@@ -142,7 +142,7 @@ describe('APK module data', () => {
       mock.operationDetail.mockClear();
       for (const invalid of [
         'operation-workspaces',
-        'operation-workspaces:task_progress:' + id,
+        'operation-workspaces:plan_status:' + id,
         moduleName + '&module=' + moduleName,
         moduleName + '&project=' + id,
         moduleName + '&version=one&version=two',
@@ -156,6 +156,7 @@ describe('APK module data', () => {
   );
   it.each([
     ['site_note', 'project_tasks', 'project_milestones'],
+    ['task_progress', 'project_tasks', 'project_milestones'],
     ['milestone_progress', 'project_milestones', 'project_tasks'],
   ])(
     'allows %s from its exact restricted register navigation without unrelated plan access',
@@ -228,6 +229,46 @@ describe('APK module data', () => {
     expect(second.options.props.access).toMatchObject({
       sourceVersion: 7,
       permissions: { submit: false },
+    });
+  });
+
+  it('changes the task-progress module grant when predecessor eligibility changes without a task version change', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const moduleName = 'operation-workspaces:task_progress:' + id;
+    mock.nav.mockReturnValue([{ href: '/dashboard/operations/project_tasks' }]);
+    const access = {
+      action: 'task_progress',
+      sourceId: id,
+      sourceVersion: 7,
+      permissions: { view: true, submit: true, complete: true },
+    };
+    const initial = {
+      id,
+      version: 7,
+      status: 'in_progress',
+      completion_percentage: '25',
+      reason: '',
+    };
+    mock.operationDetail.mockResolvedValue({
+      access,
+      details: [{ id, data: { ...access, initial, choices: {} } }],
+    });
+    const first = await (await request(moduleName)).json();
+    const held = {
+      ...access,
+      permissions: { view: true, submit: true, complete: false },
+    };
+    mock.operationDetail.mockResolvedValue({
+      access: held,
+      details: [{ id, data: { ...held, initial, choices: {} } }],
+    });
+    const second = await (
+      await request(moduleName + '&version=' + first.version)
+    ).json();
+    expect(second.version).not.toBe(first.version);
+    expect(second.options.props.access).toMatchObject({
+      sourceVersion: 7,
+      permissions: { submit: true, complete: false },
     });
   });
 

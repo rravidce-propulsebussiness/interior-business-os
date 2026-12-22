@@ -161,4 +161,62 @@ class OperationWorkspacesTest {
         assertFalse(policy(false).allows(pending));assertFalse(policy(false).route(Uri.parse("/dashboard/operations/command/site_note?id=$id")))
         assertEquals(pending.toString(),OperationDrafts.merge(JSONArray().put(pending),JSONArray()){false}.getJSONObject(0).toString())
     }
+    private fun progressAccess(status:String="in_progress",submit:Boolean=true,complete:Boolean=true)=access()
+        .put("action",OperationWorkspaces.TASK_PROGRESS).put("sourceEntity",OperationWorkspaces.TASKS).put("sourceStatus",status)
+        .put("permissions",JSONObject().put("view",true).put("submit",submit).put("complete",complete))
+    private fun progressHeader(status:String="in_progress",submit:Boolean=true,complete:Boolean=true)=header()
+        .put("module","operation-workspaces:task_progress:$id").put("operationAccess",progressAccess(status,submit,complete))
+    @Test fun taskProgressRequiresItsOwnTypedCompletionPermissionAndCanonicalInitialFields() {
+        val route=Uri.parse("/dashboard/operations/command/task_progress?id=$id&project=$project")
+        val props=JSONObject().put("access",progressAccess()).put("details",JSONArray().put(JSONObject().put("id",id).put("data",progressAccess()
+            .put("initial",JSONObject().put("id",id).put("version",3).put("status","in_progress").put("completion_percentage","33.25").put("reason",""))
+            .put("choices",JSONObject()))))
+        assertEquals("operation-workspaces:task_progress:$id",ModuleRuntime.module(route,true))
+        assertNotNull(OperationWorkspaces.select(props,route));assertTrue(OperationWorkspaces.permits(progressHeader(),route,owner))
+        assertFalse(OperationWorkspaces.permits(noteHeader(),route,owner))
+        assertFalse(OperationWorkspaces.permits(progressHeader(),Uri.parse("/dashboard/operations/command/site_note?id=$id"),owner))
+        for(value in listOf(progressAccess().apply {getJSONObject("permissions").remove("complete")},
+            progressAccess().apply {getJSONObject("permissions").put("complete","true")},progressAccess(submit=false),progressAccess(status="done")))
+            assertFalse(OperationWorkspaces.validAccess(value))
+        assertTrue(OperationWorkspaces.validAccess(progressAccess(submit=false,complete=false)))
+        assertTrue(OperationWorkspaces.validAccess(noteAccess()))
+        val missing=JSONObject(props.toString()).apply {getJSONObject("access").getJSONObject("permissions").remove("complete")}
+        assertNull(OperationWorkspaces.select(missing,route))
+        val mismatched=JSONObject(props.toString()).apply {getJSONArray("details").getJSONObject(0).getJSONObject("data").getJSONObject("initial").put("status","todo")}
+        assertNull(OperationWorkspaces.select(mismatched,route))
+        for(path in listOf("/dashboard/operations/command/task_progress/","/dashboard/operations/command/%74ask_progress"))
+            assertNull(OperationWorkspaces.module(Uri.parse("$path?id=$id")))
+    }
+    @Test fun oneTaskMembershipSchemaProjectsIndependentNoteAndProgressFlagsWithoutChangingMilestoneRules() {
+        assertEquals(listOf(OperationWorkspaces.NOTE,OperationWorkspaces.TASK_PROGRESS),OperationWorkspaces.actionsForEntity(OperationWorkspaces.TASKS).map {it.action})
+        val rows=JSONArray().put(row()).put(row(other,"done"))
+        val props=JSONObject().put("entity",OperationWorkspaces.TASKS).put("directoryComplete",true)
+            .put("actions",JSONObject().put("siteNote",true).put("taskProgress",true)).put("records",rows)
+        val active=ModuleRuntime.registerPage(props,Uri.parse("/dashboard/operations/project_tasks/$id"))!!.getJSONObject("actions")
+        assertTrue(active.getBoolean("siteNote"));assertTrue(active.getBoolean("taskProgress"))
+        val terminal=ModuleRuntime.registerPage(props,Uri.parse("/dashboard/operations/project_tasks/$other"))!!.getJSONObject("actions")
+        assertTrue(terminal.getBoolean("siteNote"));assertFalse(terminal.getBoolean("taskProgress"))
+        assertEquals(listOf(id),OperationWorkspaces.pending(rows,"",action=OperationWorkspaces.TASK_PROGRESS))
+        assertEquals(listOf(id,other),OperationWorkspaces.pending(rows,"",action=OperationWorkspaces.NOTE))
+        props.getJSONObject("actions").put("taskProgress",false)
+        val reduced=ModuleRuntime.registerPage(props,Uri.parse("/dashboard/operations/project_tasks/$id"))!!.getJSONObject("actions")
+        assertTrue(reduced.getBoolean("siteNote"));assertFalse(reduced.getBoolean("taskProgress"))
+        val (sealed,_)=RecordStore.split("editor:scope:module:project_tasks",JSONObject().put("options",JSONObject().put("module",OperationWorkspaces.TASKS).put("props",props)))
+        val typed=RecordStore.moduleHeader(sealed,false){error("One shared typed inventory must not open rows")}
+        assertEquals(2,typed.getJSONArray("operationMembers").length());assertTrue(typed.getJSONObject("actions").getBoolean("siteNote"))
+        assertFalse(typed.getJSONObject("actions").getBoolean("taskProgress"))
+        assertEquals("base:operation-sync:site_note",ModuleRuntime.operationCursor("base",OperationWorkspaces.NOTE))
+        assertEquals("base:operation-sync:task_progress",ModuleRuntime.operationCursor("base",OperationWorkspaces.TASK_PROGRESS))
+    }
+    @Test fun sameTaskVersionCanLoseCompletionAndFinalTaskProgressCannotReuseNoteEligibility() {
+        val before=OperationDrafts.grant(progressHeader(),owner,id,start,true,true,OperationWorkspaces.TASK_PROGRESS)!!
+        val reduced=OperationDrafts.grant(progressHeader(complete=false),owner,id,start,true,true,OperationWorkspaces.TASK_PROGRESS)!!
+        assertEquals(before.version,reduced.version);assertTrue(before.complete);assertFalse(reduced.complete);assertTrue(reduced.submit)
+        for(status in listOf("done","cancelled")) {
+            val progress=OperationDrafts.grant(progressHeader(status,false,false),owner,id,start,true,true,OperationWorkspaces.TASK_PROGRESS)!!
+            assertFalse(progress.submit);assertFalse(progress.complete)
+            assertTrue(OperationDrafts.grant(noteHeader(status),owner,id,start,true,true,OperationWorkspaces.NOTE)!!.submit)
+        }
+        assertNull(OperationDrafts.grant(progressHeader(),owner,id,start,false,true,OperationWorkspaces.TASK_PROGRESS))
+    }
 }

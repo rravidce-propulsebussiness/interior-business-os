@@ -45,4 +45,18 @@ class OperationRefreshTest {
         assertEquals(listOf(id),OperationRefresh.targets(after));assertEquals(newer,OperationRefresh.token(after,ProjectWorkspaces.PREFIX+project))
         assertFalse(after.has("leaseMs"));assertFalse(after.has("verified"))
     }
+    @Test fun eitherTaskMutationRefreshesBothTaskFormsWhileKeepingIndependentHintTokens() {
+        val first=OperationRefresh.record(JSONObject(),id,project,old,OperationWorkspaces.NOTE)
+        for(action in listOf(OperationWorkspaces.NOTE,OperationWorkspaces.TASK_PROGRESS)) {
+            assertEquals(old,OperationRefresh.token(first,OperationWorkspaces.definition(action).name(id)))
+            assertEquals(listOf(id),OperationRefresh.targets(first,action))
+        }
+        val next=OperationRefresh.record(first,id,project,newer,OperationWorkspaces.TASK_PROGRESS)
+        val note=OperationWorkspaces.definition(OperationWorkspaces.NOTE).name(id)
+        assertEquals(newer,OperationRefresh.token(OperationRefresh.complete(next,note,old),note))
+        val refreshed=OperationRefresh.complete(next,note,newer)
+        assertNull(OperationRefresh.token(refreshed,note))
+        assertEquals(newer,OperationRefresh.token(refreshed,OperationWorkspaces.definition(OperationWorkspaces.TASK_PROGRESS).name(id)))
+        assertEquals(newer,OperationRefresh.token(refreshed,OperationWorkspaces.TASKS))
+    }
 }

@@ -489,6 +489,7 @@ function operationDevice() {
     sourceToken?: string;
     restart?: string;
     restartToken?: string;
+    acknowledgedVersion?: number;
   };
   const entries = new Map<string, Entry>();
   const rows: PhoneRow[] = [];
@@ -506,6 +507,7 @@ function operationDevice() {
   let capability = true;
   let lostReply = false;
   let legacyHeld = false;
+  let completion = true;
   const storage = (id: string, operation: OperationDraftAction) =>
     operation === 'milestone_progress' ? id : `${operation}:${id}`;
   const get = (
@@ -518,12 +520,32 @@ function operationDevice() {
       entries.set(key, { version, values: null, epoch: 0, status: 'draft' });
     return entries.get(key)!;
   };
-  const token = (id: string, entry: Entry) =>
-    `${id}:${entry.epoch}:${currentVersion}:${capability}`;
+  const related = (id: string, operation: OperationDraftAction) => {
+    const sibling =
+      operation === 'site_note'
+        ? 'task_progress'
+        : operation === 'task_progress'
+          ? 'site_note'
+          : undefined;
+    const entry = sibling ? entries.get(storage(id, sibling)) : undefined;
+    return {
+      version: entry?.acknowledgedVersion ?? 0,
+      pending:
+        entry !== undefined &&
+        ['pending', 'sending', 'review'].includes(entry.status),
+    };
+  };
+  const completes = (input: Record<string, unknown>) =>
+    input.status !== 'cancelled' &&
+    (input.status === 'done' || Number(input.completion_percentage) === 100);
+  const token = (id: string, entry: Entry, operation: OperationDraftAction) =>
+    `${storage(id, operation)}:${entry.epoch}:${currentVersion}:${capability}:${operation === 'task_progress' ? completion : ''}:${JSON.stringify(related(id, operation))}`;
   d.operationDraft.mockImplementation((command) => {
     if (
       !allowed ||
-      !['milestone_progress', 'site_note'].includes(String(command.operation))
+      !['milestone_progress', 'site_note', 'task_progress'].includes(
+        String(command.operation),
+      )
     )
       throw Error('Current operation access is needed.');
     const operation = command.operation as OperationDraftAction;
@@ -531,9 +553,10 @@ function operationDevice() {
     const version = Number(command.version);
     const key = storage(id, operation);
     const entry = get(id, version, operation);
+    const sibling = related(id, operation);
     const response = () => ({
       supported: true,
-      token: token(key, entry),
+      token: token(id, entry, operation),
       values: entry.values,
       version: entry.version,
       currentVersion,
@@ -543,14 +566,17 @@ function operationDevice() {
         entry.version < currentVersion &&
         version === currentVersion &&
         capability &&
-        !legacyHeld,
+        !legacyHeld &&
+        !sibling.pending &&
+        sibling.version <= version,
       conflict:
         entry.version !== version ||
         version !== currentVersion ||
         !capability ||
-        legacyHeld,
-      message:
-        entry.status === 'draft' ? '' : 'Milestone update retained for review.',
+        legacyHeld ||
+        sibling.pending ||
+        sibling.version > version,
+      message: entry.status === 'draft' ? '' : 'Operation retained for review.',
     });
     if (command.action === 'read') return response();
     if (command.action === 'history')
@@ -572,12 +598,14 @@ function operationDevice() {
     )
       return response();
     if (
-      command.token !== token(key, entry) ||
+      command.token !== token(id, entry, operation) ||
       version !== currentVersion ||
       !capability ||
-      legacyHeld
+      legacyHeld ||
+      sibling.pending ||
+      sibling.version > version
     )
-      throw Error('The milestone form changed.');
+      throw Error('The operation form changed.');
     if (command.action === 'start') {
       if (entry.status !== 'done')
         throw Error('Only an acknowledged update can start a new draft.');
@@ -607,6 +635,33 @@ function operationDevice() {
         (typeof form.note !== 'string' || !form.note.trim())
       )
         throw Error('Write a site note before submitting.');
+      if (operation === 'task_progress') {
+        if (
+          typeof form.completion_percentage !== 'string' ||
+          form.completion_percentage.length > 25 ||
+          !/^\d+(\.\d{1,6})?$/.test(form.completion_percentage) ||
+          Number(form.completion_percentage) > 100 ||
+          typeof form.reason !== 'string' ||
+          form.reason.length > 3000 ||
+          !['todo', 'in_progress', 'blocked', 'done', 'cancelled'].includes(
+            String(form.status),
+          )
+        )
+          throw Error('Complete the current task form.');
+        if (
+          form.status === 'cancelled' &&
+          Number(form.completion_percentage) === 100
+        )
+          throw Error('Cancelled task cannot have 100 percent progress.');
+        if (completes(form) && !completion)
+          throw Error('Current completion eligibility is required.');
+        if (
+          !completes(form) &&
+          form.status === 'blocked' &&
+          form.reason.trim().length < 3
+        )
+          throw Error('Blocked task reason required.');
+      }
       entry.submission = String(command.submission);
       entry.sourceToken = String(command.token);
       entry.status = 'pending';
@@ -615,7 +670,12 @@ function operationDevice() {
         key: entry.submission,
         kind: 'operation',
         state: 'pending',
-        label: operation === 'site_note' ? 'Site note' : 'Milestone progress',
+        label:
+          operation === 'site_note'
+            ? 'Site note'
+            : operation === 'task_progress'
+              ? 'Task progress'
+              : 'Milestone progress',
         input: {
           action: operation,
           input:
@@ -626,7 +686,9 @@ function operationDevice() {
                   version,
                   status: form.status,
                   completion_percentage: form.completion_percentage,
-                  ...(form.reason ? { reason: form.reason } : {}),
+                  ...(operation === 'task_progress' || form.reason
+                    ? { reason: form.reason }
+                    : {}),
                 },
         },
       });
@@ -640,14 +702,27 @@ function operationDevice() {
   });
   d.operationCommand.mockImplementation((command) => {
     const row = rows.find((item) => item.key === command.key)!;
-    const input = row.input.input as { id: string; version: number };
+    const input = row.input.input as {
+      id: string;
+      version: number;
+      status?: string;
+      completion_percentage?: string;
+    };
     const operation = row.input.action as OperationDraftAction;
     const entry = get(input.id, input.version, operation);
     const claim = 'claim-' + row.key;
     if (command.action === 'claim') {
       if (!allowed || row.state !== 'pending')
         throw Error('Current milestone access is needed.');
-      if (!capability || legacyHeld || currentVersion !== input.version) {
+      const sibling = related(input.id, operation);
+      if (
+        !capability ||
+        legacyHeld ||
+        currentVersion !== input.version ||
+        sibling.pending ||
+        sibling.version > input.version ||
+        (operation === 'task_progress' && completes(input) && !completion)
+      ) {
         row.state = 'review';
         entry.status = 'review';
         d.seed(rows);
@@ -666,10 +741,13 @@ function operationDevice() {
       result.ok === true &&
       result.id === input.id &&
       result.entity ===
-        (operation === 'site_note' ? 'project_tasks' : 'project_milestones') &&
+        (operation === 'milestone_progress'
+          ? 'project_milestones'
+          : 'project_tasks') &&
       result.version === input.version + 1;
     row.state = acknowledged ? 'done' : 'review';
     entry.status = row.state;
+    if (acknowledged) entry.acknowledgedVersion = input.version + 1;
     entry.epoch++;
     d.seed(rows);
     return {
@@ -688,6 +766,14 @@ function operationDevice() {
     },
     loseCapability: () => {
       capability = false;
+    },
+    loseCompletion: () => {
+      completion = false;
+    },
+    pruneDone: () => {
+      for (let i = rows.length - 1; i >= 0; i--)
+        if (rows[i]?.state === 'done') rows.splice(i, 1);
+      d.seed(rows);
     },
     legacyHold: () => {
       legacyHeld = true;
@@ -2188,5 +2274,234 @@ describe('independent task site-note drafts', () => {
     expect(d.requests.some((request) => request.rows !== undefined)).toBe(
       false,
     );
+  });
+});
+
+describe('task progress draft transport', () => {
+  const task = (
+    status = 'in_progress',
+    percentage = '0033.25',
+    reason = '',
+  ) => ({ form: { status, completion_percentage: percentage, reason } });
+  it('pins task_progress and submits every raw field through the dedicated claim without normalizing completion', async () => {
+    const d = operationDevice();
+    const session = await openOperationDraft('task', 3, 'task_progress');
+    await session.save(task('blocked', '0100.00', ''));
+    await session.submit();
+    expect(d.post).not.toHaveBeenCalled();
+    d.post.mockImplementationOnce(async (_path, request) => {
+      expect(d.operationCommand.mock.calls[0]?.[0].action).toBe('claim');
+      expect(JSON.parse(String(request.body))).toEqual({
+        owner: 'account',
+        kind: 'operation',
+        input: {
+          action: 'task_progress',
+          input: {
+            id: 'task',
+            version: 3,
+            status: 'blocked',
+            completion_percentage: '0100.00',
+            reason: '',
+          },
+        },
+      });
+      return Response.json({
+        ok: true,
+        id: 'task',
+        entity: 'project_tasks',
+        version: 4,
+      });
+    });
+    d.online();
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect((await phoneRows())[0]).toMatchObject({
+      state: 'done',
+      input: {
+        action: 'task_progress',
+        input: {
+          version: 3,
+          status: 'blocked',
+          completion_percentage: '0100.00',
+          reason: '',
+        },
+      },
+    });
+    expect(
+      d.operationDraft.mock.calls.every(
+        ([command]) => command.operation === 'task_progress',
+      ),
+    ).toBe(true);
+    expect(d.requests.some((request) => request.rows !== undefined)).toBe(
+      false,
+    );
+  });
+  it('retains unfinished task text and rejects cancelled100 or an incomplete blocked reason before queue creation', async () => {
+    const d = operationDevice();
+    const session = await openOperationDraft('task', 3, 'task_progress');
+    const stale = await openOperationDraft('task', 3, 'task_progress');
+    await session.save(task('', '33.', 'Draft reason'));
+    await expect(session.submit()).rejects.toThrow(
+      'Complete the current task form',
+    );
+    expect(
+      (await openOperationDraft('task', 3, 'task_progress')).view.values,
+    ).toEqual(task('', '33.', 'Draft reason'));
+    await expect(stale.save(task())).rejects.toThrow('changed');
+    await session.save(task('cancelled', '0100.00', ''));
+    await expect(session.submit()).rejects.toThrow('Cancelled');
+    await session.save(task('blocked', '99', ' x '));
+    await expect(session.submit()).rejects.toThrow('reason');
+    expect(await phoneRows()).toEqual([]);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+  it('holds an already queued completion when predecessor eligibility changes at the same version', async () => {
+    const d = operationDevice();
+    const session = await openOperationDraft('task', 3, 'task_progress');
+    await session.save(task('done', '35', 'Raw completion'));
+    await session.submit();
+    d.loseCompletion();
+    d.online();
+    await syncEditors();
+    await syncEditors();
+    expect(d.operationCommand).toHaveBeenCalledTimes(1);
+    expect(d.post).not.toHaveBeenCalled();
+    expect((await phoneRows())[0]?.state).toBe('review');
+    const held = await openOperationDraft('task', 3, 'task_progress');
+    expect(held.view).toMatchObject({
+      version: 3,
+      currentVersion: 3,
+      values: task('done', '35', 'Raw completion'),
+      status: 'review',
+    });
+    await expect(held.submit()).rejects.toThrow('review');
+  });
+  it('mutually holds note and progress drafts on pending evidence and retained receipts after queue cleanup', async () => {
+    for (const source of ['site_note', 'task_progress'] as const) {
+      const d = operationDevice();
+      const sibling = source === 'site_note' ? 'task_progress' : 'site_note';
+      const sourceValues =
+        source === 'site_note' ? { form: { note: 'Keep note text' } } : task();
+      const siblingValues =
+        sibling === 'site_note'
+          ? { form: { note: 'Other note' } }
+          : task('in_progress', '40', 'Other progress');
+      const first = await openOperationDraft('task', 3, source);
+      const other = await openOperationDraft('task', 3, sibling);
+      await first.save(sourceValues);
+      await other.save(siblingValues);
+      await other.submit();
+      const pending = await openOperationDraft('task', 3, source);
+      expect(pending.view).toMatchObject({
+        conflict: true,
+        values: sourceValues,
+      });
+      await expect(pending.submit()).rejects.toThrow('review');
+      d.post.mockResolvedValueOnce(
+        Response.json({
+          ok: true,
+          id: 'task',
+          entity: 'project_tasks',
+          version: 4,
+        }),
+      );
+      d.online();
+      await syncEditors();
+      d.pruneDone();
+      expect(await phoneRows()).toEqual([]);
+      const stale = await openOperationDraft('task', 3, source);
+      expect(stale.view).toMatchObject({
+        conflict: true,
+        version: 3,
+        currentVersion: 3,
+        values: sourceValues,
+      });
+      await expect(stale.save(sourceValues)).rejects.toThrow('review');
+      d.freshVersion(4);
+      const current = await openOperationDraft('task', 4, source);
+      expect(current.view).toMatchObject({
+        conflict: true,
+        version: 3,
+        currentVersion: 4,
+        values: sourceValues,
+        canStartCurrent: false,
+      });
+      await expect(current.startCurrent(sourceValues)).rejects.toThrow(
+        'acknowledged',
+      );
+      expect(d.post).toHaveBeenCalledTimes(1);
+    }
+  });
+  it('rejects a note claim substituted for task progress even when the entity and target are the same', async () => {
+    const d = operationDevice();
+    const session = await openOperationDraft('task', 3, 'task_progress');
+    await session.save(task());
+    await session.submit();
+    const row = (await phoneRows())[0]!;
+    d.operationCommand.mockReturnValue({
+      claim: 'wrong-action',
+      row: {
+        ...row,
+        state: 'sending',
+        input: {
+          action: 'site_note',
+          input: { id: 'task', version: 3, note: 'Unexpected' },
+        },
+      },
+    });
+    d.online();
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+    expect(d.requests.some((request) => request.rows !== undefined)).toBe(
+      false,
+    );
+  });
+  it('requires a current reopen and explicit archived restart for a second task progress edit', async () => {
+    const d = operationDevice();
+    const session = await openOperationDraft('task', 3, 'task_progress');
+    await session.save(task());
+    await session.submit();
+    d.post.mockResolvedValueOnce(
+      Response.json({
+        ok: true,
+        id: 'task',
+        entity: 'project_tasks',
+        version: 4,
+      }),
+    );
+    d.online();
+    await syncEditors();
+    const old = await openOperationDraft('task', 3, 'task_progress');
+    expect(old.view.canStartCurrent).toBe(false);
+    d.freshVersion(4);
+    const fresh = await openOperationDraft('task', 4, 'task_progress');
+    expect(fresh.view).toMatchObject({
+      status: 'done',
+      version: 3,
+      currentVersion: 4,
+      canStartCurrent: true,
+    });
+    await fresh.startCurrent(task('in_progress', '40', ''));
+    expect((await fresh.history()).items[0]?.values).toEqual(task());
+    await fresh.save(task('in_progress', '45', 'Next edit'));
+    await fresh.submit();
+    expect((await phoneRows())[1]?.input).toEqual({
+      action: 'task_progress',
+      input: {
+        id: 'task',
+        version: 4,
+        status: 'in_progress',
+        completion_percentage: '45',
+        reason: 'Next edit',
+      },
+    });
+    expect(
+      d.operationDraft.mock.calls
+        .filter(
+          ([command]) =>
+            command.action === 'start' || command.action === 'history',
+        )
+        .every(([command]) => command.operation === 'task_progress'),
+    ).toBe(true);
   });
 });

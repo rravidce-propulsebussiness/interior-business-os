@@ -21,6 +21,8 @@ internal object PhoneForms {
     private val projects=setOf("cmd_report_add","cmd_check_add","cmd_request_materials")
     private val site=setOf("cmd_task","cmd_snag","cmd_stock")
     private val uuid=Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
+    internal fun legacyCommandAllowed(kind:String,bundled:Boolean)=!bundled || kind !in setOf(
+        "cmd_op_milestone_progress","cmd_op_save_project_milestones","cmd_op_site_note","cmd_task","cmd_op_task_progress")
 
     // A recent-list descriptor cannot override the current detailed record's
     // permissions or optimistic version in the bundled workspace.
@@ -75,7 +77,7 @@ internal object PhoneForms {
             val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
             val menu=requireNotNull(prefs.getString("menu",null))
             val kind=request.getString("kind")
-            require(!ModuleRuntime.enabled(c) || kind !in setOf("cmd_op_milestone_progress","cmd_op_save_project_milestones","cmd_op_site_note")) {
+            require(legacyCommandAllowed(kind,ModuleRuntime.enabled(c))) {
                 "Use the current operation form and its dedicated phone save controls. Earlier commands remain saved."
             }
             require(kind=="cmd_quote" || raw.length<=64000)

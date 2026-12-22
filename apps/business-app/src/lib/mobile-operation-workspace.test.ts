@@ -114,7 +114,7 @@ describe('exact saved milestone command workspace', () => {
     for (const [user, org, action, target] of [
       [other, organizationId, 'milestone_progress', id],
       [userId, other, 'milestone_progress', id],
-      [userId, organizationId, 'task_progress', id],
+      [userId, organizationId, 'plan_status', id],
       [userId, organizationId, 'milestone_progress', '../bad'],
     ])
       expect(

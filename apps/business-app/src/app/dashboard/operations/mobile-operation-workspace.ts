@@ -2,10 +2,11 @@ import 'server-only';
 import { activeOrganization } from '@business-os/auth/server';
 import { loadMilestoneCommand } from './milestone-command-data';
 import { loadSiteNoteCommand } from './site-note-command-data';
+import { loadTaskProgressCommand } from './task-progress-command-data';
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
-/** Only the two explicitly supported record actions receive independent form
+/** Only the explicitly supported record actions receive independent form
  * grant. Its detail repeats the exact scope and permission descriptor so the
  * native runtime can reject stale or mixed record-delta generations. */
 export async function loadOperationWorkspace(
@@ -15,7 +16,7 @@ export async function loadOperationWorkspace(
   sourceId: string,
 ) {
   if (
-    !['milestone_progress', 'site_note'].includes(action) ||
+    !['milestone_progress', 'site_note', 'task_progress'].includes(action) ||
     !uuid.test(sourceId)
   )
     return null;
@@ -25,7 +26,9 @@ export async function loadOperationWorkspace(
   const result =
     action === 'milestone_progress'
       ? await loadMilestoneCommand(sourceId)
-      : await loadSiteNoteCommand(sourceId);
+      : action === 'site_note'
+        ? await loadSiteNoteCommand(sourceId)
+        : await loadTaskProgressCommand(sourceId);
   if (
     !result ||
     result.userId !== userId ||

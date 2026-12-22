@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { siteCommandSchema } from './operations';
 export type OperationField = {
   key: string;
   label: string;
@@ -280,6 +281,26 @@ add(
     ]),
     decimal('completion_percentage', 'Progress %'),
     text('reason', 'Block reason'),
+  ],
+);
+add(
+  'task_progress',
+  'Update task progress',
+  'task.manage',
+  'task',
+  'task',
+  'project_tasks',
+  [
+    ...identity,
+    select('status', 'Status', [
+      'todo',
+      'in_progress',
+      'blocked',
+      'done',
+      'cancelled',
+    ]),
+    decimal('completion_percentage', 'Progress %'),
+    text('reason', 'Reason'),
   ],
 );
 for (const operation of ['dependency_add', 'dependency_remove'])
@@ -669,6 +690,35 @@ function fieldSchema(field: OperationField): z.ZodType {
       .refine((v) => !field.required || v.trim().length > 0);
   return field.required ? schema : schema.optional();
 }
+/** Preserve the existing site task form's string contract. The canonical
+ * transaction owns final status/percentage normalization and dependencies. */
+export const taskProgressInputSchema = siteCommandSchema.options[0]
+  .omit({ kind: true })
+  .extend({
+    version: z
+      .number()
+      .int()
+      .positive()
+      .max(Number.MAX_SAFE_INTEGER - 1),
+  })
+  .refine((value) => Number(value.completion_percentage) <= 100)
+  .refine(
+    (value) =>
+      value.status !== 'cancelled' ||
+      Number(value.completion_percentage) !== 100,
+  )
+  .refine(
+    (value) =>
+      value.status !== 'blocked' ||
+      Number(value.completion_percentage) === 100 ||
+      value.reason.trim().length >= 3,
+  )
+  // Five fixed fields add nine separator spaces in PostgreSQL jsonb::text.
+  .refine(
+    (value) =>
+      new TextEncoder().encode(JSON.stringify(value)).length + 9 <= 15000,
+  );
+
 export function parseOperationCommand(value: unknown) {
   const envelope = z
     .object({ action: z.string(), input: z.record(z.string(), z.unknown()) })
@@ -684,7 +734,10 @@ export function parseOperationCommand(value: unknown) {
     shape.id = z.string().uuid().optional();
     shape.version = z.number().int().positive().optional();
   }
-  const input = z.object(shape).strict().parse(envelope.input);
+  const input =
+    envelope.action === 'task_progress'
+      ? taskProgressInputSchema.parse(envelope.input)
+      : z.object(shape).strict().parse(envelope.input);
   return {
     action: envelope.action,
     definition,

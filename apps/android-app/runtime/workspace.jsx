@@ -64,6 +64,7 @@ import '@dash/settings/settings.css';
 const root = document.getElementById('workspace');
 const query = new URLSearchParams(location.search);
 const initial = JSON.parse(document.getElementById('options').textContent);
+window.businessBundledWorkspace = true;
 window.__businessRefreshRoute = () =>
   window.dispatchEvent(new Event('business-inbox-refresh'));
 if (initial.module !== 'whatsapp') window.businessPhoneOffline = () => true;
@@ -127,15 +128,18 @@ function Screen({
   if (name.startsWith('lead-workspaces:')) return <LeadDetailView {...p} />;
   if (
     name.startsWith('operation-workspaces:milestone_progress:') ||
-    name.startsWith('operation-workspaces:site_note:')
+    name.startsWith('operation-workspaces:site_note:') ||
+    name.startsWith('operation-workspaces:task_progress:')
   )
     return (
       <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
         <OperationCommandView
           action={
-            name.startsWith('operation-workspaces:site_note:')
-              ? 'site_note'
-              : 'milestone_progress'
+            name.startsWith('operation-workspaces:task_progress:')
+              ? 'task_progress'
+              : name.startsWith('operation-workspaces:site_note:')
+                ? 'site_note'
+                : 'milestone_progress'
           }
           initial={p.initial}
           choices={p.choices}
@@ -198,14 +202,26 @@ function Screen({
                   Update milestone
                 </Link>
               </nav>
-            ) : name === 'project_tasks' && p.actions?.siteNote === true ? (
+            ) : name === 'project_tasks' &&
+              (p.actions?.siteNote === true ||
+                p.actions?.taskProgress === true) ? (
               <nav className="bos-inline-actions" aria-label="Record actions">
-                <Link
-                  className="bos-btn bos-btn-secondary capitalize"
-                  href={`/dashboard/operations/command/site_note?id=${p.row.id}&project=${p.row.project_id}`}
-                >
-                  Add site note
-                </Link>
+                {p.actions?.taskProgress === true && (
+                  <Link
+                    className="bos-btn bos-btn-secondary capitalize"
+                    href={`/dashboard/operations/command/task_progress?id=${p.row.id}&project=${p.row.project_id}`}
+                  >
+                    Update task progress
+                  </Link>
+                )}
+                {p.actions?.siteNote === true && (
+                  <Link
+                    className="bos-btn bos-btn-secondary capitalize"
+                    href={`/dashboard/operations/command/site_note?id=${p.row.id}&project=${p.row.project_id}`}
+                  >
+                    Add site note
+                  </Link>
+                )}
               </nav>
             ) : undefined
           }

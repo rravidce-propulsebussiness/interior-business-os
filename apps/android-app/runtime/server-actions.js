@@ -47,6 +47,8 @@ export {
   unavailable as removeManualBoq,
   unavailable as runCrmCommand,
   unavailable as operationCommand,
+  unavailable as siteCommand,
+  unavailable as saveTaskProgress,
   unavailable as saveCustomBrandQuote,
   unavailable as saveInteriorDefaults,
   unavailable as saveInteriorProject,

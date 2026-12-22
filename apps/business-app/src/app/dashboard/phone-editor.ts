@@ -59,11 +59,16 @@ export type QuotationDraftSession = {
   startCurrent: (values: Input) => Promise<void>;
   history: (cursor?: string) => Promise<QuotationDraftHistory>;
 };
-export type OperationDraftAction = 'milestone_progress' | 'site_note';
+export type OperationDraftAction =
+  'milestone_progress' | 'site_note' | 'task_progress';
 export function isOperationDraftAction(
   value: unknown,
 ): value is OperationDraftAction {
-  return value === 'milestone_progress' || value === 'site_note';
+  return (
+    value === 'milestone_progress' ||
+    value === 'site_note' ||
+    value === 'task_progress'
+  );
 }
 export type OperationDraftView = QuotationDraftView & {
   canStartCurrent: boolean;
@@ -690,6 +695,7 @@ function operationTarget(row: PhoneRow): string | undefined {
     ? 'project_milestones'
     : [
           'site_note',
+          'task_progress',
           'save_project_tasks',
           'dependency_add',
           'dependency_remove',

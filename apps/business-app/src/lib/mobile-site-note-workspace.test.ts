@@ -216,7 +216,7 @@ it('adds task-note navigation only to a complete register with fresh manage perm
     await loadRegister('project_tasks', userId, organizationId),
   ).toMatchObject({
     directoryComplete: true,
-    actions: { siteNote: true },
+    actions: { siteNote: true, taskProgress: true },
   });
   mock.fresh.mockResolvedValue(context(['task.view']));
   const restricted = await loadRegister(
@@ -226,7 +226,7 @@ it('adds task-note navigation only to a complete register with fresh manage perm
   );
   expect(
     restricted && 'actions' in restricted ? restricted.actions : undefined,
-  ).toEqual({ siteNote: false });
+  ).toEqual({ siteNote: false, taskProgress: false });
   mock.search.mockResolvedValue({
     rows: [row()],
     total: 2,

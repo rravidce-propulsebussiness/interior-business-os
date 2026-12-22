@@ -16,20 +16,26 @@ internal object OperationWorkspaces {
     val statuses=setOf("not_started","in_progress","blocked","completed","cancelled")
     val finalStatuses=setOf("completed","cancelled")
     const val NOTE="site_note"
+    const val TASK_PROGRESS="task_progress"
     const val TASKS="project_tasks"
     const val ROOT_PREFIX="operation-workspaces:"
-    data class Definition(val action:String,val entity:String,val flag:String,val label:String,val statuses:Set<String>,val finalStatuses:Set<String>) {
+    data class Membership(val entity:String,val statuses:Set<String>)
+    private val membershipSchemas=listOf(Membership(ENTITY,statuses),Membership(TASKS,setOf("todo","in_progress","blocked","done","cancelled"))).associateBy {it.entity}
+    val entities=membershipSchemas.keys
+    fun membership(entity:String)=membershipSchemas[entity]
+    data class Definition(val action:String,val entity:String,val flag:String,val label:String,val finalStatuses:Set<String>) {
         val prefix="$ROOT_PREFIX$action:"
         val path="/dashboard/operations/command/$action"
+        val statuses get()=requireNotNull(OperationWorkspaces.membership(entity)).statuses
         fun name(id:String)=prefix+id
     }
     val definitions=listOf(
-        Definition(ACTION,ENTITY,"milestoneProgress","Milestone progress",statuses,finalStatuses),
-        Definition(NOTE,TASKS,"siteNote","Site note",setOf("todo","in_progress","blocked","done","cancelled"),emptySet())
+        Definition(ACTION,ENTITY,"milestoneProgress","Milestone progress",finalStatuses),
+        Definition(NOTE,TASKS,"siteNote","Site note",emptySet()),
+        Definition(TASK_PROGRESS,TASKS,"taskProgress","Task progress",setOf("done","cancelled"))
     )
-    val entities=definitions.map {it.entity}.toSet()
     fun definition(action:String)=requireNotNull(definitions.singleOrNull {it.action==action}) {"Unsupported saved operation"}
-    fun forEntity(entity:String)=definitions.singleOrNull {it.entity==entity}
+    fun actionsForEntity(entity:String)=definitions.filter {it.entity==entity}
     fun forModule(name:String)=definitions.singleOrNull {name.startsWith(it.prefix) && NativeCallUiPolicy.validConnection(name.removePrefix(it.prefix))}
     private val hash=Regex("[a-f0-9]{64}")
     private val accessKeys=setOf("schemaVersion","action","sourceEntity","sourceId","sourceVersion","sourceStatus","organizationId","projectId","permissions")
@@ -60,7 +66,9 @@ internal object OperationWorkspaces {
         NativeCallUiPolicy.validConnection(access.optString("sourceId")) && version(access.opt("sourceVersion")) &&
         access.optString("sourceStatus") in action.statuses && NativeCallUiPolicy.validConnection(access.optString("organizationId")) &&
         NativeCallUiPolicy.validConnection(access.optString("projectId")) && access.optJSONObject("permissions")?.let {
-            it.keys().asSequence().toSet()==setOf("view","submit") && it.opt("view") is Boolean && it.opt("submit") is Boolean &&
+            it.keys().asSequence().toSet()==(if(action.action==TASK_PROGRESS)setOf("view","submit","complete") else setOf("view","submit")) &&
+                it.opt("view") is Boolean && it.opt("submit") is Boolean && (action.action!=TASK_PROGRESS || it.opt("complete") is Boolean) &&
+                (action.action!=TASK_PROGRESS || it.opt("submit")==true || it.opt("complete")==false) &&
                 (access.optString("sourceStatus") !in action.finalStatuses || it.opt("submit")==false)
         }==true
     }
@@ -102,14 +110,17 @@ internal object OperationWorkspaces {
                 initial.getString("status")==access.getString("sourceStatus") && initial.opt("completion_percentage") is String &&
                 OperationCommands.percentage(initial.getString("completion_percentage")) && initial.opt("reason") is String && initial.getString("reason").length<=10000)
             NOTE -> require(initial.keys().asSequence().toSet()==setOf("id","version","note") && initial.opt("note") is String && initial.getString("note").isEmpty())
+            TASK_PROGRESS -> require(initial.keys().asSequence().toSet()==setOf("id","version","status","completion_percentage","reason") &&
+                initial.getString("status")==access.getString("sourceStatus") && initial.opt("completion_percentage") is String &&
+                OperationCommands.taskPercentage(initial.getString("completion_percentage")) && initial.opt("reason") is String && initial.getString("reason").isEmpty())
         }
         JSONObject(data.toString())
     }.getOrNull()
 
     fun index(row:JSONObject,entity:String=ENTITY):JSONObject {
-        val action=requireNotNull(forEntity(entity))
+        val schema=requireNotNull(membership(entity))
         require(NativeCallUiPolicy.validConnection(row.optString("id")) && NativeCallUiPolicy.validConnection(row.optString("project_id")) &&
-            version(row.opt("version")) && row.optString("status") in action.statuses)
+            version(row.opt("version")) && row.optString("status") in schema.statuses)
         return JSONObject().put("id",row.getString("id")).put("project_id",row.getString("project_id"))
             .put("version",row.getLong("version")).put("status",row.getString("status"))
     }
@@ -128,22 +139,27 @@ internal object OperationWorkspaces {
         row.optString("status")==access.getString("sourceStatus")
     fun register(c:Context,base:String,owner:String,action:String=ACTION):JSONObject {
         val type=definition(action)
+        val source=registerEntity(c,base,owner,type.entity)
+        return JSONObject().put("rows",source.getJSONArray("rows")).put("submit",source.getJSONObject("actions").opt(type.flag)==true)
+    }
+    fun registerEntity(c:Context,base:String,owner:String,entity:String):JSONObject {
+        requireNotNull(membership(entity))
         require(base==QuotationRuntime.key(c) && owner==ChatFiles.scope(c))
-        val key="$base:module:${type.entity}"
+        val key="$base:module:$entity"
         val header=LocalWork.header(c,key)
         val duration=header.optLong("leaseMs",OfflineGrant.DAY)
-        require(header.optString("module")==type.entity && header.optString("mobileScope")==owner && header.opt("directoryComplete")==true &&
+        require(header.optString("module")==entity && header.optString("mobileScope")==owner && header.opt("directoryComplete")==true &&
             hash.matches(header.optString("version")) && duration<=OfflineGrant.DAY &&
             OfflineGrant.valid(header.optLong("verified"),duration,System.currentTimeMillis()))
         val rows=header.optJSONArray("operationMembers")?:run {
             val full=LocalWork.read(c,key)
             require(full.optString("version")==header.getString("version"))
-            inventory(full.getJSONObject("options").getJSONObject("props").getJSONArray("records"),type.entity)
+            inventory(full.getJSONObject("options").getJSONObject("props").getJSONArray("records"),entity)
         }
-        inventory(rows,type.entity)
+        inventory(rows,entity)
         require(LocalWork.header(c,key).optString("version")==header.getString("version") &&
             base==QuotationRuntime.key(c) && owner==ChatFiles.scope(c))
-        return JSONObject().put("rows",rows).put("submit",header.optJSONObject("actions")?.opt(type.flag)==true)
+        return JSONObject().put("rows",rows).put("actions",header.optJSONObject("actions")?:JSONObject())
     }
     fun member(c:Context,base:String,owner:String,id:String,access:JSONObject?=null,action:String=access?.optString("action")?:ACTION):Boolean=runCatching {
         if(!NativeCallUiPolicy.validConnection(id))return false

@@ -82,4 +82,57 @@ describe('operational command boundaries', () => {
       }),
     ).toThrow();
   });
+
+  it('keeps the existing task form contract and exact text in the fixed task-progress definition', () => {
+    const input = {
+      id,
+      version: 7,
+      status: 'in_progress',
+      completion_percentage: '025.125000',
+      reason: ' Original text ',
+    };
+    const result = parseOperationCommand({ action: 'task_progress', input });
+    expect(result.input).toEqual(input);
+    expect(result.definition).toMatchObject({
+      permission: 'task.manage',
+      group: 'task',
+      operation: 'task',
+      entity: 'project_tasks',
+    });
+    expect(
+      parseOperationCommand({
+        action: 'task_progress',
+        input: {
+          ...input,
+          status: 'blocked',
+          completion_percentage: '100',
+          reason: '',
+        },
+      }).input.status,
+    ).toBe('blocked');
+    expect(
+      parseOperationCommand({
+        action: 'task_progress',
+        input: {
+          ...input,
+          status: 'done',
+          completion_percentage: '25',
+          reason: '',
+        },
+      }).input.completion_percentage,
+    ).toBe('25');
+    for (const change of [
+      { completion_percentage: '100.000001' },
+      { status: 'cancelled', completion_percentage: '100' },
+      { reason: 'x'.repeat(3001) },
+      { complete: true },
+      { reason: undefined },
+    ])
+      expect(() =>
+        parseOperationCommand({
+          action: 'task_progress',
+          input: { ...input, ...change },
+        }),
+      ).toThrow();
+  });
 });

@@ -9,6 +9,7 @@ import { operationsServices } from '../../service';
 import { OperationCommandView } from '../../command-view';
 import { loadMilestoneCommand } from '../../milestone-command-data';
 import { loadSiteNoteCommand } from '../../site-note-command-data';
+import { loadTaskProgressCommand } from '../../task-progress-command-data';
 import { record, records, text } from '../../../execution/presentation';
 export default async function CommandPage({
   params,
@@ -26,7 +27,11 @@ export default async function CommandPage({
     q = await searchParams,
     definition = operationDefinitions[action];
   if (!definition) notFound();
-  if (action === 'milestone_progress' || action === 'site_note') {
+  if (
+    action === 'milestone_progress' ||
+    action === 'site_note' ||
+    action === 'task_progress'
+  ) {
     if (
       !q.id ||
       Object.entries(q).some(
@@ -38,7 +43,9 @@ export default async function CommandPage({
     const result =
       action === 'milestone_progress'
         ? await loadMilestoneCommand(q.id, q.project, true)
-        : await loadSiteNoteCommand(q.id, q.project, true);
+        : action === 'site_note'
+          ? await loadSiteNoteCommand(q.id, q.project, true)
+          : await loadTaskProgressCommand(q.id, q.project, true);
     if (!result) notFound();
     const { access, initial, choices } = result.data;
     return (

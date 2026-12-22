@@ -37,7 +37,12 @@ export async function loadRegister(
           },
         }
       : entity === 'project_tasks'
-        ? { actions: { siteNote: canUseOperations(fresh, 'task.manage') } }
+        ? {
+            actions: {
+              siteNote: canUseOperations(fresh, 'task.manage'),
+              taskProgress: canUseOperations(fresh, 'task.manage'),
+            },
+          }
         : {}),
   };
 }

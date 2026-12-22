@@ -5,21 +5,19 @@ Review date: 22 December 2026. The inspected remote baseline is PR #748 at
 candidate. A passing workflow does not mean every business operation is local or
 that either production signing channel has passed an installation test.
 
-The latest complete seven-workflow checkpoint in this record is Phase 6 at
-`5093ae1a7ede5f790c34662097eec36bd188bf13`. All seven pull-request workflows
-passed, including the native JVM/build/lint gates, packaged online/offline
-quotation-authoring scenarios and validation-package emulator upgrades. Foundation
-reported 221 test files / 1,790 tests, 42 browser tests and eight recovery tests.
-The historical Phase 4 and Phase 5 partial checkpoints remain recorded below;
-Phase 5 commit `9897a8c4bd223013372db13921e19b7ee007679f` had six successes
-and stopped at Foundation lint. Phase 6 includes the mechanical lint fixes.
-Phase 7 milestone commit `dd0eaa408b53f7cc0fc3071f4b443775285f37a7` completed
-with six successful workflows. Its Android JVM/build/lint and packaged milestone
-scenarios passed; Foundation stopped at one reserved test-variable name before
-the full suite. The isolated correction is
-`7388bfb7a0dddcebe32cf4fa1a622e1498d8371a`, whose seven workflows are pending.
-Phase 8 task-note implementation is outside those commits and remains pending
-its own validation.
+The latest complete seven-workflow checkpoint in this record is Phase 7 at
+`7388bfb7a0dddcebe32cf4fa1a622e1498d8371a`. All seven pull-request workflows
+passed, including native JVM/build/lint, packaged online/offline milestone and
+quotation scenarios, and validation-package emulator upgrades. Foundation
+reported 226 test files / 1,896 tests, 42 browser tests with 93 configured skips,
+and eight recovery tests. Earlier complete and partial checkpoints remain
+recorded below, including Phase 7's initial lint failure and isolated repair.
+Phase 8 task-note commit
+`c6eef164c502107e194235d297a8012ead173938` passed its packaged scenarios but
+found two test typing errors and one outdated typed-index fixture. Isolated
+repairs are published through `73d54c9d338ae2adb031efbbc6fa7574f99e2c3c`,
+whose seven workflows are pending. Phase 9 task progress remains separate
+implementation awaiting its own validation.
 
 The capability matrix in [ANDROID-LOCAL-FIRST.md](ANDROID-LOCAL-FIRST.md) tracks
 viewing, creation, editing, deletion, search, filtering, attachments, calculations,
@@ -67,8 +65,9 @@ the inspected implementation, not physical-device validation.
 | Board layouts and labels                                | `/execution/cutlist/:id/boards`, `/:id/labels`                                                         | Shared layouts from saved project data                                                                                                                                                                                                                          | Offline exports/printing and complete durable document management remain unfinished.                                                                                                                                       |
 | Hardware and materials                                  | `/execution/cutlist/:id/hardware`; shared rates                                                        | Saved hardware and calculation subsets                                                                                                                                                                                                                          | Catalog/stock mutations, procurement relationships and complete media workflows still use hosted operations.                                                                                                               |
 | Projects                                                | `/projects`, `/site-projects`, `/projects/:id`; `ProjectsDirectory`, `ProjectWorkspaceView`            | Saved directory, search, status/customer filters, exact-project shared detail and typed five-field edit queue                                                                                                                                                   | Creation from quotations, removal, agreement decisions and every linked command still require separate local action coverage.                                                                                              |
-| Milestones                                              | `/projects/:id` plus `/overview`, `/timeline`, `/milestones`; `/operations/project_milestones`, `/:id` | Shared project flow and authorized register/details; exact milestone_progress shared form with durable raw drafts and explicit queue passed Phase 7 Android CI; Foundation lint repair is pending                                                               | Construction-stage commands, dependent mutations, reviews and final approvals remain separate from the register milestone command and still need explicit local adapters and end-to-end coverage.                          |
-| Task site notes                                         | `/operations/project_tasks`, `/:id`, `/operations/command/site_note?id=…`                              | Shared task-note form, raw text drafts, fixed explicit queue and confirmed archive/restart implemented in Phase 8, pending CI                                                                                                                                   | Task creation/status/dependencies, daily site reports, media and quality approvals remain separate operations.                                                                                                             |
+| Milestones                                              | `/projects/:id` plus `/overview`, `/timeline`, `/milestones`; `/operations/project_milestones`, `/:id` | Shared project flow and authorized register/details; exact milestone_progress shared form with durable raw drafts and explicit queue passed the complete Phase 7 checkpoint                                                                                     | Construction-stage commands, dependent mutations, reviews and final approvals remain separate from the register milestone command and still need explicit local adapters and end-to-end coverage.                          |
+| Task site notes                                         | `/operations/project_tasks`, `/:id`, `/operations/command/site_note?id=…`                              | Shared task-note form, raw text drafts, fixed explicit queue and confirmed archive/restart; Phase 8 packaged scenarios passed, repaired full CI pending                                                                                                         | Task creation/status/dependencies, daily site reports, media and quality approvals remain separate operations.                                                                                                             |
+| Task progress                                           | `/operations/project_tasks/:id`, `/operations/command/task_progress?id=…`; shared compact task editor  | Raw status/percentage/reason drafts, fixed queue, predecessor completion gate and same-task note interlocks implemented in Phase 9, pending CI                                                                                                                  | Creation, dependency editing, daily reports, quality checks and broader execution lifecycle remain separate.                                                                                                               |
 | Project tasks and handovers                             | `/operations/project_tasks`, `/operations/handover_records`, details                                   | Authorized registers/details                                                                                                                                                                                                                                    | Command forms, dependent updates, closure and approval flows are not supplied by the register reader.                                                                                                                      |
 | Quality checks                                          | `/projects/:id/checks`, `/operations/project_inspections`                                              | Saved checks, inspection registers and existing review/draft subset                                                                                                                                                                                             | Complete evidence gallery, per-action offline authorization, final review and all edits/deletion need completion or acknowledgment.                                                                                        |
 | Daily progress                                          | `/projects/:id/execution`                                                                              | Shared report panel, permitted pending site work and staged files                                                                                                                                                                                               | This existing site-panel route remains separate from the new full project workspace; every report edit and interrupted network upload recovery remain incomplete.                                                          |
@@ -98,7 +97,8 @@ The sixteen execution registers are `project_execution_members`,
 [RegisterView and RecordView](../apps/business-app/src/app/dashboard/operations/register-view.tsx)
 cover reading. Phase 7 adds the exact `/operations/command/milestone_progress`
 form described below. Phase 8 adds `/operations/command/site_note` for an
-existing task, pending its own CI. Links to other
+existing task; its repaired checkpoint is pending complete CI. Phase 9 adds the
+fixed `/operations/command/task_progress` form, pending its own CI. Links to other
 `/operations/command/:action` pages do not establish bundled command-form
 coverage.
 
@@ -453,7 +453,7 @@ official document acceptance, cross-generation section migration or explicit
 reconciliation of stale unsubmitted sibling sections. Production signing and
 physical-device validation remain separate release gates.
 
-### Phase 7 milestone-command implementation and partial checkpoint
+### Completed Phase 7 milestone-command checkpoint
 
 The shared `OperationCommandView` and `OperationForm` now render
 `/operations/command/milestone_progress?id=<UUID>`, optionally scoped to the
@@ -515,10 +515,26 @@ Unsigned artifact `17559085886` (`business-os-unsigned-offline`, 215,091,659
 bytes) belongs to this exact commit. It does not establish production signatures
 or customer-device migration. The isolated lint repair
 `7388bfb7a0dddcebe32cf4fa1a622e1498d8371a` changes only that test's local
-variable; its complete CI results are still pending. None of the Phase 7
-evidence applies to unpublished Phase 8 task notes.
+variable and passed all seven workflows:
 
-### Phase 8 task-note implementation awaiting its own checkpoint
+| Workflow            | Successful repaired-checkpoint run                                                                         |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Foundation          | [51086501916](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51086501916) |
+| App typecheck/build | [51086501951](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51086501951) |
+| BOQ                 | [51086501943](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51086501943) |
+| Calling             | [51086501972](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51086501972) |
+| Broadcast           | [51086502067](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51086502067) |
+| Android hybrid      | [51086502045](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51086502045) |
+| Android APKs        | [51086502085](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51086502085) |
+
+Foundation reports 226 files / 1,896 tests, 42 browser passes with 93 configured
+skips, and eight recovery passes. Unsigned artifact `17558603465`
+(`business-os-unsigned-offline`, 215,091,659 bytes) is tied to this repaired
+commit. The JVM, packaged scenarios and emulator gates passed again; these
+results do not establish production signing or customer-device upgrades. None
+of the Phase 7 evidence validates the subsequent Phase 8 task-note implementation.
+
+### Phase 8 task-note implementation and partial checkpoint
 
 The same shared `OperationCommandView` and `OperationForm` now support
 `/operations/command/site_note?id=<UUID>` for an existing `project_tasks` row.
@@ -555,16 +571,104 @@ and version-plus-one receipt can acknowledge the queue. Unknown results stay
 held. An explicit new note requires a confirmed prior copy and refreshed task
 version, and archives the earlier raw note before resetting the live form.
 
-The local server/API/core regression run passed 182 tests across nine files.
+The local server/API/core regression run passed 182 tests across nine files;
+focused bridge tests passed 53 and shared UI tests passed 22. These are local
+results, separate from the native JVM and packaged-browser gates.
 The new [SQL regression](../packages/database/tests/operations-task-note.sql)
 covers task-only access, view/manage/member/project/entitlement revocation,
 foreign scope, all three closed-plan states, notes on final tasks, exact event
 content, target receipts, one increment and stale replay. Its harness preserves
 the canonical fixture transaction and rolls it back. PostgreSQL execution and
-generated-catalog type verification have not run locally and remain CI gates.
-Native regressions and the [three-document task-note scenario](../apps/android-app/runtime/check-site-note-workspace.mjs)
-are being finalized for this checkpoint. No Phase 7 workflow result validates
-this new implementation.
+generated-catalog type verification did not run locally.
+
+At exact commit `c6eef164c502107e194235d297a8012ead173938`,
+[Hybrid 51087710533](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51087710533)
+and [calling 51087710702](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51087710702)
+passed. The [three-document task-note scenario](../apps/android-app/runtime/check-site-note-workspace.mjs)
+executed online and offline, including task-only navigation, exact raw whitespace,
+delayed save after navigation, final-task note eligibility, unknown receipt hold
+and explicit confirmed archive/restart. Four workflows stopped on the same two
+test accesses to an optional `actions` property:
+[app build](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51087710490),
+[Foundation](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51087710645),
+[BOQ](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51087710455)
+and [broadcast](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51087710379).
+Foundation applied the new migration and passed generated-type/seed/catalog
+prechecks, but had not reached the independent task-note SQL integration test.
+
+[APK 51087710409](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51087710409)
+executed 307 JVM tests with one failure: an older 501-row synthetic task fixture
+lacked the UUID/project/version/status metadata now required for its index.
+It fell back to loading all rows instead of the asserted one. The fixture was
+corrected to real task-row shapes, preserving the exact one-read assertion;
+production indexing and authorization were not relaxed. Commit
+`78c870c0be630ae6dfa4a9fc7769c174fbcc98b7` fixes the two test accesses by
+explicitly narrowing the result and retaining exact equality assertions.
+Commit `73d54c9d338ae2adb031efbbc6fa7574f99e2c3c` adds only the task fixture
+correction. The repaired checkpoint still requires complete results, including
+the actual task-note SQL regression. No Phase 7 result substitutes for that gate.
+
+### Phase 9 task-progress implementation awaiting its own checkpoint
+
+`/operations/command/task_progress?id=<UUID>` reuses the website's compact task
+editor: status, a number input with bounds 0–100 and a six-decimal step, and the reason.
+Source identity and version remain outside editable fields. The form preserves
+blank/unfinished percentage text, original numeric strings and whitespace in
+the encrypted draft. It shares the fixed operation lifecycle with task notes
+while keeping a separate action-specific source, token, queue marker and archive.
+This changes an existing `project_tasks` record; it does not create tasks, edit
+dependencies, add daily reports or perform quality approval.
+
+The [task-progress RPC](../packages/database/supabase/migrations/20261222030000_operations_task_progress_read.sql)
+returns ten exact fields: task ID, organization, project, plan ID, version,
+status, title, completion-percentage text, `can_submit` and
+`completion_allowed`. Current task/project authorization is required without
+general execution-plan access. Editing requires `task.manage`, an open parent
+plan and a source outside done/cancelled. Completion also requires every
+predecessor to be done; a cancelled predecessor still blocks it. Predecessor
+rows, titles and broader plan data are not returned. A changed predecessor can
+change completion eligibility without advancing the target task's version, so
+the required `permissions.complete` flag is included in the independently
+verified form scope and native token.
+
+Explicit submission derives only the fixed task-progress input from retained
+raw fields. The canonical task transaction owns normalization: done means 100;
+100 on a non-cancelled status becomes done; cancelled with 100 is rejected.
+Normalization precedes the blocked-reason rule. Partial progress remains allowed
+with an unfinished predecessor, while completion is held. Exact task/entity and
+version-plus-one evidence is required for acknowledgement; source display values
+are not changed optimistically to claim acceptance.
+
+Notes and progress share one task's optimistic version. Native checks inspect
+only their fixed sibling source keys, keeping sibling text private. Pending or
+uncertain sibling submissions hold another submission. Durable acknowledged
+versions continue to prevent known stale dispatch after a completed queue summary
+is pruned. Save, submit, restart and claim compare the sibling snapshot stamps
+in the same owner-scoped transaction. Unsubmitted text remains separate from a
+command; only confirmed prior submissions can be archived before an explicit
+restart from a refreshed task.
+
+The local server/module/register/core/repository run passed 265 tests across
+11 files; the focused core operations/command TypeScript check passed with the
+repository's strict settings. Phone-editor helper tests passed 59 with strict
+TypeScript validation. Shared form codecs passed 41 tests across three files
+(eight milestone, fourteen task-note and nineteen task-progress cases).
+Fourteen new native cases are written and await JVM execution; these local
+helper results are not a native test result.
+
+The new [SQL regression](../packages/database/tests/operations-task-progress.sql)
+checks scoped reads, rights revocation, closed/final sources, normalization,
+blocked reasons, all-predecessor eligibility, same-version predecessor changes,
+partial progress, exact event/receipt/version semantics and note/progress stale
+version conflicts. Native regressions and the
+[three-document browser scenario](../apps/android-app/runtime/check-task-progress-workspace.mjs)
+are being finalized. The latter exercises the actual compact form, blank and
+original numeric-string restart, an unchanged six-decimal value without a
+browser step mismatch, immediate sibling hold on read, completion permission
+changes without remounting the saved native binding, final/unbound forms and
+explicit archive/restart. Actual
+PostgreSQL, native and packaged-browser results remain pending this phase's own
+commit and CI.
 
 The final release commit must have its own complete results. The two Android workflows now include shared
 business-app, package, lockfile and compiler/test configuration changes in their

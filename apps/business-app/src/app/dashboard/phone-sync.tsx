@@ -271,7 +271,9 @@ export function PhoneSync({
                     · Review{' '}
                     {row.input.action === 'site_note'
                       ? 'site note'
-                      : 'milestone'}{' '}
+                      : row.input.action === 'task_progress'
+                        ? 'task progress'
+                        : 'milestone'}{' '}
                     inputs
                   </a>
                 )}

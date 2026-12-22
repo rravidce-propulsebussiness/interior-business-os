@@ -3,12 +3,20 @@ package com.propulse.businessos.hybrid
 import org.json.JSONObject
 import java.math.BigDecimal
 
-/** Two fixed projections of retained raw text, never an arbitrary RPC. */
+/** Fixed projections of retained raw text, never an arbitrary RPC. */
 internal object OperationCommands {
     private val decimal=Regex("^(0|[1-9]\\d{0,2})(\\.\\d{1,6})?$")
+    private val taskDecimal=Regex("^\\d+(\\.\\d{1,6})?$")
     fun percentage(value:String):Boolean=value.length<=26 && decimal.matches(value) && runCatching {
         val amount=BigDecimal(value);amount>=BigDecimal.ZERO && amount<=BigDecimal(100)
     }.getOrDefault(false)
+    fun taskPercentage(value:String):Boolean=value.length<=25 && taskDecimal.matches(value) && runCatching {
+        val amount=BigDecimal(value);amount>=BigDecimal.ZERO && amount<=BigDecimal(100)
+    }.getOrDefault(false)
+    fun completesTask(input:JSONObject):Boolean=input.optString("status")!="cancelled" &&
+        (input.optString("status")=="done" || runCatching {BigDecimal(input.getString("completion_percentage")).compareTo(BigDecimal(100))==0}.getOrDefault(false))
+    fun permitted(value:JSONObject,complete:Boolean):Boolean=value.optString("action")!=OperationWorkspaces.TASK_PROGRESS ||
+        !completesTask(value.getJSONObject("input")) || complete
     fun validateValues(values:JSONObject,action:String=OperationWorkspaces.ACTION) {
         OperationWorkspaces.definition(action)
         require(values.keys().asSequence().toSet()==setOf("form"))
@@ -20,6 +28,10 @@ internal object OperationCommands {
                 form.opt("completion_percentage") is String && form.getString("completion_percentage").length<=26 &&
                 form.opt("reason") is String && form.getString("reason").length<=10000)
             OperationWorkspaces.NOTE -> require(form.keys().asSequence().toSet()==setOf("note") && form.opt("note") is String && form.getString("note").length<=10000)
+            OperationWorkspaces.TASK_PROGRESS -> require(form.keys().asSequence().toSet()==setOf("status","completion_percentage","reason") &&
+                form.opt("status") is String && form.getString("status") in OperationWorkspaces.definition(action).statuses+"" &&
+                form.opt("completion_percentage") is String && form.getString("completion_percentage").length<=25 &&
+                form.opt("reason") is String && form.getString("reason").length<=3000)
         }
     }
     fun derive(id:String,version:Long,values:JSONObject,action:String=OperationWorkspaces.ACTION):JSONObject {
@@ -36,6 +48,14 @@ internal object OperationCommands {
             return JSONObject().put("action",action).put("input",input)
         }
         val status=form.getString("status");val progress=form.getString("completion_percentage");val reason=form.getString("reason")
+        if(action==OperationWorkspaces.TASK_PROGRESS) {
+            require(status in OperationWorkspaces.definition(action).statuses && taskPercentage(progress)) {"Choose a task status and progress from 0 to 100. Unfinished inputs remain saved."}
+            val input=JSONObject().put("id",id).put("version",version).put("status",status).put("completion_percentage",progress).put("reason",reason)
+            require(status!="cancelled" || BigDecimal(progress).compareTo(BigDecimal(100))!=0) {"A cancelled task cannot have 100 percent progress. Original inputs remain saved."}
+            require(completesTask(input) || status!="blocked" || reason.trim().length>=3) {"A blocked task below 100 percent needs a reason of at least three characters."}
+            require(input.toString().toByteArray(Charsets.UTF_8).size+32<=15000) {"These task inputs are too large to submit. Their full text remains saved."}
+            return JSONObject().put("action",action).put("input",input)
+        }
         require(status in OperationWorkspaces.statuses && percentage(progress) && (status!="blocked" || reason.trim().length>=3)) {
             "Choose a milestone status, progress from 0 to 100, and a reason of at least three characters when blocked."
         }
@@ -51,6 +71,10 @@ internal object OperationCommands {
         val form=if(action==OperationWorkspaces.NOTE) {
             require(input.keys().asSequence().toSet()==setOf("id","version","note") && input.opt("note") is String)
             JSONObject().put("note",input.getString("note"))
+        } else if(action==OperationWorkspaces.TASK_PROGRESS) {
+            require(input.keys().asSequence().toSet()==setOf("id","version","status","completion_percentage","reason") &&
+                input.opt("status") is String && input.opt("completion_percentage") is String && input.opt("reason") is String)
+            JSONObject().put("status",input.getString("status")).put("completion_percentage",input.getString("completion_percentage")).put("reason",input.getString("reason"))
         } else {
             require(input.keys().asSequence().toSet() in setOf(setOf("id","version","status","completion_percentage"),setOf("id","version","status","completion_percentage","reason")) &&
                 input.opt("status") is String && input.opt("completion_percentage") is String && (!input.has("reason") || input.opt("reason") is String))
@@ -60,7 +84,7 @@ internal object OperationCommands {
         true
     }.getOrDefault(false)
     data class Target(val entity:String,val id:String)
-    private val taskActions=setOf(OperationWorkspaces.NOTE,"save_project_tasks","dependency_add","dependency_remove")
+    private val taskActions=setOf(OperationWorkspaces.NOTE,OperationWorkspaces.TASK_PROGRESS,"save_project_tasks","dependency_add","dependency_remove")
     private val milestoneActions=setOf(OperationWorkspaces.ACTION,"save_project_milestones")
     private fun target(action:String,input:JSONObject?):Target? {
         val entity=when(action) {

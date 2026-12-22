@@ -7,13 +7,15 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.util.UUID
 
-/** The dedicated native paths for two fixed operations. Raw text and immutable delivery
+/** The dedicated native paths for fixed operations. Raw text and immutable delivery
  * evidence share the existing owner-scoped editor transaction. */
 internal object OperationDrafts {
     private val hash=Regex("[a-f0-9]{64}")
     private val phases=setOf("pending","sending","review","done")
     data class Grant(val version:Long,val project:String,val status:String,val submit:Boolean,
-        val action:String=OperationWorkspaces.ACTION,val entity:String=OperationWorkspaces.ENTITY)
+        val action:String=OperationWorkspaces.ACTION,val entity:String=OperationWorkspaces.ENTITY,val complete:Boolean=false)
+    data class Related(val acknowledgedVersion:Long=0,val pending:Boolean=false)
+    data class Sources(val related:Related,val expected:Map<String,String>)
     fun key(owner:String,menu:String,id:String,action:String=OperationWorkspaces.ACTION)="editor:$owner:$menu:operation-draft:${OperationWorkspaces.definition(action).action}:$id"
     private fun copy(value:JSONObject)=JSONObject(value.toString())
     private fun rows(value:JSONArray?)=(0 until (value?.length()?:0)).map {value!!.getJSONObject(it)}
@@ -29,7 +31,8 @@ internal object OperationDrafts {
         val type=OperationWorkspaces.definition(action)
         val access=header.getJSONObject("operationAccess")
         return Grant(access.getLong("sourceVersion"),access.getString("projectId"),access.getString("sourceStatus"),
-            parentSubmit && access.getJSONObject("permissions").getBoolean("submit") && access.getString("sourceStatus") !in type.finalStatuses,type.action,type.entity)
+            parentSubmit && access.getJSONObject("permissions").getBoolean("submit") && access.getString("sourceStatus") !in type.finalStatuses,type.action,type.entity,
+            action==OperationWorkspaces.TASK_PROGRESS && access.getJSONObject("permissions").getBoolean("complete"))
     }
     private fun currentGrant(c:Context,owner:String,menu:String,id:String,action:String):Grant {
         require(EditorRecovery.current(c,owner,menu))
@@ -62,39 +65,78 @@ internal object OperationDrafts {
         }
         return value
     }
-    fun token(storage:String,version:Long,data:JSONObject,grant:Grant):String {
+    /** Only fixed sibling source keys are read. Their original text is never
+     * exposed by this check; durable receipts outlive pruned queue summaries. */
+    fun related(data:JSONObject,siblings:List<JSONObject>):Related {
+        val allowed=OperationWorkspaces.actionsForEntity(type(data).entity).map {it.action}.toSet()-type(data).action
+        require(siblings.size<=allowed.size)
+        var acknowledged=0L;var pending=false;val seen=mutableSetOf<String>()
+        for(sibling in siblings) {
+            val action=sibling.getString("operation");require(action in allowed && seen.add(action))
+            val checked=document(data.getString("owner"),data.getString("menu"),data.getString("sourceId"),sibling,action)
+            if(checked.has("acknowledgedVersion")) {
+                val version=checked.get("acknowledgedVersion")
+                require((version is Int || version is Long) && (version as Number).toLong() in 2L..OperationWorkspaces.MAX_VERSION+1)
+                acknowledged=maxOf(acknowledged,(version as Number).toLong())
+            }
+            val saved=slot(checked);val receipt=saved?.optJSONObject("submission")
+            if(receipt!=null) {
+                if(receipt.getString("phase")!="done")pending=true
+                else {
+                    val version=receipt.opt("acknowledgedVersion")
+                    require((version is Int || version is Long) && (version as Number).toLong()==requireNotNull(saved).getLong("version")+1)
+                    acknowledged=maxOf(acknowledged,(version as Number).toLong())
+                }
+            }
+        }
+        return Related(acknowledged,pending)
+    }
+    fun sources(data:JSONObject,load:(String)->WorkspaceDb.EditorSnapshot):Sources {
+        val owner=data.getString("owner");val menu=data.getString("menu");val id=data.getString("sourceId")
+        val expected=linkedMapOf<String,String>()
+        val siblings=OperationWorkspaces.actionsForEntity(type(data).entity).filter {it.action!=type(data).action}.map {
+            val storage=key(owner,menu,id,it.action);val snapshot=load(storage)
+            expected[storage]=snapshot.stamp
+            document(owner,menu,id,snapshot.value,it.action)
+        }
+        return Sources(related(data,siblings),expected)
+    }
+    private fun sources(c:Context,data:JSONObject)=sources(data) {LocalWork.editorSnapshot(c,it)}
+    fun token(storage:String,version:Long,data:JSONObject,grant:Grant,related:Related=Related()):String {
         require(sameGrant(data,grant))
         return LocalWork.digest(storage+"\u0000"+version+"\u0000"+
             grant.version+"\u0000"+grant.project+"\u0000"+grant.status+"\u0000"+grant.submit+"\u0000"+EditorRecovery.fingerprint(slot(data))+
-            if(grant.action==OperationWorkspaces.ACTION)"" else "\u0000"+grant.action+"\u0000"+grant.entity)
+            (if(grant.action==OperationWorkspaces.ACTION)"" else "\u0000"+grant.action+"\u0000"+grant.entity)+
+            (if(grant.action==OperationWorkspaces.TASK_PROGRESS)"\u0000complete:"+grant.complete else "")+
+            (if(related.pending || related.acknowledgedVersion>0)"\u0000related:${related.pending}:${related.acknowledgedVersion}" else ""))
     }
-    fun view(storage:String,version:Long,data:JSONObject,grant:Grant,legacy:Boolean=false):JSONObject {
+    fun view(storage:String,version:Long,data:JSONObject,grant:Grant,legacy:Boolean=false,related:Related=Related()):JSONObject {
         require(version in 1..OperationWorkspaces.MAX_VERSION)
-        val record=if(type(data).action==OperationWorkspaces.NOTE)"task" else "milestone"
-        val update=if(type(data).action==OperationWorkspaces.NOTE)"site note" else "milestone update"
+        val record=if(type(data).entity==OperationWorkspaces.TASKS)"task" else "milestone"
+        val update=if(type(data).action==OperationWorkspaces.ACTION)"milestone update" else type(data).label.lowercase()
         val value=slot(data)
-        val conflict=grant.version!=version || !grant.submit || legacy ||
+        val conflict=grant.version!=version || !grant.submit || legacy || related.pending || related.acknowledgedVersion>version ||
             value!=null && (value.getLong("version")!=version || value.getString("projectId")!=grant.project)
         val phase=value?.optJSONObject("submission")?.getString("phase")?:"draft"
         val receipt=value?.optJSONObject("submission")
         val acknowledged=receipt?.optLong("acknowledgedVersion")?:0
-        val canStartCurrent=!legacy && grant.submit && grant.version==version && phase=="done" && value!=null &&
+        val canStartCurrent=!legacy && !related.pending && related.acknowledgedVersion<=version && grant.submit && grant.version==version && phase=="done" && value!=null &&
             receipt?.opt("acknowledgedVersion").let {it is Int || it is Long} && acknowledged==value.getLong("version")+1 &&
             version>=acknowledged && value.getString("projectId")==grant.project
         val message=when {
-            legacy -> "An earlier $record command needs confirmation. These inputs remain saved; review the earlier phone save before submitting."
+            legacy || related.pending -> "An earlier $record command needs confirmation. These inputs remain saved; review the earlier phone save before submitting."
             conflict -> "The $record version, status or permission changed. Earlier inputs are retained for comparison and cannot be submitted."
             phase in setOf("sending","review") -> "Delivery needs review. Check the online $record before another submission; these original inputs remain saved."
             phase=="pending" -> "This $update is pending confirmation. Its original inputs remain saved."
             phase=="done" -> "This $update was acknowledged. Refresh the $record before starting a new edit."
             else -> ""
         }
-        return JSONObject().put("supported",true).put("token",token(storage,version,data,grant)).put("currentVersion",grant.version)
+        return JSONObject().put("supported",true).put("token",token(storage,version,data,grant,related)).put("currentVersion",grant.version)
             .put("values",value?.getJSONObject("values")?:JSONObject.NULL).put("version",value?.getLong("version")?:version)
             .put("conflict",conflict).put("status",phase).put("message",message).put("canStartCurrent",canStartCurrent)
     }
-    fun save(storage:String,version:Long,data:JSONObject,grant:Grant,expected:String,values:JSONObject,legacy:Boolean=false):JSONObject {
-        val prior=view(storage,version,data,grant,legacy)
+    fun save(storage:String,version:Long,data:JSONObject,grant:Grant,expected:String,values:JSONObject,legacy:Boolean=false,related:Related=Related()):JSONObject {
+        val prior=view(storage,version,data,grant,legacy,related)
         require(expected==prior.getString("token") && !prior.getBoolean("conflict") && prior.getString("status")=="draft") {
             "This operation form changed or is held. Reopen it before saving; earlier inputs are retained."
         }
@@ -112,8 +154,8 @@ internal object OperationDrafts {
         require(original is JSONObject && parser.nextClean()==0.toChar() && EditorRecovery.fingerprint(original)==fingerprint)
         return original
     }
-    fun restart(storage:String,version:Long,data:JSONObject,grant:Grant,expected:String,request:String,values:JSONObject,legacy:Boolean=false):Restart {
-        require(NativeCallUiPolicy.validConnection(request) && sameGrant(data,grant) && grant.version==version && grant.submit && !legacy)
+    fun restart(storage:String,version:Long,data:JSONObject,grant:Grant,expected:String,request:String,values:JSONObject,legacy:Boolean=false,related:Related=Related()):Restart {
+        require(NativeCallUiPolicy.validConnection(request) && sameGrant(data,grant) && grant.version==version && grant.submit && !legacy && !related.pending && related.acknowledgedVersion<=version)
         OperationCommands.validateValues(values,type(data).action)
         val original=requireNotNull(slot(data))
         val receipt=original.optJSONObject("restart")
@@ -123,7 +165,7 @@ internal object OperationDrafts {
                 EditorRecovery.fingerprint(original.getJSONObject("values"))==EditorRecovery.fingerprint(values))
             return Restart(data,receipt.getString("archive"),null,true)
         }
-        require(expected==token(storage,version,data,grant) && original.optJSONObject("submission")?.optString("phase")=="done" &&
+        require(expected==token(storage,version,data,grant,related) && original.optJSONObject("submission")?.optString("phase")=="done" &&
             original.getJSONObject("submission").opt("acknowledgedVersion").let {it is Int || it is Long} &&
             original.getJSONObject("submission").optLong("acknowledgedVersion")==original.getLong("version")+1 &&
             version>=original.getJSONObject("submission").getLong("acknowledgedVersion") && original.getString("projectId")==grant.project) {
@@ -143,7 +185,7 @@ internal object OperationDrafts {
         return Restart(next,archiveId,archive)
     }
     data class Submission(val data:JSONObject,val queue:JSONObject,val row:JSONObject,val already:Boolean=false)
-    fun submit(storage:String,version:Long,data:JSONObject,grant:Grant,expected:String,operation:String,queue:JSONObject,legacy:Boolean=false):Submission {
+    fun submit(storage:String,version:Long,data:JSONObject,grant:Grant,expected:String,operation:String,queue:JSONObject,legacy:Boolean=false,related:Related=Related()):Submission {
         require(NativeCallUiPolicy.validConnection(operation) && sameGrant(data,grant))
         val value=requireNotNull(slot(data));val previous=value.optJSONObject("submission")
         val all=rows(queue.optJSONArray("rows"))
@@ -155,7 +197,7 @@ internal object OperationDrafts {
             if(row!=null) {require(row.optString("state")==previous.getString("phase"));original(data,row)}
             return Submission(data,queue,row?:JSONObject(),true)
         }
-        val checked=view(storage,version,data,grant,legacy)
+        val checked=view(storage,version,data,grant,legacy,related)
         require(expected==checked.getString("token") && !checked.getBoolean("conflict") && checked.getString("status")=="draft")
         require(all.size<250 && all.none {it.optString("key")==operation ||
             OperationCommands.target(it)==target(data) && it.optString("state")!="done"}) {
@@ -163,6 +205,7 @@ internal object OperationDrafts {
         }
         val values=value.getJSONObject("values")
         val input=OperationCommands.derive(data.getString("sourceId"),version,values,type(data).action)
+        require(OperationCommands.permitted(input,grant.complete)) {"Current task completion eligibility is required. Original inputs remain saved."}
         val fp=EditorRecovery.fingerprint(values)
         val row=JSONObject().put("key",operation).put("kind","operation").put("state","pending").put("created",System.currentTimeMillis())
             .put("label",type(data).label).put("input",input)
@@ -193,17 +236,18 @@ internal object OperationDrafts {
         return value
     }
     data class Transition(val data:JSONObject,val queue:JSONObject,val row:JSONObject,val claimed:Boolean=false,val acknowledged:Boolean=false)
-    fun claim(data:JSONObject,queue:JSONObject,operation:String,claim:String,grant:Grant,legacy:Boolean=false):Transition {
+    fun claim(data:JSONObject,queue:JSONObject,operation:String,claim:String,grant:Grant,legacy:Boolean=false,related:Related=Related()):Transition {
         require(NativeCallUiPolicy.validConnection(claim) && sameGrant(data,grant))
         val next=copy(data);val saved=copy(queue);val all=rows(saved.optJSONArray("rows"))
         val row=all.single {it.optString("key")==operation};require(ready(row))
         val value=original(next,row);val input=row.getJSONObject("input").getJSONObject("input")
         require(value.getJSONObject("submission").getString("phase")=="pending")
         val blocked=all.any {it.optString("key")!=operation && OperationCommands.target(it)==target(data) && it.optString("state")!="done"}
-        val newer=next.optLong("acknowledgedVersion")>input.getLong("version") || all.any {
+        val newer=related.acknowledgedVersion>input.getLong("version") || next.optLong("acknowledgedVersion")>input.getLong("version") || all.any {
             OperationCommands.target(it)==target(data) && it.optString("state")=="done" && it.optLong("acknowledgedVersion")>input.getLong("version")
         }
-        val held=legacy || blocked || newer || !grant.submit || grant.version!=input.getLong("version") || grant.project!=value.getString("projectId")
+        val held=legacy || related.pending || blocked || newer || !grant.submit || !OperationCommands.permitted(row.getJSONObject("input"),grant.complete) ||
+            grant.version!=input.getLong("version") || grant.project!=value.getString("projectId")
         val phase=if(held)"review" else "sending"
         row.put("state",phase)
         if(held)row.put("error","The record or an earlier submission needs review. Original inputs remain saved.") else row.put("claim",claim)
@@ -267,9 +311,11 @@ internal object OperationDrafts {
         require(route(page,id,action,operation))
         val storage=key(owner,menu,id,operation);val before=LocalWork.editorSnapshot(c,storage);val data=document(owner,menu,id,before.value,operation)
         val access=currentGrant(c,owner,menu,id,operation)
+        val siblings=sources(c,data)
+        val sourceStamps=mapOf(storage to before.stamp)+siblings.expected
         if(action!="save")require(page.getQueryParameter("project")==null || page.getQueryParameter("project")?.lowercase()==access.project)
         val held=legacy(c,owner,id,operation)
-        if(action=="read")return view(storage,version,data,access,held).also {require(access==currentGrant(c,owner,menu,id,operation))}
+        if(action=="read")return view(storage,version,data,access,held,siblings.related).also {require(access==currentGrant(c,owner,menu,id,operation))}
         if(action=="history") {
             val entries=data.optJSONObject("archives")?:JSONObject();val ids=entries.keys().asSequence().sorted().toList()
             val cursor=request.optString("cursor").ifEmpty {"0"}.toInt();require(cursor in 0..ids.size)
@@ -283,7 +329,7 @@ internal object OperationDrafts {
                 last++
             }
             require(access==currentGrant(c,owner,menu,id,operation))
-            return view(storage,version,data,access,held).put("values",JSONObject.NULL)
+            return view(storage,version,data,access,held,siblings.related).put("values",JSONObject.NULL)
                 .put("history",JSONObject().put("items",found).put("next",if(last<ids.size)last.toString() else JSONObject.NULL))
         }
         require(action in setOf("save","submit","start"))
@@ -294,28 +340,28 @@ internal object OperationDrafts {
             fun permitted()=access==currentGrant(c,owner,menu,id,operation) && !legacy(c,owner,id,operation)
             require(permitted()) {"An earlier command on this record needs review. This draft remains saved."}
             if(action=="save") {
-                val next=save(storage,version,data,access,expected,request.getJSONObject("values"),held);space(c,next)
-                require(LocalWork.editorTransaction(c,mapOf(storage to before.stamp),mapOf(storage to next),::permitted)) {"The operation draft changed before save. Reopen to review."}
-                return@synchronized view(storage,version,next,access)
+                val next=save(storage,version,data,access,expected,request.getJSONObject("values"),held,siblings.related);space(c,next)
+                require(LocalWork.editorTransaction(c,sourceStamps,mapOf(storage to next),::permitted)) {"The operation draft changed before save. Reopen to review."}
+                return@synchronized view(storage,version,next,access,related=siblings.related)
             }
             if(action=="start") {
-                val next=restart(storage,version,data,access,expected,request.getString("restart"),request.getJSONObject("values"),held)
-                if(next.already)return@synchronized view(storage,version,next.data,access)
+                val next=restart(storage,version,data,access,expected,request.getString("restart"),request.getJSONObject("values"),held,siblings.related)
+                if(next.already)return@synchronized view(storage,version,next.data,access,related=siblings.related)
                 val archiveId=archiveKey(storage,next.archiveId);val prior=LocalWork.editorSnapshot(c,archiveId);val archive=requireNotNull(next.archive)
                 val writes=linkedMapOf(storage to next.data)
                 if(prior.value.length()==0)writes[archiveId]=archive else archived(owner,menu,id,archive.getString("fingerprint"),prior.value,operation)
                 space(c,next.data,archive)
-                require(LocalWork.editorTransaction(c,mapOf(storage to before.stamp,archiveId to prior.stamp),writes,::permitted)) {"The acknowledged update changed before restart. Earlier copies remain saved."}
-                return@synchronized view(storage,version,next.data,access)
+                require(LocalWork.editorTransaction(c,sourceStamps+mapOf(archiveId to prior.stamp),writes,::permitted)) {"The acknowledged update changed before restart. Earlier copies remain saved."}
+                return@synchronized view(storage,version,next.data,access,related=siblings.related)
             }
             val queueKey=EditorRecovery.store(owner,menu);val queue=LocalWork.editorSnapshot(c,queueKey)
-            val next=submit(storage,version,data,access,expected,request.getString("submission"),queue.value,held)
+            val next=submit(storage,version,data,access,expected,request.getString("submission"),queue.value,held,siblings.related)
             if(!next.already) {
                 space(c,next.data,next.queue)
-                require(LocalWork.editorTransaction(c,mapOf(storage to before.stamp,queueKey to queue.stamp),mapOf(storage to next.data,queueKey to next.queue),::permitted)) {"The record changed before submission committed. Original inputs remain saved."}
+                require(LocalWork.editorTransaction(c,sourceStamps+mapOf(queueKey to queue.stamp),mapOf(storage to next.data,queueKey to next.queue),::permitted)) {"The record changed before submission committed. Original inputs remain saved."}
                 runCatching {Edits.schedule(c)}
             }
-            view(storage,version,next.data,access)
+            view(storage,version,next.data,access,related=siblings.related)
         }
     }
     fun claim(c:Context,owner:String,menu:String,operation:String):JSONObject=synchronized(Edits) {
@@ -325,9 +371,10 @@ internal object OperationDrafts {
         val action=row.getJSONObject("input").getString("action")
         val id=row.getJSONObject("input").getJSONObject("input").getString("id")
         val storage=key(owner,menu,id,action);val before=LocalWork.editorSnapshot(c,storage);val data=document(owner,menu,id,before.value,action)
+        val siblings=sources(c,data)
         val access=currentGrant(c,owner,menu,id,action);val legacyHeld=legacy(c,owner,id,action);val claim=UUID.randomUUID().toString()
-        val next=claim(data,queue.value,operation,claim,access,legacyHeld)
-        require(LocalWork.editorTransaction(c,mapOf(storage to before.stamp,queueKey to queue.stamp),mapOf(storage to next.data,queueKey to next.queue)) {
+        val next=claim(data,queue.value,operation,claim,access,legacyHeld,siblings.related)
+        require(LocalWork.editorTransaction(c,mapOf(storage to before.stamp,queueKey to queue.stamp)+siblings.expected,mapOf(storage to next.data,queueKey to next.queue)) {
             access==currentGrant(c,owner,menu,id,action) && legacyHeld==legacy(c,owner,id,action)
         })
         if(next.claimed)JSONObject().put("row",next.row).put("claim",claim) else JSONObject().put("held",true)

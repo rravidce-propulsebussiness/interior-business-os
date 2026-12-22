@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { milestoneProgressCommandSchema } from '../../../dashboard/operations/milestone-command';
 import { siteNoteCommandSchema } from '../../../dashboard/operations/site-note-command';
+import { taskProgressCommandSchema } from '../../../dashboard/operations/task-progress-command';
 
 const commandSchema = z.discriminatedUnion('action', [
   milestoneProgressCommandSchema,
   siteNoteCommandSchema,
+  taskProgressCommandSchema,
 ]);
 
 function reply(body: unknown, status: number) {
@@ -25,7 +27,7 @@ const uncertain = () =>
     503,
   );
 
-/** Fixed adapters for the independently saved milestone and task-note forms. The outer
+/** Fixed adapters for the independently saved milestone and task forms. The outer
  * editor route authenticates the owner and origin. No arbitrary operation or
  * caller-provided optimistic result can become an acknowledgement. */
 export async function deliverOperation(input: unknown) {
@@ -36,12 +38,14 @@ export async function deliverOperation(input: unknown) {
       422,
     );
   try {
-    const { saveMilestoneProgress, saveSiteNote } =
+    const { saveMilestoneProgress, saveSiteNote, saveTaskProgress } =
       await import('../../../dashboard/operations/actions');
     const isMilestone = parsed.data.action === 'milestone_progress';
     const result = isMilestone
       ? await saveMilestoneProgress(parsed.data)
-      : await saveSiteNote(parsed.data);
+      : parsed.data.action === 'site_note'
+        ? await saveSiteNote(parsed.data)
+        : await saveTaskProgress(parsed.data);
     if (!result || typeof result !== 'object') return uncertain();
     if (result.ok === false) {
       const status =

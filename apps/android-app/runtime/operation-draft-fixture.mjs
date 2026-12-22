@@ -9,12 +9,24 @@ export function operationDraftFixture({
   generation,
   store,
 }) {
-  assert.ok(['milestone_progress', 'site_note'].includes(operation));
+  assert.ok(
+    ['milestone_progress', 'site_note', 'task_progress'].includes(operation),
+  );
   const siteNote = operation === 'site_note';
-  const noun = siteNote ? 'site note' : 'milestone';
-  const sourceLabel = siteNote ? 'task' : 'milestone';
-  const entity = siteNote ? 'project_tasks' : 'project_milestones';
-  const label = siteNote ? 'Add site note' : 'Update milestone';
+  const taskProgress = operation === 'task_progress';
+  const noun = siteNote
+    ? 'site note'
+    : taskProgress
+      ? 'task progress'
+      : 'milestone';
+  const sourceLabel = siteNote || taskProgress ? 'task' : 'milestone';
+  const entity =
+    siteNote || taskProgress ? 'project_tasks' : 'project_milestones';
+  const label = siteNote
+    ? 'Add site note'
+    : taskProgress
+      ? 'Update task progress'
+      : 'Update milestone';
   const drafts = new Map();
   const reads = [];
   const writes = [];
@@ -27,7 +39,35 @@ export function operationDraftFixture({
   const uncertain = new Set();
   const sources = new Map();
   const current = (id) => entries[address(id)].props;
-  const token = (id, value) => id + ':' + value.epoch;
+  const entityFor = (action) =>
+    action === 'milestone_progress'
+      ? 'project_milestones'
+      : ['site_note', 'task_progress'].includes(action)
+        ? 'project_tasks'
+        : '';
+  const related = (id) => {
+    const rows = store.rows.filter(
+      (row) =>
+        row.kind === 'operation' &&
+        row.input?.input?.id === id &&
+        row.input.action !== operation &&
+        entityFor(row.input.action) === entity,
+    );
+    return {
+      pending: rows.some((row) => row.state !== 'done'),
+      acknowledgedVersion: Math.max(
+        0,
+        ...rows.map((row) => row.acknowledgedVersion ?? 0),
+      ),
+    };
+  };
+  const token = (id, value) =>
+    id +
+    ':' +
+    value.epoch +
+    (taskProgress ? ':' + current(id).permissions.complete : '') +
+    ':' +
+    JSON.stringify(related(id));
   const reply = (id, value) => ({
     supported: true,
     token: token(id, value),
@@ -36,6 +76,8 @@ export function operationDraftFixture({
     currentVersion: current(id).sourceVersion,
     canStartCurrent:
       !legacy.has(id) &&
+      !related(id).pending &&
+      related(id).acknowledgedVersion <= current(id).sourceVersion &&
       !value.conflict &&
       current(id).permissions.submit &&
       value.status === 'done' &&
@@ -44,23 +86,27 @@ export function operationDraftFixture({
       value.version < current(id).sourceVersion,
     conflict:
       legacy.has(id) ||
+      related(id).pending ||
+      related(id).acknowledgedVersion > current(id).sourceVersion ||
       value.conflict ||
       value.version !== current(id).sourceVersion ||
       !current(id).permissions.submit,
     status: value.status,
     message:
       value.message ||
-      (legacy.has(id)
-        ? `An earlier ${noun} command needs confirmation. These inputs remain saved; review the earlier phone save before submitting.`
-        : value.version !== current(id).sourceVersion
-          ? `This saved update uses an earlier ${sourceLabel} version. Review it before continuing.`
-          : !current(id).permissions.submit
-            ? `Current access does not allow this ${noun} update. Your inputs remain saved.`
-            : value.status === 'draft'
-              ? ''
-              : value.status === 'done'
-                ? `This update was confirmed. Start from the current ${sourceLabel} to edit again.`
-                : `This saved ${noun} awaits confirmation. Its inputs remain saved.`),
+      (legacy.has(id) || related(id).pending
+        ? `An earlier ${sourceLabel} command needs confirmation. These inputs remain saved; review the earlier phone save before submitting.`
+        : related(id).acknowledgedVersion > current(id).sourceVersion
+          ? `The ${sourceLabel} version, status or permission changed. Earlier inputs are retained for comparison and cannot be submitted.`
+          : value.version !== current(id).sourceVersion
+            ? `This saved update uses an earlier ${sourceLabel} version. Review it before continuing.`
+            : !current(id).permissions.submit
+              ? `Current access does not allow this ${noun} update. Your inputs remain saved.`
+              : value.status === 'draft'
+                ? ''
+                : value.status === 'done'
+                  ? `This update was confirmed. Start from the current ${sourceLabel} to edit again.`
+                  : `This saved ${noun} awaits confirmation. Its inputs remain saved.`),
   });
   const reject = (command, message) => {
     rejected.push(structuredClone(command));
@@ -80,19 +126,24 @@ export function operationDraftFixture({
       'status',
     ]);
     assert.ok(
-      [
-        '',
-        'not_started',
-        'in_progress',
-        'blocked',
-        'completed',
-        'cancelled',
-      ].includes(values.form.status),
+      (taskProgress
+        ? ['', 'todo', 'in_progress', 'blocked', 'done', 'cancelled']
+        : [
+            '',
+            'not_started',
+            'in_progress',
+            'blocked',
+            'completed',
+            'cancelled',
+          ]
+      ).includes(values.form.status),
     );
     assert.equal(typeof values.form.completion_percentage, 'string');
-    assert.ok(values.form.completion_percentage.length <= 26);
+    assert.ok(
+      values.form.completion_percentage.length <= (taskProgress ? 25 : 26),
+    );
     assert.equal(typeof values.form.reason, 'string');
-    assert.ok(values.form.reason.length <= 10000);
+    assert.ok(values.form.reason.length <= (taskProgress ? 3000 : 10000));
   };
   return {
     drafts,
@@ -249,19 +300,43 @@ export function operationDraftFixture({
             assert.match(command.submission, /^[0-9a-f-]{36}$/i);
             const form = value.values?.form;
             assert.ok(form);
+            const completes =
+              taskProgress &&
+              (form.status === 'done' ||
+                (form.status !== 'cancelled' &&
+                  Number(form.completion_percentage) === 100));
+            const percentage = taskProgress
+              ? /^\d+(\.\d{1,6})?$/
+              : /^(0|[1-9]\d{0,2})(\.\d{1,6})?$/;
             if (
               siteNote
                 ? !form.note.trim()
                 : !form.status ||
-                  !/^(0|[1-9]\d{0,2})(\.\d{1,6})?$/.test(
-                    form.completion_percentage,
-                  ) ||
+                  !percentage.test(form.completion_percentage) ||
                   Number(form.completion_percentage) > 100 ||
-                  (form.status === 'blocked' && form.reason.trim().length < 3)
+                  (form.status === 'blocked' &&
+                    !completes &&
+                    form.reason.trim().length < 3) ||
+                  (taskProgress &&
+                    form.status === 'cancelled' &&
+                    Number(form.completion_percentage) === 100) ||
+                  (completes && !access.permissions.complete)
             )
               return reject(
                 command,
                 `Review the ${noun} values before saving. Your inputs remain saved.`,
+              );
+            if (
+              store.rows.some(
+                (row) =>
+                  row.state !== 'done' &&
+                  row.input?.input?.id === id &&
+                  entityFor(row.input.action) === entity,
+              )
+            )
+              return reject(
+                command,
+                'Another saved update to this record needs confirmation. This draft remains saved.',
               );
             const row = {
               key: command.submission,
@@ -278,7 +353,9 @@ export function operationDraftFixture({
                     : {
                         status: form.status,
                         completion_percentage: form.completion_percentage,
-                        ...(form.reason ? { reason: form.reason } : {}),
+                        ...(taskProgress || form.reason
+                          ? { reason: form.reason }
+                          : {}),
                       }),
                 },
               },
@@ -290,7 +367,7 @@ export function operationDraftFixture({
             store.version++;
             submissions.push(structuredClone(row));
             if (uncertain.has(id)) {
-              value.message = `${siteNote ? 'Site note' : 'Milestone'} save was not confirmed. Review its saved copy before trying again.`;
+              value.message = `${siteNote ? 'Site note' : taskProgress ? 'Task progress' : 'Milestone'} save was not confirmed. Review its saved copy before trying again.`;
               return reject(command, value.message);
             }
           }

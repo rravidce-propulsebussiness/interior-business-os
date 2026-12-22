@@ -96,4 +96,44 @@ class OperationCommandsTest {
         dependency.getJSONObject("body").getJSONObject("fields").put("payload",JSONObject().put("action","dependency_add").put("input",JSONObject().put("id",other).put("predecessor_id",id)).toString())
         assertFalse(OperationCommands.legacy(JSONObject().put("row",dependency),owner,id,OperationWorkspaces.NOTE))
     }
+    @Test fun taskProgressPreservesItsExistingDecimalSpellingAndAllRawFieldsWithoutNormalization() {
+        val action=OperationWorkspaces.TASK_PROGRESS
+        for(progress in listOf("00","001.250000","0100.00","0.000001","100")) {
+            val command=OperationCommands.derive(id,3,values(progress=progress,reason="  Unchanged raw reason\n"),action)
+            assertTrue(OperationCommands.valid(command));assertEquals(progress,command.getJSONObject("input").getString("completion_percentage"))
+            assertEquals("  Unchanged raw reason\n",command.getJSONObject("input").getString("reason"))
+        }
+        assertFalse(OperationCommands.percentage("001.25"))
+        val done=OperationCommands.derive(id,3,values(status="done",progress="35"),action)
+        assertEquals("done",done.getJSONObject("input").getString("status"));assertEquals("35",done.getJSONObject("input").getString("completion_percentage"))
+        assertTrue(done.getJSONObject("input").has("reason"));assertEquals("",done.getJSONObject("input").getString("reason"))
+        assertFalse(OperationCommands.permitted(done,false));assertTrue(OperationCommands.permitted(done,true))
+        val below=OperationCommands.derive(id,3,values(progress="99.999999"),action)
+        assertTrue(OperationCommands.permitted(below,false))
+        val blockedComplete=OperationCommands.derive(id,3,values(status="blocked",progress="0100.00",reason=""),action)
+        assertEquals("blocked",blockedComplete.getJSONObject("input").getString("status"))
+        assertFalse(OperationCommands.permitted(blockedComplete,false));assertTrue(OperationCommands.permitted(blockedComplete,true))
+        assertThrows(IllegalArgumentException::class.java) {OperationCommands.derive(id,3,values(status="blocked",progress="99.99",reason=" a "),action)}
+        assertThrows(IllegalArgumentException::class.java) {OperationCommands.derive(id,3,values(status="cancelled",progress="0100.00"),action)}
+        assertTrue(OperationCommands.permitted(OperationCommands.derive(id,3,values(status="cancelled",progress="99"),action),false))
+    }
+    @Test fun taskDraftCanRetainIncompleteInputsButItsCommandRequiresExactBoundedFields() {
+        val action=OperationWorkspaces.TASK_PROGRESS
+        for(progress in listOf("","33.","-1","+1","1e1","100.000001","0.0000001")) {
+            val raw=values(progress=progress);OperationCommands.validateValues(raw,action)
+            assertThrows(IllegalArgumentException::class.java) {OperationCommands.derive(id,3,raw,action)}
+            assertEquals(progress,raw.getJSONObject("form").getString("completion_percentage"))
+        }
+        OperationCommands.validateValues(values(status=""),action)
+        assertThrows(IllegalArgumentException::class.java) {OperationCommands.derive(id,3,values(status=""),action)}
+        assertThrows(IllegalArgumentException::class.java) {OperationCommands.validateValues(values(progress="0".repeat(26)),action)}
+        assertThrows(IllegalArgumentException::class.java) {OperationCommands.validateValues(values(reason="a".repeat(3001)),action)}
+        val control=values(reason="\u0001".repeat(3000));OperationCommands.validateValues(control,action)
+        assertThrows(IllegalArgumentException::class.java) {OperationCommands.derive(id,3,control,action)}
+        val command=OperationCommands.derive(id,3,values(status="todo"),action)
+        assertFalse(OperationCommands.valid(JSONObject(command.toString()).apply {getJSONObject("input").remove("reason")}))
+        assertFalse(OperationCommands.valid(JSONObject(command.toString()).apply {getJSONObject("input").put("kind","task")}))
+        assertTrue(OperationCommands.valid(OperationCommands.derive(id,OperationWorkspaces.MAX_VERSION,values(),action)))
+        assertThrows(IllegalArgumentException::class.java) {OperationCommands.derive(id,OperationWorkspaces.MAX_VERSION+1,values(),action)}
+    }
 }

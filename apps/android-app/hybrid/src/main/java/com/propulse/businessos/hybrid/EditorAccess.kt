@@ -123,7 +123,7 @@ internal object EditorAccess {
                 "media" -> line(input.optString("connectionId"))
                 "record" -> when(input.optString("section")) {
                     "lead" -> permitted("leads","/dashboard/crm/leads")
-                    "operations" -> (!bundled || input.optJSONObject("values")?.optString("action") !in setOf(OperationWorkspaces.ACTION,OperationWorkspaces.NOTE,"save_project_milestones")) &&
+                    "operations" -> (!bundled || input.optJSONObject("values")?.optString("action") !in setOf(OperationWorkspaces.ACTION,OperationWorkspaces.NOTE,OperationWorkspaces.TASK_PROGRESS,"save_project_milestones")) &&
                         permitted("operations","/dashboard/operations")
                     "branding" -> permitted("settings","/dashboard/settings")
                     "proof" -> permitted("payments","/dashboard/finance")

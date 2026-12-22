@@ -3,6 +3,7 @@ import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { queueOnPhone } from '../../../lib/mobile-form';
 import { siteCommand } from './actions';
+import { TaskProgressForm } from './task-progress-form';
 type Props =
   | {
       kind: 'task';
@@ -14,6 +15,10 @@ type Props =
   | { kind: 'snag'; project: string }
   | { kind: 'stock'; project: string; location: string; lot: string };
 export function SiteForm(props: Props) {
+  if (props.kind === 'task') return <TaskProgressForm {...props} />;
+  return <OtherSiteForm {...props} />;
+}
+function OtherSiteForm(props: Exclude<Props, { kind: 'task' }>) {
   const [pending, start] = useTransition(),
     [message, setMessage] = useState(''),
     [retryKey, setRetryKey] = useState<string | null>(null),
@@ -25,16 +30,7 @@ export function SiteForm(props: Props) {
         start(async () => {
           let input: unknown;
           let requestId: string | undefined;
-          if (props.kind === 'task')
-            input = {
-              kind: 'task',
-              id: props.id,
-              version: props.version,
-              status: form.get('status'),
-              completion_percentage: form.get('progress'),
-              reason: form.get('reason'),
-            };
-          else if (props.kind === 'snag')
+          if (props.kind === 'snag')
             input = {
               kind: 'snag',
               project_id: props.project,
@@ -73,39 +69,6 @@ export function SiteForm(props: Props) {
         });
       }}
     >
-      {props.kind === 'task' && (
-        <>
-          <label className="text-sm">
-            Status
-            <select
-              name="status"
-              defaultValue={props.status}
-              className="block rounded border p-2"
-            >
-              {['todo', 'in_progress', 'blocked', 'done', 'cancelled'].map(
-                (x) => (
-                  <option key={x} value={x}>
-                    {x.replaceAll('_', ' ')}
-                  </option>
-                ),
-              )}
-            </select>
-          </label>
-          <label className="text-sm">
-            Progress %
-            <input
-              className="block w-24 rounded border p-2"
-              name="progress"
-              defaultValue={props.progress}
-              type="number"
-              min="0"
-              max="100"
-              step="0.01"
-              required
-            />
-          </label>
-        </>
-      )}
       {props.kind === 'snag' && (
         <>
           <label className="w-full text-sm">

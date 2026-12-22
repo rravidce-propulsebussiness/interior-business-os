@@ -136,9 +136,9 @@ internal object ModuleRuntime {
         if (id!=null) {
             val row=rows.singleOrNull { it.optString("id")==id } ?: return null
             if(entity==OperationWorkspaces.ENTITY)out.put("milestoneProgress",OperationWorkspaces.canOpen(props,row))
-            OperationWorkspaces.forEntity(entity)?.let {type->
-                out.put("actions",JSONObject().put(type.flag,OperationWorkspaces.canOpen(props,row,type.action)))
-            }
+            val actions=JSONObject()
+            for(type in OperationWorkspaces.actionsForEntity(entity))actions.put(type.flag,OperationWorkspaces.canOpen(props,row,type.action))
+            if(actions.length()>0)out.put("actions",actions)
             return out.put("row",row)
         }
         val matches=rows.filter { project==null || it.optString("project_id")==project }
@@ -346,9 +346,9 @@ internal object ModuleRuntime {
             }.getOrDefault(false)
             val detail=requested?.takeIf { it!=parent }
             refreshOne(parent,detail!=null && (OperationWorkspaces.id(detail)!=null || !member(detail)))
-            OperationWorkspaces.forEntity(parent)?.let {type->if(current())runCatching {
-                operationRows[type.action]=reconcileOperations(c,base,owner,::current,type.action)
-            }}
+            if(parent in OperationWorkspaces.entities && current())runCatching {
+                operationRows[parent]=reconcileOperations(c,base,owner,::current,parent)
+            }
             if(detail!=null && current() && member(detail)) {
                 refreshOne(detail)
             }
@@ -359,9 +359,9 @@ internal object ModuleRuntime {
             if(name=="projects" && current())projectRows=runCatching { reconcileProjects(c,base,owner,::current) }.getOrNull()
             if(name=="leads" && current())leadRows=runCatching { reconcileLeads(c,base,owner,::current) }.getOrNull()
             if(name=="quotations" && current())quotationRows=runCatching { reconcileQuotations(c,base,owner,::current) }.getOrNull()
-            OperationWorkspaces.forEntity(name)?.let {type->if(current())runCatching {
-                operationRows[type.action]=reconcileOperations(c,base,owner,::current,type.action)
-            }}
+            if(name in OperationWorkspaces.entities && current())runCatching {
+                operationRows[name]=reconcileOperations(c,base,owner,::current,name)
+            }
         }
         if("projects" in allowed && current())runCatching {
             val projects=projectRows?:return@runCatching
@@ -406,7 +406,7 @@ internal object ModuleRuntime {
             }
         }
         for(type in OperationWorkspaces.definitions)if(type.entity in allowed && current())runCatching {
-            val source=operationRows[type.action]?:return@runCatching
+            val source=operationRows[type.entity]?:return@runCatching
             val rows=source.getJSONArray("rows")
             val members=(0 until rows.length()).map {rows.getJSONObject(it).getString("id")}.toSet()
             val cursorKey=operationCursor(base,type.action)
@@ -417,10 +417,10 @@ internal object ModuleRuntime {
                 if(current())OperationRefresh.acknowledge(c,owner,base,name,OperationRefresh.token(operationChanges,name))
             }
             // Explicit acknowledgements may request the now-completed view.
-            // Only milestones have a terminal-row exclusion. Notes on final
-            // tasks still depend on their independent plan-aware form grant.
+            // Progress actions exclude final rows. Notes on final tasks still
+            // depend on their independent plan-aware form grant.
             val priorityIds=changed.filter {it in members && type.name(it) !in attempted}
-            val background=if(source.opt("submit")==true)OperationWorkspaces.pending(rows,cursor.optString("after"),action=type.action) else emptyList()
+            val background=if(source.getJSONObject("actions").opt(type.flag)==true)OperationWorkspaces.pending(rows,cursor.optString("after"),action=type.action) else emptyList()
             for(id in (priorityIds+background).distinct().take(12)) {
                 if(!current())return
                 refreshOne(type.name(id))
@@ -430,27 +430,35 @@ internal object ModuleRuntime {
     }
 
     internal fun operationCursor(base:String,action:String)=if(OperationWorkspaces.definition(action).action==OperationWorkspaces.ACTION)"$base:operation-sync" else "$base:operation-sync:$action"
-    private fun reconcileOperations(c:Context,base:String,owner:String,current:()->Boolean,action:String):JSONObject {
-        val type=OperationWorkspaces.definition(action)
-        val source=OperationWorkspaces.register(c,base,owner,action)
+    private fun reconcileOperations(c:Context,base:String,owner:String,current:()->Boolean,entity:String):JSONObject {
+        val types=OperationWorkspaces.actionsForEntity(entity);require(types.isNotEmpty())
+        val source=OperationWorkspaces.registerEntity(c,base,owner,entity)
         val rows=source.getJSONArray("rows")
         val currentRows=(0 until rows.length()).map {rows.getJSONObject(it)}.associateBy {it.getString("id")}
-        val cursorKey=operationCursor(base,action)
-        val cursor=LocalWork.read(c,cursorKey)
-        val previous=cursor.optJSONArray("members")?:org.json.JSONArray()
-        var changed=cursor.has("submit") && cursor.opt("submit")!=source.opt("submit")
-        for(i in 0 until previous.length()) {
-            val old=previous.getJSONObject(i);val id=old.getString("id")
-            if(NativeCallUiPolicy.validConnection(id) && EditorRecovery.fingerprint(old)!=EditorRecovery.fingerprint(currentRows[id]) && current()) {
-                changed=true
+        // Keep the original milestone/note cursor as the entity membership
+        // checkpoint. Additional actions retain only their own cursor/rights.
+        val sharedKey=operationCursor(base,types.first().action)
+        val shared=LocalWork.read(c,sharedKey)
+        val previous=shared.optJSONArray("members")?:org.json.JSONArray()
+        val removedOrChanged=(0 until previous.length()).map {previous.getJSONObject(it)}.filter {
+            NativeCallUiPolicy.validConnection(it.optString("id")) && EditorRecovery.fingerprint(it)!=EditorRecovery.fingerprint(currentRows[it.getString("id")])
+        }.map {it.getString("id")}
+        var changed=removedOrChanged.isNotEmpty()
+        for(type in types) {
+            val cursorKey=operationCursor(base,type.action)
+            val cursor=if(cursorKey==sharedKey)shared else LocalWork.read(c,cursorKey)
+            val submit=source.getJSONObject("actions").opt(type.flag)==true
+            if(cursor.has("submit") && cursor.opt("submit")!=submit)changed=true
+            for(id in removedOrChanged)if(current()) {
                 try {LocalWork.forget(c,"$base:module:${type.name(id)}")}
                 finally {OfflineGrant.invalidated?.invoke(type.name(id))}
             }
+            if(current()) {
+                if(cursorKey==sharedKey)cursor.put("members",rows)
+                LocalWork.save(c,cursorKey,cursor.put("submit",submit))
+            }
         }
-        if(current()) {
-            LocalWork.save(c,cursorKey,cursor.put("members",rows).put("submit",source.getBoolean("submit")))
-            if(changed)OfflineGrant.invalidated?.invoke(type.entity)
-        }
+        if(current() && changed)OfflineGrant.invalidated?.invoke(entity)
         return source
     }
 
@@ -683,7 +691,7 @@ internal object ModuleRuntime {
             // through to an older saved HTML page or reveal financial content.
             val quotation=requested=="quotations" || QuotationWorkspaces.id(requested)!=null
             val operation=OperationWorkspaces.forModule(requested)
-            val title=when { operation!=null -> if(operation.action==OperationWorkspaces.NOTE)"Task" else "Milestone";LeadWorkspaces.id(requested)!=null -> "Lead";quotation -> "Quotation";else -> "Project" }
+            val title=when { operation!=null -> if(operation.entity==OperationWorkspaces.TASKS)"Task" else "Milestone";LeadWorkspaces.id(requested)!=null -> "Lead";quotation -> "Quotation";else -> "Project" }
             val directory=when { operation!=null -> "operations/${operation.entity}";LeadWorkspaces.id(requested)!=null -> "crm/leads";quotation -> "quotations";else -> "projects" }
             return QuotationRuntime.response("text/html","""<!doctype html><html><head><meta charset="utf-8">
                 <meta name="viewport" content="width=device-width,initial-scale=1"></head><body>

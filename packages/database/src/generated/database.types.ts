@@ -13345,6 +13345,10 @@ export interface Database {
         Args: { p_organization_id: string; p_task_id: string };
         Returns: Json;
       };
+      operations_task_progress_read: {
+        Args: { p_organization_id: string; p_task_id: string };
+        Returns: Json;
+      };
       operations_timeline: {
         Args: {
           p_organization_id: string;
