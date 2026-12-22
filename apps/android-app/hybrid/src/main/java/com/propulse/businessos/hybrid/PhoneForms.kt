@@ -56,6 +56,11 @@ internal object PhoneForms {
             val request=JSONObject(raw)
             reply.put("id",request.getString("id").take(48))
             require(scope.length==73 && scope==ChatFiles.scope(c))
+            val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
+            val menu=requireNotNull(prefs.getString("menu",null))
+            fun authorized()=scope==ChatFiles.scope(c) && prefs.getString("menu",null)==menu &&
+                EditorAccess.policy(c,scope,menu).workspaceValid()
+            require(authorized())
             val snapshot=LocalWork.read(c,"snapshot")
             require(snapshot.getString("scope")==scope)
             val kind=request.getString("kind")
@@ -73,6 +78,7 @@ internal object PhoneForms {
                         .put("phone",input.optString("phone").take(50)).put("location",input.optString("location").take(250))
                         .put("review",entry.has("error")))
                 }
+                require(authorized())
                 return reply.put("items",items)
             }
             val id=request.getString("record")
@@ -111,7 +117,7 @@ internal object PhoneForms {
                 }
                 row
             }
-            require(scope==ChatFiles.scope(c))
+            require(authorized())
             if(all.has(scope+":"+Edits.key(edit)))return reply.put("reason","pending")
             Edits.change(c,scope,edit)
             reply.put("queued",true)

@@ -4,12 +4,15 @@ on:
     paths:
       - '.github/workflows/android-hybrid-check.yml'
       - 'apps/android-app/**'
-      - 'apps/business-app/src/app/api/mobile/**'
-      - 'apps/business-app/src/app/dashboard/commercial/master-form.tsx'
-      - 'apps/business-app/src/app/dashboard/crm/leads/**'
-      - 'apps/business-app/src/app/dashboard/operations/**'
-      - 'apps/business-app/src/app/dashboard/quotations/**'
-      - 'apps/business-app/src/lib/mobile-*.ts'
+      - 'apps/business-app/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.node-version'
+      - 'tsconfig*.json'
+      - 'vitest.config.ts'
+      - '.github/workflows/native-release.yml'
 permissions:
   contents: read
 jobs:
@@ -28,6 +31,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: node --test apps/android-app/tests/*.mjs
+      - run: node --test apps/android-app/checks/*.test.mjs
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec vitest run apps/business-app/src/lib/mobile-sync.test.ts apps/business-app/src/lib/mobile-workspace.test.ts apps/business-app/src/lib/mobile-commands.test.ts
       - name: Check phone form and sync test formatting

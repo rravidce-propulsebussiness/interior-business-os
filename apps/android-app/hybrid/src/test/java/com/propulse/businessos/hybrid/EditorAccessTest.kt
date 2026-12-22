@@ -1,0 +1,127 @@
+package com.propulse.businessos.hybrid
+
+import android.app.Application
+import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34],application=Application::class)
+class EditorAccessTest {
+    private val owner="11111111-1111-4111-8111-111111111111:22222222-2222-4222-8222-222222222222"
+    private val start=10*OfflineGrant.DAY
+    private val menu=JSONArray().put(JSONObject().put("href","/dashboard/finance"))
+        .put(JSONObject().put("href","/dashboard/quotations"))
+        .put(JSONObject().put("href","/dashboard/catalog"))
+    private val menuHash=LocalWork.digest(menu.toString())
+    private fun grant(name:String,days:Long=1)=JSONObject().put("mobileScope",owner)
+        .put("module",name).put("version","a".repeat(64)).put("verified",start)
+        .put("leaseMs",days*OfflineGrant.DAY).put("options",JSONObject())
+    private fun snapshot()=JSONObject().put("scope",owner).put("session","session")
+        .put("time",start).put("menu",menu)
+    private fun policy(now:Long=start,grants:Map<String,JSONObject> = emptyMap(),
+                       workspace:JSONObject=snapshot(),quote:JSONObject=grant("quotations",7),
+                       bundled:Boolean=true)=EditorAccess.Policy(owner,menuHash,"session",now,bundled,
+        {grants[it]?:JSONObject()},{quote},{workspace},{it=="line-allowed"})
+    private fun row(key:String,kind:String,input:JSONObject=JSONObject())=JSONObject()
+        .put("key",key).put("kind",kind).put("state","pending").put("input",input)
+
+    @Test fun expiryIsIndependentForEveryOutboxKindAt24Hours48HoursAndSevenDays() {
+        val rows=listOf(row("quote","quote"),row("lead","crm"),row("invoice","finance"))
+        val grants=mapOf("leads" to grant("leads",7),"finance" to grant("finance"))
+        for(days in listOf(1L,2L)) {
+            val active=policy(start+days*OfflineGrant.DAY,grants)
+            assertTrue(active.allows(rows[0]))
+            assertTrue(active.allows(rows[1]))
+            assertFalse(active.allows(rows[2]))
+        }
+        val expired=policy(start+7*OfflineGrant.DAY,grants)
+        assertTrue(rows.none(expired::allows))
+        assertTrue(rows.none(policy(start-1,grants)::allows))
+        assertFalse(policy(start+2*OfflineGrant.DAY,mapOf("finance" to grant("finance",7))).allows(rows[2]))
+    }
+
+    @Test fun hiddenExpiredRowsSurviveVisibleChangesAndCannotBeOverwritten() {
+        val expired=row("payment","finance").put("file",JSONObject().put("key","evidence"))
+        val original=row("quote","quote")
+        val stored=JSONArray().put(expired).put(original)
+        val active=policy(start+2*OfflineGrant.DAY)
+        assertEquals(1,EditorAccess.visible(stored,active::allows).length())
+        val changed=row("quote","quote").put("label","Saved dimensions")
+        val merged=EditorAccess.merge(stored,JSONArray().put(changed),active::allows)
+        assertSame(expired,merged.getJSONObject(0))
+        assertTrue(merged.getJSONObject(0).has("file"))
+        assertEquals("Saved dimensions",merged.getJSONObject(1).getString("label"))
+        assertThrows(IllegalArgumentException::class.java) {
+            EditorAccess.merge(stored,JSONArray().put(row("payment","quote")),active::allows)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            EditorAccess.merge(stored,JSONArray().put(changed).put(changed),active::allows)
+        }
+        val discarded=EditorAccess.merge(stored,JSONArray(),active::allows)
+        assertEquals(1,discarded.length())
+        assertSame(expired,discarded.getJSONObject(0))
+        assertEquals(2,EditorAccess.visible(stored,policy(grants=mapOf("finance" to grant("finance")))::allows).length())
+    }
+
+    @Test fun renewedOrUnrelatedModulesNeverOverrideDenialOrChangedIdentity() {
+        val finance=row("invoice","finance")
+        assertFalse(policy().allows(finance)) // A fresh global menu is not a module grant.
+        assertFalse(policy(grants=mapOf("finance" to grant("finance").put("mobileScope","other"))).allows(finance))
+        assertFalse(policy(grants=mapOf("finance" to grant("settings"))).allows(finance))
+        assertFalse(policy(grants=mapOf("finance" to grant("finance").put("version","invalid"))).allows(finance))
+        assertFalse(policy().allows(row("unknown","future-kind")))
+        assertFalse(policy().allows(row("record","record",JSONObject().put("section","unknown"))))
+        assertTrue(policy().allows(row("media","media",JSONObject().put("connectionId","line-allowed"))))
+        assertFalse(policy().allows(row("media","media",JSONObject().put("connectionId","other-line"))))
+        assertFalse(policy(quote=JSONObject()).contact())
+    }
+
+    @Test fun aRowExpiringDuringAnEditIsRetainedByTheFinalMerge() {
+        val finance=row("invoice","finance").put("file",JSONObject().put("key","evidence"))
+        val stored=JSONArray().put(finance).put(row("quote","quote"))
+        val submitted=JSONArray().put(row("quote","quote").put("label","Updated quote"))
+        val grants=mapOf("finance" to grant("finance"))
+        val before=policy(start+OfflineGrant.DAY-1,grants)
+        assertEquals(1,EditorAccess.merge(stored,submitted,before::allows).length())
+        val atCommit=policy(start+OfflineGrant.DAY,grants)
+        val committed=EditorAccess.merge(stored,submitted,atCommit::allows)
+        assertEquals(2,committed.length())
+        assertSame(finance,committed.getJSONObject(0))
+        assertTrue(committed.getJSONObject(0).has("file"))
+        assertEquals("Updated quote",committed.getJSONObject(1).getString("label"))
+    }
+
+    @Test fun legacyHostedAccessRequiresMatchingSessionScopeMenuAndUnexpiredWorkspace() {
+        assertTrue(policy(bundled=false).allows(row("invoice","finance")))
+        assertFalse(policy(start+OfflineGrant.DAY,bundled=false).allows(row("invoice","finance")))
+        for(change in listOf("scope","session","menu")) {
+            val invalid=snapshot().put(change,if(change=="menu")JSONArray() else "other")
+            assertFalse(policy(workspace=invalid,bundled=false).workspaceValid())
+        }
+        assertTrue(policy().allows(row("catalog","record",JSONObject().put("section","catalog"))))
+        assertFalse(policy(start+OfflineGrant.DAY).allows(row("catalog","record",JSONObject().put("section","catalog"))))
+        assertFalse(policy().route(Uri.parse("https://example.test/dashboard/future")))
+    }
+
+    @Test fun workspaceGrantProjectionLoadsOnlyMenuAndKeepsLegacyCompatibility() {
+        val data=snapshot().put("records",JSONObject().put("Leads",JSONArray((1..2000).map {
+            JSONObject().put("id",it).put("name","Synthetic lead $it")
+        })))
+        val (envelope,bodies)=RecordStore.split("snapshot",data)
+        var reads=0
+        val projected=RecordStore.workspaceGrant(envelope) { reads++; bodies.getValue(it) }
+        assertEquals(menu.length(),reads)
+        assertEquals(menu.toString(),projected.getJSONArray("menu").toString())
+        assertFalse(projected.has("records"))
+        assertTrue(policy(workspace=projected).workspaceValid())
+        val legacy=RecordStore.workspaceGrant(data) { error("Legacy projection must not request rows") }
+        assertFalse(legacy.has("records"))
+        assertTrue(policy(workspace=legacy).workspaceValid())
+    }
+}

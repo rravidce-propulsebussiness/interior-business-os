@@ -30,9 +30,9 @@ jobs:
           source=$(git rev-parse HEAD^)
           api="repos/$GITHUB_REPOSITORY"
           test "$(gh api "$api/branches/main" --jq .commit.sha)" = "$source"
-          code=$(jq -er '.code' "$file")
-          run=$(jq -er '.run' "$file")
-          [[ "$code" =~ ^[1-9][0-9]{1,8}$ && "$run" =~ ^[1-9][0-9]+$ ]]
+          selection=$(node apps/android-app/checks/native-release.mjs "$file")
+          code=$(jq -er '.code' <<< "$selection")
+          run=$(jq -er '.run' <<< "$selection")
           test "$GITHUB_REF_NAME" = "publish/android-native-$code"
           build=$(gh api "$api/actions/runs/$run" --jq 'select(.conclusion=="success" and .event=="pull_request" and .path==".github/workflows/android-build.yml") | .head_sha')
           [[ "$build" =~ ^[0-9a-f]{40}$ ]]
@@ -40,12 +40,15 @@ jobs:
           gh run download "$run" --name business-os-unsigned-offline --dir "$RUNNER_TEMP/build"
           echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
           echo "SOURCE_SHA=$source" >> "$GITHUB_ENV"
+          echo "NATIVE_ARTIFACT=$(jq -er '.artifact' <<< "$selection")" >> "$GITHUB_ENV"
+          echo "NATIVE_MODE=$(jq -er '.mode' <<< "$selection")" >> "$GITHUB_ENV"
+          echo "NATIVE_INSTALLED_CODE=$(jq -r '.installedCode // empty' <<< "$selection")" >> "$GITHUB_ENV"
       - name: Restore signed bytes and verify the original app
         run: |
           set -euo pipefail
           file=.release/native.json
           apk="Business-OS-Native-1.0.$VERSION_CODE-Update.apk"
-          input="$RUNNER_TEMP/build/original-release-unsigned.apk"
+          input="$RUNNER_TEMP/build/$NATIVE_ARTIFACT"
           test -f "$input" && test ! -L "$input"
           test "$(sha256sum "$input" | cut -d' ' -f1)" = "$(jq -er .base "$file")"
           jq -er .patch "$file" | base64 -d > "$RUNNER_TEMP/update.zst"
@@ -59,12 +62,22 @@ jobs:
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/manifest"
           grep -F "package: name='com.propulse.businessos' versionCode='$VERSION_CODE' versionName='1.0.$VERSION_CODE'" "$RUNNER_TEMP/manifest"
           if grep -q '^application-debuggable' "$RUNNER_TEMP/manifest"; then exit 1; fi
+          python3 - "$apk" "$RUNNER_TEMP/verified-original" "$NATIVE_MODE" "$NATIVE_INSTALLED_CODE" <<'PY'
+          from pathlib import Path
+          import runpy
+          import sys
+          apk, output, mode, installed = sys.argv[1:]
+          verify = runpy.run_path('apps/android-app/checks/stable-release.py')['prepare']
+          verify(Path(apk), Path(output), True, int(installed) if installed else None, mode == 'recovery')
+          PY
       - name: Publish without changing the Stable latest link
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "business-os-native-$VERSION_CODE" "Business-OS-Native-1.0.$VERSION_CODE-Update.apk" \
+          gh release create "business-os-native-$VERSION_CODE" \
+            "$RUNNER_TEMP/verified-original/Business-OS-Native-1.0.$VERSION_CODE-Update.apk" \
+            "$RUNNER_TEMP/verified-original/SHA256SUMS" \
             --target "$SOURCE_SHA" --latest=false \
             --title "Business OS 1.0.$VERSION_CODE for Android" \
             --notes "Signed update for the original Business OS app. Install over the existing app without uninstalling. Business OS Stable uses a separate release."

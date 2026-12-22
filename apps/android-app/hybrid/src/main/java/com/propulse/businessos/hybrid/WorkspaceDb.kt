@@ -117,6 +117,41 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         return decode(id,legacy,open) { envelope,load -> RecordStore.moduleHeader(envelope,inventory,load) }
     }
 
+    @Synchronized fun workspaceGrant(legacy:AtomicFile,open:(String,ByteArray)->ByteArray):JSONObject =
+        decode("snapshot",legacy,open) { envelope,load -> RecordStore.workspaceGrant(envelope,load) }
+
+    // null asks the legacy reader to migrate an inline snapshot; false means a
+    // newer local writer or changed authorization won and must not be replaced.
+    @Synchronized fun applyModule(id:String,legacy:AtomicFile,expected:JSONObject,next:JSONObject,
+                                  issued:Long,duration:Long,current:()->Boolean,
+                                  open:(String,ByteArray)->ByteArray,seal:(String,ByteArray)->ByteArray):Boolean? {
+        require(id.startsWith("editor:") && id.contains(":module:"))
+        if(!current())return false
+        val raw=read(id,legacy){open(id,it)}?:return null
+        val envelope=JSONObject(String(raw,Charsets.UTF_8))
+        val actual=RecordStore.moduleHeader(envelope,false){error("Unexpected row read")}
+        for(key in listOf("version","mobileScope","module","verified")) {
+            if(actual.opt(key)!=expected.opt(key))return false
+        }
+        val parent=LocalWork.digest(id)
+        val plan=ModuleRecords.apply(id,envelope,next) { revision ->
+            readableDatabase.rawQuery("SELECT payload FROM item_versions WHERE family=? AND parent=? AND revision=?",
+                arrayOf(bucket(id).toString(),parent,revision)).use {
+                check(it.moveToFirst()) { "Offline record missing" }
+                open("$id:item:$revision",it.getBlob(0))
+            }
+        }?:return null
+        RecordStore.data(plan.envelope).put("verified",issued).put("leaseMs",duration)
+        val sealed=seal(id,plan.envelope.toString().toByteArray())
+        if(!current())return false
+        replace(id,sealed) { db ->
+            check(current()) { "Workspace access changed" }
+            RecordStore.replace(db,bucket(id),id,plan.writes,seal,plan.retained)
+            check(current()) { "Workspace access changed" }
+        }
+        return true
+    }
+
     // Renew only the authenticated envelope. Never replace the indexed rows
     // with a partial projection, even when another refresh wins the race.
     @Synchronized fun renew(id:String,legacy:AtomicFile,expected:JSONObject,issued:Long,duration:Long,

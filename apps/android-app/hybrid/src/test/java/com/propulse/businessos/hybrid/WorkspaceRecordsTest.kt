@@ -58,6 +58,20 @@ class WorkspaceRecordsTest {
         assertEquals(1,reads)
     }
 
+    @Test fun mixedInventoryKeepsIndicesAndFallsBackForOlderServers(){
+        val keys=(0 until 130).map { LocalWork.digest("test-$it") }
+        val known=JSONObject().put("versions",JSONArray(keys))
+        assertSame(known,ModuleChanges.compact(known,null))
+        val digest=LocalWork.digest(keys.take(64).joinToString(""))
+        val probe=JSONObject().put("version","a".repeat(64))
+            .put("blocks",JSONArray().put(digest).put("b".repeat(64)))
+        val blocks=ModuleChanges.compact(known,probe).getJSONArray("blocks")
+        assertEquals(digest,blocks.getString(0))
+        assertEquals(keys[64],blocks.getJSONArray(1).getString(0))
+        assertEquals(keys[129],blocks.getJSONArray(2).getString(1))
+        assertEquals(130,known.getJSONArray("versions").length())
+    }
+
     @Test fun offlineAuthorizationIsBoundedAndRequiresAnExplicitGrant() {
         val issue=123456789L
         val day=OfflineGrant.DAY

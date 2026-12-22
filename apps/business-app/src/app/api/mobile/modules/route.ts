@@ -1,4 +1,10 @@
-import { recordChanges, recordInventory } from '../../../../lib/mobile-records';
+import {
+  recordChanges,
+  recordInventory,
+  blockDigests,
+  currentVersions,
+  expandInventory,
+} from '../../../../lib/mobile-records';
 import { loadQuotations } from '../../../dashboard/quotations/workspace-data';
 import { createHash } from 'node:crypto';
 import { DomainError } from '@business-os/shared';
@@ -72,7 +78,19 @@ export async function POST(request: Request) {
     const version = new URL(request.url).searchParams.get('version') ?? '';
     if (!/^[0-9a-f]{64}$/.test(version))
       return Response.json({}, { status: 400, headers });
-    return load(request, [], true);
+    return load(request, [], true, body.blockSize === 64);
+  }
+  if (Array.isArray(body?.blocks)) {
+    if (
+      typeof body.target !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(body.target) ||
+      body.blocks.length > 188
+    )
+      return Response.json({}, { status: 400, headers });
+    return load(request, [], false, false, {
+      target: body.target,
+      blocks: body.blocks,
+    });
   }
   const inventory = recordInventory(body?.versions);
   if (!inventory) return Response.json({}, { status: 400, headers });
@@ -82,6 +100,8 @@ async function load(
   request: Request,
   inventory: string[] | null,
   probe = false,
+  summarize = false,
+  compact?: { target: string; blocks: unknown[] },
 ) {
   const deny = (status: number) => Response.json({}, { status, headers });
   if (!validSameOrigin(request)) return deny(403);
@@ -148,6 +168,17 @@ async function load(
       const version = createHash('sha256')
         .update(JSON.stringify({ mobileScope, options }))
         .digest('hex');
+      if (compact && compact.target !== version) return deny(409);
+      const changed = q.get('version') !== version;
+      const versions =
+        changed && (summarize || compact)
+          ? currentVersions(mobileScope, name, options)
+          : [];
+      const prior =
+        compact && changed
+          ? expandInventory(compact.blocks, versions)
+          : inventory;
+      if (compact && prior === null) return deny(409);
       return Response.json(
         {
           mobileScope,
@@ -169,9 +200,14 @@ async function load(
           ...(q.get('version') === version
             ? {}
             : probe
-              ? { changed: true }
-              : inventory
-                ? recordChanges(mobileScope, name, options, inventory)
+              ? {
+                  changed: true,
+                  ...(summarize && versions.length >= 128
+                    ? { blocks: blockDigests(versions) }
+                    : {}),
+                }
+              : prior
+                ? recordChanges(mobileScope, name, options, prior)
                 : { options }),
         },
         { headers },

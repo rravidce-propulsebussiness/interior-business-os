@@ -1,0 +1,136 @@
+package com.propulse.businessos.hybrid
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Applies the authorized transfer ordering to encrypted row references.
+ * Unchanged business records are never decrypted or rewritten. Legacy inline
+ * collections fall back to the existing reader, then migrate on a full save. */
+internal object ModuleRecords {
+    private const val FORMAT="business-records-v2"
+    private val revision=Regex("[0-9a-f]{64}")
+    data class Plan(val envelope:JSONObject,val writes:Map<String,ByteArray>,val retained:Set<String>)
+    private data class Known(val version:String,val local:String,val path:List<String>,val index:JSONObject?)
+
+    private fun path(value:JSONArray):List<String> {
+        require(value.length() in 2..6 && value.getString(0)=="props")
+        return (0 until value.length()).map { value.getString(it) }
+    }
+
+    private fun parent(root:JSONObject,path:List<String>):JSONObject {
+        var result=root
+        for(key in path.dropLast(1))result=result.getJSONObject(key)
+        return result
+    }
+
+    fun apply(id:String,prior:JSONObject,next:JSONObject,load:(String)->ByteArray):Plan? {
+        if(prior.optString("format")!=FORMAT || next.optJSONArray("batches")==null)return null
+        val old=RecordStore.moduleHeader(prior,true,load)
+        require(old.getString("mobileScope")==next.getString("mobileScope"))
+        val module=next.getJSONObject("options").getString("module")
+        require(old.getString("module")==module && id.endsWith(":module:$module"))
+        val groups=prior.getJSONArray("groups")
+        val indexed=mutableMapOf<List<String>,JSONObject>()
+        for(i in 0 until groups.length()) {
+            val group=groups.getJSONObject(i)
+            val raw=group.getJSONArray("path")
+            val key=(0 until raw.length()).map { raw.getString(it) }
+            require(indexed.put(key,group)==null)
+        }
+        val known=mutableListOf<Known>()
+        val oldBatches=old.optJSONArray("batches")?:return null
+        for(i in 0 until oldBatches.length()) {
+            val batch=oldBatches.getJSONObject(i)
+            val key=path(batch.getJSONArray("path"))
+            val versions=batch.getJSONArray("order")
+            if(versions.length()==0)continue
+            val group=indexed[listOf("options")+key]?:return null
+            val order=group.getJSONArray("order")
+            val index=group.optJSONArray("directory")
+            require(order.length()==versions.length() && (index==null || index.length()==order.length()))
+            for(j in 0 until versions.length()) {
+                if(known.size==12000)break
+                val version=versions.getString(j)
+                val local=order.getString(j)
+                require(revision.matches(version) && revision.matches(local))
+                known.add(Known(version,local,key,index?.getJSONObject(j)))
+            }
+        }
+
+        val result=JSONObject(next.toString())
+        val changes=result.getJSONObject("changes")
+        val batches=result.getJSONArray("batches")
+        val added=linkedMapOf<String,ByteArray>()
+        val retained=linkedSetOf<String>()
+        val removed=known.indices.toMutableSet()
+        val replacements=mutableListOf<JSONObject>()
+        val paths=mutableSetOf<List<String>>()
+        for(i in 0 until batches.length()) {
+            val batch=batches.getJSONObject(i)
+            val key=path(batch.getJSONArray("path"))
+            require(paths.add(key))
+            val fullPath=listOf("options")+key
+            require(parent(result,fullPath).getJSONArray(key.last()).length()==0)
+            val order=batch.getJSONArray("order")
+            val localOrder=JSONArray()
+            val directory=DirectoryQuery.index(module,fullPath,JSONArray())
+            for(j in 0 until order.length()) {
+                val local:String
+                val entry=order.get(j)
+                when(entry) {
+                    is Int -> {
+                        require(entry in known.indices)
+                        val saved=known[entry]
+                        require(saved.path==key)
+                        local=saved.local
+                        order.put(j,saved.version)
+                        removed.remove(entry)
+                        if(directory!=null) {
+                            val position=saved.index?:run {
+                                val row=JSONObject(String(load(local),Charsets.UTF_8))
+                                requireNotNull(DirectoryQuery.index(module,fullPath,JSONArray().put(row))).getJSONObject(0)
+                            }
+                            directory.put(position)
+                        }
+                    }
+                    is String -> {
+                        require(revision.matches(entry))
+                        val row=changes.getJSONObject(entry)
+                        val raw=row.toString()
+                        val body=raw.toByteArray()
+                        // Older indexed storage deliberately keeps oversized rows
+                        // inline. Preserve that representation through fallback.
+                        if(body.size>256*1024)return null
+                        local=LocalWork.digest(id+"\u0000"+raw)
+                        added[local]=body
+                        if(directory!=null)directory.put(requireNotNull(
+                            DirectoryQuery.index(module,fullPath,JSONArray().put(row))).getJSONObject(0))
+                    }
+                    else -> error("Invalid workspace revision")
+                }
+                retained.add(local)
+                localOrder.put(local)
+            }
+            if(localOrder.length()>0) {
+                val group=JSONObject().put("path",JSONArray(fullPath)).put("order",localOrder)
+                if(directory!=null)group.put("directory",directory)
+                replacements.add(group)
+            }
+        }
+        val retired=result.getJSONArray("removed")
+        require(retired.length()==removed.size)
+        for(i in 0 until retired.length())require(removed.remove(retired.getInt(i)))
+        result.remove("changes")
+        result.remove("removed")
+        val (envelope,writes)=RecordStore.split(id,result)
+        added.putAll(writes)
+        retained.addAll(writes.keys)
+        for(group in replacements) {
+            val raw=group.getJSONArray("path")
+            val key=(0 until raw.length()).map { raw.getString(it) }
+            parent(RecordStore.data(envelope),key).remove(key.last())
+            envelope.getJSONArray("groups").put(group)
+        }
+        return Plan(envelope,added,retained)
+    }
+}

@@ -65,6 +65,26 @@ internal object RecordStore {
     fun data(envelope:JSONObject):JSONObject =
         if(envelope.optString("format")==MARK) envelope.getJSONObject("data") else envelope
 
+    // Authorization checks need the small workspace menu, never its business
+    // record collections. Preserve support for authenticated legacy snapshots.
+    fun workspaceGrant(envelope:JSONObject,load:(String)->ByteArray):JSONObject {
+        val source=data(envelope)
+        val result=JSONObject()
+        for(key in listOf("scope","session","time","menu"))result.put(key,source.opt(key))
+        if(source===envelope)return result
+        val groups=envelope.getJSONArray("groups")
+        for(i in 0 until groups.length()) {
+            val group=groups.getJSONObject(i)
+            val path=group.getJSONArray("path")
+            if(path.length()!=1 || path.getString(0)!="menu")continue
+            val order=group.getJSONArray("order")
+            result.put("menu",JSONArray((0 until order.length()).map {
+                JSONObject(String(load(order.getString(it)),Charsets.UTF_8))
+            }))
+        }
+        return result
+    }
+
     // Only materialize the revision inventory, never the business rows.
     fun moduleHeader(envelope:JSONObject,inventory:Boolean,load:(String)->ByteArray):JSONObject {
         val data=data(envelope)
@@ -164,16 +184,18 @@ internal object RecordStore {
     }
 
     fun replace(db: SQLiteDatabase, family: Int, id: String, rows: Map<String,ByteArray>,
-                seal: (String,ByteArray) -> ByteArray) {
+                seal: (String,ByteArray) -> ByteArray, retained:Set<String> = rows.keys) {
         val key = LocalWork.digest(id)
         val args = arrayOf(family.toString(),key)
         val known = mutableSetOf<String>()
         db.rawQuery("SELECT revision FROM item_versions WHERE family=? AND parent=?",args).use {
             while (it.moveToNext()) known.add(it.getString(0))
         }
+        require(rows.keys.all { it in retained })
+        check(retained.all { it in known || it in rows }) { "Offline record missing" }
         db.compileStatement("INSERT INTO item_versions VALUES (?,?,?,?)").use { stmt ->
             for ((revision,body) in rows) {
-                if (known.remove(revision)) continue
+                if (revision in known) continue
                 stmt.bindLong(1,family.toLong())
                 stmt.bindString(2,key)
                 stmt.bindString(3,revision)
@@ -181,7 +203,7 @@ internal object RecordStore {
                 stmt.execute()
             }
         }
-        for (obsolete in known)
+        for (obsolete in known-retained)
             db.delete("item_versions","family=? AND parent=? AND revision=?",args + obsolete)
     }
 }

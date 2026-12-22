@@ -498,6 +498,32 @@ try {
     );
     const chat = await context.newPage();
     chat.on('pageerror', (e) => errors.push(e.message));
+    const composers = { version: 0, selected: '', rows: [] };
+    await chat.exposeFunction('composerTransport', (request) => {
+      if (request.action === 'composer_read')
+        return { ok: true, state: structuredClone(composers) };
+      if (request.action !== 'composer_save') return {};
+      assert.equal(
+        request.scope,
+        '["org","user"]11111111-1111-4111-8111-111111111111',
+      );
+      assert.equal(request.version, composers.version);
+      if ('selected' in request) composers.selected = request.selected;
+      if ('number' in request) {
+        composers.rows = composers.rows.filter(
+          (row) => row.number !== request.number,
+        );
+        const draft = request.draft;
+        if (draft.text || draft.quote || draft.attachment || draft.submission)
+          composers.rows.push({ ...draft, number: request.number });
+      }
+      composers.version++;
+      return {
+        ok: true,
+        version: composers.version,
+        state: structuredClone(composers),
+      };
+    });
     const wa = {
       ...data[base],
       module: 'whatsapp',
@@ -534,6 +560,19 @@ try {
     });
     await chat.addInitScript(() => {
       window.messageAttempts = 0;
+      window.businessComposerDrafts = true;
+      window.BusinessOSAndroid = {
+        onmessage: null,
+        postMessage(raw) {
+          const request = JSON.parse(raw);
+          void window.composerTransport(request).then((response) => {
+            if (response.state) window.composerSaved = response.state;
+            window.BusinessOSAndroid.onmessage?.({
+              data: JSON.stringify({ ...response, id: request.id }),
+            });
+          });
+        },
+      };
       window.fetch = async (input) => {
         const url = new URL(input, location.origin);
         if (url.pathname === '/api/whatsapp/messages') window.messageAttempts++;
@@ -621,6 +660,73 @@ try {
     assert.equal(
       await chat.locator('#whatsapp-reply').inputValue(),
       'Updated tile estimate',
+    );
+    assert.equal(await chat.evaluate(() => window.messageAttempts), 0);
+    await chat.waitForFunction(() =>
+      window.composerSaved?.rows.some(
+        (row) =>
+          row.number === '922222222222' && row.text === 'Updated tile estimate',
+      ),
+    );
+    await chat.reload();
+    await chat.locator('#whatsapp-reply').waitFor();
+    assert.equal(
+      await chat.locator('#whatsapp-reply').inputValue(),
+      'Updated tile estimate',
+    );
+    assert.equal(await chat.evaluate(() => window.messageAttempts), 0);
+    await chat
+      .locator('.wa-chat-row')
+      .filter({ hasText: 'Saved client' })
+      .click();
+    await chat.getByRole('button', { name: 'Reply to this message' }).click();
+    await chat.locator('#whatsapp-reply').fill('Use the revised estimate');
+    await chat.waitForFunction(() =>
+      window.composerSaved?.rows.some(
+        (row) =>
+          row.number === '911111111111' &&
+          row.text === 'Use the revised estimate' &&
+          row.quote?.id === '33333333-3333-4333-8333-333333333333',
+      ),
+    );
+    await chat.reload();
+    await chat.locator('#whatsapp-reply').waitFor();
+    assert.equal(
+      await chat.locator('#whatsapp-reply').inputValue(),
+      'Use the revised estimate',
+    );
+    assert.match(
+      await chat.locator('.wa-composer .wa-quote').innerText(),
+      /Updated tile estimate/,
+    );
+    await chat
+      .locator('input[type=file]')
+      .first()
+      .setInputFiles({
+        name: 'floor-plan.pdf',
+        mimeType: 'application/pdf',
+        buffer: Buffer.from('synthetic document'),
+      });
+    await chat.waitForFunction(() =>
+      window.composerSaved?.rows.some(
+        (row) => row.attachment?.name === 'floor-plan.pdf',
+      ),
+    );
+    await chat.reload();
+    await chat.getByText(/Reattach floor-plan.pdf before sending/).waitFor();
+    assert.equal(
+      await chat
+        .getByRole('button', { name: 'Send message', exact: true })
+        .isDisabled(),
+      true,
+    );
+    await chat
+      .getByRole('button', { name: 'Remove attachment from draft' })
+      .click();
+    await chat.waitForFunction(() =>
+      window.composerSaved?.rows.some(
+        (row) => row.number === '911111111111' && row.attachment === null,
+      ),
     );
     assert.equal(await chat.evaluate(() => window.messageAttempts), 0);
     await chat.evaluate(() =>

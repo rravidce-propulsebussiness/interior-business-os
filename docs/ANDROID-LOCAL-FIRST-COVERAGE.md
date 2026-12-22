@@ -1,0 +1,170 @@
+# Android local-first coverage and release evidence
+
+Review date: 22 December 2026. The inspected remote baseline is PR #748 at
+`324073e2b2676624e7db808cc9d3787f57f06aa8`. The branch remains a development
+candidate. A passing workflow does not mean every business operation is local or
+that either production signing channel has passed an installation test.
+
+The capability matrix in [ANDROID-LOCAL-FIRST.md](ANDROID-LOCAL-FIRST.md) tracks
+viewing, creation, editing, deletion, search, filtering, attachments, calculations,
+permissions, recovery and synchronization. This companion inventory records the
+routes and unfinished actions behind those cells so a cached directory cannot be
+mistaken for a completed workflow.
+
+## What decides whether a route is local
+
+The native allow-list in
+[ModuleRuntime.kt](../apps/android-app/hybrid/src/main/java/com/propulse/businessos/hybrid/ModuleRuntime.kt)
+checks the path, query parameters, current identity and saved authorization. The
+shared renderer in
+[workspace.jsx](../apps/android-app/runtime/workspace.jsx) selects the matching
+React component. A missing route, unsupported query or unavailable authorized
+record can fall back to a document navigation. The fallback still needs the
+hosted application unless an existing hybrid recovery path can supply it.
+
+The bundled
+[server-actions adapter](../apps/android-app/runtime/server-actions.js) explicitly
+returns an unsuccessful result for server actions without a native adapter. Its
+presence protects against claiming a local success, but does not implement the
+action. Shared components can also contain links to editors, exports and command
+forms outside the native allow-list.
+
+## Business workflow inventory
+
+Paths below are relative to `/dashboard`. A local read requires a previously
+authorized synchronization and an unexpired offline grant. “Draft” and “queue”
+mean local persistence; final server acceptance is a separate step. Rows describe
+the inspected implementation, not physical-device validation.
+
+| Module                                                  | Bundled route or component                                                          | Local capability present                                                                                 | Unfinished local workflow or external boundary                                                                                                                                             |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Dashboard                                               | `/`; `CommandCentre`                                                                | Shared dashboard and saved navigation                                                                    | Dashboard metrics are calculated by the server; every linked detail/action needs its own supported route.                                                                                  |
+| Leads                                                   | `/crm/leads`; `LeadsWorkspace`                                                      | Indexed directory pages, supported filters, list/board, queued lead subset                               | Date/follow-up routes, import and bulk operations, attachments, deletion and complete lead-detail workflows still need local implementations.                                              |
+| Customers                                               | `/customers`, `/customers/:id`, `/projects?customer=…`; `ProjectsDirectory`         | Customer-scoped project directory                                                                        | Independent customer editor, contact/activity history, creation, editing and deletion remain incomplete locally.                                                                           |
+| Quotations                                              | `/quotations`, `?status=shared`; device quotation studio                            | Shared directory, local contact/pricing drafts, shared SFT and floor calculations, pending document save | Directory pages after the initial page and search; existing quotation editor variants; full revision flow; final issuance and official PDFs require further work or server acknowledgment. |
+| Construction packages                                   | `/quotations/packages`; `PackageLibrary`                                            | Shared package read/search                                                                               | Package duplication, creation, edits, deletion and custom-brand actions use the unavailable server-action adapter.                                                                         |
+| Construction BOQ                                        | `/execution/boq`, `/execution/boq/new`, supported `open`, `mode`, `project` queries | Shared wizard/calculations and document drafts/queue                                                     | Complete setup and project handoff, deletion, attachments, revision conflicts and finalized outputs need end-to-end coverage.                                                              |
+| RCC and steel                                           | Shared construction BOQ components                                                  | Shared concrete, steel and floor calculations                                                            | Representative multi-floor device workflow, saved drafts and consistent PDF output remain release gates.                                                                                   |
+| Construction rates                                      | `/pricing/construction`, `/execution/boq/pricing`                                   | Shared rate readers                                                                                      | Local views intentionally disable rate editing; save and approval behavior is not implemented by these readers.                                                                            |
+| Interior BOQ                                            | `/execution/interior`; `InteriorBoqHome`                                            | Shared project index and existing local document work                                                    | Complete create/edit/delete and reopen coverage is still required for every project variant.                                                                                               |
+| Cutlist                                                 | `/execution/cutlist`, `/new`, `/settings`, `/:id/cabinets`, `/:id/cutlist`          | Shared cutlist editor and document queue subsets                                                         | Full settings persistence, complete edits, deletion, large-project recovery and conflict resolution remain to verify or implement.                                                         |
+| Board layouts and labels                                | `/execution/cutlist/:id/boards`, `/:id/labels`                                      | Shared layouts from saved project data                                                                   | Offline exports/printing and complete durable document management remain unfinished.                                                                                                       |
+| Hardware and materials                                  | `/execution/cutlist/:id/hardware`; shared rates                                     | Saved hardware and calculation subsets                                                                   | Catalog/stock mutations, procurement relationships and complete media workflows still use hosted operations.                                                                               |
+| Projects                                                | `/projects`, `/site-projects`; `ProjectsDirectory`                                  | Saved directory, search, status/customer filters                                                         | General `/projects/:id` and all its linked stages are not covered by the directory. Creation from a quotation, agreement actions and full timeline need local shared screens.              |
+| Milestones                                              | `/operations/project_milestones`, `/:id`                                            | Authorized register/details and supported project/page filters                                           | Create/update commands and the complete project timeline remain hosted.                                                                                                                    |
+| Project tasks and handovers                             | `/operations/project_tasks`, `/operations/handover_records`, details                | Authorized registers/details                                                                             | Command forms, dependent updates, closure and approval flows are not supplied by the register reader.                                                                                      |
+| Quality checks                                          | `/projects/:id/checks`, `/operations/project_inspections`                           | Saved checks, inspection registers and existing review/draft subset                                      | Complete evidence gallery, per-action offline authorization, final review and all edits/deletion need completion or acknowledgment.                                                        |
+| Daily progress                                          | `/projects/:id/execution`                                                           | Shared report panel, permitted pending site work and staged files                                        | Full project header/gallery, every report edit and end-to-end interrupted network upload recovery remain incomplete.                                                                       |
+| Site Execution                                          | `/operations` with supported project/query/page                                     | Shared project summaries and saved task/material previews                                                | Command forms, stock transfers, execution-plan mutations and closure actions remain hosted.                                                                                                |
+| Finance                                                 | `/finance` and supported tabs                                                       | Shared default finance overview                                                                          | Arbitrary period/search queries and all financial action forms need explicit local support. Authoritative approvals must stay pending until acknowledged.                                  |
+| Invoices                                                | `/finance?tab=invoices`; existing hybrid draft paths                                | Saved invoice overview and hybrid drafts                                                                 | The bundled overview does not complete invoice editor/detail, deletion, posting or payment allocation.                                                                                     |
+| Payments                                                | `/finance?tab=payments` with contract/page                                          | Indexed receipt history and valid contract filtering                                                     | Receipt proof review, posting, reconciliation and allocation require server validation and locally complete forms.                                                                         |
+| Expenses                                                | `/finance?tab=expenses`; existing hybrid drafts                                     | Saved overview and existing draft subset                                                                 | Expense search/filter/editor/detail, evidence and approval flow need complete local coverage.                                                                                              |
+| GST                                                     | `/finance?tab=gst`                                                                  | Default shared report                                                                                    | Custom date forms and CSV/compliance exports remain hosted.                                                                                                                                |
+| WhatsApp                                                | `/whatsapp` with supported line/contact/number/tab                                  | Local inbox/history, text outbox, quoted replies, text-forward composer and native call integration      | Rich-media forwarding, full media-outbox lifecycle, provider-confirmed delivery/retry scenarios and physical call tests remain open. The inbox still has its own document lifecycle.       |
+| Contacts                                                | Saved WhatsApp contact index                                                        | Assigned-line conversation contacts/search                                                               | Independent contact creation, editing, deletion and all business-contact relationships remain incomplete locally.                                                                          |
+| Documents and media                                     | Native chat files, editor file parts and draft printing                             | Encrypted downloaded files, partial download recovery and staged attachment bytes                        | General document library, persistent generated PDFs, resumable server uploads, deduplication and complete quota/cloud restoration remain unfinished.                                       |
+| Reports                                                 | `/reports`; `ReportOverview`                                                        | Saved shared overview                                                                                    | Detailed reports, custom filtering and exports need local implementations; the overview disables export.                                                                                   |
+| Settings                                                | `/settings`; `SettingsHome`                                                         | Shared categories/search and selected hybrid subsets                                                     | Every linked settings editor and organization/team/permission mutation needs explicit treatment. A settings directory is not complete settings support.                                    |
+| Marketplace                                             | `/marketplace`; `CatalogView`                                                       | Saved catalog, local text and industry filtering                                                         | Ordering and seller-dependent validation require connectivity; local order drafts and full catalog workflows are not established.                                                          |
+| Purchases                                               | `/marketplace/orders`; `OrdersView`                                                 | Saved buyer request list                                                                                 | Purchase creation/edit/detail, files and downstream stock workflows remain hosted.                                                                                                         |
+| Salary, Team and Employees                              | Existing hosted pages                                                               | No complete bundled workflow established                                                                 | Salary calculations/approvals and employee/team editors need dedicated shared local screens with tenant/role tests.                                                                        |
+| Procurement, stock, designs, agreements and site labour | Existing execution/project/ERP pages                                                | Some existing hybrid draft paths                                                                         | Full bundled route/action coverage, dependencies and server-acknowledged decisions remain incomplete.                                                                                      |
+| Meta ads, automations and Website Studio                | Existing hosted pages                                                               | No complete bundled workflow established                                                                 | Provider operations require internet; their ordinary local UI, drafts and settings still need an explicit coverage decision.                                                               |
+
+The sixteen execution registers are `project_execution_members`,
+`execution_plans`, `work_packages`, `project_milestones`, `project_tasks`,
+`inventory_locations`, `material_issue_requests`, `inventory_transactions`,
+`vendor_execution_profiles`, `subcontractor_work_orders`, `work_measurements`,
+`inspection_templates`, `project_inspections`, `project_snags`,
+`handover_templates` and `handover_records`. Their shared
+[RegisterView and RecordView](../apps/business-app/src/app/dashboard/operations/register-view.tsx)
+cover reading; links to `/operations/command/:action` do not establish bundled
+command-form coverage.
+
+## Cross-module blockers
+
+The local database has encrypted documents and indexed rows, but it is not yet a
+fully normalized domain database with every relationship, mutation journal and
+durable global tombstone. The module protocol reduces transferred record bodies
+and version inventory; the server still recomputes authorized module views.
+Persistent database change-feed cursors and complete record-level push/pull
+conflict handling are still required. See
+[WorkspaceDb.kt](../apps/android-app/hybrid/src/main/java/com/propulse/businessos/hybrid/WorkspaceDb.kt),
+[ModuleChanges.kt](../apps/android-app/hybrid/src/main/java/com/propulse/businessos/hybrid/ModuleChanges.kt)
+and the [module API](../apps/business-app/src/app/api/mobile/modules/route.ts).
+
+Current offline authorization is intentionally bounded. Explicit extended grants
+cover selected modules for up to seven days; sensitive modules and older grants
+retain shorter limits. Expired authorization must lock access while preserving
+pending work. The policy, open bridge audit and device scenarios are documented
+in the primary migration guide. A cached screen must not silently renew a grant.
+
+The [document worker](../apps/android-app/hybrid/src/main/java/com/propulse/businessos/hybrid/DocumentSync.kt)
+claims eligible operations before I/O and requires acknowledgment. Uncertain
+submissions can remain in review and hold dependent work. That is safer than
+reporting success, but complete idempotent recovery is still required for each
+workflow. Offline financial approvals and official quotation issuance must never
+be marked final solely because their local draft was saved.
+
+## Automated evidence and its limits
+
+All seven pull-request workflow runs returned success for the inspected baseline:
+
+| Workflow                             | Baseline run                                                                                               | What this does not establish                                                                            |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Foundation checks                    | [51039489700](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51039489700) | Complete local module behavior, live production authorization or handset performance.                   |
+| Business app typecheck and build     | [51039489670](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51039489670) | Offline data and queue behavior on Android.                                                             |
+| BOQ cost integrity                   | [51039489619](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51039489619) | Printed output and lifecycle recovery on physical devices.                                              |
+| WhatsApp calling regression checks   | [51039489570](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51039489570) | Real lock-screen ringing, Bluetooth routing, network handover and remote hangup.                        |
+| WhatsApp broadcast regression checks | [51039489531](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51039489531) | Live Meta delivery, provider windows and duplicate-delivery recovery.                                   |
+| Android hybrid check                 | [51039489702](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51039489702) | Production signer upgrades; Chromium fixtures and isolated emulator storage tests have separate limits. |
+| Android APKs                         | [51039489457](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51039489457) | Authorized signed release, installed-customer migration or public availability.                         |
+
+These results precede the current working-tree changes. The final release commit
+must have its own complete results. The two Android workflows now include shared
+business-app, package, lockfile and compiler/test configuration changes in their
+path filters; changes to imported views can no longer silently skip those jobs.
+
+The release-selector addition passes five local Node tests. The existing Python
+channel-verifier test passes with synthetic Android tool output. Neither test
+signs or installs an APK.
+
+## Original channel publication selector
+
+The authorized Original publication workflow previously always selected
+`original-release-unsigned.apk`. This is the hosted build, while the migration
+job emits separate workspace and forward-recovery APKs. The publisher now reads
+the validated selector from `.release/native.json`:
+
+| Manifest field            | Accepted meaning                                                                                                              |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `code`                    | Integer Android version code, at most 2,100,000,000.                                                                          |
+| `run`                     | Positive, safely represented GitHub Android workflow run ID.                                                                  |
+| `mode`                    | `hosted`, `workspace` or `recovery`; omission preserves legacy hosted manifests.                                              |
+| `installedCode`           | Required for workspace/recovery and strictly lower than `code`; recovery requires an installed workspace code of at least 38. |
+| `base`, `digest`, `patch` | Existing unsigned APK checksum, signed APK checksum and public binary patch. No signing credentials.                          |
+
+The artifact basename is derived by
+[native-release.mjs](../apps/android-app/checks/native-release.mjs); a caller
+cannot supply a file path or switch to the Stable channel. Workspace selects
+`original-workspace-CODE-unsigned.apk`; recovery selects
+`original-recovery-CODE-unsigned.apk`. Missing or mismatched artifacts fail.
+
+The workflow retains its main-source/tree and successful Android workflow checks,
+then independently verifies package, signer, version, alignment, installer
+permission, APK size, checksum and the requested migration marker/assets through
+the existing [channel verifier](../apps/android-app/checks/stable-release.py).
+It publishes the verified Original APK and `SHA256SUMS` without changing Stable's
+latest link. Adding this selector does not authorize publishing an unqualified
+candidate and does not provide either signing key.
+
+## Remaining release evidence
+
+Before production publication, retain evidence for Original 1.0.36/1.0.37 and
+Stable 1.0.31 upgrades with their respective authorized signers, recovery builds
+with increasing codes, persisted sessions and pending attachment bytes, role and
+company changes, extended offline sessions, low-storage/process-death recovery,
+provider-confirmed messaging, native calls/notifications and physical performance.
+No uninstallation or clearing of application data is an acceptable migration or
+recovery step. No signed production APK or deployment is claimed by this audit.

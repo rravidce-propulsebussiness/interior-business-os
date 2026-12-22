@@ -1,0 +1,152 @@
+package com.propulse.businessos.hybrid
+
+import android.content.Context
+import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** A mixed outbox never inherits the longest-lived module's authorization.
+ * Expired rows remain encrypted; an authorized edit merges with those hidden
+ * rows instead of replacing the whole queue with the visible projection. */
+internal object EditorAccess {
+    private val hash=Regex("[0-9a-f]{64}")
+    private val kinds=setOf("boq","quote","sft","bill","site","cutlist","finance","media",
+        "defaults","crm","project","record","workflow")
+
+    class Policy(
+        private val owner:String,
+        private val menu:String,
+        private val session:String,
+        private val now:Long,
+        private val bundled:Boolean,
+        private val module:(String)->JSONObject,
+        private val quotation:()->JSONObject,
+        private val workspace:()->JSONObject,
+        private val line:(String)->Boolean
+    ) {
+        private val modules=mutableMapOf<String,Boolean>()
+        private val snapshot by lazy { workspace() }
+        private val quote by lazy {
+            val data=quotation()
+            data.optJSONObject("options")!=null && valid(data,"quotations")
+        }
+
+        private fun valid(data:JSONObject,name:String):Boolean {
+            val duration=data.optLong("leaseMs",OfflineGrant.DAY)
+            return data.optString("mobileScope")==owner && hash.matches(data.optString("version")) &&
+                duration<=OfflineGrant.duration(name,Long.MAX_VALUE) &&
+                OfflineGrant.valid(data.optLong("verified"),duration,now)
+        }
+
+        fun grant(name:String)=modules.getOrPut(name) {
+            val data=module(name)
+            data.optString("module")==name && valid(data,name)
+        }
+
+        fun workspaceValid():Boolean = owner.length==73 && hash.matches(menu) && session.isNotEmpty() &&
+            snapshot.optString("scope")==owner && snapshot.optString("session")==session &&
+            OfflineGrant.valid(snapshot.optLong("time"),OfflineGrant.DAY,now) &&
+            snapshot.optJSONArray("menu")?.let { LocalWork.digest(it.toString())==menu }==true
+
+        private fun hosted(root:String):Boolean {
+            if(!workspaceValid())return false
+            val rows=snapshot.getJSONArray("menu")
+            for(i in 0 until rows.length()) {
+                val item=rows.optJSONObject(i)?:continue
+                val paths=mutableListOf(item.optString("href"))
+                val children=item.optJSONArray("children")?:JSONArray()
+                for(j in 0 until children.length())paths.add(children.optJSONObject(j)?.optString("href").orEmpty())
+                if(paths.any { it==root || it.startsWith("$root/") })return true
+            }
+            return false
+        }
+
+        private fun permitted(name:String,root:String)=if(bundled)grant(name) else hosted(root)
+
+        fun contact()=if(bundled)quote else hosted("/dashboard/quotations")
+
+        fun allows(row:JSONObject):Boolean {
+            val kind=row.optString("kind")
+            if(kind !in kinds)return false
+            val input=row.optJSONObject("input")?:return false
+            return when(kind) {
+                "quote" -> contact()
+                "sft" -> contact() || permitted("quotations","/dashboard/quotations")
+                "boq" -> permitted("boq","/dashboard/execution/boq")
+                "cutlist","defaults" -> permitted("cutlist","/dashboard/execution/interior") ||
+                    (!bundled && hosted("/dashboard/execution/cutlist"))
+                "crm" -> permitted("leads","/dashboard/crm/leads")
+                "project" -> permitted("leads","/dashboard/crm/leads") &&
+                    (permitted("projects","/dashboard/projects") || (!bundled && hosted("/dashboard/site-projects")))
+                "site" -> permitted("sites","/dashboard/projects") || (!bundled && hosted("/dashboard/site-projects"))
+                "finance" -> permitted("finance","/dashboard/finance")
+                "bill" -> when(input.optString("kind")) {
+                    "sales_invoice" -> permitted("finance","/dashboard/finance")
+                    "purchase_bill" -> permitted("expenses","/dashboard/finance")
+                    else -> false
+                }
+                "workflow" -> permitted("settings","/dashboard/settings")
+                "media" -> line(input.optString("connectionId"))
+                "record" -> when(input.optString("section")) {
+                    "lead" -> permitted("leads","/dashboard/crm/leads")
+                    "operations" -> permitted("operations","/dashboard/operations")
+                    "branding" -> permitted("settings","/dashboard/settings")
+                    "proof" -> permitted("payments","/dashboard/finance")
+                    // Catalog forms still use hosted pages. Their independent
+                    // workspace grant cannot extend any bundled module grant.
+                    "catalog" -> hosted("/dashboard/catalog")
+                    else -> false
+                }
+                else -> false
+            }
+        }
+
+        fun route(uri:Uri):Boolean {
+            if(uri.encodedPath==QuotationRuntime.PATH)return contact()
+            val name=ModuleRuntime.module(uri,true)
+            if(bundled && name!=null)return grant(name)
+            val path=uri.encodedPath.orEmpty()
+            if(!path.startsWith("/dashboard/") && path!="/dashboard")return false
+            if(path=="/dashboard")return if(bundled)grant("dashboard") else hosted(path)
+            val roots=listOf("/dashboard/catalog","/dashboard/settings","/dashboard/finance",
+                "/dashboard/projects","/dashboard/site-projects","/dashboard/quotations",
+                "/dashboard/execution/interior","/dashboard/execution/cutlist",
+                "/dashboard/execution/boq","/dashboard/crm/leads","/dashboard/operations","/dashboard/whatsapp")
+            val root=roots.firstOrNull { path==it || path.startsWith("$it/") }
+            if(root!=null)return hosted(root)
+            return path.startsWith("/dashboard/billing/") && hosted("/dashboard/finance")
+        }
+    }
+
+    fun policy(c:Context,owner:String,menu:String):Policy {
+        val base="editor:$owner:$menu:quotation-options"
+        return Policy(owner,menu,LocalWork.session(c),System.currentTimeMillis(),ModuleRuntime.enabled(c),
+            { name -> LocalWork.header(c,"$base:module:$name") },
+            { LocalWork.bytes(c,base)?.let { RecordStore.data(JSONObject(String(it,Charsets.UTF_8))) } ?: JSONObject() },
+            { LocalWork.workspaceGrant(c) },
+            { line -> ChatAccess.allowed(c,owner,line) })
+    }
+
+    fun visible(rows:JSONArray,allows:(JSONObject)->Boolean)=JSONArray((0 until rows.length())
+        .map {rows.getJSONObject(it)}.filter(allows))
+
+    fun merge(old:JSONArray,submitted:JSONArray,allows:(JSONObject)->Boolean):JSONArray {
+        require(old.length()<=250 && submitted.length()<=250)
+        val prior=(0 until old.length()).map { old.getJSONObject(it) }
+        val incoming=(0 until submitted.length()).map { submitted.getJSONObject(it) }
+        require(prior.map { it.getString("key") }.distinct().size==prior.size)
+        require(incoming.map { it.getString("key") }.distinct().size==incoming.size)
+        val hidden=prior.filterNot(allows).map { it.getString("key") }.toSet()
+        require(incoming.all { it.getString("key") !in hidden && allows(it) })
+        val replacements=incoming.associateBy {it.getString("key")}.toMutableMap()
+        val result=JSONArray()
+        for(row in prior) {
+            val id=row.getString("key")
+            if(id in hidden)result.put(row)
+            else replacements.remove(id)?.let { result.put(it) }
+        }
+        replacements.values.forEach { result.put(it) }
+        require(result.length()<=250)
+        return result
+    }
+}

@@ -19,6 +19,26 @@ internal object ModuleChanges {
         return JSONObject().put("versions",known)
     }
 
+    // An equal block is an ordered sequence of 64 scoped revision hashes.
+    // Mixed blocks preserve original indices for the existing deletion checks.
+    fun compact(full:JSONObject,probe:JSONObject?):JSONObject {
+        val hashes=probe?.optJSONArray("blocks")?:return full
+        val target=probe.getString("version")
+        require(revision.matches(target) && hashes.length()<=188)
+        val versions=full.getJSONArray("versions")
+        val blocks=JSONArray()
+        var saved=0
+        for(i in 0 until versions.length() step 64){
+            val keys=(i until minOf(i+64,versions.length())).map { versions.getString(it) }
+            val digest=LocalWork.digest(keys.joinToString(""))
+            if(keys.size>1 && digest==hashes.optString(i/64)){
+                saved+=keys.size-1
+                blocks.put(digest)
+            } else blocks.put(JSONArray(keys))
+        }
+        return if(saved<4)full else JSONObject().put("target",target).put("blocks",blocks)
+    }
+
     private fun rows(source:JSONObject, group:JSONObject):JSONArray {
         val path=group.getJSONArray("path")
         require(path.length() in 2..6 && path.getString(0)=="props")

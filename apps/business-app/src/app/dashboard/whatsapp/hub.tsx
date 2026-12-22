@@ -20,6 +20,14 @@ import {
   isAndroidOffline,
 } from '@/lib/android-bridge';
 import { createRecentCache } from './recent-cache';
+import {
+  createComposerDraftStore,
+  emptyComposerDraft,
+  recoverComposers,
+  type ComposerAttachment,
+  type ComposerDraft,
+  type ComposerQuote,
+} from './composer-drafts';
 import { SwipeMessage } from './swipe-message';
 import { playIncomingTone } from './alert-audio';
 import { VoicePreferences } from './voice-tools';
@@ -79,12 +87,24 @@ type Contact = {
   last_type?: string;
   last_call?: ConversationCall | null;
 };
-type QuotedMessage = {
-  id: string;
-  direction: 'inbound' | 'outbound';
-  type: string;
-  body: string;
+type QuotedMessage = ComposerQuote;
+type LiveComposer = {
+  text: string;
+  quote: QuotedMessage | null;
+  file: File | null;
+  missing: ComposerAttachment | null;
+  submission: string | null;
 };
+function savedComposer(value: LiveComposer): ComposerDraft {
+  return {
+    text: value.text,
+    quote: value.quote,
+    attachment: value.file
+      ? { name: value.file.name, type: value.file.type, size: value.file.size }
+      : value.missing,
+    submission: value.submission,
+  };
+}
 function Quote({
   message,
   name,
@@ -1674,12 +1694,23 @@ function InboxPanel({
   const [contact, setContact] = useState<Contact | null>(null);
   const [body, setBody] = useState('');
   const [quoted, setQuoted] = useState<QuotedMessage | null>(null);
-  const drafts = useRef(
-    new Map<
-      string,
-      { text: string; quote: QuotedMessage | null; file: File | null }
-    >(),
+  const drafts = useRef(new Map<string, LiveComposer>());
+  const [draftStore] = useState(() =>
+    hasAndroidBridge() &&
+    (window as Window & { businessComposerDrafts?: boolean })
+      .businessComposerDrafts === true
+      ? createComposerDraftStore(cacheKey, androidCommand)
+      : null,
   );
+  const [draftReady, setDraftReady] = useState(false);
+  const [draftError, setDraftError] = useState('');
+  const draftTouched = useRef(new Set<string>());
+  const selectionTouched = useRef(false);
+  const [missingAttachment, setMissingAttachment] =
+    useState<ComposerAttachment | null>(null);
+  const [submission, setSubmission] = useState<string | null>(null);
+  const [composerSending, setComposerSending] = useState(false);
+  const sendingComposer = useRef(false);
   const [attachment, setAttachment] = useState<File | null>(null);
   const apk = isAndroidPackage(attachment);
   const uploadController = useRef<AbortController | null>(null);
@@ -1736,6 +1767,8 @@ function InboxPanel({
     return (
       canManage &&
       !busy &&
+      !composerSending &&
+      (!draftStore || draftReady) &&
       !row.local &&
       row.type === 'text' &&
       row.body.trim().length > 0 &&
@@ -1744,11 +1777,43 @@ function InboxPanel({
       !['failed', 'queued', 'sending', 'uncertain'].includes(row.status)
     );
   }
-  const currentDraft = useRef({ text: body, quote: quoted, file: attachment });
-  useEffect(() => {
-    currentDraft.current = { text: body, quote: quoted, file: attachment };
-  }, [body, quoted, attachment]);
+  const currentDraft = useRef<LiveComposer>({
+    text: body,
+    quote: quoted,
+    file: attachment,
+    missing: missingAttachment,
+    submission,
+  });
+  useLayoutEffect(() => {
+    currentDraft.current = {
+      text: body,
+      quote: quoted,
+      file: attachment,
+      missing: missingAttachment,
+      submission,
+    };
+  }, [body, quoted, attachment, missingAttachment, submission]);
+  const persistComposer = useCallback(
+    (waId: string, draft: LiveComposer) => {
+      draftTouched.current.add(waId);
+      if (!draftStore || !waId) return Promise.resolve();
+      return draftStore
+        .save(waId, savedComposer(draft))
+        .catch((error: unknown) => {
+          setDraftError(
+            friendlyError(
+              error,
+              'Could not save this draft on your phone. Keep the chat open.',
+            ),
+          );
+          throw error;
+        });
+    },
+    [draftStore],
+  );
   function chooseReply(row: Message) {
+    if (sendingComposer.current || currentDraft.current.submission) return;
+    draftTouched.current.add(selectedRef.current);
     setQuoted({
       id: row.id,
       type: row.type,
@@ -1765,24 +1830,49 @@ function InboxPanel({
       paged.current = false;
       anchor.current = null;
       const old = selectedRef.current;
+      selectionTouched.current = true;
       if (old !== waId) {
         uploadController.current?.abort();
         uploadController.current = null;
         setApkProgress(null);
         if (old) {
           const current = currentDraft.current;
-          if (current.text || current.quote || current.file)
+          if (
+            current.text ||
+            current.quote ||
+            current.file ||
+            current.missing ||
+            current.submission
+          )
             drafts.current.set(old, current);
           else drafts.current.delete(old);
+          void persistComposer(old, current).catch(() => undefined);
         }
         const draft = drafts.current.get(waId);
         setBody(draft?.text ?? '');
         setQuoted(draft?.quote ?? null);
         setAttachment(draft?.file ?? null);
+        setMissingAttachment(draft?.missing ?? null);
+        setSubmission(draft?.submission ?? null);
+        currentDraft.current = draft ?? {
+          text: '',
+          quote: null,
+          file: null,
+          missing: null,
+          submission: null,
+        };
         setRichForm(null);
         setNotice('');
       }
       selectedRef.current = waId;
+      if (draftStore)
+        void draftStore
+          .select(waId)
+          .catch((error: unknown) =>
+            setDraftError(
+              friendlyError(error, 'Could not remember the selected chat.'),
+            ),
+          );
       const snapshot = recentThreads.read(cacheKey + ':' + waId);
       setThread(snapshot?.rows ?? []);
       setContact(snapshot?.contact ?? null);
@@ -1794,6 +1884,8 @@ function InboxPanel({
     },
     [
       cacheKey,
+      draftStore,
+      persistComposer,
       setBody,
       setQuoted,
       setAttachment,
@@ -1805,6 +1897,89 @@ function InboxPanel({
       setShowProfile,
     ],
   );
+  useEffect(() => {
+    if (!draftStore) return;
+    let active = true;
+    void draftStore
+      .read()
+      .then((saved) => {
+        if (!active) return;
+        const current = selectedRef.current;
+        if (
+          current &&
+          (currentDraft.current.text ||
+            currentDraft.current.quote ||
+            currentDraft.current.file)
+        )
+          draftTouched.current.add(current);
+        for (const row of recoverComposers(saved, draftTouched.current))
+          drafts.current.set(row.number, {
+            text: row.text,
+            quote: row.quote,
+            file: null,
+            missing: row.attachment,
+            submission: row.submission,
+          });
+        const recovered = drafts.current.get(current);
+        if (current && recovered && !draftTouched.current.has(current)) {
+          currentDraft.current = recovered;
+          setBody(recovered.text);
+          setQuoted(recovered.quote);
+          setMissingAttachment(recovered.missing);
+          setSubmission(recovered.submission);
+        } else if (
+          !current &&
+          !selectionTouched.current &&
+          !pendingContact.current.id &&
+          !pendingContact.current.waId &&
+          saved.selected
+        ) {
+          selectChat(saved.selected);
+        }
+        setDraftReady(true);
+      })
+      .catch((error: unknown) => {
+        if (active)
+          setDraftError(
+            friendlyError(error, 'Could not recover phone drafts.'),
+          );
+      });
+    return () => {
+      active = false;
+    };
+  }, [draftStore, selectChat]);
+  useEffect(() => {
+    if (!draftReady || !selected) return;
+    void persistComposer(selected, currentDraft.current).catch(() => undefined);
+  }, [
+    draftReady,
+    selected,
+    body,
+    quoted,
+    attachment,
+    missingAttachment,
+    submission,
+    persistComposer,
+  ]);
+  useEffect(() => {
+    if (!draftStore) return;
+    const flush = () => {
+      if (selectedRef.current)
+        void persistComposer(selectedRef.current, currentDraft.current).catch(
+          () => undefined,
+        );
+    };
+    const hidden = () => {
+      if (document.hidden) flush();
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      flush();
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', hidden);
+    };
+  }, [draftStore, persistComposer]);
   async function olderMessages() {
     const box = historyRef.current;
     if (
@@ -2144,14 +2319,67 @@ function InboxPanel({
   }
 
   function onComposerChange(value: string) {
+    if (sendingComposer.current || currentDraft.current.submission) return;
+    draftTouched.current.add(selectedRef.current);
     setBody(value);
     if (!contact || !value.trim()) return;
     if (Date.now() - lastTypingRef.current < 20000) return;
     lastTypingRef.current = Date.now();
     sendReceipt(contact.wa_id, true);
   }
+  function chooseAttachment(file: File | null) {
+    if (sendingComposer.current || currentDraft.current.submission) return;
+    draftTouched.current.add(selectedRef.current);
+    setAttachment(file);
+    if (file) setMissingAttachment(null);
+  }
 
   const queuingFile = useRef(false);
+  async function beginComposerSend(waId: string, id: string) {
+    sendingComposer.current = true;
+    setComposerSending(true);
+    const draft = { ...currentDraft.current, submission: id };
+    drafts.current.set(waId, draft);
+    currentDraft.current = draft;
+    setSubmission(id);
+    if (draftStore) await persistComposer(waId, draft);
+  }
+  async function confirmComposerSend(waId: string, id: string) {
+    const draft =
+      selectedRef.current === waId
+        ? currentDraft.current
+        : drafts.current.get(waId);
+    if (draft?.submission !== id) return;
+    drafts.current.delete(waId);
+    if (selectedRef.current === waId) {
+      currentDraft.current = {
+        text: '',
+        quote: null,
+        file: null,
+        missing: null,
+        submission: null,
+      };
+      setBody('');
+      setQuoted(null);
+      setAttachment(null);
+      setMissingAttachment(null);
+      setSubmission(null);
+    }
+    // Clear memory before awaiting disk, so navigating away cannot enqueue an
+    // older attempted-send marker after this confirmed removal.
+    if (draftStore) {
+      try {
+        await draftStore.save(waId, emptyComposerDraft());
+      } catch (error) {
+        setDraftError(
+          friendlyError(
+            error,
+            'Your message was accepted, but the saved draft could not be cleared. Check delivery when reopening.',
+          ),
+        );
+      }
+    }
+  }
   async function sendReply(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
@@ -2159,6 +2387,9 @@ function InboxPanel({
       !canManage ||
       contact.opted_out ||
       uploadController.current ||
+      sendingComposer.current ||
+      missingAttachment ||
+      submission ||
       (!body.trim() && !attachment)
     )
       return;
@@ -2243,10 +2474,12 @@ function InboxPanel({
         return;
       }
       queuingFile.current = true;
+      const id = crypto.randomUUID();
       try {
+        await beginComposerSend(waId, id);
         await saveWork(
           {
-            key: crypto.randomUUID(),
+            key: id,
             kind: 'media',
             label: 'WhatsApp · ' + attachment.name,
             state: 'pending',
@@ -2254,10 +2487,8 @@ function InboxPanel({
           },
           attachment,
         );
+        await confirmComposerSend(waId, id);
         if (selectedRef.current === waId) {
-          setBody((current) => (current === body ? '' : current));
-          setAttachment((current) => (current === attachment ? null : current));
-          setQuoted((current) => (current === quoted ? null : current));
           await loadThread(waId).catch(() => undefined);
           setNotice('Attachment saved on this phone. Waiting for Sync.');
         }
@@ -2267,6 +2498,8 @@ function InboxPanel({
         );
       } finally {
         queuingFile.current = false;
+        sendingComposer.current = false;
+        setComposerSending(false);
       }
       return;
     }
@@ -2274,6 +2507,19 @@ function InboxPanel({
     const file = apk ? null : attachment;
     const waId = contact.wa_id;
     const tempId = crypto.randomUUID();
+    try {
+      await beginComposerSend(waId, tempId);
+    } catch (error) {
+      setNotice(
+        friendlyError(
+          error,
+          'Could not confirm your saved draft. Your message has not been sent.',
+        ),
+      );
+      sendingComposer.current = false;
+      setComposerSending(false);
+      return;
+    }
     setPending((list) => [
       ...list,
       {
@@ -2294,9 +2540,6 @@ function InboxPanel({
         waId,
       },
     ]);
-    setBody('');
-    setQuoted(null);
-    setAttachment(null);
     setNotice('');
     lastTypingRef.current = 0;
     try {
@@ -2343,11 +2586,13 @@ function InboxPanel({
       });
       const result = (await readApiResponse(response)) as {
         message?: string;
+        sent?: boolean;
         queued?: boolean;
         localId?: string;
       };
-      if (!response.ok)
+      if (!response.ok || (result.queued !== true && result.sent !== true))
         throw new Error(result.message ?? 'Reply could not be sent.');
+      await confirmComposerSend(waId, tempId);
       if (result.queued) {
         const id = result.localId || tempId;
         setPending((list) =>
@@ -2385,11 +2630,21 @@ function InboxPanel({
             : item,
         ),
       );
+    } finally {
+      sendingComposer.current = false;
+      setComposerSending(false);
     }
   }
 
   async function sendRich() {
-    if (!contact || !richForm) return;
+    if (
+      !contact ||
+      !richForm ||
+      sendingComposer.current ||
+      submission ||
+      missingAttachment
+    )
+      return;
     if (isAndroidOffline()) {
       setNotice('Connect to send this item. Your draft is kept here.');
       return;
@@ -2614,7 +2869,10 @@ function InboxPanel({
                         text: forwardMessage.body,
                         quote: null,
                         file: null,
+                        missing: null,
+                        submission: null,
                       };
+                      draftTouched.current.add(row.wa_id);
                       drafts.current.set(row.wa_id, draft);
                       forwardPicker.current?.close();
                       selectChat(row.wa_id);
@@ -3176,6 +3434,68 @@ function InboxPanel({
               })}
             </div>
             <form onSubmit={sendReply} className="wa-composer">
+              {draftError && (
+                <p
+                  role="status"
+                  className="mb-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"
+                >
+                  {draftError}
+                </p>
+              )}
+              {missingAttachment && (
+                <div
+                  role="status"
+                  className="mb-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"
+                >
+                  Reattach {missingAttachment.name} before sending. This draft
+                  saved its name and caption; the file was not yet queued on
+                  this phone.
+                  <button
+                    type="button"
+                    className="ml-2 underline"
+                    disabled={composerSending}
+                    onClick={() => {
+                      draftTouched.current.add(selectedRef.current);
+                      setMissingAttachment(null);
+                    }}
+                  >
+                    Remove attachment from draft
+                  </button>
+                </div>
+              )}
+              {submission && !composerSending && (
+                <div
+                  role="status"
+                  className="mb-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900"
+                >
+                  A previous send was not confirmed. Check this conversation and
+                  the pending messages before sending this draft again.
+                  <button
+                    type="button"
+                    className="ml-2 underline"
+                    onClick={() => {
+                      draftTouched.current.add(selectedRef.current);
+                      setSubmission(null);
+                    }}
+                  >
+                    I checked delivery; edit draft
+                  </button>
+                  <button
+                    type="button"
+                    className="ml-2 underline"
+                    onClick={() => {
+                      draftTouched.current.add(selectedRef.current);
+                      setBody('');
+                      setQuoted(null);
+                      setAttachment(null);
+                      setMissingAttachment(null);
+                      setSubmission(null);
+                    }}
+                  >
+                    Discard draft
+                  </button>
+                </div>
+              )}
               {!canManage ? (
                 <p className="rounded-xl bg-stone-50 p-3 text-sm text-stone-600">
                   You have view access. Ask an administrator with WhatsApp
@@ -3187,7 +3507,10 @@ function InboxPanel({
                   asked to resume messages.
                 </p>
               ) : (
-                <>
+                <fieldset
+                  className="contents"
+                  disabled={composerSending || Boolean(submission)}
+                >
                   {quoted && (
                     <Quote
                       message={quoted}
@@ -3368,7 +3691,11 @@ function InboxPanel({
                       <span className="sr-only">Write a WhatsApp reply</span>
                       <textarea
                         id="whatsapp-reply"
-                        readOnly={apkProgress !== null}
+                        readOnly={
+                          apkProgress !== null ||
+                          composerSending ||
+                          Boolean(submission)
+                        }
                         ref={replyField}
                         rows={1}
                         maxLength={4096}
@@ -3394,7 +3721,7 @@ function InboxPanel({
                       className="wa-composer-camera"
                       aria-label="Take a photo"
                       title="Camera"
-                      disabled={busy}
+                      disabled={busy || composerSending || Boolean(submission)}
                       onClick={() => cameraInput.current?.click()}
                     >
                       <NavIcon kind="camera" />
@@ -3403,14 +3730,22 @@ function InboxPanel({
                       type="button"
                       className="wa-composer-emoji"
                       aria-label="Insert smile emoji"
-                      onClick={() => setBody((value) => `${value}🙂`)}
+                      disabled={composerSending || Boolean(submission)}
+                      onClick={() => {
+                        draftTouched.current.add(selectedRef.current);
+                        setBody((value) => `${value}🙂`.slice(0, 4096));
+                      }}
                     >
                       <NavIcon kind="smile" />
                     </button>
                     <button
                       className="wa-send-button"
                       disabled={
-                        apkProgress !== null || (!body.trim() && !attachment)
+                        apkProgress !== null ||
+                        composerSending ||
+                        Boolean(submission) ||
+                        Boolean(missingAttachment) ||
+                        (!body.trim() && !attachment)
                       }
                       aria-label={apk ? 'Send APK button' : 'Send message'}
                       title={apk ? 'Send APK button' : 'Send message'}
@@ -3424,7 +3759,7 @@ function InboxPanel({
                     hidden
                     accept=".apk,application/vnd.android.package-archive,audio/aac,audio/mp4,audio/mpeg,audio/amr,audio/ogg,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/plain,text/csv"
                     onChange={(event) => {
-                      setAttachment(event.currentTarget.files?.[0] ?? null);
+                      chooseAttachment(event.currentTarget.files?.[0] ?? null);
                       event.currentTarget.value = '';
                     }}
                   />
@@ -3435,7 +3770,7 @@ function InboxPanel({
                     accept="image/*"
                     capture="environment"
                     onChange={(event) => {
-                      setAttachment(event.currentTarget.files?.[0] ?? null);
+                      chooseAttachment(event.currentTarget.files?.[0] ?? null);
                       event.currentTarget.value = '';
                     }}
                   />
@@ -3607,7 +3942,7 @@ function InboxPanel({
                     hidden
                     accept="image/jpeg,image/png,image/webp,video/mp4,video/3gpp"
                     onChange={(event) => {
-                      setAttachment(event.currentTarget.files?.[0] ?? null);
+                      chooseAttachment(event.currentTarget.files?.[0] ?? null);
                       event.currentTarget.value = '';
                     }}
                   />
@@ -3662,7 +3997,7 @@ function InboxPanel({
                           onClick={() => {
                             if (uploadController.current)
                               uploadController.current.abort();
-                            else setAttachment(null);
+                            else chooseAttachment(null);
                           }}
                         >
                           {apkProgress === null ? '✕ Remove' : 'Cancel upload'}
@@ -3679,7 +4014,7 @@ function InboxPanel({
                       Enter to send · Shift+Enter for a new line
                     </span>
                   </div>
-                </>
+                </fieldset>
               )}
             </form>
           </>

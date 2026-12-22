@@ -206,3 +206,51 @@ describe('APK module data', () => {
     expect((await request('whatsapp')).status).toBe(403);
   });
 });
+
+it('requires the probed revision and current permission before using compact blocks', async () => {
+  mock.auth.mockResolvedValue({ userId: 'user', organizationId: 'org' });
+  mock.nav.mockReturnValue([{ href: '/dashboard/crm/leads' }]);
+  const rows = Array.from({ length: 140 }, (_, i) => ({
+    id: String(i),
+    notes: 'Synthetic',
+  }));
+  mock.lead.mockResolvedValue({ props: { rows }, shell: {} });
+  const post = (payload: object, version = 'a'.repeat(64)) => {
+    const body = JSON.stringify(payload);
+    return POST(
+      new Request(
+        'https://local.test/api/mobile/modules?module=leads&version=' + version,
+        {
+          method: 'POST',
+          body,
+          headers: {
+            origin: 'https://local.test',
+            'X-Workspace-Scope': 'user:org',
+            'Content-Length': String(body.length),
+          },
+        },
+      ),
+    );
+  };
+  const first = await (await post({ versions: [] })).json();
+  rows[75]!.notes = 'Changed';
+  const probe = await (
+    await post({ probe: true, blockSize: 64 }, first.version)
+  ).json();
+  expect(probe.blocks).toHaveLength(3);
+  const compact = {
+    target: probe.version,
+    blocks: [
+      probe.blocks[0],
+      first.batches[0].order.slice(64, 128),
+      probe.blocks[2],
+    ],
+  };
+  const delta = await (await post(compact, first.version)).json();
+  expect(delta.removed).toEqual([75]);
+  expect(Object.values(delta.changes)).toEqual([rows[75]]);
+  rows[1]!.notes = 'Changed again';
+  expect((await post(compact, first.version)).status).toBe(409);
+  mock.nav.mockReturnValue([]);
+  expect((await post(compact, first.version)).status).toBe(403);
+});

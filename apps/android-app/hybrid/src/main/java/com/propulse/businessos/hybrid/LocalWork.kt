@@ -39,9 +39,15 @@ internal object LocalWork {
             if(bytes>64L*1024*1024)it.delete()
         }
     }
-    fun exists(c:Context,id:String)=file(c,id).baseFile.exists()
+    // AtomicFile can leave only its authenticated old copy after a killed
+    // writer. A .new file may be incomplete and is never a committed value.
+    private fun savedFile(f:AtomicFile)=File(f.baseFile.path+".bak").takeIf { it.isFile } ?: f.baseFile
+    internal fun hasFile(f:AtomicFile)=savedFile(f).isFile
+    internal fun readFile(f:AtomicFile,open:(ByteArray)->ByteArray):ByteArray? =
+        if(hasFile(f))open(f.readFully()) else null
+    fun exists(c:Context,id:String)=hasFile(file(c,id))
     fun olderThan(c:Context,id:String,age:Long):Boolean {
-        val elapsed=System.currentTimeMillis()-file(c,id).baseFile.lastModified()
+        val elapsed=System.currentTimeMillis()-savedFile(file(c,id)).lastModified()
         return elapsed !in 0L..age
     }
     fun forget(c:Context,id:String) {
@@ -73,6 +79,11 @@ internal object LocalWork {
     fun header(c:Context,id:String,inventory:Boolean=false) =
         WorkspaceDb.open(c).header(id,file(c,id),inventory,::decrypt)
 
+    fun workspaceGrant(c:Context)=WorkspaceDb.open(c).workspaceGrant(file(c,"snapshot"),::decrypt)
+
+    fun applyModule(c:Context,id:String,expected:JSONObject,next:JSONObject,issued:Long,duration:Long,current:()->Boolean) =
+        WorkspaceDb.open(c).applyModule(id,file(c,id),expected,next,issued,duration,current,::decrypt,::encrypt)
+
     fun renew(c:Context,id:String,expected:JSONObject,issued:Long,duration:Long) =
         WorkspaceDb.open(c).renew(id,file(c,id),expected,issued,duration,::decrypt,::encrypt)
 
@@ -82,8 +93,7 @@ internal object LocalWork {
     fun bytes(c: Context,id: String): ByteArray? {
         val f = file(c,id)
         if (WorkspaceDb.handles(id)) return WorkspaceDb.open(c).read(id,f) { decrypt(id,it) }
-        if (!f.baseFile.exists()) return null
-        return decrypt(id,f.readFully())
+        return readFile(f) { decrypt(id,it) }
     }
     private fun decrypt(id:String,bytes:ByteArray):ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")

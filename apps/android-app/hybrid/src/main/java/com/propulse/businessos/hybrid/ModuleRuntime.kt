@@ -214,7 +214,7 @@ internal object ModuleRuntime {
                 // revision list. Older POST endpoints reject this body with 400.
                 val response = try {
                     val probe=if(version.isEmpty())null else try {
-                        api.module(owner,name,version,JSONObject().put("probe",true))
+                        api.module(owner,name,version,JSONObject().put("probe",true).put("blockSize",64))
                     }catch(failure:NativeCallApi.Failure){
                         if(failure.status!=400)throw failure
                         null
@@ -225,7 +225,13 @@ internal object ModuleRuntime {
                         val header=if(version.isEmpty()) JSONObject() else LocalWork.header(c,key,true)
                         if(version.isNotEmpty() && header.optString("version")!=version)continue
                         if(!current())return
-                        api.module(owner,name,version,ModuleChanges.inventory(header))
+                        val full=ModuleChanges.inventory(header)
+                        val compact=ModuleChanges.compact(full,probe)
+                        try { api.module(owner,name,version,compact) }
+                        catch(e:NativeCallApi.Failure){
+                            if(compact===full || e.status !in setOf(400,409) || !current())throw e
+                            api.module(owner,name,version,full)
+                        }
                     }
                 } catch (failure:NativeCallApi.Failure) {
                     if (failure.status != 405 || !current()) throw failure
@@ -239,6 +245,7 @@ internal object ModuleRuntime {
                     if(current())LocalWork.renew(c,key,prior,now,lease)
                     continue
                 }
+                if(version.isNotEmpty() && LocalWork.applyModule(c,key,prior,response,now,lease,::current)!=null)continue
                 val previous=if(version.isEmpty()) JSONObject() else LocalWork.read(c,key)
                 if(version.isNotEmpty() && previous.optString("version")!=version)continue
                 val value = ModuleChanges.apply(previous,response)

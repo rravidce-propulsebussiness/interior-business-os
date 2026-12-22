@@ -4,12 +4,28 @@ on:
   pull_request:
     paths:
       - 'apps/android-app/**'
+      - 'apps/business-app/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.node-version'
+      - 'tsconfig*.json'
+      - 'vitest.config.ts'
       - '.github/workflows/android-build.yml'
   push:
     branches:
       - main
     paths:
       - 'apps/android-app/**'
+      - 'apps/business-app/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.node-version'
+      - 'tsconfig*.json'
+      - 'vitest.config.ts'
       - '.github/workflows/android-build.yml'
   workflow_dispatch:
     inputs:

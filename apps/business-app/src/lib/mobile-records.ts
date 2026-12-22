@@ -65,3 +65,55 @@ export function recordChanges(
     removed: previous.flatMap((_, i) => (retained.has(i) ? [] : [i])),
   };
 }
+
+// Versions are scoped to the authorized query and ordered exactly like the
+// encrypted batches. No user data is stored in a process-wide cache.
+const WIDTH = 64;
+export function blockDigests(keys: string[]) {
+  const result: string[] = [];
+  for (let i = 0; i < Math.min(12000, keys.length); i += WIDTH) {
+    result.push(
+      createHash('sha256')
+        .update(keys.slice(i, Math.min(i + WIDTH, 12000)).join(''))
+        .digest('hex'),
+    );
+  }
+  return result;
+}
+
+export function currentVersions(
+  scope: string,
+  moduleName: string,
+  options: object,
+) {
+  const { batches } = recordChanges(scope, moduleName, options, []);
+  return batches.flatMap((batch) => batch.order as string[]).slice(0, 12000);
+}
+
+export function expandInventory(blocks: unknown, current: string[]) {
+  if (
+    !Array.isArray(blocks) ||
+    !blocks.length ||
+    blocks.length > Math.ceil(12000 / WIDTH)
+  )
+    return null;
+  const digests = blockDigests(current);
+  const prior: string[] = [];
+  for (const [i, entry] of blocks.entries()) {
+    let keys: string[] | null;
+    if (typeof entry === 'string') {
+      if (entry !== digests[i]) return null;
+      keys = current.slice(i * WIDTH, (i + 1) * WIDTH);
+    } else keys = recordInventory(entry);
+    if (
+      !keys ||
+      !keys.length ||
+      keys.length > WIDTH ||
+      (i < blocks.length - 1 && keys.length !== WIDTH) ||
+      prior.length + keys.length > 12000
+    )
+      return null;
+    prior.push(...keys);
+  }
+  return prior;
+}

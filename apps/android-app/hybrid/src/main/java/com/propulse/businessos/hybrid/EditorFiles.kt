@@ -21,7 +21,8 @@ internal object EditorFiles {
             if(row.has("file"))add(row.getJSONObject("file").optString("key",row.getString("key")))
         }
     }
-    fun handle(c:Context,key:String,stored:JSONObject,r:JSONObject,result:JSONObject){
+    fun handle(c:Context,key:String,stored:JSONObject,r:JSONObject,result:JSONObject,authorized:()->Boolean){
+        require(authorized())
         val id=r.getString("part")
         val i=r.getInt("index")
         require(uuid.matches(id) && i in 0 until parts(MAX))
@@ -30,6 +31,7 @@ internal object EditorFiles {
         if(!r.has("data")){
             require(attached)
             val data=requireNotNull(LocalWork.bytes(c,name))
+            require(authorized())
             result.put("data",Base64.encodeToString(data,Base64.NO_WRAP))
             return
         }
@@ -44,6 +46,7 @@ internal object EditorFiles {
         if(size>i*CHUNK){
             require(data.size==minOf(CHUNK,size-i*CHUNK))
             require(LocalWork.bytes(c,name)?.contentEquals(data)==true)
+            require(authorized())
             result.put("written",true)
             return
         }
@@ -52,8 +55,10 @@ internal object EditorFiles {
         val total=index.keys().asSequence().sumOf { index.getJSONObject(it).getInt("size") }
         require(total+data.size<=256*1024*1024 && c.noBackupFilesDir.usableSpace>32*1024*1024)
         index.put(id,JSONObject().put("size",size+data.size).put("time",System.currentTimeMillis()))
+        require(authorized())
         LocalWork.saveBytes(c,name,data)
         require(LocalWork.bytes(c,name)?.contentEquals(data)==true)
+        require(authorized())
         LocalWork.save(c,"$key:uploads",index)
         result.put("written",true)
     }
@@ -70,18 +75,23 @@ internal object EditorFiles {
     }
     fun collect(c:Context,key:String,old:JSONArray?,rows:JSONArray){
         val index=LocalWork.read(c,"$key:uploads")
+        if(collect(index,old,rows){id,count->remove(c,key,id,count)})LocalWork.save(c,"$key:uploads",index)
+    }
+    fun collect(index:JSONObject,old:JSONArray?,rows:JSONArray,remove:(String,Int)->Unit):Boolean {
         val retained=ids(rows)
         val removed=ids(old)-retained
-        val now=System.currentTimeMillis()
         var changed=false
         for(id in index.keys().asSequence().toList()){
             val meta=index.getJSONObject(id)
-            if(id !in retained && (id in removed || now-meta.getLong("time")>86400000L)){
-                remove(c,key,id,parts(meta.getInt("size")))
+            // An unreferenced upload may have been interrupted before its row
+            // commit. Age is not evidence of a cloud copy or user dismissal.
+            // Only an acknowledged sync or an explicit row removal retires it.
+            if(id in removed){
+                remove(id,parts(meta.getInt("size")))
                 index.remove(id)
                 changed=true
             }
         }
-        if(changed)LocalWork.save(c,"$key:uploads",index)
+        return changed
     }
 }

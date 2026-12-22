@@ -274,7 +274,7 @@ class MainActivity : ComponentActivity() {
                     val scope=ChatFiles.scope(app)
                     val raw=message.data.orEmpty()
                     LocalWork.io.execute {
-                        val answer=EditorStore.handle(app,scope,raw)
+                        val answer=EditorStore.handle(app,scope,raw,current)
                         runOnUiThread {
                             if(!isDestroyed && ChatFiles.scope(app)==scope && web.url==current.toString())
                                 runCatching { reply.postMessage(answer) }
@@ -1407,6 +1407,27 @@ class MainActivity : ComponentActivity() {
             resumePrefs.edit().putString("connection", connection).apply()
             openChatPath(WhatsAppRoute.path(connection) ?: "/dashboard/whatsapp")
             respond(JSONObject())
+            return
+        }
+        if (action in setOf("composer_read", "composer_save")) {
+            val page=Uri.parse(web.url.orEmpty())
+            val owner=ChatFiles.scope(applicationContext)
+            val scope=request.optString("scope")
+            val line=scope.takeLast(36)
+            if (!trusted(page) || page.path?.trimEnd('/')!="/dashboard/whatsapp" ||
+                !ChatAccess.matches(owner,scope) || !ChatAccess.allowed(applicationContext,owner,line)) {
+                respond(JSONObject().put("error","Open the authorized WhatsApp account to recover drafts."))
+                return
+            }
+            LocalWork.io.execute {
+                val result=runCatching { ChatDrafts.access(applicationContext,owner,request) }
+                    .getOrElse { JSONObject().put("error","Draft save was not confirmed. Reopen this account before leaving your draft.") }
+                runOnUiThread {
+                    if (!isDestroyed && web.url==page.toString() && ChatFiles.scope(applicationContext)==owner)
+                        respond(if(ChatAccess.allowed(applicationContext,owner,line)) result
+                            else JSONObject().put("error","WhatsApp access changed. Reconnect to recover your saved draft."))
+                }
+            }
             return
         }
         if (action in setOf("inbox_read", "inbox_save")) {
