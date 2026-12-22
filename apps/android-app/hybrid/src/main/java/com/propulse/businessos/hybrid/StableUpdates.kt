@@ -49,6 +49,41 @@ internal data class StableRelease(val code: Long, val size: Long, val hash: Stri
         id == (if(original) ORIGINAL else PACKAGE) &&
             signer == (if(original) ORIGINAL_CERT else CERT) && !debug && versionCode == code && name == version && code > installed
 
+    // Only the exact byte range for this immutable asset may be appended.
+    // Hosts that ignore Range return 200 and replace the incomplete file.
+    fun receive(part:File,offset:Long,status:Int,range:String?,length:Long,input:InputStream,progress:(Int)->Unit) {
+        require(offset in 0 until size && part.length()==offset)
+        val append=status==206
+        if(append)require(offset>0 && range=="bytes $offset-${size-1}/$size")
+        else require(status==200 && range==null)
+        val start=if(append)offset else 0L
+        require(length==-1L || length==size-start)
+        java.io.FileOutputStream(part,append).use { output ->
+            val buffer=ByteArray(65536)
+            var written=start
+            var previous=-1
+            while(true){
+                val count=input.read(buffer)
+                if(count<0)break
+                require(count<=size-written)
+                output.write(buffer,0,count)
+                written+=count
+                val percent=(written*100/size).toInt()
+                if(percent!=previous){
+                    progress(percent)
+                    previous=percent
+                }
+            }
+            if(written!=size)throw java.io.EOFException("Incomplete update")
+            output.fd.sync()
+        }
+    }
+
+    fun verifyBytes(file:File) {
+        require(file.length()==size)
+        require(file.inputStream().use { copy(it,null,size) }==hash)
+    }
+
     companion object {
         // Choose only published, numbered original releases. Never follow a
         // download URL from metadata. The package manager also checks the APK.
@@ -211,25 +246,28 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
         }
     }
 
-    private fun verifiedFile(release: StableRelease, existing: File?): File {
+    private fun verifiedFile(release: StableRelease, existing: File?): File = synchronized(StableUpdates::class.java) {
         val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
-        val apk = existing ?: File.createTempFile("release-", ".apk", dir)
-        return try {
-            if (existing == null) {
-                dir.listFiles()?.filter { it != apk && it.isFile && it.extension=="apk" }
-                    ?.forEach { it.delete() }
-                val digest = apk.outputStream().use { fetch(release.asset, it, release.size) { percent ->
-                    publish("Downloading $percent%")
-                } }
-                require(digest == release.hash)
-            } else {
-                val digest = apk.inputStream().use {
-                    StableRelease.copy(it, null, release.size)
+        val part=File(dir,"release-${release.code}-${release.hash}.part")
+        val apk=existing ?: File(dir,"release-${release.code}-${release.hash}.apk")
+        try {
+            if(existing==null && !apk.exists()){
+                dir.listFiles()?.filter { it!=part && it.isFile && it.name.startsWith("release-") &&
+                    it.extension in setOf("part","apk") }?.forEach { it.delete() }
+                if(part.length()>release.size)check(part.delete())
+                val offset=part.length()
+                if(offset<release.size){
+                    transfer(release.asset,offset) { response ->
+                        response.inputStream.use { input ->
+                            release.receive(part,offset,response.responseCode,response.getHeaderField("Content-Range"),
+                                response.contentLengthLong,input) { percent -> publish("Downloading $percent%") }
+                        }
+                    }
                 }
-                require(digest == release.hash)
+                check(part.renameTo(apk))
             }
             publish("Verifying APK…")
-            require(apk.length() == release.size)
+            release.verifyBytes(apk)
             @Suppress("DEPRECATION")
             val info = requireNotNull(manager.getPackageArchiveInfo(apk.path, flags))
             val debug = requireNotNull(info.applicationInfo).flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
@@ -239,6 +277,9 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
             publish("APK verified")
             apk
         } catch (failure: Exception) {
+            // Network loss leaves only a private, digest-specific partial.
+            // Invalid ranges and failed verification must start clean.
+            if(failure !is java.io.IOException)part.delete()
             apk.delete()
             throw failure
         }
@@ -297,7 +338,14 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
         prepare(release, file, true)
     }
 
-    private fun fetch(start: String, output: OutputStream, limit: Long, progress: (Int) -> Unit = {}): String {
+    private fun fetch(start: String, output: OutputStream, limit: Long) {
+        transfer(start,0L) { response ->
+            require(response.responseCode==200 && response.contentLengthLong<=limit)
+            response.inputStream.use { StableRelease.copy(it,output,limit) }
+        }
+    }
+
+    private fun transfer(start:String,offset:Long,consume:(HttpsURLConnection)->Unit) {
         var url = URL(start)
         repeat(6) {
             require(if(start==NATIVE_FEED) url.toString()==NATIVE_FEED else StableRelease.allowed(url))
@@ -307,16 +355,14 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
                 request.useCaches = false
                 request.setRequestProperty("Cookie","")
                 if(start==NATIVE_FEED)request.setRequestProperty("Accept","application/vnd.github+json")
+                if(offset>0)request.setRequestProperty("Range","bytes=$offset-")
                 request.connectTimeout = 15000
                 request.readTimeout = 30000
                 request.setRequestProperty("Accept-Encoding", "identity")
                 request.setRequestProperty("User-Agent", "Business-OS-Android")
                 when (request.responseCode) {
                     301, 302, 303, 307, 308 -> url = URL(url, requireNotNull(request.getHeaderField("Location")))
-                    200 -> {
-                        require(request.contentLengthLong <= limit)
-                        return request.inputStream.use { StableRelease.copy(it, output, limit, progress) }
-                    }
+                    200,206 -> return consume(request)
                     else -> error("Release unavailable")
                 }
             } finally {

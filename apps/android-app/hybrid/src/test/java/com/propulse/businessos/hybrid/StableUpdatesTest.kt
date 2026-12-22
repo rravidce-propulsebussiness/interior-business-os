@@ -94,4 +94,42 @@ class StableUpdatesTest {
         assertNull(OfflineRoutes.deployment("""<html><div data-dpl-id="business-os-123">"""))
         assertNull(OfflineRoutes.deployment("""<html data-dpl-id="https://example.org/">"""))
     }
+
+    @Test fun interruptedDownloadResumesAndChecksTheEntireFile(){
+        val part=java.io.File.createTempFile("update-test",".part")
+        try {
+            val release=StableRelease(38,6,StableRelease.copy("abcdef".byteInputStream(),null,6))
+            val progress=mutableListOf<Int>()
+            val error=runCatching {
+                release.receive(part,0,200,null,-1,"abc".byteInputStream()){ progress.add(it) }
+            }.exceptionOrNull()
+            assertTrue(error is java.io.EOFException)
+            assertEquals("abc",part.readText())
+            release.receive(part,3,206,"bytes 3-5/6",3,"def".byteInputStream()){ progress.add(it) }
+            assertEquals(listOf(50,100),progress)
+            release.verifyBytes(part)
+            part.writeText("xbcdef")
+            assertTrue(runCatching { release.verifyBytes(part) }.isFailure)
+        } finally { part.delete() }
+    }
+
+    @Test fun malformedRangesCannotAppendAndFullResponsesRestart(){
+        val part=java.io.File.createTempFile("update-test",".part")
+        try {
+            val release=StableRelease(39,6,StableRelease.copy("abcdef".byteInputStream(),null,6),true)
+            part.writeText("xyz")
+            for(range in listOf(null,"bytes 0-2/6","bytes 3-5/7","bytes 3-4/6")){
+                assertTrue(runCatching {
+                    release.receive(part,3,206,range,3,"def".byteInputStream()){}
+                }.isFailure)
+                assertEquals("xyz",part.readText())
+            }
+            assertTrue(runCatching {
+                release.receive(part,3,206,"bytes 3-5/6",-1,"defg".byteInputStream()){}
+            }.isFailure)
+            assertEquals("xyz",part.readText())
+            release.receive(part,3,200,null,6,"abcdef".byteInputStream()){}
+            release.verifyBytes(part)
+        } finally { part.delete() }
+    }
 }
