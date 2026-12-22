@@ -49,7 +49,7 @@ internal object PhoneForms {
         )
         require(fields.length()==1 && fields.get("payload") is String)
         val raw=fields.getString("payload")
-        require(raw.length in 2..10000)
+        require(raw.length in 2..(if(kind=="cmd_quote")300000 else 10000))
         val input=JSONObject(raw)
         if(kind in projects){
             val project=input.getString("projectId")
@@ -68,18 +68,21 @@ internal object PhoneForms {
     fun enqueue(c:Context,scope:String,page:Uri,raw:String):JSONObject {
         val reply=JSONObject().put("queued",false)
         return runCatching {
-            require(raw.length<=64000)
+            require(raw.length<=640000)
             val request=JSONObject(raw)
             reply.put("id",request.getString("id").take(48))
             require(scope.length==73 && scope==ChatFiles.scope(c))
             val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
             val menu=requireNotNull(prefs.getString("menu",null))
             val kind=request.getString("kind")
+            require(kind=="cmd_quote" || raw.length<=64000)
             fun authorized()=scope==ChatFiles.scope(c) && prefs.getString("menu",null)==menu &&
                 EditorAccess.policy(c,scope,menu).workspaceValid() &&
                 (kind!="projects" || !ModuleRuntime.enabled(c) || ProjectWorkspaces.member(c,
                     "editor:$scope:$menu:quotation-options",scope,request.optString("record"))) &&
                 (kind!="leads" || !ModuleRuntime.enabled(c) || LeadWorkspaces.member(c,
+                    "editor:$scope:$menu:quotation-options",scope,request.optString("record"))) &&
+                (kind!="cmd_quote" || !ModuleRuntime.enabled(c) || QuotationWorkspaces.member(c,
                     "editor:$scope:$menu:quotation-options",scope,request.optString("record")))
             require(authorized())
             val snapshot=LocalWork.read(c,"snapshot")
@@ -109,9 +112,16 @@ internal object PhoneForms {
             val all=Edits.read(c)
             var projectGrant=false
             var leadGrant=false
+            var quotationVersion:Long?=null
             val edit=if(kind in crm || kind in site || kind in projects || kind=="cmd_quote" || kind.startsWith("cmd_op_")){
                 require(version==0)
                 val next=command(snapshot,path,kind,id,patch)
+                if(kind=="cmd_quote" && ModuleRuntime.enabled(c)) {
+                    val input=JSONObject(patch.getString("payload"))
+                    require(input.opt("version") is Int || input.opt("version") is Long)
+                    quotationVersion=input.getLong("version")
+                    require(QuotationEdits.allowed(c,scope,menu,id,quotationVersion!!,false))
+                }
                 val duplicate=all.keys().asSequence().any { key ->
                     val other=all.getJSONObject(key).getJSONObject("body")
                     other.optString("scope")==scope && other.optString("kind")==kind &&
@@ -147,6 +157,7 @@ internal object PhoneForms {
             require(authorized())
             if(projectGrant)require(ProjectEdit.read(c,scope,menu,id,version)!=null)
             if(leadGrant)require(LeadEdit.read(c,scope,menu,id,version)!=null)
+            quotationVersion?.let { require(QuotationEdits.allowed(c,scope,menu,id,it,false)) }
             if(all.has(scope+":"+Edits.key(edit)))return reply.put("reason","pending")
             Edits.change(c,scope,edit)
             reply.put("queued",true)

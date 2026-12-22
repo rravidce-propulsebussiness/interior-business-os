@@ -39,9 +39,22 @@ const input = z
     id: z.string().uuid(),
     section: z.string().max(80),
     version: z.number().int().nonnegative(),
-    fields: z.record(z.string(), z.string().max(10000)),
+    fields: z.record(z.string(), z.string().max(300000)),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    for (const [key, field] of Object.entries(value.fields)) {
+      if (
+        field.length > 10000 &&
+        !(value.kind === 'cmd_quote' && key === 'payload')
+      )
+        context.addIssue({
+          code: 'custom',
+          path: ['fields', key],
+          message: 'Field exceeds its save limit.',
+        });
+    }
+  });
 const reply = (status: number) =>
   Response.json({ saved: status === 200 }, { status, headers });
 function failure(code: string) {
@@ -55,10 +68,11 @@ export async function POST(request: Request) {
   try {
     if (!validSameOrigin(request)) return reply(403);
     const raw = await request.text();
-    if (raw.length > 120000) return reply(413);
+    if (raw.length > 640000) return reply(413);
     const parsed = input.safeParse(JSON.parse(raw));
     if (!parsed.success) return reply(400);
     const { scope, section, id, version, kind, fields } = parsed.data;
+    if (kind !== 'cmd_quote' && raw.length > 120000) return reply(413);
     const context = await activeOrganization();
     if (!context || scope !== context.userId + ':' + context.organizationId)
       return reply(403);

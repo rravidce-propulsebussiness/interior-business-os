@@ -6,6 +6,7 @@ import {
   phoneRows,
   storeEstimate,
   savePricingDraft,
+  saveSavedSftDraft,
   hasPhone,
 } from '../phone-editor';
 import { isSavedConstructionPackage } from './construction-package-selection';
@@ -212,6 +213,10 @@ export function PremiumSftBuilder({
   selectedPackageId,
   quoteNumber,
   canSharePdf,
+  recoverSavedDraft = false,
+  recoveredDraft = null,
+  recoveryReady = true,
+  recoveryBlocked = false,
 }: {
   rates: ConstructionRate[];
   packages: ConstructionPackage[];
@@ -222,6 +227,10 @@ export function PremiumSftBuilder({
   selectedPackageId?: string;
   quoteNumber: string;
   canSharePdf: boolean;
+  recoverSavedDraft?: boolean;
+  recoveredDraft?: Record<string, unknown> | null;
+  recoveryReady?: boolean;
+  recoveryBlocked?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -386,13 +395,15 @@ export function PremiumSftBuilder({
   const unsaved = dirty || changedPackage;
   const [savedVersion, setSavedVersion] = useState(version);
   const touched = useRef(false);
+  const draftSubmitting = useRef(false);
   const setDirty = (value: boolean) => {
     touched.current = value;
+    if (value) draftSubmitting.current = false;
     setDirtyState(value);
   };
   const [phoneCopy, setPhoneCopy] = useState(false);
   useEffect(() => {
-    if (!hasPhone()) return;
+    if (!hasPhone() || recoverSavedDraft) return;
     let live = true;
     void phoneRows()
       .then((records) => {
@@ -434,11 +445,50 @@ export function PremiumSftBuilder({
     return () => {
       live = false;
     };
-  }, [revisionId, selectedPackageId]);
+  }, [revisionId, selectedPackageId, recoverSavedDraft]);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- This effect synchronizes browser, server, or event state with the component.
     setSavedVersion(version);
   }, [version]);
+  useEffect(() => {
+    if (
+      !recoverSavedDraft ||
+      !recoveryReady ||
+      recoveryBlocked ||
+      !recoveredDraft ||
+      touched.current
+    )
+      return;
+    const draft = recoveredDraft;
+    if (
+      (draft.packageId ?? '') !== (selectedPackageId ?? '') ||
+      !Array.isArray(draft.rows) ||
+      !Array.isArray(draft.sections) ||
+      !Array.isArray(draft.materialIds)
+    )
+      return;
+    // The native/helper boundary already binds this unfinished draft to the
+    // exact saved revision version. It remains unqueued until explicit Save.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Restore the authorized native draft after its asynchronous read.
+    setRows(draft.rows as Work[]);
+    setSections(draft.sections as Material[]);
+    setMaterialIds(draft.materialIds as string[]);
+    setSlabThicknessIn(
+      typeof draft.slabThicknessIn === 'string' ? draft.slabThicknessIn : '',
+    );
+    setPhoneCopy(false);
+    setSaved(false);
+    setDirtyState(true);
+    setMessage(
+      'Restored unfinished measurements. Review and save to queue this quotation.',
+    );
+  }, [
+    recoverSavedDraft,
+    recoveryReady,
+    recoveryBlocked,
+    recoveredDraft,
+    selectedPackageId,
+  ]);
   const floors = rows.filter((r) => r.kind === 'floor');
   const extras = rows.filter((r) => r.kind === 'additional');
   const levels = names
@@ -499,7 +549,8 @@ export function PremiumSftBuilder({
   useEffect(() => {
     if (
       !hasPhone() ||
-      quoteNumber !== 'Phone quotation' ||
+      (!recoverSavedDraft && quoteNumber !== 'Phone quotation') ||
+      (recoverSavedDraft && (!recoveryReady || recoveryBlocked)) ||
       !dirty ||
       !touched.current ||
       phoneCopy
@@ -507,15 +558,19 @@ export function PremiumSftBuilder({
       return;
     let written = false;
     const flush = () => {
-      if (written) return;
+      if (written || draftSubmitting.current) return;
       written = true;
-      void savePricingDraft(revisionId, {
+      const input = {
         rows,
         sections,
         materialIds,
         slabThicknessIn,
         packageId: selectedPackageId ?? '',
-      }).catch(() => {
+      };
+      const write = recoverSavedDraft
+        ? saveSavedSftDraft(revisionId, version, quoteNumber, input)
+        : savePricingDraft(revisionId, input);
+      void write.catch(() => {
         setMessage(
           'Automatic recovery failed. Save this quotation before leaving.',
         );
@@ -529,6 +584,7 @@ export function PremiumSftBuilder({
     document.addEventListener('visibilitychange', hide);
     return () => {
       window.clearTimeout(timer);
+      if (recoverSavedDraft) flush();
       window.removeEventListener('pagehide', flush);
       document.removeEventListener('visibilitychange', hide);
     };
@@ -542,6 +598,10 @@ export function PremiumSftBuilder({
     materialIds,
     slabThicknessIn,
     selectedPackageId,
+    recoverSavedDraft,
+    recoveryReady,
+    recoveryBlocked,
+    version,
   ]);
   const estimate = (() => {
     try {
@@ -787,6 +847,9 @@ export function PremiumSftBuilder({
       try {
         if (phoneOffline() || phoneCopy || quoteNumber === 'Phone quotation') {
           try {
+            // A queued explicit save owns this draft; a pending recovery timer
+            // must not race it back into an unfinished state.
+            draftSubmitting.current = true;
             await storeEstimate(
               revisionId,
               quoteNumber,

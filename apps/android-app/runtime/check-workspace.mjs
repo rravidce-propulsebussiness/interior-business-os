@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { checkProjectWorkspace } from './check-project-workspace.mjs';
 import { checkLeadWorkspace } from './check-lead-workspace.mjs';
 import { checkPhoneRecovery } from './check-phone-recovery.mjs';
+import { checkQuotationDirectory } from './check-quotation-directory.mjs';
+import { checkQuotationStudio } from './check-quotation-studio.mjs';
 const dir = new URL(
   '../hybrid/build/generated/runtime/studio/',
   import.meta.url,
@@ -155,19 +157,20 @@ const fixtures = {
   quotations: [
     '/quotations',
     {
+      organizationId: '10000000-0000-4000-8000-000000000001',
       organization: { name: 'SG Homes', default_currency: 'INR' },
-      props: {
-        filter: { page: 1 },
-        viewStatus: '',
-        cards: [],
-        mobileCustomers: [],
-        quotes: [],
-        revisionEntries: [],
-        finalEntries: [],
-        finalEligibility: {},
-        manualByCustomer: {},
-        sharingAvailable: true,
-      },
+      directoryComplete: true,
+      records: [],
+      companyQuotationCount: 0,
+      canCreate: false,
+      canEdit: false,
+      canRemove: false,
+      sharingAvailable: true,
+      finalStatusAvailable: true,
+      finalEntries: [],
+      finalEligibility: {},
+      manualByCustomer: {},
+      selection: { query: '', page: 1, viewStatus: '', total: 0 },
     },
   ],
   projects: [
@@ -512,6 +515,18 @@ try {
       shell: data[base].shell,
     });
     await checkPhoneRecovery({ context, offline, dir, entries: data });
+    await checkQuotationDirectory({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkQuotationStudio({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
     const chat = await context.newPage();
     chat.on('pageerror', (e) => errors.push(e.message));
     const composers = { version: 0, selected: '', rows: [] };

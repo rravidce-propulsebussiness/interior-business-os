@@ -21,7 +21,7 @@ class RecoveryAccessTest {
         .put("verified",issue).put("leaseMs",OfflineGrant.DAY).put("options",JSONObject().put("module",name).put("props",props))
     private fun row(kind:String,input:JSONObject)=JSONObject().put("kind",kind).put("key",other).put("state","pending").put("input",input)
     private fun allowed(row:JSONObject,grants:Map<String,JSONObject>,now:Long=issue,member:Boolean=true,exact:Boolean=false)=
-        RecoveryAccess.allowed(row,owner,now,{grants[it]?:JSONObject()},{JSONObject()},{member},{member},exact)
+        RecoveryAccess.allowed(row,owner,now,{grants[it]?:JSONObject()},{JSONObject()},{member},{member},exact,{_,_->member})
 
     @Test fun currentMembershipAndExplicitCapabilityAreRequiredTogether() {
         val saved=row("boq",JSONObject().put("id",other).put("projectId",id).put("version",7))
@@ -50,16 +50,22 @@ class RecoveryAccessTest {
 
     @Test fun savedMeasurementsRequireTheExactDraftRevisionAndEditCapability() {
         val input=row("sft",JSONObject().put("id",id).put("version",4))
-        val quote=JSONObject().put("id",id).put("status","draft")
-        val props=JSONObject().put("canEdit",true).put("quotes",JSONArray().put(quote))
-            .put("revisionEntries",JSONArray().put(JSONArray().put(id).put(JSONObject().put("version",4))))
-        val module=grant("quotations",JSONObject().put("props",props))
-        assertTrue(allowed(input,mapOf("quotations" to module)))
-        quote.put("status","issued")
-        assertFalse(allowed(input,mapOf("quotations" to module)))
-        quote.put("status","draft")
-        props.put("canEdit",false)
-        assertFalse(allowed(input,mapOf("quotations" to module)))
+        val name=QuotationWorkspaces.PREFIX+id
+        val permissions=JSONObject().put("view",true).put("edit",true).put("price",true).put("share",false).put("create",false).put("discount",false)
+        val access=JSONObject().put("revisionId",id).put("quotationId",other).put("organizationId",org)
+            .put("revisionVersion",4).put("revisionStatus","draft").put("permissions",permissions)
+        val module=grant(name,JSONObject()).put("module",name).put("quotationAccess",access)
+        assertTrue(allowed(input,mapOf(name to module)))
+        assertFalse(allowed(input,mapOf(name to module),member=false))
+        access.put("revisionVersion",5)
+        assertTrue(allowed(input,mapOf(name to module)))
+        assertFalse(allowed(input,mapOf(name to module),exact=true))
+        access.put("revisionVersion",4).put("revisionStatus","issued")
+        assertFalse(allowed(input,mapOf(name to module)))
+        access.put("revisionStatus","draft")
+        permissions.put("price",false)
+        assertFalse(allowed(input,mapOf(name to module)))
+        assertFalse(allowed(input,mapOf("quotations" to grant("quotations",JSONObject().put("canEdit",true)))))
     }
 
     @Test fun exactProjectEvidenceNeedsManagementAndCurrentDirectoryMembership() {

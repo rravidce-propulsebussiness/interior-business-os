@@ -5,7 +5,10 @@ import {
   currentVersions,
   expandInventory,
 } from '../../../../lib/mobile-records';
-import { loadQuotations } from '../../../dashboard/quotations/workspace-data';
+import {
+  loadQuotationDirectory,
+  loadQuotations,
+} from '../../../dashboard/quotations/workspace-data';
 import { createHash } from 'node:crypto';
 import { DomainError } from '@business-os/shared';
 import { canAccess } from '@business-os/auth';
@@ -28,6 +31,7 @@ import { loadReportOverview } from '../../../dashboard/reports/workspace-data';
 const routes = {
   'lead-workspaces': '/dashboard/crm/leads',
   'project-workspaces': '/dashboard/projects',
+  'quotation-workspaces': '/dashboard/quotations',
   operations: '/dashboard/operations',
   project_execution_members: '/dashboard/operations/project_execution_members',
   execution_plans: '/dashboard/operations/execution_plans',
@@ -117,12 +121,30 @@ async function load(
     /^lead-workspaces:([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})$/.exec(
       requested,
     );
+  const quotation =
+    /^quotation-workspaces:([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})$/.exec(
+      requested,
+    );
   const name = (
-    project ? 'project-workspaces' : lead ? 'lead-workspaces' : requested
+    project
+      ? 'project-workspaces'
+      : lead
+        ? 'lead-workspaces'
+        : quotation
+          ? 'quotation-workspaces'
+          : requested
   ) as keyof typeof routes;
   if (!Object.hasOwn(routes, name)) return deny(400);
   if (name === 'project-workspaces' && !project) return deny(400);
   if (name === 'lead-workspaces' && !lead) return deny(400);
+  if (name === 'quotation-workspaces' && !quotation) return deny(400);
+  if (
+    q.has('format') &&
+    (name !== 'quotations' ||
+      q.getAll('format').length !== 1 ||
+      q.get('format') !== 'quotation-directory-v1')
+  )
+    return deny(400);
   try {
     const context = await activeOrganization();
     if (!context) return deny(403);
@@ -257,6 +279,16 @@ async function load(
       );
     };
     switch (name) {
+      case 'quotation-workspaces': {
+        const { loadQuotationWorkspace } =
+          await import('../../../dashboard/quotations/mobile-quotation-workspace');
+        const props = await loadQuotationWorkspace(
+          userId,
+          organizationId,
+          quotation![1]!,
+        );
+        return props ? await serialize(props) : deny(403);
+      }
       case 'lead-workspaces': {
         const { loadLeadWorkspace } =
           await import('../../../dashboard/crm/leads/mobile-lead-workspace');
@@ -354,6 +386,26 @@ async function load(
       }
       case 'shared':
       case 'quotations': {
+        // Older installed APKs expect the page-shaped payload. The packaged
+        // indexed directory explicitly negotiates its complete-record format.
+        if (
+          name === 'quotations' &&
+          q.get('format') === 'quotation-directory-v1'
+        ) {
+          const result = await loadQuotationDirectory();
+          if (
+            !result ||
+            result.userId !== userId ||
+            result.organizationId !== organizationId ||
+            result.data.organizationId !== organizationId ||
+            !result.data.directoryComplete
+          )
+            return deny(403);
+          return await serialize(result.data, {
+            searchAction: '/dashboard/quotations',
+            searchPlaceholder: 'Search quotations...',
+          });
+        }
         const { organization, props } = await loadQuotations(
           name === 'shared'
             ? { searchParams: Promise.resolve({ status: 'shared' }) }

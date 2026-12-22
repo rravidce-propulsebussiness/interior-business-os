@@ -18,7 +18,8 @@ internal object RecoveryAccess {
     }
 
     fun allowed(row:JSONObject,owner:String,now:Long,load:(String)->JSONObject,
-                quotation:()->JSONObject,member:(String)->Boolean,leadMember:(String)->Boolean={false},exactVersion:Boolean=false):Boolean=runCatching {
+                quotation:()->JSONObject,member:(String)->Boolean,leadMember:(String)->Boolean={false},exactVersion:Boolean=false,
+                quotationMember:(String,String)->Boolean={_,_->false}):Boolean=runCatching {
         val input=row.getJSONObject("input")
         fun valid(data:JSONObject,name:String):Boolean {
             val duration=data.optLong("leaseMs",OfflineGrant.DAY)
@@ -42,15 +43,11 @@ internal object RecoveryAccess {
                 }
             }
             "sft" -> {
-                val data=props("quotations")?.optJSONObject("props")?:return false
-                if(!yes(data,"canEdit") || rows(data.optJSONArray("quotes")).none {
-                    it.optString("id")==input.optString("id") && it.optString("status")=="draft"
-                })return false
-                val revisions=data.optJSONArray("revisionEntries")?:return false
-                (0 until revisions.length()).any {
-                    val pair=revisions.optJSONArray(it)
-                    pair?.optString(0)==input.optString("id") && pair?.optJSONObject(1)?.let { r -> revision(r,input,exactVersion) }==true
-                }
+                val id=input.optString("id")
+                if(input.opt("version") !is Int && input.opt("version") !is Long)return false
+                val header=load(QuotationWorkspaces.PREFIX+id)
+                QuotationEdits.allowed(header,owner,id,input.optLong("version"),now,true,exactVersion) &&
+                    quotationMember(id,header.getJSONObject("quotationAccess").getString("quotationId"))
             }
             "boq" -> {
                 val data=props("boq")?:return false
@@ -116,9 +113,11 @@ internal object RecoveryAccess {
             when {
                 id!=null -> LocalWork.directory(c,"$base:module:$name",DirectoryQuery(name,Uri.parse("/dashboard/projects/$id")))
                 lead!=null -> LocalWork.directory(c,"$base:module:$name",DirectoryQuery(name,Uri.parse("/dashboard/crm/leads/$lead")))
+                QuotationWorkspaces.id(name)!=null -> LocalWork.header(c,"$base:module:$name")
                 else -> LocalWork.read(c,"$base:module:$name")
             }
-        },{LocalWork.read(c,base)},{ProjectWorkspaces.member(c,base,owner,it)},{LeadWorkspaces.member(c,base,owner,it)},exactVersion)
+        },{LocalWork.read(c,base)},{ProjectWorkspaces.member(c,base,owner,it)},{LeadWorkspaces.member(c,base,owner,it)},exactVersion,
+            {id,root->QuotationWorkspaces.member(c,base,owner,id,root)})
         valid && owner==ChatFiles.scope(c) && base==QuotationRuntime.key(c)
     }.getOrDefault(false)
 }

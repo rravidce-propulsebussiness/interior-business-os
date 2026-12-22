@@ -6,6 +6,16 @@ import { fileURLToPath } from 'node:url';
 const file = (name: string) =>
   readFileSync(fileURLToPath(new URL(name, import.meta.url)), 'utf8');
 
+const savedStudioSource = () =>
+  file('./[id]/studio/page.tsx') +
+  file('./[id]/studio/studio-data.ts') +
+  file('./[id]/studio/studio-view.tsx');
+const directorySource = () =>
+  file('./page.tsx') +
+  file('./workspace-data.ts') +
+  file('./quotation-directory-projector.ts') +
+  file('./directory.tsx');
+
 describe('lead quotation preview and secure WhatsApp PDF sharing', () => {
   const preview = file('../crm/leads/lead-quote-preview.tsx');
   const workspace = file('../crm/leads/workspace.tsx');
@@ -70,8 +80,7 @@ describe('lead quotation preview and secure WhatsApp PDF sharing', () => {
 
 describe('consistent premium quotation document across previews and PDF routes', () => {
   const leadsPreview = file('../crm/leads/lead-quote-preview.tsx');
-  const quoteList =
-    file('./page.tsx') + file('./workspace-data.ts') + file('./directory.tsx');
+  const quoteList = directorySource();
   const quoteStudio = file('./studio-editor.tsx');
   const privatePreview = file('./[id]/preview/route.ts');
   const privatePdf = file('./[id]/pdf/route.ts');
@@ -86,7 +95,7 @@ describe('consistent premium quotation document across previews and PDF routes',
   it('renders the same saved premium HTML in Leads, Quotations and Studio', () => {
     expect(leadsPreview).toContain("fetch(base + '/preview'");
     expect(quoteList).toContain(
-      "const preview = '/dashboard/quotations/' + row.id + '/preview'",
+      "preview: '/dashboard/quotations/' + row.id + '/preview'",
     );
     expect(quoteStudio).toContain('srcDoc={previewHtml}');
     expect(privatePreview).toContain('quotationDocument(id)');
@@ -123,7 +132,7 @@ describe('minimal quotation studio navigation', () => {
   const sft = file('./premium-sft-builder.tsx');
   const payments = file('./payment-schedule-editor.tsx');
   const interior = file('./interior-room-builder.tsx');
-  const page = file('./[id]/studio/page.tsx');
+  const page = savedStudioSource();
 
   it('keeps only the three editing tabs and links directly to the saved premium preview', () => {
     expect(studio).not.toContain('qs-studio-compact-bar');
@@ -315,7 +324,7 @@ describe('single premium package library and working Custom Quote entry', () => 
   const stylesheet = file('./packages/package-library.css');
   const creation = file('./studio-start.tsx');
   const createPage = file('./new/page.tsx');
-  const studio = file('./[id]/studio/page.tsx');
+  const studio = savedStudioSource();
 
   it('renders a single company package catalogue, not both old manager pages', () => {
     expect(page).toContain('<PackageLibrary');
@@ -451,8 +460,7 @@ describe('automatic CRN reuse from selected lead', () => {
 });
 
 describe('customer-grouped quotation list without Draft presentation', () => {
-  const list =
-    file('./page.tsx') + file('./workspace-data.ts') + file('./directory.tsx');
+  const list = directorySource();
   const css = file('./quotations-list.css');
 
   it('removes draft tabs, filters, badges and metrics while retaining editing permissions', () => {
@@ -488,9 +496,11 @@ describe('customer-grouped quotation list without Draft presentation', () => {
   });
 
   it('shows one mobile customer card containing all quote options for their customer ID', () => {
-    expect(list).toContain(".select('id,industry_id,customer_id')");
-    expect(list).toContain('const customerGroups = new Map<string');
-    expect(list).toContain('customerGroups.get(quote.customerId)');
+    expect(list).toContain(
+      ".select('id,organization_id,quotation_number,customer_id,created_at,status')",
+    );
+    expect(list).toContain('const groups = new Map<string');
+    expect(list).toContain('groups.get(quote.customerId)');
     expect(list).toContain('group.quotes.push(quote)');
     expect(list).toContain('mobileCustomers.map(');
     expect(list).toContain('renderMobileQuote(group.quotes[0]!)');
@@ -504,15 +514,16 @@ describe('customer-grouped quotation list without Draft presentation', () => {
 });
 
 describe('latest quote per customer with expandable prior history', () => {
-  const page =
-    file('./page.tsx') + file('./workspace-data.ts') + file('./directory.tsx');
+  const page = directorySource();
   const css = file('./quotations-list.css');
 
   it('orders by newly created quotation date rather than revised snapshot date', () => {
     expect(page).toContain("from('quotations')");
-    expect(page).toContain(".select('id,created_at')");
-    expect(page).toContain('quoteCreatedAt.get(revision.quotation_id)');
-    expect(page).toContain("b.createdAt ?? ''");
+    expect(page).toContain(
+      ".select('id,organization_id,quotation_number,customer_id,created_at,status')",
+    );
+    expect(page).toContain('createdAt: root.created_at');
+    expect(page).toContain('b.createdAt.localeCompare(a.createdAt)');
     expect(page).toContain('b.row.quotation_number');
   });
 
@@ -536,15 +547,14 @@ describe('latest quote per customer with expandable prior history', () => {
     expect(page).toContain('QuotationReviseButton');
     expect(page).not.toContain("editor + '?step=preview'");
     expect(page).toContain(
-      "const preview = '/dashboard/quotations/' + row.id + '/preview'",
+      "preview: '/dashboard/quotations/' + row.id + '/preview'",
     );
     expect(page).toContain('QuotationRemovalButton');
   });
 });
 
 describe('premium mobile quotation actions and matching workspace navigation', () => {
-  const page =
-    file('./page.tsx') + file('./workspace-data.ts') + file('./directory.tsx');
+  const page = directorySource();
   const mobile = file('./quotation-mobile-disclosures.tsx');
   const css = file('./quotations-list.css');
   const frame = file('./studio-frame.tsx');
@@ -646,7 +656,7 @@ describe('compact single-screen construction quotation editor', () => {
 describe('unified construction quote page and reliable preview', () => {
   const detail = file('./[id]/page.tsx');
   const studio = file('./studio-editor.tsx');
-  const page = file('./[id]/studio/page.tsx');
+  const page = savedStudioSource();
   const editor = file('./premium-sft-builder.tsx');
 
   it('redirects the old details route to Studio without a second editor', () => {
@@ -658,8 +668,10 @@ describe('unified construction quote page and reliable preview', () => {
     expect(studio).toContain('!isConstruction && <section className="qs-card"');
   });
   it('passes authenticated PDF preview HTML instead of depending on a separate iframe request', () => {
-    expect(page).toContain('quotationDocument(revision.id)');
-    expect(page).toContain('previewHtml={previewHtml}');
+    expect(page).toContain(
+      'renderQuotationSnapshot(revision, root.quotation_number, items)',
+    );
+    expect(page).toContain('previewHtml={data.previewHtml ?? undefined}');
     expect(editor).not.toContain('srcDoc={previewHtml}');
     expect(editor).not.toContain('Hide inline preview');
     expect(editor).toContain('<QuotationPdfControls');
@@ -688,22 +700,19 @@ describe('PDF attachment sharing and reliable file operations', () => {
   });
 
   it('keeps editable draft quotations save/edit only without a share action', () => {
-    const page = file('./[id]/studio/page.tsx');
+    const page = savedStudioSource();
     expect(page).toContain(
-      "canSharePdf={revision.status !== 'draft' && s.allowed('quotation.share', 'quotation')}",
+      "share: revision.status !== 'draft' && access.share",
     );
     expect(controls).toContain('{canShare && <button');
     expect(controls).toContain('<p className="qs-work-preview-note">');
   });
 
   it('opens the same premium HTML preview in Leads and the quotations list, keeping PDF output separate', () => {
-    const list =
-      file('./page.tsx') +
-      file('./workspace-data.ts') +
-      file('./directory.tsx');
+    const list = directorySource();
     const studio = file('./studio-editor.tsx');
     expect(list).toContain(
-      "const preview = '/dashboard/quotations/' + row.id + '/preview'",
+      "preview: '/dashboard/quotations/' + row.id + '/preview'",
     );
     expect(studio).toContain('srcDoc={previewHtml}');
     expect(studio).toContain("url + '/preview?version=' + revisionVersion");
@@ -877,7 +886,7 @@ describe('exclusive penthouse + actual HTTP save route', () => {
 
 describe('streamlined quote, terms and payment Studio', () => {
   const studio = file('./studio-editor.tsx');
-  const page = file('./[id]/studio/page.tsx');
+  const page = savedStudioSource();
   const terms = file('./quotation-terms-editor.tsx');
   const settings = file('../settings/page.tsx');
   const css = file('./studio.css');
@@ -944,9 +953,7 @@ describe('streamlined quote, terms and payment Studio', () => {
     const program = file('./construction-program-editor.tsx');
     const settingsCss = file('../settings/settings.css');
     expect(page).toContain('organization_industry_workflow_read');
-    expect(page).toContain(
-      'companyDefaults={companyPayments.error ? [] : companyPayments.data}',
-    );
+    expect(page).toContain('companyDefaults={data.companyPayments}');
     expect(payments).toContain('companyDefaults={props.companyDefaults}');
     expect(program).toContain('Synced from Company Settings');
     expect(program).toContain('Work sequence is read only');
@@ -965,7 +972,7 @@ describe('tenant-priced calculated Custom Quote package', () => {
   const selector = file('./construction-selector.tsx');
   const actions = file('./construction-actions.ts');
   const library = file('./packages/package-library.tsx');
-  const studio = file('./[id]/studio/page.tsx');
+  const studio = savedStudioSource();
   const quotePage = file('./packages/page.tsx');
 
   it('keeps brand and consumption setup inside Packages and selects per category', () => {
@@ -988,7 +995,7 @@ describe('tenant-priced calculated Custom Quote package', () => {
     expect(actions).toContain('encodeCustomBrandQuote');
     expect(actions).toContain('...(existing[0] ? { id: existing[0].id } : {})');
     expect(actions).toContain('SFT_ESTIMATE_V2:%');
-    expect(studio).toContain('initialCustomQuote={existingCustomQuote}');
+    expect(studio).toContain('initialCustomQuote={data.existingCustomQuote}');
   });
 });
 
@@ -1058,8 +1065,7 @@ describe('mobile package library visual layout', () => {
 });
 
 describe('customer final quotation selection', () => {
-  const quotes =
-    file('./page.tsx') + file('./workspace-data.ts') + file('./directory.tsx');
+  const quotes = directorySource();
   const action = file('./final-quotation-actions.ts');
   const button = file('./quotation-final-button.tsx');
   const migration = file(
@@ -1070,7 +1076,7 @@ describe('customer final quotation selection', () => {
     expect(migration).toContain("q.status IN ('draft','issued')");
     expect(migration).toContain('ORDER BY q.created_at DESC,q.id DESC');
     expect(migration).toContain('sel.selected_at>=newest.created_at');
-    expect(quotes).toContain("s.client.rpc('quotation_final_choices'");
+    expect(quotes).toContain("['quotation_final_choices', finalByCustomer]");
     expect(quotes).toContain('finalByCustomer.get(group.id)');
     expect(quotes).toContain('qs-final-label');
     expect(quotes).toContain('★ Final');
@@ -1293,5 +1299,22 @@ describe('construction quotation snapshots use the current company payment stage
     expect(editor).toContain('const stages = defaults;');
     expect(editor).toContain('paymentOverrides: Object.fromEntries(');
     expect(editor).toContain("'/dashboard/quotations/' + initial.revision_id");
+  });
+});
+
+describe('saved studio shared view boundary', () => {
+  it('wires the server wrapper through the authorized loader and same shared view', () => {
+    const wrapper = file('./[id]/studio/page.tsx');
+    const view = file('./[id]/studio/studio-view.tsx');
+    const data = file('./[id]/studio/studio-data.ts');
+    expect(wrapper).toContain('const result = await loadQuotationStudio(id)');
+    expect(wrapper).toContain(
+      '<QuotationStudioView data={result.data} query={query}',
+    );
+    expect(view).toContain('canSharePdf={data.permissions.share}');
+    expect(view).toContain('companyDefaults={data.companyPayments}');
+    expect(data).toContain('companyPayments: checked(companyPayments)');
+    expect(view).not.toContain('commercialServices(');
+    expect(data).toContain("import 'server-only'");
   });
 });

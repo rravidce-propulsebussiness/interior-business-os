@@ -1,5 +1,5 @@
 import { showLock, watchAccess } from './lease.mjs';
-import { saveContactDraft } from '../../business-app/src/app/dashboard/phone-editor';
+import { createContactSession } from '../../business-app/src/app/dashboard/phone-editor';
 import { PhoneSync } from '../../business-app/src/app/dashboard/phone-sync';
 import { useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -10,6 +10,7 @@ import '../../business-app/src/app/dashboard/quotations/clean-create.css';
 import './base.css';
 const root = document.getElementById('studio');
 const options = JSON.parse(document.getElementById('options').textContent);
+const contact = createContactSession(options.contactToken ?? '');
 // Both network states save through the versioned native outbox.
 window.businessPhoneOffline = () => true;
 function listen(change) {
@@ -28,7 +29,8 @@ function Studio() {
             key={draft}
             {...options}
             contactDraft={draft ? undefined : options.contactDraft}
-            onContactEdit={saveContactDraft}
+            onContactEdit={contact.save}
+            onContactSubmit={contact.submit}
           />
         </div>
       </main>

@@ -24,7 +24,8 @@ internal object EditorAccess {
         private val workspace:()->JSONObject,
         private val line:(String)->Boolean,
         private val projectMember:(String)->Boolean,
-        private val leadMember:(String)->Boolean
+        private val leadMember:(String)->Boolean,
+        private val quotationMember:(String)->Boolean={false}
     ) {
         private val modules=mutableMapOf<String,Boolean>()
         private val snapshot by lazy { workspace() }
@@ -44,10 +45,13 @@ internal object EditorAccess {
             val data=module(name)
             val project=ProjectWorkspaces.id(name)
             val lead=LeadWorkspaces.id(name)
+            val revision=QuotationWorkspaces.id(name)
             data.optString("module")==name && valid(data,name) &&
                 (!name.startsWith(ProjectWorkspaces.PREFIX) || project!=null && projectMember(project)) &&
                 (!name.startsWith(LeadWorkspaces.PREFIX) || lead!=null && leadMember(lead) &&
-                    LeadWorkspaces.permits(data,Uri.parse("/dashboard/crm/leads/$lead"),owner))
+                    LeadWorkspaces.permits(data,Uri.parse("/dashboard/crm/leads/$lead"),owner)) &&
+                (!name.startsWith(QuotationWorkspaces.PREFIX) || revision!=null && quotationMember(revision) &&
+                    QuotationWorkspaces.permits(data,Uri.parse("/dashboard/quotations/$revision/studio"),owner))
         }
 
         fun workspaceValid():Boolean = owner.length==73 && hash.matches(menu) && session.isNotEmpty() &&
@@ -79,7 +83,11 @@ internal object EditorAccess {
             val input=row.optJSONObject("input")?:return false
             return when(kind) {
                 "quote" -> contact()
-                "sft" -> contact() || permitted("quotations","/dashboard/quotations")
+                "sft" -> if(bundled) {
+                    val id=input.optString("id")
+                    NativeCallUiPolicy.validConnection(id) && grant(QuotationWorkspaces.PREFIX+id) &&
+                        QuotationEdits.allowed(module(QuotationWorkspaces.PREFIX+id),owner,id,input.optLong("version"),now,true,false)
+                } else contact() || permitted("quotations","/dashboard/quotations")
                 "boq" -> permitted("boq","/dashboard/execution/boq")
                 "cutlist","defaults" -> permitted("cutlist","/dashboard/execution/interior") ||
                     (!bundled && hosted("/dashboard/execution/cutlist"))
@@ -139,7 +147,8 @@ internal object EditorAccess {
             { LocalWork.workspaceGrant(c) },
             { line -> ChatAccess.allowed(c,owner,line) },
             { project -> ProjectWorkspaces.member(c,base,owner,project) },
-            { lead -> LeadWorkspaces.member(c,base,owner,lead) })
+            { lead -> LeadWorkspaces.member(c,base,owner,lead) },
+            { revision -> QuotationWorkspaces.member(c,base,owner,revision) })
     }
 
     fun visible(rows:JSONArray,allows:(JSONObject)->Boolean)=JSONArray((0 until rows.length())

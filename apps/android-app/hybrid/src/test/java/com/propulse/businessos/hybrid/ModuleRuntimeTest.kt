@@ -81,7 +81,7 @@ class ModuleRuntimeTest {
         val base="https://example.org/dashboard/finance?tab=payments"
         assertEquals("payments",route("/finance?tab=payments"))
         assertEquals("gst",route("/finance?tab=gst"))
-        assertEquals("shared",route("/quotations?status=shared"))
+        assertEquals("quotations",route("/quotations?status=shared"))
         assertEquals("leads",route("/crm/leads?view=board"))
         assertEquals("projects",route("/customers/$id"))
         assertNull(route("/customers/$id?edit=1"))

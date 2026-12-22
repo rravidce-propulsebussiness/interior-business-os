@@ -9,7 +9,10 @@ import {
 } from './quotation-mobile-disclosures';
 import './quotations-list.css';
 
-import type { loadQuotations } from './workspace-data';
+import type {
+  QuotationDirectoryData,
+  QuotationDirectoryProps,
+} from './quotation-directory-types';
 import { currencyValue } from './quote-money';
 const initials = (value: string) =>
   value
@@ -36,11 +39,13 @@ const statusTabs = [
   { label: 'Shared', status: 'shared' },
 ] as const;
 
-type Data = Awaited<ReturnType<typeof loadQuotations>>;
 export function QuotationDirectory({
   organization,
   props,
-}: Pick<Data, 'organization' | 'props'>) {
+}: {
+  organization: QuotationDirectoryData['organization'];
+  props: QuotationDirectoryProps;
+}) {
   const {
     filter,
     viewStatus,
@@ -554,7 +559,7 @@ export function QuotationDirectory({
           <div>
             {filter.page > 1 && (
               <Link
-                href={searchUrl(filter.status, filter.page - 1)}
+                href={searchUrl(viewStatus, filter.page - 1)}
                 aria-label="Previous page"
               >
                 ← Previous
@@ -563,7 +568,7 @@ export function QuotationDirectory({
             <span className="qs-quotes-current">{filter.page}</span>
             {hasMore && (
               <Link
-                href={searchUrl(filter.status, filter.page + 1)}
+                href={searchUrl(viewStatus, filter.page + 1)}
                 aria-label="Next page"
               >
                 Next →

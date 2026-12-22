@@ -27,8 +27,8 @@ class EditorAccessTest {
         .put("time",start).put("menu",menu)
     private fun policy(now:Long=start,grants:Map<String,JSONObject> = emptyMap(),
                        workspace:JSONObject=snapshot(),quote:JSONObject=grant("quotations",7),
-                       bundled:Boolean=true,projectMember:(String)->Boolean={true},leadMember:(String)->Boolean={true})=EditorAccess.Policy(owner,menuHash,"session",now,bundled,
-        {grants[it]?:JSONObject()},{quote},{workspace},{it=="line-allowed"},projectMember,leadMember)
+                       bundled:Boolean=true,projectMember:(String)->Boolean={true},leadMember:(String)->Boolean={true},quotationMember:(String)->Boolean={true})=EditorAccess.Policy(owner,menuHash,"session",now,bundled,
+        {grants[it]?:JSONObject()},{quote},{workspace},{it=="line-allowed"},projectMember,leadMember,quotationMember)
     private fun row(key:String,kind:String,input:JSONObject=JSONObject())=JSONObject()
         .put("key",key).put("kind",kind).put("state","pending").put("input",input)
 
@@ -198,5 +198,30 @@ class EditorAccessTest {
         access.put("leadId",lead)
         detail.put("mobileScope","44444444-4444-4444-8444-444444444444:${owner.substringAfter(':')}")
         assertFalse(policy(grants=grants).route(uri))
+    }
+
+    @Test fun savedSftNeedsItsExactRevisionCapabilityAndPreservesRemovedRows() {
+        val name=QuotationWorkspaces.PREFIX+lead
+        val permissions=JSONObject().put("view",true).put("edit",true).put("price",true)
+            .put("share",false).put("create",false).put("discount",false)
+        val access=JSONObject().put("revisionId",lead).put("quotationId","44444444-4444-4444-8444-444444444444")
+            .put("organizationId",owner.substringAfter(':')).put("revisionVersion",3).put("revisionStatus","draft").put("permissions",permissions)
+        val detail=grant(name).put("quotationAccess",access)
+        val grants=mapOf(name to detail,"quotations" to grant("quotations",7))
+        val pending=row("measurement","sft",JSONObject().put("id",lead).put("version",2).put("input",JSONObject().put("note","Preserve older measurements")))
+        val uri=Uri.parse("https://example.test/dashboard/quotations/$lead/studio?step=files")
+        assertTrue(policy(grants=grants).route(uri))
+        assertTrue(policy(grants=grants).allows(pending))
+        assertFalse(policy().allows(pending))
+        assertFalse(policy(grants=mapOf("quotations" to grant("quotations",7))).allows(pending))
+        val removed=policy(grants=grants,quotationMember={false})
+        assertFalse(removed.route(uri));assertFalse(removed.allows(pending))
+        assertSame(pending,EditorAccess.merge(JSONArray().put(pending),JSONArray(),removed::allows).getJSONObject(0))
+        permissions.put("price",false)
+        assertTrue(policy(grants=grants).route(uri));assertFalse(policy(grants=grants).allows(pending))
+        permissions.put("price",true)
+        assertFalse(policy(start+OfflineGrant.DAY,grants).allows(pending))
+        access.put("revisionStatus","issued")
+        assertFalse(policy(grants=grants).allows(pending))
     }
 }

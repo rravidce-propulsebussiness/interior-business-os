@@ -1,5 +1,6 @@
 vi.mock('../app/dashboard/quotations/workspace-data', () => ({
-  loadQuotations: vi.fn(),
+  loadQuotations: mock.quotations,
+  loadQuotationDirectory: mock.quotationDirectory,
 }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DomainError } from '@business-os/shared';
@@ -12,6 +13,9 @@ const mock = vi.hoisted(() => ({
   project: vi.fn(),
   leadDetail: vi.fn(),
   fresh: vi.fn(),
+  quotations: vi.fn(),
+  quotationDirectory: vi.fn(),
+  quotationDetail: vi.fn(),
 }));
 vi.mock('@business-os/auth/server', () => ({
   activeOrganization: mock.auth,
@@ -49,6 +53,9 @@ vi.mock('../app/dashboard/crm/leads/workspace-data', () => ({
 }));
 vi.mock('../app/dashboard/crm/leads/mobile-lead-workspace', () => ({
   loadLeadWorkspace: mock.leadDetail,
+}));
+vi.mock('../app/dashboard/quotations/mobile-quotation-workspace', () => ({
+  loadQuotationWorkspace: mock.quotationDetail,
 }));
 vi.mock('../app/dashboard/execution/boq/workspace-data', () => ({
   loadBoq: vi.fn(),
@@ -166,6 +173,130 @@ describe('APK module data', () => {
       entitlements: [...context.entitlements].reverse(),
     });
     expect((await request('leads')).status).toBe(200);
+  });
+  it('negotiates the complete quotation directory while preserving the installed APK payload', async () => {
+    mock.nav.mockReturnValue([{ href: '/dashboard/quotations' }]);
+    const legacy = { organization: { name: 'Company' }, props: { quotes: [] } };
+    mock.quotations.mockResolvedValue(legacy);
+    const data = {
+      organizationId: 'org',
+      organization: { name: 'Company', default_currency: 'INR' },
+      directoryComplete: true,
+      records: [
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          quotationNumber: 'Q-1',
+          latest: { row: { status: 'draft' } },
+        },
+      ],
+      finalEntries: [['customer', 'another-quotation']],
+    };
+    mock.quotationDirectory.mockResolvedValue({
+      userId: 'user',
+      organizationId: 'org',
+      data,
+    });
+    const oldResponse = await (await request('quotations')).json();
+    expect(oldResponse.options.props).toEqual(legacy);
+    expect(mock.quotationDirectory).not.toHaveBeenCalled();
+    const body = JSON.stringify({ versions: [] });
+    const response = await POST(
+      new Request(
+        'https://local.test/api/mobile/modules?module=quotations&format=quotation-directory-v1',
+        {
+          method: 'POST',
+          body,
+          headers: {
+            origin: 'https://local.test',
+            'X-Workspace-Scope': 'user:org',
+            'Content-Length': String(body.length),
+          },
+        },
+      ),
+    );
+    const next = await response.json();
+    expect(response.status).toBe(200);
+    expect(mock.quotationDirectory).toHaveBeenCalledOnce();
+    expect(next.offlineSeconds).toBe(604800);
+    expect(next.options.props.directoryComplete).toBe(true);
+    expect(next.options.props.finalEntries).toEqual(data.finalEntries);
+    expect(
+      next.batches.map((batch: { path: string[] }) => batch.path),
+    ).toContainEqual(['props', 'records']);
+    expect(next.version).not.toBe(oldResponse.version);
+    expect((await request('quotations&format=other')).status).toBe(400);
+    expect((await request('leads&format=quotation-directory-v1')).status).toBe(
+      400,
+    );
+    expect(
+      (
+        await request(
+          'quotations&format=quotation-directory-v1&format=quotation-directory-v1',
+        )
+      ).status,
+    ).toBe(400);
+    for (const result of [
+      { userId: 'other', organizationId: 'org', data },
+      { userId: 'user', organizationId: 'other', data },
+      {
+        userId: 'user',
+        organizationId: 'org',
+        data: { ...data, organizationId: 'other' },
+      },
+      {
+        userId: 'user',
+        organizationId: 'org',
+        data: { ...data, directoryComplete: false },
+      },
+    ]) {
+      mock.quotationDirectory.mockResolvedValue(result);
+      expect(
+        (await request('quotations&format=quotation-directory-v1')).status,
+      ).toBe(403);
+    }
+  });
+  it('grants a saved quotation revision independently from its directory', async () => {
+    mock.nav.mockReturnValue([{ href: '/dashboard/quotations' }]);
+    const id = '11111111-1111-4111-8111-111111111111';
+    mock.quotationDetail.mockResolvedValue({
+      access: { revisionId: id, organizationId: 'org', revisionVersion: 3 },
+      details: [{ id, data: { revisionId: id } }],
+    });
+    expect((await request('quotation-workspaces')).status).toBe(400);
+    expect((await request('quotation-workspaces:wrong')).status).toBe(400);
+    expect(
+      (await request('quotation-workspaces:' + id, 'user:other')).status,
+    ).toBe(403);
+    expect(mock.quotationDetail).not.toHaveBeenCalled();
+    const body = JSON.stringify({ versions: [] });
+    const response = await POST(
+      new Request(
+        'https://local.test/api/mobile/modules?module=quotation-workspaces:' +
+          id,
+        {
+          method: 'POST',
+          body,
+          headers: {
+            origin: 'https://local.test',
+            'X-Workspace-Scope': 'user:org',
+            'Content-Length': String(body.length),
+          },
+        },
+      ),
+    );
+    const result = await response.json();
+    expect(response.status).toBe(200);
+    expect(mock.quotationDetail).toHaveBeenCalledExactlyOnceWith(
+      'user',
+      'org',
+      id,
+    );
+    expect(result.offlineSeconds).toBe(86400);
+    expect(
+      result.batches.map((batch: { path: string[] }) => batch.path),
+    ).toContainEqual(['props', 'details']);
+    mock.quotationDetail.mockResolvedValue(null);
+    expect((await request('quotation-workspaces:' + id)).status).toBe(403);
   });
   it('serves one authorized lead history with its own 24-hour grant', async () => {
     const id = '11111111-1111-4111-8111-111111111111';

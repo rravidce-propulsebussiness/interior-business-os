@@ -2,7 +2,7 @@
 
 import { queueOnPhone } from '../../../lib/mobile-form';
 
-import { useState, useTransition } from 'react';
+import { useId, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   joinQuotationTerms,
@@ -29,6 +29,7 @@ export function QuotationTermsEditor({
   editable: boolean;
   canDiscount: boolean;
 }) {
+  const fieldId = useId();
   const fields = splitQuotationTerms(initial.terms);
   const [validUntil, setValidUntil] = useState(initial.valid_until);
   const [inclusions, setInclusions] = useState(fields.inclusions);
@@ -160,7 +161,7 @@ export function QuotationTermsEditor({
     symbol: string,
     rows: number,
   ) => (
-    <label className="qs-terms-field" htmlFor={'qs-terms-' + key}>
+    <label className="qs-terms-field" htmlFor={fieldId + '-terms-' + key}>
       <span className="qs-terms-field-heading">
         <span className="qs-terms-field-icon" aria-hidden="true">
           {symbol}
@@ -171,7 +172,7 @@ export function QuotationTermsEditor({
         </span>
       </span>
       <textarea
-        id={'qs-terms-' + key}
+        id={fieldId + '-terms-' + key}
         value={value}
         rows={rows}
         maxLength={key === 'additional' ? 9000 : 7000}
@@ -199,7 +200,7 @@ export function QuotationTermsEditor({
       <div className="qs-terms-grid">
         <label
           className="qs-terms-field qs-terms-date-card"
-          htmlFor="qs-quote-validity"
+          htmlFor={fieldId + '-validity'}
         >
           <span className="qs-terms-field-heading">
             <span className="qs-terms-field-icon" aria-hidden="true">
@@ -211,7 +212,7 @@ export function QuotationTermsEditor({
             </span>
           </span>
           <input
-            id="qs-quote-validity"
+            id={fieldId + '-validity'}
             type="date"
             required
             className="qs-terms-input"
@@ -322,10 +323,10 @@ export function QuotationTermsEditor({
           )}
           {canDiscount && (
             <div className="qs-terms-discount">
-              <label htmlFor="qs-term-discount-kind">Quotation discount</label>
+              <label htmlFor={fieldId + '-discount'}>Quotation discount</label>
               <div className="qs-terms-discount-row">
                 <select
-                  id="qs-term-discount-kind"
+                  id={fieldId + '-discount'}
                   value={discount.kind}
                   disabled={!editable}
                   onChange={(event) =>

@@ -8,6 +8,10 @@ import {
   inspectRecovery,
   restoreRecovery,
   continueRecovered,
+  contactRecoveryPage,
+  inspectContactRecovery,
+  recoverContact,
+  type ContactInspection,
   type RecoveryItem,
   syncEditors,
   submitDraft,
@@ -130,7 +134,12 @@ export function PhoneSync({
         borderRadius: 12,
       }}
     >
-      {recoveryAvailable && <EarlierSaves key={path + ':' + reviewEpoch} />}
+      {recoveryAvailable && (
+        <div key={path + ':' + reviewEpoch}>
+          <EarlierSaves />
+          <ContactSaves />
+        </div>
+      )}
       {!!rows.length && (
         <details open={rows.length < 4}>
           <summary style={{ cursor: 'pointer' }}>
@@ -203,6 +212,18 @@ export function PhoneSync({
                     · Continue quotation
                   </a>
                 )}
+              {row.kind === 'sft' && row.state === 'draft' && !row.recovery && (
+                <a
+                  href={
+                    '/dashboard/quotations/' +
+                    String(row.input.id) +
+                    '/studio?mode=sft'
+                  }
+                >
+                  {' '}
+                  · Continue measurements
+                </a>
+              )}
               {row.kind === 'boq' && row.state === 'pending' && (
                 <a
                   href={
@@ -369,6 +390,111 @@ function EarlierSaves() {
         </section>
       )}
       <p role="status">{notice}</p>
+    </details>
+  );
+}
+
+function ContactSaves() {
+  const [items, setItems] = useState<RecoveryItem[]>([]);
+  const [next, setNext] = useState<string | null>(null);
+  const [preview, setPreview] = useState<ContactInspection | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  async function run(task: () => Promise<void>) {
+    setBusy(true);
+    setNotice('');
+    try {
+      await task();
+    } catch (error) {
+      setNotice(
+        error instanceof Error
+          ? error.message
+          : 'Reopen the saved contact form to check it.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  function load(cursor = '') {
+    return run(async () => {
+      const result = await contactRecoveryPage(cursor);
+      setItems(result.items ?? []);
+      setNext(result.next ?? null);
+      setPreview(null);
+      if (!result.items?.length)
+        setNotice(
+          'No earlier contact drafts are available with current access. Other saved text remains on this phone.',
+        );
+    });
+  }
+  return (
+    <details>
+      <summary>Earlier contact drafts</summary>
+      <p>
+        Open saved client details as an editable form. The current draft is
+        preserved separately. Restoring does not create or send a quotation.
+      </p>
+      <button type="button" disabled={busy} onClick={() => void load()}>
+        Find contact drafts
+      </button>
+      {items.map((item) => (
+        <div key={item.source + item.fingerprint}>
+          <strong>{item.label || 'Quotation contact draft'}</strong>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void run(async () =>
+                setPreview(await inspectContactRecovery(item)),
+              )
+            }
+          >
+            Review contact copy
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                await recoverContact(item, (view) =>
+                  window.confirm(
+                    view.currentExists
+                      ? 'Open this earlier contact draft? Your current contact text will be preserved as a separate saved copy. No quotation will be created or sent.'
+                      : 'Open this earlier contact draft as an editable form? No quotation will be created or sent.',
+                  ),
+                );
+              })
+            }
+          >
+            Open contact draft
+          </button>
+        </div>
+      ))}
+      {next && (
+        <button type="button" disabled={busy} onClick={() => void load(next)}>
+          More contact drafts
+        </button>
+      )}
+      {preview && (
+        <section aria-label="Saved contact comparison">
+          <h3>Earlier contact text</h3>
+          <Fields values={preview.draft.data} />
+          {preview.currentDraft && (
+            <>
+              <h3>Current contact text</h3>
+              <Fields values={preview.currentDraft.data} />
+            </>
+          )}
+          {preview.currentExists && !preview.currentDraft && (
+            <p>
+              The current saved copy needs additional access. Its contents will
+              remain preserved.
+            </p>
+          )}
+        </section>
+      )}
+      <p role="status">{notice}</p>
+      <a href="/dashboard/device-quotation">Reopen contact form</a>
     </details>
   );
 }

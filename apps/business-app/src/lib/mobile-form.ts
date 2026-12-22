@@ -163,7 +163,7 @@ export function queueOnPhone(
   if (!window.businessPhoneOffline?.() || !window.businessPhoneEdit)
     return null;
   const payload = JSON.stringify(input);
-  if (!payload || payload.length > 10000)
+  if (!payload || payload.length > (command === 'quote' ? 300000 : 10000))
     return Promise.resolve('Connect to save this larger form.');
   const request = window.businessPhoneEdit({
     kind: 'cmd_' + command,

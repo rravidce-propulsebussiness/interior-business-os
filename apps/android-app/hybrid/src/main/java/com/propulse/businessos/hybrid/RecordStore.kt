@@ -95,6 +95,20 @@ internal object RecordStore {
             header.put("projectAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
         if(LeadWorkspaces.id(header.optString("module"))!=null)
             header.put("leadAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
+        if(QuotationWorkspaces.id(header.optString("module"))!=null)
+            header.put("quotationAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
+        if(header.optString("module")=="quotations") {
+            header.put("directoryComplete",data.optJSONObject("options")?.optJSONObject("props")?.optBoolean("directoryComplete")==true)
+            val groups=envelope.optJSONArray("groups")?:JSONArray()
+            val directory=(0 until groups.length()).map { groups.getJSONObject(it) }.singleOrNull {
+                val path=it.getJSONArray("path")
+                path.length()==3 && path.getString(0)=="options" && path.getString(1)=="props" && path.getString(2)=="records"
+            }?.optJSONArray("directory")
+            val rows=directory?:data.optJSONObject("options")?.optJSONObject("props")?.optJSONArray("records")
+            if(rows!=null)runCatching { QuotationWorkspaces.inventory(rows,directory!=null) }.getOrNull()?.let {
+                header.put("directoryRevisionIds",it)
+            }
+        }
         if(header.optString("module")=="leads") {
             val props=data.optJSONObject("options")?.optJSONObject("props")
             header.put("directoryComplete",props?.optBoolean("directoryComplete")==true)
@@ -176,6 +190,7 @@ internal object RecordStore {
         }
         val doc = envelope.getJSONObject("data")
         val groups = envelope.getJSONArray("groups")
+        query?.prepare(doc.optJSONObject("options")?.optJSONObject("props"))
         for (i in 0 until groups.length()) {
             val group = groups.getJSONObject(i)
             val path = group.getJSONArray("path")

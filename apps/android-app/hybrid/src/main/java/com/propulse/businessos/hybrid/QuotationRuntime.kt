@@ -48,7 +48,7 @@ internal object QuotationRuntime {
         WebResourceResponse(type, "UTF-8", 200, "OK", mapOf(
             "Cache-Control" to "no-store",
             "X-Content-Type-Options" to "nosniff",
-            "Content-Security-Policy" to (if (workspace) "connect-src 'self'; media-src 'self' blob: data:; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" else "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            "Content-Security-Policy" to (if (workspace) "connect-src 'self'; media-src 'self' blob: data:; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src about:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" else "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         ), content)
 
     fun serve(c: Context, uri: Uri, main: Boolean): WebResourceResponse? {
@@ -63,11 +63,14 @@ internal object QuotationRuntime {
             val owner = saved.getString("mobileScope")
             val issued = saved.getLong("verified")
             val duration = saved.optLong("leaseMs",OfflineGrant.DAY)
-            require(OfflineGrant.valid(issued,duration,System.currentTimeMillis()))
+            require(versionPattern.matches(saved.optString("version")) && duration<=OfflineGrant.duration("quotations",Long.MAX_VALUE) &&
+                OfflineGrant.valid(issued,duration,System.currentTimeMillis()))
             require(storageKey == key(c) && owner == ChatFiles.scope(c) && owner.matches(Regex("[0-9a-fA-F:-]{73}")))
-            val scratch = LocalWork.read(c, storageKey.removeSuffix(":quotation-options")).optJSONObject("contactDraft")
+            val menu=storageKey.removePrefix("editor:$owner:").removeSuffix(":quotation-options")
+            val scratch=ContactDrafts.projection(c,owner,menu,LocalWork.editorSnapshot(c,storageKey.removeSuffix(":quotation-options")).value)
             require(storageKey == key(c))
-            val options = saved.getJSONObject("options").put("contactDraft",scratch)
+            val options = saved.getJSONObject("options").put("contactDraft",scratch.opt("contactDraft"))
+                .put("contactToken",scratch.getString("contactToken")).put("contactBlocked",scratch.getBoolean("contactBlocked"))
                 .put("verified",issued).put("expires",issued+duration).toString().replace("<", "\\u003c")
             """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <link rel="stylesheet" href="/_device/studio.css"></head><body>

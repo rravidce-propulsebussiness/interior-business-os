@@ -15,6 +15,12 @@ import {
   saveContactDraft,
   restoreRecovery,
   continueRecovered,
+  createContactSession,
+  registerContactEditor,
+  recoverContact,
+  readSavedSftDraft,
+  saveSavedSftDraft,
+  type ContactDraft,
   type PhoneRow,
 } from './phone-editor';
 
@@ -26,6 +32,10 @@ function device() {
   let disconnected = true;
   let generation: string | undefined = 'generation-one';
   let changeOnWrite = false;
+  let contact: ContactDraft | null = null;
+  let contactRevision = 1;
+  const contactToken = () => 'contact-' + contactRevision;
+  const reopen = vi.fn();
   const requests: Record<string, unknown>[] = [];
   const recovery = vi.fn<
     (command: Record<string, unknown>) => Record<string, unknown>
@@ -50,7 +60,9 @@ function device() {
         input.rows ||
         input.contactDraft ||
         input.part ||
-        ['restore', 'release'].includes(input.recovery?.action);
+        ['restore', 'release', 'contact_restore'].includes(
+          input.recovery?.action,
+        );
       if (writes && changeOnWrite) {
         generation = 'generation-two';
         changeOnWrite = false;
@@ -72,14 +84,42 @@ function device() {
         return;
       }
       if (input.recovery) {
-        reply({ recovery: recovery(input.recovery) });
+        try {
+          const value = recovery(input.recovery);
+          reply(
+            input.recovery.action === 'contact_inspect'
+              ? { contactRecovery: value }
+              : { recovery: value },
+          );
+        } catch (error) {
+          reply({ ok: false, message: (error as Error).message });
+        }
+        return;
+      }
+      if (input.contactDraft || input.contactToken) {
+        if (input.contactToken !== contactToken()) {
+          reply({
+            ok: false,
+            message: 'This contact form changed. Reopen it before saving.',
+          });
+          return;
+        }
+      }
+      if (input.contactDraft) {
+        contact = input.contactDraft;
+        contactRevision++;
+        reply({ contactToken: contactToken() });
         return;
       }
       if (input.rows) {
         expect(input.version).toBe(version++);
         rows = input.rows;
       }
-      reply({});
+      if (input.rows && input.contactToken) {
+        contact = null;
+        contactRevision++;
+      }
+      reply({ contactToken: contactToken() });
     },
   };
   vi.stubGlobal('window', {
@@ -88,6 +128,7 @@ function device() {
     setTimeout,
     clearTimeout,
     dispatchEvent: vi.fn(),
+    location: { replace: reopen },
   });
   vi.stubGlobal('document', {
     querySelector: () => ({ dataset: { editorOwner: 'account' } }),
@@ -106,6 +147,13 @@ function device() {
     post,
     requests,
     recovery,
+    reopen,
+    contact: () => contact,
+    contactToken,
+    replaceContact: (value: ContactDraft) => {
+      contact = structuredClone(value);
+      contactRevision++;
+    },
     seed: (saved: PhoneRow[]) => {
       rows = structuredClone(saved);
     },
@@ -118,24 +166,188 @@ function device() {
     online: () => {
       disconnected = false;
     },
+    offline: () => {
+      disconnected = true;
+    },
+  };
+}
+function contactDraft(notes = 'Contact notes'): ContactDraft {
+  return {
+    key: '33333333-3333-4333-8333-333333333333',
+    leadId: '',
+    industryKey: 'construction',
+    data: {
+      clientName: 'Contact client',
+      phone: '123456',
+      email: '',
+      location: '',
+      plotSize: '',
+      projectType: 'Residential',
+      notes,
+    },
   };
 }
 describe('encrypted Android editor queue', () => {
   it('binds direct draft writes to the generation read from native storage', async () => {
     const d = device();
-    await saveContactDraft({
-      key: 'contact',
-      leadId: null,
-      industryKey: 'construction',
-      data: { name: 'Draft' },
-    });
+    await saveContactDraft(contactDraft(), d.contactToken());
     expect(d.requests).toHaveLength(2);
     expect(d.requests[0]?.generation).toBeUndefined();
     expect(d.requests[1]).toMatchObject({
       generation: 'generation-one',
-      contactDraft: { key: 'contact' },
+      contactToken: 'contact-1',
+      contactDraft: { key: contactDraft().key },
     });
     expect(d.post).not.toHaveBeenCalled();
+  });
+
+  it('advances a mounted contact token only through its own confirmed saves', async () => {
+    const d = device();
+    const session = createContactSession(d.contactToken());
+    await Promise.all([
+      session.save(contactDraft('First typing')),
+      session.save(contactDraft('Later typing')),
+    ]);
+    expect(
+      d.requests
+        .filter((request) => request.contactDraft)
+        .map((request) => request.contactToken),
+    ).toEqual(['contact-1', 'contact-2']);
+    expect(d.contact()?.data.notes).toBe('Later typing');
+    expect(d.post).not.toHaveBeenCalled();
+  });
+
+  it('does not refresh a stale mounted token from generic reads or create an old quotation after replacement', async () => {
+    const d = device();
+    const session = createContactSession(d.contactToken());
+    await session.save(contactDraft('Old mounted values'));
+    d.replaceContact(contactDraft('Recovered values'));
+    await phoneRows(); // A new generation/read is not an edit-session acknowledgement.
+    await expect(
+      session.save(contactDraft('Late pagehide autosave')),
+    ).rejects.toThrow('contact form changed');
+    await expect(
+      session.submit({
+        key: contactDraft().key,
+        kind: 'quote',
+        state: 'pending',
+        label: 'Old form',
+        input: {},
+      }),
+    ).rejects.toThrow('contact form changed');
+    expect(d.contact()?.data.notes).toBe('Recovered values');
+    expect(await phoneRows()).toEqual([]);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+
+  it('binds a mounted contact session to the original account', async () => {
+    const d = device();
+    const session = createContactSession(d.contactToken());
+    vi.stubGlobal('document', {
+      querySelector: () => ({ dataset: { editorOwner: 'different-account' } }),
+    });
+    await expect(session.save(contactDraft())).rejects.toThrow(
+      'contact form changed',
+    );
+    expect(d.requests).toEqual([]);
+  });
+
+  it('flushes the actual form before reviewing replacement and reopens only after confirmed contact restore', async () => {
+    const d = device();
+    const session = createContactSession(d.contactToken());
+    const resume = vi.fn();
+    const unregister = registerContactEditor(async () => {
+      await session.save(contactDraft('Latest unsent typing'));
+      return resume;
+    });
+    const earlier = contactDraft('Earlier recovered text');
+    const item = {
+      source: 'menu:earlier',
+      key: earlier.key,
+      fingerprint: 'earlier',
+      kind: 'contact',
+      label: 'Earlier',
+      state: 'draft',
+    };
+    d.recovery.mockImplementation((request) => {
+      if (request.action === 'contact_inspect')
+        return {
+          draft: earlier,
+          currentDraft: d.contact(),
+          currentExists: true,
+          contactToken: d.contactToken(),
+        };
+      expect(request).toMatchObject({
+        action: 'contact_restore',
+        expectedContactToken: d.contactToken(),
+        replaceCurrent: true,
+      });
+      d.replaceContact(earlier);
+      return {
+        restored: true,
+        contactToken: d.contactToken(),
+        reopen: '/dashboard/device-quotation',
+      };
+    });
+    try {
+      expect(
+        await recoverContact(item, (view) => {
+          expect(view.currentDraft?.data.notes).toBe('Latest unsent typing');
+          return true;
+        }),
+      ).toBe(true);
+      expect(d.contact()?.data.notes).toBe('Earlier recovered text');
+      expect(d.reopen).toHaveBeenCalledWith('/dashboard/device-quotation');
+      expect(resume).not.toHaveBeenCalled();
+      expect(await phoneRows()).toEqual([]);
+      expect(d.post).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
+  });
+
+  it('resumes the current form on cancel and refuses a contact changed during confirmation', async () => {
+    const d = device();
+    const resume = vi.fn();
+    const unregister = registerContactEditor(async () => resume);
+    const earlier = contactDraft('Earlier text');
+    const item = {
+      source: 'archive:earlier',
+      key: earlier.key,
+      fingerprint: 'earlier',
+      kind: 'contact',
+      label: 'Earlier',
+      state: 'draft',
+    };
+    d.recovery.mockImplementation((request) => {
+      if (request.action === 'contact_inspect')
+        return {
+          draft: earlier,
+          currentExists: false,
+          contactToken: d.contactToken(),
+        };
+      if (request.expectedContactToken !== d.contactToken())
+        throw Error(
+          'The current contact draft changed. Review both copies again.',
+        );
+      return {};
+    });
+    try {
+      expect(await recoverContact(item, () => false)).toBe(false);
+      expect(resume).toHaveBeenCalledTimes(1);
+      await expect(
+        recoverContact(item, () => {
+          d.replaceContact(contactDraft('Another form saved'));
+          return true;
+        }),
+      ).rejects.toThrow('current contact draft changed');
+      expect(resume).toHaveBeenCalledTimes(2);
+      expect(d.contact()?.data.notes).toBe('Another form saved');
+      expect(d.reopen).not.toHaveBeenCalled();
+      expect(d.post).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
   });
 
   it('rejects a stale generation without reporting a save or overwriting the new workspace', async () => {
@@ -268,6 +480,73 @@ describe('encrypted Android editor queue', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]?.input.state).toEqual({ lines: [2] });
   });
+  it('keeps saved-revision measurements as a version-bound draft until explicit Save', async () => {
+    const d = device();
+    const id = '00000000-0000-4000-8000-000000000009';
+    await saveSavedSftDraft(id, 4, 'Saved quote', {
+      rows: [{ lengthFeet: '40' }],
+    });
+    await saveSavedSftDraft(id, 4, 'Saved quote', {
+      rows: [{ lengthFeet: '41' }],
+    });
+    expect(await readSavedSftDraft(id, 4)).toEqual({
+      rows: [{ lengthFeet: '41' }],
+    });
+    d.online();
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+    expect((await phoneRows())[0]).toMatchObject({
+      kind: 'sft',
+      state: 'draft',
+      input: { id, version: 4 },
+    });
+    d.offline();
+    await storeEstimate(id, 'Saved quote', 4, { rows: [{ lengthFeet: '41' }] });
+    d.online();
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(d.post.mock.calls[0]![1].body))).toMatchObject({
+      kind: 'sft',
+      input: { id, version: 4, input: { rows: [{ lengthFeet: '41' }] } },
+    });
+  });
+
+  it('preserves stale, held and queued saved-revision measurements instead of autosaving over them', async () => {
+    const d = device();
+    const id = '00000000-0000-4000-8000-000000000009';
+    await saveSavedSftDraft(id, 4, 'Saved quote', {
+      note: 'Retained old values',
+    });
+    await expect(readSavedSftDraft(id, 5)).rejects.toThrow(
+      'Saved measurements changed',
+    );
+    await expect(
+      saveSavedSftDraft(id, 5, 'New version', { note: 'New values' }),
+    ).rejects.toThrow('Saved measurements changed');
+    await expect(storeEstimate(id, 'New version', 5, {})).rejects.toThrow(
+      'Saved measurements changed',
+    );
+    expect(await readSavedSftDraft(id, 4)).toEqual({
+      note: 'Retained old values',
+    });
+    await storeEstimate(id, 'Saved quote', 4, { note: 'Approved values' });
+    await expect(saveSavedSftDraft(id, 4, 'Autosave', {})).rejects.toThrow(
+      'await confirmation',
+    );
+    const row = (await phoneRows())[0]!;
+    d.seed([
+      {
+        ...row,
+        state: 'draft',
+        recovery: { handle: 'held', state: 'draft', ambiguous: false },
+      },
+    ]);
+    await expect(readSavedSftDraft(id, 4)).rejects.toThrow(
+      'await confirmation',
+    );
+    expect(d.post).not.toHaveBeenCalled();
+  });
+
   it('coalesces a new BOQ and later autosaves before a single create', async () => {
     const d = device();
     const base = { title: 'Home', projectId: 'p' };

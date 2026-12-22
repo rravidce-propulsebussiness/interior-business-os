@@ -27,12 +27,13 @@ internal object EditorStore {
             val key="editor:$scope:$menu"
             val generation=EditorRecovery.generation(key)
             if(request.has("rows") || request.has("contactDraft") || request.has("part") ||
-                request.optJSONObject("recovery")?.optString("action") in setOf("restore","release"))
+                request.optJSONObject("recovery")?.optString("action") in setOf("restore","release","contact_restore"))
                 require(request.optString("generation")==generation) { "Workspace changed. Reopen before saving." }
             result.put("generation",generation)
-            if(request.has("rows") || request.has("contactDraft") || request.has("part"))
+            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
                 EditorLineage.capture(c,scope,setOf(menu))
-            val stored=LocalWork.read(c,key)
+            val snapshot=LocalWork.editorSnapshot(c,key)
+            val stored=snapshot.value
             val prior=stored.optJSONArray("rows")?:JSONArray()
             val version=stored.optLong("version",0)
             fun rowAllowed(row:JSONObject,p:EditorAccess.Policy)=p.allows(row) &&
@@ -51,18 +52,21 @@ internal object EditorStore {
                         result.put("recovery",EditorRecovery.release(c,scope,menu,recovery))
                         runCatching { Edits.schedule(c) }
                     }
+                    "contact_list" -> result.put("recovery",ContactRecovery.page(c,scope,menu,recovery.optString("cursor")))
+                    "contact_inspect" -> result.put("contactRecovery",ContactRecovery.inspect(c,scope,menu,recovery))
+                    "contact_restore" -> result.put("recovery",ContactRecovery.restore(c,scope,menu,recovery))
                     else -> error("Unknown recovery action")
                 }
             }else if(request.has("contactDraft")){
                 require(policy.contact())
                 val draft=request.getJSONObject("contactDraft")
-                require(draft.toString().length<=65536 && draft.getString("key").length==36)
-                require(draft.has("leadId") && draft.has("industryKey") && draft.has("data"))
-                require((0 until prior.length()).none {
-                    prior.getJSONObject(it).optString("key")==draft.getString("key")
-                })
-                require(access().contact())
-                LocalWork.save(c,key,stored.put("contactDraft",draft))
+                val next=ContactDrafts.write(key,stored,draft,request.getString("contactToken"))
+                require(LocalWork.editorTransaction(c,mapOf(key to snapshot.stamp),mapOf(key to next)) {
+                    access().contact() && ContactDrafts.writable(stored,draft) {value,historical->
+                        ContactDrafts.allowed(c,scope,menu,value,historical)
+                    }
+                }) { "The contact draft changed before save. Reopen before replacing it." }
+                result.put("contactToken",ContactDrafts.token(key,next))
             }else if(request.has("part")){
                 val visible=EditorAccess.visible(prior) {rowAllowed(it,policy)}
                 // Keep every attachment reference here so a visible editor
@@ -82,23 +86,40 @@ internal object EditorStore {
             }else if(request.has("rows")){
                 val rows=request.getJSONArray("rows")
                 require(rows.length()<=250 && request.getLong("version")==version)
+                val priorKeys=(0 until prior.length()).map {prior.getJSONObject(it).getString("key")}.toSet()
+                val newQuotes=(0 until rows.length()).map {rows.getJSONObject(it)}.filter {
+                    it.optString("kind")=="quote" && it.optString("key") !in priorKeys
+                }
+                val fromContact=if(newQuotes.isNotEmpty() && (page.encodedPath==QuotationRuntime.PATH || request.has("contactToken"))) {
+                    require(newQuotes.size==1)
+                    ContactDrafts.creation(key,stored,newQuotes.single(),request.getString("contactToken"))
+                } else null
+                val historicalContact=stored.optBoolean("contactRecovered")
                 EditorFiles.validate(c,key,rows)
+                QuotationEdits.validateChanges(c,scope,menu,prior,rows)
                 EditorRecovery.merge(prior,rows,access()::allows)
-                val draftKey=stored.optJSONObject("contactDraft")?.optString("key")
-                if(draftKey!=null && (0 until rows.length()).any { rows.getJSONObject(it).optString("key")==draftKey })
-                    stored.remove("contactDraft")
+                ContactDrafts.consume(stored,rows,fromContact)
                 // Recheck after attachment validation and immediately before
                 // the transaction. A revoked or newly expired row stays saved.
                 val next=EditorRecovery.merge(prior,rows,access()::allows)
                 require(next.toString().length<=6*1024*1024)
-                LocalWork.save(c,key,stored.put("version",version+1).put("rows",next))
+                stored.put("version",version+1).put("rows",next)
+                QuotationEdits.validateChanges(c,scope,menu,prior,rows)
+                if(fromContact!=null) {
+                    require(LocalWork.editorTransaction(c,mapOf(key to snapshot.stamp),mapOf(key to stored)) {
+                        QuotationEdits.validateChanges(c,scope,menu,prior,rows)
+                        access().contact() && ContactDrafts.allowed(c,scope,menu,fromContact,
+                            historicalContact || fromContact.getString("leadId").isEmpty())
+                    }) { "This contact form changed. Reopen before creating a quotation." }
+                    result.put("contactToken",ContactDrafts.token(key,stored))
+                } else LocalWork.save(c,key,stored)
                 runCatching { EditorFiles.collect(c,key,prior,next) }
                 if(runCatching { DocumentSync.hasPending(next) }.getOrDefault(false))runCatching { Edits.schedule(c) }
                 result.put("version",version+1)
             }else{
                 val active=access()
                 result.put("version",version).put("rows",EditorAccess.visible(prior) {rowAllowed(it,active)})
-                    .put("recoveryAvailable",EditorRecovery.available(c,scope,menu))
+                    .put("recoveryAvailable",ContactRecovery.available(c,scope,menu))
             }
             require(current())
             result.put("ok",true).toString()

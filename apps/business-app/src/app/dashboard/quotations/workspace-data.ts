@@ -1,377 +1,440 @@
 import 'server-only';
-import { currencyValue } from './quote-money';
-import {
-  commercialSearchResultSchema,
-  searchSchema,
-} from '@business-os/core/commercial';
+import { activeOrganization } from '@business-os/auth/server';
+import { canAccess } from '@business-os/auth';
+import { DomainError, idSchema } from '@business-os/shared';
+import { commercialSearchResultSchema } from '@business-os/core/commercial';
 import { commercialServices } from '../commercial/service';
-import { filterSharedQuotations } from './sharing-filter';
+import {
+  quotationDirectoryProps,
+  quotationDirectoryQuery,
+  selectQuotationDirectory,
+} from './quotation-directory-projector';
+import type {
+  QuotationDirectoryData,
+  QuotationDirectoryRecord,
+  QuotationListRevision,
+  QuotationListRow,
+  VisibleQuotation,
+} from './quotation-directory-types';
+
+type Services = Awaited<ReturnType<typeof commercialServices>>;
+type RpcReply = { data: unknown; error: { code?: string } | null };
+const permissions = (
+  allowed: (permission: string, module: string) => boolean,
+) => ({
+  view: allowed('quotation.view', 'quotation'),
+  canCreate: allowed('quotation.create', 'quotation'),
+  canEdit: allowed('quotation.edit', 'quotation'),
+  canRemove: allowed('quotation.delete', 'quotation'),
+});
+function checked<T>(result: {
+  data: T | null;
+  error: { code?: string } | null;
+}): T {
+  if (result.error)
+    throw new DomainError(
+      result.error.code === '42501' ? 'FORBIDDEN' : 'INTERNAL_ERROR',
+    );
+  if (result.data === null) throw new DomainError('INTERNAL_ERROR');
+  return result.data;
+}
+async function chunks<T, R>(
+  items: T[],
+  load: (batch: T[]) => Promise<R[]>,
+): Promise<R[]> {
+  const batches: T[][] = [];
+  for (let offset = 0; offset < items.length; offset += 100)
+    batches.push(items.slice(offset, offset + 100));
+  const result: R[] = [];
+  for (let offset = 0; offset < batches.length; offset += 4)
+    for (const rows of await Promise.all(
+      batches.slice(offset, offset + 4).map(load),
+    ))
+      result.push(...rows);
+  return result;
+}
+async function completeRevisions(s: Services): Promise<QuotationListRow[]> {
+  const seen = new Set<string>();
+  const validate = (raw: unknown, page: number, total?: number) => {
+    const result = commercialSearchResultSchema.parse(raw);
+    if (
+      !Number.isSafeInteger(result.total) ||
+      result.total > 5000 ||
+      result.page !== page ||
+      (total !== undefined && result.total !== total) ||
+      result.rows.length !==
+        Math.min(25, Math.max(0, result.total - (page - 1) * 25))
+    )
+      throw new DomainError('VALIDATION_FAILED');
+    for (const row of result.rows) {
+      if (
+        seen.has(row.id) ||
+        !Number.isSafeInteger(row.revision_number) ||
+        (row.revision_number ?? 0) < 1 ||
+        !['draft', 'issued', 'superseded', 'cancelled'].includes(row.status)
+      )
+        throw new DomainError('VALIDATION_FAILED');
+      seen.add(row.id);
+    }
+    return result;
+  };
+  const first = validate(
+    await s.commercial.search(s.org, 'quotations', '', 1, ''),
+    1,
+  );
+  const rows: QuotationListRow[] = [...first.rows];
+  for (let start = 2; start <= Math.ceil(first.total / 25); start += 4) {
+    const pages = Array.from(
+      { length: Math.min(4, Math.ceil(first.total / 25) - start + 1) },
+      (_, index) => start + index,
+    );
+    const results = await Promise.all(
+      pages.map((page) =>
+        s.commercial.search(s.org, 'quotations', '', page, ''),
+      ),
+    );
+    results.forEach((result, index) =>
+      rows.push(...validate(result, pages[index]!, first.total).rows),
+    );
+  }
+  if (rows.length !== first.total) throw new DomainError('VALIDATION_FAILED');
+  return rows;
+}
+function exactIds<T extends { id: string; organization_id: string }>(
+  rows: T[],
+  ids: string[],
+  org: string,
+) {
+  const allowed = new Set(ids);
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (row.organization_id !== org || !allowed.has(row.id))
+      throw new DomainError('FORBIDDEN');
+    if (seen.has(row.id)) throw new DomainError('VALIDATION_FAILED');
+    seen.add(row.id);
+  }
+  if (seen.size !== allowed.size) throw new DomainError('VALIDATION_FAILED');
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+/** A complete authorized inventory is grouped before pagination. Loading it is
+ * read-only: neither Final selection nor revision lifecycle changes here. */
+export async function loadQuotationDirectory(): Promise<{
+  organizationId: string;
+  userId: string;
+  accountEmail: string;
+  data: QuotationDirectoryData;
+}> {
+  const s = await commercialServices('quotation.view', 'quotation', true);
+  const before = await activeOrganization();
+  const allowed = permissions(s.allowed);
+  if (
+    !before ||
+    before.organizationId !== s.org ||
+    before.userId !== s.context.userId ||
+    !allowed.view
+  )
+    throw new DomainError('FORBIDDEN');
+  const [organization, user, industries] = await Promise.all([
+    s.repository.organization(s.org),
+    s.authorization.requireAuthenticatedUser(),
+    s.repository.industries().catch(() => []),
+  ]);
+  if (!organization) throw new DomainError('INTERNAL_ERROR');
+  if (organization.id !== s.org || user.id !== before.userId)
+    throw new DomainError('FORBIDDEN');
+  const raw = await completeRevisions(s);
+  const revisionIds = raw.map((row) => row.id);
+  const links = await chunks(revisionIds, async (ids) =>
+    checked(
+      await s.client
+        .from('quotation_revisions')
+        .select('id,organization_id,quotation_id,version,project_id,created_at')
+        .eq('organization_id', s.org)
+        .in('id', ids),
+    ),
+  );
+  const revisions = exactIds(links, revisionIds, s.org);
+  for (const row of links)
+    if (
+      !idSchema.safeParse(row.quotation_id).success ||
+      !idSchema.safeParse(row.project_id).success ||
+      !Number.isSafeInteger(row.version) ||
+      row.version < 1 ||
+      !Number.isFinite(Date.parse(row.created_at))
+    )
+      throw new DomainError('VALIDATION_FAILED');
+  const quotationIds = [...new Set(links.map((row) => row.quotation_id))];
+  const roots = await chunks(quotationIds, async (ids) =>
+    checked(
+      await s.client
+        .from('quotations')
+        .select(
+          'id,organization_id,quotation_number,customer_id,created_at,status',
+        )
+        .eq('organization_id', s.org)
+        .in('id', ids),
+    ),
+  );
+  const rootById = exactIds(roots, quotationIds, s.org);
+  for (const row of roots)
+    if (
+      !idSchema.safeParse(row.customer_id).success ||
+      !Number.isFinite(Date.parse(row.created_at))
+    )
+      throw new DomainError('VALIDATION_FAILED');
+  const candidates = new Map<
+    string,
+    { latest: QuotationListRow; issued: QuotationListRow | null }
+  >();
+  for (const row of raw) {
+    const root = rootById.get(revisions.get(row.id)!.quotation_id)!;
+    if (row.quotation_number !== root.quotation_number)
+      throw new DomainError('VALIDATION_FAILED');
+    if (
+      !['draft', 'issued'].includes(row.status) ||
+      root.status === 'cancelled'
+    )
+      continue;
+    const previous = candidates.get(root.id);
+    if (!previous)
+      candidates.set(root.id, {
+        latest: row,
+        issued: row.status === 'issued' ? row : null,
+      });
+    else {
+      if (row.revision_number! > previous.latest.revision_number!)
+        previous.latest = row;
+      if (
+        row.status === 'issued' &&
+        (!previous.issued ||
+          row.revision_number! > previous.issued.revision_number!)
+      )
+        previous.issued = row;
+    }
+  }
+  const selectedIds = [
+    ...new Set(
+      [...candidates.values()].flatMap(({ latest, issued }) => [
+        latest.id,
+        ...(issued ? [issued.id] : []),
+      ]),
+    ),
+  ];
+  const projectIds = [
+    ...new Set(selectedIds.map((id) => revisions.get(id)!.project_id)),
+  ];
+  const projects = await chunks(projectIds, async (ids) =>
+    checked(
+      await s.client
+        .from('projects')
+        .select('id,organization_id,industry_id')
+        .eq('organization_id', s.org)
+        .in('id', ids),
+    ),
+  );
+  // Quotation view rights need not include project view rights. Missing project
+  // labels stay unspecified; canonical customer identity comes from the quote.
+  if (
+    projects.some(
+      (row) => row.organization_id !== s.org || !projectIds.includes(row.id),
+    )
+  )
+    throw new DomainError('FORBIDDEN');
+  const projectById = new Map(projects.map((row) => [row.id, row]));
+  const industryById = new Map(industries.map((row) => [row.id, row.name]));
+  const count = await s.client
+    .from('quotations')
+    .select('id', { count: 'exact', head: true })
+    .eq('organization_id', s.org)
+    .neq('status', 'cancelled');
+  const companyQuotationCount =
+    !count.error && Number.isSafeInteger(count.count) && count.count! >= 0
+      ? count.count!
+      : null;
+  const sharedIds = new Set<string>();
+  const finalByCustomer: Record<string, string> = {};
+  const manualByCustomer: Record<string, string> = {};
+  const finalEligibility: Record<string, boolean> = {};
+  let sharingAvailable = true;
+  let finalStatusAvailable = true;
+  const rpc = s.client.rpc.bind(s.client) as unknown as (
+    name: string,
+    args: Record<string, unknown>,
+  ) => Promise<RpcReply>;
+  const tasks: Array<() => Promise<void>> = [];
+  const schedule = (
+    ids: string[],
+    task: (batch: string[]) => Promise<void>,
+  ) => {
+    for (let offset = 0; offset < ids.length; offset += 100) {
+      const batch = ids.slice(offset, offset + 100);
+      tasks.push(() => task(batch));
+    }
+  };
+  schedule(selectedIds, async (ids) => {
+    const response = await rpc('quotation_shared_revisions', {
+      p_organization_id: s.org,
+      p_revision_ids: ids,
+    }).catch(() => null);
+    if (
+      !response ||
+      response.error ||
+      !Array.isArray(response.data) ||
+      response.data.some((id) => typeof id !== 'string' || !ids.includes(id))
+    ) {
+      sharingAvailable = false;
+      return;
+    }
+    response.data.forEach((id: string) => sharedIds.add(id));
+  });
+  const customerIds = [
+    ...new Set(
+      [...candidates.keys()].map((id) => rootById.get(id)!.customer_id),
+    ),
+  ];
+  for (const [name, output] of [
+    ['quotation_final_choices', finalByCustomer],
+    ['quotation_final_marked', manualByCustomer],
+  ] as const)
+    schedule(customerIds, async (ids) => {
+      const response = await rpc(name, {
+        p_org: s.org,
+        p_customer_ids: ids,
+      }).catch(() => null);
+      if (
+        !response ||
+        response.error ||
+        !response.data ||
+        typeof response.data !== 'object' ||
+        Array.isArray(response.data) ||
+        Object.entries(response.data).some(
+          ([id, value]) =>
+            !ids.includes(id) || !idSchema.safeParse(value).success,
+        )
+      ) {
+        finalStatusAvailable = false;
+        return;
+      }
+      Object.assign(output, response.data);
+    });
+  schedule([...candidates.keys()], async (ids) => {
+    const response = await rpc('quotation_final_eligible', {
+      p_org: s.org,
+      p_quotation_ids: ids,
+    }).catch(() => null);
+    if (
+      !response ||
+      response.error ||
+      !response.data ||
+      typeof response.data !== 'object' ||
+      Array.isArray(response.data) ||
+      Object.entries(response.data).some(
+        ([id, value]) => !ids.includes(id) || typeof value !== 'boolean',
+      )
+    ) {
+      finalStatusAvailable = false;
+      return;
+    }
+    Object.assign(finalEligibility, response.data);
+  });
+  for (let offset = 0; offset < tasks.length; offset += 4)
+    await Promise.all(tasks.slice(offset, offset + 4).map((task) => task()));
+  const visible = (row: QuotationListRow): VisibleQuotation => {
+    const link = revisions.get(row.id)!;
+    const root = rootById.get(link.quotation_id)!;
+    const project = projectById.get(link.project_id);
+    const revision: QuotationListRevision = {
+      id: link.id,
+      quotation_id: link.quotation_id,
+      version: link.version,
+      project_id: link.project_id,
+      created_at: link.created_at,
+    };
+    return {
+      row,
+      revision,
+      customerId: root.customer_id,
+      industry:
+        (project?.industry_id ? industryById.get(project.industry_id) : null) ||
+        'Not specified',
+      createdAt: root.created_at,
+      preview: '/dashboard/quotations/' + row.id + '/preview',
+      editor: '/dashboard/quotations/' + row.id + '/studio',
+      shared: sharedIds.has(row.id),
+    };
+  };
+  const records: QuotationDirectoryRecord[] = [...candidates]
+    .map(([id, { latest, issued }]) => {
+      const root = rootById.get(id)!;
+      return {
+        id,
+        quotationNumber: root.quotation_number,
+        createdAt: root.created_at,
+        customerId: root.customer_id,
+        hasIssued: issued !== null,
+        issuedShared: Boolean(issued && sharedIds.has(issued.id)),
+        latest: visible(latest),
+        issued: issued && issued.id !== latest.id ? visible(issued) : null,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id),
+    );
+  const [after, current] = await Promise.all([
+    activeOrganization(),
+    s.authorization.requirePermission(s.org, 'quotation.view', {
+      moduleKey: 'quotation',
+    }),
+  ]);
+  const fresh = permissions((permission, moduleKey) =>
+    canAccess(current, { organizationId: s.org, permission, moduleKey }),
+  );
+  if (
+    !after ||
+    after.userId !== before.userId ||
+    after.organizationId !== s.org ||
+    current.userId !== before.userId ||
+    current.organizationId !== s.org ||
+    JSON.stringify(fresh) !== JSON.stringify(allowed)
+  )
+    throw new DomainError('FORBIDDEN');
+  return {
+    organizationId: s.org,
+    userId: before.userId,
+    accountEmail: user.email ?? '',
+    data: {
+      organizationId: s.org,
+      organization: {
+        name: organization.name,
+        default_currency: organization.default_currency,
+      },
+      directoryComplete: true,
+      records,
+      companyQuotationCount,
+      canCreate: allowed.canCreate,
+      canEdit: allowed.canEdit,
+      canRemove: allowed.canRemove,
+      sharingAvailable,
+      finalStatusAvailable,
+      finalEntries: Object.entries(finalByCustomer),
+      manualByCustomer,
+      finalEligibility,
+    },
+  };
+}
+
 export async function loadQuotations({
   searchParams,
 }: {
   searchParams: Promise<{ q?: string; page?: string; status?: string }>;
 }) {
-  const p = await searchParams;
-  const viewStatus = p.status === 'shared' ? 'shared' : '';
-  const filter = searchSchema.parse({
-    query: p.q ?? '',
-    page: Math.min(10000, Math.max(1, Number.parseInt(p.page || '1', 10) || 1)),
-    status: viewStatus === 'shared' ? 'issued' : viewStatus,
-    parent_id: null,
-  });
-  const s = await commercialServices('quotation.view', 'quotation', true);
-  const [result, organization, user] = await Promise.all([
-    s.commercial.search(
-      s.org,
-      'quotations',
-      filter.query,
-      filter.page,
-      filter.status,
-    ),
-    s.repository.organization(s.org),
-    s.authorization.requireAuthenticatedUser(),
-  ]);
-  if (!organization) throw new Error('Company workspace unavailable');
-  const parsed = commercialSearchResultSchema.safeParse(result);
-  if (!parsed.success) {
-    console.error('[quotations:list] Core search schema error', {
-      issues: parsed.error.issues.map((issue) => ({
-        path: issue.path.join('.'),
-        code: issue.code,
-      })),
-    });
-    throw new Error('Quotation search returned invalid data');
-  }
-  const data = parsed.data;
-  // Superseded and cancelled revisions remain in history, not the everyday list.
-  const rows = data.rows.filter(
-    (row) => row.status === 'draft' || row.status === 'issued',
-  );
-
-  // The commercial search returns revisions. Show a single latest revision per
-  // quotation in the list, not a second customer/CRN list with repeated cards.
-  // Keep every revision in the existing quotation detail/studio screens.
-  const revisionIds = rows.map((row) => row.id);
-  const { data: revisionLinks } = revisionIds.length
-    ? await s.client
-        .from('quotation_revisions')
-        .select('id,quotation_id,version,project_id,created_at')
-        .eq('organization_id', s.org)
-        .in('id', revisionIds)
-    : { data: [] };
-  const revisions = new Map((revisionLinks ?? []).map((row) => [row.id, row]));
-  const projectIds = [
-    ...new Set((revisionLinks ?? []).map((row) => row.project_id)),
-  ];
-  const quotationIds = [
-    ...new Set((revisionLinks ?? []).map((row) => row.quotation_id)),
-  ];
-  const { data: quoteDates } = quotationIds.length
-    ? await s.client
-        .from('quotations')
-        .select('id,created_at')
-        .eq('organization_id', s.org)
-        .in('id', quotationIds)
-    : { data: [] };
-  const quoteCreatedAt = new Map(
-    (quoteDates ?? []).map((row) => [row.id, row.created_at]),
-  );
-  const sharedLookup = s.client.rpc.bind(s.client) as unknown as (
-    name: string,
-    args: { p_organization_id: string; p_revision_ids: string[] },
-  ) => Promise<{ data: unknown; error: unknown }>;
-  const industryPromise = s.repository.industries().catch((error: unknown) => {
-    console.error('[quotations:list] Industry metadata unavailable', error);
-    return [] as Awaited<ReturnType<typeof s.repository.industries>>;
-  });
-  const [
-    { data: projectIndustries },
-    industryList,
-    countResponse,
-    shareResponse,
-  ] = await Promise.all([
-    projectIds.length
-      ? s.client
-          .from('projects')
-          .select('id,industry_id,customer_id')
-          .eq('organization_id', s.org)
-          .in('id', projectIds)
-      : Promise.resolve({ data: [] }),
-    industryPromise,
-    s.client
-      .from('quotations')
-      .select('id', { count: 'exact', head: true })
-      .eq('organization_id', s.org)
-      .neq('status', 'cancelled'),
-    revisionIds.length
-      ? sharedLookup('quotation_shared_revisions', {
-          p_organization_id: s.org,
-          p_revision_ids: revisionIds,
-        })
-      : Promise.resolve({ data: [], error: null }),
-  ]);
-  const sharingAvailable =
-    !shareResponse.error &&
-    Array.isArray(shareResponse.data) &&
-    shareResponse.data.every((id) => typeof id === 'string');
-  if (!sharingAvailable)
-    console.error(
-      '[quotations:list] Sharing metadata unavailable',
-      shareResponse.error,
-    );
-  const sharedIds = new Set<string>(
-    Array.isArray(shareResponse.data)
-      ? shareResponse.data.filter((id): id is string => typeof id === 'string')
-      : [],
-  );
-  const projectById = new Map(
-    (projectIndustries ?? []).map((row) => [row.id, row]),
-  );
-  const industryById = new Map(
-    industryList.map((industry) => [industry.id, industry.name]),
-  );
-
-  type QuotationRow = (typeof rows)[number];
-  const latestByQuote = new Map<string, QuotationRow>();
-  for (const row of rows) {
-    const parentId = revisions.get(row.id)?.quotation_id ?? row.id;
-    const current = latestByQuote.get(parentId);
-    if (!current || (row.revision_number ?? 0) > (current.revision_number ?? 0))
-      latestByQuote.set(parentId, row);
-  }
-  const quotes = filterSharedQuotations(
-    [...latestByQuote.values()],
-    viewStatus === 'shared',
-    sharingAvailable,
-    sharedIds,
-  );
-  const canCreate = s.allowed('quotation.create', 'quotation');
-  const canEdit = s.allowed('quotation.edit', 'quotation');
-  const canRemove = s.allowed('quotation.delete', 'quotation');
-  const values = quotes
-    .filter((row) => sharedIds.has(row.id))
-    .reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
-  const hasMore = filter.page * 25 < data.total;
-  const cards = [
-    {
-      label: 'Total Quotations',
-      value:
-        countResponse.error || countResponse.count === null
-          ? '—'
-          : countResponse.count.toLocaleString('en-IN'),
-      note: 'Company quotations',
-      icon: '▤',
-      tone: 'orange',
-    },
-    {
-      label: 'Clients Quoted',
-      value: new Set(
-        quotes.flatMap((row) => {
-          const revision = revisions.get(row.id);
-          const customerId = revision
-            ? projectById.get(revision.project_id)?.customer_id
-            : null;
-          return customerId ? [customerId] : [];
-        }),
-      ).size.toLocaleString('en-IN'),
-      note: 'On this page',
-      icon: '♙',
-      tone: 'purple',
-    },
-    {
-      label: 'Shared',
-      value: sharingAvailable
-        ? quotes
-            .filter((row) => sharedIds.has(row.id))
-            .length.toLocaleString('en-IN')
-        : '—',
-      note: 'On this page',
-      icon: '➤',
-      tone: 'green',
-    },
-    {
-      label: 'Shared Value',
-      value: sharingAvailable
-        ? currencyValue(organization.default_currency || 'INR', String(values))
-        : '—',
-      note: 'Shared quotations on this page',
-      icon: '₹',
-      tone: 'blue',
-    },
-  ];
-
-  const quoteItem = (row: QuotationRow) => {
-    const revision = revisions.get(row.id);
-    const project = revision ? projectById.get(revision.project_id) : undefined;
-    const industry = project?.industry_id
-      ? industryById.get(project.industry_id)
-      : null;
-    // Use the same premium, saved quotation HTML as Leads for every View action.
-    // Download/View PDF remain the real customer PDF route, with one renderer.
-    const preview = '/dashboard/quotations/' + row.id + '/preview';
-    const editor = '/dashboard/quotations/' + row.id + '/studio';
-    return {
-      row,
-      revision,
-      customerId: project?.customer_id ?? 'quote:' + row.id,
-      industry: industry || 'Not specified',
-      // Latest quotation means newly CREATED quotation, not an old quote
-      // whose revision was recently changed.
-      createdAt: revision
-        ? (quoteCreatedAt.get(revision.quotation_id) ?? revision.created_at)
-        : null,
-      preview,
-      editor,
-      shared: sharedIds.has(row.id),
-    };
-  };
-  const visible = quotes.map(quoteItem);
-  // One mobile customer card can contain multiple independent quote options.
-  // Group by canonical customer ID; matching names do not imply identical people.
-  type VisibleQuote = (typeof visible)[number];
-  const customerGroups = new Map<
-    string,
-    {
-      id: string;
-      name: string;
-      quotes: VisibleQuote[];
-    }
-  >();
-  for (const quote of visible) {
-    const group = customerGroups.get(quote.customerId);
-    if (group) group.quotes.push(quote);
-    else
-      customerGroups.set(quote.customerId, {
-        id: quote.customerId,
-        name: quote.row.customer_name || 'Customer',
-        quotes: [quote],
-      });
-  }
-  // A single Final choice per canonical customer, including quotations on
-  // different projects. If no one chose one, the newest active quote is Final.
-  const validCustomerIds = [...customerGroups.keys()].filter((id) =>
-    /^[0-9a-f]{8}-[0-9a-f-]{27,}$/.test(id),
-  );
-  const { data: finalChoices, error: finalChoiceError } =
-    validCustomerIds.length
-      ? await s.client.rpc('quotation_final_choices', {
-          p_org: s.org,
-          p_customer_ids: validCustomerIds,
-        })
-      : { data: {}, error: null };
-  if (finalChoiceError)
-    console.error(
-      '[quotations:list] Final selection lookup unavailable',
-      finalChoiceError,
-    );
-  const manualChoices = validCustomerIds.length
-    ? await s.client.rpc(
-        'quotation_final_marked' as never,
-        {
-          p_org: s.org,
-          p_customer_ids: validCustomerIds,
-        } as never,
-      )
-    : { data: {}, error: null };
-  if (manualChoices.error)
-    console.error(
-      '[quotations:list] Manually pinned Final lookup unavailable',
-      manualChoices.error,
-    );
-  const manualByCustomer =
-    manualChoices.data &&
-    typeof manualChoices.data === 'object' &&
-    !Array.isArray(manualChoices.data)
-      ? (manualChoices.data as Record<string, unknown>)
-      : {};
-
-  const finalByCustomer = new Map<string, string>(
-    finalChoices &&
-      typeof finalChoices === 'object' &&
-      !Array.isArray(finalChoices)
-      ? Object.entries(finalChoices).filter(
-          (entry): entry is [string, string] => typeof entry[1] === 'string',
-        )
-      : [],
-  );
-  // Final is also checked in the database on submission.
-  // Hide changing the project's final quotation from other staff.
-  const finalCandidateIds = [
-    ...new Set(
-      visible
-        .map((row) => row.revision?.quotation_id)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  ].slice(0, 100);
-  const finalPermissions = finalCandidateIds.length
-    ? await s.client.rpc(
-        'quotation_final_eligible' as never,
-        {
-          p_org: s.org,
-          p_quotation_ids: finalCandidateIds,
-        } as never,
-      )
-    : { data: {}, error: null };
-  if (finalPermissions.error)
-    console.error(
-      '[quotations:list] Final eligibility lookup unavailable',
-      finalPermissions.error,
-    );
-  const finalStatusAvailable =
-    !finalChoiceError && !manualChoices.error && !finalPermissions.error;
-  const finalEligibility =
-    finalPermissions.data &&
-    typeof finalPermissions.data === 'object' &&
-    !Array.isArray(finalPermissions.data)
-      ? (finalPermissions.data as Record<string, unknown>)
-      : {};
-  const mobileCustomers = [...customerGroups.values()]
-    .map((group) => ({
-      ...group,
-      quotes: group.quotes.sort(
-        (a, b) =>
-          (finalStatusAvailable
-            ? Number(
-                b.revision?.quotation_id === finalByCustomer.get(group.id),
-              ) -
-              Number(a.revision?.quotation_id === finalByCustomer.get(group.id))
-            : 0) ||
-          (b.createdAt ?? '').localeCompare(a.createdAt ?? '') ||
-          (b.row.quotation_number ?? '').localeCompare(
-            a.row.quotation_number ?? '',
-          ) ||
-          b.row.id.localeCompare(a.row.id),
-      ),
-    }))
-    .sort(
-      (a, b) =>
-        (b.quotes[0]?.createdAt ?? '').localeCompare(
-          a.quotes[0]?.createdAt ?? '',
-        ) || a.name.localeCompare(b.name),
-    );
-
+  const query = quotationDirectoryQuery(await searchParams);
+  const result = await loadQuotationDirectory();
+  const selected = selectQuotationDirectory(result.data, query);
   return {
-    organization: {
-      name: organization.name,
-      default_currency: organization.default_currency,
-    },
-    accountEmail: user.email ?? '',
-    props: {
-      filter,
-      viewStatus,
-      cards,
-      canCreate,
-      canEdit,
-      canRemove,
-      hasMore,
-      mobileCustomers,
-      quotes,
-      revisionEntries: [...revisions],
-      finalEntries: [...finalByCustomer],
-      finalEligibility,
-      finalStatusAvailable,
-      manualByCustomer,
-      sharingAvailable,
-    },
+    accountEmail: result.accountEmail,
+    ...quotationDirectoryProps(selected.data, selected.selection),
   };
 }

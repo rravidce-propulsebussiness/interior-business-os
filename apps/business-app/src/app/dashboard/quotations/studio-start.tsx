@@ -4,6 +4,8 @@ import {
   phoneOffline,
   phoneRows,
   storeQuote,
+  registerContactEditor,
+  type ContactDraft,
   type PhoneRow,
 } from '../phone-editor';
 import { ConstructionSelector } from './construction-selector';
@@ -14,20 +16,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createStudioQuotation } from './studio-actions';
 
-export type ContactDraft = {
-  key: string;
-  leadId: string;
-  industryKey: string;
-  data: {
-    clientName: string;
-    phone: string;
-    email: string;
-    location: string;
-    plotSize: string;
-    projectType: string;
-    notes: string;
-  };
-};
+export type { ContactDraft } from '../phone-editor';
 type Industry = { key: string; name: string };
 type QuoteLead = {
   id: string;
@@ -62,6 +51,8 @@ export function QuotationStudioStart({
   canPrepareWithoutLead = false,
   contactDraft,
   onContactEdit,
+  onContactSubmit,
+  contactBlocked = false,
 }: {
   pricing?: {
     rates: ConstructionRate[];
@@ -78,6 +69,8 @@ export function QuotationStudioStart({
   canPrepareWithoutLead?: boolean;
   contactDraft?: ContactDraft;
   onContactEdit?: (draft: ContactDraft) => Promise<void>;
+  onContactSubmit?: (row: PhoneRow) => Promise<void>;
+  contactBlocked?: boolean;
 }) {
   const router = useRouter();
   const restored =
@@ -90,7 +83,7 @@ export function QuotationStudioStart({
   const [savedPhone, setSavedPhone] = useState<PhoneRow | null>(null);
 
   const initialLead = leads.find(
-    (entry) => entry.id === (restored?.leadId || initialLeadId),
+    (entry) => entry.id === (restored ? restored.leadId : initialLeadId),
   );
   const [leadId, setLeadId] = useState(initialLead?.id ?? '');
   const quoteWithoutLead =
@@ -114,7 +107,10 @@ export function QuotationStudioStart({
   const industryName =
     industries.find((entry) => entry.key === industry)?.name ?? '';
   const [creating, start] = useTransition();
-  const pending = creating || Boolean(savedPhone);
+  const [contactPaused, setContactPaused] = useState(false);
+  const paused = useRef(false);
+  const pending =
+    creating || Boolean(savedPhone) || contactPaused || contactBlocked;
   const [feedback, setFeedback] = useState('');
   const [data, setData] = useState(
     restored?.data ?? {
@@ -128,20 +124,74 @@ export function QuotationStudioStart({
     },
   );
   const edited = useRef(false);
+  const writing = useRef<Promise<void>>(Promise.resolve());
+  const persistContact = useRef<
+    (mode?: 'normal' | 'flush' | 'submit') => Promise<void>
+  >(async () => {});
+  persistContact.current = async (mode = 'normal') => {
+    if (
+      !onContactEdit ||
+      savedPhone ||
+      contactBlocked ||
+      (paused.current && mode === 'normal')
+    )
+      return writing.current;
+    if (!edited.current && mode !== 'submit') return writing.current;
+    edited.current = false;
+    const save = onContactEdit({
+      key: (draftKey.current ||= crypto.randomUUID()),
+      leadId,
+      industryKey,
+      data,
+    });
+    writing.current = save;
+    try {
+      await save;
+    } catch (error) {
+      edited.current = true;
+      setFeedback(
+        error instanceof Error
+          ? error.message
+          : 'Draft save unconfirmed. Reopen to check the saved copy.',
+      );
+      throw error;
+    }
+  };
   useEffect(() => {
-    if (!edited.current || !onContactEdit || savedPhone || creating) return;
+    if (!onContactEdit) return;
+    return registerContactEditor(async () => {
+      if (creating)
+        throw Error(
+          'Wait for the current quotation save before restoring contact text.',
+        );
+      if (savedPhone) return () => {};
+      paused.current = true;
+      setContactPaused(true);
+      try {
+        await persistContact.current('flush');
+      } catch (error) {
+        paused.current = false;
+        setContactPaused(false);
+        throw error;
+      }
+      return () => {
+        paused.current = false;
+        setContactPaused(false);
+      };
+    });
+  }, [onContactEdit, creating, savedPhone]);
+  useEffect(() => {
+    if (
+      !edited.current ||
+      !onContactEdit ||
+      savedPhone ||
+      creating ||
+      contactPaused ||
+      contactBlocked
+    )
+      return;
     const persist = () => {
-      if (!edited.current) return;
-      edited.current = false;
-      void onContactEdit({
-        key: (draftKey.current ||= crypto.randomUUID()),
-        leadId,
-        industryKey,
-        data,
-      }).catch(() => {
-        edited.current = true;
-        setFeedback('Draft save unconfirmed. Keep this form open and retry.');
-      });
+      void persistContact.current().catch(() => {});
     };
     const hide = () => {
       if (document.hidden) persist();
@@ -154,7 +204,16 @@ export function QuotationStudioStart({
       document.removeEventListener('visibilitychange', hide);
       window.removeEventListener('pagehide', persist);
     };
-  }, [data, leadId, industryKey, savedPhone, creating, onContactEdit]);
+  }, [
+    data,
+    leadId,
+    industryKey,
+    savedPhone,
+    creating,
+    onContactEdit,
+    contactPaused,
+    contactBlocked,
+  ]);
   const update = (name: keyof typeof data, value: string) => {
     setData((current) => ({ ...current, [name]: value }));
     setFeedback('');
@@ -226,10 +285,11 @@ export function QuotationStudioStart({
       <form
         className="qs-create-form"
         onChangeCapture={() => {
-          edited.current = true;
+          if (!paused.current && !contactBlocked) edited.current = true;
         }}
         onSubmit={(event) => {
           event.preventDefault();
+          if (paused.current || contactBlocked) return;
           if (
             (!existingCustomer && !quoteWithoutLead && !leadId) ||
             !industry
@@ -254,6 +314,7 @@ export function QuotationStudioStart({
             };
             if (phoneOffline()) {
               try {
+                await persistContact.current('submit');
                 const build =
                   industry === 'construction' &&
                   !initialCustomizedQuote &&
@@ -268,7 +329,8 @@ export function QuotationStudioStart({
                     ? { floors: selectedLead.floorCount }
                     : {}),
                 };
-                await storeQuote(row);
+                if (onContactSubmit) await onContactSubmit(row);
+                else await storeQuote(row);
                 setSavedPhone(row);
                 if (build)
                   window.history.replaceState(null, '', '#phone-' + row.key);
@@ -348,6 +410,7 @@ export function QuotationStudioStart({
                 </span>
                 <select
                   required
+                  disabled={pending}
                   value={industryKey}
                   onChange={(event) => setIndustryKey(event.target.value)}
                 >
@@ -370,6 +433,7 @@ export function QuotationStudioStart({
               </span>
               <select
                 required
+                disabled={pending}
                 value={leadId}
                 onChange={(event) => chooseLead(event.target.value)}
               >
@@ -396,6 +460,7 @@ export function QuotationStudioStart({
                 </span>
                 <select
                   required
+                  disabled={pending}
                   value={industryKey}
                   onChange={(event) => setIndustryKey(event.target.value)}
                 >
@@ -467,6 +532,7 @@ export function QuotationStudioStart({
               placeholder="Enter client name"
               autoComplete="name"
               readOnly={Boolean(existingCustomer)}
+              disabled={pending}
               value={data.clientName}
               onChange={(event) => update('clientName', event.target.value)}
             />
@@ -486,6 +552,7 @@ export function QuotationStudioStart({
               autoComplete="tel"
               placeholder="Enter phone number"
               readOnly={Boolean(existingCustomer)}
+              disabled={pending}
               value={data.phone}
               onChange={(event) => update('phone', event.target.value)}
             />
@@ -498,6 +565,7 @@ export function QuotationStudioStart({
               autoComplete="email"
               placeholder="Enter email address"
               readOnly={Boolean(existingCustomer)}
+              disabled={pending}
               value={data.email}
               onChange={(event) => update('email', event.target.value)}
             />
@@ -507,6 +575,7 @@ export function QuotationStudioStart({
             <input
               maxLength={200}
               placeholder="Enter project location"
+              disabled={pending}
               value={data.location}
               onChange={(event) => update('location', event.target.value)}
             />
@@ -520,6 +589,7 @@ export function QuotationStudioStart({
               placeholder={
                 industry === 'interior' ? '3BHK' : 'e.g. 200 sq yards'
               }
+              disabled={pending}
               value={data.plotSize}
               onChange={(event) => update('plotSize', event.target.value)}
             />
@@ -527,6 +597,7 @@ export function QuotationStudioStart({
           <label className="qs-clean-field">
             <span className="qs-field-label">Project Type</span>
             <select
+              disabled={pending}
               value={data.projectType}
               onChange={(event) => update('projectType', event.target.value)}
             >
@@ -539,6 +610,7 @@ export function QuotationStudioStart({
           <label className="qs-clean-field qs-field-full qs-clean-notes">
             <span className="qs-field-label">Additional Notes (optional)</span>
             <textarea
+              disabled={pending}
               rows={3}
               maxLength={1000}
               placeholder="Any special requirements, site details or notes…"
@@ -547,6 +619,17 @@ export function QuotationStudioStart({
             />
           </label>
         </div>
+        {contactBlocked && (
+          <p role="alert">
+            This saved contact draft needs current access. It remains on this
+            phone. Use Earlier phone saves to inspect an authorized copy.
+          </p>
+        )}
+        {contactPaused && (
+          <p role="status">
+            Contact editing is paused while the saved copies are reviewed.
+          </p>
+        )}
         {feedback && (
           <p role="alert" className="qs-clean-feedback">
             {feedback}

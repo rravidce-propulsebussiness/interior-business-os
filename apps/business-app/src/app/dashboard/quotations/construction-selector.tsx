@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useId, useRef, useState, useTransition } from 'react';
+import { hasPhone, readSavedSftDraft } from '../phone-editor';
 import { useRouter } from 'next/navigation';
 import type { ConstructionRate } from '@business-os/database/construction-rates';
 import type { ConstructionPackage } from '@business-os/database/construction-packages';
@@ -39,6 +40,7 @@ function CustomizedQuote({
   canSharePdf: boolean;
   initialQuote: CustomBrandQuote | null;
 }) {
+  const areaId = useId();
   const router = useRouter();
   const [pending, start] = useTransition();
   const [savedVersion, setSavedVersion] = useState(version);
@@ -134,11 +136,9 @@ function CustomizedQuote({
           <h3>Custom Quote · Choose customer brands</h3>
         </div>
         <div className="qs-custom-area">
-          <label htmlFor="qs-custom-area">
-            Built-up construction area (SFT)
-          </label>
+          <label htmlFor={areaId}>Built-up construction area (SFT)</label>
           <input
-            id="qs-custom-area"
+            id={areaId}
             type="number"
             className={field}
             min=".01"
@@ -297,6 +297,7 @@ export function ConstructionSelector({
   initialFloorCount = null,
   quoteNumber,
   canSharePdf = false,
+  recoverSavedDraft = false,
 }: {
   rates: ConstructionRate[];
   packages: ConstructionPackage[];
@@ -309,6 +310,7 @@ export function ConstructionSelector({
   initialFloorCount?: number | null;
   quoteNumber?: string;
   canSharePdf?: boolean;
+  recoverSavedDraft?: boolean;
 }) {
   const activePackages = packages.filter((pkg) => pkg.status === 'active');
   const [selected, setSelected] = useState(() =>
@@ -320,6 +322,56 @@ export function ConstructionSelector({
       initialPackageId,
     ),
   );
+  const choiceTouched = useRef(false);
+  const [phoneDraft, setPhoneDraft] = useState<{
+    ready: boolean;
+    input: Record<string, unknown> | null;
+    error: string;
+  }>({ ready: false, input: null, error: '' });
+  useEffect(() => {
+    if (!recoverSavedDraft || !hasPhone()) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Synchronize optional native storage availability.
+      setPhoneDraft({ ready: true, input: null, error: '' });
+      return;
+    }
+    let live = true;
+    void readSavedSftDraft(revisionId, version)
+      .then((input) => {
+        if (!live) return;
+        if (input && !choiceTouched.current) {
+          const packageId =
+            typeof input.packageId === 'string' ? input.packageId : '';
+          const active = packages.find(
+            (pkg) => pkg.status === 'active' && pkg.id === packageId,
+          );
+          if (active) setSelected(active.id);
+          else if (
+            initialSchedule &&
+            packageId === (initialSchedule.package?.id ?? '')
+          )
+            setSelected(SAVED_PACKAGE_OPTION);
+          else
+            throw Error(
+              'This unfinished quotation uses a package that is no longer available. Review Phone saves before continuing.',
+            );
+        }
+        setPhoneDraft({ ready: true, input, error: '' });
+      })
+      .catch((error) => {
+        if (live)
+          setPhoneDraft({
+            ready: true,
+            input: null,
+            error:
+              error instanceof Error
+                ? error.message
+                : 'Unable to review the unfinished quotation. Reopen Phone saves before continuing.',
+          });
+      });
+    return () => {
+      live = false;
+    };
+  }, [recoverSavedDraft, revisionId, version, packages, initialSchedule]);
   const chosen = activePackages.find((pkg) => pkg.id === selected);
   const savedPackageUnavailable = Boolean(
     initialSchedule &&
@@ -347,7 +399,10 @@ export function ConstructionSelector({
             <select
               aria-label="Select construction quotation package"
               value={selected}
-              onChange={(event) => setSelected(event.target.value)}
+              onChange={(event) => {
+                choiceTouched.current = true;
+                setSelected(event.target.value);
+              }}
             >
               <option value="">Select a package</option>
               {savedPackageUnavailable && initialSchedule && (
@@ -385,6 +440,11 @@ export function ConstructionSelector({
           </p>
         )}
       </section>
+      {phoneDraft.error && (
+        <p role="status" className="qs-note">
+          {phoneDraft.error}
+        </p>
+      )}
       {selected === 'custom' ? (
         <section className="qs-build-custom-wrap">
           <CustomizedQuote
@@ -408,6 +468,10 @@ export function ConstructionSelector({
           version={version}
           quoteNumber={quoteNumber || 'Quotation'}
           canSharePdf={canSharePdf}
+          recoverSavedDraft={recoverSavedDraft}
+          recoveredDraft={phoneDraft.input}
+          recoveryReady={phoneDraft.ready}
+          recoveryBlocked={Boolean(phoneDraft.error)}
         />
       ) : (
         <p className="qs-build-empty">

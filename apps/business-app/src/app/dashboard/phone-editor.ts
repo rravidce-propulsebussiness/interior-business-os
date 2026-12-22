@@ -1,4 +1,24 @@
 type Input = Record<string, unknown>;
+export type ContactDraft = {
+  key: string;
+  leadId: string;
+  industryKey: string;
+  data: {
+    clientName: string;
+    phone: string;
+    email: string;
+    location: string;
+    plotSize: string;
+    projectType: string;
+    notes: string;
+  };
+};
+export type ContactInspection = {
+  draft: ContactDraft;
+  currentDraft?: ContactDraft | null;
+  currentExists: boolean;
+  contactToken: string;
+};
 export type PhoneRow = {
   key: string;
   kind:
@@ -46,6 +66,8 @@ type Store = {
   rows: PhoneRow[];
   version: number;
   generation?: string;
+  contactToken?: string;
+  contactRecovery?: ContactInspection;
   recoveryAvailable?: boolean;
   recovery?: {
     items?: RecoveryItem[];
@@ -54,6 +76,8 @@ type Store = {
     already?: boolean;
     continued?: boolean;
     conflict?: boolean;
+    contactToken?: string;
+    reopen?: string;
   };
   recoveryRow?: PhoneRow;
 };
@@ -88,7 +112,7 @@ let transaction = Promise.resolve();
 type Exchange = (
   data?:
     | Store
-    | { contactDraft: Input }
+    | { contactDraft: Input; contactToken: string }
     | { part: string; index: number; data?: string }
     | { recovery: Input },
 ) => Promise<Store & { data?: string; written?: boolean }>;
@@ -144,15 +168,131 @@ function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
   );
   return run;
 }
-export function saveContactDraft(contactDraft: Input) {
-  return transact(async (send) => {
-    await send({ contactDraft });
-  });
+async function writeContact(
+  send: Exchange,
+  contactDraft: Input,
+  contactToken: string,
+) {
+  if (!contactToken) throw Error('Reopen this contact form before saving.');
+  const result = await send({ contactDraft, contactToken });
+  if (!result.contactToken)
+    throw Error('Contact save unconfirmed. Reopen to check before retrying.');
+  return result.contactToken;
+}
+export function saveContactDraft(contactDraft: Input, contactToken: string) {
+  return transact((send) => writeContact(send, contactDraft, contactToken));
+}
+export function createContactSession(initial: string) {
+  let contactToken = initial;
+  let closed = false;
+  const account = owner();
+  const check = () => {
+    if (closed || !account || owner() !== account || !contactToken)
+      throw Error('This contact form changed. Reopen it before saving.');
+    return contactToken;
+  };
+  return {
+    save: (draft: ContactDraft) =>
+      transact(async (send) => {
+        contactToken = await writeContact(send, draft, check());
+      }),
+    submit: async (row: PhoneRow) => {
+      await access((rows) => putQuote(rows, row), undefined, {
+        token: check,
+        written: (next) => {
+          contactToken = next;
+          closed = true;
+        },
+      });
+    },
+  };
+}
+const contactEditors = new Set<() => Promise<() => void>>();
+export function registerContactEditor(prepare: () => Promise<() => void>) {
+  contactEditors.add(prepare);
+  return () => {
+    contactEditors.delete(prepare);
+  };
+}
+export async function freezeContactEditors() {
+  const resume: (() => void)[] = [];
+  try {
+    for (const prepare of contactEditors) resume.push(await prepare());
+  } catch (error) {
+    resume.forEach((release) => release());
+    throw error;
+  }
+  return () => resume.forEach((release) => release());
+}
+export async function contactRecoveryPage(cursor = '') {
+  const result = await transact((send) =>
+    send({ recovery: { action: 'contact_list', cursor } }),
+  );
+  return result.recovery ?? { items: [], next: null };
+}
+export async function inspectContactRecovery(item: RecoveryItem) {
+  const result = await transact((send) =>
+    send({
+      recovery: {
+        action: 'contact_inspect',
+        source: item.source,
+        key: item.key,
+        fingerprint: item.fingerprint,
+      },
+    }),
+  );
+  if (!result.contactRecovery?.contactToken || !result.contactRecovery.draft)
+    throw Error('Reopen the saved contact copy to review it.');
+  return result.contactRecovery;
+}
+export async function restoreContactRecovery(
+  item: RecoveryItem,
+  expectedContactToken: string,
+) {
+  const result = await transact((send) =>
+    send({
+      recovery: {
+        action: 'contact_restore',
+        source: item.source,
+        key: item.key,
+        fingerprint: item.fingerprint,
+        expectedContactToken,
+        replaceCurrent: true,
+      },
+    }),
+  );
+  if (
+    result.recovery?.restored !== true ||
+    !result.recovery.contactToken ||
+    result.recovery.reopen !== '/dashboard/device-quotation'
+  )
+    throw Error(
+      'Contact recovery unconfirmed. Reopen the contact form to check the saved copy.',
+    );
+  return result.recovery;
+}
+export async function recoverContact(
+  item: RecoveryItem,
+  confirm: (view: ContactInspection) => boolean,
+) {
+  const resume = await freezeContactEditors();
+  let committed = false;
+  try {
+    const view = await inspectContactRecovery(item);
+    if (!confirm(view)) return false;
+    const restored = await restoreContactRecovery(item, view.contactToken);
+    committed = true;
+    window.location.replace(restored.reopen!);
+    return true;
+  } finally {
+    if (!committed) resume();
+  }
 }
 const chunk = 192 * 1024;
 export function access(
   update?: (rows: PhoneRow[]) => void,
   file?: { key: string; blob: File },
+  contact?: { token: () => string; written: (token: string) => void },
 ): Promise<PhoneRow[]> {
   return transact(async (send) => {
     const store = await send();
@@ -176,7 +316,16 @@ export function access(
             throw Error('Update the Android app to save attachments.');
         }
       }
-      await send({ version: store.version, rows: store.rows });
+      const result = await send({
+        version: store.version,
+        rows: store.rows,
+        ...(contact ? { contactToken: contact.token() } : {}),
+      });
+      if (contact) {
+        if (!result.contactToken)
+          throw Error('Quotation save unconfirmed. Reopen before retrying.');
+        contact.written(result.contactToken);
+      }
       window.dispatchEvent(new Event('phone-editor-updated'));
     }
     return store.rows;
@@ -262,15 +411,16 @@ function writable(row: PhoneRow) {
     );
 }
 export async function storeQuote(row: PhoneRow) {
-  await access((rows) => {
-    const old = rows.find((item) => item.key === row.key);
-    if (old) {
-      writable(old);
-      if (old.state !== 'draft')
-        throw Error('Already saved. Open Quotations to review this document.');
-      Object.assign(old, row);
-    } else rows.push(row);
-  });
+  await access((rows) => putQuote(rows, row));
+}
+function putQuote(rows: PhoneRow[], row: PhoneRow) {
+  const old = rows.find((item) => item.key === row.key);
+  if (old) {
+    writable(old);
+    if (old.state !== 'draft')
+      throw Error('Already saved. Open Quotations to review this document.');
+    Object.assign(old, row);
+  } else rows.push(row);
 }
 // Unconfirmed dimensions belong to a draft. Only storeEstimate can queue them.
 export function savePricingDraft(id: string, draft: Input) {
@@ -281,6 +431,69 @@ export function savePricingDraft(id: string, draft: Input) {
     old.pricingDraft = draft;
   });
 }
+function savedSft(rows: PhoneRow[], id: string, version: number) {
+  if (!id || !Number.isSafeInteger(version) || version <= 0)
+    throw Error('Reopen the current quotation before saving measurements.');
+  const matching = rows.filter(
+    (row) => row.key === id || (row.kind === 'sft' && row.input.id === id),
+  );
+  const unfinished = matching.filter((row) => row.state !== 'done');
+  if (unfinished.length > 1)
+    throw Error(
+      'Several phone copies need review before changing these measurements.',
+    );
+  const row = unfinished[0];
+  if (
+    row &&
+    (row.kind !== 'sft' ||
+      row.input.id !== id ||
+      row.state !== 'draft' ||
+      row.recovery ||
+      Number(row.input.version) !== version)
+  )
+    throw Error(
+      'Saved measurements changed or await confirmation. Review the phone copy before editing this version.',
+    );
+  return row;
+}
+export async function readSavedSftDraft(
+  id: string,
+  version: number,
+): Promise<Input | null> {
+  const row = savedSft(await phoneRows(), id, version);
+  const input = row?.input.input;
+  if (!row) return null;
+  if (!input || typeof input !== 'object' || Array.isArray(input))
+    throw Error(
+      'Saved measurements could not be read. Keep the phone copy for review.',
+    );
+  return input as Input;
+}
+export async function saveSavedSftDraft(
+  id: string,
+  version: number,
+  label: string,
+  input: Input,
+): Promise<void> {
+  await access((rows) => {
+    const old =
+      savedSft(rows, id, version) ??
+      rows.find(
+        (row) => row.key === id && row.kind === 'sft' && row.state === 'done',
+      );
+    if (!old && rows.some((row) => row.key === id))
+      throw Error('Another phone copy uses this document ID.');
+    const draft: PhoneRow = {
+      key: old?.key ?? id,
+      kind: 'sft',
+      state: 'draft',
+      label,
+      input: { id, version, input },
+    };
+    if (old) rows[rows.indexOf(old)] = draft;
+    else rows.push(draft);
+  });
+}
 export async function storeEstimate(
   id: string,
   label: string,
@@ -288,8 +501,25 @@ export async function storeEstimate(
   input: Input,
 ) {
   await access((rows) => {
-    const old = rows.find((item) => item.key === id);
+    const candidates = rows.filter(
+      (item) =>
+        item.key === id ||
+        (item.kind === 'sft' && item.input.id === id && item.state !== 'done'),
+    );
+    if (candidates.length > 1)
+      throw Error(
+        'Several phone copies need review before saving measurements.',
+      );
+    const old = candidates[0];
     if (old) writable(old);
+    if (
+      old?.kind === 'sft' &&
+      old.state !== 'done' &&
+      (old.state !== 'draft' || Number(old.input.version) !== version)
+    )
+      throw Error(
+        'Saved measurements changed or await confirmation. Reopen the current quotation before submitting.',
+      );
     if (old?.kind === 'quote' && !old.remote) {
       delete old.pricingDraft;
       old.estimate = input;
@@ -297,7 +527,7 @@ export async function storeEstimate(
       return;
     }
     const next: PhoneRow = {
-      key: id,
+      key: old?.key ?? id,
       kind: 'sft',
       label,
       input: {

@@ -34,10 +34,12 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
                 module=="sites" && path==listOf("options","props","projects")->listOf("id")
                 module=="sites" && path.size==3 && path.take(2)==listOf("options","props") && path.last() in listOf("reports","checks")->listOf("project_id")
                 module=="payments" && path==listOf("options","props","ledger","payments")->listOf("contract_id")
+                module=="quotations" && path==listOf("options","props","records")->listOf("id","quotationNumber","hasIssued","issuedShared")
                 module=="operations" && path==listOf("options","props","details")->listOf("id")
                 ProjectWorkspaces.id(module)!=null && path==listOf("options","props","details")->listOf("id")
                 LeadWorkspaces.id(module)!=null && path==listOf("options","props","details")->listOf("id")
                 LeadWorkspaces.id(module)!=null && path==listOf("options","props","activities")->listOf("id")
+                QuotationWorkspaces.id(module)!=null && path==listOf("options","props","details")->listOf("id")
                 module=="projects" && path==listOf("options","props","projects")->listOf("id")
                 module in ModuleRuntime.registers && path==listOf("options","props","records")->listOf("id","project_id")
                 else -> return null
@@ -46,19 +48,28 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
                 val row=rows.getJSONObject(i)
                 val entry=JSONObject()
                 for(key in keys)if(!row.isNull(key))entry.put(key,row.optString(key))
+                if(module=="quotations" && path==listOf("options","props","records"))QuotationWorkspaces.index(row)?.let { ids ->
+                    for(key in ids.keys())entry.put(key,ids.get(key))
+                }
                 entry
             })
         }
     }
 
     private var total:Int?=null
+    private var sharingAvailable=false
     private val page=uri.getQueryParameter(if(name=="payments")"payment_page" else "page")?.toIntOrNull()?:1
     private fun param(key:String)=uri.getQueryParameter(key).orEmpty()
+
+    fun prepare(props:JSONObject?) {
+        sharingAvailable=props?.optBoolean("sharingAvailable")==true
+    }
 
     fun select(path:List<String>,index:JSONArray):List<Int> {
         val all=(0 until index.length()).toList()
         fun eq(field:String,value:String)=all.filter { index.getJSONObject(it).optString(field)==value }
         ProjectWorkspaces.id(name)?.let { return eq("id",it) }
+        QuotationWorkspaces.id(name)?.let { return eq("id",it) }
         LeadWorkspaces.id(name)?.let { lead ->
             if(path.last()=="details")return eq("id",lead)
             if(path.last()=="activities") {
@@ -77,6 +88,7 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
                 eq("id",pathParts[2].lowercase()) else all
         }
         val matches=when(name) {
+            "quotations" -> QuotationDirectory.positions(index,uri,sharingAvailable)
             "operations" ->return eq("id",param("project"))
             "sites" ->return eq(if(path.last()=="projects")"id" else "project_id",uri.pathSegments[2])
             "payments" -> {

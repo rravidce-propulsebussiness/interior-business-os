@@ -1134,7 +1134,8 @@ class MainActivity : ComponentActivity() {
                 val current=if(studioLease!=null)QuotationRuntime.PATH else ModuleRuntime.module(page,true)
                 if((moduleLease!=null || studioLease!=null) && trusted(page) && dashboard(page) &&
                     (denied==null || denied==current || denied=="projects" && current?.startsWith(ProjectWorkspaces.PREFIX)==true ||
-                        denied=="leads" && current?.startsWith(LeadWorkspaces.PREFIX)==true)){
+                        denied=="leads" && current?.startsWith(LeadWorkspaces.PREFIX)==true ||
+                        denied=="quotations" && current?.startsWith(QuotationWorkspaces.PREFIX)==true)){
                     web.evaluateJavascript("window.dispatchEvent(new Event('business-access-revoked'))",null)
                 }
             }
@@ -1169,6 +1170,8 @@ class MainActivity : ComponentActivity() {
                     data.optString("version").matches(Regex("[0-9a-f]{64}")) &&
                     (ProjectWorkspaces.id(name)==null || ProjectWorkspaces.permits(data,page,owner)) &&
                     (LeadWorkspaces.id(name)==null || LeadWorkspaces.permits(data,page,owner)) &&
+                    (QuotationWorkspaces.id(name)==null || QuotationWorkspaces.permits(data,page,owner) &&
+                        QuotationWorkspaces.member(app,lease,owner,requireNotNull(QuotationWorkspaces.id(name)),data.getJSONObject("quotationAccess").getString("quotationId"))) &&
                     data.optLong("leaseMs",OfflineGrant.DAY)<=OfflineGrant.duration(if(studio)"quotations" else name,Long.MAX_VALUE) &&
                     OfflineGrant.valid(data.optLong("verified"),data.optLong("leaseMs",OfflineGrant.DAY),System.currentTimeMillis()) &&
                     lease==QuotationRuntime.key(app)

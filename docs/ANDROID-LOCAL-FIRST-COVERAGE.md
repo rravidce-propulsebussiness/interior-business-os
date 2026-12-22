@@ -5,6 +5,12 @@ Review date: 22 December 2026. The inspected remote baseline is PR #748 at
 candidate. A passing workflow does not mean every business operation is local or
 that either production signing channel has passed an installation test.
 
+The latest completed checkpoint in this record is Phase 3 at
+`96d78709f7d30d01eb035284921c12b18c720ef2`, which passed all seven pull-request
+workflows. Its verified additions include shared Leads detail and explicit
+recovery of supported saved editor operations. The newer quotation and contact
+draft changes described below require their own checkpoint results.
+
 The capability matrix in [ANDROID-LOCAL-FIRST.md](ANDROID-LOCAL-FIRST.md) tracks
 viewing, creation, editing, deletion, search, filtering, attachments, calculations,
 permissions, recovery and synchronization. This companion inventory records the
@@ -145,9 +151,31 @@ The new [loader regression suite](../apps/business-app/src/lib/mobile-lead-detai
 and [browser fixture](../apps/android-app/runtime/check-lead-workspace.mjs) cover
 raw scope, current permissions, complete history transfer, 25-plus-6 record
 pagination, explicit local commands, changed-permission resume and revocation.
-The fixture also rejects unexpected HTTP mutations. These additions still await
-their complete checkpoint CI at this review; they do not establish all lead CRUD,
-attachments, deletion or completed native editor recovery.
+The fixture also rejects unexpected HTTP mutations. These cases passed both
+online and offline in the completed Phase 3 checkpoint. They do not establish all
+lead CRUD, attachments, deletion or complete lifecycle behavior.
+
+The actual shared Phone saves UI now supports explicit inspection and recovery of
+eligible editor operations from earlier workspace menus. The
+[recovery planner](../apps/android-app/hybrid/src/main/java/com/propulse/businessos/hybrid/EditorRecovery.kt)
+preserves the complete serialized source row in an immutable encrypted archive;
+existing attachment indexes and chunks are retained. Source retirement, the target
+review copy, recovery ledger and archive references commit together with storage
+version checks. Current owner/company, menu generation, target membership and
+the operation's specific capability are checked before recovery can commit.
+
+Restoration creates a review hold and never schedules delivery. An identical
+operation already present in the target enters that hold too. Uncertain sending
+states remain subject to review. Explicit continuation binds the reviewed handle
+to the current target copy and rechecks its exact record version and capability.
+A stale-version copy may be inspected or restored for comparison when target
+access remains valid, but its conflict hold cannot continue. Unsupported families
+and rows without current authorization remain retained without becoming writable.
+See [RecoveryAccess.kt](../apps/android-app/hybrid/src/main/java/com/propulse/businessos/hybrid/RecoveryAccess.kt),
+[PhoneSync](../apps/business-app/src/app/dashboard/phone-sync.tsx) and the
+[packaged recovery scenario](../apps/android-app/runtime/check-phone-recovery.mjs).
+This is operation recovery for supported families; Phase 3 does not include the
+new unsubmitted quotation-contact restoration flow.
 
 The local database has encrypted documents and indexed rows, but it is not yet a
 fully normalized domain database with every relationship, mutation journal and
@@ -201,12 +229,57 @@ tests, the online/offline shared-project and resume fixtures, and two instrument
 tests at each of three validation-package upgrade steps. The Android build passed
 the Kotlin unit suite, builds/lint and unsigned Original/Stable workspace-38 and
 recovery-39 artifact verification. Its successful Gradle log does not print a
-passing unit-test count. This checkpoint does not include the newer Leads detail
-or explicit editor-recovery additions in the current working tree, and does not establish
-signed production upgrades or physical-device behavior.
+passing unit-test count. That shared-project checkpoint predates the Leads detail
+and explicit editor-recovery additions verified in Phase 3 below. It does not
+establish signed production upgrades or physical-device behavior.
 
-These results precede the current working-tree changes. The final release commit
-must have its own complete results. The two Android workflows now include shared
+### Completed Phase 3 checkpoint
+
+All seven workflows succeeded for the exact commit
+`96d78709f7d30d01eb035284921c12b18c720ef2`:
+
+| Workflow                             | Exact-commit run                                                                                           | Observed result                                                                                                                                                                      |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Foundation checks                    | [51053002708](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51053002708) | 211 Vitest files / 1,548 tests; 42 application browser tests; eight account-recovery browser scenarios; production dependency audit reported no known vulnerabilities.               |
+| Business app typecheck and build     | [51053002739](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51053002739) | App typecheck, focused regressions and production build passed.                                                                                                                      |
+| BOQ cost integrity                   | [51053002784](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51053002784) | Cost-integrity workflow passed.                                                                                                                                                      |
+| WhatsApp calling regression checks   | [51053002699](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51053002699) | Calling unit and synthetic browser regressions passed.                                                                                                                               |
+| WhatsApp broadcast regression checks | [51053003113](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51053003113) | Broadcast regression workflow passed.                                                                                                                                                |
+| Android hybrid check                 | [51053002701](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51053002701) | 35 offline Node tests, five release-selector tests, 34 mobile tests; packaged online/offline scenarios; two instrumentation tests at each of three validation-package upgrade steps. |
+| Android APKs                         | [51053002724](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51053002724) | Kotlin unit suite, debug/release builds and lint, and unsigned Original/Stable workspace-38 and recovery-39 artifact validation passed.                                              |
+
+The packaged browser log explicitly records shared Lead detail, 25-plus-6 activity
+pagination, local header edits and contact/appointment commands, permission refresh
+and revocation with one document, in both network states. It also records the
+actual Phone saves recovery UI's inspection, held restoration, explicit
+generation-bound continuation and absence of automatic delivery in both network
+states. Project navigation/resume/payment-denial, WhatsApp composer and G+1 draft
+scenarios passed in the same run. The full Foundation suite's eight account-recovery
+scenarios are separate from this Android editor-recovery coverage.
+
+The Android job produced unsigned artifact `business-os-unsigned-offline.zip`,
+ID `17545615851`, containing 214,138,228 bytes. Its successful Gradle log includes
+`:hybrid:testDebugUnitTest` but does not print a numeric passing test count. These
+artifacts and validation-package emulator upgrades do not prove a production
+signer upgrade, customer installation or physical-device behavior.
+
+### Next checkpoint scope
+
+Work after Phase 3 includes the shared quotation directory and saved studio,
+complete authorized line transfer, exact saved quotation preview, a reusable
+read-only contract-handoff loader, stricter current quotation edit permissions and
+explicit restoration of unsubmitted contact drafts. Focused local JavaScript
+tests and added native regression cases address fresh permission checks, failed
+reads, pagination, source/target preservation and stale form writes. See the
+[saved-studio tests](../apps/business-app/src/lib/mobile-quotation-studio.test.ts),
+[contract-handoff tests](../apps/business-app/src/lib/contract-handoff.test.ts)
+and [contact-recovery tests](../apps/android-app/hybrid/src/test/java/com/propulse/businessos/hybrid/ContactRecoveryTest.kt).
+They are not included in the seven successful Phase 3 runs above. Their native tests and actual packaged
+quotation/contact workflows still require a new complete checkpoint. Final
+issuance, official document acceptance and unsupported local mutations remain
+separate business and release gates.
+
+The final release commit must have its own complete results. The two Android workflows now include shared
 business-app, package, lockfile and compiler/test configuration changes in their
 path filters; changes to imported views can no longer silently skip those jobs.
 

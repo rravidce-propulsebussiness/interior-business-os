@@ -28,8 +28,10 @@ internal object ModuleRuntime {
     fun enabled(c:Context) = c.resources.getBoolean(R.bool.business_os_local_first)
     fun module(uri:Uri,indexed:Boolean=false):String? {
         if(indexed && DirectoryQuery.accepts(uri))return "leads"
+        if(QuotationDirectory.accepts(uri))return "quotations"
         ProjectWorkspaces.module(uri)?.let { return it }
         LeadWorkspaces.module(uri)?.let { return it }
+        QuotationWorkspaces.module(uri)?.let { return it }
         val path = uri.encodedPath ?: return null
         if(path.startsWith("/dashboard/projects/") && uri.encodedQuery==null){
             val parts=path.split('/')
@@ -59,7 +61,6 @@ internal object ModuleRuntime {
         if (path.startsWith("/dashboard/customers/") && uri.encodedQuery==null &&
             NativeCallUiPolicy.validConnection(path.removePrefix("/dashboard/customers/"))) return "projects"
         if (path=="/dashboard/crm/leads" && uri.encodedQuery in setOf("view=board","view=list")) return "leads"
-        if (path=="/dashboard/quotations" && uri.encodedQuery=="status=shared") return "shared"
         if (path=="/dashboard/finance" && uri.encodedQuery=="tab=gst") return "gst"
         if (path=="/dashboard/finance" && uri.getQueryParameter("tab")=="payments") {
             val names=uri.queryParameterNames
@@ -180,7 +181,7 @@ internal object ModuleRuntime {
         return true
     }
 
-    fun refresh(c:Context,active:()->Boolean) {
+    fun refresh(c:Context,active:()->Boolean,priority:Uri?=null) {
         if (!enabled(c) || !active()) return
         val owner = ChatFiles.scope(c)
         val base = QuotationRuntime.key(c) ?: return
@@ -197,19 +198,18 @@ internal object ModuleRuntime {
             for (j in 0 until children.length()) routes[children.getJSONObject(j).optString("href")]?.let { allowed.add(it) }
         }
         if ("finance" in allowed) allowed.addAll(listOf("expenses","payments","gst"))
-        if ("quotations" in allowed) allowed.add("shared")
         if("operations" in allowed)allowed.addAll(registers)
         if ("projects" in allowed) {
             allowed.add("sites")
             allowed.addAll(registers)
         }
-        fun refreshOne(name:String) {
+        fun refreshOne(name:String,force:Boolean=false) {
             if (!current()) return
             val key = "$base:module:$name"
             try {
                 val prior = LocalWork.header(c,key)
                 val now = System.currentTimeMillis()
-                if (now-prior.optLong("verified") in 0L..120000L) return
+                if (!force && now-prior.optLong("verified") in 0L..120000L) return
                 val version = prior.optString("version").takeIf { hash.matches(it) && prior.optString("module")==name && prior.optString("mobileScope")==owner } ?: ""
                 if (!current()) return
                 val api = NativeCallApi(c,"")
@@ -247,6 +247,7 @@ internal object ModuleRuntime {
                 val accessKey=when {
                     ProjectWorkspaces.id(name)!=null -> "projectAccess"
                     LeadWorkspaces.id(name)!=null -> "leadAccess"
+                    QuotationWorkspaces.id(name)!=null -> "quotationAccess"
                     else -> ""
                 }
                 val accessChanged=accessKey.isNotEmpty() && prior.optJSONObject(accessKey)!=null &&
@@ -279,14 +280,39 @@ internal object ModuleRuntime {
         }
         var projectRows:org.json.JSONArray?=null
         var leadRows:org.json.JSONArray?=null
+        var quotationRows:org.json.JSONArray?=null
+        // Opening a current record should not wait for a large background
+        // cursor to reach it. Refresh its parent membership before its detail.
+        val requested=priority?.let { module(it,true) }
+        val parent=when {
+            requested==null -> null
+            ProjectWorkspaces.id(requested)!=null -> "projects"
+            LeadWorkspaces.id(requested)!=null -> "leads"
+            QuotationWorkspaces.id(requested)!=null -> "quotations"
+            else -> requested
+        }
+        if(parent!=null && parent in allowed && current()) {
+            fun member(name:String)=runCatching {
+                ProjectWorkspaces.id(name)?.let { return@runCatching ProjectWorkspaces.member(c,base,owner,it) }
+                LeadWorkspaces.id(name)?.let { return@runCatching LeadWorkspaces.member(c,base,owner,it) }
+                QuotationWorkspaces.id(name)?.let { return@runCatching QuotationWorkspaces.member(c,base,owner,it) }
+                false
+            }.getOrDefault(false)
+            val detail=requested?.takeIf { it!=parent }
+            refreshOne(parent,detail!=null && !member(detail))
+            if(detail!=null && current() && member(detail)) {
+                refreshOne(detail)
+            }
+        }
         for(name in allowed) {
             if(!current())return
             refreshOne(name)
             if(name=="projects" && current())projectRows=runCatching { reconcileProjects(c,base,owner,::current) }.getOrNull()
             if(name=="leads" && current())leadRows=runCatching { reconcileLeads(c,base,owner,::current) }.getOrNull()
+            if(name=="quotations" && current())quotationRows=runCatching { reconcileQuotations(c,base,owner,::current) }.getOrNull()
         }
         if("projects" in allowed && current())runCatching {
-            val projects=projectRows?:return
+            val projects=projectRows?:return@runCatching
             val cursorKey="$base:project-sync"
             val savedCursor=LocalWork.read(c,cursorKey)
             val cursor=savedCursor.optString("after")
@@ -297,7 +323,7 @@ internal object ModuleRuntime {
             }
         }
         if("leads" in allowed && current())runCatching {
-            val leads=leadRows?:return
+            val leads=leadRows?:return@runCatching
             val cursorKey="$base:lead-sync"
             val savedCursor=LocalWork.read(c,cursorKey)
             for(id in LeadWorkspaces.pending(leads,savedCursor.optString("after"))) {
@@ -306,6 +332,41 @@ internal object ModuleRuntime {
                 if(current())LocalWork.save(c,cursorKey,savedCursor.put("after",id))
             }
         }
+        if("quotations" in allowed && current())runCatching {
+            val rows=quotationRows?:return@runCatching
+            val cursorKey="$base:quotation-sync"
+            val savedCursor=LocalWork.read(c,cursorKey)
+            for(id in QuotationWorkspaces.pending(rows,savedCursor.optString("after"))) {
+                if(!current())return
+                refreshOne(QuotationWorkspaces.PREFIX+id)
+                if(current())LocalWork.save(c,cursorKey,savedCursor.put("after",id))
+            }
+        }
+    }
+
+    private fun reconcileQuotations(c:Context,base:String,owner:String,current:()->Boolean):org.json.JSONArray {
+        val key="$base:module:quotations"
+        val header=LocalWork.header(c,key)
+        val duration=header.optLong("leaseMs",OfflineGrant.DAY)
+        require(header.optString("mobileScope")==owner && hash.matches(header.optString("version")) &&
+            header.optString("module")=="quotations" && header.optBoolean("directoryComplete") &&
+            duration<=OfflineGrant.duration("quotations",Long.MAX_VALUE) && OfflineGrant.valid(header.optLong("verified"),duration,System.currentTimeMillis()))
+        val rows=header.optJSONArray("directoryRevisionIds")?:QuotationWorkspaces.inventory(
+            LocalWork.read(c,key).getJSONObject("options").getJSONObject("props").getJSONArray("records"),false)
+        require(LocalWork.header(c,key).optString("version")==header.getString("version"))
+        val ids=QuotationWorkspaces.pending(rows,"",5000).toSet()
+        val cursorKey="$base:quotation-sync"
+        val cursor=LocalWork.read(c,cursorKey)
+        val previous=cursor.optJSONArray("ids")?:org.json.JSONArray()
+        for(i in 0 until previous.length()) {
+            val id=previous.getString(i)
+            if(NativeCallUiPolicy.validConnection(id) && id !in ids && current()) {
+                try { LocalWork.forget(c,"$base:module:${QuotationWorkspaces.PREFIX}$id") }
+                finally { OfflineGrant.invalidated?.invoke(QuotationWorkspaces.PREFIX+id) }
+            }
+        }
+        if(current())LocalWork.save(c,cursorKey,cursor.put("ids",org.json.JSONArray(ids)))
+        return rows
     }
 
     private fun reconcileLeads(c:Context,base:String,owner:String,current:()->Boolean):org.json.JSONArray {
@@ -397,8 +458,11 @@ internal object ModuleRuntime {
             val verified=header.optLong("verified")
             val lease=header.optLong("leaseMs",OfflineGrant.DAY)
             if(header.optString("version")==cachedVersion && header.optString("module")==name &&
+                (name!="quotations" || header.optBoolean("directoryComplete")) &&
                 (ProjectWorkspaces.id(name)==null || ProjectWorkspaces.permits(header,uri,ChatFiles.scope(c))) &&
                 (LeadWorkspaces.id(name)==null || LeadWorkspaces.permits(header,uri,ChatFiles.scope(c))) &&
+                (QuotationWorkspaces.id(name)==null || QuotationWorkspaces.permits(header,uri,ChatFiles.scope(c)) &&
+                    QuotationWorkspaces.member(c,base,ChatFiles.scope(c),requireNotNull(QuotationWorkspaces.id(name)),header.getJSONObject("quotationAccess").getString("quotationId"))) &&
                 lease<=OfflineGrant.duration(name,Long.MAX_VALUE) &&
                 OfflineGrant.valid(verified,lease,System.currentTimeMillis()) &&
                 header.optString("mobileScope")==ChatFiles.scope(c) && base==QuotationRuntime.key(c))
@@ -422,6 +486,12 @@ internal object ModuleRuntime {
             if(lead.getJSONObject("lead").optString("organization_id")!=ChatFiles.scope(c).substringAfter(':'))return null
             options.put("props",lead)
         }
+        if(QuotationWorkspaces.id(name)!=null) {
+            val studio=QuotationWorkspaces.select(options.getJSONObject("props"),uri)?:return null
+            if(studio.optString("organizationId")!=ChatFiles.scope(c).substringAfter(':') ||
+                !QuotationWorkspaces.member(c,base,ChatFiles.scope(c),studio.getString("revisionId"),studio.getString("quotationId")))return null
+            options.put("props",studio)
+        }
         if(name=="operations")options.put("props",executionPage(options.getJSONObject("props"),uri) ?: return null)
         if(name=="sites")options.put("props",selectSite(options.getJSONObject("props"),uri.pathSegments[2]) ?: return null)
         if (name in registers) options.put("props",registerPage(options.getJSONObject("props"),uri,query.projectedTotal()) ?: return null)
@@ -430,6 +500,11 @@ internal object ModuleRuntime {
             if(customer!=null && !filterProjects(options.getJSONObject("props"),customer)) return null
         }
         if(name=="leads" && !query.leads(options.getJSONObject("props")))return null
+        if(name=="quotations") {
+            val props=QuotationDirectory.select(options.getJSONObject("props"),uri,query.projectedTotal())?:return null
+            if(props.optString("organizationId")!=ChatFiles.scope(c).substringAfter(':'))return null
+            options.put("props",props)
+        }
         if(name=="payments" && !receiptPage(options.getJSONObject("props").getJSONObject("ledger"),uri,query.projectedTotal())) return null
         if (name=="whatsapp") {
             val lines=options.getJSONObject("props").getJSONArray("connections")
@@ -479,11 +554,12 @@ internal object ModuleRuntime {
         val requested=module(uri,true) ?: return null
         val saved=runCatching { read(c,uri,base) }.getOrNull()
         if(saved==null) {
-            if(ProjectWorkspaces.id(requested)==null && LeadWorkspaces.id(requested)==null)return null
+            if(ProjectWorkspaces.id(requested)==null && LeadWorkspaces.id(requested)==null && QuotationWorkspaces.id(requested)==null && requested!="quotations")return null
             // A supported project route without a current grant must not fall
             // through to an older saved HTML page or reveal financial content.
-            val title=if(LeadWorkspaces.id(requested)!=null)"Lead" else "Project"
-            val directory=if(LeadWorkspaces.id(requested)!=null)"crm/leads" else "projects"
+            val quotation=requested=="quotations" || QuotationWorkspaces.id(requested)!=null
+            val title=when { LeadWorkspaces.id(requested)!=null -> "Lead";quotation -> "Quotation";else -> "Project" }
+            val directory=when { LeadWorkspaces.id(requested)!=null -> "crm/leads";quotation -> "quotations";else -> "projects" }
             return QuotationRuntime.response("text/html","""<!doctype html><html><head><meta charset="utf-8">
                 <meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
                 <main><h1>$title access needs verification</h1><p>Reconnect and sync this workspace. Saved drafts remain on this device.</p>

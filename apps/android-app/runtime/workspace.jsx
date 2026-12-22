@@ -11,6 +11,8 @@ import { useState } from 'react';
 import { PackageLibrary } from '@dash/quotations/packages/package-library';
 import { CatalogView } from '@dash/marketplace/catalog-view';
 import { QuotationDirectory } from '@dash/quotations/directory';
+import { QuotationStudioView } from '@dash/quotations/[id]/studio/studio-view';
+import { quotationDirectoryProps } from '@dash/quotations/quotation-directory-projector';
 import '@dash/quotations/studio.css';
 import '@dash/../globals.css';
 import '@dash/dashboard-shared-theme.css';
@@ -90,6 +92,20 @@ function LocalMarketplace({ catalog }) {
     />
   );
 }
+function LocalQuotationDirectory({ data }) {
+  let projected;
+  try {
+    projected = quotationDirectoryProps(data, data.selection);
+  } catch {
+    return (
+      <p role="status">
+        Quotation directory needs a complete sync. Reconnect and refresh this
+        workspace.
+      </p>
+    );
+  }
+  return <QuotationDirectory {...projected} />;
+}
 function Screen({
   data: { module: name, props: p, verified, viewState, shell },
   path,
@@ -107,6 +123,18 @@ function Screen({
     );
   }
   if (name.startsWith('lead-workspaces:')) return <LeadDetailView {...p} />;
+  if (name.startsWith('quotation-workspaces:'))
+    return (
+      <div className="qs-layout qs-unified-workspace">
+        <main className="qs-main" tabIndex={-1}>
+          <QuotationStudioView
+            data={p}
+            query={Object.fromEntries(new URL(url).searchParams)}
+            localPreviewOnly
+          />
+        </main>
+      </div>
+    );
   switch (name) {
     case 'operations':
       return <ExecutionView {...p} />;
@@ -148,7 +176,7 @@ function Screen({
             {name === 'packages' ? (
               <PackageLibrary {...p} canManage={false} />
             ) : (
-              <QuotationDirectory {...p} />
+              <LocalQuotationDirectory data={p} />
             )}
           </main>
         </div>
@@ -491,26 +519,37 @@ if (bridge && initial.module !== 'whatsapp') {
     const form = event.target;
     if (
       event.defaultPrevented ||
-      !form.matches(
-        'form.fw-payment-filter,form.crm-filters,form.ops-picker,form.ops-project-search',
-      ) ||
+      !(form instanceof HTMLFormElement) ||
       form.method !== 'get'
     )
       return;
     const url = new URL(form.action);
+    const quotation =
+      form.matches('form.qs-quotes-filters') ||
+      (form.matches('form.owner-search') &&
+        url.pathname === '/dashboard/quotations');
+    if (
+      !quotation &&
+      !form.matches(
+        'form.fw-payment-filter,form.crm-filters,form.ops-picker,form.ops-project-search',
+      )
+    )
+      return;
     if (
       url.origin !== location.origin ||
       url.pathname !==
-        (form.matches('form.crm-filters')
-          ? '/dashboard/crm/leads'
-          : form.matches('.ops-picker,.ops-project-search')
-            ? '/dashboard/operations'
-            : '/dashboard/finance')
+        (quotation
+          ? '/dashboard/quotations'
+          : form.matches('form.crm-filters')
+            ? '/dashboard/crm/leads'
+            : form.matches('.ops-picker,.ops-project-search')
+              ? '/dashboard/operations'
+              : '/dashboard/finance')
     )
       return;
     event.preventDefault();
     const params = new URLSearchParams(new FormData(form));
-    if (form.matches('form.crm-filters'))
+    if (quotation || form.matches('form.crm-filters'))
       for (const [key, value] of [...params]) if (!value) params.delete(key);
     url.search = params.toString();
     navigate(url.href, false);

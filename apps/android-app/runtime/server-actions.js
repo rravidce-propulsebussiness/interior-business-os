@@ -29,6 +29,8 @@ export {
   unavailable as saveConstructionRate,
   unavailable as saveCustomPackageSettings,
   unavailable as quotationCommand,
+  unavailable as applyIndustryQuotationPackage,
+  unavailable as addInteriorStudioLine,
   unavailable as markQuotationFinal,
   unavailable as authorizeWhatsAppPdfAttachment,
   unavailable as bulkUpdateLeads,

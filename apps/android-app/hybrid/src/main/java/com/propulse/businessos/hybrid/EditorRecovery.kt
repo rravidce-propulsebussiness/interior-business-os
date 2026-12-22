@@ -35,16 +35,16 @@ internal object EditorRecovery {
         is String -> JSONObject.quote(value)
         else -> value.toString()
     }
-    private fun ledgerKey(owner:String)="editor:$owner:recovery"
-    private fun store(owner:String,menu:String)="editor:$owner:$menu"
-    private fun current(c:Context,owner:String,menu:String)=owner==ChatFiles.scope(c) &&
+    fun ledgerKey(owner:String)="editor:$owner:recovery"
+    fun store(owner:String,menu:String)="editor:$owner:$menu"
+    fun current(c:Context,owner:String,menu:String)=owner==ChatFiles.scope(c) &&
         QuotationRuntime.key(c)==store(owner,menu)+":quotation-options"
-    private fun ledger(owner:String,value:JSONObject):JSONObject {
+    fun ledger(owner:String,value:JSONObject):JSONObject {
         if(value.length()==0)return JSONObject().put("format",1).put("owner",owner).put("entries",JSONObject())
         require(value.getInt("format")==1 && value.getString("owner")==owner && value.getJSONObject("entries").length()<=1000)
         return value
     }
-    private fun menus(c:Context,owner:String):List<String> {
+    fun menus(c:Context,owner:String):List<String> {
         val history=LocalWork.read(c,"editor:$owner:menu-history")
         if(history.length()==0)return emptyList()
         require(history.getInt("format")==1 && history.getString("owner")==owner)

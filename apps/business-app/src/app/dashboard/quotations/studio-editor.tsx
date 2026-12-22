@@ -52,6 +52,7 @@ export function QuotationStudioEditor({
   lines,
   total,
   previewHtml,
+  localPreviewOnly = false,
   constructionEditor,
   interiorEditor,
   termsEditor,
@@ -71,6 +72,7 @@ export function QuotationStudioEditor({
   lines: QuotationLine[];
   total: string;
   previewHtml?: string | undefined;
+  localPreviewOnly?: boolean;
   constructionEditor: ReactNode;
   interiorEditor: ReactNode;
   termsEditor: ReactNode;
@@ -198,18 +200,25 @@ export function QuotationStudioEditor({
                 ▤ PDF Preview <span className="qs-badge">A4 · Portrait</span>
               </span>
             </div>
-            <iframe
-              className="qs-preview-frame"
-              title="Live customer quotation PDF preview"
-              srcDoc={previewHtml}
-              src={
-                previewHtml
-                  ? undefined
-                  : url + '/preview?version=' + revisionVersion
-              }
-              sandbox=""
-              loading="lazy"
-            />
+            {localPreviewOnly && !previewHtml ? (
+              <p role="status" className="qs-info-box">
+                Saved customer preview is unavailable. Reconnect and refresh
+                this quotation.
+              </p>
+            ) : (
+              <iframe
+                className="qs-preview-frame"
+                title="Live customer quotation PDF preview"
+                srcDoc={previewHtml}
+                src={
+                  previewHtml
+                    ? undefined
+                    : url + '/preview?version=' + revisionVersion
+                }
+                sandbox=""
+                loading="lazy"
+              />
+            )}
             <div className="qs-info-box" style={{ marginTop: 10 }}>
               <strong>{header.branding.name || industryName}</strong> ·{' '}
               {quoteNumber}
