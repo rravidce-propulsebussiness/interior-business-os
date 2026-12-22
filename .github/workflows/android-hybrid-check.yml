@@ -85,15 +85,25 @@ jobs:
           python3 checks/test_workspace_release.py
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          adb start-server
+          df -h "$RUNNER_TEMP"
+          "$ANDROID_HOME/emulator/emulator" -accel-check
           echo no | avdmanager create avd -n workspace -k 'system-images;android-34;default;x86_64'
-          "$ANDROID_HOME/emulator/emulator" -avd workspace -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd workspace -no-window -no-audio -no-boot-anim -no-snapshot -gpu off -memory 2048 -cores 2 -partition-size 2048 -no-metrics > "$RUNNER_TEMP/emulator.log" 2>&1 &
           emulator_pid=$!
-          trap 'kill "$emulator_pid" || true' EXIT
+          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
+          trap 'tail -100 "$RUNNER_TEMP/emulator.log"; adb devices' ERR
+          for attempt in {1..120}; do
+            kill -0 "$emulator_pid"
+            if [[ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; then break; fi
+            sleep 2
+          done
+          [[ "$(timeout 10 adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]
           fixture=$(cat /proc/sys/kernel/random/uuid)
           for code in 37 38 39; do
             gradle -PbusinessOsCompileOnly=true -PbusinessOsOrigin=https://workspace.invalid -PbusinessOsVersionCode="$code" :hybrid:assembleDebug :hybrid:assembleDebugAndroidTest
-            timeout 180 adb wait-for-device
-            timeout 180 bash -c 'until [[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]; do sleep 2; done'
             adb install -r hybrid/build/outputs/apk/debug/hybrid-debug.apk
             adb install -r hybrid/build/outputs/apk/androidTest/debug/hybrid-debug-androidTest.apk
             phase=verify
