@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createOwnerProvisioningDatabase } from '@business-os/database/server';
 import { z } from 'zod';
 import {
@@ -211,8 +211,30 @@ export async function POST(request: Request) {
       }
       if (!info.data || info.data.public)
         return reply('Private storage unavailable.', 503);
+      // Bind a retry to the same authorized call, account and exact audio.
+      // Older clients keep a random name for each independent upload.
+      const part = request.headers.get('X-Voice-Part');
+      let identifier: string = randomUUID();
+      if (part && announced) {
+        if (!z.uuid().safeParse(part).success)
+          return reply('Invalid recording part.', 400);
+        const id = createHash('sha256')
+          .update(
+            JSON.stringify([userId, request.headers.get('X-Voice-Call'), part]),
+          )
+          .update(bytes)
+          .digest('hex')
+          .slice(0, 32);
+        identifier = [
+          id.slice(0, 8),
+          id.slice(8, 12),
+          id.slice(12, 16),
+          id.slice(16, 20),
+          id.slice(20),
+        ].join('-');
+      }
       const key =
-        team.path + source + '-' + number.slice(-4) + '-' + randomUUID();
+        team.path + source + '-' + number.slice(-4) + '-' + identifier;
       const result = await db.storage.from(bucket).upload(key, bytes, {
         contentType,
         upsert: false,
@@ -226,6 +248,15 @@ export async function POST(request: Request) {
           call: request.headers.get('X-Voice-Call') ?? '',
         },
       });
+      if (result.error && part && announced) {
+        const existing = await db.storage.from(bucket).download(key);
+        if (
+          !existing.error &&
+          existing.data?.size === bytes.length &&
+          Buffer.from(await existing.data.arrayBuffer()).equals(bytes)
+        )
+          return reply('Recording saved.', 201);
+      }
       return result.error
         ? reply('Could not save recording.', 503)
         : reply('Recording saved.', 201);

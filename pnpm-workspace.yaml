@@ -4,6 +4,11 @@ packages:
 
 overrides:
   source-map-js: 1.2.2
+  'semver@>=6 <6.3.2': 6.3.2
+  'semver@>=7 <7.8.6': 7.8.6
+  'cross-spawn@>=7 <7.1.1': 7.1.1
+  'minimatch@>=10 <11.0.21': 11.0.21
+  'vite@>=8 <8.3.7': 8.3.7
 
 onlyBuiltDependencies:
   - esbuild
