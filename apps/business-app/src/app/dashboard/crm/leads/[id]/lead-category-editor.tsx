@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { LeadCategory } from '../lead-category';
 import { classifyLead } from './lead-category-actions';
 
@@ -17,6 +17,7 @@ export function LeadCategoryEditor({
   categories: LeadCategory[];
 }) {
   const router = useRouter();
+  const categoryId = useId();
   const [category, setCategory] = useState<LeadCategory>(currentCategory);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -41,10 +42,10 @@ export function LeadCategoryEditor({
         }
       }}
     >
-      <label htmlFor="crm-lead-category">Service category</label>
+      <label htmlFor={categoryId}>Service category</label>
       <div className="crm-lead-category-controls">
         <select
-          id="crm-lead-category"
+          id={categoryId}
           value={category ?? ''}
           onChange={(event) => {
             setCategory(

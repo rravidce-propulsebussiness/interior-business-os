@@ -220,10 +220,20 @@ test('Leads listing has one preview drawer and keeps canonical history, without 
   assert.doesNotMatch(leads, /Open full lead notes and history/);
   assert.doesNotMatch(leads, /crm-detail-pane/);
   assert.doesNotMatch(leads, /crm-detail-editor/);
-  const detail = readFileSync(
+  const detailPage = readFileSync(
     fileURLToPath(new URL('[id]/page.tsx', root)),
     'utf8',
   );
+  const detail = readFileSync(
+    fileURLToPath(new URL('lead-detail-view.tsx', root)),
+    'utf8',
+  );
+  // The hosted page delegates to the same detail view mounted on the phone.
+  assert.match(
+    detailPage,
+    /import \{ LeadDetailView \} from '\.\.\/lead-detail-view'/,
+  );
+  assert.match(detailPage, /<LeadDetailView\s+\{\.\.\.data\.props\}\s*\/>/);
   // Lead detail remains a focused history view. Follow-ups, priority,
   // call logging and quote previews are accessible from the listing.
   assert.match(detail, /<LeadHistoryTimeline/);
@@ -619,7 +629,7 @@ test('Follow-ups and Visits are handled inside Leads and legacy links redirect',
     'utf8',
   );
   const detail = readFileSync(
-    fileURLToPath(new URL('[id]/page.tsx', root)),
+    fileURLToPath(new URL('lead-detail-view.tsx', root)),
     'utf8',
   );
   const followups = readFileSync(
