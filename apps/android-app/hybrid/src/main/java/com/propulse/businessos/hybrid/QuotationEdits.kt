@@ -7,6 +7,23 @@ import org.json.JSONObject
 
 /** Keep readable stale values separate from permission to write a new edit. */
 internal object QuotationEdits {
+    private fun acknowledged(old:JSONObject,next:JSONObject):Boolean=runCatching {
+        val input=old.getJSONObject("input")
+        val saved=next.getJSONObject("input")
+        val id=input.getString("id")
+        require(old.optString("kind")=="sft" && next.optString("kind")=="sft" &&
+            old.optString("state")=="sending" && next.optString("state")=="done" &&
+            NativeCallUiPolicy.validConnection(id) && saved.optString("id")==id && next.optString("remote")==id &&
+            input.opt("version").let {it is Int || it is Long} && saved.opt("version").let {it is Int || it is Long} &&
+            input.getLong("version")>0 && input.getLong("version")<Long.MAX_VALUE && saved.getLong("version")==input.getLong("version")+1 &&
+            saved.keys().asSequence().toSet()==setOf("id","version") && !old.has("file") && !next.has("file") &&
+            !old.has("recovery") && !next.has("recovery"))
+        fun identity(row:JSONObject)=JSONObject(row.toString()).apply {
+            for(name in listOf("state","input","remote","claim","error"))remove(name)
+        }
+        EditorRecovery.fingerprint(identity(old))==EditorRecovery.fingerprint(identity(next))
+    }.getOrDefault(false)
+
     fun allowed(header:JSONObject,owner:String,id:String,version:Long,now:Long,price:Boolean,exact:Boolean=true):Boolean {
         if(!NativeCallUiPolicy.validConnection(id) || version<=0 ||
             !QuotationWorkspaces.permits(header,Uri.parse("/dashboard/quotations/$id/studio"),owner))return false
@@ -35,6 +52,14 @@ internal object QuotationEdits {
             if(row.optString("kind")!="sft")continue
             val old=existing[row.getString("key")]
             if(old!=null && EditorRecovery.fingerprint(old)==EditorRecovery.fingerprint(row))continue
+            if(old?.optString("state")=="sending" && row.optString("state")=="done") {
+                require(acknowledged(old,row)) { "Quotation acknowledgement does not match the sending measurements." }
+                continue
+            }
+            if(row.optString("state")=="sending" || old?.optString("state")=="sending")
+                require(old!=null && EditorRecovery.fingerprint(old.optJSONObject("input"))==EditorRecovery.fingerprint(row.optJSONObject("input"))) {
+                    "Sending measurements cannot be replaced. Keep the original phone copy for review."
+                }
             val input=row.getJSONObject("input")
             require(input.opt("version") is Int || input.opt("version") is Long)
             require(authorize(input.getString("id"),input.getLong("version"))) {

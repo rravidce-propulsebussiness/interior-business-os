@@ -98,4 +98,37 @@ class QuotationWorkspacesTest {
         changed.getJSONObject("input").put("version","3")
         assertThrows(IllegalArgumentException::class.java) {QuotationEdits.validateChanges(prior,JSONArray().put(changed)) {_,_->true}}
     }
+
+    @Test fun confirmedMeasurementAcknowledgementDoesNotNeedAnAlreadyRefreshedGrant() {
+        val sending=JSONObject().put("key",root).put("kind","sft").put("state","sending").put("label","Original measurements")
+            .put("input",JSONObject().put("id",id).put("version",3).put("input",JSONObject().put("area","100")))
+        val done=JSONObject(sending.toString()).put("state","done").put("remote",id)
+            .put("input",JSONObject().put("id",id).put("version",4))
+        val prior=JSONArray().put(sending)
+        QuotationEdits.validateChanges(prior,JSONArray().put(done)) {_,_->error("Acknowledgement is not a new measurement write")}
+        for(change in listOf<(JSONObject)->Unit>(
+            {it.getJSONObject("input").put("id",root)},
+            {it.getJSONObject("input").put("version",3)},
+            {it.getJSONObject("input").put("version",5)},
+            {it.getJSONObject("input").put("version","4")},
+            {it.put("remote",root)},
+            {it.put("label","Unrelated replacement")}
+        )) {
+            val invalid=JSONObject(done.toString());change(invalid)
+            assertThrows(IllegalArgumentException::class.java) {QuotationEdits.validateChanges(prior,JSONArray().put(invalid)) {_,_->true}}
+        }
+        val pending=JSONObject(sending.toString()).put("state","pending")
+        assertThrows(IllegalArgumentException::class.java) {QuotationEdits.validateChanges(JSONArray().put(pending),JSONArray().put(done)) {_,_->false}}
+    }
+
+    @Test fun claimingOrReviewingMeasurementsCannotReplaceTheSendingPayload() {
+        val pending=JSONObject().put("key",root).put("kind","sft").put("state","pending")
+            .put("input",JSONObject().put("id",id).put("version",3).put("input",JSONObject().put("area","100")))
+        val sending=JSONObject(pending.toString()).put("state","sending")
+        QuotationEdits.validateChanges(JSONArray().put(pending),JSONArray().put(sending)) {target,version->target==id && version==3L}
+        val replaced=JSONObject(sending.toString()).apply {getJSONObject("input").getJSONObject("input").put("area","999")}
+        assertThrows(IllegalArgumentException::class.java) {QuotationEdits.validateChanges(JSONArray().put(pending),JSONArray().put(replaced)) {_,_->true}}
+        replaced.put("state","review")
+        assertThrows(IllegalArgumentException::class.java) {QuotationEdits.validateChanges(JSONArray().put(sending),JSONArray().put(replaced)) {_,_->true}}
+    }
 }
