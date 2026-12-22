@@ -683,6 +683,13 @@ try {
       dir,
       shell: data[base].shell,
     });
+    await checkProjectGateWorkspace({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+      nextEntries: true,
+    });
     await checkLeadWorkspace({
       context,
       offline,

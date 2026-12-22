@@ -28,6 +28,13 @@ export const newProjectGateForm = (): ProjectGateForm => ({
   notes: '',
 });
 
+/** Raw-save acknowledgements can narrow delivery admission. Only an explicit
+ * reviewed open or next-entry acknowledgement may establish it anew. */
+export const retainProjectGateSubmitHold = (
+  previous: boolean,
+  admitted: boolean,
+) => previous === true && admitted === true;
+
 export function decodeProjectGateForm(value: unknown): ProjectGateForm {
   const parsed = formSchema.safeParse(value);
   if (!parsed.success)
@@ -98,6 +105,7 @@ export function projectGateSelection({
 }
 
 export type ProjectGateReview = {
+  draftId: string | null;
   scope: string;
   projectId: string;
   organizationId: string;
@@ -109,9 +117,13 @@ export type ProjectGateReview = {
   held: boolean;
   view: {
     projectId: string;
+    draftId: string | null;
     status: 'draft' | 'pending' | 'sending' | 'review' | 'done';
     conflict: boolean;
     canStartAnother: boolean;
+    canSaveDraft: boolean;
+    canSubmit: boolean;
+    canWriteNext: boolean;
   };
 };
 
@@ -146,6 +158,7 @@ export function canReviewProjectGate(
     (entry.scope !== selection?.scope ||
       entry.held ||
       entry.view.conflict ||
+      !entry.view.canSubmit ||
       entry.view.status !== 'draft')
   );
 }
@@ -177,8 +190,30 @@ export function canStartAnotherProjectGate(
     selection?.submit &&
     entry.scope === selection.scope &&
     entry.acknowledged === formKey &&
+    z.uuid().safeParse(entry.draftId).success &&
+    entry.draftId === entry.view.draftId &&
     entry.view.status === 'done' &&
     !entry.view.conflict &&
     entry.view.canStartAnother === true,
+  );
+}
+
+/** A new entry is a separate capture. It never acknowledges or replays the
+ * immutable submitted copy that remains available in the saved-entry list. */
+export function canWriteNextProjectGate(
+  entry: ProjectGateReview | null,
+  selection: ProjectGateSelection | null,
+  formKey: string,
+): boolean {
+  return Boolean(
+    durableGateCopy(entry, selection, formKey) &&
+    selection?.submit &&
+    entry.scope === selection.scope &&
+    entry.acknowledged === formKey &&
+    z.uuid().safeParse(entry.draftId).success &&
+    entry.draftId === entry.view.draftId &&
+    ['pending', 'sending', 'review', 'done'].includes(entry.view.status) &&
+    !entry.view.conflict &&
+    entry.view.canWriteNext === true,
   );
 }

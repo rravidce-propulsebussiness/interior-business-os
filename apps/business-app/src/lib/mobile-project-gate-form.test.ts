@@ -3,9 +3,11 @@ import {
   canReviewProjectGate,
   canReviewUnopenedProjectGate,
   canStartAnotherProjectGate,
+  canWriteNextProjectGate,
   decodeProjectGateForm,
   newProjectGateForm,
   projectGateSelection,
+  retainProjectGateSubmitHold,
   validateProjectGateSubmission,
   type ProjectGateReview,
 } from '../app/dashboard/projects/project-gate-draft-model';
@@ -25,8 +27,10 @@ const form = {
   notes: '  Keep the exact note\n  ',
 };
 const key = JSON.stringify(form);
+const draftId = '33333333-3333-4333-8333-333333333333';
 function review(change: Partial<ProjectGateReview> = {}): ProjectGateReview {
   return {
+    draftId,
     scope: selection.scope,
     projectId,
     organizationId,
@@ -36,7 +40,16 @@ function review(change: Partial<ProjectGateReview> = {}): ProjectGateReview {
     busy: false,
     pendingWrites: 0,
     held: true,
-    view: { projectId, status: 'done', conflict: false, canStartAnother: true },
+    view: {
+      projectId,
+      draftId,
+      status: 'done',
+      conflict: false,
+      canStartAnother: true,
+      canSaveDraft: false,
+      canSubmit: false,
+      canWriteNext: true,
+    },
     ...change,
   };
 }
@@ -161,6 +174,62 @@ describe('fixed gate raw form and independent admission', () => {
     expect(
       projectGateSelection({ projectId, organizationId: 'fixture', access }),
     ).toBeNull();
+  });
+});
+
+describe('independent gate capture and explicit next-entry admission', () => {
+  it.each(['pending', 'sending', 'review', 'done'] as const)(
+    'can capture a new entry from a durable %s source only under its explicit native capability',
+    (status) => {
+      const entry = review();
+      entry.view.status = status;
+      expect(canWriteNextProjectGate(entry, selection, key)).toBe(true);
+      expect(canStartAnotherProjectGate(entry, selection, key)).toBe(
+        status === 'done',
+      );
+    },
+  );
+  it.each([false, undefined, 'true'])(
+    'does not infer next-entry permission from status when the capability is %s',
+    (flag) => {
+      const entry = review();
+      entry.view.canWriteNext = flag as boolean;
+      expect(canWriteNextProjectGate(entry, selection, key)).toBe(false);
+    },
+  );
+  it.each([
+    { failed: true },
+    { busy: true },
+    { pendingWrites: 1 },
+    { acknowledged: 'unsaved tail' },
+    { scope: 'old scope' },
+    { draftId: organizationId },
+    { draftId: null },
+  ])('keeps the current copy on an unsafe next-entry boundary %#', (change) => {
+    expect(canWriteNextProjectGate(review(change), selection, key)).toBe(false);
+  });
+  it('never parks or submits an unsent draft through the next-entry action', () => {
+    const entry = review();
+    entry.view.status = 'draft';
+    entry.view.canSaveDraft = true;
+    entry.view.canSubmit = false;
+    entry.held = false;
+    expect(canWriteNextProjectGate(entry, selection, key)).toBe(false);
+    expect(canReviewProjectGate(entry, selection, key)).toBe(true);
+    entry.acknowledged = 'older raw';
+    expect(canReviewProjectGate(entry, selection, key)).toBe(false);
+  });
+  it('does not clear raw save eligibility or silently renew a held submit after another receipt', () => {
+    const entry = review();
+    entry.view.status = 'draft';
+    entry.held = false;
+    entry.view.canSaveDraft = true;
+    entry.view.canSubmit = false;
+    expect(retainProjectGateSubmitHold(entry.view.canSubmit, true)).toBe(false);
+    expect(entry.view.canSaveDraft).toBe(true);
+    expect(retainProjectGateSubmitHold(true, false)).toBe(false);
+    expect(retainProjectGateSubmitHold(true, true)).toBe(true);
+    expect(canReviewProjectGate(entry, selection, key)).toBe(true);
   });
 });
 

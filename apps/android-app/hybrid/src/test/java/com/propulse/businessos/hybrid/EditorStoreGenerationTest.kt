@@ -31,7 +31,7 @@ class EditorStoreGenerationTest {
         val initial=linkedMapOf(storage to JSONObject().put("raw","Original entry"),queue to JSONObject().put("rows",JSONArray()),archive to JSONObject().put("raw","Acknowledged earlier entry"))
         assertTrue(db.editorTransaction(initial.keys.associateWith {""},initial,::legacy,{true}){_,bytes->bytes})
         val observed=initial.keys+setOf(proposed,lineage);val before=observed.associateWith {snapshot(it).stamp}
-        val commands=listOf("save","submit","startAnother").map {JSONObject().put("projectGateDraft",JSONObject().put("action",it).put("projectId",project))}+
+        val commands=listOf("save","submit","startAnother","writeNext").map {JSONObject().put("projectGateDraft",JSONObject().put("action",it).put("projectId",project))}+
             listOf("claim","resolve","prepareReceipt","reconcile").map {JSONObject().put("projectGateCommand",JSONObject().put("action",it).put("key",UUID.randomUUID().toString()))}
         val page=Uri.parse("/dashboard/projects/$project/labour")
         try {

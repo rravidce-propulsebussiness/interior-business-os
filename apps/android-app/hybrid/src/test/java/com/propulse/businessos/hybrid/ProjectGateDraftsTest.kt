@@ -116,7 +116,7 @@ class ProjectGateDraftsTest {
     }
     @Test fun onlyCanonicalLabourRouteMayOpenSubmitOrRestartWhilePinnedRawSaveCanFinishAfterNavigation() {
         val path="/dashboard/projects/$project/labour"
-        for(action in listOf("read","submit","startAnother","history")) {
+        for(action in listOf("read","submit","startAnother","writeNext","history")) {
             assertTrue(ProjectGateDrafts.route(Uri.parse(path),project,action))
             for(bad in listOf("$path?","$path?id=$project","$path/",path.replace("labour","%6cabour"),"/dashboard/projects/$other/labour","/dashboard"))
                 assertFalse(ProjectGateDrafts.route(Uri.parse(bad),project,action))
@@ -154,7 +154,8 @@ class ProjectGateDraftsTest {
     }
     @Test fun onlyAnAuthorizedDurableFirstClaimEnablesReceiptLookup() {
         val value=pending();val denied=ProjectGateDrafts.claim(value.data,value.queue,operation,claim,false)
-        assertFalse(denied.claimed);assertEquals("review",denied.row.getString("state"));assertFalse(ProjectGateDrafts.receiptReady(denied.row))
+        assertFalse(denied.claimed);assertEquals("pending",denied.row.getString("state"));assertFalse(ProjectGateDrafts.receiptReady(denied.row))
+        assertEquals(value.data.toString(),denied.data.toString());assertEquals(value.queue.toString(),denied.queue.toString())
         assertFalse(denied.data.getJSONObject("slot").getJSONObject("submission").has("receiptVersion"))
         assertThrows(IllegalArgumentException::class.java) {proof(denied.data,denied.queue)}
         val claimed=sending();assertTrue(claimed.claimed);assertTrue(ProjectGateDrafts.receiptReady(claimed.row))

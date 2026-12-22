@@ -99,7 +99,7 @@ function device() {
         input.operationCommand ||
         input.projectScheduleCommand ||
         input.projectGateCommand ||
-        ['save', 'submit', 'startAnother'].includes(
+        ['save', 'submit', 'startAnother', 'writeNext'].includes(
           input.projectGateDraft?.action,
         ) ||
         ['save', 'submit', 'start', 'startFresh'].includes(
@@ -3809,12 +3809,16 @@ function gateReply(
   return {
     supported: true,
     projectId,
+    draftId: extra.values ? projectId : null,
     token: 'gate-token',
     values: null,
     status: 'draft',
     conflict: false,
     message: '',
     canStartAnother: false,
+    canSaveDraft: (extra.status ?? 'draft') === 'draft',
+    canSubmit: (extra.status ?? 'draft') === 'draft',
+    canWriteNext: (extra.status ?? 'draft') !== 'draft',
     ...extra,
   };
 }
@@ -4020,6 +4024,7 @@ describe('independent retained project gate entries', () => {
         if (restarts.length === 1) throw Error('Restart acknowledgement lost');
         return gateReply(gateProject, {
           token: 'next-entry',
+          draftId: gateEntry,
           values: gateValues('', ''),
         });
       }
@@ -4067,6 +4072,7 @@ describe('independent retained project gate entries', () => {
       command.action === 'startAnother'
         ? gateReply(gateProject, {
             token: 'new',
+            draftId: gateEntry,
             values: gateValues('Unexpected replacement', ''),
           })
         : gateReply(gateProject, {
@@ -4373,5 +4379,325 @@ describe('independent retained project gate entries', () => {
     } finally {
       now.mockRestore();
     }
+  });
+});
+
+describe('repeated offline gate entry sessions', () => {
+  it('distinguishes explicit initial admission from old missing capability and pins the first allocated draft ID', async () => {
+    const d = device();
+    d.projectGateDraft.mockImplementation((command) =>
+      gateReply(
+        gateProject,
+        command.action === 'save'
+          ? { token: 'saved', draftId: gateEntry, values: command.values }
+          : {},
+      ),
+    );
+    const session = await openProjectGateDraft(gateProject);
+    expect(session.view.draftId).toBeNull();
+    expect(session.view.canSaveDraft).toBe(true);
+    expect(session.view.canSubmit).toBe(true);
+    await expect(session.submit()).rejects.toThrow('current admission');
+    await session.save(gateValues('First entry'));
+    expect(session.view.draftId).toBe(gateEntry);
+    expect(session.view.canSubmit).toBe(true);
+    d.projectGateDraft.mockReturnValue(
+      gateReply(gateProject, {
+        token: 'wrong-source',
+        draftId: gateProject,
+        values: gateValues('Overwrite'),
+      }),
+    );
+    await expect(session.save(gateValues('Overwrite'))).rejects.toThrow(
+      'not confirmed',
+    );
+    expect(session.view.draftId).toBe(gateEntry);
+    expect(session.view.values).toEqual(gateValues('First entry'));
+    const old = device();
+    old.projectGateDraft.mockReturnValue(
+      gateReply(gateProject, {
+        draftId: undefined,
+        canSaveDraft: undefined,
+        canSubmit: undefined,
+        canWriteNext: undefined,
+      }),
+    );
+    const unsupported = await openProjectGateDraft(gateProject);
+    expect(unsupported.view.canSaveDraft).toBe(false);
+    expect(unsupported.view.canSubmit).toBe(false);
+    await expect(
+      unsupported.save(gateValues('No compatibility overwrite')),
+    ).rejects.toThrow('current admission');
+    expect(old.projectGateDraft.mock.calls).toHaveLength(1);
+  });
+  it('keeps raw capture independent of a delivery hold but does not silently renew Submit on later save or history replies', async () => {
+    const d = device();
+    let readable = false;
+    let current = gateValues('Draft B');
+    d.projectGateDraft.mockImplementation((command) => {
+      if (command.action === 'save')
+        current = command.values as ReturnType<typeof gateValues>;
+      return gateReply(gateProject, {
+        values: command.action === 'history' ? null : current,
+        token: command.action === 'save' ? 'new-raw-token' : 'read-token',
+        draftId: gateEntry,
+        canSaveDraft: true,
+        canSubmit: command.action === 'read' ? readable : true,
+        ...(command.action === 'history'
+          ? { history: { items: [], next: null } }
+          : {}),
+      });
+    });
+    const held = await openProjectGateDraft(gateProject);
+    expect(held.view.canSaveDraft).toBe(true);
+    expect(held.view.canSubmit).toBe(false);
+    await held.save(gateValues('B captured during uncertainty'));
+    await held.history();
+    expect(held.view.values).toEqual(
+      gateValues('B captured during uncertainty'),
+    );
+    expect(held.view.canSubmit).toBe(false);
+    await expect(held.submit()).rejects.toThrow('current admission');
+    expect(
+      d.projectGateDraft.mock.calls.some(
+        ([command]) => command.action === 'submit',
+      ),
+    ).toBe(false);
+    readable = true;
+    const reviewed = await openProjectGateDraft(gateProject);
+    expect(reviewed.view.canSubmit).toBe(true);
+    expect(reviewed.view.draftId).toBe(gateEntry);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+  it('retries one explicit next request after lost acknowledgement without changing token or UUID during history inspection', async () => {
+    const d = device();
+    const calls: Record<string, unknown>[] = [];
+    const old = gateValues('Queued original A');
+    d.projectGateDraft.mockImplementation((command) => {
+      if (command.action === 'writeNext') {
+        calls.push(command);
+        if (calls.length === 1) throw Error('Next acknowledgement lost');
+        return gateReply(gateProject, {
+          token: 'next-token',
+          draftId: gateEntry,
+          values: gateValues('', ''),
+          canSubmit: false,
+        });
+      }
+      if (command.action === 'history')
+        return gateReply(gateProject, {
+          token: 'inspection-only',
+          draftId: gateEntry,
+          history: {
+            items: [
+              {
+                id: gateRow().key,
+                status: 'pending',
+                values: old,
+                submissionId: gateRow().key,
+              },
+            ],
+            next: null,
+          },
+        });
+      return gateReply(gateProject, {
+        status: 'pending',
+        values: old,
+        canWriteNext: true,
+      });
+    });
+    const session = await openProjectGateDraft(gateProject);
+    await expect(session.writeNext()).rejects.toThrow('acknowledgement lost');
+    expect(session.view.values).toEqual(old);
+    expect(session.view.status).toBe('pending');
+    await session.history();
+    await session.writeNext();
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.next).toBe(calls[1]?.next);
+    expect(calls[0]?.token).toBe('gate-token');
+    expect(calls[1]?.token).toBe('gate-token');
+    expect(calls[0]).not.toHaveProperty('values');
+    expect(session.view.values).toEqual(gateValues('', ''));
+    expect(session.view.draftId).toBe(gateEntry);
+    expect(session.view.canSaveDraft).toBe(true);
+    expect(session.view.canSubmit).toBe(false);
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+  it('does not clear original fields or silently adopt B when a lost next request is retried after another binding edited B', async () => {
+    const d = device();
+    let attempt = 0;
+    const calls: Record<string, unknown>[] = [];
+    const original = gateValues('Original A');
+    d.projectGateDraft.mockImplementation((command) => {
+      if (command.action === 'writeNext') {
+        calls.push(command);
+        if (++attempt === 1) throw Error('Next acknowledgement lost');
+        return gateReply(gateProject, {
+          token: 'B-edited',
+          draftId: gateEntry,
+          values: gateValues('B edited elsewhere'),
+        });
+      }
+      return gateReply(gateProject, {
+        status: 'review',
+        values: original,
+        canWriteNext: true,
+      });
+    });
+    const session = await openProjectGateDraft(gateProject);
+    await expect(session.writeNext()).rejects.toThrow('lost');
+    await expect(session.writeNext()).rejects.toThrow('not confirmed');
+    expect(calls[0]?.next).toBe(calls[1]?.next);
+    expect(calls[0]?.token).toBe(calls[1]?.token);
+    expect(session.view.values).toEqual(original);
+    expect(session.view.draftId).toBe(gateProject);
+    expect(session.view.status).toBe('review');
+  });
+  it('requires explicit native next admission and a genuinely different blank source before acknowledging a switch', async () => {
+    for (const status of ['pending', 'sending', 'review', 'done'] as const) {
+      const d = device();
+      d.projectGateDraft.mockReturnValue(
+        gateReply(gateProject, {
+          status,
+          values: gateValues(),
+          canWriteNext: undefined,
+        }),
+      );
+      const session = await openProjectGateDraft(gateProject);
+      expect(session.view.canWriteNext).toBe(false);
+      await expect(session.writeNext()).rejects.toThrow('durably queued');
+      expect(d.projectGateDraft.mock.calls).toHaveLength(1);
+    }
+    for (const wrong of [
+      { draftId: gateProject },
+      { draftId: gateEntry, token: 'gate-token' },
+      { draftId: gateEntry, canSaveDraft: false },
+      { draftId: gateEntry, values: gateValues('', 'not blank') },
+    ]) {
+      const d = device();
+      d.projectGateDraft.mockImplementation((command) =>
+        command.action === 'writeNext'
+          ? gateReply(gateProject, {
+              token: 'next-token',
+              values: gateValues('', ''),
+              ...wrong,
+            })
+          : gateReply(gateProject, {
+              status: 'pending',
+              values: gateValues(),
+              canWriteNext: true,
+            }),
+      );
+      const session = await openProjectGateDraft(gateProject);
+      await expect(session.writeNext()).rejects.toThrow('not confirmed');
+      expect(session.view.values).toEqual(gateValues());
+    }
+    const d = device();
+    d.projectGateDraft.mockReturnValue(
+      gateReply(gateProject, { values: gateValues(), canWriteNext: true }),
+    );
+    const draft = await openProjectGateDraft(gateProject);
+    await expect(draft.writeNext()).rejects.toThrow('durably queued');
+    expect(d.projectGateDraft.mock.calls).toHaveLength(1);
+  });
+  it('requires current generation and original account before the next transition reaches native storage', async () => {
+    const d = device();
+    d.projectGateDraft.mockReturnValue(
+      gateReply(gateProject, {
+        status: 'pending',
+        values: gateValues(),
+        canWriteNext: true,
+      }),
+    );
+    const session = await openProjectGateDraft(gateProject);
+    d.changeBeforeWrite();
+    await expect(session.writeNext()).rejects.toThrow('Workspace changed');
+    expect(d.projectGateDraft.mock.calls).toHaveLength(1);
+    expect(session.view.values).toEqual(gateValues());
+    vi.stubGlobal('document', {
+      querySelector: () => ({ dataset: { editorOwner: 'another-owner' } }),
+    });
+    await expect(session.writeNext()).rejects.toThrow('account changed');
+    expect(d.projectGateDraft.mock.calls).toHaveLength(1);
+  });
+  it('accepts status-aware original history but never invents a server entry ID for uncertain or pending copies', async () => {
+    const d = device();
+    const entries = ['pending', 'sending', 'review', 'done'].map(
+      (status, i) => ({
+        id: `99999999-9999-4999-8999-${i.toString().padStart(12, '0')}`,
+        status,
+        values: gateValues(`Entry ${i}`),
+        submissionId: `99999999-9999-4999-8999-${i.toString().padStart(12, '0')}`,
+        ...(status === 'done' ? { entryId: gateEntry } : {}),
+      }),
+    );
+    d.projectGateDraft.mockImplementation((command) =>
+      gateReply(gateProject, {
+        values: command.action === 'history' ? null : gateValues(),
+        draftId: gateProject,
+        ...(command.action === 'history'
+          ? {
+              token: 'not-a-write-renewal',
+              history: { items: entries, next: null },
+            }
+          : {}),
+      }),
+    );
+    const session = await openProjectGateDraft(gateProject);
+    expect((await session.history()).items).toEqual(entries);
+    d.projectGateDraft.mockReturnValue(
+      gateReply(gateProject, {
+        history: { items: [{ ...entries[0], entryId: gateEntry }], next: null },
+      }),
+    );
+    await expect(session.history()).rejects.toThrow('could not be confirmed');
+    expect(session.view.values).toEqual(gateValues());
+    expect(session.view.draftId).toBe(gateProject);
+  });
+  it('defers a waiting pending entry once per foreground pass without spinning or blocking another project', async () => {
+    const d = device();
+    const waiting = gateRow();
+    const other = gateRow();
+    other.key = gateEntry;
+    other.input.projectId = gateEntry;
+    other.projectGate!.sourceId = `gate_add:${gateEntry}`;
+    let rows = [waiting, other];
+    d.seed(rows);
+    d.online();
+    d.projectGateCommand.mockImplementation((command) => {
+      if (command.key === waiting.key) {
+        expect(command.action).toBe('claim');
+        return { held: true };
+      }
+      if (command.action === 'claim') {
+        const sending = {
+          ...other,
+          state: 'sending' as const,
+          projectGate: { ...other.projectGate!, receiptVersion: 1 as const },
+        };
+        rows = [waiting, sending];
+        d.seed(rows);
+        return { row: sending, claim: 'other-project-claim' };
+      }
+      expect(command.action).toBe('resolve');
+      rows = [waiting, { ...other, state: 'done' }];
+      d.seed(rows);
+      return { resolved: true, acknowledged: true };
+    });
+    d.post.mockResolvedValue(Response.json(gateReceipt(other)));
+    await syncEditors();
+    expect(
+      d.projectGateCommand.mock.calls.filter(
+        ([command]) => command.key === waiting.key,
+      ),
+    ).toHaveLength(1);
+    expect(
+      d.projectGateCommand.mock.calls.map(([command]) => command.action),
+    ).toEqual(['claim', 'claim', 'resolve']);
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect((await phoneRows())[0]).toEqual(waiting);
+    expect((await phoneRows())[1]?.state).toBe('done');
+    expect(d.requests.some((request) => request.rows)).toBe(false);
   });
 });

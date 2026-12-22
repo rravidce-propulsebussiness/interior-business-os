@@ -14,6 +14,7 @@ export async function checkProjectGateWorkspace({
   offline,
   dir,
   shell,
+  nextEntries = false,
 }) {
   const base = 'https://local.test/dashboard/projects/' + projectId;
   const rootUrl = base + '/labour',
@@ -92,6 +93,13 @@ export async function checkProjectGateWorkspace({
     releaseRead;
   let holdStart = false,
     releaseStart;
+  let loseNextReply = false;
+  let loseSubmitReply = false;
+  let beforeNextSave;
+  let holdSaveReply = false,
+    releaseSave;
+  let holdNextReply = false,
+    releaseNext;
   let loseResponse = true;
   async function open() {
     const tab = await context.newPage();
@@ -101,12 +109,46 @@ export async function checkProjectGateWorkspace({
       assert.equal(request.owner, owner);
       let result = { ok: true };
       if (request.projectGateDraft) {
+        if (request.projectGateDraft.action === 'save' && beforeNextSave) {
+          const action = beforeNextSave;
+          beforeNextSave = undefined;
+          action();
+        }
         result = gate.handle(request, pageUrl);
+        if (request.projectGateDraft.action === 'save' && holdSaveReply) {
+          holdSaveReply = false;
+          await new Promise((resolve) => {
+            releaseSave = resolve;
+          });
+        }
+        if (request.projectGateDraft.action === 'submit' && loseSubmitReply) {
+          loseSubmitReply = false;
+          result = {
+            ok: false,
+            message: 'Gate submission acknowledgement was lost.',
+          };
+        }
         if (holdStart && request.projectGateDraft.action === 'startAnother') {
           holdStart = false;
           await new Promise((resolve) => {
             releaseStart = resolve;
           });
+        }
+        if (request.projectGateDraft.action === 'writeNext') {
+          if (loseNextReply) {
+            loseNextReply = false;
+            // Native committed, but the typed acknowledgement did not arrive.
+            // Report that ambiguity immediately instead of waiting 15 seconds.
+            result = {
+              ok: false,
+              message: 'Next entry acknowledgement was lost.',
+            };
+          } else if (holdNextReply) {
+            holdNextReply = false;
+            await new Promise((resolve) => {
+              releaseNext = resolve;
+            });
+          }
         }
       } else if (request.projectGateCommand)
         result = gate.command(request, pageUrl);
@@ -371,6 +413,389 @@ export async function checkProjectGateWorkspace({
   assert.equal(await description().isDisabled(), false);
   await description().fill(raw.description);
   await wait(() => gate.slot.values?.form.description === raw.description);
+
+  if (nextEntries) {
+    const saveButton = () =>
+      drawer().getByRole('button', { name: 'Save site entry', exact: true });
+    const nextButton = () =>
+      drawer().getByRole('button', { name: 'Write next entry', exact: true });
+    const checkNext = () =>
+      drawer().getByRole('button', { name: 'Check next entry', exact: true });
+    const reviewButton = () =>
+      drawer().getByRole('button', { name: 'Review saved entry', exact: true });
+    await saveButton().click();
+    await wait(() => store.rows.length === 1);
+    await nextButton().waitFor();
+    const first = store.rows[0],
+      firstInput = structuredClone(first.input);
+    const firstDraft = gate.slot.draftId;
+    assert.equal(first.state, 'pending');
+    assert.equal(requests.length, 0);
+
+    // An unconfirmed transition cannot overwrite a newer draft written by a
+    // different binding, even when the retry carries its original request ID.
+    loseNextReply = true;
+    await nextButton().click();
+    await checkNext().waitFor();
+    const firstNext = gate.traffic
+      .filter((item) => item.action === 'writeNext')
+      .at(-1);
+    const secondId = gate.slot.draftId;
+    assert.notEqual(secondId, firstDraft);
+    assert.equal(await description().inputValue(), raw.description);
+    const originalPage = page;
+    page = await open();
+    await openDrawer();
+    await ready();
+    const second = {
+      kind: 'curing',
+      description: 'Second gate event captured offline',
+      notes: '  Written by another mounted form\n  ',
+    };
+    await kind().selectOption(second.kind);
+    await description().fill(second.description);
+    await notes().fill(second.notes);
+    await wait(() => gate.slot.values?.form.notes === second.notes);
+    await page.close();
+    page = originalPage;
+    await checkNext().click();
+    await drawer()
+      .getByText(
+        'The next entry changed. Keep the original visible values and review the saved entry.',
+        { exact: true },
+      )
+      .waitFor();
+    assert.equal(await description().inputValue(), raw.description);
+    assert.equal(await notes().inputValue(), raw.notes);
+    const rejectedRetry = gate.traffic
+      .filter((item) => item.action === 'writeNext')
+      .at(-1);
+    assert.equal(rejectedRetry.next, firstNext.next);
+    assert.equal(rejectedRetry.token, firstNext.token);
+    assert.equal(gate.slot.draftId, secondId);
+    assert.deepEqual(gate.slot.values, { form: second });
+    await reviewButton().click();
+    await ready();
+    assert.equal(await notes().inputValue(), second.notes);
+    loseSubmitReply = true;
+    await saveButton().click();
+    await wait(() => store.rows.length === 2);
+    await drawer()
+      .getByText('Gate submission acknowledgement was lost.', { exact: true })
+      .waitFor();
+    await saveButton().waitFor();
+    assert.equal(
+      await notes().isDisabled(),
+      true,
+      'An actually attempted submission with no acknowledgement holds its saved raw copy',
+    );
+    assert.equal(await notes().inputValue(), second.notes);
+    await reviewButton().click();
+    await nextButton().waitFor();
+    const secondRow = store.rows[1],
+      secondInput = structuredClone(secondRow.input);
+    assert.equal(first.state, 'pending');
+    assert.equal(secondRow.state, 'pending');
+    assert.notEqual(first.key, secondRow.key);
+    assert.deepEqual(first.input, firstInput);
+    assert.deepEqual(secondRow.input.values, second);
+    assert.equal(requests.length, 0);
+
+    // A second lost acknowledgement retries exactly once against the unchanged
+    // native transition, and does not clear the previous fields before its ack.
+    await nextButton().waitFor();
+    loseNextReply = true;
+    await nextButton().click();
+    await checkNext().waitFor();
+    const nextAttempt = gate.traffic
+      .filter((item) => item.action === 'writeNext')
+      .at(-1);
+    const thirdId = gate.slot.draftId;
+    assert.notEqual(thirdId, secondId);
+    assert.equal(await notes().inputValue(), second.notes);
+    holdNextReply = true;
+    await checkNext().click();
+    await wait(() => typeof releaseNext === 'function');
+    assert.equal(await notes().inputValue(), second.notes);
+    const exactRetry = gate.traffic
+      .filter((item) => item.action === 'writeNext')
+      .at(-1);
+    assert.equal(exactRetry.next, nextAttempt.next);
+    assert.equal(exactRetry.token, nextAttempt.token);
+    releaseNext();
+    releaseNext = undefined;
+    await ready();
+    assert.equal(await kind().inputValue(), 'labour');
+    assert.equal(await description().inputValue(), '');
+    assert.equal(await notes().inputValue(), '');
+    assert.equal(gate.slot.draftId, thirdId);
+    assert.equal(store.rows.length, 2);
+    const third = {
+      kind: 'labour',
+      description: 'Third entry remains an unfinished draft',
+      notes: '  Keep these unfinished values  ',
+    };
+    await description().fill(third.description);
+    await notes().fill(third.notes);
+    await wait(() => gate.slot.values?.form.notes === third.notes);
+    const thirdReads = gate.reads.length;
+    await notes().evaluate((node) => {
+      window.thirdGateNode = node;
+    });
+    // Model an independently admitted native background claim between C's
+    // displayed admission and its final raw SAVE. Phase13 separately exercises
+    // the actual helper's first-send HTTP path; this is the controlled race.
+    beforeNextSave = () => {
+      const claimed = gate.command(
+        { generation, projectGateCommand: { action: 'claim', key: first.key } },
+        rootUrl,
+      ).projectGateCommand;
+      assert.equal(claimed.row.state, 'sending');
+      server.post({
+        owner,
+        kind: 'project-gate',
+        input: firstInput,
+        submissionId: first.key,
+      });
+      loseResponse = false;
+      gate.command(
+        {
+          generation,
+          projectGateCommand: {
+            action: 'resolve',
+            key: first.key,
+            claim: claimed.claim,
+            result: {},
+          },
+        },
+        rootUrl,
+      );
+    };
+    third.notes += '\nEdited immediately before explicit Save.';
+    const beforeRaceSubmit = gate.traffic.filter(
+      (item) => item.action === 'submit',
+    ).length;
+    // Hold the raw-save acknowledgement until Save is clicked under the old
+    // displayed admission. Its response then narrows Submit before any command
+    // can be sent, without depending on input batching or debounce timing.
+    holdSaveReply = true;
+    await notes().fill(third.notes);
+    await wait(() => typeof releaseSave === 'function');
+    await saveButton().click();
+    releaseSave();
+    releaseSave = undefined;
+    await drawer()
+      .getByText(
+        'The unfinished entry is saved. Review current delivery admission before submitting.',
+        { exact: true },
+      )
+      .waitFor();
+    await ready();
+    assert.equal(
+      await notes().isDisabled(),
+      false,
+      'A confirmed raw SAVE admission downgrade does not disable further raw capture',
+    );
+    assert.equal(
+      gate.traffic.filter((item) => item.action === 'submit').length,
+      beforeRaceSubmit,
+    );
+    assert.equal(store.rows.length, 2);
+    assert.equal(first.state, 'review');
+    assert.equal(server.mutations.length, 1);
+    assert.equal(secondRow.state, 'pending');
+    assert.equal('receiptVersion' in secondRow.projectGate, false);
+    assert.equal(
+      await notes().evaluate((node) => node === window.thirdGateNode),
+      true,
+    );
+    assert.equal(gate.slot.draftId, thirdId);
+    assert.deepEqual(gate.slot.values, { form: third });
+
+    // An earlier uncertainty blocks Submit, while the independent raw token
+    // still permits saving a later unfinished entry without any native READ.
+    third.notes +=
+      '\nRaw capture continues while the earlier receipt is unknown.';
+    await notes().fill(third.notes);
+    await wait(() => gate.slot.values?.form.notes === third.notes);
+    assert.equal(await notes().isDisabled(), false);
+    await wait(() => saveButton().isDisabled());
+    assert.equal(gate.reads.length, thirdReads);
+    assert.equal(store.rows.length, 2);
+    await drawer().getByText('Earlier saved entries', { exact: true }).click();
+    await drawer()
+      .getByRole('button', { name: 'Review earlier entries', exact: true })
+      .click();
+    await drawer()
+      .getByRole('article', {
+        name: 'Saved gate entry ' + first.key,
+        exact: true,
+      })
+      .getByRole('heading', {
+        name: 'Delivery needs confirmation',
+        exact: true,
+      })
+      .waitFor();
+    await drawer()
+      .getByRole('article', {
+        name: 'Saved gate entry ' + secondRow.key,
+        exact: true,
+      })
+      .getByRole('heading', { name: 'Pending confirmation', exact: true })
+      .waitFor();
+    assert.equal(
+      await notes().evaluate((node) => node === window.thirdGateNode),
+      true,
+    );
+    assert.equal(await notes().inputValue(), third.notes);
+    assert.equal(gate.reads.length, thirdReads);
+    assert.equal(await saveButton().isDisabled(), true);
+
+    gate.failWrites = true;
+    const failedTail =
+      third.notes +
+      '\nThis visible tail did not receive a storage acknowledgement.';
+    await notes().fill(failedTail);
+    await drawer()
+      .getByText(
+        'Gate storage did not confirm this write. Keep the visible values for review.',
+        { exact: true },
+      )
+      .waitFor();
+    await syncOn(() => server.lookups.length === 1);
+    assert.equal(first.state, 'review');
+    assert.equal(secondRow.state, 'pending');
+    assert.equal(await notes().inputValue(), failedTail);
+    assert.equal(
+      await notes().evaluate((node) => node === window.thirdGateNode),
+      true,
+    );
+    assert.deepEqual(gate.slot.values, { form: third });
+    const retainedPage = page;
+
+    gate.failWrites = false;
+    server.reveal();
+    page = await open();
+    await openDrawer();
+    await ready();
+    assert.equal(await notes().inputValue(), third.notes);
+    assert.equal(await saveButton().isDisabled(), true);
+    const beforeReceipt = gate.reads.length;
+    await notes().evaluate((node) => {
+      window.currentGateNode = node;
+    });
+    await syncOn(() => first.state === 'done' && secondRow.state === 'done');
+    assert.deepEqual(first.input, firstInput);
+    assert.deepEqual(secondRow.input, secondInput);
+    assert.deepEqual(
+      server.mutations.map((body) => body.submissionId),
+      [first.key, secondRow.key],
+    );
+    assert.deepEqual(
+      requests.map((body) => body.kind),
+      ['project-gate-receipt', 'project-gate-receipt', 'project-gate'],
+    );
+    assert.equal(gate.slot.draftId, thirdId);
+    assert.deepEqual(gate.slot.values, { form: third });
+    assert.equal(gate.reads.length, beforeReceipt);
+    assert.equal(
+      await notes().evaluate((node) => node === window.currentGateNode),
+      true,
+    );
+    assert.equal(await saveButton().isDisabled(), true);
+    assert.equal(
+      await retainedPage.evaluate(() => window.thirdGateNode.isConnected),
+      true,
+    );
+    assert.equal(
+      await retainedPage.evaluate(() => window.thirdGateNode.value),
+      failedTail,
+    );
+
+    third.notes += '\nEdited after both earlier receipts were confirmed.';
+    await notes().fill(third.notes);
+    await wait(() => gate.slot.values?.form.notes === third.notes);
+    assert.equal(
+      await saveButton().isDisabled(),
+      true,
+      'A later raw acknowledgement cannot silently renew the mounted Submit hold',
+    );
+    await drawer().getByText('Earlier saved entries', { exact: true }).click();
+    await drawer()
+      .getByRole('button', { name: 'Review earlier entries', exact: true })
+      .click();
+    for (const row of [first, secondRow])
+      await drawer()
+        .getByRole('article', {
+          name: 'Saved gate entry ' + row.receipt.entryId,
+          exact: true,
+        })
+        .getByRole('heading', { name: 'Acknowledged entry', exact: true })
+        .waitFor();
+    assert.equal(await notes().inputValue(), third.notes);
+    assert.equal(gate.reads.length, beforeReceipt);
+    assert.equal(await saveButton().isDisabled(), true);
+    await reviewButton().click();
+    await ready();
+    await wait(async () => !(await saveButton().isDisabled()));
+    assert.equal(gate.slot.draftId, thirdId);
+    assert.equal(await notes().inputValue(), third.notes);
+    assert.equal(gate.reads.length, beforeReceipt + 1);
+
+    const legacy = {
+      key: 'b6000000-0000-4000-8000-000000000006',
+      kind: 'site',
+      state: 'review',
+      label: 'Earlier unverified gate entry',
+      created: Date.now(),
+      input: {
+        operation: 'gate_add',
+        projectId,
+        target: {},
+        values: {
+          kind: 'visitor',
+          description: 'Legacy original entry',
+          notes: 'Earlier raw text',
+        },
+      },
+    };
+    store.rows.push(legacy);
+    store.version++;
+    third.notes +=
+      '\nRaw capture remains available under the legacy delivery hold.';
+    await notes().fill(third.notes);
+    await wait(() => gate.slot.values?.form.notes === third.notes);
+    await wait(() => saveButton().isDisabled());
+    assert.equal(await notes().isDisabled(), false);
+    assert.equal(
+      await nextButton().count(),
+      0,
+      'An unsent raw draft is not silently parked or submitted',
+    );
+    const beforeLegacy = requests.length,
+      beforeLegacyRead = nativeReads;
+    await syncOn(() => nativeReads > beforeLegacyRead);
+    assert.equal(requests.length, beforeLegacy);
+    assert.equal(legacy.state, 'review');
+    assert.equal('projectGate' in legacy, false);
+    assert.equal(store.rows.length, 3);
+    assert.equal(gate.slot.status, 'draft');
+    assert.equal(
+      await retainedPage.evaluate(() => window.thirdGateNode.value),
+      failedTail,
+    );
+    assert.equal(documents, 4);
+    assert.deepEqual(generic, []);
+    assert.deepEqual(otherRequests, []);
+    assert.deepEqual(errors, []);
+    await retainedPage.close();
+    await page.close();
+    console.log(
+      offline ? 'offline then reconnect' : 'online with explicit Sync',
+      'gate next entries: immutable pending sources, exact lost-ack retry/no newer-draft overwrite, independent raw capture and held Submit, older receipts preserve active/failed tails, explicit own review',
+    );
+    return;
+  }
 
   await navigate(timeline);
   const schedule = active().locator(`#project-schedule-${stageId}-work-0`);

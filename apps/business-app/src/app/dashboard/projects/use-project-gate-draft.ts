@@ -16,8 +16,10 @@ import {
   canReviewProjectGate,
   canReviewUnopenedProjectGate,
   canStartAnotherProjectGate,
+  canWriteNextProjectGate,
   decodeProjectGateForm,
   newProjectGateForm,
+  retainProjectGateSubmitHold,
   validateProjectGateSubmission,
   type ProjectGateActivation,
   type ProjectGateReview,
@@ -25,6 +27,7 @@ import {
 } from './project-gate-draft-model';
 
 type Binding = {
+  draftId: string | null;
   activation: ProjectGateActivation;
   session: ProjectGateDraftSession;
   current: ProjectGateForm;
@@ -33,6 +36,8 @@ type Binding = {
   blocked: boolean;
   failed: boolean;
   busy: boolean;
+  submitAllowed: boolean;
+  nextUnconfirmed: boolean;
   pendingWrites: number;
   message: string;
   serial: Promise<void>;
@@ -40,6 +45,7 @@ type Binding = {
 function snapshot(entry: Binding | null): ProjectGateReview | null {
   return entry
     ? {
+        draftId: entry.draftId,
         scope: entry.activation.scope,
         projectId: entry.activation.projectId,
         organizationId: entry.activation.organizationId,
@@ -54,7 +60,10 @@ function snapshot(entry: Binding | null): ProjectGateReview | null {
         busy: entry.busy,
         pendingWrites: entry.pendingWrites,
         held: entry.blocked,
-        view: { ...entry.session.view },
+        view: {
+          ...entry.session.view,
+          canSubmit: entry.submitAllowed && entry.session.view.canSubmit,
+        },
       }
     : null;
 }
@@ -86,6 +95,7 @@ export function useProjectGateDraft({
     message: '',
     review: null as ProjectGateReview | null,
     unopened: null as ProjectGateActivation | null,
+    nextUnconfirmed: false,
   });
   const scope = selection?.scope ?? null;
   const formKey = JSON.stringify(form);
@@ -102,6 +112,7 @@ export function useProjectGateDraft({
       message: entry.message,
       review: snapshot(entry),
       unopened: null,
+      nextUnconfirmed: entry.nextUnconfirmed,
     });
   }, []);
   const fail = useCallback(
@@ -127,6 +138,7 @@ export function useProjectGateDraft({
           message,
           review: snapshot(entry),
           unopened,
+          nextUnconfirmed: entry?.nextUnconfirmed ?? false,
         });
     },
     [],
@@ -140,6 +152,7 @@ export function useProjectGateDraft({
       const write = entry.serial.then(async () => {
         if (
           entry.blocked ||
+          entry.session.view.draftId !== entry.draftId ||
           entry.activation.scope !== latest.current.selection?.scope ||
           !latest.current.selection.submit
         )
@@ -152,7 +165,10 @@ export function useProjectGateDraft({
         if (
           view.projectId !== entry.activation.projectId ||
           view.conflict ||
+          !view.canSaveDraft ||
           view.status !== 'draft' ||
+          !view.draftId ||
+          (entry.draftId !== null && view.draftId !== entry.draftId) ||
           !view.values ||
           JSON.stringify(decodeProjectGateForm(view.values.form)) !== key
         )
@@ -161,7 +177,14 @@ export function useProjectGateDraft({
               'The unfinished entry was not confirmed. Keep its visible values for review.',
           );
         entry.acknowledged = key;
-        entry.message = 'Unfinished entry saved on this phone.';
+        entry.draftId = view.draftId;
+        // A raw-save acknowledgement may revoke submit admission, but it must
+        // not silently renew a hold after another entry receives its receipt.
+        entry.submitAllowed = retainProjectGateSubmitHold(
+          entry.submitAllowed,
+          view.canSubmit,
+        );
+        entry.message = view.message || 'Unfinished entry saved on this phone.';
         publish(entry);
       });
       const settled = write.finally(() => {
@@ -209,6 +232,7 @@ export function useProjectGateDraft({
       message: '',
       review: null,
       unopened: null,
+      nextUnconfirmed: false,
     });
     void openProjectGateDraft(activation.projectId)
       .then((session) => {
@@ -230,8 +254,10 @@ export function useProjectGateDraft({
         const blocked =
           view.conflict ||
           view.status !== 'draft' ||
+          !view.canSaveDraft ||
           !latest.current.selection?.submit;
         const entry: Binding = {
+          draftId: view.draftId,
           activation,
           session,
           current,
@@ -240,6 +266,8 @@ export function useProjectGateDraft({
           blocked,
           failed: false,
           busy: false,
+          submitAllowed: view.canSubmit,
+          nextUnconfirmed: false,
           pendingWrites: 0,
           message:
             view.message ||
@@ -336,6 +364,9 @@ export function useProjectGateDraft({
       !state.ready ||
       entry.blocked ||
       entry.busy ||
+      !entry.submitAllowed ||
+      !entry.session.view.canSubmit ||
+      entry.session.view.draftId !== entry.draftId ||
       entry.activation.scope !== latest.current.selection?.scope ||
       !latest.current.selection.submit
     )
@@ -345,8 +376,19 @@ export function useProjectGateDraft({
     validateProjectGateSubmission(latest.current.form);
     entry.busy = true;
     publish(entry);
+    let attempted = false;
     try {
-      await save(entry);
+      try {
+        await save(entry);
+      } catch (error) {
+        fail(entry, error);
+        throw error;
+      }
+      if (!entry.submitAllowed || !entry.session.view.canSubmit)
+        throw Error(
+          'The unfinished entry is saved. Review current delivery admission before submitting.',
+        );
+      attempted = true;
       await entry.session.submit();
       entry.blocked = true;
       entry.message =
@@ -355,7 +397,19 @@ export function useProjectGateDraft({
             'The entry is retained for review before another submission.'
           : 'Saved on phone. Pending sync and server confirmation.';
     } catch (error) {
-      fail(entry, error);
+      // Before invoking Submit, a confirmed raw save may discover another
+      // delivery hold. That narrows Submit only. Once a submission was actually
+      // attempted, its ambiguous result holds this immutable copy for review.
+      entry.blocked =
+        entry.failed ||
+        attempted ||
+        entry.session.view.conflict ||
+        !entry.session.view.canSaveDraft;
+      entry.submitAllowed = false;
+      entry.message =
+        error instanceof Error
+          ? error.message
+          : 'Delivery needs review. The saved entry remains on this phone.';
       throw error;
     } finally {
       entry.busy = false;
@@ -373,6 +427,7 @@ export function useProjectGateDraft({
       )
     )
       throw Error('Review the confirmed entry before starting another one.');
+    const originalId = entry.draftId;
     entry.busy = true;
     entry.message = 'Archiving the confirmed entry…';
     publish(entry, false);
@@ -386,6 +441,9 @@ export function useProjectGateDraft({
         view.projectId !== entry.activation.projectId ||
         view.conflict ||
         view.status !== 'draft' ||
+        !view.canSaveDraft ||
+        !view.draftId ||
+        view.draftId === originalId ||
         latest.current.selection?.scope !== entry.activation.scope ||
         !latest.current.selection.submit ||
         !view.values ||
@@ -395,6 +453,8 @@ export function useProjectGateDraft({
           'The new entry was not confirmed. The original values remain retained.',
         );
       entry.current = seed;
+      entry.draftId = view.draftId;
+      entry.submitAllowed = view.canSubmit;
       entry.acknowledged = key;
       entry.restoring = key;
       entry.blocked = false;
@@ -403,6 +463,67 @@ export function useProjectGateDraft({
       latest.current.restore(seed);
     } catch (error) {
       fail(entry, error);
+      throw error;
+    } finally {
+      entry.busy = false;
+      publish(entry);
+    }
+  };
+  const writeNext = async (): Promise<void> => {
+    const entry = binding.current;
+    if (
+      !entry ||
+      !canWriteNextProjectGate(
+        snapshot(entry),
+        latest.current.selection,
+        JSON.stringify(latest.current.form),
+      )
+    )
+      throw Error('Keep this entry open until its saved copy is confirmed.');
+    const originalId = entry.draftId;
+    entry.busy = true;
+    entry.nextUnconfirmed = true;
+    entry.message = 'Opening the next unfinished entry…';
+    publish(entry, false);
+    try {
+      await entry.serial;
+      await entry.session.writeNext();
+      const seed = newProjectGateForm();
+      const key = JSON.stringify(seed);
+      const view = entry.session.view;
+      if (
+        view.projectId !== entry.activation.projectId ||
+        !view.draftId ||
+        view.draftId === originalId ||
+        view.status !== 'draft' ||
+        view.conflict ||
+        !view.canSaveDraft ||
+        latest.current.selection?.scope !== entry.activation.scope ||
+        !latest.current.selection.submit ||
+        !view.values ||
+        JSON.stringify(decodeProjectGateForm(view.values.form)) !== key
+      )
+        throw Error(
+          'The next entry changed before it could open. Keep the original text and review the saved entry.',
+        );
+      entry.draftId = view.draftId;
+      entry.current = seed;
+      entry.acknowledged = key;
+      entry.restoring = key;
+      entry.submitAllowed = view.canSubmit;
+      entry.blocked = false;
+      entry.nextUnconfirmed = false;
+      entry.message =
+        view.message ||
+        'Earlier entries keep their saved delivery status. A new unfinished entry is open.';
+      latest.current.restore(seed);
+    } catch (error) {
+      // No raw write was attempted here. An explicit retry uses the helper's
+      // original request UUID/token; the immutable previous entry stays visible.
+      entry.message =
+        error instanceof Error
+          ? error.message
+          : 'Opening the next entry is unconfirmed. Check it again before writing.';
       throw error;
     } finally {
       entry.busy = false;
@@ -498,6 +619,7 @@ export function useProjectGateDraft({
           message,
           review: null,
           unopened,
+          nextUnconfirmed: false,
         });
       throw error;
     }
@@ -523,11 +645,22 @@ export function useProjectGateDraft({
     history,
     review,
     startAnother,
+    writeNext,
+    nextUnconfirmed: state.nextUnconfirmed,
+    canSubmit:
+      local &&
+      state.ready &&
+      !state.blocked &&
+      selection?.submit === true &&
+      scope === activation?.scope &&
+      state.review?.view.canSubmit === true,
     canReview:
       local &&
       (canReviewProjectGate(state.review, selection, formKey) ||
         canReviewUnopenedProjectGate(state.unopened, selection, formKey)),
     canStartAnother:
       local && canStartAnotherProjectGate(state.review, selection, formKey),
+    canWriteNext:
+      local && canWriteNextProjectGate(state.review, selection, formKey),
   };
 }

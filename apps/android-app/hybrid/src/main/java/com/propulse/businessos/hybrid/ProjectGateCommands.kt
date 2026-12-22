@@ -74,9 +74,10 @@ internal object ProjectGateCommands {
         return JSONObject().put("owner",owner).put("kind",if(receiptOnly)"project-gate-receipt" else "project-gate")
             .put("input",JSONObject(input.toString())).put("submissionId",submissionId)
     }
-    fun held(queue:JSONObject,project:String,exclude:String?=null):Boolean {
+    fun held(queue:JSONObject,project:String,exclude:String?=null,knownPending:(JSONObject)->Boolean={false}):Boolean {
         require(!queue.has("rows") || queue.optJSONArray("rows")!=null)
         val rows=queue.optJSONArray("rows")?:JSONArray()
+        require((0 until rows.length()).map {rows.getJSONObject(it).getString("key")}.distinct().size==rows.length())
         for(i in 0 until rows.length()) {
             val row=rows.getJSONObject(i);if(row.optString("key")==exclude)continue
             if(marked(row))require(gate(row) && valid(row.getJSONObject("input")))
@@ -84,7 +85,8 @@ internal object ProjectGateCommands {
             val input=row.optJSONObject("input")?:continue
             if(gate(row) && !NativeCallUiPolicy.validConnection(input.optString("projectId")))return true
             if(input.optString("projectId")!=project)continue
-            if(gate(row) || row.optString("state") in setOf("sending","review"))return true
+            if(row.optString("state") in setOf("sending","review"))return true
+            if(gate(row) && !(marked(row) && row.optString("state")=="pending" && knownPending(row)))return true
         }
         return false
     }

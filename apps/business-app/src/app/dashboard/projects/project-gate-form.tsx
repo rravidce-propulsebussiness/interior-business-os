@@ -1,8 +1,7 @@
 'use client';
 
-import { usesPhoneDraft } from '../phone-draft-mode';
 import { useId, useState, useTransition, type ReactNode } from 'react';
-
+import { usesPhoneDraft } from '../phone-draft-mode';
 import {
   PROJECT_GATE_KINDS,
   type ProjectGateAccess,
@@ -158,7 +157,7 @@ function GateEditor({
           className="pv2-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (blocked) return;
+            if (blocked || !draft.canSubmit) return;
             start(async () => {
               try {
                 await draft.submit();
@@ -186,7 +185,7 @@ function GateEditor({
           <button
             className="pv2-button pv2-primary"
             type="submit"
-            disabled={blocked}
+            disabled={blocked || !draft.canSubmit}
           >
             {pending ? 'Saving…' : 'Save site entry'}
           </button>
@@ -209,9 +208,17 @@ type Copy = Awaited<ReturnType<Draft['history']>>['items'][number];
 
 function EarlierEntry({ copy }: { copy: Copy }) {
   const form = decodeProjectGateForm(copy.values.form);
+  const labels = {
+    pending: 'Pending confirmation',
+    sending: 'Sending',
+    review: 'Delivery needs confirmation',
+    done: 'Acknowledged entry',
+  };
   return (
-    <article aria-label={'Saved gate entry ' + copy.entryId}>
-      <h4>Acknowledged entry</h4>
+    <article
+      aria-label={'Saved gate entry ' + (copy.entryId ?? copy.submissionId)}
+    >
+      <h4>{labels[copy.status]}</h4>
       <dl className="bos-facts">
         <div>
           <dt>Entry type</dt>
@@ -269,7 +276,7 @@ function GateDraftControls({
       try {
         const page = await draft.history(cursor);
         page.items.forEach((copy) => {
-          if (copy.status !== 'done')
+          if (!['pending', 'sending', 'review', 'done'].includes(copy.status))
             throw Error('An earlier gate entry could not be confirmed.');
           decodeProjectGateForm(copy.values.form);
         });
@@ -312,6 +319,26 @@ function GateDraftControls({
             onClick={() => perform(draft.startAnother, true)}
           >
             {pending ? 'Starting…' : 'Start another entry'}
+          </button>
+        </div>
+      )}
+      {draft.canWriteNext && !draft.canStartAnother && (
+        <div className="space-y-2">
+          <p>
+            This entry stays saved with its original delivery status. The next
+            form starts empty; opening it does not confirm or resend this entry.
+          </p>
+          <button
+            type="button"
+            className="pv2-button"
+            disabled={pending}
+            onClick={() => perform(draft.writeNext, true)}
+          >
+            {pending
+              ? 'Opening…'
+              : draft.nextUnconfirmed
+                ? 'Check next entry'
+                : 'Write next entry'}
           </button>
         </div>
       )}

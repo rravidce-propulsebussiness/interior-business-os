@@ -129,18 +129,22 @@ export type ProjectScheduleDraftSession = {
 export type ProjectGateDraftValues = { form: ProjectGateForm };
 export type ProjectGateDraftView = {
   projectId: string;
+  draftId: string | null;
   values: ProjectGateDraftValues | null;
   status: 'draft' | 'pending' | 'sending' | 'review' | 'done';
   conflict: boolean;
   message: string;
   canStartAnother: boolean;
+  canSaveDraft: boolean;
+  canSubmit: boolean;
+  canWriteNext: boolean;
 };
 export type ProjectGateDraftHistory = {
   items: {
     id: string;
-    status: 'done';
+    status: 'pending' | 'sending' | 'review' | 'done';
     values: ProjectGateDraftValues;
-    entryId: string;
+    entryId?: string;
     submissionId: string;
   }[];
   next: string | null;
@@ -150,6 +154,7 @@ export type ProjectGateDraftSession = {
   save: (values: ProjectGateDraftValues) => Promise<void>;
   submit: () => Promise<void>;
   startAnother: () => Promise<void>;
+  writeNext: () => Promise<void>;
   history: (cursor?: string) => Promise<ProjectGateDraftHistory>;
 };
 export type PhoneRow = {
@@ -257,10 +262,21 @@ type Store = {
     receiptProof?: string;
     reconciled?: boolean;
   };
-  projectGateDraft?: Omit<ProjectGateDraftView, 'canStartAnother'> & {
+  projectGateDraft?: Omit<
+    ProjectGateDraftView,
+    | 'canStartAnother'
+    | 'draftId'
+    | 'canSaveDraft'
+    | 'canSubmit'
+    | 'canWriteNext'
+  > & {
     supported: boolean;
     token: string;
     canStartAnother?: boolean;
+    draftId?: string | null;
+    canSaveDraft?: boolean;
+    canSubmit?: boolean;
+    canWriteNext?: boolean;
     history?: ProjectGateDraftHistory;
   };
   projectGateCommand?: Omit<QuotationCommandReply, 'revisionId'> & {
@@ -1087,12 +1103,26 @@ function projectGateReply(result: Store, projectId: string) {
     value.projectId !== projectId ||
     !['draft', 'pending', 'sending', 'review', 'done'].includes(value.status) ||
     typeof value.conflict !== 'boolean' ||
+    (value.draftId !== undefined &&
+      value.draftId !== null &&
+      !gateUuid.test(value.draftId)) ||
     (value.values !== null && !validGateValues(value.values))
   )
     throw Error(
       'Update the Android app and reopen the gate entry form. Earlier text remains saved.',
     );
   return value;
+}
+function sameGateValues(
+  a: ProjectGateDraftValues | null,
+  b: ProjectGateDraftValues,
+) {
+  return (
+    a !== null &&
+    a.form.kind === b.form.kind &&
+    a.form.description === b.form.description &&
+    a.form.notes === b.form.notes
+  );
 }
 export async function openProjectGateDraft(
   projectId: string,
@@ -1108,23 +1138,64 @@ export async function openProjectGateDraft(
   );
   let submission: string | undefined;
   let restart: string | undefined;
-  function check(draft = false) {
+  let nextRequest: string | undefined;
+  function check(action?: 'save' | 'submit') {
     if (!account || owner() !== account)
       throw Error('The account changed. Reopen the gate entry form.');
-    if (draft && (current.conflict || current.status !== 'draft'))
+    if (
+      action &&
+      (current.conflict ||
+        current.status !== 'draft' ||
+        current.draftId === undefined ||
+        (action === 'save'
+          ? current.canSaveDraft !== true
+          : current.canSubmit !== true || !current.draftId))
+    )
       throw Error(
-        current.message || 'This entry is held or awaiting confirmation.',
+        current.message ||
+          'Review the saved gate entry and its current admission before continuing.',
       );
+  }
+  function nextForm(next: ReturnType<typeof projectGateReply>) {
+    return (
+      next.status === 'draft' &&
+      !next.conflict &&
+      next.canSaveDraft === true &&
+      typeof next.draftId === 'string' &&
+      gateUuid.test(next.draftId) &&
+      next.draftId !== current.draftId &&
+      next.token !== current.token &&
+      sameGateValues(next.values, {
+        form: { kind: 'labour', description: '', notes: '' },
+      })
+    );
   }
   return {
     get view() {
       return {
         projectId,
+        draftId: current.draftId ?? null,
         values: current.values ? { form: { ...current.values.form } } : null,
         status: current.status,
         conflict: current.conflict,
         message: current.message || '',
+        canSaveDraft:
+          current.draftId !== undefined &&
+          current.canSaveDraft === true &&
+          current.status === 'draft' &&
+          !current.conflict,
+        canSubmit:
+          current.draftId !== undefined &&
+          current.canSubmit === true &&
+          current.status === 'draft' &&
+          !current.conflict,
+        canWriteNext:
+          Boolean(current.draftId) &&
+          current.canWriteNext === true &&
+          current.status !== 'draft' &&
+          !current.conflict,
         canStartAnother:
+          Boolean(current.draftId) &&
           current.canStartAnother === true &&
           current.status === 'done' &&
           !current.conflict,
@@ -1139,7 +1210,7 @@ export async function openProjectGateDraft(
         );
       const retained = { form: { ...values.form } };
       return transact(async (send) => {
-        check(true);
+        check('save');
         const next = projectGateReply(
           await send({
             projectGateDraft: {
@@ -1151,16 +1222,26 @@ export async function openProjectGateDraft(
           }),
           projectId,
         );
-        if (next.status !== 'draft')
+        if (
+          next.status !== 'draft' ||
+          next.canSaveDraft !== true ||
+          typeof next.draftId !== 'string' ||
+          (current.draftId !== null && next.draftId !== current.draftId) ||
+          !sameGateValues(next.values, retained)
+        )
           throw Error(
             'Gate entry save was not confirmed. Earlier text remains saved.',
           );
-        current = next;
+        // Raw capture cannot silently renew a previously held Submit capability.
+        current = {
+          ...next,
+          canSubmit: current.canSubmit === true && next.canSubmit === true,
+        };
       });
     },
     submit: () =>
       transact(async (send) => {
-        check(true);
+        check('submit');
         submission ??= crypto.randomUUID();
         const next = projectGateReply(
           await send({
@@ -1173,17 +1254,52 @@ export async function openProjectGateDraft(
           }),
           projectId,
         );
-        if (next.status === 'draft')
+        if (next.status === 'draft' || next.draftId !== current.draftId)
           throw Error(
             'The gate entry submission was not confirmed. Reopen to review.',
           );
         current = next;
         window.dispatchEvent(new Event('phone-editor-updated'));
       }),
+    writeNext: () =>
+      transact(async (send) => {
+        check();
+        if (
+          !current.draftId ||
+          current.status === 'draft' ||
+          current.conflict ||
+          current.canWriteNext !== true
+        )
+          throw Error(
+            'Review the durably queued entry before writing the next entry.',
+          );
+        nextRequest ??= crypto.randomUUID();
+        const next = projectGateReply(
+          await send({
+            projectGateDraft: {
+              action: 'writeNext',
+              projectId,
+              token: current.token,
+              next: nextRequest,
+            },
+          }),
+          projectId,
+        );
+        if (!nextForm(next))
+          throw Error(
+            'The next entry was not confirmed. Keep this original copy and check the same next-entry request.',
+          );
+        current = next;
+        submission = undefined;
+        restart = undefined;
+        nextRequest = undefined;
+        window.dispatchEvent(new Event('phone-editor-updated'));
+      }),
     startAnother: () =>
       transact(async (send) => {
         check();
         if (
+          !current.draftId ||
           current.status !== 'done' ||
           current.conflict ||
           current.canStartAnother !== true
@@ -1201,20 +1317,14 @@ export async function openProjectGateDraft(
           }),
           projectId,
         );
-        if (
-          next.status !== 'draft' ||
-          next.conflict ||
-          next.token === current.token ||
-          next.values?.form.kind !== 'labour' ||
-          next.values.form.description !== '' ||
-          next.values.form.notes !== ''
-        )
+        if (!nextForm(next))
           throw Error(
             'The next entry was not confirmed. The original entry remains retained.',
           );
         current = next;
         submission = undefined;
         restart = undefined;
+        nextRequest = undefined;
         window.dispatchEvent(new Event('phone-editor-updated'));
       }),
     history: (cursor) =>
@@ -1241,16 +1351,24 @@ export async function openProjectGateDraft(
           value.history.items.some(
             (entry) =>
               typeof entry.id !== 'string' ||
-              !/^[a-f0-9]{64}$/.test(entry.id) ||
-              entry.status !== 'done' ||
+              (!/^[a-f0-9]{64}$/.test(entry.id) &&
+                (!gateUuid.test(entry.id) ||
+                  entry.id !== entry.submissionId)) ||
+              !['pending', 'sending', 'review', 'done'].includes(
+                entry.status,
+              ) ||
               !validGateValues(entry.values) ||
-              !gateUuid.test(entry.entryId) ||
-              !gateUuid.test(entry.submissionId),
+              !gateUuid.test(entry.submissionId) ||
+              (entry.status === 'done'
+                ? typeof entry.entryId !== 'string' ||
+                  !gateUuid.test(entry.entryId)
+                : entry.entryId !== undefined),
           )
         )
           throw Error(
             'Earlier gate entries could not be confirmed. Existing copies remain saved.',
           );
+        // Inspection cannot renew this mounted form's token or its next request.
         return value.history;
       }),
   };
@@ -1507,7 +1625,7 @@ async function syncProjectGate(account: string, item: PhoneRow) {
   ).projectGateCommand;
   if (ticket?.held) {
     window.dispatchEvent(new Event('phone-editor-updated'));
-    return;
+    return false;
   }
   if (
     !ticket?.claim ||
@@ -1522,7 +1640,7 @@ async function syncProjectGate(account: string, item: PhoneRow) {
       'The gate entry claim was not confirmed. Its original text remains saved.',
     );
   let result: Input = {};
-  if (owner() !== account) return;
+  if (owner() !== account) return false;
   if (!phoneOffline()) {
     try {
       const response = await fetch('/api/mobile/editor', {
@@ -1549,7 +1667,7 @@ async function syncProjectGate(account: string, item: PhoneRow) {
       /* A persisted append is held; only its receipt can resolve a lost response. */
     }
   }
-  if (owner() !== account) return;
+  if (owner() !== account) return false;
   const answer = (
     await transact((send) =>
       send({
@@ -1565,6 +1683,7 @@ async function syncProjectGate(account: string, item: PhoneRow) {
   if (answer?.resolved !== true)
     throw Error('Gate entry acknowledgement was not saved. Reopen to review.');
   window.dispatchEvent(new Event('phone-editor-updated'));
+  return true;
 }
 async function syncProjectSchedule(account: string, item: PhoneRow) {
   const key = item.key;
@@ -2211,6 +2330,7 @@ export async function syncEditors() {
   running = true;
   (window as Device).businessEditorBusy = true;
   const account = owner();
+  const deferredGateEntries = new Set<string>();
   try {
     if (account) await checkProjectReceipts(account);
     while (account && account === owner() && !phoneOffline()) {
@@ -2218,6 +2338,7 @@ export async function syncEditors() {
       const item = list.find(
         (row) =>
           row.state === 'pending' &&
+          !deferredGateEntries.has(row.key) &&
           !row.recovery &&
           !(
             row.kind === 'operation' &&
@@ -2258,7 +2379,8 @@ export async function syncEditors() {
         continue;
       }
       if (isProjectGate(item)) {
-        await syncProjectGate(account, item);
+        if (!(await syncProjectGate(account, item)))
+          deferredGateEntries.add(item.key);
         continue;
       }
       // Persist the claim before transmitting. A lost response must never
