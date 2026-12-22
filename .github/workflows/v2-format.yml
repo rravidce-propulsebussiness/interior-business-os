@@ -1,0 +1,18 @@
+name: Workspace source formatter
+on:
+  push:
+    branches: ['verify/v2-workspace-format']
+permissions:
+  contents: read
+jobs:
+  formatter:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          npm pack prettier@3.9.9 --silent
+          tar xzf prettier-3.9.9.tgz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: formatter
+          path: package/
+          retention-days: 1
