@@ -16,6 +16,7 @@ internal object ModuleRuntime {
         "/dashboard/quotations/packages" to "packages",
         "/dashboard/quotations" to "quotations",
         "/dashboard" to "dashboard", "/dashboard/crm/leads" to "leads",
+        "/dashboard/site-projects" to "projects",
         "/dashboard/projects" to "projects", "/dashboard/execution/boq" to "boq",
         "/dashboard/execution/interior" to "cutlist", "/dashboard/finance" to "finance",
         "/dashboard/reports" to "reports", "/dashboard/settings" to "settings",
@@ -26,6 +27,11 @@ internal object ModuleRuntime {
     fun enabled(c:Context) = c.resources.getBoolean(R.bool.business_os_local_first)
     fun module(uri:Uri):String? {
         val path = uri.encodedPath ?: return null
+        if(path.startsWith("/dashboard/projects/") && uri.encodedQuery==null){
+            val parts=path.split('/')
+            if(parts.size==5 && NativeCallUiPolicy.validConnection(parts[3]) && parts[4] in setOf("checks","execution"))return "sites"
+            return null
+        }
         if (path.startsWith("/dashboard/operations/")) {
             val parts=path.split('/')
             val entity=parts.getOrNull(3) ?: return null
@@ -101,6 +107,17 @@ internal object ModuleRuntime {
             .put("page",page).put("rows",org.json.JSONArray(matches.drop(offset).take(25))))
     }
 
+    fun selectSite(props:JSONObject,id:String):JSONObject? {
+        val projects=props.getJSONArray("projects")
+        val project=(0 until projects.length()).map { projects.getJSONObject(it) }.singleOrNull { it.optString("id")==id } ?: return null
+        val site=JSONObject().put("role",project.getString("role")).put("stage",project.getString("stage"))
+        for (name in listOf("reports","checks")){
+            val rows=props.getJSONArray(name)
+            site.put(name,org.json.JSONArray((0 until rows.length()).map { rows.getJSONObject(it) }.filter { it.optString("project_id")==id }))
+        }
+        return JSONObject().put("project",project).put("site",site)
+    }
+
     fun receiptPage(ledger:JSONObject,uri:Uri):Boolean {
         if(module(uri)!="payments") return false
         val selected=uri.getQueryParameter("contract_id").orEmpty()
@@ -146,7 +163,10 @@ internal object ModuleRuntime {
         }
         if ("finance" in allowed) allowed.addAll(listOf("expenses","payments","gst"))
         if ("quotations" in allowed) allowed.add("shared")
-        if ("projects" in allowed) allowed.addAll(registers)
+        if ("projects" in allowed) {
+            allowed.add("sites")
+            allowed.addAll(registers)
+        }
         for (name in allowed) {
             if (!current()) return
             val key = "$base:module:$name"
@@ -228,6 +248,7 @@ internal object ModuleRuntime {
             data.optString("mobileScope")!=ChatFiles.scope(c) || base!=QuotationRuntime.key(c)) return null
         val options = data.optJSONObject("options") ?: return null
         if (options.optString("module")!=name) return null
+        if(name=="sites")options.put("props",selectSite(options.getJSONObject("props"),uri.pathSegments[2]) ?: return null)
         if (name in registers) options.put("props",registerPage(options.getJSONObject("props"),uri) ?: return null)
         if (name=="projects") {
             val customer=if(uri.pathSegments.getOrNull(1)=="customers")uri.pathSegments.getOrNull(2) else uri.getQueryParameter("customer")

@@ -94,6 +94,18 @@ class ModuleRuntimeTest {
         assertEquals(1,ledger.getInt("total"))
     }
 
+    @Test fun siteRowsStayWithinTheSelectedProject() {
+        val id="11111111-1111-4111-8111-111111111111"
+        assertEquals("sites",route("/projects/$id/checks"))
+        assertEquals("sites",route("/projects/$id/execution"))
+        assertNull(route("/projects/$id/checks?edit=1"))
+        val props=org.json.JSONObject().put("projects",JSONArray().put(org.json.JSONObject()
+            .put("id",id).put("role","manager").put("stage","execution")))
+            .put("reports",JSONArray()).put("checks",JSONArray().put(org.json.JSONObject().put("project_id","other")))
+        assertNull(ModuleRuntime.selectSite(props,"other"))
+        assertEquals(0,ModuleRuntime.selectSite(props,id)!!.getJSONObject("site").getJSONArray("checks").length())
+    }
+
     @Test fun neverSubstituteAnotherView() {
         for (path in listOf("/finance?tab=payments&payment_page=0","/finance?tab=expenses&q=x","/crm/leads?page=2","/whatsapp?connectionId=1","/execution/cutlist/a/labels","/%73ettings","/projects/id","/settings?tab=team"))
             assertNull(path,route(path))

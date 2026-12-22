@@ -16,6 +16,7 @@ import { CompanyNavigationProvider } from '@dash/company-navigation-provider';
 import { CommandCentre } from '@dash/command-centre';
 import { LeadsWorkspace } from '@dash/crm/leads/workspace';
 import { PendingLeads } from '@dash/crm/leads/pending-leads';
+import { Execution, Checks } from '@dash/projects/site-panels';
 import { ProjectsDirectory } from '@dash/projects/project-v2-list';
 import { BoqWorkspace } from '@dash/execution/boq-workspace';
 import { InteriorBoqHome } from '@dash/execution/interior-boq-home';
@@ -133,6 +134,23 @@ function Screen({
           />
         </>
       );
+    case 'sites': {
+      const checks = path.endsWith('/checks');
+      return (
+        <main className="pv2-page" id="main-content">
+          <nav className="pv2-crumb" aria-label="Breadcrumb">
+            <a href="/dashboard/projects">Projects</a>
+            <span>›</span>
+            <a href={'/dashboard/projects/' + p.project.id}>{p.project.name}</a>
+            <span>›</span>
+            <strong>{checks ? 'Checks' : 'Site reports'}</strong>
+          </nav>
+          <section className="pv2-view">
+            {checks ? <Checks d={p} /> : <Execution d={p} />}
+          </section>
+        </main>
+      );
+    }
     case 'projects':
       return (
         <ProjectsDirectory

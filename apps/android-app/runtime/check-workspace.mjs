@@ -98,6 +98,23 @@ const fixtures = {
       },
     },
   ],
+  sites: [
+    '/projects/11111111-1111-4111-8111-111111111111/execution',
+    {
+      project: {
+        id: '11111111-1111-4111-8111-111111111111',
+        name: 'Synthetic project',
+      },
+      site: {
+        role: 'site_engineer',
+        stage: 'execution',
+        reports: [
+          { id: 'report', completed_work: 'Synthetic work', worker_count: 5 },
+        ],
+        checks: [],
+      },
+    },
+  ],
   orders: ['/marketplace/orders', { orders: [] }],
   rates: ['/pricing/construction', { rates: [] }],
   ratecard: [
@@ -325,6 +342,11 @@ try {
         }, base + path);
       await page.waitForURL(base + path);
       await page.waitForTimeout(80);
+      if (name === 'sites') {
+        await page.getByText('Synthetic work', { exact: true }).waitFor();
+        await page.getByText('＋ Add Work Update').click();
+        await page.locator('.pv2-form:visible').first().waitFor();
+      }
       if (name === 'marketplace') {
         await page
           .getByPlaceholder('Plywood, steel, tiles, supplies...')

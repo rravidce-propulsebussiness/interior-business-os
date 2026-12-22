@@ -33,6 +33,7 @@ const routes = {
   dashboard: '/dashboard',
   leads: '/dashboard/crm/leads',
   projects: '/dashboard/projects',
+  sites: '/dashboard/projects',
   boq: '/dashboard/execution/boq',
   cutlist: '/dashboard/execution/interior',
   settings: '/dashboard/settings',
@@ -76,6 +77,8 @@ async function load(request: Request, inventory: string[] | null) {
     if (
       !navigation.some(
         (item) =>
+          (currentHref === '/dashboard/projects' &&
+            item.href === '/dashboard/site-projects') ||
           (currentHref.startsWith('/dashboard/operations/') &&
             item.href === '/dashboard/projects') ||
           item.href === currentHref ||
@@ -222,6 +225,12 @@ async function load(request: Request, inventory: string[] | null) {
       case 'dashboard': {
         const data = await loadDashboard(requestData);
         return data ? serialize(data.props, data.shell) : deny(403);
+      }
+      case 'sites': {
+        const { loadSites } =
+          await import('../../../dashboard/projects/mobile-site');
+        const props = await loadSites(userId, organizationId);
+        return props ? serialize(props) : deny(403);
       }
       case 'projects': {
         const data = await loadProjects(requestData);

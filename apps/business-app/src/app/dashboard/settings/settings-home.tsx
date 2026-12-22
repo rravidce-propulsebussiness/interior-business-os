@@ -73,9 +73,9 @@ export function SettingsHome({
   initialSearch?: string;
   remember?: (search: string) => void;
 }) {
-  const [search, setSearch] = useState(initialSearch);
-  function change(value: string) {
-    setSearch(value);
+  const [search, setSearchText] = useState(initialSearch);
+  function setSearch(value: string) {
+    setSearchText(value);
     remember?.(value);
   }
   const query = search.trim().toLocaleLowerCase();
@@ -111,7 +111,7 @@ export function SettingsHome({
           <input
             type="search"
             value={search}
-            onChange={(event) => change(event.target.value)}
+            onChange={(event) => setSearch(event.target.value)}
             placeholder="Search settings..."
             aria-label="Search settings"
             autoComplete="off"
@@ -120,7 +120,7 @@ export function SettingsHome({
             <button
               type="button"
               aria-label="Clear settings search"
-              onClick={() => change('')}
+              onClick={() => setSearch('')}
             >
               ×
             </button>
