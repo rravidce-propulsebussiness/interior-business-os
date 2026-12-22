@@ -1,4 +1,5 @@
 // Run after build.mjs. Chromium exercises production JS with only a simulated native bridge.
+import { remaining } from './lease.mjs';
 import { chromium } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -19,9 +20,15 @@ try {
     page.setDefaultTimeout(5000);
     const failures = [];
     page.on('pageerror', (e) => failures.push(e.message));
+    // Native constructs both ends of the seven-day grant from one issue time.
+    const verified = Date.now();
+    const expires = verified + 604800000;
+    assert.equal(remaining({ verified, expires }, verified), 604800000);
+    assert.equal(remaining({ verified, expires: expires + 1 }, verified), 0);
+    assert.equal(remaining({ verified, expires }, expires), 0);
     const options = {
-      verified: Date.now(),
-      expires: Date.now() + 604800000,
+      verified,
+      expires,
       defaultCurrency: 'INR',
       contactToken: 'contact-1',
       industries: [{ key: 'construction', name: 'Construction' }],
@@ -240,7 +247,17 @@ try {
       };
     });
     await page.goto(address);
-    await page.locator('select').first().selectOption('a');
+    try {
+      await page.locator('select').first().selectOption('a');
+    } catch (error) {
+      console.error('Synthetic quotation startup', {
+        offline,
+        failures,
+        remaining: remaining(options, Date.now()),
+        headings: await page.locator('h1,h2').allTextContents(),
+      });
+      throw error;
+    }
     await page.locator('textarea').fill('Keep the staircase on the south side');
     await page.waitForFunction(() =>
       window.saved.contactDraft?.data.notes?.includes('staircase'),

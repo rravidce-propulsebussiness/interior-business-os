@@ -416,3 +416,7 @@ The packaged browser suite at 9b1d703 passed draft creation, reopening and updat
 ## Interrupted supplier attachment rehearsal
 
 The isolated validation instrumentation now writes one 192 KiB editor attachment chunk at code 37. Code 38 must find it before retrying the same bytes, reject a changed retry and append the tail before storing the supplier draft. Code 39 must read the existing revision and both chunks without seeding. Both later installs also check denied attachment reads. This exercises local encrypted storage and bridge file handling. It does not test cloud uploads, an installed customer package or a production certificate.
+
+[Android 34 emulator job](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51150084552/job/157967987995) at 134d918 passed both instrumentation tests at all three installs. Codes 38 and 39 each verified 196,673 bytes and the saved bill revision. First-window reads of 40 encrypted rows from a 1,000-message history took 154 ms and 142 ms respectively. These are emulator storage readings, excluding conversation rendering and handset startup.
+
+The separate Chromium job timed out waiting for the first quotation selector. Two independent clock reads could produce a synthetic lease one millisecond over the seven-day maximum. The fixture now uses a single issue time, asserts rejection of that overlong grant and checks exclusive expiry. Runtime expiry rules and browser timeouts are unchanged.
