@@ -412,3 +412,7 @@ The first successful save changes the active route to the draft key. Reopening r
 The GST checkpoint at 4f6074a passed all seven workflows. The cutlist checkpoint at a73a95c passed the packaged browser and upgrade checks. The BOQ lint check caught a displaced legacy navigation annotation at 649ce0e and passed after the correction at 23508c3.
 
 The packaged browser suite at 9b1d703 passed draft creation, reopening and updating one record per form in both network modes. Saved invoice and supplier drafts now carry a revision for stale-write detection. A legacy draft is compared with its original contents until upgraded on save. An older form cannot recreate a discarded draft or overwrite a newer attachment. Local tests passed for 117 phone editor cases and seven GST window cases, including stale edits, discard, legacy upgrade and attachment preservation. The synthetic browser store does not verify real Android provider behavior.
+
+## Interrupted supplier attachment rehearsal
+
+The isolated validation instrumentation now writes one 192 KiB editor attachment chunk at code 37. Code 38 must find it before retrying the same bytes, reject a changed retry and append the tail before storing the supplier draft. Code 39 must read the existing revision and both chunks without seeding. Both later installs also check denied attachment reads. This exercises local encrypted storage and bridge file handling. It does not test cloud uploads, an installed customer package or a production certificate.
