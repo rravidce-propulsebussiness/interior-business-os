@@ -42,6 +42,14 @@ internal object NativeCallUiPolicy {
     fun incomingAvailable(expires: Long, now: Long, endedUntil: Long, busy: Boolean): Boolean =
         !busy && expires > now && expires - now <= 90_000 && endedUntil <= now
 
+    fun recordAction(recording: Boolean, announcing: Boolean, allowed: Boolean?): String = when {
+        recording -> "Stop recording"
+        announcing -> "Cancel recording"
+        allowed == true -> "Start recording"
+        allowed == false -> "Recording off · Check again"
+        else -> "Check recording permission"
+    }
+
     fun duration(seconds: Long): String {
         val safe = seconds.coerceAtLeast(0)
         return if (safe >= 3600) "%d:%02d:%02d".format(safe / 3600, safe / 60 % 60, safe % 60)

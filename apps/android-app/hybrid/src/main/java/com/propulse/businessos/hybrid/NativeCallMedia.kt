@@ -12,7 +12,8 @@ import java.util.concurrent.TimeUnit
  * Audio-only WebRTC peer. The service worker owns all media operations;
  * SDK callbacks only complete the corresponding bounded wait.
  */
-internal class NativeCallMedia(context: Context, ice: JSONObject) : AutoCloseable {
+internal class NativeCallMedia(context: Context, ice: JSONObject,
+                               private val audioReady: () -> Unit = {}) : AutoCloseable {
     private val hasRelay = ice.optBoolean("relayConfigured")
     private val factory: PeerConnectionFactory
     private val source: AudioSource
@@ -90,6 +91,7 @@ internal class NativeCallMedia(context: Context, ice: JSONObject) : AutoCloseabl
                 override fun onSignalingChange(state: PeerConnection.SignalingState) {}
                 override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) {
                     connected = state == PeerConnection.IceConnectionState.CONNECTED || state == PeerConnection.IceConnectionState.COMPLETED
+                    if (connected) audioReady()
                     if (state == PeerConnection.IceConnectionState.FAILED || state == PeerConnection.IceConnectionState.CLOSED) failed = true
                 }
                 override fun onIceConnectionReceivingChange(receiving: Boolean) {}

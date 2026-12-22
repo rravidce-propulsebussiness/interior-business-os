@@ -155,12 +155,19 @@ class IncomingCallActivity : Activity() {
     private fun startAnswer() {
         if (!visible || ending || !available()) return
         val owner = AndroidAlertRegistration.incomingOwner(this) ?: return
+        ending = true
+        main.removeCallbacks(update)
+        screen.incomingEnabled(false)
+        screen.identity(caller, "Answering…")
         runCatching { NativeCallService.begin(this, connection, callId, true, caller, owner) }
             .onSuccess {
                 silence(this, callId)
                 startActivity(Intent(this, ActiveCallActivity::class.java).putExtra("caller", caller))
                 finish()
             }.onFailure {
+                ending = false
+                screen.incomingEnabled(true)
+                main.post(update)
                 message = "Could not answer. Check your connection and try again."
                 screen.identity(caller, "Incoming voice call", message)
             }

@@ -95,8 +95,10 @@ internal class NativeCallScreen(context: Context, onBack: () -> Unit) : FrameLay
             resources.displayMetrics.heightPixels * .30f).toInt().coerceIn(dp(112), dp(220))
         center.addView(avatar, LinearLayout.LayoutParams(avatarSize, avatarSize))
         center.addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(28) })
-        center.addView(action, LinearLayout.LayoutParams(-2, dp(48)).apply { topMargin = dp(16) })
         content.addView(center, LinearLayout.LayoutParams(-1, 0, 1f))
+        // Keep actions outside the flexible avatar area on short displays.
+        action.setPadding(dp(16), 0, dp(16), 0)
+        content.addView(action, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
         val channel = label(12f, secondary).apply { text = "WhatsApp voice call · Business OS" }
         content.addView(channel, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(18) })
         buttons.setPadding(dp(10), dp(16), dp(10), dp(12))
@@ -141,7 +143,9 @@ internal class NativeCallScreen(context: Context, onBack: () -> Unit) : FrameLay
             end.second.contentDescription = "Decline call"
             buttons.addView(answer.first, LinearLayout.LayoutParams(0, -2, 1f))
         }
+        end.first.setOnClickListener { onDecline() }
         end.second.setOnClickListener { onDecline() }
+        answer.first.setOnClickListener { if (answer.second.isEnabled) onAnswer() }
         answer.second.setOnClickListener { onAnswer() }
     }
 
@@ -172,6 +176,7 @@ internal class NativeCallScreen(context: Context, onBack: () -> Unit) : FrameLay
     fun primary(title: String? = null, onClick: (() -> Unit)? = null) {
         action.visibility = if (title == null) View.GONE else View.VISIBLE
         action.text = title.orEmpty()
+        action.isEnabled = onClick != null
         action.setOnClickListener { onClick?.invoke() }
     }
 }

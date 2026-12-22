@@ -230,7 +230,9 @@ window.demo(null);
   });
   await page.goto('https://calls.test/');
   await page.addScriptTag({ content: bundle.outputFiles[0]!.text });
-  await page.getByText('Automatic recording off', { exact: true }).click();
+  await expect(
+    page.getByText('Automatic recording off', { exact: true }),
+  ).toBeVisible();
   const toggle = page.getByRole('switch');
   await toggle.click();
   await expect(toggle).toBeChecked();
@@ -245,6 +247,9 @@ window.demo(null);
     } else await btn.click();
     await expect.poll(() => page.evaluate('window.restored()')).toBe(true);
     await expect(btn).toHaveCount(0);
+    await expect(
+      page.getByRole('button', { name: 'Start recording' }),
+    ).toBeVisible();
   }
   await toggle.click();
   await expect(toggle).not.toBeChecked();

@@ -417,3 +417,49 @@ describe('calling route permission requests', () => {
     expect(mocks.ownerRpc).not.toHaveBeenCalled();
   });
 });
+
+describe('Android answer setup', () => {
+  it('returns only the requested offer and no claim with a matching workspace', async () => {
+    const { eventForConnection } = await import('./whatsapp-calling-events');
+    const { whatsappIceConfigFromEnvironment } =
+      await import('./whatsapp-turn');
+    mocks.context.mockResolvedValue({
+      organizationId,
+      userId: 'agent',
+      client: { rpc: mocks.rpc },
+    });
+    const query = {
+      select: mocks.select,
+      eq: mocks.eq,
+      gte: vi.fn(),
+      order: vi.fn(),
+      limit: vi.fn(),
+    };
+    for (const method of [query.select, query.eq, query.gte, query.order])
+      method.mockReturnValue(query);
+    query.limit.mockResolvedValue({ data: [{ payload: {} }], error: null });
+    mocks.from.mockReturnValue(query);
+    vi.mocked(eventForConnection).mockReturnValue([
+      { id: 'call.1' },
+      { id: 'call.2' },
+    ] as ReturnType<typeof eventForConnection>);
+    vi.mocked(whatsappIceConfigFromEnvironment).mockResolvedValue({
+      iceServers: [],
+      relayConfigured: false,
+      credentialExpiresAt: null,
+    });
+    const req = get('ice&incoming=call.1');
+    req.headers.set('x-workspace-scope', 'agent:' + organizationId);
+    const result = await GET(req);
+    expect(result.status).toBe(200);
+    expect((await result.json()).incomingEvents).toEqual([{ id: 'call.1' }]);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.graphRequest).not.toHaveBeenCalled();
+  });
+  it('refuses mismatched workspaces before reading any events', async () => {
+    const req = get('ice&incoming=call.1');
+    req.headers.set('x-workspace-scope', 'another');
+    expect((await GET(req)).status).toBe(403);
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+});

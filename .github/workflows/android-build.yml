@@ -165,6 +165,16 @@ jobs:
             grep -F "package: name='com.propulse.businessos.stable' versionCode='$(sed -n 's/^businessOsVersionCode=//p' gradle.properties)'" "$RUNNER_TEMP/badging"
             grep -F 'android.permission.REQUEST_INSTALL_PACKAGES' "$RUNNER_TEMP/badging"
             ! grep -q '^application-debuggable' "$RUNNER_TEMP/badging"
+            # Build a separate, unsigned in-place update for the original app.
+            # Only runs on PRs with the original registered Firebase client.
+            if [[ "$FCM_ANDROID_APP_ID" == "1:425444502827:android:0a430a38a8a93f7d74696e" ]]; then
+              gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsOriginal=true :hybrid:assembleRelease
+              cp hybrid/build/outputs/apk/release/hybrid-release-unsigned.apk offline/original-release-unsigned.apk
+              "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -P 16 4 offline/original-release-unsigned.apk
+              "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging offline/original-release-unsigned.apk > "$RUNNER_TEMP/original"
+              grep -F "package: name='com.propulse.businessos' versionCode='$(sed -n 's/^businessOsVersionCode=//p' gradle.properties)'" "$RUNNER_TEMP/original"
+              ! grep -q '^application-debuggable' "$RUNNER_TEMP/original"
+            fi
           fi
           cp /usr/share/common-licenses/Apache-2.0 offline/LICENSE-apksig.txt
           echo "Android Open Source Project - $(basename "$lib")" > offline/NOTICE.txt
