@@ -1,4 +1,5 @@
 import 'server-only';
+import { completePages, orderedBatches } from '@/lib/mobile-pages';
 
 import { canAccess } from '@business-os/auth';
 import { redirect } from 'next/navigation';
@@ -87,12 +88,19 @@ async function metric(run: Promise<unknown>): Promise<number | null> {
 
 export async function loadLeads({
   searchParams,
+  mobileScope,
 }: {
+  mobileScope?: string;
   searchParams: Promise<Params>;
 }) {
   const p = await searchParams;
   if (p.panel === 'sheet') redirect('/dashboard/crm/leads/upload');
   const s = await crmServices('lead.view', true);
+  if (
+    mobileScope &&
+    (Object.keys(p).length || mobileScope !== s.context.userId + ':' + s.org)
+  )
+    throw Error('Invalid mobile lead scope');
   const page = pageNumber(p.page);
   const activity: ActivityView | null =
     p.activity === 'visits' || p.activity === 'followups' ? p.activity : null;
@@ -214,7 +222,18 @@ export async function loadLeads({
   const teamById = new Map(
     assignees.map((member) => [member.value, member.label]),
   );
-  const rows: LeadView[] = result.rows.map((r) => {
+  if (mobileScope && user.id + ':' + s.org !== mobileScope)
+    throw Error('Invalid mobile lead account');
+  const sourceRows = mobileScope
+    ? await completePages(async (n) => {
+        const pageResult =
+          n === 1
+            ? result
+            : resultSchema.parse(await s.crm.search('leads', filter, n));
+        return { rows: pageResult.rows, total: pageResult.total, page: n };
+      })
+    : result.rows;
+  const rows: LeadView[] = sourceRows.map((r) => {
     const stageId = label(r.stage_id);
     const assigneeId = label(r.assigned_to);
     return {
@@ -226,6 +245,9 @@ export async function loadLeads({
       phone: label(r.phone),
       phoneNormalized: label(r.phone_normalized),
       email: label(r.email),
+      ...(mobileScope
+        ? { sourceId: label(r.source_id), branchId: label(r.branch_id) }
+        : {}),
       source:
         sourcesById.get(label(r.source_id)) ?? label(r.source_detail) ?? '',
       priority: label(r.priority) || 'normal',
@@ -272,82 +294,87 @@ export async function loadLeads({
   });
 
   if (rows.length && s.allowed('quotation.view', 'quotation')) {
-    // One tenant-authorized batch query keeps table and mobile quote badges
-    // synchronized without creating 25 per-lead database requests.
-    const rpc = s.client.rpc.bind(s.client) as unknown as (
-      name: string,
-      params: { p_organization_id: string; p_lead_ids: string[] },
-    ) => Promise<{ data: unknown; error: unknown }>;
-    const linked = await rpc('lead_quotation_summary', {
-      p_organization_id: s.org,
-      p_lead_ids: rows.map((row) => row.id),
-    });
-    if (!linked.error && Array.isArray(linked.data)) {
-      const quoteIds = linked.data.flatMap((item: unknown) => {
-        if (!item || typeof item !== 'object') return [];
-        const q = item as Record<string, unknown>;
-        return typeof q.quotation_id === 'string' && q.status !== 'cancelled'
-          ? [q.quotation_id]
-          : [];
+    const pages = Array.from({ length: Math.ceil(rows.length / 25) }, (_, i) =>
+      rows.slice(i * 25, i * 25 + 25),
+    );
+    await orderedBatches(pages, async (pageRows) => {
+      // One tenant-authorized batch query keeps table and mobile quote badges
+      // synchronized without creating 25 per-lead database requests.
+      const rpc = s.client.rpc.bind(s.client) as unknown as (
+        name: string,
+        params: { p_organization_id: string; p_lead_ids: string[] },
+      ) => Promise<{ data: unknown; error: unknown }>;
+      const linked = await rpc('lead_quotation_summary', {
+        p_organization_id: s.org,
+        p_lead_ids: pageRows.map((row) => row.id),
       });
-      const projectByQuote = new Map<string, string>();
-      if (quoteIds.length) {
-        const { data: quoteProjects } = await s.client
-          .from('quotations')
-          .select('id,project_id')
-          .eq('organization_id', s.org)
-          .in('id', [...new Set(quoteIds)]);
-        const projectIds = [
-          ...new Set(
-            (quoteProjects ?? []).flatMap((quote) =>
-              quote.project_id ? [quote.project_id] : [],
+      if (!linked.error && Array.isArray(linked.data)) {
+        const quoteIds = linked.data.flatMap((item: unknown) => {
+          if (!item || typeof item !== 'object') return [];
+          const q = item as Record<string, unknown>;
+          return typeof q.quotation_id === 'string' && q.status !== 'cancelled'
+            ? [q.quotation_id]
+            : [];
+        });
+        const projectByQuote = new Map<string, string>();
+        if (quoteIds.length) {
+          const { data: quoteProjects } = await s.client
+            .from('quotations')
+            .select('id,project_id')
+            .eq('organization_id', s.org)
+            .in('id', [...new Set(quoteIds)]);
+          const projectIds = [
+            ...new Set(
+              (quoteProjects ?? []).flatMap((quote) =>
+                quote.project_id ? [quote.project_id] : [],
+              ),
             ),
-          ),
-        ];
-        const eligibleProjects = projectIds.length
-          ? await s.client
-              .from('projects')
-              .select('id')
-              .eq('organization_id', s.org)
-              .eq('removed_from_workspace', false)
-              .in('id', projectIds)
-          : { data: [] };
-        const eligible = new Set(
-          (eligibleProjects.data ?? []).map((p) => p.id),
-        );
-        for (const quote of quoteProjects ?? []) {
-          if (quote.project_id && eligible.has(quote.project_id))
-            projectByQuote.set(quote.id, quote.project_id);
+          ];
+          const eligibleProjects = projectIds.length
+            ? await s.client
+                .from('projects')
+                .select('id')
+                .eq('organization_id', s.org)
+                .eq('removed_from_workspace', false)
+                .in('id', projectIds)
+            : { data: [] };
+          const eligible = new Set(
+            (eligibleProjects.data ?? []).map((p) => p.id),
+          );
+          for (const quote of quoteProjects ?? []) {
+            if (quote.project_id && eligible.has(quote.project_id))
+              projectByQuote.set(quote.id, quote.project_id);
+          }
+        }
+        const byId = new Map(pageRows.map((row) => [row.id, row]));
+        for (const item of linked.data) {
+          if (!item || typeof item !== 'object') continue;
+          const quote = item as Record<string, unknown>;
+          if (
+            typeof quote.lead_id !== 'string' ||
+            typeof quote.revision_id !== 'string'
+          )
+            continue;
+          const row = byId.get(quote.lead_id);
+          if (!row || row.quoteRevisionId || quote.status === 'cancelled')
+            continue;
+          row.quoteRevisionId = quote.revision_id;
+          row.quotationProjectId =
+            typeof quote.quotation_id === 'string'
+              ? (projectByQuote.get(quote.quotation_id) ?? null)
+              : null;
+          row.quoteStatus =
+            typeof quote.status === 'string' ? quote.status : null;
+          row.quoteAmount =
+            typeof quote.amount === 'string' ? quote.amount : null;
+          row.quoteShared = quote.shared === true;
+          row.quoteNumber =
+            typeof quote.quotation_number === 'string'
+              ? quote.quotation_number
+              : null;
         }
       }
-      const byId = new Map(rows.map((row) => [row.id, row]));
-      for (const item of linked.data) {
-        if (!item || typeof item !== 'object') continue;
-        const quote = item as Record<string, unknown>;
-        if (
-          typeof quote.lead_id !== 'string' ||
-          typeof quote.revision_id !== 'string'
-        )
-          continue;
-        const row = byId.get(quote.lead_id);
-        if (!row || row.quoteRevisionId || quote.status === 'cancelled')
-          continue;
-        row.quoteRevisionId = quote.revision_id;
-        row.quotationProjectId =
-          typeof quote.quotation_id === 'string'
-            ? (projectByQuote.get(quote.quotation_id) ?? null)
-            : null;
-        row.quoteStatus =
-          typeof quote.status === 'string' ? quote.status : null;
-        row.quoteAmount =
-          typeof quote.amount === 'string' ? quote.amount : null;
-        row.quoteShared = quote.shared === true;
-        row.quoteNumber =
-          typeof quote.quotation_number === 'string'
-            ? quote.quotation_number
-            : null;
-      }
-    }
+    });
   }
 
   const tabs: LeadTab[] = [
@@ -547,6 +574,7 @@ export async function loadLeads({
     queue,
     s,
     props: {
+      ...(mobileScope ? { directoryComplete: true } : {}),
       rows: rows,
       propulseConnection: propulseConnection,
       initialTool:

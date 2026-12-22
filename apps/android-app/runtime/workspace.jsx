@@ -434,15 +434,24 @@ if (bridge && initial.module !== 'whatsapp') {
     const form = event.target;
     if (
       event.defaultPrevented ||
-      !form.matches('form.fw-payment-filter') ||
+      !form.matches('form.fw-payment-filter,form.crm-filters') ||
       form.method !== 'get'
     )
       return;
     const url = new URL(form.action);
-    if (url.origin !== location.origin || url.pathname !== '/dashboard/finance')
+    if (
+      url.origin !== location.origin ||
+      url.pathname !==
+        (form.matches('form.crm-filters')
+          ? '/dashboard/crm/leads'
+          : '/dashboard/finance')
+    )
       return;
     event.preventDefault();
-    url.search = new URLSearchParams(new FormData(form)).toString();
+    const params = new URLSearchParams(new FormData(form));
+    if (form.matches('form.crm-filters'))
+      for (const [key, value] of [...params]) if (!value) params.delete(key);
+    url.search = params.toString();
     navigate(url.href, false);
   });
   window.addEventListener('popstate', () => navigate(location.href, true));

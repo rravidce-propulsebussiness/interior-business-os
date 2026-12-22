@@ -50,6 +50,10 @@ internal object RecordStore {
                     }
                     group.put("positions",positions)
                 }
+                if(id.startsWith("editor:") && id.contains(":module:")) {
+                    val module=id.substringAfterLast(":module:")
+                    DirectoryQuery.index(module,next,list)?.let { group.put("directory",it) }
+                }
                 groups.put(group)
                 node.remove(field)
             }
@@ -123,7 +127,7 @@ internal object RecordStore {
         return result
     }
 
-    fun join(envelope: JSONObject, offset: Int, limit: Int, load: (String) -> ByteArray): JSONObject {
+    fun join(envelope: JSONObject, offset: Int, limit: Int, load: (String) -> ByteArray, query:DirectoryQuery?=null): JSONObject {
         require(offset >= 0 && limit > 0)
         if (envelope.optString("format") != MARK) {
             if (limit != Int.MAX_VALUE || offset != 0) envelope.optJSONArray("rows")?.let { list ->
@@ -145,7 +149,12 @@ internal object RecordStore {
             val end = if (page) maxOf(0,order.length()-offset) else order.length()
             val start = if (page) maxOf(0,end-limit) else 0
             val values = JSONArray()
-            for (index in start until end) {
+            val directory=group.optJSONArray("directory")
+            val indices=if(query!=null && directory!=null){
+                require(directory.length()==order.length())
+                query.select((0 until path.length()).map { path.getString(it) },directory)
+            }else if(query!=null && path.length()==1 && name=="batches")emptyList() else start until end
+            for (index in indices) {
                 val bytes = load(order.getString(index))
                 values.put(JSONObject(String(bytes,Charsets.UTF_8)))
             }

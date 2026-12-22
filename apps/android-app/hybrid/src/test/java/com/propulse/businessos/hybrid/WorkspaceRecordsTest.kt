@@ -18,6 +18,46 @@ import org.robolectric.annotation.Config
 class WorkspaceRecordsTest {
     private val app get()=RuntimeEnvironment.getApplication()
 
+    @Test fun indexedDirectoryDecryptsOnlyMatchedPageAndRejectsLegacyPartialReads() {
+        val id="editor:scope:menu:module:leads"
+        val props=JSONObject().put("directoryComplete",true).put("rows",JSONArray((1..1100).map {
+            JSONObject().put("id",it.toString()).put("name","Lead $it").put("priority",if(it%2==0)"high" else "normal")
+        }))
+        val value=JSONObject().put("options",JSONObject().put("module","leads").put("props",props))
+        val (sealed,records)=RecordStore.split(id,value)
+        val uri=android.net.Uri.parse("https://example.org/dashboard/crm/leads?priority=high&page=22&q=Lead")
+        assertEquals("leads",ModuleRuntime.module(uri,true))
+        assertNull(ModuleRuntime.module(android.net.Uri.parse("$uri&page=1"),true))
+        val query=DirectoryQuery("leads",uri)
+        var loaded=0
+        val result=RecordStore.join(sealed,0,Int.MAX_VALUE,{loaded++;records.getValue(it)},query)
+            .getJSONObject("options").getJSONObject("props")
+        assertTrue(query.leads(result))
+        assertEquals(25,loaded)
+        assertEquals(550,result.getInt("count"))
+        assertEquals("1052",result.getJSONArray("rows").getJSONObject(0).getString("id"))
+        assertTrue(result.isNull("nextHref"))
+        assertTrue(result.getString("prevHref").contains("priority=high"))
+        assertFalse(query.leads(JSONObject().put("rows",JSONArray())))
+    }
+
+    @Test fun aRegisterDetailDoesNotDecryptUnrelatedRecords() {
+        val entity="project_tasks"
+        val target="11111111-1111-4111-8111-111111111111"
+        val props=JSONObject().put("entity",entity).put("records",JSONArray((1..501).map {
+            JSONObject().put("id",if(it==501)target else it.toString())
+        }))
+        val value=JSONObject().put("options",JSONObject().put("module",entity).put("props",props))
+        val (sealed,records)=RecordStore.split("editor:scope:menu:module:$entity",value)
+        val uri=android.net.Uri.parse("https://example.org/dashboard/operations/$entity/$target")
+        val query=DirectoryQuery(entity,uri)
+        var reads=0
+        val result=RecordStore.join(sealed,0,Int.MAX_VALUE,{reads++;records.getValue(it)},query)
+            .getJSONObject("options").getJSONObject("props")
+        assertEquals(target,ModuleRuntime.registerPage(result,uri)!!.getJSONObject("row").getString("id"))
+        assertEquals(1,reads)
+    }
+
     @Test fun offlineAuthorizationIsBoundedAndRequiresAnExplicitGrant() {
         val issue=123456789L
         val day=OfflineGrant.DAY

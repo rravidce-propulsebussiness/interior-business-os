@@ -1,3 +1,4 @@
+import { orderedBatches } from '@/lib/mobile-pages';
 import { projectIndex } from './project-v2-data';
 import { serverServices } from '@business-os/auth/server';
 import { projectSiteRows } from './site-projection';
@@ -9,17 +10,15 @@ export async function loadSites(userId: string, org: string) {
   if (s.org !== org || user.id !== userId || s.context.userId !== userId)
     return null;
   const { client } = await serverServices();
-  const sites = await Promise.all(
-    list.slice(0, 10).map(async (project) => {
-      const { data, error } = await client.rpc('project_site_read', {
-        p_organization_id: org,
-        p_project_id: project.id,
-      });
-      if (error?.code === '42501') return null;
-      if (error) throw Error('Site refresh unavailable');
-      return projectSiteRows(project.id, data);
-    }),
-  );
+  const sites = await orderedBatches(list, async (project) => {
+    const { data, error } = await client.rpc('project_site_read', {
+      p_organization_id: org,
+      p_project_id: project.id,
+    });
+    if (error?.code === '42501') return null;
+    if (error) throw Error('Site refresh unavailable');
+    return projectSiteRows(project.id, data);
+  });
   const projects = [],
     reports = [],
     checks = [];

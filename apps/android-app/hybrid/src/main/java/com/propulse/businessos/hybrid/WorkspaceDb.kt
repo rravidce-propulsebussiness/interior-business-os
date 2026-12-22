@@ -106,6 +106,11 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         return decode(id,legacy,open) { envelope,load -> RecordStore.join(envelope,offset,limit,load) }
     }
 
+    @Synchronized fun directory(id:String,legacy:AtomicFile,query:DirectoryQuery,open:(String,ByteArray)->ByteArray):JSONObject {
+        require(id.startsWith("editor:") && id.contains(":module:"))
+        return decode(id,legacy,open) { envelope,load -> RecordStore.join(envelope,0,Int.MAX_VALUE,load,query) }
+    }
+
     @Synchronized fun header(id:String,legacy:AtomicFile,inventory:Boolean,
                              open:(String,ByteArray)->ByteArray):JSONObject {
         require(id.startsWith("editor:") && id.contains(":module:"))

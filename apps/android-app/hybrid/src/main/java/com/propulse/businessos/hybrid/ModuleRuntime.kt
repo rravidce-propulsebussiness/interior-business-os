@@ -25,7 +25,8 @@ internal object ModuleRuntime {
     private val tools = Regex("/dashboard/execution/cutlist(/(settings|new|[a-fA-F0-9-]{36}/(cabinets|cutlist|hardware|boards|labels)))?")
     private val hash = Regex("[a-f0-9]{64}")
     fun enabled(c:Context) = c.resources.getBoolean(R.bool.business_os_local_first)
-    fun module(uri:Uri):String? {
+    fun module(uri:Uri,indexed:Boolean=false):String? {
+        if(indexed && DirectoryQuery.accepts(uri))return "leads"
         val path = uri.encodedPath ?: return null
         if(path.startsWith("/dashboard/projects/") && uri.encodedQuery==null){
             val parts=path.split('/')
@@ -41,7 +42,7 @@ internal object ModuleRuntime {
             val names=uri.queryParameterNames
             if (names.any { it !in setOf("project","page") || uri.getQueryParameters(it).size!=1 }) return null
             if ("project" in names && !NativeCallUiPolicy.validConnection(uri.getQueryParameter("project").orEmpty())) return null
-            if ("page" in names && (uri.getQueryParameter("page")?.toIntOrNull() ?: 0) !in 1..20) return null
+            if ("page" in names && (uri.getQueryParameter("page")?.toIntOrNull() ?: 0) !in 1..200) return null
             return entity
         }
         if (path=="/dashboard/customers" && uri.encodedQuery==null) return "projects"
@@ -55,7 +56,7 @@ internal object ModuleRuntime {
             if (names.any { it !in setOf("tab","contract_id","payment_page") || uri.getQueryParameters(it).size!=1 }) return null
             val contract=uri.getQueryParameter("contract_id").orEmpty()
             if (contract.isNotEmpty() && !NativeCallUiPolicy.validConnection(contract)) return null
-            if ("payment_page" in names && (uri.getQueryParameter("payment_page")?.toIntOrNull() ?: 0) !in 1..20) return null
+            if ("payment_page" in names && (uri.getQueryParameter("payment_page")?.toIntOrNull() ?: 0) !in 1..200) return null
             return "payments"
         }
         if (path=="/dashboard/projects" && uri.encodedQuery!=null) {
@@ -87,7 +88,7 @@ internal object ModuleRuntime {
         return routes[path]
     }
 
-    fun registerPage(props:JSONObject,uri:Uri):JSONObject? {
+    fun registerPage(props:JSONObject,uri:Uri,projected:Int?=null):JSONObject? {
         val entity=module(uri) ?: return null
         if (entity !in registers || props.optString("entity")!=entity) return null
         val list=props.getJSONArray("records")
@@ -102,9 +103,10 @@ internal object ModuleRuntime {
         val matches=rows.filter { project==null || it.optString("project_id")==project }
         val page=uri.getQueryParameter("page")?.toIntOrNull() ?: 1
         val offset=(page-1)*25
-        if (offset>=matches.size && (page>1 || project!=null)) return null
-        return out.put("project",project).put("result",JSONObject().put("total",matches.size)
-            .put("page",page).put("rows",org.json.JSONArray(matches.drop(offset).take(25))))
+        val total=projected?:matches.size
+        if (offset>=total && (page>1 || project!=null)) return null
+        return out.put("project",project).put("result",JSONObject().put("total",total)
+            .put("page",page).put("rows",org.json.JSONArray(matches.drop(if(projected==null)offset else 0).take(25))))
     }
 
     fun selectSite(props:JSONObject,id:String):JSONObject? {
@@ -118,7 +120,7 @@ internal object ModuleRuntime {
         return JSONObject().put("project",project).put("site",site)
     }
 
-    fun receiptPage(ledger:JSONObject,uri:Uri):Boolean {
+    fun receiptPage(ledger:JSONObject,uri:Uri,projected:Int?=null):Boolean {
         if(module(uri)!="payments") return false
         val selected=uri.getQueryParameter("contract_id").orEmpty()
         val contracts=ledger.getJSONArray("contracts")
@@ -129,9 +131,10 @@ internal object ModuleRuntime {
         if(selected.isNotEmpty() && rows.any { !it.has("contract_id") })return false
         val filtered=rows.filter { selected.isEmpty() || it.optString("contract_id")==selected }
         val offset=(page-1)*25
-        if(page>1 && offset>=filtered.size)return false
-        ledger.put("payments",org.json.JSONArray(filtered.drop(offset).take(25)))
-            .put("selected",selected).put("safePage",page).put("total",filtered.size)
+        val total=projected?:filtered.size
+        if(page>1 && offset>=total)return false
+        ledger.put("payments",org.json.JSONArray(filtered.drop(if(projected==null)offset else 0).take(25)))
+            .put("selected",selected).put("safePage",page).put("total",total)
         return true
     }
 
@@ -245,7 +248,7 @@ internal object ModuleRuntime {
     }
 
     fun read(c:Context,uri:Uri,base:String,cachedVersion:String=""):JSONObject? {
-        val name = module(uri) ?: return null
+        val name = module(uri,true) ?: return null
         if (!enabled(c) || base!=QuotationRuntime.key(c)) return null
         if(name!="whatsapp" && hash.matches(cachedVersion)){
             val header=LocalWork.header(c,"$base:module:$name")
@@ -257,20 +260,20 @@ internal object ModuleRuntime {
                 return JSONObject().put("unchanged",true).put("version",cachedVersion)
                     .put("verified",verified).put("expires",verified+lease)
         }
-        val data = LocalWork.read(c,"$base:module:$name")
+        val query=DirectoryQuery(name,uri)
+        val data = LocalWork.directory(c,"$base:module:$name",query)
         if (!OfflineGrant.valid(data.optLong("verified"),data.optLong("leaseMs",OfflineGrant.DAY),System.currentTimeMillis()) ||
             data.optString("mobileScope")!=ChatFiles.scope(c) || base!=QuotationRuntime.key(c)) return null
         val options = data.optJSONObject("options") ?: return null
         if (options.optString("module")!=name) return null
         if(name=="sites")options.put("props",selectSite(options.getJSONObject("props"),uri.pathSegments[2]) ?: return null)
-        if (name in registers) options.put("props",registerPage(options.getJSONObject("props"),uri) ?: return null)
+        if (name in registers) options.put("props",registerPage(options.getJSONObject("props"),uri,query.projectedTotal()) ?: return null)
         if (name=="projects") {
             val customer=if(uri.pathSegments.getOrNull(1)=="customers")uri.pathSegments.getOrNull(2) else uri.getQueryParameter("customer")
             if(customer!=null && !filterProjects(options.getJSONObject("props"),customer)) return null
         }
-        if(name=="leads" && uri.getQueryParameter("view")!=null)
-            options.getJSONObject("props").getJSONObject("params").put("view",uri.getQueryParameter("view"))
-        if(name=="payments" && !receiptPage(options.getJSONObject("props").getJSONObject("ledger"),uri)) return null
+        if(name=="leads" && !query.leads(options.getJSONObject("props")))return null
+        if(name=="payments" && !receiptPage(options.getJSONObject("props").getJSONObject("ledger"),uri,query.projectedTotal())) return null
         if (name=="whatsapp") {
             val lines=options.getJSONObject("props").getJSONArray("connections")
             val requested=uri.getQueryParameter("connectionId")

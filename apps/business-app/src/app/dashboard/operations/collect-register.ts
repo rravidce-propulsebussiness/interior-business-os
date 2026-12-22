@@ -1,3 +1,4 @@
+import { completePages } from '@/lib/mobile-pages';
 type Row = Record<string, unknown>;
 const visible = new Set([
   'id',
@@ -33,34 +34,14 @@ export async function collectRegister(
   read: (page: number) => Promise<{ rows: Row[]; page: number; total: number }>,
   fields: ReadonlySet<string> = visible,
 ) {
-  const records: Row[] = [];
-  const seen = new Set<string>();
-  let total: number | undefined;
-  for (let page = 1; page <= 20; page++) {
-    const result = await read(page);
-    total ??= result.total;
-    if (
-      result.page !== page ||
-      result.total !== total ||
-      total > 500 ||
-      result.rows.length !== Math.min(25, total - records.length)
-    )
-      throw Error('Register changed during sync');
-    for (const row of result.rows) {
-      if (typeof row.id !== 'string' || !row.id || seen.has(row.id))
-        throw Error('Invalid register record');
-      seen.add(row.id);
-      records.push(
-        Object.fromEntries(
-          Object.entries(row).filter(
-            ([key, value]) =>
-              fields.has(key) &&
-              (typeof value === 'number' || typeof value === 'string'),
-          ),
-        ),
-      );
-    }
-    if (records.length === total) return records;
-  }
-  throw Error('Register exceeds local limit');
+  const rows = await completePages(read);
+  return rows.map((row) =>
+    Object.fromEntries(
+      Object.entries(row).filter(
+        ([key, value]) =>
+          fields.has(key) &&
+          (typeof value === 'number' || typeof value === 'string'),
+      ),
+    ),
+  );
 }

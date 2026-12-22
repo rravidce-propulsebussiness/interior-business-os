@@ -68,6 +68,8 @@ internal object LocalWork {
         require(WorkspaceDb.handles(id))
         return WorkspaceDb.open(c).readJson(id,file(c,id),offset,limit,::decrypt)
     }
+    fun directory(c:Context,id:String,query:DirectoryQuery)=
+        WorkspaceDb.open(c).directory(id,file(c,id),query,::decrypt)
     fun header(c:Context,id:String,inventory:Boolean=false) =
         WorkspaceDb.open(c).header(id,file(c,id),inventory,::decrypt)
 

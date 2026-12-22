@@ -249,7 +249,11 @@ async function load(
         return serialize(data.props, data.shell);
       }
       case 'leads': {
-        const { props, shell } = await loadLeads(requestData);
+        const { props, shell } = await loadLeads(
+          request.headers.get('X-Device-Directory') === '1'
+            ? { ...requestData, mobileScope }
+            : requestData,
+        );
         return serialize({ ...props, asOf: undefined }, shell);
       }
       case 'boq': {
