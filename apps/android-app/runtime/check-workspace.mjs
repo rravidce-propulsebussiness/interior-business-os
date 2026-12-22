@@ -682,7 +682,11 @@ try {
       .locator('.wa-chat-row')
       .filter({ hasText: 'Saved client' })
       .click();
-    await chat.getByRole('button', { name: 'Reply to this message' }).click();
+    // At phone width the reply control is revealed by swipe or keyboard focus.
+    // Use the supported keyboard action, as in the calling regression suite.
+    await chat
+      .getByRole('button', { name: 'Reply to this message' })
+      .press('Enter');
     await chat.locator('#whatsapp-reply').fill('Use the revised estimate');
     await chat.waitForFunction(() =>
       window.composerSaved?.rows.some(
