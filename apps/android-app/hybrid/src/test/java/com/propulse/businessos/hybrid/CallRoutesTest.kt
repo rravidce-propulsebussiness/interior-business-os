@@ -6,6 +6,20 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 class CallRoutesTest {
+    @Test fun launchPreviewIsShortLivedAndSessionBound() {
+        assertTrue(DashboardResume.fresh("one","one",100,110))
+        assertFalse(DashboardResume.fresh("two","one",100,110))
+        assertFalse(DashboardResume.fresh("","",100,110))
+        assertFalse(DashboardResume.fresh("one","one",100,99))
+        assertFalse(DashboardResume.fresh("one","one",100,120100))
+    }
+    @Test fun controlsReflectPermissionNoticeAndCapture() {
+        assertEquals("Stop recording", NativeCallUiPolicy.recordAction(true,false,true))
+        assertEquals("Cancel recording", NativeCallUiPolicy.recordAction(false,true,true))
+        assertEquals("Start recording", NativeCallUiPolicy.recordAction(false,false,true))
+        assertTrue(NativeCallUiPolicy.recordAction(false,false,false).contains("off"))
+        assertFalse(NativeCallUiPolicy.recordAction(false,false,null).contains("Start"))
+    }
     private val host = "a=candidate:1 1 udp 10 10.0.0.1 11000 typ host\r\n"
     private val publicRoute = "a=candidate:2 1 udp 20 192.0.2.2 12345 typ srflx\r\n"
     private val relay = "a=candidate:3 1 udp 30 192.0.2.3 12346 typ relay\r\n"

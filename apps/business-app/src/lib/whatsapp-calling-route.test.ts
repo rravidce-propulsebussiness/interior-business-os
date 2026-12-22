@@ -5,6 +5,8 @@ import type { MetaCallPermission } from './whatsapp-calling-permission';
 
 const mocks = vi.hoisted(() => ({
   context: vi.fn(),
+  events: vi.fn(),
+  ice: vi.fn(),
   getConnection: vi.fn(),
   graphRequest: vi.fn(),
   rpc: vi.fn(),
@@ -44,14 +46,14 @@ vi.mock(
 );
 vi.mock('@/lib/android-push', () => ({ stopAndroidRing: vi.fn() }));
 vi.mock('@/lib/whatsapp-turn', () => ({
-  whatsappIceConfigFromEnvironment: vi.fn(),
+  whatsappIceConfigFromEnvironment: mocks.ice,
   whatsappRelayConfigured: vi.fn(),
 }));
 vi.mock('@/lib/whatsapp-calling-status', () => ({
   metaCallingUpdatePayload: vi.fn(),
 }));
 vi.mock('@/lib/whatsapp-calling-events', () => ({
-  eventForConnection: vi.fn(),
+  eventForConnection: mocks.events,
 }));
 
 const origin = 'https://business.example';
@@ -415,5 +417,45 @@ describe('calling route permission requests', () => {
     });
     expect((await POST(post())).status).toBe(500);
     expect(mocks.ownerRpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('Android answer setup', () => {
+  it('returns only the requested offer and no claim with a matching workspace', async () => {
+    mocks.context.mockResolvedValue({
+      organizationId,
+      userId: 'agent',
+      client: { rpc: mocks.rpc },
+    });
+    const query = {
+      select: mocks.select,
+      eq: mocks.eq,
+      gte: vi.fn(),
+      order: vi.fn(),
+      limit: vi.fn(),
+    };
+    for (const method of [query.select, query.eq, query.gte, query.order])
+      method.mockReturnValue(query);
+    query.limit.mockResolvedValue({ data: [{ payload: {} }], error: null });
+    mocks.from.mockReturnValue(query);
+    mocks.events.mockReturnValue([{ id: 'call.1' }, { id: 'call.2' }]);
+    mocks.ice.mockResolvedValue({
+      iceServers: [],
+      relayConfigured: false,
+      credentialExpiresAt: null,
+    });
+    const req = get('ice&incoming=call.1');
+    req.headers.set('x-workspace-scope', 'agent:' + organizationId);
+    const result = await GET(req);
+    expect(result.status).toBe(200);
+    expect((await result.json()).incomingEvents).toEqual([{ id: 'call.1' }]);
+    expect(mocks.rpc).not.toHaveBeenCalled();
+    expect(mocks.graphRequest).not.toHaveBeenCalled();
+  });
+  it('refuses mismatched workspaces before reading any events', async () => {
+    const req = get('ice&incoming=call.1');
+    req.headers.set('x-workspace-scope', 'another');
+    expect((await GET(req)).status).toBe(403);
+    expect(mocks.from).not.toHaveBeenCalled();
   });
 });

@@ -3793,6 +3793,40 @@ details.wa-pref:not([open]) {
   margin: 4px;
   font-weight: 500;
 }
+.wa-voice-prefs .wa-record-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  cursor: pointer;
+}
+.wa-record-switch input[role='switch'] {
+  appearance: none;
+  width: 46px;
+  flex: 0 0 46px;
+  height: 26px;
+  min-height: 26px;
+  padding: 3px;
+  border: none;
+  border-radius: 18px;
+  background: #68777c;
+  cursor: pointer;
+}
+.wa-record-switch input[role='switch']::before {
+  content: '';
+  display: block;
+  border-radius: 50%;
+  background: white;
+  width: 20px;
+  height: 20px;
+}
+.wa-record-switch input[role='switch']:checked {
+  background: #00765e;
+}
+.wa-record-switch input[role='switch']:checked::before {
+  transform: translateX(20px);
+}
 .wa-voice-prefs button:disabled {
   opacity: 0.5;
 }

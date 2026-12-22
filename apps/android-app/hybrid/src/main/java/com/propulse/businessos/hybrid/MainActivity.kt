@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private var failedUrl: String? = null
     private var retryGet = false
     @Volatile private var savedRecoveryUrl: String? = null
+    private val launchPage = java.util.concurrent.atomic.AtomicReference<String?>()
     private var fileResult: ValueCallback<Array<Uri>>? = null
     private var microphoneRequest: PermissionRequest? = null
     private var pendingDownload: String? = null
@@ -305,8 +306,13 @@ class MainActivity : ComponentActivity() {
             } else false
         }
         web.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(view:WebView,request:WebResourceRequest):android.webkit.WebResourceResponse? =
-                SavedWebsite.intercept(applicationContext,request,agent, savedRecoveryUrl == request.url.toString())
+            override fun shouldInterceptRequest(view:WebView,request:WebResourceRequest):android.webkit.WebResourceResponse? {
+                if (request.isForMainFrame && launchPage.getAndSet(null) == request.url.toString() &&
+                    request.method == "GET" && !request.isRedirect && !request.hasGesture()) {
+                    SavedWebsite.launch(applicationContext,request.url)?.let { return it }
+                }
+                return SavedWebsite.intercept(applicationContext,request,agent, savedRecoveryUrl == request.url.toString())
+            }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
@@ -467,7 +473,10 @@ class MainActivity : ComponentActivity() {
                 BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) else null
             val module = WorkspaceActivity.nextPage.getAndSet(null)
             val section = module ?: DashboardResume.section(this)
-            web.loadUrl(origin.toString() + (chat ?: notification ?: section))
+            val target = origin.toString() + (chat ?: notification ?: section)
+            if (chat == null && notification == null && module == null && intent.action == Intent.ACTION_MAIN)
+                launchPage.set(target)
+            web.loadUrl(target)
         }
     }
 
@@ -1220,6 +1229,19 @@ class MainActivity : ComponentActivity() {
             val page = Uri.parse(web.url.orEmpty())
             if (!trusted(page) || page.path?.trimEnd('/') != "/dashboard/whatsapp") {
                 respond(JSONObject())
+                return
+            }
+            if (action == "inbox_read" && request.has("thread")) {
+                val owner = ChatFiles.scope(applicationContext)
+                val key = request.optString("scope")
+                val phone = request.optString("thread")
+                LocalWork.io.execute {
+                    val saved = SavedWebsite.threadPreview(applicationContext, owner, key, phone)
+                    runOnUiThread {
+                        if (!isDestroyed && web.url == page.toString() && ChatFiles.scope(applicationContext) == owner)
+                            respond(JSONObject().put("thread", saved))
+                    }
+                }
                 return
             }
             val connection = request.optString("scope").takeLast(36)

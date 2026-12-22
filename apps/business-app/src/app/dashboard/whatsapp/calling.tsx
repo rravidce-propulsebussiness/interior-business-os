@@ -309,7 +309,8 @@ export function WhatsAppCalling({
       const ice = await get('ice');
       setRelayConfigured(ice.relayConfigured === true);
     } catch {
-      setRelayConfigured(false);
+      // A failed session check tells us nothing about the relay.
+      setRelayConfigured(null);
     }
     return next;
   }, [connectionId, canManage, get]);

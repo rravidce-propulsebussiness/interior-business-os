@@ -20,6 +20,9 @@ internal object DashboardResume {
             .putString("section_owner", LocalWork.digest(owner)).apply()
     }
 
+    fun fresh(session: String, savedSession: String, savedAt: Long, now: Long): Boolean =
+        session.isNotEmpty() && savedSession == session && savedAt > 0 && now - savedAt in 0L until 120_000L
+
     fun section(c: Context): String {
         val owner = ChatFiles.scope(c)
         val prefs = preferences(c)

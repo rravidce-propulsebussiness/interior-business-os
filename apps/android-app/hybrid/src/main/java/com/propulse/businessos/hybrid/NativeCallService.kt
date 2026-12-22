@@ -70,7 +70,9 @@ class NativeCallService : Service() {
         checkedPolicy = SystemClock.elapsedRealtime()
         val policy = runCatching { client.recordingPolicy(callId) }.getOrNull()
         if (ending || finishing || held) return
-        if (policy == null || !policy.optBoolean("record") || !policy.optBoolean("autoStart")) {
+        val allowed = policy != null && policy.optBoolean("record") && policy.optBoolean("autoStart")
+        snapshot = snapshot.copy(recordAllowed = if (policy == null) null else allowed)
+        if (!allowed) {
             if (snapshot.announcing || snapshot.recording) stopRecording()
             return
         }
@@ -136,8 +138,17 @@ class NativeCallService : Service() {
             END -> requestEnd("Call ended")
             RECORD -> worker.execute {
                 if (intent.getLongExtra("callStart", 0L) == snapshot.connectedAtElapsed &&
-                    snapshot.phase == "connected" && !ending && !finishing &&
-                    (snapshot.recording || snapshot.announcing)) stopRecording()
+                    snapshot.phase == "connected" && !ending && !finishing) {
+                    // A delayed Stop must never become Start. Recheck owner permission
+                    // and play the full notice again on every explicit restart.
+                    if (intent.getBooleanExtra("stop", true)) {
+                        if (snapshot.recording || snapshot.announcing) stopRecording()
+                    } else if (!held && !snapshot.recording && !snapshot.announcing) {
+                        doNotRestart = false
+                        checkRecording()
+                        if (!snapshot.announcing && !snapshot.recording) doNotRestart = true
+                    }
+                }
             }
             MUTE -> worker.execute {
                 if (!finishing && media != null) {
@@ -267,7 +278,10 @@ class NativeCallService : Service() {
                 client.get("ice")
             } else ice
             check(!ending && !finishing)
-            val peer = NativeCallMedia(this, config)
+            val peer = NativeCallMedia(this, config) {
+                // WebRTC callbacks must never block on network or Telecom.
+                if (!ending && !finishing) runCatching { worker.execute { onAudioReady() } }
+            }
             media = peer
             if (ending) peer.stopAudio() else peer.hold(held)
             applyMute()
@@ -287,11 +301,12 @@ class NativeCallService : Service() {
             api = client
             started = System.currentTimeMillis()
             direction = if (inbound) "USER_INITIATED" else "BUSINESS_INITIATED"
-            val ice = client.get("ice") // Verify current company authorization before Telecom registration.
+            // One authenticated read on new servers. Older deployments return ICE alone.
+            val ice = if (inbound) client.get("ice", "incoming" to recipient) else client.get("ice")
             check(!ending)
             if (inbound) {
                 require(recipient.matches(Regex("[A-Za-z0-9._:+/=\\-]{5,256}")))
-                val events = client.get("events").getJSONArray("events")
+                val events = ice.optJSONArray("incomingEvents") ?: client.get("events").getJSONArray("events")
                 val match = (0 until events.length()).map { events.getJSONObject(it) }.firstOrNull {
                     it.optString("id") == recipient && it.optString("event") == "connect" &&
                         it.optString("direction") == direction && it.optJSONObject("session")?.optString("sdp_type") == "offer" &&
@@ -333,7 +348,9 @@ class NativeCallService : Service() {
             }
             if (ending) { terminate("Call ended"); return }
             lastGoodPoll = System.currentTimeMillis()
-            worker.scheduleWithFixedDelay({ poll() }, 0, 2500, TimeUnit.MILLISECONDS)
+            onAudioReady()
+            if (!finishing && !ending)
+                worker.scheduleWithFixedDelay({ poll() }, 0, 2500, TimeUnit.MILLISECONDS)
         } catch (error: Exception) {
             val message = if (ending) "Call ended" else when (error) {
                 is NativeCallApi.Failure -> error.message ?: "Calling request failed"
@@ -342,6 +359,19 @@ class NativeCallService : Service() {
             }
             terminate(message)
         }
+    }
+
+    private fun onAudioReady() {
+        if (ending || finishing || held || !answerApplied || media?.connected != true ||
+            snapshot.phase != "connecting") return
+        try {
+            telecom?.active()
+            updatePhase("connected", "Call connected")
+        } catch (_: Exception) {
+            terminate("Android Telecom could not activate call audio")
+            return
+        }
+        checkRecording()
     }
 
     private fun poll() {
@@ -380,15 +410,8 @@ class NativeCallService : Service() {
                     }
                 }
             }
-            if (!held && answerApplied && peer.connected && snapshot.phase != "connected") {
-                try {
-                    telecom?.active()
-                    updatePhase("connected", "Call connected")
-                } catch (_: Exception) {
-                    terminate("Android Telecom could not activate call audio")
-                    return
-                }
-            }
+            onAudioReady()
+            if (ending || finishing) return
             if (!held && snapshot.phase == "connected" &&
                 (checkedPolicy == 0L || SystemClock.elapsedRealtime()-checkedPolicy >= 15000)) checkRecording()
             if (snapshot.recording) savePart(false)
@@ -460,7 +483,8 @@ class NativeCallService : Service() {
         val phase: String = "idle", val connection: String = "",
         val held: Boolean = false, val muted: Boolean = false, val speaker: Boolean = false, val message: String = "",
         val displayName: String = "WhatsApp caller", val number: String = "", val inbound: Boolean = false,
-        val connectedAtElapsed: Long = 0L, val announcing:Boolean = false, val recording:Boolean = false
+        val connectedAtElapsed: Long = 0L, val announcing:Boolean = false, val recording:Boolean = false,
+        val recordAllowed: Boolean? = null
     ) {
         fun json() = JSONObject().put("phase", phase).put("connectionId", connection)
             .put("held", held).put("muted", muted).put("speaker", speaker).put("message", message)
@@ -476,7 +500,7 @@ class NativeCallService : Service() {
         private const val RECORD = "com.propulse.businessos.CONSENT_RECORD"
         internal fun recording(context:Context, call:Snapshot) {
             context.startService(Intent(context,NativeCallService::class.java).setAction(RECORD)
-                .putExtra("callStart",call.connectedAtElapsed))
+                .putExtra("callStart",call.connectedAtElapsed).putExtra("stop",call.announcing || call.recording))
         }
         private const val MUTE = "com.propulse.businessos.MUTE_CALL"
         private const val SPEAKER = "com.propulse.businessos.SPEAKER_CALL"

@@ -267,6 +267,25 @@ export async function GET(request: Request) {
     const action = url.searchParams.get('action') ?? 'settings';
     if (action === 'ice') {
       // Cloudflare TURN (preferred), coturn shared secret, or STUN only.
+      const incoming = callIdSchema.safeParse(url.searchParams.get('incoming'));
+      if (incoming.success && expected === mobileScope) {
+        // Fetch routes and only this offer concurrently, under the same authorization.
+        // No claim or signaling until Android validates the offer and the user answers.
+        const [config, events] = await Promise.all([
+          whatsappIceConfigFromEnvironment(process.env),
+          recentCallEvents(organizationId, connection, 3),
+        ]);
+        return Response.json(
+          {
+            ...config,
+            mobileScope,
+            incomingEvents: events.filter(
+              (event) => event.id === incoming.data,
+            ),
+          },
+          { headers: privateHeaders },
+        );
+      }
       const config = await whatsappIceConfigFromEnvironment(process.env);
       return Response.json(
         { ...config, mobileScope },
@@ -811,7 +830,13 @@ export async function POST(request: Request) {
         { status: 400, headers: privateHeaders },
       );
 
-    const events = await recentCallEvents(organizationId, connection, 120);
+    // A valid incoming offer is at most 90s old. Avoid scanning two hours
+    // of unrelated messages for both phases of a live answer.
+    const events = await recentCallEvents(
+      organizationId,
+      connection,
+      data.action === 'pre_accept' || data.action === 'accept' ? 3 : 120,
+    );
     const callEvents = events.filter((event) => event.id === data.callId);
     if (callEvents.length === 0)
       return Response.json(

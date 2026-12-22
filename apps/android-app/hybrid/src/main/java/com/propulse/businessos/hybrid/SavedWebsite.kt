@@ -80,16 +80,22 @@ internal object SavedWebsite {
         }finally{con.disconnect()}
     }
     private fun save(c:Context,k:String,content:Content){
-        val info=JSONObject(content.headers).put("mime",content.mime).toString().toByteArray()
+        val meta=JSONObject(content.headers).put("mime",content.mime)
+        if (content.mime == "text/html" && k.startsWith("website:")) {
+            meta.put("savedAt", System.currentTimeMillis()).put("session", LocalWork.session(c))
+        }
+        val info=meta.toString().toByteArray()
         require(info.size<65536)
         LocalWork.saveBytes(c,k,byteArrayOf((info.size shr 8).toByte(),info.size.toByte())+info+content.body)
     }
-    private fun read(c:Context,k:String):WebResourceResponse? {
+    private fun read(c:Context,k:String,launchSession:String?=null):WebResourceResponse? {
         val raw=LocalWork.bytes(c,k)?:return null
         require(raw.size>2)
         val size=(raw[0].toInt() and 255)*256+(raw[1].toInt() and 255)
         require(size>0 && size+2<raw.size)
         val info=JSONObject(String(raw,2,size,Charsets.UTF_8))
+        if (launchSession != null && !DashboardResume.fresh(launchSession, info.optString("session"),
+                info.optLong("savedAt"), System.currentTimeMillis())) return null
         val headers=keys.filter {info.has(it)}.associateWith {info.getString(it)}+mapOf("Cache-Control" to "private, no-store")
         val mime=info.getString("mime")
         return WebResourceResponse(mime,if(mime.startsWith("text/")||mime.contains("javascript"))"UTF-8" else null,200,"OK",headers,ByteArrayInputStream(raw,2+size,raw.size-size-2))
@@ -358,7 +364,7 @@ internal object SavedWebsite {
             .put("message","This conversation has not finished saving on this phone. Connect once to download it.")
             .toString().byteInputStream())
 
-    private fun inbox(c:Context,scope:String,u:Uri):WebResourceResponse?{
+    private fun inbox(c:Context,scope:String,u:Uri,preview:Boolean=false):WebResourceResponse?{
         val line=u.getQueryParameter("connectionId")?:return null
         val section=u.getQueryParameter("section")
         if(!line.matches(Regex("[0-9a-fA-F-]{36}")) || section !in listOf("thread","inbox","contacts"))return null
@@ -382,7 +388,8 @@ internal object SavedWebsite {
             val contact=(0 until index.length()).map{index.getJSONObject(it)}.find{it.optString("wa_id")==to}?:return unavailable()
             out.put("contact",contact)
             val history=ChatHistory.read(c,scope,line,to).optJSONArray("rows")?:return unavailable()
-            for(i in 0 until history.length()){
+            val first = if (preview) (history.length()-40).coerceAtLeast(0) else 0
+            for(i in first until history.length()){
                 val item=JSONObject(history.getJSONObject(i).toString()).put("provider_id","").put("error_code","")
                 item.put("body",item.optString("webBody",item.optString("body")))
                 // Let the website render its existing document card. This identifier
@@ -402,6 +409,22 @@ internal object SavedWebsite {
         }
         return WebResourceResponse("application/json","UTF-8",200,"OK",mapOf("Cache-Control" to "private, no-store"),out.put("rows",rows).toString().byteInputStream())
     }
+
+    // The WebView and the offline store encode user and company in opposite order.
+    // Never use a page-supplied workspace as the authority for a disk lookup.
+    fun threadPreview(c:Context, owner:String, key:String, phone:String):JSONObject? = runCatching {
+        if (!active(c,owner) || !phone.matches(Regex("[1-9][0-9]{7,14}"))) return null
+        val line = key.takeLast(36)
+        val expected = JSONArray().put(owner.substringAfter(':')).put(owner.substringBefore(':')).toString() + line
+        if (expected != key || !NativeCallUiPolicy.validConnection(line)) return null
+        val url = Uri.parse(c.getString(R.string.business_os_origin)+"/api/whatsapp/inbox")
+            .buildUpon().appendQueryParameter("connectionId",line)
+            .appendQueryParameter("section","thread").appendQueryParameter("waId",phone).build()
+        val response = inbox(c,owner,url,true) ?: return null
+        val data = response.data.bufferedReader().use { it.readText() }
+        if (response.statusCode != 200 || data.length > 250000 || !active(c,owner)) return null
+        JSONObject(data)
+    }.getOrNull()
 
     fun cachedInbox(c:Context,u:Uri):WebResourceResponse? = runCatching {
         if(!same(c,u) || u.path!="/api/whatsapp/inbox")return null
@@ -439,6 +462,20 @@ internal object SavedWebsite {
         response.data.close()
         active(c,scope)
     }.getOrDefault(false)
+    // Only a launcher reopen can use a recent root from this exact login.
+    // Keep reloads, deep links, detail pages and every API request live.
+    fun launch(c:Context, u:Uri):WebResourceResponse? = runCatching {
+        if (!connected(c) || !page(c,u) || u.encodedQuery != null || u.fragment != null ||
+            u.encodedPath != DashboardResume.section(c)) return null
+        val scope = ChatFiles.scope(c)
+        val session = LocalWork.session(c)
+        if (!active(c,scope) || session.isEmpty()) return null
+        val k = saved(c,scope,u)
+        val response = read(c,k,session) ?: return null
+        if (active(c,scope) && saved(c,scope,u)==k && session==LocalWork.session(c)) response
+        else { response.data.close(); null }
+    }.getOrNull()
+
     fun intercept(c:Context,r:WebResourceRequest,agent:String,forceSaved:Boolean=false):WebResourceResponse? {
         val paused=PhoneSync.paused(c)
         if(!paused && ChatFiles.scope(c).isEmpty())return null

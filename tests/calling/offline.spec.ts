@@ -130,9 +130,11 @@ async function setup(
     subscribed?: boolean;
     query?: string;
     hiddenFromInbox?: boolean;
+    savedThread?: boolean;
   } = {},
 ) {
   const data = {
+    savedThread: options.savedThread,
     offline: options.offline ?? false,
     subscribed: options.subscribed ?? true,
     contact,
@@ -182,6 +184,10 @@ async function setup(
       postMessage(raw) {
         const request=JSON.parse(raw);
         f.actions.push(request.action);
+        if(request.action==='inbox_read' && request.thread===seed.contact.wa_id && seed.savedThread) {
+          reply(this,request,{thread:{contact:seed.contact, rows:[{...seed.documentMessage,type:'text',body:'Saved before refresh'}]}});
+          return;
+        }
         if(request.action==='inbox_read') {reply(this,request,{preview:{rows:[seed.inboxRow],total:1,unread:0}});return;}
         if(request.action==='inbox_save') {reply(this,request,{});return;}
         if(request.action==='native_call_status') {reply(this,request,{phase:'idle',muted:false,speaker:false});return;}
@@ -1039,3 +1045,32 @@ for (const offline of [true, false]) {
     },
   );
 }
+
+test('saved phone messages appear while the live thread is pending and yield to the server', async ({
+  page,
+}) => {
+  await setup(page, { savedThread: true });
+  let unblock!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    unblock = resolve;
+  });
+  await page.route('**/api/whatsapp/inbox?*', async (route) => {
+    if (new URL(route.request().url()).searchParams.get('section') === 'thread')
+      await gate;
+    await route.fallback();
+  });
+  await page.locator('.wa-chat-row').click();
+  try {
+    await expect(
+      page.getByText('Saved before refresh', { exact: true }),
+    ).toBeVisible();
+  } finally {
+    unblock();
+  }
+  await expect(
+    page.getByText('Saved before refresh', { exact: true }),
+  ).toHaveCount(0);
+  await expect(page.locator('.wa-thread-header')).toContainText(
+    'Example customer',
+  );
+});

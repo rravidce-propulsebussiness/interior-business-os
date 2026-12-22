@@ -53,13 +53,21 @@ class ActiveCallActivity : Activity() {
                 if (pending) { pending = false; generation++; main.removeCallbacks(checkAgain) }
                 screen.identity(call.displayName,
                     NativeCallUiPolicy.callStatus(call.phase, call.held, call.connectedAtElapsed, SystemClock.elapsedRealtime()),
-                    if (call.phase == "ending") call.message else if (call.recording) "● Recording" else if (call.announcing) "Recording notice" else "")
+                    when {
+                        call.phase == "ending" || call.phase == "connecting" -> call.message
+                        call.recording -> "● Recording"
+                        call.announcing && call.muted -> "Unmute to play the recording notice"
+                        call.announcing -> "Playing recording notice"
+                        call.recordAllowed == false -> "Owner can enable recording in WhatsApp settings"
+                        else -> ""
+                    })
                 if (call.held) screen.primary("Resume call") { NativeCallService.command(this@ActiveCallActivity, "native_call_hold") }
-                else if (call.phase == "connected" && (call.recording || call.announcing)) {
-                    screen.primary(if (call.recording) "Stop recording" else "Cancel recording") {
+                else if (call.phase == "connected") {
+                    screen.primary(NativeCallUiPolicy.recordAction(call.recording, call.announcing, call.recordAllowed)) {
                         NativeCallService.recording(this@ActiveCallActivity, call)
                     }
-                } else screen.primary()
+                } else if (call.phase == "connecting") screen.primary("Recording · Waiting for audio")
+                else screen.primary()
                 screen.controls(call.phase in setOf("connected", "dialing") && !call.held, call.muted, call.speaker)
             } else if (pending) {
                 if (session != LocalWork.session(this@ActiveCallActivity)) {

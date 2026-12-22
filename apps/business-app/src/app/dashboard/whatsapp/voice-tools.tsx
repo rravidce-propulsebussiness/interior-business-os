@@ -139,116 +139,125 @@ export function VoicePreferences({ line }: { line: string }) {
     }
   }
   return (
-    <details className="wa-pref wa-voice-prefs">
-      <summary>
-        AI calls and recordings
-        <small>
+    <section className="wa-pref wa-voice-prefs">
+      <h4>Sales call recording</h4>
+      <label className="wa-record-switch">
+        <strong>
           {features
             ? features.record
               ? 'Automatic recording on'
               : 'Automatic recording off'
-            : 'Loading…'}
-        </small>
-      </summary>
-      <h4>Sales call recording</h4>
-      <label>
+            : 'Checking recording…'}
+        </strong>
         <input
+          aria-label="Automatic recording for this number"
           type="checkbox"
           role="switch"
           checked={features?.record === true}
           disabled={busy || !features}
           onChange={() => void toggle()}
         />
-        Automatic recording for this number
       </label>
+      {message && <p role="status">{message}</p>}
       <p>
-        This switch also controls new sales calls on a linked Exotel line with
-        its incoming flow configured. Review cloud recordings in Exotel.
+        Applies to this number. Customers hear a recording notice before audio
+        is saved.
       </p>
-      <p>
-        All incoming and outgoing WhatsApp calls on this number will play “This
-        call will be recorded for quality and training.” Recording starts after
-        the notice on web and Android 1.0.29 or newer. Staff can stop it if
-        someone objects. Obtain any required permissions before enabling.
-      </p>
-      <h4>WhatsApp Web</h4>
-      <p>
-        {features?.assist
-          ? 'During a call, choose private suggestions or let the AI speak. Take over at any time.'
-          : 'Connect a voice AI service to enable live suggestions and answered-call assistance.'}
-      </p>
-      <p>
-        {features?.record
-          ? 'Owners and platform developers can review saved audio.'
-          : 'Recording is off for this number.'}
-      </p>
-      <h4>Business phone</h4>
-      <SalesPhoneSettings key={line} line={line} />
-      <p>
-        {features?.cloud
-          ? 'The configured Exotel flow handles AI follow-ups, consent and human transfer. Check incoming routing and recordings in Exotel.'
-          : 'AI callbacks require a separately configured AI flow.'}
-      </p>
-      {(features?.cloud || features?.record) && (
-        <label>
-          Customer number
-          <input
-            type="tel"
-            placeholder="+91…"
-            value={number}
-            onChange={(e) => setNumber(e.target.value)}
-          />
-        </label>
-      )}
-      {features?.cloud && (
-        <button type="button" disabled={busy} onClick={() => void submit(true)}>
-          Start AI follow-up
-        </button>
-      )}
-      <h4>Direct SIM calls</h4>
-      <p>
-        Use your phone’s dialer where recording is supported. Import a recording
-        only with everyone’s consent.
-      </p>
-      {features?.record && (
-        <>
-          <input
-            aria-label="Phone recording"
-            type="file"
-            accept="audio/*"
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-          />
+      <details>
+        <summary>AI calls and recordings</summary>
+        <p>
+          This switch also controls new sales calls on a linked Exotel line with
+          its incoming flow configured. Review cloud recordings in Exotel.
+        </p>
+        <p>
+          All incoming and outgoing WhatsApp calls on this number will play
+          “This call will be recorded for quality and training.” Recording
+          starts after the notice on web and Android 1.0.29 or newer. Staff can
+          stop it if someone objects. Obtain any required permissions before
+          enabling.
+        </p>
+        <h4>WhatsApp Web</h4>
+        <p>
+          {features?.assist
+            ? 'During a call, choose private suggestions or let the AI speak. Take over at any time.'
+            : 'Connect a voice AI service to enable live suggestions and answered-call assistance.'}
+        </p>
+        <p>
+          {features?.record
+            ? 'Owners and platform developers can review saved audio.'
+            : 'Recording is off for this number.'}
+        </p>
+        <h4>Business phone</h4>
+        <SalesPhoneSettings key={line} line={line} />
+        <p>
+          {features?.cloud
+            ? 'The configured Exotel flow handles AI follow-ups, consent and human transfer. Check incoming routing and recordings in Exotel.'
+            : 'AI callbacks require a separately configured AI flow.'}
+        </p>
+        {(features?.cloud || features?.record) && (
+          <label>
+            Customer number
+            <input
+              type="tel"
+              placeholder="+91…"
+              value={number}
+              onChange={(e) => setNumber(e.target.value)}
+            />
+          </label>
+        )}
+        {features?.cloud && (
           <button
             type="button"
-            disabled={busy || !file}
-            onClick={() => void submit(false)}
+            disabled={busy}
+            onClick={() => void submit(true)}
           >
-            Import recording
+            Start AI follow-up
           </button>
-        </>
-      )}
-      <>
-        <button type="button" onClick={() => void list()}>
-          Recent recordings
-        </button>
-        {items?.length === 0 && <p>No recordings yet.</p>}
-        {items?.map((item) => (
-          <div key={item.name}>
-            <small>
-              {item.name.startsWith('sim-') ? 'SIM' : 'WhatsApp'} · …
-              {item.name.split('-')[1]} ·{' '}
-              {new Date(item.created).toLocaleString()}
-            </small>
-            <audio
-              preload="none"
-              controls
-              src={endpoint(line) + '&file=' + encodeURIComponent(item.name)}
+        )}
+        <h4>Direct SIM calls</h4>
+        <p>
+          Use your phone’s dialer where recording is supported. Import a
+          recording only with everyone’s consent.
+        </p>
+        {features?.record && (
+          <>
+            <input
+              aria-label="Phone recording"
+              type="file"
+              accept="audio/*"
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             />
-          </div>
-        ))}
-      </>
-      {message && <p role="status">{message}</p>}
-    </details>
+            <button
+              type="button"
+              disabled={busy || !file}
+              onClick={() => void submit(false)}
+            >
+              Import recording
+            </button>
+          </>
+        )}
+        <>
+          <button type="button" onClick={() => void list()}>
+            Recent recordings
+          </button>
+          {items?.length === 0 && <p>No recordings yet.</p>}
+          {items?.map((item) => (
+            <div key={item.name}>
+              <small>
+                {item.name.startsWith('sim-') ? 'SIM' : 'WhatsApp'} · …
+                {item.name.split('-')[1]} ·{' '}
+                {new Date(item.created).toLocaleString()}
+              </small>
+              <audio
+                preload="none"
+                controls
+                src={endpoint(line) + '&file=' + encodeURIComponent(item.name)}
+              />
+            </div>
+          ))}
+        </>
+      </details>
+    </section>
   );
 }
 
@@ -269,6 +278,7 @@ export function VoiceTools({
 }) {
   const { features } = useFeatures(line, media().call);
   const tried = useRef(false);
+  const [stopped, setStopped] = useState(false);
   const [announcing, setAnnouncing] = useState(false);
   const [recording, setRecording] = useState(false);
   const [mode, setMode] = useState('');
@@ -289,6 +299,7 @@ export function VoiceTools({
     [],
   );
   async function record() {
+    setStopped(false);
     const { mic, remote, call, peer } = media();
     const local = mic?.getAudioTracks()[0];
     const sender = peer?.getSenders().find((item) => item.track === local);
@@ -415,12 +426,14 @@ export function VoiceTools({
         if (last && last.state !== 'inactive') last.stop();
         void context.close();
         setRecording(false);
+        setStopped(true);
       };
     } catch {
       window.clearTimeout(timeout);
       stopRecording.current = null;
       setAnnouncing(false);
       void context.close();
+      setStopped(true);
       notify('Recording did not start. Check the call audio.');
     }
   }
@@ -598,9 +611,51 @@ export function VoiceTools({
       fail();
     }
   }
-  if (!recording && !announcing && !features?.assist) return null;
+  async function resumeRecording() {
+    const call = media().call;
+    if (
+      !call ||
+      stopRecording.current ||
+      stopAI.current ||
+      !features?.autoStart
+    )
+      return;
+    try {
+      const res = await fetch(
+        endpoint(line) + '&notice=quality-v1&call=' + encodeURIComponent(call),
+        { cache: 'no-store' },
+      );
+      if (!res.ok) throw new Error();
+      const current = await res.json();
+      if (!current.record || !current.autoStart)
+        return notify('Recording is off for this call.');
+      if (call === media().call && !stopRecording.current && !stopAI.current)
+        await record();
+    } catch {
+      notify('Could not verify recording permission.');
+    }
+  }
   return (
     <div className="wa-live-tools">
+      {!recording &&
+        !announcing &&
+        (features?.record && features.autoStart && stopped ? (
+          <button
+            type="button"
+            disabled={!!mode}
+            onClick={() => void resumeRecording()}
+          >
+            Start recording
+          </button>
+        ) : (
+          <span role="status">
+            {!features
+              ? 'Checking recording…'
+              : features.record && features.autoStart
+                ? 'Preparing recording…'
+                : 'Recording off'}
+          </span>
+        ))}
       {(recording || announcing) && (
         <button type="button" onClick={() => stopRecording.current?.()}>
           {recording
