@@ -239,6 +239,8 @@ const data = Object.fromEntries(
       module,
       props,
       verified: Date.now(),
+      version: 'f'.repeat(64),
+      persistViews: true,
       shell: {
         companyName: 'SG Homes',
         accountLabel: 'Ravi',
@@ -285,10 +287,26 @@ try {
     });
     await page.addInitScript((values) => {
       window.BusinessModules = {
-        postMessage(url) {
+        postMessage(raw) {
+          const request = raw.startsWith('{') ? JSON.parse(raw) : { url: raw };
+          const { url, version } = request;
+          const entry = values[url];
+          if (request.remember) {
+            if (entry && entry.version === version)
+              entry.viewState = {
+                search: request.search,
+                filter: request.filter,
+                y: request.y,
+              };
+            return;
+          }
+          const options =
+            version && entry?.version === version
+              ? { version, verified: entry.verified, unchanged: true }
+              : entry;
           queueMicrotask(() =>
             this.onmessage({
-              data: JSON.stringify({ url, options: values[url] }),
+              data: JSON.stringify({ url, options }),
             }),
           );
         },
@@ -345,6 +363,26 @@ try {
     }
     await page.goBack();
     await page.waitForURL(base + '/reports');
+    // Settings is now beyond both the five and eight view limits.
+    await page.evaluate(() => {
+      const a = document.createElement('a');
+      a.href = '/dashboard/settings';
+      document.body.append(a);
+      a.click();
+      a.remove();
+    });
+    await page.waitForURL(base + '/settings');
+    assert.equal(
+      await page.getByPlaceholder('Search settings...').inputValue(),
+      'Company',
+    );
+    await page.evaluate(() => {
+      const now = Date.now();
+      Date.now = () => now + 86400001;
+      window.dispatchEvent(new Event('pageshow'));
+    });
+    await page.getByRole('button', { name: 'Refresh access' }).waitFor();
+    assert.equal(await page.getByPlaceholder('Search settings...').count(), 0);
     assert.equal(documents, 1);
     assert.deepEqual(errors, []);
     console.log(

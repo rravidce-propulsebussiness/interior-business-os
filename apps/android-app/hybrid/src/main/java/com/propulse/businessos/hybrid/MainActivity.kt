@@ -245,11 +245,18 @@ class MainActivity : ComponentActivity() {
                 val current=Uri.parse(web.url.orEmpty())
                 val lease=moduleLease
                 if (main && trusted(source) && trusted(current) && dashboard(current) && lease!=null && lease==QuotationRuntime.key(applicationContext)) {
-                    val target=Uri.parse(message.data.orEmpty())
+                    val raw=message.data.orEmpty()
+                    if(raw.length>8192)return@addWebMessageListener
+                    val query=if(raw.startsWith("{"))runCatching { JSONObject(raw) }.getOrNull() else null
+                    val target=Uri.parse(query?.optString("url") ?: raw)
                     val app=applicationContext
                     LocalWork.io.execute {
+                        if(query!=null && query.optBoolean("remember")){
+                            if(trusted(target) && dashboard(target))runCatching { ModuleRuntime.remember(app,target,lease,query) }
+                            return@execute
+                        }
                         val result=runCatching {
-                            if (trusted(target) && dashboard(target)) ModuleRuntime.read(app,target,lease) else null
+                            if (trusted(target) && dashboard(target)) ModuleRuntime.read(app,target,lease,query?.optString("version").orEmpty()) else null
                         }.getOrNull()
                         val answer=JSONObject().put("url",target.toString()).put("options",result).toString()
                         runOnUiThread {

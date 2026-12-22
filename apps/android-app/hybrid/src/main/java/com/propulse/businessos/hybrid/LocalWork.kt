@@ -68,6 +68,12 @@ internal object LocalWork {
         require(WorkspaceDb.handles(id))
         return WorkspaceDb.open(c).readJson(id,file(c,id),offset,limit,::decrypt)
     }
+    fun header(c:Context,id:String,inventory:Boolean=false) =
+        WorkspaceDb.open(c).header(id,file(c,id),inventory,::decrypt)
+
+    fun renew(c:Context,id:String,expected:JSONObject,issued:Long,duration:Long) =
+        WorkspaceDb.open(c).renew(id,file(c,id),expected,issued,duration,::decrypt,::encrypt)
+
     fun history(c:Context,id:String,before:String?,number:String?) =
         WorkspaceDb.open(c).history(id,file(c,id),before,number,::decrypt)
 

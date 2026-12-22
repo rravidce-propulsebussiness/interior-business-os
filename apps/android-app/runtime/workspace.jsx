@@ -83,7 +83,11 @@ function LocalMarketplace({ catalog }) {
     />
   );
 }
-function Screen({ data: { module: name, props: p, verified }, path }) {
+function Screen({
+  data: { module: name, props: p, verified, viewState },
+  path,
+  url,
+}) {
   switch (name) {
     case 'project_milestones':
     case 'project_inspections':
@@ -130,7 +134,13 @@ function Screen({ data: { module: name, props: p, verified }, path }) {
         </>
       );
     case 'projects':
-      return <ProjectsDirectory {...p} />;
+      return (
+        <ProjectsDirectory
+          {...p}
+          initialView={viewState}
+          remember={(values) => remember(url, values)}
+        />
+      );
     case 'boq':
       return (
         <div className="execution-workspace">
@@ -174,7 +184,11 @@ function Screen({ data: { module: name, props: p, verified }, path }) {
     case 'settings':
       return (
         <main id="main-content" className="us-shell">
-          <SettingsHome {...p} />
+          <SettingsHome
+            {...p}
+            initialSearch={viewState?.search}
+            remember={(search) => remember(url, { search })}
+          />
         </main>
       );
     case 'payments':
@@ -224,8 +238,39 @@ const guardActive = watchAccess(
   },
 );
 let active = location.href;
+let saveTimer;
+const bridge = window.BusinessModules;
+function persist() {
+  clearTimeout(saveTimer);
+  const entry = pages.get(active);
+  if (
+    !entry?.version ||
+    !bridge ||
+    !initial.persistViews ||
+    !remaining(entry, Date.now())
+  )
+    return;
+  const { search = '', filter = 'all' } = entry.viewState ?? {};
+  bridge.postMessage(
+    JSON.stringify({
+      url: active,
+      remember: true,
+      version: entry.version,
+      y: Math.round(window.scrollY),
+      search,
+      filter,
+    }),
+  );
+}
+function remember(url, values) {
+  const entry = pages.get(url);
+  if (url !== active || !entry) return;
+  entry.viewState = { ...entry.viewState, ...values };
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(persist, 250);
+}
 function render(url, data) {
-  scroll.set(active, window.scrollY);
+  if (pages.has(active)) scroll.set(active, window.scrollY);
   active = url;
   pages.delete(url);
   pages.set(url, data);
@@ -247,21 +292,30 @@ function render(url, data) {
         <OwnerShell {...shell}>
           {[...pages].map(([key, value]) => (
             <Activity key={key} mode={key === active ? 'visible' : 'hidden'}>
-              <Screen data={value} path={new URL(key).pathname} />
+              <Screen data={value} url={key} path={new URL(key).pathname} />
             </Activity>
           ))}
         </OwnerShell>
       </CompanyNavigationProvider>,
     ),
   );
-  window.scrollTo(0, scroll.get(active) || 0);
+  window.scrollTo(0, scroll.get(active) ?? data.viewState?.y ?? 0);
 }
 render(active, initial);
-const bridge = window.BusinessModules;
+if (initial.persistViews && initial.module !== 'whatsapp') {
+  window.addEventListener('pagehide', persist);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) persist();
+  });
+  window.addEventListener('scroll', () => remember(active, {}), {
+    passive: true,
+  });
+}
 if (bridge && initial.module !== 'whatsapp') {
   history.scrollRestoration = 'manual';
   let waiting;
   function navigate(url, pop, replace = false) {
+    persist();
     clearTimeout(waiting?.timer);
     const fallback = () => {
       waiting = null;
@@ -276,7 +330,12 @@ if (bridge && initial.module !== 'whatsapp') {
       fallback,
       timer: setTimeout(fallback, 3000),
     };
-    bridge.postMessage(url);
+    const cached = pages.get(url);
+    bridge.postMessage(
+      cached?.version && remaining(cached, Date.now())
+        ? JSON.stringify({ url, version: cached.version })
+        : url,
+    );
   }
   window.addEventListener('business-route', (event) => {
     const url = new URL(event.detail.url, location.href);
@@ -295,11 +354,19 @@ if (bridge && initial.module !== 'whatsapp') {
     if (url !== waiting?.url || !guardActive()) return;
     clearTimeout(waiting.timer);
     if (!options) return waiting.fallback();
+    const cached = pages.get(url);
+    if (options.unchanged && (!cached || cached.version !== options.version))
+      return waiting.fallback();
     if (!waiting.pop)
       history[waiting.replace ? 'replaceState' : 'pushState']({}, '', url);
     waiting = null;
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    render(url, options);
+    render(
+      url,
+      options.unchanged
+        ? { ...cached, verified: options.verified, expires: options.expires }
+        : options,
+    );
   };
   window.addEventListener(
     'click',

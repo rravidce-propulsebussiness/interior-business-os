@@ -86,7 +86,7 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
 
     @Synchronized fun write(id: String, legacy: AtomicFile, data: ByteArray) {
         replace(id, data)
-        legacy.delete()
+        // Only read() may retire an authenticated legacy import.
     }
 
     @Synchronized fun forget(id: String, legacy: AtomicFile) {
@@ -99,12 +99,32 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         val (envelope, rows) = RecordStore.split(id,value)
         val bytes = seal(id,envelope.toString().toByteArray())
         replace(id,bytes) { db -> RecordStore.replace(db,bucket(id),id,rows,seal) }
-        legacy.delete()
     }
 
     @Synchronized fun readJson(id: String, legacy: AtomicFile, offset: Int, limit: Int,
                                open: (String,ByteArray) -> ByteArray): JSONObject {
         return decode(id,legacy,open) { envelope,load -> RecordStore.join(envelope,offset,limit,load) }
+    }
+
+    @Synchronized fun header(id:String,legacy:AtomicFile,inventory:Boolean,
+                             open:(String,ByteArray)->ByteArray):JSONObject {
+        require(id.startsWith("editor:") && id.contains(":module:"))
+        return decode(id,legacy,open) { envelope,load -> RecordStore.moduleHeader(envelope,inventory,load) }
+    }
+
+    // Renew only the authenticated envelope. Never replace the indexed rows
+    // with a partial projection, even when another refresh wins the race.
+    @Synchronized fun renew(id:String,legacy:AtomicFile,expected:JSONObject,issued:Long,duration:Long,
+                            open:(String,ByteArray)->ByteArray,seal:(String,ByteArray)->ByteArray) {
+        require(id.startsWith("editor:") && id.contains(":module:"))
+        val raw=read(id,legacy){open(id,it)} ?: return
+        val envelope=JSONObject(String(raw,Charsets.UTF_8))
+        val actual=RecordStore.moduleHeader(envelope,false){error("Unexpected row read")}
+        for(key in listOf("version","mobileScope","module","verified")) {
+            if(actual.get(key)!=expected.get(key))return
+        }
+        RecordStore.data(envelope).put("verified",issued).put("leaseMs",duration)
+        replace(id,seal(id,envelope.toString().toByteArray())) { /* Retain all row versions. */ }
     }
 
     @Synchronized fun history(id:String,legacy:AtomicFile,before:String?,number:String?,

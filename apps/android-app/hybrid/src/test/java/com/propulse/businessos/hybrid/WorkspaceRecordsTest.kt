@@ -90,6 +90,28 @@ class WorkspaceRecordsTest {
         assertEquals(1,reads)
     }
 
+    @Test fun moduleRenewalPreservesRowsAndRejectsAStaleWriter() {
+        val path=File(app.noBackupFilesDir,"renew.sqlite")
+        val legacy=AtomicFile(File(app.noBackupFilesDir,"renew.legacy"))
+        val id="editor:a:module:leads"
+        val data=JSONObject().put("mobileScope","a").put("verified",100L).put("version","v")
+            .put("options",JSONObject().put("module","leads").put("props",JSONObject().put("records",
+                JSONArray((1..500).map { JSONObject().put("id",it) }))))
+            .put("batches",JSONArray().put(JSONObject().put("order",JSONArray().put("x"))))
+        WorkspaceDb(app,path).use { db ->
+            db.saveJson(id,legacy,data){_,bytes->bytes}
+            var reads=0
+            val header=db.header(id,legacy,true){_,bytes->reads++;bytes}
+            assertEquals(2,reads)
+            assertEquals("x",ModuleChanges.inventory(header).getJSONArray("versions").getString(0))
+            db.renew(id,legacy,header,200L,1000L,{_,bytes->bytes},{_,bytes->bytes})
+            db.renew(id,legacy,header,300L,2000L,{_,bytes->bytes},{_,bytes->bytes})
+            val after=db.readJson(id,legacy,0,Int.MAX_VALUE){_,bytes->bytes}
+            assertEquals(200L,after.getLong("verified"))
+            assertEquals(500,after.getJSONObject("options").getJSONObject("props").getJSONArray("records").length())
+        }
+    }
+
     @Test fun rejectsCrossTenantDeltasAndRetiresMissingRows() {
         fun view(scope:String,rows:JSONArray,order:JSONArray)=JSONObject().put("mobileScope",scope)
             .put("options",JSONObject().put("module","projects").put("props",JSONObject().put("rows",rows)))

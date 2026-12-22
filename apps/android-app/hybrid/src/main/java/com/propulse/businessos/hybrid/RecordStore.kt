@@ -58,6 +58,32 @@ internal object RecordStore {
         return JSONObject().put("format",MARK).put("data",doc).put("groups",groups) to bodies
     }
 
+    fun data(envelope:JSONObject):JSONObject =
+        if(envelope.optString("format")==MARK) envelope.getJSONObject("data") else envelope
+
+    // Only materialize the revision inventory, never the business rows.
+    fun moduleHeader(envelope:JSONObject,inventory:Boolean,load:(String)->ByteArray):JSONObject {
+        val data=data(envelope)
+        val header=JSONObject()
+        for (key in listOf("mobileScope","version","verified","leaseMs")) header.put(key,data.opt(key))
+        header.put("module",data.optJSONObject("options")?.opt("module"))
+        if(!inventory)return header
+        header.put("batches",data.optJSONArray("batches"))
+        if(data===envelope)return header
+        val groups=envelope.getJSONArray("groups")
+        for(i in 0 until groups.length()){
+            val group=groups.getJSONObject(i)
+            val path=group.getJSONArray("path")
+            if(path.length()!=1 || path.getString(0)!="batches")continue
+            val order=group.getJSONArray("order")
+            val batches=JSONArray()
+            for(j in 0 until order.length())
+                batches.put(JSONObject(String(load(order.getString(j)),Charsets.UTF_8)))
+            header.put("batches",batches)
+        }
+        return header
+    }
+
     // A stable message ID anchors each older page even if new messages arrive.
     // Never use an offset supplied by a different conversation or account.
     fun history(envelope:JSONObject, before:String?, number:String?, limit:Int, load:(String)->ByteArray):JSONObject {

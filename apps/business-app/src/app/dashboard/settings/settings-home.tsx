@@ -64,8 +64,20 @@ function Glyph({ name, size = 24 }: { name: string; size?: number }) {
   );
 }
 
-export function SettingsHome({ sections }: { sections: SettingSection[] }) {
-  const [search, setSearch] = useState('');
+export function SettingsHome({
+  sections,
+  initialSearch = '',
+  remember,
+}: {
+  sections: SettingSection[];
+  initialSearch?: string;
+  remember?: (search: string) => void;
+}) {
+  const [search, setSearch] = useState(initialSearch);
+  function change(value: string) {
+    setSearch(value);
+    remember?.(value);
+  }
   const query = search.trim().toLocaleLowerCase();
   const filtered = useMemo(
     () =>
@@ -99,7 +111,7 @@ export function SettingsHome({ sections }: { sections: SettingSection[] }) {
           <input
             type="search"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => change(event.target.value)}
             placeholder="Search settings..."
             aria-label="Search settings"
             autoComplete="off"
@@ -108,7 +120,7 @@ export function SettingsHome({ sections }: { sections: SettingSection[] }) {
             <button
               type="button"
               aria-label="Clear settings search"
-              onClick={() => setSearch('')}
+              onClick={() => change('')}
             >
               ×
             </button>

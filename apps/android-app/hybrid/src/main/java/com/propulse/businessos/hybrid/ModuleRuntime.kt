@@ -151,13 +151,13 @@ internal object ModuleRuntime {
             if (!current()) return
             val key = "$base:module:$name"
             try {
-                val prior = LocalWork.read(c,key)
+                val prior = LocalWork.header(c,key,true)
                 val now = System.currentTimeMillis()
                 if (now-prior.optLong("verified") in 0L..120000L) continue
-                val version = prior.optString("version").takeIf { hash.matches(it) && prior.has("options") } ?: ""
+                val version = prior.optString("version").takeIf { hash.matches(it) && prior.optString("module")==name && prior.optString("mobileScope")==owner } ?: ""
                 if (!current()) return
                 val api = NativeCallApi(c,"")
-                val inventory = ModuleChanges.inventory(prior)
+                val inventory = ModuleChanges.inventory(if(version.isEmpty()) JSONObject() else prior)
                 val response = try {
                     api.module(owner,name,version,inventory)
                 } catch (failure:NativeCallApi.Failure) {
@@ -167,9 +167,15 @@ internal object ModuleRuntime {
                 if (!current()) return
                 val next = response.getString("version")
                 require(hash.matches(next) && response.getString("mobileScope")==owner)
-                val value = if (version==next) prior else ModuleChanges.apply(prior,response)
-                require(value.getString("mobileScope")==owner && value.getJSONObject("options").getString("module")==name)
                 val lease = OfflineGrant.duration(name,response.optLong("offlineSeconds",-1))
+                if(version==next) {
+                    if(current())LocalWork.renew(c,key,prior,now,lease)
+                    continue
+                }
+                val previous=if(version.isEmpty()) JSONObject() else LocalWork.read(c,key)
+                if(version.isNotEmpty() && previous.optString("version")!=version)continue
+                val value = ModuleChanges.apply(previous,response)
+                require(value.getString("mobileScope")==owner && value.getJSONObject("options").getString("module")==name)
                 if (current()) LocalWork.save(c,key,value.put("verified",now).put("leaseMs",lease))
             } catch (e:NativeCallApi.Failure) {
                 if (e.apiResponse && e.status in listOf(401,403,404) && current()) LocalWork.forget(c,key)
@@ -178,9 +184,45 @@ internal object ModuleRuntime {
         }
     }
 
-    fun read(c:Context,uri:Uri,base:String):JSONObject? {
+    private fun positionKey(uri:Uri)=LocalWork.digest(uri.encodedPath.orEmpty()+"?"+uri.encodedQuery.orEmpty())
+
+    // Encrypted scope/menu-bound state. Preserve only explicit UI preferences,
+    // never arbitrary form values, credentials, file paths or action payloads.
+    @Synchronized fun remember(c:Context,uri:Uri,base:String,request:JSONObject) {
+        val name=module(uri) ?: return
+        if(name=="whatsapp" || base!=QuotationRuntime.key(c))return
+        val version=request.getString("version")
+        val header=LocalWork.header(c,"$base:module:$name")
+        if(header.optString("version")!=version || !hash.matches(version) ||
+            header.optString("mobileScope")!=ChatFiles.scope(c) ||
+            !OfflineGrant.valid(header.optLong("verified"),header.optLong("leaseMs",OfflineGrant.DAY),System.currentTimeMillis()))return
+        val id="$base:view-state"
+        val data=LocalWork.read(c,id)
+        val key=positionKey(uri)
+        val state=JSONObject().put("y",request.optInt("y").coerceIn(0,10000000))
+            .put("saved",System.currentTimeMillis()).put("version",version)
+        if(name in setOf("settings","projects"))state.put("search",request.optString("search").take(160))
+        if(name=="projects")state.put("filter",request.optString("filter").takeIf {
+            it in setOf("all","ongoing","completed","on_hold","other")
+        } ?: "all")
+        data.put(key,state)
+        if(data.length()>40) data.keys().asSequence().minByOrNull { data.getJSONObject(it).optLong("saved") }?.let { data.remove(it) }
+        if(base==QuotationRuntime.key(c)) LocalWork.save(c,id,data)
+    }
+
+    fun read(c:Context,uri:Uri,base:String,cachedVersion:String=""):JSONObject? {
         val name = module(uri) ?: return null
         if (!enabled(c) || base!=QuotationRuntime.key(c)) return null
+        if(name!="whatsapp" && hash.matches(cachedVersion)){
+            val header=LocalWork.header(c,"$base:module:$name")
+            val verified=header.optLong("verified")
+            val lease=header.optLong("leaseMs",OfflineGrant.DAY)
+            if(header.optString("version")==cachedVersion && header.optString("module")==name &&
+                OfflineGrant.valid(verified,lease,System.currentTimeMillis()) &&
+                header.optString("mobileScope")==ChatFiles.scope(c) && base==QuotationRuntime.key(c))
+                return JSONObject().put("unchanged",true).put("version",cachedVersion)
+                    .put("verified",verified).put("expires",verified+lease)
+        }
         val data = LocalWork.read(c,"$base:module:$name")
         if (!OfflineGrant.valid(data.optLong("verified"),data.optLong("leaseMs",OfflineGrant.DAY),System.currentTimeMillis()) ||
             data.optString("mobileScope")!=ChatFiles.scope(c) || base!=QuotationRuntime.key(c)) return null
@@ -220,7 +262,12 @@ internal object ModuleRuntime {
                 if ((0 until projects.length()).none { projects.getJSONObject(it).optString("id")==id }) return null
             }
         }
-        return options.put("verified",data.getLong("verified"))
+        if(name!="whatsapp")runCatching {
+            val state=LocalWork.read(c,"$base:view-state").optJSONObject(positionKey(uri))
+            if(state!=null && state.optString("version")==data.getString("version"))
+                options.put("viewState",state)
+        }
+        return options.put("version",data.getString("version")).put("verified",data.getLong("verified"))
             .put("expires",data.getLong("verified")+data.optLong("leaseMs",OfflineGrant.DAY))
     }
 
@@ -234,7 +281,7 @@ internal object ModuleRuntime {
         val base=QuotationRuntime.key(c) ?: return null
         val owner=ChatFiles.scope(c)
         if (!owner.matches(Regex("[0-9a-fA-F:-]{73}"))) return null
-        val options=read(c,uri,base)?.toString()?.replace("<","\\u003c") ?: return null
+        val options=read(c,uri,base)?.put("persistViews",true)?.toString()?.replace("<","\\u003c") ?: return null
         if (base!=QuotationRuntime.key(c) || owner!=ChatFiles.scope(c)) return null
         val html="""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <link rel="stylesheet" href="/_device/workspace.css"></head><body>
