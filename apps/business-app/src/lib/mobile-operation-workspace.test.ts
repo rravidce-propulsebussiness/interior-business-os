@@ -238,9 +238,13 @@ describe('authoritative milestone register inventory', () => {
       status: 'in_progress',
     });
     mock.fresh.mockResolvedValue(context(['milestone.view']));
+    const restricted = await loadRegister(
+      'project_milestones',
+      userId,
+      organizationId,
+    );
     expect(
-      (await loadRegister('project_milestones', userId, organizationId))
-        ?.actions,
+      restricted && 'actions' in restricted ? restricted.actions : undefined,
     ).toEqual({ milestoneProgress: false });
   });
   it('never marks a partial register complete or grants revoked register access', async () => {

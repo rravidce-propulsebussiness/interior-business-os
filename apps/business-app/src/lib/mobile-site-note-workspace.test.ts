@@ -219,8 +219,13 @@ it('adds task-note navigation only to a complete register with fresh manage perm
     actions: { siteNote: true },
   });
   mock.fresh.mockResolvedValue(context(['task.view']));
+  const restricted = await loadRegister(
+    'project_tasks',
+    userId,
+    organizationId,
+  );
   expect(
-    (await loadRegister('project_tasks', userId, organizationId))?.actions,
+    restricted && 'actions' in restricted ? restricted.actions : undefined,
   ).toEqual({ siteNote: false });
   mock.search.mockResolvedValue({
     rows: [row()],
