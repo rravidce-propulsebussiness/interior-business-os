@@ -79,5 +79,63 @@ class DeviceStorageTest {
         assertEquals("pending",row.getString("state"))
         assertArrayEquals(token.toByteArray(),LocalWork.bytes(context,"$id:file:$token:0"))
         assertTrue(ModuleRuntime.enabled(context))
+        verifyConversationUpgrade(token,phase=="seed" || phase=="self")
+    }
+
+    // Keep the rehearsal outbox isolated from all jobs and notification
+    // services. Only the first install creates the fixture.
+    private fun verifyConversationUpgrade(token:String,seed:Boolean) {
+        val root=File(context.noBackupFilesDir,"upgrade-${UUID.fromString(token)}")
+        if(seed)check(root.mkdirs())
+        val file=File(root,"conversations.sqlite")
+        val legacy=AtomicFile(File(root,"queue-v1"))
+        val historyFile=AtomicFile(File(root,"history-v1"))
+        val scope="$token:11111111-1111-4111-8111-111111111111"
+        val line="22222222-2222-4222-8222-222222222222"
+        val to="911111111111"
+        val history="history:$scope:$line:$to"
+        if(seed) {
+            fun pending(id:String,check:Boolean)=JSONObject().put("scope",scope).put("line",line)
+                .put("to",to).put("body","Synthetic pending message").put("created",123456789L)
+                .put("id",id).put("check",check).put("replyToId",token)
+            val queue=JSONArray().put(pending(token,false)).put(pending(line,true))
+            legacy.baseFile.writeBytes(seal("queue",JSONObject().put("rows",queue).toString().toByteArray()))
+            WorkspaceDb(context,file){ 0L }.use { db ->
+                assertEquals(2,db.readJson("queue",legacy,0,100,::open).getJSONArray("rows").length())
+                assertTrue(legacy.baseFile.exists())
+            }
+            WorkspaceDb(context,file).use { db ->
+                val rows=JSONArray()
+                for(i in 1..1000)rows.put(JSONObject().put("id","m$i").put("body","Synthetic message $i"))
+                db.saveJson(history,historyFile,JSONObject().put("rows",rows),::seal)
+            }
+        }
+        assertTrue(file.isFile)
+        WorkspaceDb(context,file).use { db ->
+            val queue=db.readJson("queue",legacy,0,100,::open).getJSONArray("rows")
+            assertFalse(legacy.baseFile.exists())
+            val visible=PhoneOutbox.rows(queue,scope,line,to,"")
+            assertEquals(2,visible.length())
+            assertEquals(token,visible.getJSONObject(0).getString("id"))
+            assertEquals("queued",visible.getJSONObject(0).getString("status"))
+            assertEquals("uncertain",visible.getJSONObject(1).getString("status"))
+            assertEquals(token,visible.getJSONObject(1).getString("replyToId"))
+            assertEquals(0,PhoneOutbox.rows(queue,"$scope-other",line,to,"").length())
+            assertEquals(0,PhoneOutbox.rows(queue,scope,token,to,"").length())
+            var reads=0
+            val start=android.os.SystemClock.elapsedRealtime()
+            val latest=db.history(history,historyFile,null,null) { id,data ->
+                if(id.startsWith("$history:item:"))reads++
+                open(id,data)
+            }
+            val elapsed=android.os.SystemClock.elapsedRealtime()-start
+            assertEquals(40,reads)
+            assertEquals("m961",latest.getString("before"))
+            assertEquals("m1000",latest.getJSONArray("rows").getJSONObject(39).getString("id"))
+            assertEquals("m921",db.history(history,historyFile,"m961",null,::open).getString("before"))
+            InstrumentationRegistry.getInstrumentation().sendStatus(2,android.os.Bundle().apply {
+                putString("business_os_history","1000 messages, 40 encrypted rows, first window ${elapsed}ms")
+            })
+        }
     }
 }
