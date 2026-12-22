@@ -23,14 +23,14 @@ internal object EditorStore {
                 require(current())
                 return EditorAccess.policy(c,scope,menu).also { require(it.route(page)) }
             }
-            val policy=access()
             val key="editor:$scope:$menu"
             val generation=EditorRecovery.generation(key)
             if(request.has("rows") || request.has("contactDraft") || request.has("part") ||
-                request.has("operationCommand") || request.optJSONObject("operationDraft")?.optString("action") in setOf("save","submit","start") ||
+                request.has("operationCommand") || request.optJSONObject("operationDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.has("conditionsCommand") || request.has("quotationCommand") || request.optJSONObject("quotationDraft")?.optString("action") in setOf("save","submit","start") ||
                 request.optJSONObject("recovery")?.optString("action") in setOf("restore","release","contact_restore"))
                 require(request.optString("generation")==generation) { "Workspace changed. Reopen before saving." }
+            val policy=access()
             result.put("generation",generation)
             if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("quotationDraft") || request.has("operationDraft") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
                 EditorLineage.capture(c,scope,setOf(menu))

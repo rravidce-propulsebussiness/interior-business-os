@@ -16,6 +16,7 @@ internal object OperationDrafts {
         val action:String=OperationWorkspaces.ACTION,val entity:String=OperationWorkspaces.ENTITY,val complete:Boolean=false)
     data class Related(val acknowledgedVersion:Long=0,val pending:Boolean=false)
     data class Sources(val related:Related,val expected:Map<String,String>)
+    data class Seed(val values:JSONObject,val moduleVersion:String)
     fun key(owner:String,menu:String,id:String,action:String=OperationWorkspaces.ACTION)="editor:$owner:$menu:operation-draft:${OperationWorkspaces.definition(action).action}:$id"
     private fun copy(value:JSONObject)=JSONObject(value.toString())
     private fun rows(value:JSONArray?)=(0 until (value?.length()?:0)).map {value!!.getJSONObject(it)}
@@ -60,11 +61,61 @@ internal object OperationDrafts {
         require(OperationWorkspaces.version(value.opt("version")) && NativeCallUiPolicy.validConnection(value.optString("projectId")) &&
             value.optJSONObject("values")!=null && NativeCallUiPolicy.validConnection(value.optString("epoch")))
         OperationCommands.validateValues(value.getJSONObject("values"),type(data).action)
-        value.optJSONObject("submission")?.let {
+        if(value.has("submission"))value.getJSONObject("submission").let {
             require(it.optString("phase") in phases && NativeCallUiPolicy.validConnection(it.optString("key")))
         }
         return value
     }
+    private fun acknowledged(value:JSONObject):Long {
+        if(!value.has("acknowledgedVersion"))return 0
+        val version=value.get("acknowledgedVersion")
+        require((version is Int || version is Long) && (version as Number).toLong() in 2L..OperationWorkspaces.MAX_VERSION+1)
+        return (version as Number).toLong()
+    }
+    /** Fresh starts use the independently authorized singleton module, never
+     * a caller's old raw form or a guessed default. The module stamp is checked
+     * in the same transaction that archives the source. */
+    fun seed(module:JSONObject,owner:String,id:String,access:Grant,now:Long):Seed {
+        val codec=OperationWorkspaces.definition(access.action)
+        val options=module.getJSONObject("options");val props=options.getJSONObject("props")
+        val header=JSONObject().put("module",options.getString("module")).put("operationAccess",props.getJSONObject("access"))
+        for(key in listOf("mobileScope","version","verified","leaseMs"))header.put(key,module.opt(key))
+        require(access.submit && grant(header,owner,id,now,true,true,access.action)==access)
+        val selected=requireNotNull(OperationWorkspaces.select(props,Uri.parse("${codec.path}?id=$id")))
+        val initial=selected.getJSONObject("initial")
+        val form=if(access.action==OperationWorkspaces.NOTE)JSONObject().put("note",initial.getString("note")) else
+            JSONObject().put("status",initial.getString("status")).put("completion_percentage",initial.getString("completion_percentage")).put("reason",initial.getString("reason"))
+        val values=JSONObject().put("form",form);OperationCommands.validateValues(values,access.action)
+        return Seed(values,header.getString("version"))
+    }
+    fun freshEvidence(data:JSONObject,queue:JSONObject,related:Related=Related()):Related {
+        require(!queue.has("rows") || queue.optJSONArray("rows")!=null)
+        var version=maxOf(acknowledged(data),related.acknowledgedVersion);var pending=related.pending
+        for(row in rows(queue.optJSONArray("rows"))) {
+            if(row.optString("kind")=="operation")require(row.optJSONObject("input")?.let(OperationCommands::valid)==true)
+            if(OperationCommands.target(row)!=target(data))continue
+            if(row.optString("state")!="done")pending=true else {
+                val receipt=acknowledged(row)
+                if(row.optString("kind")=="operation")require(receipt==row.getJSONObject("input").getJSONObject("input").getLong("version")+1)
+                version=maxOf(version,receipt)
+            }
+        }
+        return Related(version,pending)
+    }
+    fun canStartFresh(storage:String,version:Long,data:JSONObject,access:Grant,queue:JSONObject,legacy:Boolean=false,related:Related=Related()):Boolean=runCatching {
+        val codec=type(data)
+        document(data.getString("owner"),data.getString("menu"),data.getString("sourceId"),data,codec.action)
+        require(storage==key(data.getString("owner"),data.getString("menu"),data.getString("sourceId"),codec.action) &&
+            sameGrant(data,access) && OperationWorkspaces.version(version) && access.version==version && access.submit && !legacy)
+        val original=requireNotNull(slot(data));val evidence=freshEvidence(data,queue,related)
+        require(!original.has("submission") && original.getLong("version")<version && original.getString("projectId")==access.project &&
+            !evidence.pending && evidence.acknowledgedVersion<=version)
+        true
+    }.getOrDefault(false)
+    private fun freshToken(storage:String,version:Long,data:JSONObject,access:Grant,seed:Seed,related:Related)=
+        LocalWork.digest(token(storage,version,data,access,related)+"\u0000fresh:"+seed.moduleVersion+"\u0000"+EditorRecovery.fingerprint(seed.values))
+    private fun freshContext(access:Grant,seed:Seed,related:Related)=
+        LocalWork.digest(access.toString()+"\u0000"+seed.moduleVersion+"\u0000"+EditorRecovery.fingerprint(seed.values)+"\u0000"+related.toString())
     /** Only fixed sibling source keys are read. Their original text is never
      * exposed by this check; durable receipts outlive pruned queue summaries. */
     fun related(data:JSONObject,siblings:List<JSONObject>):Related {
@@ -110,7 +161,7 @@ internal object OperationDrafts {
             (if(grant.action==OperationWorkspaces.TASK_PROGRESS)"\u0000complete:"+grant.complete else "")+
             (if(related.pending || related.acknowledgedVersion>0)"\u0000related:${related.pending}:${related.acknowledgedVersion}" else ""))
     }
-    fun view(storage:String,version:Long,data:JSONObject,grant:Grant,legacy:Boolean=false,related:Related=Related()):JSONObject {
+    fun view(storage:String,version:Long,data:JSONObject,grant:Grant,legacy:Boolean=false,related:Related=Related(),seed:Seed?=null,queue:JSONObject?=null):JSONObject {
         require(version in 1..OperationWorkspaces.MAX_VERSION)
         val record=if(type(data).entity==OperationWorkspaces.TASKS)"task" else "milestone"
         val update=if(type(data).action==OperationWorkspaces.ACTION)"milestone update" else type(data).label.lowercase()
@@ -123,17 +174,19 @@ internal object OperationDrafts {
         val canStartCurrent=!legacy && !related.pending && related.acknowledgedVersion<=version && grant.submit && grant.version==version && phase=="done" && value!=null &&
             receipt?.opt("acknowledgedVersion").let {it is Int || it is Long} && acknowledged==value.getLong("version")+1 &&
             version>=acknowledged && value.getString("projectId")==grant.project
+        val fresh=seed!=null && queue!=null && canStartFresh(storage,version,data,grant,queue,legacy,related)
         val message=when {
             legacy || related.pending -> "An earlier $record command needs confirmation. These inputs remain saved; review the earlier phone save before submitting."
+            fresh -> "These unsent inputs belong to an earlier $record version. Review them before explicitly starting from the current record."
             conflict -> "The $record version, status or permission changed. Earlier inputs are retained for comparison and cannot be submitted."
             phase in setOf("sending","review") -> "Delivery needs review. Check the online $record before another submission; these original inputs remain saved."
             phase=="pending" -> "This $update is pending confirmation. Its original inputs remain saved."
             phase=="done" -> "This $update was acknowledged. Refresh the $record before starting a new edit."
             else -> ""
         }
-        return JSONObject().put("supported",true).put("token",token(storage,version,data,grant,related)).put("currentVersion",grant.version)
+        return JSONObject().put("supported",true).put("token",if(fresh)freshToken(storage,version,data,grant,requireNotNull(seed),related) else token(storage,version,data,grant,related)).put("currentVersion",grant.version)
             .put("values",value?.getJSONObject("values")?:JSONObject.NULL).put("version",value?.getLong("version")?:version)
-            .put("conflict",conflict).put("status",phase).put("message",message).put("canStartCurrent",canStartCurrent)
+            .put("conflict",conflict).put("status",phase).put("message",message).put("canStartCurrent",canStartCurrent).put("canStartFresh",fresh)
     }
     fun save(storage:String,version:Long,data:JSONObject,grant:Grant,expected:String,values:JSONObject,legacy:Boolean=false,related:Related=Related()):JSONObject {
         val prior=view(storage,version,data,grant,legacy,related)
@@ -154,13 +207,37 @@ internal object OperationDrafts {
         require(original is JSONObject && parser.nextClean()==0.toChar() && EditorRecovery.fingerprint(original)==fingerprint)
         return original
     }
+    fun historyItem(data:JSONObject,archiveId:String,meta:JSONObject,archive:JSONObject,access:Grant):JSONObject {
+        require(hash.matches(archiveId) && sameGrant(data,access))
+        require(archiveId==LocalWork.digest(key(data.getString("owner"),data.getString("menu"),data.getString("sourceId"),type(data).action)+"\u0000"+meta.getString("fingerprint")))
+        val original=archived(data.getString("owner"),data.getString("menu"),data.getString("sourceId"),meta.getString("fingerprint"),archive,type(data).action)
+        slot(copy(data).put("slot",original))
+        require(OperationWorkspaces.version(meta.opt("version")) && original.getLong("version")==meta.getLong("version") && original.getString("projectId")==access.project)
+        val status=if(meta.has("status"))meta.getString("status") else "done"
+        when(status) {
+            "draft" -> require(!original.has("submission"))
+            "done" -> {
+                val receipt=original.getJSONObject("submission")
+                require(receipt.getString("phase")=="done" && acknowledged(receipt)==original.getLong("version")+1)
+            }
+            else -> error("Unknown saved operation history")
+        }
+        return JSONObject().put("id",archiveId).put("version",original.getLong("version")).put("status",status).put("values",original.getJSONObject("values"))
+    }
+    fun confirmFreshArchive(storage:String,version:Long,data:JSONObject,access:Grant,expected:String,seed:Seed,archiveId:String,archive:JSONObject,related:Related=Related()) {
+        val meta=data.getJSONObject("archives").getJSONObject(archiveId)
+        val item=historyItem(data,archiveId,meta,archive,access)
+        require(item.getString("status")=="draft" && item.getLong("version")<version)
+        val original=archived(data.getString("owner"),data.getString("menu"),data.getString("sourceId"),meta.getString("fingerprint"),archive,type(data).action)
+        require(expected==freshToken(storage,version,copy(data).put("slot",original),access,seed,related))
+    }
     fun restart(storage:String,version:Long,data:JSONObject,grant:Grant,expected:String,request:String,values:JSONObject,legacy:Boolean=false,related:Related=Related()):Restart {
         require(NativeCallUiPolicy.validConnection(request) && sameGrant(data,grant) && grant.version==version && grant.submit && !legacy && !related.pending && related.acknowledgedVersion<=version)
         OperationCommands.validateValues(values,type(data).action)
         val original=requireNotNull(slot(data))
         val receipt=original.optJSONObject("restart")
         if(receipt?.optString("request")==request) {
-            require(receipt.getString("sourceToken")==expected && receipt.getString("epoch")==original.getString("epoch") &&
+            require(receipt.optString("mode","acknowledged")=="acknowledged" && receipt.getString("sourceToken")==expected && receipt.getString("epoch")==original.getString("epoch") &&
                 !original.has("submission") && original.getLong("version")==version && original.getString("projectId")==grant.project &&
                 EditorRecovery.fingerprint(original.getJSONObject("values"))==EditorRecovery.fingerprint(values))
             return Restart(data,receipt.getString("archive"),null,true)
@@ -178,10 +255,42 @@ internal object OperationDrafts {
         val next=copy(data)
         val history=next.optJSONObject("archives")?:JSONObject().also {next.put("archives",it)}
         require(history.length()<128 || history.has(archiveId)) {"Earlier operation storage is full. No saved copy was removed."}
-        history.put(archiveId,JSONObject().put("version",original.getLong("version")).put("fingerprint",fp))
+        history.put(archiveId,JSONObject().put("version",original.getLong("version")).put("fingerprint",fp).put("status","done"))
         val epoch=UUID.randomUUID().toString()
         next.put("slot",JSONObject().put("version",version).put("projectId",grant.project).put("values",copy(values)).put("epoch",epoch)
-            .put("restart",JSONObject().put("request",request).put("sourceToken",expected).put("epoch",epoch).put("archive",archiveId)))
+            .put("restart",JSONObject().put("mode","acknowledged").put("request",request).put("sourceToken",expected).put("epoch",epoch).put("archive",archiveId)))
+        return Restart(next,archiveId,archive)
+    }
+    fun startFresh(storage:String,version:Long,data:JSONObject,access:Grant,expected:String,request:String,values:JSONObject,seed:Seed,queue:JSONObject,legacy:Boolean=false,related:Related=Related()):Restart {
+        require(NativeCallUiPolicy.validConnection(request) && hash.matches(seed.moduleVersion) &&
+            storage==key(data.getString("owner"),data.getString("menu"),data.getString("sourceId"),type(data).action) &&
+            sameGrant(data,access) && OperationWorkspaces.version(version) && access.version==version && access.submit && !legacy)
+        OperationCommands.validateValues(seed.values,type(data).action)
+        OperationCommands.validateValues(values,type(data).action)
+        require(EditorRecovery.fingerprint(values)==EditorRecovery.fingerprint(seed.values)) {"The current server form changed. Reopen it; the unsent copy remains saved."}
+        val original=requireNotNull(slot(data));val evidence=freshEvidence(data,queue,related)
+        require(!evidence.pending && evidence.acknowledgedVersion<=version)
+        val receipt=original.optJSONObject("restart");val context=freshContext(access,seed,related)
+        if(receipt?.optString("request")==request) {
+            require(receipt.optString("mode")=="fresh" && receipt.getString("sourceToken")==expected && receipt.getString("context")==context &&
+                receipt.getString("epoch")==original.getString("epoch") && !original.has("submission") && original.getLong("version")==version &&
+                original.getString("projectId")==access.project && receipt.getString("seed")==EditorRecovery.fingerprint(seed.values) &&
+                EditorRecovery.fingerprint(original.getJSONObject("values"))==EditorRecovery.fingerprint(seed.values))
+            return Restart(data,receipt.getString("archive"),null,true)
+        }
+        require(canStartFresh(storage,version,data,access,queue,legacy,related) && expected==freshToken(storage,version,data,access,seed,related)) {
+            "Only an unsent earlier-version copy can be archived before a fresh draft. Other inputs remain held."
+        }
+        val fp=EditorRecovery.fingerprint(original);val archiveId=LocalWork.digest(storage+"\u0000"+fp)
+        val archive=JSONObject().put("format",1).put("owner",data.getString("owner")).put("menu",data.getString("menu"))
+            .put("sourceId",data.getString("sourceId")).put("operation",type(data).action).put("sourceEntity",type(data).entity).put("fingerprint",fp).put("raw",original.toString())
+        val next=copy(data);val history=next.optJSONObject("archives")?:JSONObject().also {next.put("archives",it)}
+        require(history.length()<128 || history.has(archiveId)) {"Earlier operation storage is full. No saved copy was removed."}
+        history.put(archiveId,JSONObject().put("version",original.getLong("version")).put("fingerprint",fp).put("status","draft"))
+        val epoch=UUID.randomUUID().toString()
+        next.put("slot",JSONObject().put("version",version).put("projectId",access.project).put("values",copy(seed.values)).put("epoch",epoch)
+            .put("restart",JSONObject().put("mode","fresh").put("request",request).put("sourceToken",expected).put("epoch",epoch).put("archive",archiveId)
+                .put("seed",EditorRecovery.fingerprint(seed.values)).put("context",context)))
         return Restart(next,archiveId,archive)
     }
     data class Submission(val data:JSONObject,val queue:JSONObject,val row:JSONObject,val already:Boolean=false)
@@ -296,7 +405,7 @@ internal object OperationDrafts {
     }
     fun route(page:Uri,id:String,action:String,operation:String=OperationWorkspaces.ACTION):Boolean {
         val type=OperationWorkspaces.definitions.singleOrNull {it.action==operation}?:return false
-        if(!NativeCallUiPolicy.validConnection(id) || action !in setOf("read","save","submit","start","history"))return false
+        if(!NativeCallUiPolicy.validConnection(id) || action !in setOf("read","save","submit","start","startFresh","history"))return false
         // A hidden Activity may flush after pushState changed web.url. Only
         // raw SAVE may finish on another authorized dashboard page; its source
         // token/version/epoch and current exact grant are still checked below.
@@ -315,7 +424,13 @@ internal object OperationDrafts {
         val sourceStamps=mapOf(storage to before.stamp)+siblings.expected
         if(action!="save")require(page.getQueryParameter("project")==null || page.getQueryParameter("project")?.lowercase()==access.project)
         val held=legacy(c,owner,id,operation)
-        if(action=="read")return view(storage,version,data,access,held,siblings.related).also {require(access==currentGrant(c,owner,menu,id,operation))}
+        val moduleKey="editor:$owner:$menu:quotation-options:module:${OperationWorkspaces.definition(operation).name(id)}"
+        if(action=="read") {
+            val fresh=if(data.optJSONObject("slot")?.let {!it.has("submission") && it.optLong("version")<version}==true && access.submit && access.version==version)
+                runCatching {seed(LocalWork.editorSnapshot(c,moduleKey).value,owner,id,access,System.currentTimeMillis())}.getOrNull() else null
+            val queue=if(fresh!=null)runCatching {LocalWork.editorSnapshot(c,EditorRecovery.store(owner,menu)).value}.getOrNull() else null
+            return view(storage,version,data,access,held,siblings.related,fresh,queue).also {require(access==currentGrant(c,owner,menu,id,operation))}
+        }
         if(action=="history") {
             val entries=data.optJSONObject("archives")?:JSONObject();val ids=entries.keys().asSequence().sorted().toList()
             val cursor=request.optString("cursor").ifEmpty {"0"}.toInt();require(cursor in 0..ids.size)
@@ -323,16 +438,14 @@ internal object OperationDrafts {
             while(last<ids.size && found.length()<4) {
                 val archiveId=ids[last];require(hash.matches(archiveId))
                 val meta=entries.getJSONObject(archiveId)
-                val original=archived(owner,menu,id,meta.getString("fingerprint"),LocalWork.editorSnapshot(c,archiveKey(storage,archiveId)).value,operation)
-                require(original.getLong("version")==meta.getLong("version") && original.getJSONObject("submission").getString("phase")=="done")
-                found.put(JSONObject().put("id",archiveId).put("version",original.getLong("version")).put("status","done").put("values",original.getJSONObject("values")))
+                found.put(historyItem(data,archiveId,meta,LocalWork.editorSnapshot(c,archiveKey(storage,archiveId)).value,access))
                 last++
             }
             require(access==currentGrant(c,owner,menu,id,operation))
             return view(storage,version,data,access,held,siblings.related).put("values",JSONObject.NULL)
                 .put("history",JSONObject().put("items",found).put("next",if(last<ids.size)last.toString() else JSONObject.NULL))
         }
-        require(action in setOf("save","submit","start"))
+        require(action in setOf("save","submit","start","startFresh"))
         val expected=request.getString("token")
         // Edits uses this lock before WorkspaceDb. Keep the same order while
         // rechecking the legacy queue inside the owner-scoped transaction.
@@ -352,6 +465,21 @@ internal object OperationDrafts {
                 if(prior.value.length()==0)writes[archiveId]=archive else archived(owner,menu,id,archive.getString("fingerprint"),prior.value,operation)
                 space(c,next.data,archive)
                 require(LocalWork.editorTransaction(c,sourceStamps+mapOf(archiveId to prior.stamp),writes,::permitted)) {"The acknowledged update changed before restart. Earlier copies remain saved."}
+                return@synchronized view(storage,version,next.data,access,related=siblings.related)
+            }
+            if(action=="startFresh") {
+                val queueKey=EditorRecovery.store(owner,menu);val queue=LocalWork.editorSnapshot(c,queueKey)
+                val module=LocalWork.editorSnapshot(c,moduleKey);val fresh=seed(module.value,owner,id,access,System.currentTimeMillis())
+                val next=startFresh(storage,version,data,access,expected,request.getString("restart"),request.getJSONObject("values"),fresh,queue.value,held,siblings.related)
+                val archiveId=archiveKey(storage,next.archiveId);val prior=LocalWork.editorSnapshot(c,archiveId)
+                val archive=if(prior.value.length()==0)requireNotNull(next.archive) else prior.value
+                confirmFreshArchive(storage,version,next.data,access,expected,fresh,next.archiveId,archive,siblings.related)
+                val writes=linkedMapOf(storage to next.data)
+                if(prior.value.length()==0)writes[archiveId]=archive
+                space(c,next.data,archive)
+                require(LocalWork.editorTransaction(c,sourceStamps+mapOf(queueKey to queue.stamp,moduleKey to module.stamp,archiveId to prior.stamp),writes,::permitted)) {
+                    "The record or another saved command changed before the unsent copy could be archived. Earlier inputs remain saved."
+                }
                 return@synchronized view(storage,version,next.data,access,related=siblings.related)
             }
             val queueKey=EditorRecovery.store(owner,menu);val queue=LocalWork.editorSnapshot(c,queueKey)

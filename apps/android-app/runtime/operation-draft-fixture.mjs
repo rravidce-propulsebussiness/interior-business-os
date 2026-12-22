@@ -32,10 +32,12 @@ export function operationDraftFixture({
   const writes = [];
   const submissions = [];
   const restarts = [];
+  const freshStarts = [];
   const rejected = [];
   const traffic = [];
   const legacy = new Set();
   const unsupported = new Set();
+  const missingFresh = new Set();
   const uncertain = new Set();
   const sources = new Map();
   const current = (id) => entries[address(id)].props;
@@ -84,6 +86,26 @@ export function operationDraftFixture({
       Number.isSafeInteger(value.acknowledgedVersion) &&
       current(id).sourceVersion >= value.acknowledgedVersion &&
       value.version < current(id).sourceVersion,
+    ...(missingFresh.has(id)
+      ? {}
+      : {
+          canStartFresh:
+            !legacy.has(id) &&
+            !related(id).pending &&
+            related(id).acknowledgedVersion <= current(id).sourceVersion &&
+            !value.conflict &&
+            current(id).permissions.submit &&
+            value.status === 'draft' &&
+            value.values !== null &&
+            !Object.hasOwn(value, 'submission') &&
+            value.version < current(id).sourceVersion &&
+            !store.rows.some(
+              (row) =>
+                row.state !== 'done' &&
+                row.input?.input?.id === id &&
+                entityFor(row.input.action) === entity,
+            ),
+        }),
     conflict:
       legacy.has(id) ||
       related(id).pending ||
@@ -151,10 +173,12 @@ export function operationDraftFixture({
     writes,
     submissions,
     restarts,
+    freshStarts,
     rejected,
     traffic,
     legacy,
     unsupported,
+    missingFresh,
     uncertain,
     confirm(operation, receipt) {
       const row = store.rows.find((item) => item.key === operation);
@@ -259,16 +283,35 @@ export function operationDraftFixture({
             command,
             `Current access does not allow this ${noun} update. Your inputs remain saved.`,
           );
-        if (action === 'start') {
-          assert.equal(reply(id, value).canStartCurrent, true);
-          assert.equal(value.status, 'done');
+        if (action === 'start' || action === 'startFresh') {
+          const fresh = action === 'startFresh';
+          assert.equal(
+            fresh
+              ? reply(id, value).canStartFresh
+              : reply(id, value).canStartCurrent,
+            true,
+          );
+          assert.equal(value.status, fresh ? 'draft' : 'done');
+          if (fresh) {
+            assert.equal(Object.hasOwn(value, 'submission'), false);
+            const initial = access.initial;
+            assert.deepEqual(command.values, {
+              form: siteNote
+                ? { note: initial.note }
+                : {
+                    status: initial.status,
+                    completion_percentage: initial.completion_percentage,
+                    reason: initial.reason,
+                  },
+            });
+          }
           assert.ok(value.version < command.version);
           assert.match(command.restart, /^[0-9a-f-]{36}$/i);
           validateRaw(command.values);
           value.archives.push({
             id: 'saved-' + value.epoch,
             version: value.version,
-            status: 'done',
+            status: fresh ? 'draft' : 'done',
             values: structuredClone(value.values),
           });
           value.values = structuredClone(command.values);
@@ -276,8 +319,9 @@ export function operationDraftFixture({
           value.status = 'draft';
           value.conflict = false;
           value.message = '';
+          delete value.submission;
           value.epoch++;
-          restarts.push(structuredClone(command));
+          (fresh ? freshStarts : restarts).push(structuredClone(command));
         } else {
           if (
             value.conflict ||
@@ -361,6 +405,7 @@ export function operationDraftFixture({
               },
             };
             value.status = row.state;
+            value.submission = command.submission;
             value.epoch++;
             sources.set(row.key, value);
             store.rows.push(row);

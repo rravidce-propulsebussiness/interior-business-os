@@ -14,10 +14,18 @@ export async function checkTaskProgressWorkspace({
   const register = origin + '/dashboard/operations/project_tasks';
   const projectId = '77000000-0000-4000-8000-000000000001';
   const organizationId = '77000000-0000-4000-8000-000000000002';
-  const ids = [1, 2, 3, 4, 5, 6].map(
+  const ids = [1, 2, 3, 4, 5, 6, 7].map(
     (number) => '76000000-0000-4000-8000-' + String(number).padStart(12, '0'),
   );
-  const [mainId, deniedId, changedId, finalId, unboundId, precisionId] = ids;
+  const [
+    mainId,
+    deniedId,
+    changedId,
+    finalId,
+    unboundId,
+    precisionId,
+    missingFreshId,
+  ] = ids;
   const address = (id) =>
     origin + '/dashboard/operations/command/task_progress?id=' + id;
   const noteAddress = (id) =>
@@ -144,15 +152,38 @@ export async function checkTaskProgressWorkspace({
     generation,
     store,
   });
+  const olderWithoutCapability = '  Unsent copy from an older native sender  ';
+  drafts.missingFresh.add(missingFreshId);
+  drafts.drafts.set(missingFreshId, {
+    values: {
+      form: {
+        status: 'blocked',
+        completion_percentage: '42.00',
+        reason: olderWithoutCapability,
+      },
+    },
+    version: 7,
+    epoch: 1,
+    conflict: false,
+    status: 'draft',
+    message: '',
+    archives: [],
+  });
+  entries[address(missingFreshId)].props.sourceVersion = 8;
+  entries[address(missingFreshId)].props.initial.version = 8;
+  rows[6].version = 8;
   const commands = [];
   const errors = [];
   const mutations = [];
+  const moduleReads = [];
+  let holdFresh = false;
+  let releaseFresh;
   let documents = 0;
   async function open(url) {
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.exposeFunction('taskProgressStore', (request, pageUrl) => {
+    await page.exposeFunction('taskProgressStore', async (request, pageUrl) => {
       assert.equal(request.owner, owner);
       let result = { ok: true };
       if (request.operationDraft) {
@@ -162,6 +193,14 @@ export async function checkTaskProgressWorkspace({
           request,
           pageUrl,
         );
+        if (
+          holdFresh &&
+          operation === 'site_note' &&
+          request.operationDraft.action === 'startFresh'
+        )
+          await new Promise((resolve) => {
+            releaseFresh = resolve;
+          });
       } else
         for (const field of [
           'rows',
@@ -187,6 +226,7 @@ export async function checkTaskProgressWorkspace({
       };
     });
     await page.exposeFunction('taskProgressModules', (request) => {
+      moduleReads.push(structuredClone(request));
       const entry = entries[request.url];
       return {
         url: request.url,
@@ -220,9 +260,10 @@ export async function checkTaskProgressWorkspace({
         postMessage(raw) {
           const request = raw.startsWith('{') ? JSON.parse(raw) : { url: raw };
           if (request.remember) return;
-          void window
-            .taskProgressModules(request)
-            .then((reply) => this.onmessage?.({ data: JSON.stringify(reply) }));
+          void window.taskProgressModules(request).then((reply) => {
+            this.onmessage?.({ data: JSON.stringify(reply) });
+            window.taskProgressLastModuleVersion = reply.options?.version;
+          });
         },
       };
     });
@@ -291,6 +332,21 @@ export async function checkTaskProgressWorkspace({
       .waitFor();
     await wait(async () => !(await progress().isDisabled()));
   };
+  const resume = async (version) => {
+    await page.evaluate(
+      (value) =>
+        window.dispatchEvent(
+          new CustomEvent('business-workspace-resume', {
+            detail: { version: value },
+          }),
+        ),
+      version,
+    );
+    await page.waitForFunction(
+      (value) => window.taskProgressLastModuleVersion === value,
+      version,
+    );
+  };
   await page
     .getByRole('link', { name: 'Fixture task progress', exact: true })
     .click();
@@ -318,7 +374,7 @@ export async function checkTaskProgressWorkspace({
   );
   await navigate(noteAddress(mainId));
   await wait(async () => !(await note().isDisabled()));
-  const noteText = 'Independent note entered before the progress update';
+  const noteText = '  Independent note entered before the progress update  ';
   await note().fill(noteText);
   await wait(() => notes.drafts.get(mainId)?.values?.form.note === noteText);
   assert.equal(store.rows.length, 0);
@@ -377,6 +433,16 @@ export async function checkTaskProgressWorkspace({
   );
   assert.equal(store.rows.length, 1);
 
+  assert.equal(
+    await noteForm()
+      .getByRole('button', {
+        name: 'Archive unsent copy and start fresh',
+        exact: true,
+      })
+      .count(),
+    0,
+  );
+
   await navigate(address(deniedId));
   await ready();
   await status().selectOption('done');
@@ -404,6 +470,48 @@ export async function checkTaskProgressWorkspace({
   await progress().fill('99.50');
   assert.equal(await save().isDisabled(), false);
   assert.equal(store.rows.length, 1);
+  await wait(
+    () =>
+      drafts.drafts.get(deniedId)?.values?.form.completion_percentage ===
+      '99.50',
+  );
+  drafts.drafts.get(deniedId).epoch++;
+  const unsavedTail =
+    '  Keep this failed-write tail in its retained Activity  ';
+  await reason().fill(unsavedTail);
+  await form()
+    .getByRole('status')
+    .getByText('Saved task progress changed. Reopen to review both copies.', {
+      exact: true,
+    })
+    .waitFor();
+  const denied = entries[address(deniedId)];
+  denied.props.sourceVersion = 8;
+  denied.props.initial.version = 8;
+  denied.version = 'a'.repeat(64);
+  rows[1].version = 8;
+  await resume(denied.version);
+  await wait(() => reason().isDisabled());
+  assert.equal(await reason().inputValue(), unsavedTail);
+  assert.notEqual(drafts.drafts.get(deniedId).values.form.reason, unsavedTail);
+  const deniedReads = drafts.reads.filter(
+    (read) => read.id === deniedId,
+  ).length;
+  assert.equal(
+    await active()
+      .getByRole('button', { name: 'Review current version', exact: true })
+      .count(),
+    0,
+  );
+  assert.equal(
+    await active()
+      .getByRole('button', {
+        name: 'Archive unsent copy and start fresh',
+        exact: true,
+      })
+      .count(),
+    0,
+  );
 
   await navigate(address(changedId));
   await ready();
@@ -416,13 +524,7 @@ export async function checkTaskProgressWorkspace({
   const changed = entries[address(changedId)];
   changed.props.permissions.complete = false;
   changed.version = 'e'.repeat(64);
-  await page.evaluate(
-    (version) =>
-      window.dispatchEvent(
-        new CustomEvent('business-workspace-resume', { detail: { version } }),
-      ),
-    changed.version,
-  );
+  await resume(changed.version);
   await wait(() => progress().isDisabled());
   assert.equal(await progress().inputValue(), '100');
   assert.equal(await save().isDisabled(), true);
@@ -436,19 +538,174 @@ export async function checkTaskProgressWorkspace({
   changed.props.initial.completion_percentage = '30';
   changed.version = 'b'.repeat(64);
   rows[2].version = 8;
-  await page.evaluate(
-    (version) =>
-      window.dispatchEvent(
-        new CustomEvent('business-workspace-resume', { detail: { version } }),
-      ),
-    changed.version,
-  );
+  await resume(changed.version);
   await wait(() => progress().isDisabled());
   assert.equal(await progress().inputValue(), '100');
   assert.equal(
     drafts.reads.filter((read) => read.id === changedId).length,
     retainedReads,
   );
+  assert.equal(
+    await active()
+      .getByRole('button', {
+        name: 'Archive unsent copy and start fresh',
+        exact: true,
+      })
+      .count(),
+    0,
+  );
+  await navigate(address(deniedId));
+  assert.equal(await reason().inputValue(), unsavedTail);
+  await navigate(address(changedId));
+  assert.equal(await progress().inputValue(), '100');
+  assert.equal(
+    drafts.reads.filter((read) => read.id === changedId).length,
+    retainedReads,
+  );
+  const changedAlias = address(changedId) + '&project=' + projectId;
+  await navigate(changedAlias);
+  await wait(async () => (await progress().inputValue()) === '100');
+  assert.equal(await progress().isDisabled(), true);
+  await progress().evaluate((input) => {
+    window.taskProgressRetainedAliasInput = input;
+  });
+  await navigate(address(changedId));
+  const reviewDraftReads = drafts.reads.filter(
+    (read) => read.id === changedId,
+  ).length;
+  assert.equal(reviewDraftReads, retainedReads + 1);
+  await progress().evaluate((input) => {
+    window.taskProgressOriginalReviewInput = input;
+  });
+  const reviewHistory = await page.evaluate(() => history.length);
+  const reviewReads = moduleReads.length;
+  // A native descriptor may change while the explicit review read is pending.
+  // Refresh only this form's props, retain its binding, and require another
+  // deliberate review before remounting. Keep the same-module alias too.
+  changed.props.sourceVersion = 9;
+  changed.props.initial.version = 9;
+  changed.props.initial.completion_percentage = '35';
+  changed.version = 'd'.repeat(64);
+  rows[2].version = 9;
+  await active()
+    .getByRole('button', { name: 'Review current version', exact: true })
+    .click();
+  await active()
+    .locator('[data-operation-draft-review]')
+    .getByText(
+      'The record changed during review. Review the current form again.',
+      { exact: true },
+    )
+    .waitFor();
+  assert.equal(
+    drafts.reads.filter((read) => read.id === changedId).length,
+    reviewDraftReads,
+  );
+  assert.equal(
+    await progress().evaluate(
+      (input) => input === window.taskProgressOriginalReviewInput,
+    ),
+    true,
+  );
+  assert.equal(
+    await page.evaluate(
+      () => window.taskProgressRetainedAliasInput.isConnected,
+    ),
+    true,
+  );
+  assert.equal(await progress().inputValue(), '100');
+  assert.equal(await progress().isDisabled(), true);
+  assert.equal(
+    await active()
+      .getByRole('button', {
+        name: 'Archive unsent copy and start fresh',
+        exact: true,
+      })
+      .count(),
+    0,
+  );
+  assert.equal(moduleReads.length, reviewReads + 1);
+  assert.equal(await page.evaluate(() => history.length), reviewHistory);
+  assert.equal(documents, 2);
+  await active()
+    .getByRole('button', { name: 'Review current version', exact: true })
+    .click();
+  await active()
+    .getByRole('button', {
+      name: 'Archive unsent copy and start fresh',
+      exact: true,
+    })
+    .waitFor();
+  assert.equal(
+    drafts.reads.filter((read) => read.id === changedId).length,
+    reviewDraftReads + 1,
+  );
+  assert.equal(moduleReads.length, reviewReads + 2);
+  assert.equal(
+    await progress().evaluate(
+      (input) => input === window.taskProgressOriginalReviewInput,
+    ),
+    false,
+  );
+  assert.equal(
+    await page.evaluate(
+      () => window.taskProgressRetainedAliasInput.isConnected,
+    ),
+    true,
+  );
+  assert.equal(await progress().inputValue(), '100');
+  assert.equal(await progress().isDisabled(), true);
+  assert.equal(drafts.freshStarts.length, 0);
+  assert.equal(await page.evaluate(() => history.length), reviewHistory);
+  assert.equal(documents, 2);
+  await navigate(changedAlias);
+  assert.equal(
+    await progress().evaluate(
+      (input) => input === window.taskProgressRetainedAliasInput,
+    ),
+    true,
+  );
+  assert.equal(await progress().inputValue(), '100');
+  assert.equal(
+    drafts.reads.filter((read) => read.id === changedId).length,
+    reviewDraftReads + 1,
+  );
+  // Only the clean active operation remounted. The failed-write tail in a
+  // different cached Activity must remain visible with its original token.
+  await navigate(address(deniedId));
+  assert.equal(await reason().inputValue(), unsavedTail);
+  assert.equal(await reason().isDisabled(), true);
+  assert.equal(
+    drafts.reads.filter((read) => read.id === deniedId).length,
+    deniedReads,
+  );
+  assert.equal(
+    await active()
+      .getByRole('button', { name: 'Review current version', exact: true })
+      .count(),
+    0,
+  );
+  await navigate(address(missingFreshId));
+  await wait(
+    async () => (await reason().inputValue()) === olderWithoutCapability,
+  );
+  assert.equal(await reason().isDisabled(), true);
+  assert.equal(
+    await active()
+      .getByRole('button', {
+        name: 'Archive unsent copy and start fresh',
+        exact: true,
+      })
+      .count(),
+    0,
+  );
+  assert.equal(
+    await active()
+      .getByRole('button', { name: 'Review current version', exact: true })
+      .count(),
+    0,
+  );
+  assert.equal(drafts.freshStarts.length, 0);
 
   await navigate(record(finalId));
   await page
@@ -559,6 +816,43 @@ export async function checkTaskProgressWorkspace({
   );
   assert.equal(notes.drafts.get(mainId).version, 7);
   assert.equal(store.rows.length, 2);
+  holdFresh = true;
+  await noteForm()
+    .getByRole('button', {
+      name: 'Archive unsent copy and start fresh',
+      exact: true,
+    })
+    .click();
+  await wait(() => typeof releaseFresh === 'function');
+  // Native has retained the old copy, but the mounted text must not reset
+  // before its own archive/current-seed acknowledgement arrives.
+  assert.equal(await note().inputValue(), noteText);
+  assert.equal(await note().isDisabled(), true);
+  assert.equal(notes.freshStarts.length, 1);
+  assert.deepEqual(notes.freshStarts[0].values, { form: { note: '' } });
+  assert.equal(store.rows.length, 2);
+  releaseFresh();
+  holdFresh = false;
+  await wait(async () => !(await note().isDisabled()));
+  assert.equal(await note().inputValue(), '');
+  assert.equal(notes.drafts.get(mainId).version, 8);
+  assert.equal(Object.hasOwn(notes.drafts.get(mainId), 'submission'), false);
+  await noteForm().getByText('Earlier saved copies', { exact: true }).click();
+  await noteForm()
+    .getByRole('button', { name: 'Review earlier copies', exact: true })
+    .click();
+  const unsentCopy = noteForm().getByRole('article', {
+    name: 'Saved site note version 7',
+    exact: true,
+  });
+  await unsentCopy.getByText('Unsent saved copy', { exact: true }).waitFor();
+  assert.equal(await unsentCopy.locator('dd').textContent(), noteText);
+  assert.equal(await unsentCopy.locator('input, select, textarea').count(), 0);
+  assert.equal(
+    await unsentCopy.getByText('Acknowledged copy', { exact: true }).count(),
+    0,
+  );
+  assert.equal(store.rows.length, 2);
   await navigate(address(mainId));
   await active()
     .getByRole('button', { name: 'Start from current task', exact: true })
@@ -581,6 +875,7 @@ export async function checkTaskProgressWorkspace({
     exact: true,
   });
   await copy.getByText('33.20', { exact: true }).waitFor();
+  await copy.getByText('Acknowledged copy', { exact: true }).waitFor();
   assert.equal(await copy.locator('dd').last().textContent(), rawReason);
   assert.equal(await copy.locator('input, select, textarea').count(), 0);
   // Canonical blocked+100 becomes done before the reason check. Keep the
@@ -612,7 +907,15 @@ export async function checkTaskProgressWorkspace({
   assert.equal(await progress().inputValue(), '100.00');
   assert.equal(await reason().inputValue(), '');
   assert.equal(await progress().isDisabled(), true);
-  assert.equal(notes.drafts.get(mainId).values.form.note, noteText);
+  assert.equal(notes.drafts.get(mainId).values.form.note, '');
+  assert.deepEqual(notes.drafts.get(mainId).archives[0], {
+    id: notes.drafts.get(mainId).archives[0].id,
+    version: 7,
+    status: 'draft',
+    values: { form: { note: noteText } },
+  });
+  assert.equal(notes.freshStarts.length, 1);
+  assert.equal(drafts.freshStarts.length, 0);
   assert.equal(fresh.props.sourceVersion, 8);
   assert.equal(fresh.props.sourceStatus, 'blocked');
   assert.equal(documents, 3);
@@ -622,6 +925,6 @@ export async function checkTaskProgressWorkspace({
   await page.close();
   console.log(
     offline ? 'offline' : 'online',
-    'shared compact task progress, original numeric strings/restart, same-task note hold, completion eligibility refresh/final/unbound gates and exact receipt/archive in three documents',
+    'shared compact task progress, exact receipt/restart, explicit active-form review preserving another Activity tail, unsent note archive/current seed/history, missing-capability and sibling holds in three documents',
   );
 }

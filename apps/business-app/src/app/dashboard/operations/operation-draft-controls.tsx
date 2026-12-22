@@ -31,7 +31,7 @@ function EarlierValues({
   );
 }
 
-/** A confirmed copy is retained before an explicit new update is started. */
+/** Earlier raw values remain readable after either explicit restart path. */
 export function OperationDraftControls({ draft }: { draft: Draft }) {
   const [copies, setCopies] = useState<Copy[]>([]);
   const [next, setNext] = useState('');
@@ -44,7 +44,11 @@ export function OperationDraftControls({ draft }: { draft: Draft }) {
     start(async () => {
       try {
         const page = await draft.history(cursor);
-        page.items.forEach((copy) => codec.decode(copy.values.form));
+        page.items.forEach((copy) => {
+          if (copy.status !== 'draft' && copy.status !== 'done')
+            throw Error('An earlier copy could not be confirmed for review.');
+          codec.decode(copy.values.form);
+        });
         setCopies((current) =>
           cursor ? [...current, ...page.items] : page.items,
         );
@@ -64,6 +68,61 @@ export function OperationDraftControls({ draft }: { draft: Draft }) {
       className="col-span-full space-y-3"
       data-operation-draft-review={codec.action}
     >
+      {draft.canReviewCurrent && (
+        <button
+          type="button"
+          className="bos-btn bos-btn-secondary"
+          disabled={pending}
+          onClick={() =>
+            start(async () => {
+              try {
+                await draft.reviewCurrent();
+              } catch (error) {
+                setMessage(
+                  error instanceof Error
+                    ? error.message
+                    : 'The current form could not be reopened.',
+                );
+              }
+            })
+          }
+        >
+          Review current version
+        </button>
+      )}
+      {draft.canStartFresh && (
+        <div className="space-y-2">
+          <p>
+            This unsent copy belongs to an earlier {codec.sourceLabel} version.
+            It will remain in Earlier saved copies. The new form starts with the
+            current {codec.sourceLabel} values.
+          </p>
+          <button
+            type="button"
+            className="bos-btn bos-btn-secondary"
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                try {
+                  await draft.startFresh();
+                  setMessage('');
+                  setLoaded(false);
+                  setCopies([]);
+                  setNext('');
+                } catch (error) {
+                  setMessage(
+                    error instanceof Error
+                      ? error.message
+                      : 'The unsent copy remains held for review.',
+                  );
+                }
+              })
+            }
+          >
+            {pending ? 'Starting…' : 'Archive unsent copy and start fresh'}
+          </button>
+        </div>
+      )}
       {draft.canStartCurrent && (
         <button
           type="button"
@@ -104,7 +163,7 @@ export function OperationDraftControls({ draft }: { draft: Draft }) {
             </button>
           )}
           {loaded && copies.length === 0 && (
-            <p>No earlier confirmed copies are saved on this phone.</p>
+            <p>No earlier copies are saved on this phone.</p>
           )}
           {copies.map((copy) => (
             <article
@@ -114,6 +173,11 @@ export function OperationDraftControls({ draft }: { draft: Draft }) {
               <h3>
                 {codec.savedLabel} · Version {copy.version}
               </h3>
+              <p>
+                {copy.status === 'draft'
+                  ? 'Unsent saved copy'
+                  : 'Acknowledged copy'}
+              </p>
               <EarlierValues values={copy.values} codec={codec} />
             </article>
           ))}

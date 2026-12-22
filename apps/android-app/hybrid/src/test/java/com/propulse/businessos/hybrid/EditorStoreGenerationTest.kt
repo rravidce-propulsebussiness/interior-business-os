@@ -1,0 +1,81 @@
+package com.propulse.businessos.hybrid
+
+import android.app.Application
+import android.content.Context
+import android.net.Uri
+import android.util.AtomicFile
+import android.webkit.CookieManager
+import java.io.File
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34],application=Application::class)
+class EditorStoreGenerationTest {
+    @Test fun freshStartMissingOrStaleGenerationStopsBeforeReadingOrMutatingSourceArchiveAndQueue() {
+        val app=RuntimeEnvironment.getApplication()
+        val owner="${UUID.randomUUID()}:${UUID.randomUUID()}"
+        val menu="a".repeat(64);val id=UUID.randomUUID().toString();val project=UUID.randomUUID().toString()
+        val operation=OperationWorkspaces.TASK_PROGRESS;val requestId=UUID.randomUUID().toString()
+        CookieManager.getInstance().setCookie(app.getString(R.string.business_os_origin),"session=editor-generation-fixture; Path=/")
+        ChatFiles.bind(app,owner)
+        app.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().putString("menu",menu).commit()
+        assertEquals(owner,ChatFiles.scope(app))
+        val storage=OperationDrafts.key(owner,menu,id,operation);val queueKey=EditorRecovery.store(owner,menu)
+        val old=JSONObject().put("form",JSONObject().put("status","in_progress").put("completion_percentage","33.").put("reason","Unsent text"))
+        val source=OperationDrafts.document(owner,menu,id,JSONObject(),operation).put("slot",JSONObject().put("version",1)
+            .put("projectId",project).put("values",old).put("epoch",UUID.randomUUID().toString()))
+        val access=OperationDrafts.Grant(2,project,"in_progress",true,operation,OperationWorkspaces.TASKS,false)
+        val seed=OperationDrafts.Seed(JSONObject().put("form",JSONObject().put("status","in_progress").put("completion_percentage","40").put("reason","")),"b".repeat(64))
+        val queue=JSONObject().put("rows",JSONArray())
+        val reviewed=OperationDrafts.view(storage,2,source,access,seed=seed,queue=queue).getString("token")
+        val planned=OperationDrafts.startFresh(storage,2,source,access,reviewed,requestId,seed.values,seed,queue)
+        val archiveKey="$storage:archive:${planned.archiveId}"
+        val retainedKey="$storage:archive:${LocalWork.digest("earlier-copy")}"
+        val lineage="editor:$owner:menu-history"
+        val db=WorkspaceDb.open(app)
+        fun legacy(key:String)=AtomicFile(File(app.noBackupFilesDir,"generation-fixture-${LocalWork.digest(key)}"))
+        fun snapshot(key:String)=db.editorSnapshot(key,legacy(key)){_,bytes->bytes}
+        val initial=linkedMapOf(storage to source,queueKey to queue,retainedKey to JSONObject().put("retained","Earlier saved copy"))
+        // Opaque fixture documents are intentional: the real bridge must reject
+        // generation before policy/storage decryption or any archive write.
+        assertTrue(db.editorTransaction(initial.keys.associateWith {""},initial,::legacy,{true}){_,bytes->bytes})
+        val observed=initial.keys+setOf(archiveKey,lineage)
+        val before=observed.associateWith {snapshot(it).stamp}
+        val request=JSONObject().put("id",requestId).put("owner",owner).put("operationDraft",JSONObject()
+            .put("operation",operation).put("action","startFresh").put("id",id).put("version",2).put("token",reviewed)
+            .put("restart",requestId).put("values",seed.values))
+        val page=Uri.parse("${OperationWorkspaces.definition(operation).path}?id=$id&project=$project")
+        try {
+            for(generation in listOf<String?>(null,"",EditorRecovery.generation(EditorRecovery.store(owner,"c".repeat(64))))) {
+                val input=JSONObject(request.toString())
+                if(generation!=null)input.put("generation",generation)
+                val denied=JSONObject(EditorStore.handle(app,owner,input.toString(),page))
+                assertFalse(denied.getBoolean("ok"))
+                assertEquals("Workspace changed. Reopen before saving.",denied.getString("message"))
+                assertFalse(denied.has("operationDraft"))
+                assertEquals(before,observed.associateWith {snapshot(it).stamp})
+                assertEquals(source.toString(),snapshot(storage).value.toString())
+                assertEquals(0,snapshot(archiveKey).value.length())
+            }
+            // The valid generation only passes that guard. Current route and
+            // module authorization remain required; this fixture has no grant.
+            val valid=JSONObject(request.toString()).put("generation",EditorRecovery.generation(queueKey))
+            val denied=JSONObject(EditorStore.handle(app,owner,valid.toString(),page))
+            assertFalse(denied.getBoolean("ok"))
+            assertNotEquals("Workspace changed. Reopen before saving.",denied.optString("message"))
+            assertEquals(before,observed.associateWith {snapshot(it).stamp})
+        } finally {
+            for(key in observed)db.forget(key,legacy(key))
+            app.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().commit()
+            CookieManager.getInstance().removeAllCookies(null)
+        }
+    }
+}

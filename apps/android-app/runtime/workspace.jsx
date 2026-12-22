@@ -382,11 +382,13 @@ import { flushSync } from 'react-dom';
 const app = createRoot(root);
 const pages = new Map();
 const scroll = new Map();
+const instances = new Map();
 const guardActive = watchAccess(
   () => pages.get(active),
   () => {
     pages.clear();
     scroll.clear();
+    instances.clear();
     app.unmount();
     showLock(root);
   },
@@ -423,20 +425,26 @@ function remember(url, values) {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(persist, 250);
 }
-function render(url, data) {
+function render(url, data, { review = false, remount = false } = {}) {
   if (pages.has(active)) scroll.set(active, window.scrollY);
   active = url;
   pages.delete(url);
   pages.set(url, data);
+  if (remount) instances.set(url, (instances.get(url) ?? 0) + 1);
   // Keep recent forms mounted. Never retain a previous permission set on navigation.
-  for (const [key, old] of pages) {
-    if (
-      (old.module === data.module && old.version !== data.version) ||
-      pages.size > (navigator.deviceMemory >= 6 ? 8 : 5) ||
-      !remaining(old, Date.now())
-    ) {
-      pages.delete(key);
-      scroll.delete(key);
+  // Explicit review changes only the active form. Hidden entries must still
+  // pass the existing native read and lease checks before later navigation.
+  if (!review) {
+    for (const [key, old] of pages) {
+      if (
+        (old.module === data.module && old.version !== data.version) ||
+        pages.size > (navigator.deviceMemory >= 6 ? 8 : 5) ||
+        !remaining(old, Date.now())
+      ) {
+        pages.delete(key);
+        scroll.delete(key);
+        instances.delete(key);
+      }
     }
   }
   if (!guardActive()) return;
@@ -447,7 +455,10 @@ function render(url, data) {
         <PhoneSync key={root.dataset.editorOwner} />
         <OwnerShell {...shell}>
           {[...pages].map(([key, value]) => (
-            <Activity key={key} mode={key === active ? 'visible' : 'hidden'}>
+            <Activity
+              key={key + ':' + (instances.get(key) ?? 0)}
+              mode={key === active ? 'visible' : 'hidden'}
+            >
               <Screen data={value} url={key} path={new URL(key).pathname} />
             </Activity>
           ))}
@@ -470,11 +481,32 @@ if (initial.persistViews && initial.module !== 'whatsapp') {
 if (bridge && initial.module !== 'whatsapp') {
   history.scrollRestoration = 'manual';
   let waiting;
-  function navigate(url, pop, replace = false, resume = false, resumeVersion) {
+  function navigate(
+    url,
+    pop,
+    replace = false,
+    resume = false,
+    resumeVersion,
+    review = null,
+  ) {
     if (!resume) persist();
+    waiting?.review?.complete(
+      false,
+      'Review was interrupted. The saved copy remains held.',
+    );
     clearTimeout(waiting?.timer);
     const fallback = (denied = false) => {
       waiting = null;
+      if (review) {
+        review.complete(
+          false,
+          denied
+            ? 'Current access could not be confirmed. The saved copy remains held.'
+            : 'The current form did not respond. Your values remain available for review.',
+        );
+        if (denied) window.dispatchEvent(new Event('business-access-revoked'));
+        return;
+      }
       if (resume) {
         // Retain the view on timeout only when native confirms its version.
         // Changed or missing version evidence cannot retain stale permissions.
@@ -496,6 +528,7 @@ if (bridge && initial.module !== 'whatsapp') {
       pop,
       replace,
       resume,
+      review,
       fallback,
       timer: setTimeout(fallback, 3000),
     };
@@ -510,6 +543,36 @@ if (bridge && initial.module !== 'whatsapp') {
     // A pending navigation already asks native for the latest authorized data.
     if (!waiting && guardActive())
       navigate(active, false, false, true, event.detail?.version);
+  });
+  window.addEventListener('business-operation-review', (event) => {
+    const request = event.detail;
+    const entry = pages.get(active);
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      typeof request.complete !== 'function' ||
+      !['milestone_progress', 'site_note', 'task_progress'].includes(
+        request.action,
+      ) ||
+      entry?.module !==
+        'operation-workspaces:' + request.action + ':' + request.id ||
+      entry.props.action !== request.action ||
+      entry.props.sourceId !== request.id ||
+      entry.props.sourceVersion !== request.version
+    )
+      return;
+    event.preventDefault();
+    // A deliberate clean-copy review is the only path that replaces an
+    // operation Activity. A grant refresh retains the original mounted token.
+    navigate(active, false, false, false, undefined, {
+      action: request.action,
+      id: request.id,
+      moduleVersion: entry.version,
+      complete: request.complete,
+    });
   });
   window.addEventListener('business-route', (event) => {
     const url = new URL(event.detail.url, location.href);
@@ -532,12 +595,33 @@ if (bridge && initial.module !== 'whatsapp') {
     if (options.unchanged && (!cached || cached.version !== options.version))
       return waiting.fallback(true);
     const resumed = waiting.resume;
-    if (!waiting.pop && !resumed)
+    const reviewed = waiting.review;
+    if (
+      reviewed &&
+      !options.unchanged &&
+      (options.module !==
+        'operation-workspaces:' + reviewed.action + ':' + reviewed.id ||
+        options.props?.action !== reviewed.action ||
+        options.props?.sourceId !== reviewed.id)
+    )
+      return waiting.fallback(true);
+    if (!waiting.pop && !resumed && !reviewed)
       history[waiting.replace ? 'replaceState' : 'pushState']({}, '', url);
     waiting = null;
     const next = options.unchanged
       ? { ...cached, verified: options.verified, expires: options.expires }
       : options;
+    if (reviewed) {
+      const changed = next.version !== reviewed.moduleVersion;
+      render(url, next, { review: true, remount: !changed });
+      reviewed.complete(
+        !changed,
+        changed
+          ? 'The record changed during review. Review the current form again.'
+          : undefined,
+      );
+      return;
+    }
     if (resumed) {
       if (options.unchanged) {
         pages.set(url, next);

@@ -13,6 +13,11 @@ import {
   type OperationCommandAccess,
   type OperationDraftForm,
 } from './operation-draft-codecs';
+import {
+  canReviewCurrentOperation,
+  canStartFreshOperation,
+  type OperationReviewBinding,
+} from './operation-draft-review';
 
 type Session = Awaited<ReturnType<typeof openOperationDraft>>;
 type Binding = {
@@ -25,9 +30,24 @@ type Binding = {
   blocked: boolean;
   failed: boolean;
   submitting: boolean;
+  pendingWrites: number;
   message: string;
   serial: Promise<void>;
 };
+
+function reviewSnapshot(entry: Binding | null): OperationReviewBinding | null {
+  return entry
+    ? {
+        scope: entry.scope,
+        version: entry.version,
+        acknowledged: entry.acknowledged,
+        failed: entry.failed,
+        submitting: entry.submitting,
+        pendingWrites: entry.pendingWrites,
+        session: { view: { ...entry.session.view } },
+      }
+    : null;
+}
 
 /** Each fixed operation form retains one native token and source version. */
 export function useOperationDraft({
@@ -62,6 +82,8 @@ export function useOperationDraft({
     ready: false,
     blocked: false,
     canStartCurrent: false,
+    canStartFresh: false,
+    review: null as OperationReviewBinding | null,
     message: '',
   });
   const formKey = JSON.stringify(form);
@@ -72,18 +94,25 @@ export function useOperationDraft({
   });
 
   const fail = useCallback(
-    (entry: Binding | null, error: unknown) => {
+    (entry: Binding | null, error: unknown, scopeChanged = false) => {
       const message =
         error instanceof Error
           ? error.message
           : `The saved ${noun} needs review. Your values remain on this phone.`;
       if (entry) {
         entry.blocked = true;
-        entry.failed = true;
+        if (!scopeChanged) entry.failed = true;
         entry.message = message;
       }
       if (!live.current || (entry && entry !== binding.current)) return;
-      setState({ ready: true, blocked: true, canStartCurrent: false, message });
+      setState({
+        ready: true,
+        blocked: true,
+        canStartCurrent: false,
+        canStartFresh: false,
+        review: reviewSnapshot(entry),
+        message,
+      });
     },
     [noun],
   );
@@ -92,6 +121,7 @@ export function useOperationDraft({
     (entry: Binding): Promise<void> => {
       const form = entry.current;
       const key = JSON.stringify(form);
+      entry.pendingWrites++;
       const write = entry.serial.then(async () => {
         if (
           entry.scope !== currentScope.current ||
@@ -119,6 +149,8 @@ export function useOperationDraft({
               ready: true,
               blocked: false,
               canStartCurrent: false,
+              canStartFresh: false,
+              review: reviewSnapshot(entry),
               message: entry.message,
             });
         } catch (error) {
@@ -126,8 +158,18 @@ export function useOperationDraft({
           throw error;
         }
       });
-      entry.serial = write.catch(() => {});
-      return write;
+      const settled = write.finally(() => {
+        entry.pendingWrites--;
+        if (live.current && entry === binding.current) {
+          const review = reviewSnapshot(entry);
+          setState((current) => ({
+            ...current,
+            review,
+          }));
+        }
+      });
+      entry.serial = settled.catch(() => {});
+      return settled;
     },
     [noun],
   );
@@ -149,6 +191,7 @@ export function useOperationDraft({
             ? `Current ${sourceLabel} access is required. Reopen this form after refreshing access; your saved values will not be submitted.`
             : `The ${sourceLabel} version or access changed. Reopen this form to review its saved values before editing.`,
         ),
+        true,
       );
       return () => {
         live.current = false;
@@ -167,6 +210,8 @@ export function useOperationDraft({
           previous.session.view.status === 'done' &&
           previous.session.view.currentVersion === version &&
           latest.current.editable,
+        canStartFresh: previous.session.view.canStartFresh === true,
+        review: reviewSnapshot(previous),
         message: previous.message,
       });
       return () => {
@@ -178,6 +223,8 @@ export function useOperationDraft({
       ready: false,
       blocked: false,
       canStartCurrent: false,
+      canStartFresh: false,
+      review: null,
       message: '',
     });
     void openOperationDraft(id, version, codec.action)
@@ -213,6 +260,7 @@ export function useOperationDraft({
           blocked,
           failed: false,
           submitting: false,
+          pendingWrites: 0,
           message,
           serial: Promise.resolve(),
         };
@@ -226,6 +274,8 @@ export function useOperationDraft({
             view.status === 'done' &&
             view.currentVersion === version &&
             latest.current.editable,
+          canStartFresh: view.canStartFresh === true,
+          review: reviewSnapshot(entry),
           message,
         });
       })
@@ -319,6 +369,8 @@ export function useOperationDraft({
           ready: true,
           blocked: true,
           canStartCurrent: false,
+          canStartFresh: false,
+          review: reviewSnapshot(entry),
           message: entry.message,
         });
       return entry.message;
@@ -353,6 +405,8 @@ export function useOperationDraft({
       ready: false,
       blocked: true,
       canStartCurrent: false,
+      canStartFresh: false,
+      review: reviewSnapshot(entry),
       message: `Starting from the current ${sourceLabel}…`,
     });
     try {
@@ -377,6 +431,148 @@ export function useOperationDraft({
           ready: true,
           blocked: false,
           canStartCurrent: false,
+          canStartFresh: false,
+          review: reviewSnapshot(entry),
+          message: entry.message,
+        });
+    } catch (error) {
+      entry.submitting = false;
+      fail(entry, error);
+      throw error;
+    }
+  };
+
+  const reviewContext = {
+    local,
+    editable,
+    scope,
+    originalScope,
+    version,
+    formKey,
+    binding: state.review,
+  };
+
+  const reviewCurrent = async (): Promise<void> => {
+    const entry = binding.current;
+    if (
+      !live.current ||
+      !entry ||
+      !canReviewCurrentOperation({
+        ...reviewContext,
+        scope: currentScope.current,
+        formKey: JSON.stringify(latest.current.form),
+        binding: entry,
+      })
+    )
+      throw Error(
+        'Keep the visible values for review. Only a durably saved copy can reopen the current form.',
+      );
+    entry.submitting = true;
+    setState({
+      ready: false,
+      blocked: true,
+      canStartCurrent: false,
+      canStartFresh: false,
+      review: reviewSnapshot(entry),
+      message: 'Reopening the current form for review…',
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const unhandled = window.dispatchEvent(
+          new CustomEvent('business-operation-review', {
+            cancelable: true,
+            detail: {
+              url: window.location.href,
+              action: codec?.action,
+              id,
+              version,
+              complete: (ok: boolean, message?: string) =>
+                ok
+                  ? resolve()
+                  : reject(Error(message || 'Review was not confirmed.')),
+            },
+          }),
+        );
+        if (unhandled)
+          reject(
+            Error(
+              'Update the Android app to reopen this saved form for review.',
+            ),
+          );
+      });
+      // The runtime replaces only this reviewed Activity after a native read.
+      // Other mounted forms and their unacknowledged text remain untouched.
+    } catch (error) {
+      entry.submitting = false;
+      entry.message =
+        error instanceof Error ? error.message : 'Review was not confirmed.';
+      if (live.current && entry === binding.current)
+        setState({
+          ready: true,
+          blocked: true,
+          canStartCurrent: false,
+          canStartFresh: false,
+          review: reviewSnapshot(entry),
+          message: entry.message,
+        });
+      throw error;
+    }
+  };
+
+  const startFresh = async (): Promise<void> => {
+    const entry = binding.current;
+    if (
+      !entry ||
+      !canStartFreshOperation({
+        ...reviewContext,
+        scope: currentScope.current,
+        formKey: JSON.stringify(latest.current.form),
+        binding: entry,
+      })
+    )
+      throw Error(
+        'Reopen the current form and review its unsent saved copy before starting fresh.',
+      );
+    entry.submitting = true;
+    setState({
+      ready: false,
+      blocked: true,
+      canStartCurrent: false,
+      canStartFresh: false,
+      review: reviewSnapshot(entry),
+      message: 'Archiving the unsent copy and starting from current values…',
+    });
+    try {
+      await entry.serial;
+      await entry.session.startFresh({ form: seed.current });
+      const view = entry.session.view;
+      if (
+        view.conflict ||
+        view.status !== 'draft' ||
+        view.version !== version ||
+        view.currentVersion !== version ||
+        currentScope.current !== entry.scope ||
+        !latest.current.editable
+      )
+        throw Error(
+          view.message ||
+            `The current ${sourceLabel} was not confirmed. Earlier inputs remain retained for review.`,
+        );
+      const key = JSON.stringify(seed.current);
+      entry.current = seed.current;
+      entry.acknowledged = key;
+      entry.restoring = key;
+      entry.submitting = false;
+      entry.blocked = false;
+      entry.message = `Archived the unsent copy and started from the current ${sourceLabel}.`;
+      latest.current.restore(seed.current);
+      if (live.current && entry === binding.current)
+        setState({
+          ready: true,
+          blocked: false,
+          canStartCurrent: false,
+          canStartFresh: false,
+          review: reviewSnapshot(entry),
           message: entry.message,
         });
     } catch (error) {
@@ -403,6 +599,10 @@ export function useOperationDraft({
     canStartCurrent:
       local && editable && scope === originalScope && state.canStartCurrent,
     startCurrent,
+    canReviewCurrent: canReviewCurrentOperation(reviewContext),
+    reviewCurrent,
+    canStartFresh: state.canStartFresh && canStartFreshOperation(reviewContext),
+    startFresh,
     history,
   };
 }

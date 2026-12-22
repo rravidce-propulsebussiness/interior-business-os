@@ -80,7 +80,9 @@ function device() {
         input.conditionsCommand ||
         input.quotationCommand ||
         input.operationCommand ||
-        ['save', 'submit', 'start'].includes(input.operationDraft?.action) ||
+        ['save', 'submit', 'start', 'startFresh'].includes(
+          input.operationDraft?.action,
+        ) ||
         ['save', 'submit', 'start'].includes(input.quotationDraft?.action) ||
         ['restore', 'release', 'contact_restore'].includes(
           input.recovery?.action,
@@ -489,6 +491,9 @@ function operationDevice() {
     sourceToken?: string;
     restart?: string;
     restartToken?: string;
+    restartMode?: 'start' | 'startFresh';
+    restartEpoch?: number;
+    restartValues?: string;
     acknowledgedVersion?: number;
   };
   const entries = new Map<string, Entry>();
@@ -498,7 +503,7 @@ function operationDevice() {
     Array<{
       id: string;
       version: number;
-      status: 'done';
+      status: 'draft' | 'done';
       values: Record<string, unknown>;
     }>
   >();
@@ -506,8 +511,15 @@ function operationDevice() {
   let allowed = true;
   let capability = true;
   let lostReply = false;
+  let lostFreshReply = false;
   let legacyHeld = false;
   let completion = true;
+  const seeds = new Map<OperationDraftAction, Record<string, unknown>>();
+  const currentSeed = (operation: OperationDraftAction) =>
+    seeds.get(operation) ??
+    (operation === 'site_note'
+      ? { form: { note: '' } }
+      : operationValues('', '40'));
   const storage = (id: string, operation: OperationDraftAction) =>
     operation === 'milestone_progress' ? id : `${operation}:${id}`;
   const get = (
@@ -554,13 +566,40 @@ function operationDevice() {
     const key = storage(id, operation);
     const entry = get(id, version, operation);
     const sibling = related(id, operation);
+    const queueHeld = rows.some((row) => {
+      const target = row.input.input as { id?: string } | undefined;
+      return (
+        row.kind === 'operation' &&
+        target?.id === id &&
+        row.state !== 'done' &&
+        (row.input.action === 'milestone_progress') ===
+          (operation === 'milestone_progress')
+      );
+    });
+    const canStartFresh = () =>
+      entry.status === 'draft' &&
+      entry.values !== null &&
+      !('submission' in entry) &&
+      entry.version < version &&
+      version === currentVersion &&
+      capability &&
+      !legacyHeld &&
+      !queueHeld &&
+      !sibling.pending &&
+      Math.max(sibling.version, entry.acknowledgedVersion ?? 0) <= version;
+    const currentToken = () =>
+      token(id, entry, operation) +
+      (canStartFresh()
+        ? ':fresh:' + JSON.stringify(currentSeed(operation))
+        : '');
     const response = () => ({
       supported: true,
-      token: token(id, entry, operation),
+      token: currentToken(),
       values: entry.values,
       version: entry.version,
       currentVersion,
       status: entry.status,
+      canStartFresh: canStartFresh(),
       canStartCurrent:
         entry.status === 'done' &&
         entry.version < currentVersion &&
@@ -593,12 +632,33 @@ function operationDevice() {
       return response();
     if (
       command.action === 'start' &&
+      entry.restartMode !== 'startFresh' &&
       entry.restart === command.restart &&
       entry.restartToken === command.token
     )
       return response();
+    if (command.action === 'startFresh' && entry.restart === command.restart) {
+      if (
+        entry.restartMode !== 'startFresh' ||
+        entry.restartToken !== command.token ||
+        entry.restartEpoch !== entry.epoch ||
+        'submission' in entry ||
+        entry.status !== 'draft' ||
+        version !== currentVersion ||
+        !capability ||
+        legacyHeld ||
+        queueHeld ||
+        sibling.pending ||
+        Math.max(sibling.version, entry.acknowledgedVersion ?? 0) > version ||
+        entry.restartValues !== JSON.stringify(command.values) ||
+        entry.restartValues !== JSON.stringify(currentSeed(operation)) ||
+        entry.restartValues !== JSON.stringify(entry.values)
+      )
+        throw Error('The fresh operation copy changed.');
+      return response();
+    }
     if (
-      command.token !== token(id, entry, operation) ||
+      command.token !== currentToken() ||
       version !== currentVersion ||
       !capability ||
       legacyHeld ||
@@ -606,14 +666,21 @@ function operationDevice() {
       sibling.version > version
     )
       throw Error('The operation form changed.');
-    if (command.action === 'start') {
-      if (entry.status !== 'done')
+    if (command.action === 'start' || command.action === 'startFresh') {
+      const fresh = command.action === 'startFresh';
+      if (
+        fresh
+          ? !canStartFresh() ||
+            JSON.stringify(command.values) !==
+              JSON.stringify(currentSeed(operation))
+          : entry.status !== 'done'
+      )
         throw Error('Only an acknowledged update can start a new draft.');
       const history = archives.get(key) ?? [];
       history.push({
         id: 'history-' + history.length,
         version: entry.version,
-        status: 'done',
+        status: fresh ? 'draft' : 'done',
         values: structuredClone(entry.values!),
       });
       archives.set(key, history);
@@ -622,11 +689,22 @@ function operationDevice() {
       delete entry.submission;
       entry.restart = String(command.restart);
       entry.restartToken = String(command.token);
+      entry.restartMode = command.action;
+      entry.restartValues = JSON.stringify(command.values);
     } else if (entry.status !== 'draft' || entry.version !== version)
       throw Error('This milestone update is held.');
-    if (command.action === 'save' || command.action === 'start') {
+    if (
+      command.action === 'save' ||
+      command.action === 'start' ||
+      command.action === 'startFresh'
+    ) {
       entry.values = structuredClone(command.values as Record<string, unknown>);
       entry.epoch++;
+      if (command.action !== 'save') entry.restartEpoch = entry.epoch;
+      if (command.action === 'startFresh' && lostFreshReply) {
+        lostFreshReply = false;
+        throw Error('Fresh draft acknowledgement interrupted.');
+      }
     } else if (command.action === 'submit') {
       if (!entry.values) throw Error('Save this milestone form first.');
       const form = entry.values.form as Record<string, unknown>;
@@ -761,6 +839,13 @@ function operationDevice() {
     ...d,
     entries,
     archives,
+    currentSeed,
+    setCurrentSeed: (
+      operation: OperationDraftAction,
+      value: Record<string, unknown>,
+    ) => {
+      seeds.set(operation, structuredClone(value));
+    },
     revoke: () => {
       allowed = false;
     },
@@ -783,6 +868,9 @@ function operationDevice() {
     },
     loseSubmissionReply: () => {
       lostReply = true;
+    },
+    loseFreshReply: () => {
+      lostFreshReply = true;
     },
   };
 }
@@ -2503,5 +2591,322 @@ describe('task progress draft transport', () => {
         )
         .every(([command]) => command.operation === 'task_progress'),
     ).toBe(true);
+  });
+});
+
+describe('explicit fresh starts for unsent operation drafts', () => {
+  it('archives each fixed action as unsent and seeds only the current form without queueing or delivery', async () => {
+    for (const operation of [
+      'milestone_progress',
+      'site_note',
+      'task_progress',
+    ] as const) {
+      const d = operationDevice();
+      const original =
+        operation === 'site_note'
+          ? { form: { note: '  Unsent note\n保留  ' } }
+          : operationValues('  Unsent reason\n保留  ', '33.');
+      const old = await openOperationDraft('target', 3, operation);
+      await old.save(original);
+      d.freshVersion(4);
+      const current = await openOperationDraft('target', 4, operation);
+      expect(current.view).toMatchObject({
+        status: 'draft',
+        version: 3,
+        currentVersion: 4,
+        conflict: true,
+        canStartFresh: true,
+        canStartCurrent: false,
+        values: original,
+      });
+      await current.startFresh(d.currentSeed(operation));
+      expect(current.view).toMatchObject({
+        status: 'draft',
+        version: 4,
+        currentVersion: 4,
+        conflict: false,
+        canStartFresh: false,
+        values: d.currentSeed(operation),
+      });
+      expect((await current.history()).items).toEqual([
+        { id: 'history-0', version: 3, status: 'draft', values: original },
+      ]);
+      expect(await phoneRows()).toEqual([]);
+      expect(d.post).not.toHaveBeenCalled();
+      expect(d.operationCommand).not.toHaveBeenCalled();
+      expect(
+        d.requests.find(
+          (request) =>
+            (request.operationDraft as { action?: string } | undefined)
+              ?.action === 'startFresh',
+        ),
+      ).toMatchObject({
+        generation: 'generation-one',
+        operationDraft: {
+          operation,
+          id: 'target',
+          version: 4,
+          action: 'startFresh',
+        },
+      });
+      expect(d.requests.some((request) => request.rows !== undefined)).toBe(
+        false,
+      );
+    }
+  });
+  it('requires an explicit new session and never adopts a current-version token through history on the old mount', async () => {
+    const d = operationDevice();
+    const old = await openOperationDraft('target', 3, 'task_progress');
+    await old.save(operationValues('Old mount', '33.'));
+    d.freshVersion(4);
+    await old.history();
+    expect(old.view).toMatchObject({
+      version: 3,
+      currentVersion: 3,
+      canStartFresh: false,
+    });
+    await expect(
+      old.startFresh(d.currentSeed('task_progress')),
+    ).rejects.toThrow('Reopen');
+    expect(
+      d.operationDraft.mock.calls.some(
+        ([command]) => command.action === 'startFresh',
+      ),
+    ).toBe(false);
+    const explicitNewMount = await openOperationDraft(
+      'target',
+      4,
+      'task_progress',
+    );
+    await explicitNewMount.startFresh(d.currentSeed('task_progress'));
+    await expect(
+      old.save(operationValues('Late old autosave', '35')),
+    ).rejects.toThrow('changed');
+    expect(explicitNewMount.view.values).toEqual(
+      d.currentSeed('task_progress'),
+    );
+    expect((await explicitNewMount.history()).items[0]?.values).toEqual(
+      operationValues('Old mount', '33.'),
+    );
+  });
+  it('archives an unsent sibling after a durable note or progress receipt survives queue pruning', async () => {
+    for (const source of ['site_note', 'task_progress'] as const) {
+      const d = operationDevice();
+      const sibling = source === 'site_note' ? 'task_progress' : 'site_note';
+      const original =
+        source === 'site_note'
+          ? { form: { note: 'Unsent sibling note' } }
+          : operationValues('Unsent sibling progress', '33.');
+      const sourceSession = await openOperationDraft('task', 3, source);
+      await sourceSession.save(original);
+      const other = await openOperationDraft('task', 3, sibling);
+      await other.save(
+        sibling === 'site_note'
+          ? { form: { note: 'Submit note' } }
+          : operationValues('Submit progress', '40'),
+      );
+      await other.submit();
+      d.post.mockResolvedValueOnce(
+        Response.json({
+          ok: true,
+          id: 'task',
+          entity: 'project_tasks',
+          version: 4,
+        }),
+      );
+      d.online();
+      await syncEditors();
+      d.pruneDone();
+      const old = await openOperationDraft('task', 3, source);
+      expect(old.view.canStartFresh).toBe(false);
+      d.freshVersion(4);
+      const current = await openOperationDraft('task', 4, source);
+      expect(current.view.canStartFresh).toBe(true);
+      const siblingBefore = structuredClone(d.entries.get(`${sibling}:task`));
+      await current.startFresh(d.currentSeed(source));
+      expect((await current.history()).items[0]).toMatchObject({
+        status: 'draft',
+        values: original,
+      });
+      expect(d.entries.get(`${sibling}:task`)).toEqual(siblingBefore);
+      expect(await phoneRows()).toEqual([]);
+      expect(d.post).toHaveBeenCalledTimes(1);
+    }
+  });
+  it('defaults older missing flags to false and never substitutes acknowledged restart or generic rows', async () => {
+    for (const response of [
+      { status: 'draft', version: 3, currentVersion: 4 },
+      { status: 'done', version: 3, currentVersion: 4, canStartFresh: true },
+      { status: 'draft', version: 4, currentVersion: 4, canStartFresh: true },
+      { status: 'draft', version: 3, currentVersion: 5, canStartFresh: true },
+    ]) {
+      const d = device();
+      d.operationDraft.mockReturnValue({
+        supported: true,
+        token: 'older-token',
+        conflict: true,
+        message: '',
+        values: operationValues(),
+        ...response,
+      });
+      const session = await openOperationDraft('target', 4, 'task_progress');
+      if (!('canStartFresh' in response))
+        expect(session.view.canStartFresh).toBe(false);
+      await expect(
+        session.startFresh(operationValues('', '40')),
+      ).rejects.toThrow('Reopen');
+      expect(d.operationDraft).toHaveBeenCalledTimes(1);
+      expect(d.requests.some((request) => request.rows !== undefined)).toBe(
+        false,
+      );
+      expect(d.post).not.toHaveBeenCalled();
+    }
+  });
+  it('retries an interrupted fresh acknowledgement with the same identity and keeps one immutable archive', async () => {
+    const d = operationDevice();
+    const source = await openOperationDraft('target', 3);
+    await source.save(operationValues('Original', '33.'));
+    d.freshVersion(4);
+    const current = await openOperationDraft('target', 4);
+    d.loseFreshReply();
+    await expect(
+      current.startFresh(d.currentSeed('milestone_progress')),
+    ).rejects.toThrow('acknowledgement interrupted');
+    expect(current.view.version).toBe(3);
+    await current.startFresh(d.currentSeed('milestone_progress'));
+    const requests = d.operationDraft.mock.calls
+      .map(([command]) => command)
+      .filter((command) => command.action === 'startFresh');
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual(requests[0]);
+    expect(requests[0]?.restart).toMatch(/^[a-f0-9-]{36}$/);
+    expect(current.view).toMatchObject({
+      version: 4,
+      conflict: false,
+      status: 'draft',
+    });
+    expect((await current.history()).items).toHaveLength(1);
+    expect(await phoneRows()).toEqual([]);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+  it('rejects changed seed, rights, owner or menu generation without archiving the reviewed copy', async () => {
+    for (const change of ['seed', 'rights', 'owner', 'generation'] as const) {
+      const d = operationDevice();
+      const old = await openOperationDraft('target', 3, 'task_progress');
+      await old.save(operationValues('Retain original', '33.'));
+      d.freshVersion(4);
+      const current = await openOperationDraft('target', 4, 'task_progress');
+      const reviewedSeed = d.currentSeed('task_progress');
+      if (change === 'seed')
+        d.setCurrentSeed('task_progress', operationValues('', '41'));
+      if (change === 'rights') d.loseCapability();
+      if (change === 'generation') d.changeBeforeWrite();
+      if (change === 'owner')
+        vi.stubGlobal('document', {
+          querySelector: () => ({
+            dataset: { editorOwner: 'another-account' },
+          }),
+        });
+      await expect(current.startFresh(reviewedSeed)).rejects.toThrow();
+      expect(d.entries.get('task_progress:target')?.values).toEqual(
+        operationValues('Retain original', '33.'),
+      );
+      expect(d.archives.size).toBe(0);
+      expect(d.post).not.toHaveBeenCalled();
+    }
+  });
+  it('never offers fresh start for own submission evidence, sibling uncertainty or a legacy hold', async () => {
+    for (const hold of [
+      'pending',
+      'sending',
+      'review',
+      'done',
+      'sibling',
+      'legacy',
+    ] as const) {
+      const d = operationDevice();
+      const source = await openOperationDraft('task', 3, 'task_progress');
+      await source.save(operationValues());
+      if (hold === 'legacy') d.legacyHold();
+      else if (hold === 'sibling') {
+        const note = await openOperationDraft('task', 3, 'site_note');
+        await note.save({ form: { note: 'Pending note' } });
+        await note.submit();
+      } else {
+        await source.submit();
+        d.entries.get('task_progress:task')!.status = hold;
+      }
+      d.freshVersion(4);
+      const current = await openOperationDraft('task', 4, 'task_progress');
+      expect(current.view.canStartFresh).toBe(false);
+      await expect(
+        current.startFresh(d.currentSeed('task_progress')),
+      ).rejects.toThrow('Reopen');
+      expect(
+        d.operationDraft.mock.calls.some(
+          ([command]) => command.action === 'startFresh',
+        ),
+      ).toBe(false);
+      expect(d.archives.size).toBe(0);
+    }
+  });
+  it('does not let a second reviewed view replace a fresh draft created by the first', async () => {
+    const d = operationDevice();
+    const old = await openOperationDraft('target', 3, 'site_note');
+    await old.save({ form: { note: 'Original note' } });
+    d.freshVersion(4);
+    const first = await openOperationDraft('target', 4, 'site_note');
+    const stale = await openOperationDraft('target', 4, 'site_note');
+    await first.startFresh(d.currentSeed('site_note'));
+    await first.save({ form: { note: 'Newly typed current note' } });
+    await expect(stale.startFresh(d.currentSeed('site_note'))).rejects.toThrow(
+      'changed',
+    );
+    expect((await first.history()).items).toHaveLength(1);
+    expect(first.view.values).toEqual({
+      form: { note: 'Newly typed current note' },
+    });
+    expect(await phoneRows()).toEqual([]);
+  });
+  it('rejects history entries whose acknowledgement status is missing or unknown', async () => {
+    for (const status of [undefined, 'review', 'pending']) {
+      const d = device();
+      const response = {
+        supported: true,
+        token: 'history-token',
+        status: 'draft',
+        version: 3,
+        currentVersion: 4,
+        conflict: true,
+        message: '',
+        values: operationValues(),
+        canStartFresh: false,
+      };
+      d.operationDraft.mockImplementation((command) =>
+        command.action === 'history'
+          ? {
+              ...response,
+              values: null,
+              history: {
+                items: [
+                  {
+                    id: 'archive',
+                    version: 3,
+                    values: operationValues(),
+                    ...(status ? { status } : {}),
+                  },
+                ],
+                next: null,
+              },
+            }
+          : response,
+      );
+      const session = await openOperationDraft('target', 4);
+      await expect(session.history()).rejects.toThrow(
+        'history could not be confirmed',
+      );
+      expect(session.view.values).toEqual(operationValues());
+      expect(session.view.canStartFresh).toBe(false);
+    }
   });
 });

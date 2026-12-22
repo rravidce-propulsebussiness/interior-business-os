@@ -72,9 +72,15 @@ export function isOperationDraftAction(
 }
 export type OperationDraftView = QuotationDraftView & {
   canStartCurrent: boolean;
+  canStartFresh: boolean;
 };
 export type OperationDraftHistory = {
-  items: Array<{ id: string; version: number; status: 'done'; values: Input }>;
+  items: Array<{
+    id: string;
+    version: number;
+    status: 'draft' | 'done';
+    values: Input;
+  }>;
   next: string | null;
 };
 export type OperationDraftSession = {
@@ -82,6 +88,7 @@ export type OperationDraftSession = {
   save: (values: Input) => Promise<void>;
   submit: () => Promise<void>;
   startCurrent: (values: Input) => Promise<void>;
+  startFresh: (values: Input) => Promise<void>;
   history: (cursor?: string) => Promise<OperationDraftHistory>;
 };
 export type PhoneRow = {
@@ -155,6 +162,7 @@ type Store = {
     token: string;
     history?: OperationDraftHistory;
     canStartCurrent?: boolean;
+    canStartFresh?: boolean;
   };
   operationCommand?: Omit<QuotationCommandReply, 'revisionId'> & {
     sourceId?: string;
@@ -495,6 +503,7 @@ export async function openOperationDraft(
   );
   let submission: string | undefined;
   let restart: string | undefined;
+  let fresh: string | undefined;
   function check() {
     if (!account || account !== owner())
       throw Error('The account changed. Reopen the operation before saving.');
@@ -514,6 +523,7 @@ export async function openOperationDraft(
         status: current.status,
         message: current.message,
         canStartCurrent: current.canStartCurrent === true,
+        canStartFresh: current.canStartFresh === true,
       };
     },
     save: (values) =>
@@ -587,6 +597,46 @@ export async function openOperationDraft(
         submission = undefined;
         window.dispatchEvent(new Event('phone-editor-updated'));
       }),
+    startFresh: (values) =>
+      transact(async (send) => {
+        if (
+          !account ||
+          account !== owner() ||
+          current.status !== 'draft' ||
+          current.canStartFresh !== true ||
+          current.version >= version ||
+          current.currentVersion !== version
+        )
+          throw Error(
+            'Reopen the current record and review the unsent copy before starting a fresh draft.',
+          );
+        fresh ??= crypto.randomUUID();
+        const next = operationDraftReply(
+          await send({
+            operationDraft: {
+              action: 'startFresh',
+              id,
+              version,
+              operation,
+              token: current.token,
+              restart: fresh,
+              values,
+            },
+          }),
+        );
+        if (
+          next.conflict ||
+          next.status !== 'draft' ||
+          next.version !== version ||
+          next.currentVersion !== version
+        )
+          throw Error(
+            'The fresh draft was not confirmed. Earlier inputs remain retained.',
+          );
+        current = next;
+        submission = undefined;
+        window.dispatchEvent(new Event('phone-editor-updated'));
+      }),
     history: (cursor = '') =>
       transact(async (send) => {
         if (!account || account !== owner())
@@ -602,7 +652,22 @@ export async function openOperationDraft(
             },
           }),
         );
-        if (!result.history || !Array.isArray(result.history.items))
+        if (
+          !result.history ||
+          !Array.isArray(result.history.items) ||
+          result.history.items.some(
+            (item) =>
+              !item ||
+              typeof item.id !== 'string' ||
+              !item.id ||
+              !Number.isSafeInteger(item.version) ||
+              item.version <= 0 ||
+              !['draft', 'done'].includes(item.status) ||
+              !item.values ||
+              typeof item.values !== 'object' ||
+              Array.isArray(item.values),
+          )
+        )
           throw Error(
             'Earlier operation history could not be confirmed. Existing copies remain saved.',
           );
