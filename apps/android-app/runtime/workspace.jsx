@@ -389,7 +389,7 @@ function Screen({
         return (
           <p role="status">
             This report selection is unavailable.{' '}
-            <a href="/dashboard/reports">Return to reports</a>
+            <Link href="/dashboard/reports">Return to reports</Link>
           </p>
         );
       return <ReportOverview {...p} {...filtered} canExport={false} />;
