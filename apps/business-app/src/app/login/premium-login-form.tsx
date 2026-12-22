@@ -26,6 +26,33 @@ export function PremiumLoginForm({
   const [validation, setValidation] = useState('');
 
   useEffect(() => {
+    // Reaching the signed-out login page also retires this browser's old
+    // subscription, even if the previous worker was cached before logout.
+    if (!('serviceWorker' in navigator)) return;
+    void navigator.serviceWorker
+      .getRegistrations()
+      .then(async (registrations) => {
+        for (const registration of registrations) {
+          const worker =
+            registration.active ??
+            registration.waiting ??
+            registration.installing;
+          if (
+            !worker ||
+            new URL(worker.scriptURL).pathname !== '/whatsapp-call-sw.js'
+          )
+            continue;
+          const subscription = await registration.pushManager.getSubscription();
+          await subscription?.unsubscribe();
+          for (const notification of await registration.getNotifications())
+            notification.close();
+          await registration.unregister();
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
     if (state.authenticated) {
       // The session is already stored in the secure Supabase cookies.
       // Full-document navigation avoids the hosted RSC Flight #412 problem.

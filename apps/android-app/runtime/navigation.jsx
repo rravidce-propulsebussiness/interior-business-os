@@ -17,3 +17,7 @@ export {
   online as saveCustomBrandQuote,
   online as createStudioQuotation,
 };
+
+export function usePathname() {
+  return '/dashboard/quotations';
+}

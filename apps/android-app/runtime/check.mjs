@@ -68,19 +68,40 @@ try {
       return r.abort();
     });
     await page.addInitScript(() => {
-      window.saved = { rows: [], version: 0 };
+      window.saved = JSON.parse(
+        sessionStorage.getItem('fixture') || 'null',
+      ) || { rows: [], version: 0 };
+      window.BusinessSyncSettings = {
+        postMessage(raw) {
+          window.printed = JSON.parse(raw);
+        },
+      };
       window.BusinessEditorStore = {
         postMessage(text) {
-          const { id, owner, version, rows } = JSON.parse(text);
+          const { id, owner, version, rows, contactDraft } = JSON.parse(text);
           const ok =
             owner === 'fixture' && (!rows || version === window.saved.version);
+          if (ok && contactDraft) window.saved.contactDraft = contactDraft;
           if (ok && rows) window.saved = { rows, version: version + 1 };
+          sessionStorage.setItem('fixture', JSON.stringify(window.saved));
           this.onmessage({ data: JSON.stringify({ id, ok, ...window.saved }) });
         },
       };
     });
     await page.goto(address);
     await page.locator('select').first().selectOption('a');
+    await page.locator('textarea').fill('Keep the staircase on the south side');
+    await page.waitForFunction(() =>
+      window.saved.contactDraft?.data.notes?.includes('staircase'),
+    );
+    assert.equal(await page.evaluate(() => window.saved.rows.length), 0);
+    options.contactDraft = await page.evaluate(() => window.saved.contactDraft);
+    await page.reload();
+    assert.equal(
+      await page.locator('textarea').inputValue(),
+      'Keep the staircase on the south side',
+    );
+    delete options.contactDraft;
     await page.locator('button[type=submit]').click();
     await page
       .locator('.qs-build-package select')
@@ -94,6 +115,36 @@ try {
     assert.equal(saved.rows.length, 1);
     assert.equal(saved.rows[0].state, 'draft');
     assert.equal(saved.rows[0].floors, 2);
+    for (const [field, value] of [
+      ['lengthFeet', '55'],
+      ['widthFeet', '18'],
+      ['heightFeet', '11'],
+    ]) {
+      await page
+        .locator('input[aria-label$="' + field + '"]')
+        .first()
+        .fill(value);
+    }
+    const totals = await page.locator('.qs-work-summary').innerText();
+    assert.match(totals, /1,980 SFT/);
+    assert.match(totals, /39,60,000/);
+    await page.getByText('Save draft PDF').click();
+    assert.match(
+      JSON.stringify(await page.evaluate(() => window.printed)),
+      /3960000/,
+    );
+    await page.locator('[data-studio-save="quote"]').click();
+    await page.waitForFunction(() => window.saved.rows[0].state === 'pending');
+    assert.equal(await page.evaluate(() => window.saved.rows.length), 1);
+    await page.goto(address);
+    await page.reload();
+    await page.getByText('Continue quotation').click();
+    await page.waitForFunction(() =>
+      document
+        .querySelector('.qs-work-summary')
+        ?.innerText.includes('39,60,000'),
+    );
+    assert.equal(await page.evaluate(() => window.saved.rows.length), 1);
     assert.deepEqual(failures, []);
     console.log(
       offline ? 'Offline' : 'Online',

@@ -12,7 +12,9 @@ import {
   type PhoneRow,
 } from './phone-editor';
 
-export function PhoneSync() {
+export function PhoneSync({
+  quotationPath = '/dashboard/quotations/new',
+}: { quotationPath?: string } = {}) {
   const path = usePathname();
   const [items, setItems] = useState<PhoneRow[]>([]);
   useEffect(() => {
@@ -176,7 +178,7 @@ export function PhoneSync() {
             {row.kind === 'quote' &&
               (row.state === 'draft' ||
                 (row.state === 'pending' && Boolean(row.estimate))) && (
-                <a href={'/dashboard/quotations/new#phone-' + row.key}>
+                <a href={quotationPath + '#phone-' + row.key}>
                   {' '}
                   · Continue quotation
                 </a>

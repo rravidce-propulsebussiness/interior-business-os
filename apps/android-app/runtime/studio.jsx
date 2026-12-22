@@ -1,3 +1,6 @@
+import { saveContactDraft } from '../../business-app/src/app/dashboard/phone-editor';
+import { PhoneSync } from '../../business-app/src/app/dashboard/phone-sync';
+import { useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QuotationStudioStart } from '../../business-app/src/app/dashboard/quotations/studio-start';
 import { QuotationLanding } from '../../business-app/src/app/dashboard/quotations/new/landing';
@@ -8,13 +11,27 @@ const root = document.getElementById('studio');
 const options = JSON.parse(document.getElementById('options').textContent);
 // Both network states save through the versioned native outbox.
 window.businessPhoneOffline = () => true;
-createRoot(root).render(
-  <div className="qs-layout qs-unified-workspace">
-    <main className="qs-main" id="main-content" tabIndex={-1}>
-      <div className="qs-clean-create">
-        <QuotationLanding />
-        <QuotationStudioStart {...options} />
-      </div>
-    </main>
-  </div>,
-);
+function listen(change) {
+  window.addEventListener('hashchange', change);
+  return () => window.removeEventListener('hashchange', change);
+}
+function Studio() {
+  const draft = useSyncExternalStore(listen, () => location.hash);
+  return (
+    <div className="qs-layout qs-unified-workspace">
+      <main className="qs-main" id="main-content" tabIndex={-1}>
+        <div className="qs-clean-create">
+          <QuotationLanding />
+          <PhoneSync quotationPath={location.pathname} />
+          <QuotationStudioStart
+            key={draft}
+            {...options}
+            contactDraft={draft ? undefined : options.contactDraft}
+            onContactEdit={saveContactDraft}
+          />
+        </div>
+      </main>
+    </div>
+  );
+}
+createRoot(root).render(<Studio />);

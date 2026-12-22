@@ -31,7 +31,7 @@ internal object QuotationRuntime {
         val response = try {
             NativeCallApi(c, "").quotationOptions(owner, version)
         } catch (e: NativeCallApi.Failure) {
-            if (e.status in listOf(401, 403, 404) && storageKey == key(c)) LocalWork.forget(c, storageKey)
+            if (e.apiResponse && e.status in listOf(401, 403, 404) && storageKey == key(c)) LocalWork.forget(c, storageKey)
             return
         }
         if (!current() || response.getString("mobileScope") != owner) return
@@ -61,7 +61,9 @@ internal object QuotationRuntime {
             val owner = saved.getString("mobileScope")
             require(System.currentTimeMillis() - saved.getLong("verified") in 0L..TTL)
             require(storageKey == key(c) && owner == ChatFiles.scope(c) && owner.matches(Regex("[0-9a-fA-F:-]{73}")))
-            val options = saved.getJSONObject("options").toString().replace("<", "\\u003c")
+            val scratch = LocalWork.read(c, storageKey.removeSuffix(":quotation-options")).optJSONObject("contactDraft")
+            require(storageKey == key(c))
+            val options = saved.getJSONObject("options").put("contactDraft",scratch).toString().replace("<", "\\u003c")
             """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <link rel="stylesheet" href="/_device/studio.css"></head><body>
             <div id="studio" data-editor-owner="$owner"></div>

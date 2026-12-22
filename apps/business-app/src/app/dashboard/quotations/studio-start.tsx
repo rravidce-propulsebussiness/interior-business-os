@@ -14,6 +14,20 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createStudioQuotation } from './studio-actions';
 
+export type ContactDraft = {
+  key: string;
+  leadId: string;
+  industryKey: string;
+  data: {
+    clientName: string;
+    phone: string;
+    email: string;
+    location: string;
+    plotSize: string;
+    projectType: string;
+    notes: string;
+  };
+};
 type Industry = { key: string; name: string };
 type QuoteLead = {
   id: string;
@@ -46,6 +60,8 @@ export function QuotationStudioStart({
   initialCustomizedQuote = false,
   existingCustomer,
   canPrepareWithoutLead = false,
+  contactDraft,
+  onContactEdit,
 }: {
   pricing?: {
     rates: ConstructionRate[];
@@ -60,20 +76,31 @@ export function QuotationStudioStart({
   initialCustomizedQuote?: boolean;
   existingCustomer?: ExistingCustomer | null;
   canPrepareWithoutLead?: boolean;
+  contactDraft?: ContactDraft;
+  onContactEdit?: (draft: ContactDraft) => Promise<void>;
 }) {
   const router = useRouter();
-  const draftKey = useRef('');
+  const restored =
+    contactDraft &&
+    (!contactDraft.leadId ||
+      leads.some((lead) => lead.id === contactDraft.leadId))
+      ? contactDraft
+      : undefined;
+  const draftKey = useRef(restored?.key ?? '');
   const [savedPhone, setSavedPhone] = useState<PhoneRow | null>(null);
 
-  const initialLead = leads.find((entry) => entry.id === initialLeadId);
+  const initialLead = leads.find(
+    (entry) => entry.id === (restored?.leadId || initialLeadId),
+  );
   const [leadId, setLeadId] = useState(initialLead?.id ?? '');
   const quoteWithoutLead =
     !existingCustomer && leads.length === 0 && canPrepareWithoutLead;
   const [industryKey, setIndustryKey] = useState(
-    quoteWithoutLead &&
+    restored?.industryKey ??
+      (quoteWithoutLead &&
       industries.some((entry) => entry.key === initialPackageIndustry)
-      ? initialPackageIndustry
-      : '',
+        ? initialPackageIndustry
+        : ''),
   );
   const selectedLead = leads.find((entry) => entry.id === leadId);
   // A lead supplies its saved industry. Leadless and existing-customer quotes select one explicitly.
@@ -89,15 +116,45 @@ export function QuotationStudioStart({
   const [creating, start] = useTransition();
   const pending = creating || Boolean(savedPhone);
   const [feedback, setFeedback] = useState('');
-  const [data, setData] = useState({
-    clientName: existingCustomer?.name ?? initialLead?.name ?? '',
-    phone: existingCustomer?.phone ?? initialLead?.phone ?? '',
-    email: existingCustomer?.email ?? initialLead?.email ?? '',
-    location: existingCustomer?.location ?? initialLead?.location ?? '',
-    plotSize: initialLead?.project_size ?? '',
-    projectType: 'Residential',
-    notes: '',
-  });
+  const [data, setData] = useState(
+    restored?.data ?? {
+      clientName: existingCustomer?.name ?? initialLead?.name ?? '',
+      phone: existingCustomer?.phone ?? initialLead?.phone ?? '',
+      email: existingCustomer?.email ?? initialLead?.email ?? '',
+      location: existingCustomer?.location ?? initialLead?.location ?? '',
+      plotSize: initialLead?.project_size ?? '',
+      projectType: 'Residential',
+      notes: '',
+    },
+  );
+  const edited = useRef(false);
+  useEffect(() => {
+    if (!edited.current || !onContactEdit || savedPhone || creating) return;
+    const persist = () => {
+      if (!edited.current) return;
+      edited.current = false;
+      void onContactEdit({
+        key: (draftKey.current ||= crypto.randomUUID()),
+        leadId,
+        industryKey,
+        data,
+      }).catch(() => {
+        edited.current = true;
+        setFeedback('Draft save unconfirmed. Keep this form open and retry.');
+      });
+    };
+    const hide = () => {
+      if (document.hidden) persist();
+    };
+    const timer = window.setTimeout(persist, 180);
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('pagehide', persist);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('pagehide', persist);
+    };
+  }, [data, leadId, industryKey, savedPhone, creating, onContactEdit]);
   const update = (name: keyof typeof data, value: string) => {
     setData((current) => ({ ...current, [name]: value }));
     setFeedback('');
@@ -166,6 +223,9 @@ export function QuotationStudioStart({
     <div className="qs-create-start">
       <form
         className="qs-create-form"
+        onChangeCapture={() => {
+          edited.current = true;
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           if (

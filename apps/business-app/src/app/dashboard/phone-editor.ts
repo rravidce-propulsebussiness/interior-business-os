@@ -55,7 +55,10 @@ const unavailable =
   'Phone storage unavailable. Connect once and reopen the dashboard.';
 let transaction = Promise.resolve();
 type Exchange = (
-  data?: Store | { part: string; index: number; data?: string },
+  data?:
+    | Store
+    | { contactDraft: Input }
+    | { part: string; index: number; data?: string },
 ) => Promise<Store & { data?: string; written?: boolean }>;
 function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
   const account = owner();
@@ -91,6 +94,11 @@ function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
     () => undefined,
   );
   return run;
+}
+export function saveContactDraft(contactDraft: Input) {
+  return transact(async (send) => {
+    await send({ contactDraft });
+  });
 }
 const chunk = 192 * 1024;
 export function access(

@@ -14,13 +14,18 @@ internal object ReplyPump {
     }
     private fun <T> queue(block:()->T)=LocalWork.queueIO.submit(java.util.concurrent.Callable { block() }).get()
     fun drain(c:Context,active:()->Boolean):Boolean {
-        if(!PhoneSync.enabled(c))return false
+        val owner = ChatFiles.scope(c)
+        val session = LocalWork.session(c)
+        fun current() = active() && owner == ChatFiles.scope(c) &&
+            session == LocalWork.session(c) && PhoneSync.enabled(c, owner)
+        if(!current())return false
         val snapshot=queue{LocalWork.queue(c)}
         if(snapshot.length()==0)return false
         val scope=NativeCallApi(c,"").editScope()
+        if(scope != owner || !current())return false
         val blocked=mutableSetOf<String>()
         for(i in 0 until snapshot.length()){
-            if(!active() || !PhoneSync.enabled(c))return true
+            if(!current())return false
             val msg=snapshot.getJSONObject(i)
             val line=msg.getString("line")
             val to=msg.getString("to")
@@ -32,7 +37,9 @@ internal object ReplyPump {
             val ready=queue {
                 val rows=LocalWork.queue(c)
                 val item=(0 until rows.length()).map{rows.getJSONObject(it)}.find{it.optString("id")==id}
-                if(item==null||item.optBoolean("check"))false else {
+                if(item==null || item.optBoolean("check") || !current() ||
+                    item.optString("scope") != owner || item.optString("line") != line ||
+                    item.optString("to") != to || item.optString("body") != msg.getString("body"))false else {
                     item.put("check",true)
                     LocalWork.store(c,rows)
                     !expired
@@ -41,7 +48,7 @@ internal object ReplyPump {
             if(!ready){blocked.add(key);notifyChat?.invoke();continue}
             inFlight=id
             notifyChat?.invoke()
-            val sent=runCatching { NativeCallApi(c,line).reply(to,msg.getString("body"),scope,msg.optString("replyToId")) }
+            val sent=runCatching { check(current()); NativeCallApi(c,line).reply(to,msg.getString("body"),scope,msg.optString("replyToId")) }
             val safeRetry=sent.exceptionOrNull() is java.net.UnknownHostException || sent.exceptionOrNull() is java.net.ConnectException
             try{
                 queue {

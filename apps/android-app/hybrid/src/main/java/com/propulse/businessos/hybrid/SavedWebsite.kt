@@ -247,7 +247,7 @@ internal object SavedWebsite {
         val session=LocalWork.session(c)
         if(session.isBlank()||!activeJob()||!connected(c))return false
         val workspace=try { NativeCallApi(c,"").workspace() } catch(e:NativeCallApi.Failure){
-            if(e.status in listOf(401,403)&&session==LocalWork.session(c)){
+            if(e.apiResponse && e.status in listOf(401,403)&&session==LocalWork.session(c)){
                 AndroidAlertRegistration.revoke(c,session)
                 c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().apply()
                 LocalWork.io.execute { LocalWork.forget(c,"snapshot") }

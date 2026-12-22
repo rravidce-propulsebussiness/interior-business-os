@@ -22,6 +22,19 @@ class CallNotificationReadinessTest {
         assertTrue(state.warning.contains("lock screen"))
     }
 
+    @Test fun firstUseRequestsSystemNotificationPermissionThenSpecialAccessOnce() {
+        val blocked = CallNotificationReadiness(false, false, true, true)
+        assertEquals(CallNotificationReadiness.OnboardingAction.REQUEST_NOTIFICATIONS, blocked.onboardingAction(34, false, false, false))
+        assertEquals(CallNotificationReadiness.OnboardingAction.NONE, blocked.onboardingAction(34, false, true, false))
+        val allowed = blocked.copy(notificationsAllowed = true)
+        assertEquals(CallNotificationReadiness.OnboardingAction.OPEN_FULL_SCREEN, allowed.onboardingAction(34, true, true, false))
+        assertEquals(CallNotificationReadiness.OnboardingAction.NONE, allowed.onboardingAction(34, true, true, true))
+        assertEquals(CallNotificationReadiness.OnboardingAction.NONE, allowed.copy(fullScreenAllowed = true).onboardingAction(34, true, true, false))
+        assertEquals(CallNotificationReadiness.OnboardingAction.NONE, blocked.onboardingAction(34, true, true, false))
+        assertEquals(CallNotificationReadiness.OnboardingAction.NONE, allowed.onboardingAction(33, true, true, false))
+        assertEquals(CallNotificationReadiness.OnboardingAction.NONE, blocked.onboardingAction(32, false, false, false))
+    }
+
     @Test fun returningFromEachSettingsScreenRevealsTheNextUnresolvedSetting() {
         var state = CallNotificationReadiness(false, false, false, true)
         assertEquals(CallNotificationReadiness.SettingsDestination.APP, state.settingsDestination)
