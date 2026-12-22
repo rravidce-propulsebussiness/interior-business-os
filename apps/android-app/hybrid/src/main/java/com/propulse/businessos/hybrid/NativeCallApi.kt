@@ -135,6 +135,10 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
     fun contacts(data: JSONObject, scope:String) =
         request("$origin/api/whatsapp/phonebook",data,15000,scope)
 
+    fun leadAlerts(owner:String,since:Long) =
+        request("$origin/api/mobile/lead-alerts?since=$since",null,4000,owner)
+    fun uploadDocument(owner:String,kind:String,input:JSONObject) =
+        request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner)
     fun workspace() = request("$origin/api/mobile/workspace", null, 10000)
     fun editScope() = request("$origin/api/mobile/sync",null,8000).getString("scope")
     fun uploadEdit(edit: JSONObject) = request("$origin/api/mobile/sync", edit, 14000,edit.getString("scope")).optBoolean("saved")
@@ -172,6 +176,11 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
             connection.setRequestProperty("Accept", "application/json")
             connection.setRequestProperty("Origin", origin)
             if (expected != null) connection.setRequestProperty("X-Workspace-Scope", expected)
+            if (uri.path == "/api/mobile/lead-alerts" || uri.path == "/api/mobile/editor") {
+                if (scope.isNullOrBlank() || scope != bound) throw Failure(403,"Workspace changed.")
+                connection.setRequestProperty("X-Workspace-Scope",scope)
+                if (uri.path == "/api/mobile/editor") connection.setRequestProperty("X-Business-Editor","1")
+            }
             if (data != null) {
                 connection.requestMethod = "POST"
                 if (scope != null) {

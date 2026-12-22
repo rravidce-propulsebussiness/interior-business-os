@@ -1,3 +1,4 @@
+import { PendingLeads } from './pending-leads';
 import { canAccess } from '@business-os/auth';
 import { redirect } from 'next/navigation';
 import { createOwnerProvisioningDatabase } from '@business-os/database/server';
@@ -550,6 +551,12 @@ export default async function Leads({
       notificationsEnabled={may('notification.view')}
       dashboardBrand
     >
+      <span
+        hidden
+        data-phone-records={rows.map((r) => r.id + ':' + r.version).join(',')}
+        data-phone-more={page * 25 < result.total ? 'yes' : 'no'}
+      />
+      <PendingLeads owner={s.context.userId + ':' + s.org} />
       <LeadsWorkspace
         rows={rows}
         activityPanel={

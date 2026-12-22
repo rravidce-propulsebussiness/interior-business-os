@@ -28,6 +28,7 @@ internal object EditorStore {
                 EditorFiles.validate(c,key,rows)
                 LocalWork.save(c,key,JSONObject().put("version",version+1).put("rows",rows))
                 runCatching { EditorFiles.collect(c,key,stored.optJSONArray("rows"),rows) }
+                if(runCatching { DocumentSync.hasPending(rows) }.getOrDefault(false))runCatching { Edits.schedule(c) }
                 result.put("version",version+1)
             }else{
                 result.put("version",version).put("rows",stored.optJSONArray("rows")?:org.json.JSONArray())

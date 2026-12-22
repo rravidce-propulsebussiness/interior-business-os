@@ -153,13 +153,17 @@
       const result = JSON.parse(event.data);
       waiting.get(result.id)?.(result);
     };
+    window.businessPendingLeads = (owner) =>
+      window.businessPhoneEdit({ kind: 'phone_leads', owner });
     window.businessPhoneEdit = (change) => {
-      if (online()) return null;
+      if (online() && change.kind !== 'phone_leads') return null;
       const atSave = generation;
       const id = page + '-' + ++sequence;
       return new Promise((resolve) => {
         const finish = (result) => {
           if (result.queued && generation === atSave) dirty = false;
+          if (result.queued && change.kind === 'cmd_create_lead')
+            window.dispatchEvent(new Event('business-lead-saved'));
           clearTimeout(timer);
           waiting.delete(id);
           resolve(result);

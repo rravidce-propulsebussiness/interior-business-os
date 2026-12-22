@@ -282,6 +282,22 @@ export default async function LeadDetail({
       <main
         id="main-content"
         className="crm-lead-detail-root crm-lead-history-page"
+        data-phone-lead={
+          canManage && l.lifecycle !== 'archived'
+            ? encodeURIComponent(
+                JSON.stringify({
+                  id,
+                  version: l.version,
+                  fields: {
+                    name: l.name,
+                    phone: l.phone,
+                    location: l.location ?? '',
+                    notes: l.notes ?? '',
+                  },
+                }),
+              )
+            : undefined
+        }
       >
         <div className="crm-history-topline">
           <Link href="/dashboard/crm/leads">← Back to Leads</Link>

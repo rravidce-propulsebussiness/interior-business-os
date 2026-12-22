@@ -686,6 +686,20 @@ export default async function Quotations({
       accountEmail={user.email ?? ''}
     >
       <div className="qs-quotes-page">
+        <span
+          hidden
+          data-phone-records={quotes
+            .map(
+              (row) =>
+                row.id +
+                ':' +
+                (canEdit && row.status === 'draft'
+                  ? (revisions.get(row.id)?.version ?? 1)
+                  : 0),
+            )
+            .join(',')}
+          data-phone-more={hasMore ? 'yes' : 'no'}
+        />
         <div className="qs-quotes-heading">
           <div className="qs-quotes-identity">
             <span className="qs-quotes-title-icon" aria-hidden="true">

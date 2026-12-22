@@ -29,6 +29,10 @@ class BusinessMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val app = applicationContext
+        if (message.data["kind"] == "workspace_refresh") {
+            runCatching { LeadAlerts.check(app,true) }
+            return
+        }
         deliver(message.data, message.priority == RemoteMessage.PRIORITY_HIGH) { connection, kind, eventId ->
             NativeCallApi(app, connection).preview(kind, eventId)
         }
@@ -242,7 +246,11 @@ class BusinessMessagingService : FirebaseMessagingService() {
                 enableVibration(true)
                 lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             }
-            manager.createNotificationChannels(listOf(calls, messages))
+            val leads = NotificationChannel(LeadAlerts.CHANNEL, "New leads", NotificationManager.IMPORTANCE_HIGH).apply {
+                enableVibration(true)
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            }
+            manager.createNotificationChannels(listOf(calls, messages, leads))
         }
     }
 }

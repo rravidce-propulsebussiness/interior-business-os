@@ -464,7 +464,7 @@ class MainActivity : ComponentActivity() {
         }
         // A system-displayed Firebase alert can arrive on the launcher intent,
         // even when Android is also restoring a previously saved WebView.
-        val chat = WhatsAppRoute.takeMessage(intent)
+        val chat = LeadAlerts.take(this,intent) ?: WhatsAppRoute.takeMessage(intent)
         val restored = chat == null && savedInstanceState != null && web.restoreState(savedInstanceState) != null
         // A new sign-in callback takes precedence over a restored login page
         // when Android recreates the Activity after the authentication window.
@@ -472,7 +472,9 @@ class MainActivity : ComponentActivity() {
             val notification = if (savedInstanceState == null)
                 BusinessMessagingService.safeNotificationPath(intent.getStringExtra("notification_path")) else null
             val module = WorkspaceActivity.nextPage.getAndSet(null)
-            val section = module ?: DashboardResume.section(this)
+            val lastSection = DashboardResume.section(this)
+            val section = module ?: if (!SavedWebsite.connected(this) && lastSection!="/dashboard" &&
+                !SavedWebsite.hasPage(this,Uri.parse(origin.toString()+lastSection))) "/dashboard" else lastSection
             val target = origin.toString() + (chat ?: notification ?: section)
             if (chat == null && notification == null && module == null && intent.action == Intent.ACTION_MAIN)
                 launchPage.set(target)
@@ -484,6 +486,15 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (consumeProviderCallback(intent)) return
+        LeadAlerts.take(this,intent)?.let { path ->
+            if (NativeCallService.snapshot.phase != "idle") return
+            if (web.url?.contains("/dashboard/whatsapp") == true) {
+                AlertDialog.Builder(this).setMessage("Open Leads? This will leave WhatsApp.")
+                    .setPositiveButton("Open") { _, _ -> web.loadUrl(origin.toString()+path) }
+                    .setNegativeButton("Stay here",null).show()
+            } else web.loadUrl(origin.toString()+path)
+            return
+        }
         WhatsAppRoute.takeMessage(intent)?.let { path ->
             WorkspaceActivity.nextPage.getAndSet(null)
             openChatPath(path)
@@ -888,6 +899,28 @@ class MainActivity : ComponentActivity() {
             orientation=android.widget.LinearLayout.VERTICAL
             addView(toggle)
             addView(book)
+            addView(android.widget.Button(this@MainActivity).apply {
+                isAllCaps = false
+                text = if (AndroidAlertRegistration.incomingOwner(this@MainActivity)==owner)
+                    "New lead notifications" else "Enable lead and WhatsApp alerts"
+                setOnClickListener {
+                    val activity = this@MainActivity
+                    if (!PhoneSync.enabled(activity,owner) || owner != ChatFiles.scope(activity))
+                        Toast.makeText(activity,"Turn on Sync and save first.",Toast.LENGTH_LONG).show()
+                    else if (!activity.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled())
+                        runCatching { startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName)) }
+                    else if (AndroidAlertRegistration.incomingOwner(activity)==owner)
+                        runCatching { startActivity(Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName)
+                            .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID,LeadAlerts.CHANNEL)) }
+                    else if (FirebaseApp.getApps(activity).isNotEmpty()) {
+                        FirebaseMessaging.getInstance().isAutoInitEnabled = true
+                        AndroidAlertRegistration(activity,"notification_enable").queueRetry()
+                        Toast.makeText(activity,"Registering this phone for alerts…",Toast.LENGTH_SHORT).show()
+                    } else Toast.makeText(activity,"Alerts are unavailable on this build.",Toast.LENGTH_LONG).show()
+                }
+            })
             if (updates.supported) {
                 addView(android.widget.Button(this@MainActivity).apply {
                     text = updates.label
@@ -908,8 +941,8 @@ class MainActivity : ComponentActivity() {
                     Uri.parse("package:$packageName"))) }
                     .onFailure { Toast.makeText(this, "Open Business OS in Android app settings.", Toast.LENGTH_LONG).show() }
             }
-            .setMessage(SavedWebsite.coverage(this,owner)+"\n\n"+CallNotificationSettings.backgroundStatus(this)+"\n\nTurn on to download your permitted pages, chats and files and send pending changes. Keep the app open during the first download.\n\nOff uses saved copies. Turn on for incoming calls and new messages. Long-press a blank area to return here.")
-            .setView(options)
+            .setMessage(SavedWebsite.coverage(this,owner)+"\n\n"+CallNotificationSettings.backgroundStatus(this)+"\n\nSync saves pages, chats and records on this phone. Keep the app open for the first download.\n\nOff uses saved copies. Turn on for lead alerts, incoming calls and messages. Long-press a blank area to return here.")
+            .setView(android.widget.ScrollView(this).apply { addView(options) })
             .setNegativeButton("Cancel",null)
             .setPositiveButton("Save"){_,_->
                 if(!toggle.isChecked && NativeCallService.snapshot.phase!="idle"){
@@ -1039,10 +1072,23 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         stopRing()
         super.onPause()
+        DocumentSync.visible=false
+        val app=applicationContext
+        LocalWork.io.execute {
+            runCatching {
+                val scope=ChatFiles.scope(app)
+                val menu=app.getSharedPreferences("mobile_identity",MODE_PRIVATE).getString("menu",null)
+                if(menu!=null && PhoneSync.enabled(app,scope)){
+                    val rows=LocalWork.read(app,"editor:$scope:$menu").optJSONArray("rows")
+                    if(rows!=null && DocumentSync.hasPending(rows)) Edits.schedule(app)
+                }
+            }
+        }
     }
     private var printPage:String?=null
     override fun onResume() {
         super.onResume()
+        DocumentSync.visible=true
         if (::web.isInitialized) web.post {
             updates.resumed()
             val current = Uri.parse(web.url.orEmpty())
@@ -1080,8 +1126,8 @@ class MainActivity : ComponentActivity() {
         if (prefs.getBoolean("shown_v1", false)) return
         prefs.edit().putBoolean("shown_v1", true).apply()
         AlertDialog.Builder(this)
-            .setTitle("Enable Business OS call alerts")
-            .setMessage("Allow notifications to receive WhatsApp calls and messages. Android may also require a separate full-screen call setting for your lock screen.")
+            .setTitle("Enable Business OS alerts")
+            .setMessage("Allow notifications for new leads, WhatsApp calls and messages. Android may also require a separate full-screen call setting for your lock screen.")
             .setPositiveButton("Continue") { _, _ ->
                 if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
                     if (notificationPermissionReply == null) {

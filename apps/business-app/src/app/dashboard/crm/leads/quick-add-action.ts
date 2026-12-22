@@ -324,6 +324,9 @@ export async function createQuickLead(
         message: 'Check the customer details and project information.',
       };
     await s.crm.save('leads', saved.data);
+    await import('@/lib/lead-refresh')
+      .then((m) => m.refreshLeadDevices(s.org))
+      .catch(() => {});
     revalidatePath('/dashboard/crm/leads');
     return { ok: true, message: 'Lead added to All Leads.' };
   } catch (error) {

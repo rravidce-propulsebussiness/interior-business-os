@@ -34,7 +34,7 @@ internal object OfflineRoutes {
         return !text.contains("Unable to load this page") && !text.contains("Connection interrupted")
     }
     private val primary=listOf("/dashboard","/dashboard/crm/leads","/dashboard/quotations",
-        "/dashboard/projects","/dashboard/execution/boq","/dashboard/quotations/new","/dashboard/execution/boq/new",
+        "/dashboard/crm/leads?panel=add","/dashboard/projects","/dashboard/execution/boq","/dashboard/quotations/new","/dashboard/execution/boq/new",
         "/dashboard/whatsapp","/dashboard/finance","/dashboard/settings",
         "/dashboard/execution/cutlist","/dashboard/execution/cutlist/new","/dashboard/execution/cutlist/settings",
         "/dashboard/billing/new?kind=sales_invoice","/dashboard/billing/new?kind=purchase_bill")
@@ -73,6 +73,7 @@ internal object OfflineRoutes {
     private val value=Regex("[a-zA-Z0-9_-]{1,64}")
     fun filter(name:String,values:List<String>):Boolean =
         values.size==1 && when(name) {
+            "panel" -> values.first()=="add"
             "source" -> value.matches(values.first()) || Regex("lead:$uuid").matches(values.first())
             "open", "lead", "id", "connectionId", "contactId" -> Regex(uuid).matches(values.first())
             "waId" -> Regex("[1-9][0-9]{7,14}").matches(values.first())
@@ -89,11 +90,13 @@ internal object OfflineRoutes {
             && (params["mode"]?: "view") in setOf("edit","view","new"))return boq
         if(path=="$boq/new" && params.keys.all { it=="project" })return boq
         if(path==quote && params.keys==setOf("lead"))return quote
+        if(path=="/dashboard/execution/cutlist/new" && params.keys==setOf("source"))return path
         return null
     }
 
     fun resolve(route:String):String {
         val path=route.substringBefore('?').trimEnd('/')
+        if(path=="/dashboard/crm/leads/new")return "/dashboard/crm/leads?panel=add"
         if(path=="/dashboard/site-projects" || path=="/dashboard/customers")return "/dashboard/projects"
         if(path.endsWith("/site") && project.matches(path.removeSuffix("/site")))
             return path.removeSuffix("/site")

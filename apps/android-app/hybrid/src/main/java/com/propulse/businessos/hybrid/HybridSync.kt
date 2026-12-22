@@ -45,7 +45,8 @@ internal object HybridSync {
             try {
                 if (!current()) return@execute
                 val retry = runCatching { Edits.drain(app, ::current) }.getOrDefault(true)
-                if (retry && current()) runCatching { Edits.schedule(app) }
+                val documents = runCatching { DocumentSync.drain(app, ::current) }.getOrDefault(true)
+                if ((retry || documents) && current()) runCatching { Edits.schedule(app) }
                 if (!current()) return@execute
                 PhoneBook.refresh(app)
                 ReplyPump.kick(app)

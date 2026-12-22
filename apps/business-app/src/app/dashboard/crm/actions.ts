@@ -65,6 +65,10 @@ export async function saveCrm(
         };
     }
     const id = await s.crm.save(entity, parsed);
+    if (entity === 'leads' && !('id' in parsed))
+      await import('@/lib/lead-refresh')
+        .then((m) => m.refreshLeadDevices(s.org))
+        .catch(() => {});
     revalidatePath('/dashboard', 'layout');
     return { message: 'Saved.', id };
   } catch (error) {
