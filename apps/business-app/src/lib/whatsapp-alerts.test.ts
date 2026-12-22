@@ -47,7 +47,7 @@ it.each([
       setTimeout,
       clearTimeout,
       fetch: async () => ({
-        ok: kind === 'message',
+        ok: true,
         json: async () => ({ title: 'Alex', body: 'Hello', contactId: 'abc' }),
       }),
       self: {
@@ -68,9 +68,7 @@ it.each([
   });
   await Promise.all(waitUntil.mock.calls.map(([promise]) => promise));
   const options = showNotification.mock.calls[0]?.[1];
-  expect(showNotification.mock.calls[0]?.[0]).toBe(
-    kind === 'message' ? 'Alex' : 'call',
-  );
+  expect(showNotification.mock.calls[0]?.[0]).toBe('Alex');
   expect(options.actions[0].action).toBe(action);
   expect(options.requireInteraction).toBe(kind === 'call');
   expect(options.silent).toBe(false);
@@ -84,6 +82,66 @@ it.each([
     origin + url + (kind === 'message' ? '&contactId=abc' : ''),
   );
 });
+
+it.each([401, 403, 404, 500, 200, 0])(
+  'suppresses an unverified browser push (%s)',
+  async (status) => {
+    const handlers = new Map<string, (event: unknown) => void>();
+    const showNotification = vi.fn();
+    const unsubscribe = vi.fn().mockResolvedValue(true);
+    const close = vi.fn();
+    runInNewContext(
+      readFileSync(
+        new URL('../../public/whatsapp-call-sw.js', import.meta.url),
+        'utf8',
+      ),
+      {
+        URL,
+        URLSearchParams,
+        AbortController,
+        setTimeout,
+        clearTimeout,
+        fetch: async () => {
+          if (!status) throw new Error('Network unavailable');
+          return {
+            status,
+            ok: status === 200,
+            redirected: status === 200,
+            json: async () => ({ title: 'private', body: 'private' }),
+          };
+        },
+        self: {
+          addEventListener: handlers.set.bind(handlers),
+          location: { origin: 'https://example.org' },
+          registration: {
+            showNotification,
+            getNotifications: async () => [{ close }],
+            pushManager: {
+              getSubscription: async () => ({ unsubscribe }),
+            },
+          },
+        },
+      },
+    );
+    const waitUntil = vi.fn();
+    handlers.get('push')!({
+      data: {
+        json: () => ({
+          title: 'Generic message',
+          tag: 'whatsapp-message-1',
+          url: '/dashboard/whatsapp?tab=chats',
+        }),
+      },
+      waitUntil,
+    });
+    await Promise.all(waitUntil.mock.calls.map(([promise]) => promise));
+    expect(showNotification).not.toHaveBeenCalled();
+    if (status === 401 || status === 403) {
+      expect(unsubscribe).toHaveBeenCalledOnce();
+      expect(close).toHaveBeenCalledOnce();
+    }
+  },
+);
 
 it('keeps Android permission setup out of the dashboard banner', () => {
   const source = readFileSync(

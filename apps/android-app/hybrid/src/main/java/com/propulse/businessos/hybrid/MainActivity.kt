@@ -875,7 +875,7 @@ class MainActivity : ComponentActivity() {
         publishSyncState()
         if(explicit || !PhoneSync.chosen(this,scope))syncSettings()
         else if(PhoneSync.enabled(this)){
-            AlertRegistrationJob.scheduleIfPending(this)
+            AndroidAlertRegistration.ensureRegistered(this)
             networkState(SavedWebsite.connected(this))
             offerFirstRunCallSetup()
         }
@@ -984,6 +984,7 @@ class MainActivity : ComponentActivity() {
                     AlertRegistrationJob.scheduleIfPending(this)
                     if(SavedWebsite.connected(this)){
                         SavedWebsite.visit(applicationContext,Uri.parse(web.url.orEmpty()),web.settings.userAgentString,true)
+                        AndroidAlertRegistration.ensureRegistered(this)
                         if (!book.isChecked || PhoneBook.granted(this)) offerFirstRunCallSetup()
                     }else Toast.makeText(this,"Sync will start when connected.",Toast.LENGTH_LONG).show()
                 }else{
@@ -1151,6 +1152,7 @@ class MainActivity : ComponentActivity() {
             ActiveCallActivity.pendingStatus(this) != null) return
         val page = Uri.parse(web.url.orEmpty())
         if (!trusted(page) || !dashboard(page) || errorPanel.visibility == View.VISIBLE) return
+        AndroidAlertRegistration.ensureRegistered(this)
         val prefs = getSharedPreferences("call_permission_onboarding", MODE_PRIVATE)
         val action = CallNotificationSettings.status(this).onboardingAction(
             Build.VERSION.SDK_INT,

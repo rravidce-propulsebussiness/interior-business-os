@@ -68,11 +68,11 @@ class AlertRegistrationJob : JobService() {
             if (!eligible(c)) return
             val jobs = c.getSystemService(JobScheduler::class.java)
             if (jobs.getPendingJob(JOB) != null) return
-            // Give foreground setup a chance to finish first. A successful foreground
-            // response clears the pending flag so the job can exit without network I/O.
+            // Start independently of WebView visibility; a phone can be closed
+            // immediately after permission is granted. Keep exponential backoff.
             jobs.schedule(JobInfo.Builder(JOB, ComponentName(c, AlertRegistrationJob::class.java))
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .setMinimumLatency(30_000L)
+                .setMinimumLatency(1_000L)
                 .setBackoffCriteria(30_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
                 .setPersisted(true).build())
         }
