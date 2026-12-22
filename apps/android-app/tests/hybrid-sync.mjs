@@ -309,7 +309,6 @@ test('a code-only deployment refreshes one idle root once, never an edit, call o
   assert.equal(dirty.reloads(), 0);
 });
 
-
 test('hydrated Android data refresh retains the document and protects edits', () => {
   const p = android();
   let refreshes = 0;
