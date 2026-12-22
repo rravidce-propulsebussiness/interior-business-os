@@ -17,6 +17,39 @@ const fixtures = {
       metrics: [],
       actions: [],
       attention: [],
+      packages: [
+        '/quotations/packages',
+        {
+          construction: [],
+          rates: [],
+          other: [],
+          industries: [],
+          currency: 'INR',
+          canManage: false,
+        },
+      ],
+      marketplace: [
+        '/marketplace',
+        {
+          industries: [{ id: 'sheet', name: 'Boards' }],
+          products: ['Birch', 'Oak'].map((name) => ({
+            id: name,
+            name,
+            industryId: 'sheet',
+            industry: 'Boards',
+            category: 'Wood',
+            price: 10,
+            unit: 'sheet',
+            minQuantity: 1,
+            currency: 'INR',
+            seller: 'Test',
+            sku: name,
+          })),
+          currency: 'INR',
+          canOrder: false,
+          query: '',
+        },
+      ],
       projects: [],
       finance: null,
       team: null,
@@ -228,6 +261,24 @@ try {
         }, base + path);
       await page.waitForURL(base + path);
       await page.waitForTimeout(80);
+      if (name === 'marketplace') {
+        await page
+          .getByPlaceholder('Plywood, steel, tiles, supplies...')
+          .fill('birch');
+        await page.getByRole('button', { name: 'Find products' }).click();
+        assert.equal(
+          await page.getByRole('heading', { name: 'Birch' }).count(),
+          1,
+        );
+        assert.equal(
+          await page.getByRole('heading', { name: 'Oak' }).count(),
+          0,
+        );
+        assert.equal(
+          await page.getByRole('button', { name: 'Request purchase' }).count(),
+          0,
+        );
+      }
       if (name === 'settings')
         await page.getByPlaceholder('Search settings...').fill('Company');
       if (name === 'leads') {

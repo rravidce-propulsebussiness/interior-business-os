@@ -22,6 +22,10 @@ internal object ModuleRuntime {
     fun enabled(c:Context) = c.packageName == "com.propulse.businessos.validation"
     fun module(uri:Uri):String? {
         val path = uri.encodedPath ?: return null
+        if (path=="/dashboard/projects" && uri.encodedQuery!=null) {
+            if (uri.queryParameterNames!=setOf("customer") || uri.getQueryParameters("customer").size!=1) return null
+            return if (NativeCallUiPolicy.validConnection(uri.getQueryParameter("customer").orEmpty())) "projects" else null
+        }
         if (path == "/dashboard/finance" && uri.encodedQuery == "tab=expenses") return "expenses"
         if (path == "/dashboard/finance" && uri.encodedQuery == "tab=invoices") return "finance"
         if (path=="/dashboard/whatsapp" && uri.encodedQuery!=null) {
@@ -45,6 +49,17 @@ internal object ModuleRuntime {
         if (tools.matches(path)) return "cutlist"
         if (path == "/dashboard/execution/boq/new") return "boq"
         return routes[path]
+    }
+
+    fun filterProjects(props:JSONObject,customer:String):Boolean {
+        val list=props.getJSONArray("projects")
+        val matches=(0 until list.length()).map { list.getJSONObject(it) }.filter { it.optString("customerId")==customer }
+        val customers=props.getJSONArray("customers")
+        val selected=(0 until customers.length()).map { customers.getJSONObject(it) }.find { it.optString("id")==customer }
+        if (selected==null && matches.isEmpty()) return false
+        val name=selected?.optString("name")?.takeIf { it.isNotBlank() } ?: matches.firstOrNull()?.optString("client")
+        props.put("projects",org.json.JSONArray(matches)).put("clientId",customer).put("clientName",name.orEmpty().ifBlank { "Client" })
+        return true
     }
 
     fun refresh(c:Context,active:()->Boolean) {
@@ -102,6 +117,8 @@ internal object ModuleRuntime {
             data.optString("mobileScope")!=ChatFiles.scope(c) || base!=QuotationRuntime.key(c)) return null
         val options = data.optJSONObject("options") ?: return null
         if (options.optString("module")!=name) return null
+        if (name=="projects" && uri.getQueryParameter("customer")!=null &&
+            !filterProjects(options.getJSONObject("props"),uri.getQueryParameter("customer").orEmpty())) return null
         if (name=="whatsapp") {
             val lines=options.getJSONObject("props").getJSONArray("connections")
             val requested=uri.getQueryParameter("connectionId")

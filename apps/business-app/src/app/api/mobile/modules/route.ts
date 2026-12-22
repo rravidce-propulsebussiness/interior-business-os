@@ -1,4 +1,4 @@
-import { recordChanges, recordInventory } from '@/lib/mobile-records';
+import { recordChanges, recordInventory } from '../../../../lib/mobile-records';
 import { loadQuotations } from '../../../dashboard/quotations/workspace-data';
 import { createHash } from 'node:crypto';
 import { DomainError } from '@business-os/shared';

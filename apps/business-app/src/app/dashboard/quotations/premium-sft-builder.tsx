@@ -373,7 +373,7 @@ export function PremiumSftBuilder({
   const [saved, setSaved] = useState(Boolean(initialSchedule));
   // An older quote with newly populated package heights must be savable
   // without forcing the user to make an unrelated edit.
-  const [dirty, setDirty] = useState(() =>
+  const [dirty, setDirtyState] = useState(() =>
     Boolean(
       packageFloorHeight &&
       initialSchedule?.rows.some(
@@ -386,6 +386,10 @@ export function PremiumSftBuilder({
   const unsaved = dirty || changedPackage;
   const [savedVersion, setSavedVersion] = useState(version);
   const touched = useRef(false);
+  const setDirty = (value: boolean) => {
+    touched.current = value;
+    setDirtyState(value);
+  };
   const [phoneCopy, setPhoneCopy] = useState(false);
   useEffect(() => {
     if (!hasPhone()) return;
@@ -419,7 +423,7 @@ export function PremiumSftBuilder({
         setSlabThicknessIn(value.slabThicknessIn ?? '');
         setPhoneCopy(!scratch);
         setSaved(false);
-        setDirty(Boolean(scratch));
+        setDirtyState(Boolean(scratch));
         setMessage(
           scratch
             ? 'Restored an unfinished quotation. Review and save to queue it.'
@@ -605,7 +609,6 @@ export function PremiumSftBuilder({
     return '';
   })();
   const touch = () => {
-    touched.current = true;
     setSaved(false);
     setDirty(true);
     setMessage('');

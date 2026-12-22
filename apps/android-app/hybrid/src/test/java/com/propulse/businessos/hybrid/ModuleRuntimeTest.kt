@@ -45,6 +45,18 @@ class ModuleRuntimeTest {
         assertNull(route("/execution/boq?open=$id&mode=new"))
         assertNull(route("/execution/boq?open=$id&open=$id"))
     }
+    @Test fun customerFiltersOnlySelectAuthorizedProjects() {
+        val id="11111111-1111-4111-8111-111111111111"
+        assertEquals("projects",route("/projects?customer=$id"))
+        assertNull(route("/projects?customer=$id&customer=$id"))
+        val props=org.json.JSONObject().put("customers",JSONArray()).put("projects",JSONArray()
+            .put(org.json.JSONObject().put("customerId",id).put("client","Test"))
+            .put(org.json.JSONObject().put("customerId","another")))
+        assertFalse(ModuleRuntime.filterProjects(props,"missing"))
+        assertTrue(ModuleRuntime.filterProjects(props,id))
+        assertEquals(1,props.getJSONArray("projects").length())
+        assertEquals("Test",props.getString("clientName"))
+    }
     @Test fun neverSubstituteAnotherView() {
         for (path in listOf("/finance?tab=payments","/finance?tab=expenses&q=x","/crm/leads?page=2","/whatsapp?connectionId=1","/execution/cutlist/a/labels","/%73ettings","/projects/id","/settings?tab=team"))
             assertNull(path,route(path))

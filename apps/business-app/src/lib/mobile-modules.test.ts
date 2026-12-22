@@ -2,7 +2,7 @@ vi.mock('../app/dashboard/quotations/workspace-data', () => ({
   loadQuotations: vi.fn(),
 }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { GET } from '../app/api/mobile/modules/route';
+import { GET, POST } from '../app/api/mobile/modules/route';
 const mock = vi.hoisted(() => ({
   nav: vi.fn(),
   lead: vi.fn(),
@@ -87,6 +87,38 @@ describe('APK module data', () => {
     mock.nav.mockReturnValue([]);
     expect((await request('leads')).status).toBe(403);
     expect(mock.lead).not.toHaveBeenCalled();
+  });
+  it('requires authorized inventory requests and retires deleted IDs', async () => {
+    const post = (versions: string[], scope = 'user:org') => {
+      const body = JSON.stringify({ versions });
+      return POST(
+        new Request('https://local.test/api/mobile/modules?module=leads', {
+          method: 'POST',
+          body,
+          headers: {
+            origin: 'https://local.test',
+            'X-Workspace-Scope': scope,
+            'Content-Length': String(body.length),
+          },
+        }),
+      );
+    };
+    expect((await post([], 'user:other')).status).toBe(403);
+    expect((await post(['invalid'])).status).toBe(400);
+    expect(mock.lead).not.toHaveBeenCalled();
+    mock.lead.mockResolvedValue({
+      props: { rows: [{ id: 'a' }, { id: 'b' }] },
+      shell: {},
+    });
+    const initial = await (await post([])).json();
+    expect(initial.offlineSeconds).toBe(604800);
+    const keys = initial.batches[0].order;
+    expect(Object.keys(initial.changes)).toHaveLength(2);
+    mock.lead.mockResolvedValue({ props: { rows: [{ id: 'b' }] }, shell: {} });
+    const delta = await (await post(keys)).json();
+    expect(delta.changes).toEqual({});
+    expect(delta.removed).toEqual([0]);
+    expect(delta.batches[0].order).toEqual([1]);
   });
   it('refuses unsupported names including inherited keys', async () => {
     expect((await request('constructor')).status).toBe(400);
