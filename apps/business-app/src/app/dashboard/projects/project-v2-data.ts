@@ -1,4 +1,4 @@
-import { stringValue, pretty } from './project-format';
+import { stringValue } from './project-format';
 export { stringValue, shortDate, pretty } from './project-format';
 import 'server-only';
 import type { MaterialBudgetRow } from './project-material-budget';

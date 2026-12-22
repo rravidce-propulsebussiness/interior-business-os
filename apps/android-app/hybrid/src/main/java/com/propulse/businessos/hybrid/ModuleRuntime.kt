@@ -171,15 +171,29 @@ internal object ModuleRuntime {
             if (!current()) return
             val key = "$base:module:$name"
             try {
-                val prior = LocalWork.header(c,key,true)
+                val prior = LocalWork.header(c,key)
                 val now = System.currentTimeMillis()
                 if (now-prior.optLong("verified") in 0L..120000L) continue
                 val version = prior.optString("version").takeIf { hash.matches(it) && prior.optString("module")==name && prior.optString("mobileScope")==owner } ?: ""
                 if (!current()) return
                 val api = NativeCallApi(c,"")
-                val inventory = ModuleChanges.inventory(if(version.isEmpty()) JSONObject() else prior)
+                // Check for a changed version before reading and sending the
+                // revision list. Older POST endpoints reject this body with 400.
                 val response = try {
-                    api.module(owner,name,version,inventory)
+                    val probe=if(version.isEmpty())null else try {
+                        api.module(owner,name,version,JSONObject().put("probe",true))
+                    }catch(failure:NativeCallApi.Failure){
+                        if(failure.status!=400)throw failure
+                        null
+                    }
+                    if(!current())return
+                    if(probe!=null && probe.getString("version")==version)probe
+                    else {
+                        val header=if(version.isEmpty()) JSONObject() else LocalWork.header(c,key,true)
+                        if(version.isNotEmpty() && header.optString("version")!=version)continue
+                        if(!current())return
+                        api.module(owner,name,version,ModuleChanges.inventory(header))
+                    }
                 } catch (failure:NativeCallApi.Failure) {
                     if (failure.status != 405 || !current()) throw failure
                     api.module(owner,name,version)

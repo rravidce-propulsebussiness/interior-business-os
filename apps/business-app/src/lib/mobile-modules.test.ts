@@ -120,6 +120,43 @@ describe('APK module data', () => {
     expect(delta.removed).toEqual([0]);
     expect(delta.batches[0].order).toEqual([1]);
   });
+  it('checks current scope before confirming or invalidating a persisted cursor', async () => {
+    const first = await (await request('leads')).json();
+    const probe = (scope: string, version: string) => {
+      const body = JSON.stringify({ probe: true });
+      return POST(
+        new Request(
+          'https://local.test/api/mobile/modules?module=leads&version=' +
+            version,
+          {
+            method: 'POST',
+            body,
+            headers: {
+              origin: 'https://local.test',
+              'X-Workspace-Scope': scope,
+              'Content-Length': String(body.length),
+            },
+          },
+        ),
+      );
+    };
+    expect((await probe('other:org', first.version)).status).toBe(403);
+    expect((await probe('user:org', 'bad')).status).toBe(400);
+    const cursor = {
+      mobileScope: 'user:org',
+      version: first.version,
+      offlineSeconds: 604800,
+    };
+    expect(await (await probe('user:org', first.version)).json()).toEqual(
+      cursor,
+    );
+    expect(await (await probe('user:org', 'a'.repeat(64))).json()).toEqual({
+      ...cursor,
+      changed: true,
+    });
+    mock.nav.mockReturnValue([]);
+    expect((await probe('user:org', first.version)).status).toBe(403);
+  });
   it('refuses unsupported names including inherited keys', async () => {
     expect((await request('constructor')).status).toBe(400);
   });

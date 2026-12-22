@@ -55,11 +55,21 @@ export async function POST(request: Request) {
   if (!Number.isInteger(length) || length < 1 || length > 900000)
     return Response.json({}, { status: 413, headers });
   const body = await request.json().catch(() => null);
+  if (body?.probe === true) {
+    const version = new URL(request.url).searchParams.get('version') ?? '';
+    if (!/^[0-9a-f]{64}$/.test(version))
+      return Response.json({}, { status: 400, headers });
+    return load(request, [], true);
+  }
   const inventory = recordInventory(body?.versions);
   if (!inventory) return Response.json({}, { status: 400, headers });
   return load(request, inventory);
 }
-async function load(request: Request, inventory: string[] | null) {
+async function load(
+  request: Request,
+  inventory: string[] | null,
+  probe = false,
+) {
   const deny = (status: number) => Response.json({}, { status, headers });
   if (!validSameOrigin(request)) return deny(403);
   const q = new URL(request.url).searchParams;
@@ -142,9 +152,11 @@ async function load(request: Request, inventory: string[] | null) {
             : {}),
           ...(q.get('version') === version
             ? {}
-            : inventory
-              ? recordChanges(mobileScope, name, options, inventory)
-              : { options }),
+            : probe
+              ? { changed: true }
+              : inventory
+                ? recordChanges(mobileScope, name, options, inventory)
+                : { options }),
         },
         { headers },
       );
