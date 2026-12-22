@@ -1,6 +1,7 @@
 'use client';
+import { usesPhoneDraft } from '../phone-draft-mode';
 import { phoneSite } from '../phone-site';
-import { hasPhone, phoneOffline } from '../phone-editor';
+
 import {
   useActionState,
   useEffect,
@@ -79,7 +80,7 @@ function ItemScheduleEditor({
 }: Props & { openInitially: boolean; onReviewed: () => void }) {
   const router = useRouter();
   const inputId = useId();
-  const local = hasPhone() && phoneOffline();
+  const local = usesPhoneDraft();
   const { selection, message: sourceMessage } = useProjectScheduleSource({
     projectId,
     stageId,
@@ -157,7 +158,7 @@ function ItemScheduleEditor({
     async (_previous: { saved: boolean; message: string }, form: FormData) => {
       // The protected local lifecycle is the only phone-local schedule path.
       // It must never fall through to a generic site enqueue or guessed version.
-      if (hasPhone() && phoneOffline())
+      if (usesPhoneDraft())
         return {
           saved: false,
           message:

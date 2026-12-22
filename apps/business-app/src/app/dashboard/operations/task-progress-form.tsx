@@ -1,10 +1,11 @@
 'use client';
 
+import { usesPhoneDraft } from '../phone-draft-mode';
 import Link from 'next/link';
 import { useId, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { queueOnPhone } from '../../../lib/mobile-form';
-import { hasPhone, phoneOffline } from '../phone-editor';
+
 import { siteCommand, saveTaskProgress } from './actions';
 import {
   TASK_PROGRESS_STATUSES,
@@ -35,7 +36,7 @@ type Props = {
 /** Connected refreshes use the newly returned source values. A native form
  * retains its mounted binding and original raw values when a grant changes. */
 export function TaskProgressForm(props: Props) {
-  const retain = Boolean(props.access) && hasPhone() && phoneOffline();
+  const retain = Boolean(props.access) && usesPhoneDraft();
   return (
     <TaskProgressEditor
       key={retain ? 'native-task-progress' : props.id + ':' + props.version}

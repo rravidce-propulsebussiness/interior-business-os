@@ -455,18 +455,20 @@
     font-size: 9px;
   }
   .fw-toolbar {
+    flex-direction: column;
     padding: 9px;
   }
   .fw-period {
     flex: 0 0 auto;
   }
   .fw-period select {
-    max-width: 99px;
+    flex: 1;
+    min-width: 0;
     padding: 7px;
     font-size: 10px;
   }
   .fw-period button {
-    display: none;
+    min-height: 44px;
   }
   .fw-search input {
     font-size: 10px;
@@ -544,9 +546,6 @@
   }
   .fw-tabs a {
     flex-direction: column;
-  }
-  .fw-period select {
-    max-width: 79px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

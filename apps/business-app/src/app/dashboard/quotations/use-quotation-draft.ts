@@ -1,5 +1,6 @@
 'use client';
 
+import { usesPhoneDraft } from '../phone-draft-mode';
 import {
   useCallback,
   useEffect,
@@ -8,8 +9,6 @@ import {
   useState,
 } from 'react';
 import {
-  hasPhone,
-  phoneOffline,
   openQuotationDraft,
   type QuotationDraftSection,
 } from '../phone-editor';
@@ -54,7 +53,7 @@ export function useQuotationDraft<Form extends Input>({
   decode: (value: unknown) => Form;
   restore: (value: Form) => void;
 }) {
-  const local = enabled && hasPhone() && phoneOffline();
+  const local = enabled && usesPhoneDraft();
   const scope = id + ':' + version + ':' + section;
   const originalScope = useRef(scope);
   const currentScope = useRef(scope);

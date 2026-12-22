@@ -1,5 +1,6 @@
 'use client';
 
+import { usesPhoneDraft } from '../phone-draft-mode';
 import {
   useCallback,
   useEffect,
@@ -7,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { hasPhone, phoneOffline, openOperationDraft } from '../phone-editor';
+import { openOperationDraft } from '../phone-editor';
 import {
   operationDraftCodec,
   type OperationCommandAccess,
@@ -66,7 +67,7 @@ export function useOperationDraft({
   const codec = operationDraftCodec(action);
   const noun = codec?.noun ?? 'operation';
   const sourceLabel = codec?.sourceLabel ?? 'record';
-  const local = codec !== null && hasPhone() && phoneOffline();
+  const local = codec !== null && usesPhoneDraft();
   const scope = codec?.scope(access, initial) ?? null;
   const id = access?.sourceId ?? '';
   const version = access?.sourceVersion ?? 0;

@@ -1,7 +1,8 @@
 'use client';
 
+import { usesPhoneDraft } from '../phone-draft-mode';
 import { useId, useState, useTransition, type ReactNode } from 'react';
-import { hasPhone, phoneOffline } from '../phone-editor';
+
 import {
   PROJECT_GATE_KINDS,
   type ProjectGateAccess,
@@ -110,7 +111,7 @@ function GateEditor({
   openInitially,
   onReviewed,
 }: Props & { openInitially: boolean; onReviewed: () => void }) {
-  const local = hasPhone() && phoneOffline();
+  const local = usesPhoneDraft();
   const selection = projectGateSelection({ projectId, organizationId, access });
   const [activation, setActivation] = useState<ProjectGateActivation | null>(
     () =>
