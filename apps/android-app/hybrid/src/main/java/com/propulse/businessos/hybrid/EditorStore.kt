@@ -27,7 +27,7 @@ internal object EditorStore {
             val key="editor:$scope:$menu"
             val generation=EditorRecovery.generation(key)
             if(request.has("rows") || request.has("contactDraft") || request.has("part") ||
-                request.has("conditionsCommand") || request.optJSONObject("quotationDraft")?.optString("action") in setOf("save","submit","start") ||
+                request.has("conditionsCommand") || request.has("quotationCommand") || request.optJSONObject("quotationDraft")?.optString("action") in setOf("save","submit","start") ||
                 request.optJSONObject("recovery")?.optString("action") in setOf("restore","release","contact_restore"))
                 require(request.optString("generation")==generation) { "Workspace changed. Reopen before saving." }
             result.put("generation",generation)
@@ -41,17 +41,19 @@ internal object EditorStore {
                 (!row.has("recovery") || RecoveryAccess.allowed(c,scope,menu,row))
             if(request.has("quotationDraft")) {
                 result.put("quotationDraft",QuotationDrafts.handle(c,scope,menu,page,request.getJSONObject("quotationDraft")))
-            }else if(request.has("conditionsCommand")) {
-                val command=request.getJSONObject("conditionsCommand")
+            }else if(request.has("conditionsCommand") || request.has("quotationCommand")) {
+                require(!(request.has("conditionsCommand") && request.has("quotationCommand")))
+                val field=if(request.has("quotationCommand"))"quotationCommand" else "conditionsCommand"
+                val command=request.getJSONObject(field)
                 val operation=command.getString("key")
                 require(NativeCallUiPolicy.validConnection(operation))
                 val answer=when(command.getString("action")) {
-                    "claim" -> QuotationDrafts.claim(c,scope,menu,operation)
-                    "resolve" -> QuotationDrafts.resolve(c,scope,menu,operation,command.getString("claim"),command.getJSONObject("result"))
+                    "claim" -> QuotationDrafts.claim(c,scope,menu,operation,field=="conditionsCommand")
+                    "resolve" -> QuotationDrafts.resolve(c,scope,menu,operation,command.getString("claim"),command.getJSONObject("result"),field=="conditionsCommand")
                     else -> error("Unknown quotation command action")
                 }
                 if(answer.opt("acknowledged")==true)ModuleRuntime.quotationChanged(c,scope,menu,answer.getString("revisionId"))
-                result.put("conditionsCommand",answer)
+                result.put(field,answer)
             }else if(request.has("recovery")) {
                 val recovery=request.getJSONObject("recovery")
                 when(recovery.getString("action")) {

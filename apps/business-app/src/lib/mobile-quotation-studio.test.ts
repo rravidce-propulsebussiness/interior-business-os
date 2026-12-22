@@ -645,6 +645,71 @@ describe('saved quotation studio loader', () => {
     expect(mock.industryPackages).toHaveBeenCalledExactlyOnceWith(ids.org);
   });
 
+  it('separates construction, manual interior, and company-package authoring grants', async () => {
+    expect(
+      (await loadQuotationStudio(ids.revision))?.data.quotationActions,
+    ).toEqual({
+      customBrand: true,
+      interiorLine: false,
+      interiorPackage: false,
+    });
+    mock.industryKey = 'interior';
+    mock.revision.currency = 'USD';
+    mock.reads = {};
+    expect((await loadQuotationStudio(ids.revision))?.data).toMatchObject({
+      permissions: { price: false },
+      quotationActions: {
+        customBrand: false,
+        interiorLine: true,
+        interiorPackage: true,
+      },
+    });
+    mock.initial = {
+      ...mock.initial,
+      grants: mock.initial.grants.filter(
+        (grant) => grant.permission !== 'pricing.view',
+      ),
+    };
+    mock.authorize.mockResolvedValue(mock.initial);
+    mock.reads = {};
+    expect(
+      (await loadQuotationStudio(ids.revision))?.data.quotationActions,
+    ).toEqual({
+      customBrand: false,
+      interiorLine: true,
+      interiorPackage: false,
+    });
+  });
+
+  it.each(['no override', 'no edit', 'issued', 'cancelled root'])(
+    'denies manual and package submissions when %s while keeping saved detail readable',
+    async (condition) => {
+      mock.industryKey = 'interior';
+      if (condition === 'issued') mock.revision.status = 'issued';
+      else if (condition === 'cancelled root') mock.root.status = 'cancelled';
+      else {
+        const permission =
+          condition === 'no override'
+            ? 'quotation.override_rate'
+            : 'quotation.edit';
+        mock.initial = {
+          ...mock.initial,
+          grants: mock.initial.grants.filter(
+            (grant) => grant.permission !== permission,
+          ),
+        };
+        mock.authorize.mockResolvedValue(mock.initial);
+      }
+      expect(
+        (await loadQuotationStudio(ids.revision))?.data.quotationActions,
+      ).toEqual({
+        customBrand: false,
+        interiorLine: false,
+        interiorPackage: false,
+      });
+    },
+  );
+
   it('propagates a pricing reader failure without advertising an empty editor', async () => {
     const failure = new Error('catalog unavailable');
     mock.rates.mockRejectedValue(failure);

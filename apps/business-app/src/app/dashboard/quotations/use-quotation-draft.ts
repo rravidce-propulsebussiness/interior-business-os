@@ -159,7 +159,6 @@ export function useQuotationDraft<Form extends Input>({
     if (previous?.scope === scope) {
       // Activity remounts effects, not form state. Keep the pinned token,
       // including any stale-token failure and unacknowledged local text.
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Reflect the retained session after an Activity was hidden.
       setState({
         ready: true,
         blocked: previous.blocked || previous.submitting,
@@ -174,7 +173,6 @@ export function useQuotationDraft<Form extends Input>({
       };
     }
     let alive = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Suspend editing while the native section and pinned token are read.
     setState({
       ready: false,
       blocked: false,
@@ -404,7 +402,7 @@ export function useQuotationDraft<Form extends Input>({
     submit,
     canStartCurrent: local && state.canStartCurrent,
     startCurrent,
-    hasHistory: local && ['terms', 'payments'].includes(section),
+    hasHistory: local,
     history,
   };
 }

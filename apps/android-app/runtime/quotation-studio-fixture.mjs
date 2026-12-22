@@ -4,6 +4,11 @@ export const savedConstructionId = id(6, 1);
 export const savedInteriorId = id(6, 2);
 export const savedIssuedId = id(6, 3);
 export const savedPackageId = id(7, 1);
+export const authoringConstructionId = id(6, 4);
+export const authoringInteriorId = id(6, 5);
+export const legacyAuthoringId = id(6, 6);
+export const stalePackageId = id(6, 7);
+export const interiorPackageId = id(7, 2);
 const organizationId = id(8, 1);
 const packageSnapshot = {
   id: savedPackageId,
@@ -89,6 +94,11 @@ function data(revisionId, number, industry, issued = false) {
       create: true,
       discount: true,
     },
+    quotationActions: {
+      customBrand: !issued && industry === 'construction',
+      interiorLine: !issued && industry !== 'construction',
+      interiorPackage: !issued && industry !== 'construction',
+    },
     quoteNumber: `QT-SAVED-${number}`,
     revisionNumber: issued ? 2 : 1,
     currency: 'INR',
@@ -147,7 +157,23 @@ function data(revisionId, number, industry, issued = false) {
             },
           ]
         : [],
-    industryPackages: [],
+    industryPackages:
+      industry === 'interior'
+        ? [
+            {
+              id: interiorPackageId,
+              industryKey: 'interior',
+              name: 'Fixture room package',
+              code: 'FIXTURE-ROOM',
+              description: 'Synthetic room specifications',
+              pricingBasis: 'per_unit',
+              basePrice: '25000',
+              currency: 'INR',
+              status: 'active',
+              version: 2,
+            },
+          ]
+        : [],
     companyPayments: [
       {
         id: 'preconstruction',
@@ -182,16 +208,22 @@ function data(revisionId, number, industry, issued = false) {
       : null,
   };
 }
+const legacyAuthoring = data(legacyAuthoringId, 6, 'construction');
+delete legacyAuthoring.quotationActions;
 export const savedStudios = [
   data(savedConstructionId, 1, 'construction'),
   data(savedInteriorId, 2, 'interior'),
   data(savedIssuedId, 3, 'interior', true),
+  data(authoringConstructionId, 4, 'construction'),
+  data(authoringInteriorId, 5, 'interior'),
+  legacyAuthoring,
+  data(stalePackageId, 7, 'interior'),
 ];
 export const savedStudioDirectory = {
   organizationId,
   organization: { name: 'Fixture company', default_currency: 'INR' },
   directoryComplete: true,
-  companyQuotationCount: 3,
+  companyQuotationCount: savedStudios.length,
   canCreate: false,
   canEdit: true,
   canRemove: false,
@@ -239,5 +271,5 @@ export const savedStudioDirectory = {
       issued: null,
     };
   }),
-  selection: { query: '', page: 1, viewStatus: '', total: 3 },
+  selection: { query: '', page: 1, viewStatus: '', total: savedStudios.length },
 };

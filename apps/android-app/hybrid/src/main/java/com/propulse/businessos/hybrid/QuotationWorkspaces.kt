@@ -11,6 +11,10 @@ internal object QuotationWorkspaces {
     const val PREFIX="quotation-workspaces:"
     private val hash=Regex("[a-f0-9]{64}")
     private val permissionKeys=setOf("view","edit","price","share","create","discount")
+    private val actionKeys=setOf("customBrand","interiorLine","interiorPackage")
+    fun validActions(value:JSONObject):Boolean=value.keys().asSequence().toSet()==actionKeys && actionKeys.all {value.opt(it) is Boolean}
+    private fun optionalActions(value:JSONObject):Boolean=!value.has("quotationActions") ||
+        value.optJSONObject("quotationActions")?.let(::validActions)==true
     fun id(name:String):String?=name.removePrefix(PREFIX).takeIf {
         name.startsWith(PREFIX) && NativeCallUiPolicy.validConnection(it)
     }
@@ -44,7 +48,7 @@ internal object QuotationWorkspaces {
             access.optString("revisionId")==target && access.optString("organizationId")==owner.substringAfter(':') &&
             NativeCallUiPolicy.validConnection(access.optString("quotationId")) && access.optInt("revisionVersion")>0 &&
             access.optString("revisionStatus") in setOf("draft","issued") &&
-            access.optJSONObject("permissions")?.let(::permissions)==true
+            access.optJSONObject("permissions")?.let(::permissions)==true && optionalActions(access)
     }
 
     fun select(props:JSONObject,uri:Uri):JSONObject?=runCatching {
@@ -60,6 +64,10 @@ internal object QuotationWorkspaces {
         val dataPermissions=data.getJSONObject("permissions")
         val grant=access.getJSONObject("permissions")
         require(permissions(dataPermissions) && permissions(grant) && permissionKeys.all { dataPermissions.get(it)==grant.get(it) })
+        require(optionalActions(data) && optionalActions(access) && data.has("quotationActions")==access.has("quotationActions"))
+        if(data.has("quotationActions"))require(actionKeys.all {
+            data.getJSONObject("quotationActions").get(it)==access.getJSONObject("quotationActions").get(it)
+        })
         require(NativeCallUiPolicy.validConnection(access.getString("quotationId")) && access.getInt("revisionVersion")>0 &&
             access.getString("revisionStatus") in setOf("draft","issued"))
         JSONObject(data.toString())

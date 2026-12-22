@@ -1,4 +1,5 @@
 'use client';
+import { interiorAreaSqft } from '@business-os/core/interior-quotation';
 
 import { useId, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -7,6 +8,7 @@ import { applyIndustryQuotationPackage } from './industry-package-actions';
 import { addInteriorStudioLine } from './interior-actions';
 import { interiorDraftForm } from './quotation-draft-forms';
 import { useQuotationDraft } from './use-quotation-draft';
+import { QuotationDraftControls } from './quotation-draft-controls';
 
 const furniture = [
   'Wardrobe',
@@ -30,24 +32,22 @@ const roomPresets = [
   'Utility',
   'Other',
 ];
-const money = new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: 'INR',
-  maximumFractionDigits: 2,
-});
-
 export function InteriorRoomBuilder({
   revisionId,
   version,
   packages,
   currency,
   initialPackageId,
+  canSubmitLine = false,
+  canSubmitPackage = false,
 }: {
   revisionId: string;
   version: number;
   packages: QuotationPackage[];
   currency: string;
   initialPackageId?: string;
+  canSubmitLine?: boolean;
+  canSubmitPackage?: boolean;
 }) {
   const fieldId = useId();
   const router = useRouter();
@@ -70,6 +70,13 @@ export function InteriorRoomBuilder({
       currency,
       maximumFractionDigits: 2,
     }).format(amount);
+  const currencyLabel =
+    new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency,
+    })
+      .formatToParts(0)
+      .find((part) => part.type === 'currency')?.value ?? currency;
   const priceUnit =
     selectedPackage?.pricingBasis === 'per_sqft'
       ? 'sq ft'
@@ -105,11 +112,18 @@ export function InteriorRoomBuilder({
   });
   const canEdit = draft.ready && !draft.blocked && !(draft.local && pending);
   const feedback = draft.blocked ? draft.message : message || draft.message;
+  const canSaveLine = canEdit && (!draft.local || canSubmitLine);
+  const canSavePackage = canEdit && (!draft.local || canSubmitPackage);
   const change = (key: keyof typeof entry, value: string) => {
     setEntry((previous) => ({ ...previous, [key]: value }));
     setMessage('');
   };
-  const area = Number(entry.length || 0) * Number(entry.width || 0);
+  let area = 0;
+  try {
+    area = Number(interiorAreaSqft(entry.length, entry.width));
+  } catch {
+    // Incomplete measurements stay editable and do not invent a price.
+  }
   const total = Math.round(area * Number(entry.rate || 0) * 100) / 100;
   const inputClass =
     'w-full min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-800 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100';
@@ -120,7 +134,7 @@ export function InteriorRoomBuilder({
         <div>
           <h2>Room-wise Interior BOQ</h2>
         </div>
-        <span className="qs-selected-pill">L × B × ₹ / SFT</span>
+        <span className="qs-selected-pill">L × B × {currencyLabel} / SFT</span>
       </div>
       <div className="mb-5 rounded-2xl border border-blue-200 bg-blue-50 p-4 sm:p-5">
         <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
@@ -200,7 +214,7 @@ export function InteriorRoomBuilder({
                   type="button"
                   className="qs-btn primary"
                   disabled={
-                    !canEdit ||
+                    !canSavePackage ||
                     pending ||
                     !Number.isFinite(packageTotal) ||
                     Number(packageQuantity) <= 0
@@ -208,9 +222,14 @@ export function InteriorRoomBuilder({
                   data-studio-save={selectedPackage ? 'quote' : undefined}
                   onClick={() => {
                     setMessage('');
-                    if (!canEdit || pending) return;
+                    if (!canSavePackage || pending) return;
                     start(async () => {
                       try {
+                        const phone = draft.submit();
+                        if (phone) {
+                          setMessage(await phone);
+                          return;
+                        }
                         const savedDraft = draft.persist();
                         if (savedDraft) await savedDraft;
                         const result = await applyIndustryQuotationPackage({
@@ -253,9 +272,14 @@ export function InteriorRoomBuilder({
             className="qs-fields"
             onSubmit={(event) => {
               event.preventDefault();
-              if (!canEdit || pending) return;
+              if (!canSaveLine || pending) return;
               start(async () => {
                 try {
+                  const phone = draft.submit();
+                  if (phone) {
+                    setMessage(await phone);
+                    return;
+                  }
                   const savedDraft = draft.persist();
                   if (savedDraft) await savedDraft;
                   const result = await addInteriorStudioLine({
@@ -352,7 +376,7 @@ export function InteriorRoomBuilder({
               />
             </label>
             <label className="qs-field">
-              Selling rate (₹ / sq ft) *
+              Selling rate ({currencyLabel} / sq ft) *
               <input
                 className={inputClass}
                 disabled={!canEdit}
@@ -437,7 +461,7 @@ export function InteriorRoomBuilder({
               <span style={{ textAlign: 'right' }}>
                 <span className="qs-muted">Line amount (before discounts)</span>
                 <strong style={{ display: 'block' }}>
-                  {Number.isFinite(total) ? money.format(total) : '—'}
+                  {Number.isFinite(total) ? displayPrice(total) : '—'}
                 </strong>
               </span>
             </div>
@@ -448,7 +472,7 @@ export function InteriorRoomBuilder({
               <button
                 className="qs-btn primary"
                 type="submit"
-                disabled={pending || !canEdit}
+                disabled={pending || !canSaveLine}
                 data-studio-save={!selectedPackage ? 'quote' : undefined}
               >
                 {pending ? 'Saving item…' : '＋ Add item to quotation'}
@@ -460,11 +484,20 @@ export function InteriorRoomBuilder({
       {packageId === '' && (
         <p className="qs-info-box">Select a saved package or Custom Quote.</p>
       )}
+      {draft.local &&
+        ((packageId === 'custom' && !canSubmitLine) ||
+          (selectedPackage && !canSubmitPackage)) && (
+          <p role="status" className="qs-note">
+            Saving this item is unavailable with the current quotation access.
+            Your unfinished inputs can stay on this phone.
+          </p>
+        )}
       {feedback && (
         <p role="status" className="qs-message" style={{ marginTop: 12 }}>
           {feedback}
         </p>
       )}
+      <QuotationDraftControls draft={draft} />
     </section>
   );
 }

@@ -69,6 +69,7 @@ function device() {
         input.contactDraft ||
         input.part ||
         input.conditionsCommand ||
+        input.quotationCommand ||
         ['save', 'submit', 'start'].includes(input.quotationDraft?.action) ||
         ['restore', 'release', 'contact_restore'].includes(
           input.recovery?.action,
@@ -106,12 +107,18 @@ function device() {
         }
         return;
       }
-      if (input.quotationDraft || input.conditionsCommand) {
+      if (
+        input.quotationDraft ||
+        input.conditionsCommand ||
+        input.quotationCommand
+      ) {
         try {
           reply(
             input.quotationDraft
               ? { quotationDraft: quotation(input.quotationDraft) }
-              : { conditionsCommand: conditions(input.conditionsCommand) },
+              : input.conditionsCommand
+                ? { conditionsCommand: conditions(input.conditionsCommand) }
+                : { quotationCommand: conditions(input.quotationCommand) },
           );
         } catch (error) {
           reply({ ok: false, message: (error as Error).message });
@@ -220,13 +227,14 @@ function sectionDevice() {
       values: Record<string, unknown>;
     }>
   >();
-  let rows: PhoneRow[] = [];
+  const rows: PhoneRow[] = [];
   let currentVersion = 3;
   let capability = 1;
   let allowed = true;
   let lost = false;
   let loseReply = false;
   let acknowledged = 0;
+  let actionSupport = true;
   const token = (id: string, section: string, value: Entry) =>
     `${id}:${section}:${value.epoch}:${currentVersion}:${capability}`;
   const get = (id: string, section: string, version: number) => {
@@ -301,22 +309,51 @@ function sectionDevice() {
       entry.values = structuredClone(command.values as Record<string, unknown>);
       entry.epoch++;
     } else if (command.action === 'submit') {
-      if (!entry.values || !['terms', 'payments'].includes(section))
+      if (
+        !entry.values ||
+        (!actionSupport && !['terms', 'payments'].includes(section))
+      )
         throw Error('Keep these unfinished inputs.');
+      // This synthetic native response checks the JS transport contract. The
+      // authoritative form/reference validators have separate Kotlin tests.
+      const form = entry.values.form as Record<string, unknown>;
+      let kind: PhoneRow['kind'] = 'conditions';
+      let input: Record<string, unknown> = {
+        id,
+        version,
+        conditions: structuredClone(entry.values.conditions),
+      };
+      if (section === 'custom-pricing') {
+        kind = 'custom-brand';
+        input = {
+          id,
+          version,
+          areaSqft: form.area,
+          ids: Object.values(form.chosen as Record<string, string>),
+        };
+      } else if (section === 'interior') {
+        kind =
+          form.packageId === 'custom' ? 'interior-line' : 'interior-package';
+        input =
+          kind === 'interior-line'
+            ? { id, version, ...(form.entry as Record<string, unknown>) }
+            : {
+                id,
+                version,
+                packageId: form.packageId,
+                quantity: form.packageQuantity,
+              };
+      }
       entry.status = 'pending';
       entry.operation = String(command.submission);
       entry.sourceToken = String(command.token);
       entry.epoch++;
       rows.push({
         key: entry.operation,
-        kind: 'conditions',
+        kind,
         state: 'pending',
         label: section,
-        input: {
-          id,
-          version,
-          conditions: structuredClone(entry.values.conditions),
-        },
+        input,
       });
       sync();
       if (loseReply) {
@@ -328,18 +365,20 @@ function sectionDevice() {
   });
   d.conditions.mockImplementation((command) => {
     const row = rows.find((item) => item.key === command.key)!;
-    const payload = row.input.conditions as { kind: string };
-    const entry = get(
-      String(row.input.id),
-      payload.kind,
-      Number(row.input.version),
-    );
+    const section =
+      row.kind === 'conditions'
+        ? (row.input.conditions as { kind: string }).kind
+        : row.kind === 'custom-brand'
+          ? 'custom-pricing'
+          : 'interior';
+    const entry = get(String(row.input.id), section, Number(row.input.version));
     const claim = 'claim-' + row.key;
     if (command.action === 'claim') {
       if (row.state !== 'pending') throw Error('Not pending');
       if (
         Number(row.input.version) !== currentVersion ||
-        acknowledged > Number(row.input.version)
+        acknowledged > Number(row.input.version) ||
+        (!actionSupport && row.kind !== 'conditions')
       ) {
         row.state = 'review';
         entry.status = 'review';
@@ -384,6 +423,9 @@ function sectionDevice() {
     },
     loseSubmissionReply: () => {
       loseReply = true;
+    },
+    denyNewActions: () => {
+      actionSupport = false;
     },
     entry: (id: string, section: QuotationDraftSection) =>
       get(id, section, currentVersion),
@@ -1230,8 +1272,9 @@ describe('independent saved quotation sections', () => {
     expect(d.post).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps custom and interior inputs durable without enabling unavailable submissions', async () => {
+  it('keeps custom and interior inputs durable when native lacks the new action capability', async () => {
     const d = sectionDevice();
+    d.denyNewActions();
     const custom = await openQuotationDraft(id, 3, 'custom-pricing');
     const interior = await openQuotationDraft(id, 3, 'interior');
     await custom.save({
@@ -1240,12 +1283,8 @@ describe('independent saved quotation sections', () => {
     await interior.save({
       form: { entry: { room: 'Kitchen', rate: '200' }, packageId: 'custom' },
     });
-    await expect(custom.submit()).rejects.toThrow(
-      'unfinished inputs remain saved',
-    );
-    await expect(interior.submit()).rejects.toThrow(
-      'unfinished inputs remain saved',
-    );
+    await expect(custom.submit()).rejects.toThrow('unfinished inputs');
+    await expect(interior.submit()).rejects.toThrow('unfinished inputs');
     expect(
       (await openQuotationDraft(id, 3, 'custom-pricing')).view.values,
     ).toEqual(custom.view.values);
@@ -1258,5 +1297,134 @@ describe('independent saved quotation sections', () => {
     ).rejects.toThrow('editing access');
     expect(await phoneRows()).toEqual([]);
     expect(d.post).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'custom-pricing',
+      'custom-brand',
+      { area: '1200', chosen: { cement: 'brand-id' } },
+    ],
+    [
+      'interior',
+      'interior-line',
+      {
+        packageId: 'custom',
+        packageQuantity: '2',
+        entry: {
+          room: 'Kitchen',
+          item: 'Wardrobe',
+          length: '10',
+          width: '4',
+          rate: '200',
+          remarks: 'Retained',
+        },
+      },
+    ],
+    [
+      'interior',
+      'interior-package',
+      {
+        packageId: 'package-id',
+        packageQuantity: '2',
+        entry: { room: 'Keep inactive manual form', rate: '200' },
+      },
+    ],
+  ] as const)(
+    'submits %s as a fixed %s command without sending a caller payload or clearing raw form',
+    async (section, kind, form) => {
+      const d = sectionDevice();
+      const session = await openQuotationDraft(id, 3, section);
+      const values = { form: structuredClone(form) };
+      await session.save(values);
+      expect(await phoneRows()).toEqual([]);
+      await session.submit();
+      const request = d.quotation.mock.calls
+        .map(([command]) => command)
+        .find((command) => command.action === 'submit')!;
+      expect(request).not.toHaveProperty('input');
+      expect(request).not.toHaveProperty('values');
+      expect(request).not.toHaveProperty('kind');
+      const pending = (await phoneRows())[0]!;
+      expect(pending.kind).toBe(kind);
+      expect(d.entry(id, section).values).toEqual(values);
+      expect(d.post).not.toHaveBeenCalled();
+      d.post.mockImplementation(async (_path, request) => {
+        const body = JSON.parse(String(request.body));
+        expect(body.kind).toBe(kind);
+        expect(body.input).toEqual(pending.input);
+        return Response.json({ ok: true, id, version: 4 });
+      });
+      d.online();
+      await syncEditors();
+      expect((await phoneRows())[0]).toMatchObject({
+        kind,
+        state: 'done',
+        input: pending.input,
+      });
+      expect(d.entry(id, section).values).toEqual(values);
+      expect(
+        d.requests
+          .filter((request) => request.quotationCommand)
+          .map(
+            (request) =>
+              (request.quotationCommand as { action: string }).action,
+          ),
+      ).toEqual(['claim', 'resolve']);
+      expect(
+        d.requests.some((request) => request.rows || request.conditionsCommand),
+      ).toBe(false);
+      d.freshVersion(4);
+      const next = await openQuotationDraft(id, 4, section);
+      await next.startCurrent({
+        form: { ...structuredClone(form), reviewed: true },
+      });
+      expect((await next.history()).items[0]?.values).toEqual(values);
+      expect(d.post).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('holds another quotation section after an uncertain new action without automatic replay', async () => {
+    const d = sectionDevice();
+    const custom = await openQuotationDraft(id, 3, 'custom-pricing');
+    const terms = await openQuotationDraft(id, 3, 'terms');
+    await custom.save({
+      form: { area: '100', chosen: { cement: 'brand-id' } },
+    });
+    await terms.save(sectionValues('terms', 'Keep other section'));
+    await custom.submit();
+    await terms.submit();
+    d.post.mockImplementation(async () => {
+      throw Error('Response lost');
+    });
+    d.online();
+    await syncEditors();
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect((await phoneRows()).map((row) => [row.kind, row.state])).toEqual([
+      ['custom-brand', 'review'],
+      ['conditions', 'pending'],
+    ]);
+    expect(d.entry(id, 'terms').values).toEqual(
+      sectionValues('terms', 'Keep other section'),
+    );
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+  });
+
+  it('does not fall back to generic transmission when the new native command bridge is missing', async () => {
+    const d = sectionDevice();
+    const custom = await openQuotationDraft(id, 3, 'custom-pricing');
+    await custom.save({
+      form: { area: '100', chosen: { cement: 'brand-id' } },
+    });
+    await custom.submit();
+    d.conditions.mockReturnValue({});
+    d.online();
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+    expect((await phoneRows())[0]?.state).toBe('pending');
+    expect(
+      d.requests.some((request) => request.rows || request.conditionsCommand),
+    ).toBe(false);
   });
 });

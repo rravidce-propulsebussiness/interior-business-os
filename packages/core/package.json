@@ -15,6 +15,7 @@
     "./quotation-terms": "./src/quotation-terms.ts",
     "./sft-quotation": "./src/sft-quotation.ts",
     "./custom-brand-quote": "./src/custom-brand-quote.ts",
+    "./interior-quotation": "./src/interior-quotation.ts",
     "./crm": "./src/crm.ts",
     "./quotation-sharing": "./src/quotation-sharing.ts",
     "./finance": "./src/finance.ts",

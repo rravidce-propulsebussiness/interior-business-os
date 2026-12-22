@@ -2,8 +2,14 @@
 
 import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
-import { safeFailure } from '@business-os/shared';
+import { DomainError } from '@business-os/shared';
+import { interiorAreaSqft } from '@business-os/core/interior-quotation';
 import { commercialServices } from '../commercial/service';
+import {
+  quotationSaveFailure,
+  quotationSaveReceipt,
+  type QuotationSaveResult,
+} from './quotation-save-result';
 
 const dimension = z
   .string()
@@ -17,7 +23,11 @@ const money = z
 const interiorLineSchema = z
   .object({
     revisionId: z.uuid(),
-    version: z.number().int().positive(),
+    version: z
+      .number()
+      .int()
+      .positive()
+      .max(Number.MAX_SAFE_INTEGER - 1),
     room: z.string().trim().min(2).max(80),
     item: z.string().trim().min(2).max(150),
     length: dimension,
@@ -31,46 +41,53 @@ const interiorLineSchema = z
   })
   .strict();
 
-function decimalHundredths(raw: string): bigint {
-  const [whole, fraction = ''] = raw.split('.');
-  return BigInt(whole || '0') * 100n + BigInt((fraction + '00').slice(0, 2));
-}
-
-/** Canonical square-foot quantity, rounded to two places without floats. */
-function interiorAreaSqft(length: string, width: string): string {
-  const raw =
-    (decimalHundredths(length) * decimalHundredths(width) + 50n) / 100n;
-  return (
-    (raw / 100n).toString() + '.' + (raw % 100n).toString().padStart(2, '0')
-  );
-}
-
-export async function addInteriorStudioLine(raw: unknown): Promise<{
-  ok: boolean;
-  message: string;
-}> {
+export async function addInteriorStudioLine(
+  raw: unknown,
+): Promise<QuotationSaveResult> {
   try {
     const data = interiorLineSchema.parse(raw);
     const s = await commercialServices('quotation.edit', 'quotation');
+    await s.authorization.requirePermission(s.org, 'quotation.override_rate', {
+      moduleKey: 'quotation',
+    });
     const { data: revision, error } = await s.client
       .from('quotation_revisions')
-      .select('id,status,version')
+      .select('id,status,version,project_id')
       .eq('organization_id', s.org)
       .eq('id', data.revisionId)
       .maybeSingle();
-    if (
-      error ||
-      !revision ||
-      revision.status !== 'draft' ||
-      revision.version !== data.version
-    ) {
-      return {
-        ok: false,
-        message: 'This quotation was updated elsewhere. Refresh and try again.',
-      };
+    if (error)
+      throw new DomainError(
+        error.code === '42501' ? 'FORBIDDEN' : 'INTERNAL_ERROR',
+      );
+    if (!revision) throw new DomainError('FORBIDDEN');
+    if (revision.status !== 'draft' || revision.version !== data.version) {
+      return quotationSaveFailure(
+        new DomainError('CONFLICT'),
+        'This quotation was updated elsewhere. Refresh and try again.',
+      );
     }
+    const [{ data: project, error: projectError }, industries] =
+      await Promise.all([
+        s.client
+          .from('projects')
+          .select('industry_id')
+          .eq('organization_id', s.org)
+          .eq('id', revision.project_id)
+          .maybeSingle(),
+        s.repository.industries(),
+      ]);
+    const industry = industries.find((row) => row.id === project?.industry_id);
+    if (
+      projectError ||
+      !project ||
+      !industry ||
+      industry.key === 'construction'
+    )
+      throw new DomainError('FORBIDDEN');
 
     const area = interiorAreaSqft(data.length, data.width);
+    if (area === '0.00') throw new DomainError('VALIDATION_FAILED');
     const description = [
       'Room: ' + data.room,
       'Dimensions: ' +
@@ -87,23 +104,32 @@ export async function addInteriorStudioLine(raw: unknown): Promise<{
       ...(data.remarks ? ['Notes: ' + data.remarks] : []),
     ].join('\n');
 
-    await s.commercial.saveManualLine(s.org, data.revisionId, data.version, {
-      area_id: null,
-      sort_order: 0,
-      optional: false,
-      name: data.room + ' — ' + data.item,
-      description,
-      quantity: area,
-      unit: 'sq ft',
-      rate: data.rate,
-      reason: 'Company-authorized room-wise interior L × B item pricing.',
-      discount: { kind: 'none', value: '0' },
-      estimated_cost_rate: null,
-    });
-
+    const id = await s.commercial.saveManualLine(
+      s.org,
+      data.revisionId,
+      data.version,
+      {
+        area_id: null,
+        sort_order: 0,
+        optional: false,
+        name: data.room + ' — ' + data.item,
+        description,
+        quantity: area,
+        unit: 'sq ft',
+        rate: data.rate,
+        reason: 'Company-authorized room-wise interior L × B item pricing.',
+        discount: { kind: 'none', value: '0' },
+        estimated_cost_rate: null,
+      },
+    );
+    const receipt = quotationSaveReceipt(data.revisionId, data.version, id);
     revalidatePath('/dashboard/quotations/' + data.revisionId + '/studio');
-    return { ok: true, message: 'Interior BOQ item saved to this quotation.' };
+    return {
+      ok: true,
+      ...receipt,
+      message: 'Interior BOQ item saved to this quotation.',
+    };
   } catch (error) {
-    return { ok: false, message: safeFailure(error).message };
+    return quotationSaveFailure(error);
   }
 }

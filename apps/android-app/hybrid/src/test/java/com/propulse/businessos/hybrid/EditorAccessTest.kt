@@ -246,4 +246,30 @@ class EditorAccessTest {
         permission.put("edit",false)
         assertFalse(policy(grants=grants).allows(pending))
     }
+
+    @Test fun fixedQuotationActionsRequireTheirOwnCapabilityEvenWhenBroadPricingRemainsAllowed() {
+        val name=QuotationWorkspaces.PREFIX+lead
+        val permissions=JSONObject().put("view",true).put("edit",true).put("price",false)
+            .put("share",false).put("create",false).put("discount",false)
+        val actions=JSONObject().put("customBrand",false).put("interiorLine",true).put("interiorPackage",false)
+        val access=JSONObject().put("revisionId",lead).put("quotationId","44444444-4444-4444-8444-444444444444")
+            .put("organizationId",owner.substringAfter(':')).put("revisionVersion",4).put("revisionStatus","draft")
+            .put("permissions",permissions).put("quotationActions",actions)
+        val detail=grant(name).put("quotationAccess",access)
+        val input=JSONObject().put("id",lead).put("version",3).put("room","Kitchen").put("item","Cabinet")
+            .put("length","4").put("width","2").put("rate","100").put("plywood","").put("finish","")
+            .put("hardware","").put("door","").put("remarks","")
+        val pending=row("interior","interior-line",input)
+        val grants=mapOf(name to detail,"quotations" to grant("quotations",7))
+        assertTrue(policy(grants=grants).allows(pending))
+        assertFalse(policy(grants=grants,quotationMember={false}).allows(pending))
+        assertFalse(policy(start+OfflineGrant.DAY,grants).allows(pending))
+        permissions.put("price",true);actions.put("interiorLine",false)
+        val revoked=policy(grants=grants)
+        assertFalse(revoked.allows(pending))
+        assertSame(pending,QuotationDrafts.merge(JSONArray().put(pending),JSONArray(),revoked::allows).getJSONObject(0))
+        access.remove("quotationActions")
+        assertFalse(policy(grants=grants).allows(pending))
+        assertFalse(policy(grants=mapOf("quotations" to grant("quotations",7))).allows(pending))
+    }
 }

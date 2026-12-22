@@ -18,6 +18,7 @@ import {
   readAttachment,
   phoneOffline,
   removeReviewed,
+  isQuotationCommand,
   type PhoneRow,
 } from './phone-editor';
 
@@ -119,6 +120,9 @@ export function PhoneSync({
           ['sending', 'review'].includes(r.state)
         );
       case 'conditions':
+      case 'custom-brand':
+      case 'interior-line':
+      case 'interior-package':
         return (
           path === '/dashboard/quotations' ||
           path === '/dashboard/quotations/' + String(r.input.id) + '/studio'
@@ -229,16 +233,19 @@ export function PhoneSync({
                   · Continue measurements
                 </a>
               )}
-              {row.kind === 'conditions' && (
+              {isQuotationCommand(row.kind) && (
                 <a
                   href={
                     '/dashboard/quotations/' +
                     String(row.input.id) +
-                    '/studio?step=' +
-                    ((row.input.conditions as { kind?: string } | undefined)
-                      ?.kind === 'payments'
-                      ? 'payments'
-                      : 'files')
+                    '/studio?' +
+                    (row.kind !== 'conditions'
+                      ? 'step=quote&mode=custom'
+                      : 'step=' +
+                        ((row.input.conditions as { kind?: string } | undefined)
+                          ?.kind === 'payments'
+                          ? 'payments'
+                          : 'files'))
                   }
                 >
                   {' '}
@@ -280,7 +287,7 @@ export function PhoneSync({
                         2,
                       )}
                     </pre>
-                    {!row.recovery && row.kind !== 'conditions' && (
+                    {!row.recovery && !isQuotationCommand(row.kind) && (
                       <button
                         type="button"
                         onClick={() => {

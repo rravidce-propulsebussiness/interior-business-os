@@ -171,6 +171,12 @@ export async function loadQuotationStudio(
     revision.currency === 'INR';
   const canUseIndustryPackages =
     editable && industryKey !== 'construction' && access.pricing;
+  const quotationActions = {
+    customBrand: canPrice && industryKey === 'construction',
+    interiorLine:
+      editable && access.overrideRate && industryKey !== 'construction',
+    interiorPackage: canUseIndustryPackages && access.overrideRate,
+  };
   const [companyPayments, rates, packages, industryPackages, contractHandoff] =
     await Promise.all([
       s.client.rpc(
@@ -311,6 +317,7 @@ export async function loadQuotationStudio(
       create: access.create,
       discount: access.discount,
     },
+    quotationActions,
     quoteNumber: root.quotation_number,
     revisionNumber: revision.revision_number,
     currency: revision.currency,

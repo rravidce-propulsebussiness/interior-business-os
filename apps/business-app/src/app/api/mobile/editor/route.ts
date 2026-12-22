@@ -14,6 +14,7 @@ import { saveConstructionPaymentDefaults } from '../../../dashboard/settings/pay
 import { deliverRecord } from './review';
 import { deliverSite } from './site';
 import { deliverQuotationConditions } from './conditions';
+import { deliverQuotationAuthoring } from './quotation-authoring';
 import { z } from 'zod';
 
 const envelope = z.object({
@@ -23,6 +24,9 @@ const envelope = z.object({
     'quote',
     'sft',
     'conditions',
+    'custom-brand',
+    'interior-line',
+    'interior-package',
     'cutlist',
     'defaults',
     'finance',
@@ -100,6 +104,12 @@ export async function POST(request: Request) {
   if (kind === 'site') return reply(await deliverSite(input, file));
   if (file) return reply({ ok: false }, 400);
   if (kind === 'conditions') return deliverQuotationConditions(request, input);
+  if (
+    kind === 'custom-brand' ||
+    kind === 'interior-line' ||
+    kind === 'interior-package'
+  )
+    return deliverQuotationAuthoring(kind, input);
   if (kind === 'record')
     return reply(await deliverRecord(input, context.organizationId));
   if (kind === 'crm') {

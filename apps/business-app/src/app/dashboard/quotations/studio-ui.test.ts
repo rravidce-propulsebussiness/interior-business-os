@@ -1341,6 +1341,17 @@ describe('durable quotation section submission boundary', () => {
       "section: 'payments'",
     );
     expect(file('./construction-selector.tsx')).toContain('draft.persist()');
+    expect(file('./construction-selector.tsx')).toContain('draft.submit()');
     expect(file('./interior-room-builder.tsx')).toContain('draft.persist()');
+    expect(file('./interior-room-builder.tsx')).toContain('draft.submit()');
+    expect(file('./[id]/studio/studio-view.tsx')).toContain(
+      'data.quotationActions?.customBrand === true',
+    );
+    expect(file('./[id]/studio/studio-view.tsx')).toContain(
+      'data.quotationActions?.interiorLine === true',
+    );
+    expect(file('./[id]/studio/studio-view.tsx')).toContain(
+      'data.quotationActions?.interiorPackage === true',
+    );
   });
 });

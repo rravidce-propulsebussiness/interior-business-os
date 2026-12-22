@@ -9,6 +9,7 @@ export function quotationDraftFixture({ store, entries, address, generation }) {
   const submissions = [];
   const restarts = [];
   const rejected = [];
+  const sources = new Map();
   const key = (id, section) => id + ':' + section;
   const version = (id) => entries[address(id)].props.revisionVersion;
   const token = (id, section, value) => key(id, section) + ':' + value.epoch;
@@ -42,6 +43,18 @@ export function quotationDraftFixture({ store, entries, address, generation }) {
     restarts,
     rejected,
     key,
+    confirm(operation, receipt) {
+      const row = store.rows.find((item) => item.key === operation);
+      const source = sources.get(operation);
+      assert.ok(row && source);
+      assert.equal(receipt.id, row.input.id);
+      assert.equal(receipt.version, row.input.version + 1);
+      row.state = 'done';
+      row.acknowledgedVersion = receipt.version;
+      source.status = 'done';
+      source.epoch++;
+      store.version++;
+    },
     handle(request) {
       const command = request.quotationDraft;
       assert.equal(request.generation, generation);
@@ -126,24 +139,106 @@ export function quotationDraftFixture({ store, entries, address, generation }) {
             writes.push(structuredClone(command));
           } else {
             assert.equal(action, 'submit');
-            assert.ok(['terms', 'payments'].includes(section));
             assert.equal('values' in command, false);
             assert.equal('conditions' in command, false);
+            assert.equal('input' in command, false);
+            assert.equal('kind' in command, false);
             assert.match(command.submission, /^[0-9a-f-]{36}$/i);
-            assert.ok(value.values?.conditions);
+            const form = value.values?.form;
+            assert.ok(form);
+            const data = entries[address(id)].props;
+            const access = data.quotationActions;
+            let kind;
+            let input;
+            if (['terms', 'payments'].includes(section)) {
+              assert.ok(value.values.conditions);
+              kind = 'conditions';
+              input = {
+                id,
+                version: command.version,
+                conditions: structuredClone(value.values.conditions),
+              };
+            } else if (section === 'custom-pricing') {
+              if (access?.customBrand !== true)
+                return reject(
+                  command,
+                  'Current quotation access does not allow this change. Your inputs remain saved.',
+                );
+              const chosen = Object.entries(form.chosen)
+                .filter(([, selected]) => selected)
+                .sort(([a], [b]) => a.localeCompare(b));
+              if (
+                !chosen.length ||
+                chosen.some(
+                  ([category, selected]) =>
+                    !data.rates.some(
+                      (rate) =>
+                        rate.id === selected &&
+                        rate.category === category &&
+                        rate.status === 'active',
+                    ),
+                )
+              )
+                return reject(
+                  command,
+                  'A selected saved reference is unavailable. Your inputs remain saved for review.',
+                );
+              kind = 'custom-brand';
+              input = {
+                id,
+                version: command.version,
+                ids: chosen.map(([, selected]) => selected),
+                areaSqft: form.area,
+              };
+            } else if (form.packageId === 'custom') {
+              if (access?.interiorLine !== true)
+                return reject(
+                  command,
+                  'Current quotation access does not allow this change. Your inputs remain saved.',
+                );
+              kind = 'interior-line';
+              input = {
+                id,
+                version: command.version,
+                ...structuredClone(form.entry),
+              };
+            } else {
+              if (access?.interiorPackage !== true)
+                return reject(
+                  command,
+                  'Current quotation access does not allow this change. Your inputs remain saved.',
+                );
+              if (
+                !data.industryPackages.some(
+                  (item) =>
+                    item.id === form.packageId &&
+                    item.status === 'active' &&
+                    item.industryKey === data.industryKey &&
+                    item.currency === data.currency,
+                )
+              )
+                return reject(
+                  command,
+                  'A selected saved reference is unavailable. Your inputs remain saved for review.',
+                );
+              kind = 'interior-package';
+              input = {
+                id,
+                version: command.version,
+                packageId: form.packageId,
+                quantity: form.packageQuantity,
+              };
+            }
             value.status = 'pending';
             value.epoch++;
             const row = {
               key: command.submission,
-              kind: 'conditions',
+              kind,
               state: 'pending',
               label: section + ' · Saved quotation',
-              input: {
-                id,
-                version: command.version,
-                conditions: structuredClone(value.values.conditions),
-              },
+              input,
             };
+            sources.set(row.key, value);
             store.rows.push(row);
             store.version++;
             submissions.push(structuredClone(row));

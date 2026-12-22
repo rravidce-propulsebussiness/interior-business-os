@@ -16,6 +16,11 @@ export type QuotationStudioPermissions = {
   create: boolean;
   discount: boolean;
 };
+export type QuotationStudioActions = {
+  customBrand: boolean;
+  interiorLine: boolean;
+  interiorPackage: boolean;
+};
 export type QuotationStudioQuery = {
   mode?: string | undefined;
   step?: string | undefined;
@@ -29,6 +34,8 @@ export type QuotationStudioData = {
   revisionVersion: number;
   revisionStatus: 'draft' | 'issued' | 'superseded' | 'cancelled';
   permissions: QuotationStudioPermissions;
+  /** Older saved snapshots remain readable but cannot submit these actions. */
+  quotationActions?: QuotationStudioActions;
   quoteNumber: string;
   revisionNumber: number;
   currency: string;

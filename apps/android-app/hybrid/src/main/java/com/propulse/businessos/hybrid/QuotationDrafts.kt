@@ -19,7 +19,7 @@ internal object QuotationDrafts {
 
     fun key(owner:String,menu:String,id:String)="editor:$owner:$menu:quotation-drafts:$id"
     private fun indexKey(owner:String,menu:String)="editor:$owner:$menu:quotation-drafts"
-    data class Grant(val version:Long,val capabilities:JSONObject)
+    data class Grant(val version:Long,val capabilities:JSONObject,val actions:JSONObject=JSONObject())
     fun grant(header:JSONObject,owner:String,id:String,version:Long,section:String,now:Long,member:Boolean):Grant? {
         if(section !in sections || !member || !QuotationEdits.allowed(header,owner,id,version,now,section=="custom-pricing",false))return null
         val access=header.getJSONObject("quotationAccess")
@@ -27,7 +27,8 @@ internal object QuotationDrafts {
         val capabilities=JSONObject().put("edit",true)
         if(section=="terms")capabilities.put("discount",permission.getBoolean("discount"))
         if(section in setOf("custom-pricing","interior"))capabilities.put("price",permission.getBoolean("price"))
-        return Grant(access.getLong("revisionVersion"),capabilities)
+        return Grant(access.getLong("revisionVersion"),capabilities,
+            access.optJSONObject("quotationActions")?.let {JSONObject(it.toString())}?:JSONObject())
     }
     private fun currentGrant(c:Context,owner:String,menu:String,id:String,version:Long,section:String):Grant {
         require(EditorRecovery.current(c,owner,menu))
@@ -40,7 +41,8 @@ internal object QuotationDrafts {
         }
         return current
     }
-    private fun same(a:Grant,b:Grant)=a.version==b.version && EditorRecovery.fingerprint(a.capabilities)==EditorRecovery.fingerprint(b.capabilities)
+    private fun same(a:Grant,b:Grant)=a.version==b.version && EditorRecovery.fingerprint(a.capabilities)==EditorRecovery.fingerprint(b.capabilities) &&
+        EditorRecovery.fingerprint(a.actions)==EditorRecovery.fingerprint(b.actions)
     private fun copy(value:JSONObject)=JSONObject(value.toString())
     private fun list(rows:JSONArray?)=(0 until (rows?.length()?:0)).map {rows!!.getJSONObject(it)}
 
@@ -63,7 +65,7 @@ internal object QuotationDrafts {
     }
     fun token(storage:String,section:String,version:Long,data:JSONObject,grant:Grant)=LocalWork.digest(
         storage+"\u0000"+section+"\u0000"+version+"\u0000"+grant.version+"\u0000"+
-            EditorRecovery.fingerprint(grant.capabilities)+"\u0000"+EditorRecovery.fingerprint(slot(data,section)))
+            EditorRecovery.fingerprint(grant.capabilities)+"\u0000"+EditorRecovery.fingerprint(grant.actions)+"\u0000"+EditorRecovery.fingerprint(slot(data,section)))
     private fun lost(value:JSONObject?,grant:Grant):Boolean {
         val prior=value?.optJSONObject("capabilities")?:return false
         return prior.keys().asSequence().any {prior.opt(it)==true && grant.capabilities.opt(it)!=true}
@@ -100,16 +102,24 @@ internal object QuotationDrafts {
         }
     }
     private fun discount(c:Context,owner:String,menu:String,id:String,version:Long):JSONObject {
+        val data=detail(c,owner,menu,id,version)
+        val value=data.getJSONObject("conditions").optJSONObject("discount")?:JSONObject().put("kind","none").put("value","0")
+        require(value.optString("kind") in setOf("none","fixed","percentage") && value.opt("value") is String)
+        return value
+    }
+    private fun detail(c:Context,owner:String,menu:String,id:String,version:Long):JSONObject {
         val base="editor:$owner:$menu:quotation-options"
         val name=QuotationWorkspaces.PREFIX+id
         val uri=Uri.parse("/dashboard/quotations/$id/studio")
         val cached=LocalWork.directory(c,"$base:module:$name",DirectoryQuery(name,uri))
         val data=requireNotNull(QuotationWorkspaces.select(cached.getJSONObject("options").getJSONObject("props"),uri))
-        require(data.getLong("revisionVersion")==version)
-        val value=data.getJSONObject("conditions").optJSONObject("discount")?:JSONObject().put("kind","none").put("value","0")
-        require(value.optString("kind") in setOf("none","fixed","percentage") && value.opt("value") is String)
-        return value
+        require(data.getLong("revisionVersion")==version && data.getString("organizationId")==owner.substringAfter(':'))
+        return data
     }
+    private fun references(c:Context,owner:String,menu:String,command:QuotationCommands.Command,values:JSONObject):Boolean =
+        command.kind=="conditions" || runCatching {
+            QuotationCommands.references(command,values,detail(c,owner,menu,command.input.getString("id"),command.input.getLong("version")))
+        }.getOrDefault(false)
     fun discountAllowed(section:String,values:JSONObject,grant:Grant,current:()->JSONObject):Boolean =
         section!="terms" || grant.capabilities.opt("discount")==true ||
             EditorRecovery.fingerprint(values.getJSONObject("conditions").getJSONObject("discount"))==EditorRecovery.fingerprint(current())
@@ -171,8 +181,9 @@ internal object QuotationDrafts {
         return Restart(next,archiveId,archive)
     }
     data class Submission(val data:JSONObject,val queue:JSONObject,val row:JSONObject,val already:Boolean=false)
-    fun submit(storage:String,section:String,version:Long,data:JSONObject,grant:Grant,expected:String,operation:String,queue:JSONObject):Submission {
-        require(section in sendable && NativeCallUiPolicy.validConnection(operation))
+    fun submit(storage:String,section:String,version:Long,data:JSONObject,grant:Grant,expected:String,operation:String,queue:JSONObject,
+        references:(QuotationCommands.Command,JSONObject)->Boolean={command,_->command.kind=="conditions"}):Submission {
+        require(section in sections && NativeCallUiPolicy.validConnection(operation))
         val value=requireNotNull(slot(data,section))
         val previous=value.optJSONObject("submission")
         if(previous!=null) {
@@ -183,7 +194,7 @@ internal object QuotationDrafts {
             val row=list(queue.optJSONArray("rows")).singleOrNull {it.optString("key")==operation}
             require(row!=null || previous.getString("phase")=="done")
             if(row!=null) {
-                require(row.optString("kind")=="conditions" && row.optString("state")==previous.getString("phase"))
+                require(row.optString("kind") in QuotationCommands.kinds && row.optString("state")==previous.getString("phase"))
                 original(data,row)
             }
             return Submission(data,queue,row?:JSONObject(),true)
@@ -194,47 +205,53 @@ internal object QuotationDrafts {
         }
         val values=value.getJSONObject("values")
         validateValues(section,values)
+        val command=QuotationCommands.derive(section,data.getString("revisionId"),version,values)
+        require(QuotationCommands.allowed(command.kind,grant.actions) && references(command,values)) {
+            "The selected quotation action or company references are unavailable. Original inputs remain saved."
+        }
         val rows=list(queue.optJSONArray("rows"))
         require(rows.size<250 && rows.none {it.optString("key")==operation})
         val fp=EditorRecovery.fingerprint(values)
-        val row=JSONObject().put("key",operation).put("kind","conditions").put("state","pending")
-            .put("created",System.currentTimeMillis()).put("label",if(section=="terms")"Quotation terms" else "Quotation payments")
-            .put("input",JSONObject().put("id",data.getString("revisionId")).put("version",version).put("conditions",copy(values.getJSONObject("conditions"))))
+        val label=when(command.kind) {
+            "custom-brand" -> "Custom construction quotation"
+            "interior-line" -> "Interior quotation item"
+            "interior-package" -> "Interior company package"
+            else -> if(section=="terms")"Quotation terms" else "Quotation payments"
+        }
+        val row=JSONObject().put("key",operation).put("kind",command.kind).put("state","pending")
+            .put("created",System.currentTimeMillis()).put("label",label).put("input",command.input)
             .put("quotationDraft",JSONObject().put("section",section).put("fingerprint",fp))
         val next=copy(data)
         next.getJSONObject("sections").getJSONObject(section).put("epoch",UUID.randomUUID().toString())
-            .put("submission",JSONObject().put("key",operation).put("phase","pending").put("sourceToken",expected).put("fingerprint",fp))
+            .put("submission",JSONObject().put("key",operation).put("kind",command.kind).put("phase","pending").put("sourceToken",expected).put("fingerprint",fp))
         val saved=copy(queue).put("version",queue.optLong("version")+1).put("rows",JSONArray(rows+row))
         require(saved.toString().toByteArray().size<=6*1024*1024)
         return Submission(next,saved,row)
     }
-    fun ready(row:JSONObject):Boolean=runCatching {
-        val input=row.getJSONObject("input")
-        val section=input.getJSONObject("conditions").getString("kind")
-        row.optString("kind")=="conditions" && row.optString("state")=="pending" && !row.has("file") && !row.has("recovery") &&
-            NativeCallUiPolicy.validConnection(row.optString("key")) && NativeCallUiPolicy.validConnection(input.optString("id")) &&
-            input.opt("version").let {it is Int || it is Long} && input.getLong("version")>0 &&
-            input.keys().asSequence().toSet()==setOf("id","version","conditions") && section in sendable &&
-            row.getJSONObject("quotationDraft").getString("section")==section
-    }.getOrDefault(false)
+    fun ready(row:JSONObject):Boolean=row.optString("state")=="pending" &&
+        NativeCallUiPolicy.validConnection(row.optString("key")) && QuotationCommands.row(row)!=null
     private fun original(data:JSONObject,row:JSONObject):JSONObject {
         val input=row.getJSONObject("input")
         val section=row.getJSONObject("quotationDraft").getString("section")
         val value=requireNotNull(slot(data,section))
+        val command=requireNotNull(QuotationCommands.row(row))
+        val derived=QuotationCommands.derive(section,data.getString("revisionId"),value.getLong("version"),value.getJSONObject("values"))
+        val submission=value.getJSONObject("submission")
         require(input.getString("id")==data.getString("revisionId") && value.getLong("version")==input.getLong("version") &&
-            value.getJSONObject("submission").getString("key")==row.getString("key") &&
+            submission.getString("key")==row.getString("key") && (!submission.has("kind") || submission.getString("kind")==command.kind) &&
             row.getJSONObject("quotationDraft").getString("fingerprint")==EditorRecovery.fingerprint(value.getJSONObject("values")) &&
-            EditorRecovery.fingerprint(value.getJSONObject("values").getJSONObject("conditions"))==EditorRecovery.fingerprint(input.getJSONObject("conditions")))
+            derived.kind==command.kind && EditorRecovery.fingerprint(derived.input)==EditorRecovery.fingerprint(input))
         return value
     }
     data class Transition(val data:JSONObject,val queue:JSONObject,val row:JSONObject,val claimed:Boolean=false,val acknowledged:Boolean=false)
-    fun claim(data:JSONObject,queue:JSONObject,operation:String,claim:String,grant:Grant):Transition {
+    fun claim(data:JSONObject,queue:JSONObject,operation:String,claim:String,grant:Grant,
+        references:(QuotationCommands.Command,JSONObject)->Boolean={command,_->command.kind=="conditions"}):Transition {
         require(NativeCallUiPolicy.validConnection(claim))
         val next=copy(data);val saved=copy(queue)
         val rows=list(saved.optJSONArray("rows"))
         val row=rows.single {it.optString("key")==operation}
         require(ready(row))
-        require(rows.none {other->other.optString("key")!=operation && other.optString("kind") in setOf("conditions","sft") &&
+        require(rows.none {other->other.optString("key")!=operation && other.optString("kind") in QuotationCommands.revisionKinds &&
             other.optString("state") in setOf("sending","review") &&
             other.optJSONObject("input")?.optString("id")==row.getJSONObject("input").getString("id")}) {
             "Another quotation submission needs confirmation. These section inputs remain saved."
@@ -248,10 +265,12 @@ internal object QuotationDrafts {
         }
         val newer=known || rows.any { other ->
             other.optString("state")=="done" && other.optJSONObject("input")?.optString("id")==data.getString("revisionId") &&
-                (other.optString("kind")=="conditions" && other.optLong("acknowledgedVersion")>version ||
+                (other.optString("kind") in QuotationCommands.kinds && other.optLong("acknowledgedVersion")>version ||
                     other.optString("kind")=="sft" && other.getJSONObject("input").optLong("version")>version)
         }
-        val held=grant.version!=version || lost(value,grant) || newer
+        val command=requireNotNull(QuotationCommands.row(row))
+        val held=grant.version!=version || lost(value,grant) || newer || !QuotationCommands.allowed(command.kind,grant.actions) ||
+            !references(command,value.getJSONObject("values"))
         val phase=if(held)"review" else "sending"
         row.put("state",phase)
         if(held)row.put("error","The quotation or editing permission changed. Original section inputs are retained for review.")
@@ -264,7 +283,7 @@ internal object QuotationDrafts {
     fun resolve(data:JSONObject,queue:JSONObject,operation:String,claim:String,result:JSONObject):Transition {
         val next=copy(data);val saved=copy(queue)
         val row=list(saved.optJSONArray("rows")).single {it.optString("key")==operation}
-        require(row.optString("kind")=="conditions" && row.optString("state")=="sending" && row.optString("claim")==claim)
+        require(row.optString("kind") in QuotationCommands.kinds && row.optString("state")=="sending" && row.optString("claim")==claim)
         val value=original(next,row)
         require(value.getJSONObject("submission").getString("phase")=="sending")
         val input=row.getJSONObject("input")
@@ -283,20 +302,20 @@ internal object QuotationDrafts {
         return Transition(next,saved,row,acknowledged=confirmed)
     }
 
-    /** Dedicated lifecycle owns conditions. Generic row editors may retain
+    /** Dedicated lifecycle owns saved quotation commands. Generic row editors may retain
      * or remove an acknowledged summary, but cannot rewrite pending evidence. */
     fun merge(prior:JSONArray,rows:JSONArray,allows:(JSONObject)->Boolean):JSONArray {
         val old=list(prior).associateBy {it.getString("key")}
         for(row in list(rows)) {
             val before=old[row.getString("key")]
-            if(row.optString("kind")=="conditions" || before?.optString("kind")=="conditions")
+            if(row.optString("kind") in QuotationCommands.kinds || before?.optString("kind") in QuotationCommands.kinds)
                 require(before!=null && EditorRecovery.fingerprint(before)==EditorRecovery.fingerprint(row)) {
                     "Quotation sections use their dedicated save and confirmation controls."
                 }
         }
         val merged=EditorRecovery.merge(prior,rows,allows)
         val ids=list(merged).map {it.getString("key")}.toSet()
-        for(row in old.values)if(row.optString("kind")=="conditions" && row.optString("state")!="done" && row.getString("key") !in ids)merged.put(row)
+        for(row in old.values)if(row.optString("kind") in QuotationCommands.kinds && row.optString("state")!="done" && row.getString("key") !in ids)merged.put(row)
         require(merged.length()<=250)
         return merged
     }
@@ -326,7 +345,8 @@ internal object QuotationDrafts {
                 require(original.getLong("version")==meta.getLong("version") && original.getJSONObject("submission").getString("phase")=="done")
                 val size=original.getJSONObject("values").toString().toByteArray().size
                 if(found.length()>0 && bytes+size>2*1024*1024)break
-                found.put(JSONObject().put("id",archiveId).put("version",original.getLong("version")).put("status","done").put("values",original.getJSONObject("values")))
+                found.put(JSONObject().put("id",archiveId).put("version",original.getLong("version")).put("status","done")
+                    .put("kind",original.getJSONObject("submission").optString("kind","conditions")).put("values",original.getJSONObject("values")))
                 bytes+=size;last++
             }
             require(same(access,currentGrant(c,owner,menu,id,version,section)))
@@ -335,9 +355,10 @@ internal object QuotationDrafts {
         }
         require(action in setOf("save","submit","start"))
         val expected=request.getString("token")
-        fun permitted(values:JSONObject):Boolean {
+        fun permitted(values:JSONObject,command:QuotationCommands.Command?=null):Boolean {
             val current=currentGrant(c,owner,menu,id,version,section)
-            return same(access,current) && discountAllowed(section,values,current) {discount(c,owner,menu,id,current.version)}
+            return same(access,current) && discountAllowed(section,values,current) {discount(c,owner,menu,id,current.version)} &&
+                (command==null || QuotationCommands.allowed(command.kind,current.actions) && references(c,owner,menu,command,values))
         }
         if(action=="start") {
             val values=request.getJSONObject("values")
@@ -374,42 +395,49 @@ internal object QuotationDrafts {
             return view(storage,section,version,next,access)
         }
         val queueKey=EditorRecovery.store(owner,menu);val queue=LocalWork.editorSnapshot(c,queueKey)
-        val next=submit(storage,section,version,data,access,expected,request.getString("submission"),queue.value)
+        val next=submit(storage,section,version,data,access,expected,request.getString("submission"),queue.value) {command,values->
+            references(c,owner,menu,command,values)
+        }
         if(next.already)return view(storage,section,version,data,access)
         val values=requireNotNull(slot(data,section)).getJSONObject("values")
-        require(permitted(values))
-        require(LocalWork.editorTransaction(c,mapOf(storage to before.stamp,queueKey to queue.stamp),mapOf(storage to next.data,queueKey to next.queue)) {permitted(values)}) {
+        val command=requireNotNull(QuotationCommands.row(next.row))
+        require(permitted(values,command))
+        require(LocalWork.editorTransaction(c,mapOf(storage to before.stamp,queueKey to queue.stamp),mapOf(storage to next.data,queueKey to next.queue)) {permitted(values,command)}) {
             "The section changed before submission committed. Its original inputs remain saved."
         }
         runCatching {Edits.schedule(c)}
         return view(storage,section,version,next.data,access)
     }
 
-    fun claim(c:Context,owner:String,menu:String,operation:String):JSONObject {
+    fun claim(c:Context,owner:String,menu:String,operation:String,conditionsOnly:Boolean=false):JSONObject {
         require(EditorRecovery.current(c,owner,menu))
         val queueKey=EditorRecovery.store(owner,menu);val queue=LocalWork.editorSnapshot(c,queueKey)
         val row=list(queue.value.optJSONArray("rows")).single {it.optString("key")==operation}
-        require(ready(row))
+        require(ready(row) && (!conditionsOnly || row.getString("kind")=="conditions"))
         val input=row.getJSONObject("input");val id=input.getString("id");val version=input.getLong("version")
         val section=row.getJSONObject("quotationDraft").getString("section")
         val storage=key(owner,menu,id);val before=LocalWork.editorSnapshot(c,storage)
         val data=document(owner,menu,id,before.value)
         val access=currentGrant(c,owner,menu,id,version,section)
         val claim=UUID.randomUUID().toString()
-        val next=claim(data,queue.value,operation,claim,access)
+        val next=claim(data,queue.value,operation,claim,access) {command,values->references(c,owner,menu,command,values)}
+        val command=requireNotNull(QuotationCommands.row(next.row))
+        val values=requireNotNull(slot(data,section)).getJSONObject("values")
         fun permitted():Boolean {
             val current=currentGrant(c,owner,menu,id,version,section)
-            return same(access,current) && (!next.claimed || discountAllowed(section,requireNotNull(slot(data,section)).getJSONObject("values"),current) {
+            return same(access,current) && (!next.claimed || QuotationCommands.allowed(command.kind,current.actions) &&
+                references(c,owner,menu,command,values) && discountAllowed(section,values,current) {
                 discount(c,owner,menu,id,current.version)
             })
         }
         require(LocalWork.editorTransaction(c,mapOf(storage to before.stamp,queueKey to queue.stamp),mapOf(storage to next.data,queueKey to next.queue),::permitted))
         return if(next.claimed)JSONObject().put("row",next.row).put("claim",claim) else JSONObject().put("held",true)
     }
-    fun resolve(c:Context,owner:String,menu:String,operation:String,claim:String,result:JSONObject):JSONObject {
+    fun resolve(c:Context,owner:String,menu:String,operation:String,claim:String,result:JSONObject,conditionsOnly:Boolean=false):JSONObject {
         require(EditorRecovery.current(c,owner,menu) && NativeCallUiPolicy.validConnection(claim))
         val queueKey=EditorRecovery.store(owner,menu);val queue=LocalWork.editorSnapshot(c,queueKey)
         val row=list(queue.value.optJSONArray("rows")).single {it.optString("key")==operation}
+        require(!conditionsOnly || row.getString("kind")=="conditions")
         val id=row.getJSONObject("input").getString("id")
         val storage=key(owner,menu,id);val before=LocalWork.editorSnapshot(c,storage)
         val data=document(owner,menu,id,before.value)

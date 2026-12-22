@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { quotationDraftFixture } from './quotation-draft-fixture.mjs';
 import { checkQuotationDrafts } from './check-quotation-drafts.mjs';
+import { checkQuotationAuthoring } from './check-quotation-authoring.mjs';
 import {
   savedConstructionId,
   savedIssuedId,
@@ -83,7 +84,8 @@ export async function checkQuotationStudio({ context, offline, dir, shell }) {
           'part' in request ||
             'contactDraft' in request ||
             'recovery' in request ||
-            'conditionsCommand' in request,
+            'conditionsCommand' in request ||
+            'quotationCommand' in request,
           false,
         );
         store.reads++;
@@ -341,13 +343,22 @@ export async function checkQuotationStudio({ context, offline, dir, shell }) {
     .getByRole('alert')
     .getByText('Open the connected workspace for this action.', { exact: true })
     .waitFor();
+  await checkQuotationAuthoring({
+    open,
+    navigate,
+    entries,
+    url,
+    store,
+    sections,
+    commands,
+  });
   assert.equal(commands.length, 0);
   assert.deepEqual(mutations, []);
   assert.deepEqual(errors, []);
-  assert.equal(documents, 5);
+  assert.equal(documents, 8);
   console.log(
     offline ? 'offline' : 'online',
-    'saved quotation studio: SFT restart, independent section drafts, explicit conditions submissions, custom/interior restart, stale Activity hold, archived current restart, protected revision, and sandboxed preview with five deliberate documents',
+    'saved quotation studio: SFT and independent section restart, typed custom/interior/package queues, immutable inputs, exact receipt/current restart, denied and stale references, protected revision, and sandboxed preview with eight deliberate documents',
   );
   await page.close();
 }

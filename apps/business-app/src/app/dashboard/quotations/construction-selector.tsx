@@ -8,6 +8,7 @@ import type { ConstructionPackage } from '@business-os/database/construction-pac
 import { PremiumSftBuilder } from './premium-sft-builder';
 import { customPricingDraftForm } from './quotation-draft-forms';
 import { useQuotationDraft } from './use-quotation-draft';
+import { QuotationDraftControls } from './quotation-draft-controls';
 import {
   initialConstructionPackageSelection,
   SAVED_PACKAGE_OPTION,
@@ -35,6 +36,7 @@ function CustomizedQuote({
   canSharePdf,
   initialQuote,
   recoverSavedDraft,
+  canSubmitCustom,
 }: {
   rates: ConstructionRate[];
   revisionId: string;
@@ -43,6 +45,7 @@ function CustomizedQuote({
   canSharePdf: boolean;
   initialQuote: CustomBrandQuote | null;
   recoverSavedDraft: boolean;
+  canSubmitCustom: boolean;
 }) {
   const areaId = useId();
   const router = useRouter();
@@ -84,6 +87,7 @@ function CustomizedQuote({
   });
   const canEdit = draft.ready && !draft.blocked && !(draft.local && pending);
   const feedback = draft.blocked ? draft.message : message || draft.message;
+  const canSave = canEdit && (!draft.local || canSubmitCustom);
   const active = rates.filter(
     (r) => r.status === 'active' && Number(r.ratePerSqft) >= 0,
   );
@@ -113,10 +117,19 @@ function CustomizedQuote({
   };
 
   function submit(save: boolean) {
-    if (!canEdit || !eligible || pending) return;
+    if (!canEdit || !eligible || pending || (save && !canSave)) return;
     setMessage('');
     start(async () => {
       try {
+        if (save) {
+          const phone = draft.submit();
+          if (phone) {
+            setDirty(true);
+            setVerified(null);
+            setMessage(await phone);
+            return;
+          }
+        }
         const savedDraft = draft.persist();
         if (savedDraft) await savedDraft;
         if (!save) {
@@ -276,7 +289,7 @@ function CustomizedQuote({
           <button
             data-studio-save="quote"
             type="button"
-            disabled={!eligible || pending || !canEdit}
+            disabled={!eligible || pending || !canSave}
             onClick={() => submit(true)}
             className="qs-custom-save"
           >
@@ -284,6 +297,12 @@ function CustomizedQuote({
           </button>
         </div>
       </div>
+      {draft.local && !canSubmitCustom && (
+        <p role="status" className="qs-note">
+          Saving this custom quote is unavailable with the current quotation
+          access. Your unfinished inputs can stay on this phone.
+        </p>
+      )}
       {verified && (
         <p className="qs-custom-verified" role="status">
           Verified company rate: {money(Number(verified.rate))}/SFT, total{' '}
@@ -295,6 +314,7 @@ function CustomizedQuote({
           {feedback}
         </p>
       )}
+      <QuotationDraftControls draft={draft} />
       <section className="qs-work-card qs-work-preview-card">
         <div className="qs-work-heading">
           <div className="qs-work-heading-icon">▤</div>
@@ -327,6 +347,7 @@ export function ConstructionSelector({
   quoteNumber,
   canSharePdf = false,
   recoverSavedDraft = false,
+  canSubmitCustom = false,
 }: {
   rates: ConstructionRate[];
   packages: ConstructionPackage[];
@@ -340,6 +361,7 @@ export function ConstructionSelector({
   quoteNumber?: string;
   canSharePdf?: boolean;
   recoverSavedDraft?: boolean;
+  canSubmitCustom?: boolean;
 }) {
   const activePackages = packages.filter((pkg) => pkg.status === 'active');
   const [selected, setSelected] = useState(() =>
@@ -491,6 +513,7 @@ export function ConstructionSelector({
             canSharePdf={canSharePdf}
             initialQuote={initialCustomQuote ?? null}
             recoverSavedDraft={recoverSavedDraft}
+            canSubmitCustom={canSubmitCustom}
           />
         </section>
       ) : chosen || editingSavedPackage ? (

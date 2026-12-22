@@ -33,6 +33,11 @@ function result() {
         create: true,
         discount: false,
       },
+      quotationActions: {
+        customBrand: false,
+        interiorLine: true,
+        interiorPackage: false,
+      },
       lines: [],
       quoteNumber: 'Q-100',
     },
@@ -58,6 +63,7 @@ describe('saved quotation module boundary', () => {
         revisionVersion: 8,
         revisionStatus: 'draft',
         permissions: result().data.permissions,
+        quotationActions: result().data.quotationActions,
       },
       details: [{ id: revision, data: result().data }],
     });
@@ -83,6 +89,26 @@ describe('saved quotation module boundary', () => {
       { data: { ...result().data, revisionVersion: 1.2 } },
       { data: { ...result().data, revisionStatus: 'superseded' } },
       { data: { ...result().data, revisionStatus: 'cancelled' } },
+      { data: { ...result().data, quotationActions: undefined } },
+      { data: { ...result().data, quotationActions: { customBrand: true } } },
+      {
+        data: {
+          ...result().data,
+          quotationActions: {
+            ...result().data.quotationActions,
+            interiorLine: 'true',
+          },
+        },
+      },
+      {
+        data: {
+          ...result().data,
+          quotationActions: {
+            ...result().data.quotationActions,
+            arbitraryAction: true,
+          },
+        },
+      },
       {
         data: {
           ...result().data,

@@ -6,6 +6,21 @@ import type { useQuotationDraft } from './use-quotation-draft';
 type Draft = ReturnType<typeof useQuotationDraft>;
 type Copy = Awaited<ReturnType<Draft['history']>>['items'][number];
 const names: Record<string, string> = {
+  area: 'Built-up construction area (SFT)',
+  chosen: 'Material choices',
+  packageId: 'Company package selection',
+  packageQuantity: 'Package quantity',
+  entry: 'Interior item',
+  room: 'Room / Area',
+  item: 'Work description',
+  length: 'Length (feet)',
+  width: 'Breadth / height (feet)',
+  rate: 'Selling rate per square foot',
+  plywood: 'Plywood / core',
+  finish: 'Finish / laminate',
+  hardware: 'Hardware brand',
+  door: 'Door / shutter type',
+  remarks: 'Item specification / additional notes',
   validUntil: 'Quotation validity',
   inclusions: 'Inclusions',
   exclusions: 'Exclusions',

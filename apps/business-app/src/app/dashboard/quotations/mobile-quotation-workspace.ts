@@ -11,6 +11,7 @@ const permissionKeys = [
   'create',
   'discount',
 ] as const;
+const actionKeys = ['customBrand', 'interiorLine', 'interiorPackage'] as const;
 
 /** A directory grant cannot authorize a saved revision's editor. Each revision
  * carries its own exact scope, state, version and current permission mask. */
@@ -38,6 +39,11 @@ export async function loadQuotationWorkspace(
     Object.keys(result.data.permissions).length !== permissionKeys.length ||
     permissionKeys.some(
       (key) => typeof result.data.permissions[key] !== 'boolean',
+    ) ||
+    !result.data.quotationActions ||
+    Object.keys(result.data.quotationActions).length !== actionKeys.length ||
+    actionKeys.some(
+      (key) => typeof result.data.quotationActions?.[key] !== 'boolean',
     )
   )
     return null;
@@ -50,6 +56,7 @@ export async function loadQuotationWorkspace(
       revisionVersion: data.revisionVersion,
       revisionStatus: data.revisionStatus,
       permissions: data.permissions,
+      quotationActions: data.quotationActions,
     },
     details: [{ id: revisionId, data }],
   };

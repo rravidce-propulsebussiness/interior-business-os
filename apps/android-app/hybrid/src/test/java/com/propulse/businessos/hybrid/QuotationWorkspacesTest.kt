@@ -55,6 +55,29 @@ class QuotationWorkspacesTest {
         reject {it.getJSONObject("access").put("revisionStatus","superseded")}
     }
 
+    @Test fun actionMaskIsOptionalForLegacyReadsButStrictAndIdenticalWhenPresent() {
+        val legacy=props()
+        assertNotNull(QuotationWorkspaces.select(legacy,uri()))
+        val mask=JSONObject().put("customBrand",true).put("interiorLine",false).put("interiorPackage",false)
+        val current=props()
+        current.getJSONObject("access").put("quotationActions",JSONObject(mask.toString()))
+        current.getJSONArray("details").getJSONObject(0).getJSONObject("data").put("quotationActions",JSONObject(mask.toString()))
+        assertNotNull(QuotationWorkspaces.select(current,uri()))
+        val value=header().put("quotationAccess",current.getJSONObject("access"))
+        assertTrue(QuotationWorkspaces.permits(value,uri(),owner))
+        val envelope=JSONObject().put("options",JSONObject().put("module",QuotationWorkspaces.PREFIX+id).put("props",current))
+        val (split,_)=RecordStore.split("editor:scope:module:"+QuotationWorkspaces.PREFIX+id,envelope)
+        val projected=RecordStore.moduleHeader(split,false){error("The access projection must not decrypt the saved body")}
+        assertEquals(mask.toString(),projected.getJSONObject("quotationAccess").getJSONObject("quotationActions").toString())
+        current.getJSONObject("access").getJSONObject("quotationActions").put("customBrand",false)
+        assertNull(QuotationWorkspaces.select(current,uri()))
+        current.getJSONObject("access").getJSONObject("quotationActions").put("customBrand","true")
+        assertFalse(QuotationWorkspaces.permits(value,uri(),owner))
+        assertNull(QuotationWorkspaces.select(current,uri()))
+        current.getJSONObject("access").remove("quotationActions")
+        assertNull(QuotationWorkspaces.select(current,uri()))
+    }
+
     @Test fun encryptedDirectoryInventoryContainsOnlyValidatedCurrentCandidates() {
         val saved=JSONObject().put("options",JSONObject().put("module","quotations").put("props",JSONObject()
             .put("directoryComplete",true).put("records",JSONArray().put(record()))))

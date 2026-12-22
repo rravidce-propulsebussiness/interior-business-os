@@ -21,6 +21,19 @@ export type ContactInspection = {
 };
 export type QuotationDraftSection =
   'terms' | 'payments' | 'custom-pricing' | 'interior';
+export type QuotationCommandKind =
+  'conditions' | 'custom-brand' | 'interior-line' | 'interior-package';
+export function isQuotationCommand(kind: string): kind is QuotationCommandKind {
+  return [
+    'conditions',
+    'custom-brand',
+    'interior-line',
+    'interior-package',
+  ].includes(kind);
+}
+function quotationRevision(kind: string) {
+  return kind === 'sft' || isQuotationCommand(kind);
+}
 export type QuotationDraftView = {
   values: Input | null;
   version: number;
@@ -30,7 +43,13 @@ export type QuotationDraftView = {
   message: string;
 };
 export type QuotationDraftHistory = {
-  items: Array<{ id: string; version: number; status: 'done'; values: Input }>;
+  items: Array<{
+    id: string;
+    version: number;
+    status: 'done';
+    values: Input;
+    kind?: QuotationCommandKind;
+  }>;
   next: string | null;
 };
 export type QuotationDraftSession = {
@@ -46,7 +65,7 @@ export type PhoneRow = {
     | 'boq'
     | 'quote'
     | 'sft'
-    | 'conditions'
+    | QuotationCommandKind
     | 'bill'
     | 'site'
     | 'cutlist'
@@ -84,6 +103,14 @@ export type RecoveryItem = {
   conflict?: boolean;
   file?: PhoneRow['file'];
 };
+type QuotationCommandReply = {
+  row?: PhoneRow;
+  claim?: string;
+  held?: boolean;
+  resolved?: boolean;
+  acknowledged?: boolean;
+  revisionId?: string;
+};
 type Store = {
   rows: PhoneRow[];
   version: number;
@@ -95,14 +122,8 @@ type Store = {
     token: string;
     history?: QuotationDraftHistory;
   };
-  conditionsCommand?: {
-    row?: PhoneRow;
-    claim?: string;
-    held?: boolean;
-    resolved?: boolean;
-    acknowledged?: boolean;
-    revisionId?: string;
-  };
+  conditionsCommand?: QuotationCommandReply;
+  quotationCommand?: QuotationCommandReply;
   recoveryAvailable?: boolean;
   recovery?: {
     items?: RecoveryItem[];
@@ -151,7 +172,8 @@ type Exchange = (
     | { part: string; index: number; data?: string }
     | { recovery: Input }
     | { quotationDraft: Input }
-    | { conditionsCommand: Input },
+    | { conditionsCommand: Input }
+    | { quotationCommand: Input },
 ) => Promise<Store & { data?: string; written?: boolean }>;
 function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
   const account = owner();
@@ -318,10 +340,6 @@ export async function openQuotationDraft(
     submit: () =>
       transact(async (send) => {
         check();
-        if (!['terms', 'payments'].includes(section))
-          throw Error(
-            'These unfinished inputs remain saved. Connect to complete this quotation action.',
-          );
         submission ??= crypto.randomUUID();
         current = quotationDraftReply(
           await send({
@@ -392,19 +410,30 @@ export async function openQuotationDraft(
   };
 }
 
-async function syncConditions(account: string, operation: string) {
+async function syncQuotation(account: string, item: PhoneRow) {
+  const operation = item.key;
+  // The conditions-only spelling remains compatible with earlier native apps.
+  // New action kinds never fall back to generic row mutation or delivery.
+  const field =
+    item.kind === 'conditions' ? 'conditionsCommand' : 'quotationCommand';
+  const exchange = (send: Exchange, command: Input) =>
+    field === 'conditionsCommand'
+      ? send({ conditionsCommand: command })
+      : send({ quotationCommand: command });
   const ticket = (
     await transact((send) =>
-      send({ conditionsCommand: { action: 'claim', key: operation } }),
+      exchange(send, { action: 'claim', key: operation }),
     )
-  ).conditionsCommand;
+  )[field];
   if (ticket?.held) {
     window.dispatchEvent(new Event('phone-editor-updated'));
     return;
   }
   if (
     !ticket?.claim ||
-    ticket.row?.kind !== 'conditions' ||
+    ticket.row?.kind !== item.kind ||
+    !isQuotationCommand(ticket.row.kind) ||
+    ticket.row.state !== 'sending' ||
     ticket.row.key !== operation
   )
     throw Error(
@@ -424,7 +453,7 @@ async function syncConditions(account: string, operation: string) {
         },
         body: JSON.stringify({
           owner: account,
-          kind: 'conditions',
+          kind: ticket.row.kind,
           input: ticket.row.input,
         }),
         signal: AbortSignal.timeout(90000),
@@ -439,16 +468,14 @@ async function syncConditions(account: string, operation: string) {
   }
   if (account !== owner()) return;
   const reply = await transact((send) =>
-    send({
-      conditionsCommand: {
-        action: 'resolve',
-        key: operation,
-        claim: ticket.claim,
-        result,
-      },
+    exchange(send, {
+      action: 'resolve',
+      key: operation,
+      claim: ticket.claim,
+      result,
     }),
   );
-  if (reply.conditionsCommand?.resolved !== true)
+  if (reply[field]?.resolved !== true)
     throw Error('Quotation acknowledgement was not saved. Reopen to review.');
   window.dispatchEvent(new Event('phone-editor-updated'));
 }
@@ -830,7 +857,7 @@ export async function storeBoq(input: Input) {
 export async function removeReviewed(key: string) {
   if (running) throw Error('Wait for the current sync to finish.');
   await access((rows) => {
-    if (rows.some((row) => row.key === key && row.kind === 'conditions'))
+    if (rows.some((row) => row.key === key && isQuotationCommand(row.kind)))
       throw Error(
         'Submitted section inputs remain saved for review. Check the current quotation before another submission.',
       );
@@ -864,14 +891,14 @@ export async function syncEditors() {
                   other.kind === 'media' &&
                   other.input.to === row.input.to &&
                   other.input.connectionId === row.input.connectionId) ||
-                (['sft', 'conditions'].includes(row.kind) &&
-                  ['sft', 'conditions'].includes(other.kind) &&
+                (quotationRevision(row.kind) &&
+                  quotationRevision(other.kind) &&
                   other.input.id === row.input.id)),
           ),
       );
       if (!item) break;
-      if (item.kind === 'conditions') {
-        await syncConditions(account, item.key);
+      if (isQuotationCommand(item.kind)) {
+        await syncQuotation(account, item);
         continue;
       }
       // Persist the claim before transmitting. A lost response must never

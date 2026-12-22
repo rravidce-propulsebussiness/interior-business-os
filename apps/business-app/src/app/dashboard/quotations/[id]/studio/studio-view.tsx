@@ -52,6 +52,7 @@ export function QuotationStudioView({
             <ConstructionSelector
               key={`${data.revisionId}:${data.revisionVersion}:${mode}`}
               recoverSavedDraft
+              canSubmitCustom={data.quotationActions?.customBrand === true}
               rates={data.rates}
               packages={data.packages}
               revisionId={data.revisionId}
@@ -88,6 +89,8 @@ export function QuotationStudioView({
               revisionId={data.revisionId}
               version={data.revisionVersion}
               currency={data.currency}
+              canSubmitLine={data.quotationActions?.interiorLine === true}
+              canSubmitPackage={data.quotationActions?.interiorPackage === true}
               initialPackageId={query.package ?? ''}
               packages={data.industryPackages.filter(
                 (pkg) =>
