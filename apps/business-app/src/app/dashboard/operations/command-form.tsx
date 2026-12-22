@@ -1,6 +1,6 @@
 'use client';
 import { stageRecord, phoneOffline, hasPhone } from '../phone-editor';
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useId, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   operationDefinitions,
@@ -8,20 +8,28 @@ import {
 } from '@business-os/core/operations-command';
 import { queueOperation, offlineOperations } from '../../../lib/mobile-form';
 import { operationCommand, operationChoices } from './actions';
+import type { MilestoneCommandAccess } from './milestone-command-types';
+import { milestoneDraftForm } from './milestone-draft-form';
+import { useMilestoneDraft } from './use-milestone-draft';
+import { MilestoneDraftControls } from './milestone-draft-controls';
 type Choices = Record<string, { id: string; label: string }[]>;
 type Value = Record<string, unknown>;
 function Reference({
+  id,
   field,
   value,
   onChange,
   project,
   choices,
+  disabled,
 }: {
+  id: string;
   field: OperationField;
   value: unknown;
   onChange: (value: unknown) => void;
   project?: string | undefined;
   choices: Choices;
+  disabled: boolean;
 }) {
   const [rows, setRows] = useState<{ id: string; label: string }[]>([]),
     [query, setQuery] = useState(''),
@@ -63,6 +71,7 @@ function Reference({
   return (
     <div>
       <input
+        disabled={disabled}
         aria-label={`Search ${field.label}`}
         placeholder="Search choices"
         value={query}
@@ -73,6 +82,8 @@ function Reference({
         className="mb-1 w-full rounded border p-2 text-sm"
       />
       <select
+        id={id}
+        disabled={disabled}
         aria-label={field.label}
         required={field.required}
         value={typeof value === 'string' ? value : ''}
@@ -93,12 +104,20 @@ function Reference({
       </select>
       <div className="flex gap-3 text-xs">
         {page > 1 && (
-          <button type="button" onClick={() => setPage(page - 1)}>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => setPage(page - 1)}
+          >
             Previous choices
           </button>
         )}
         {more && (
-          <button type="button" onClick={() => setPage(page + 1)}>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => setPage(page + 1)}
+          >
             More choices
           </button>
         )}
@@ -113,17 +132,23 @@ function Fields({
   onChange,
   project,
   choices,
+  disabled = false,
+  limits,
 }: {
   fields: OperationField[];
   value: Value;
   onChange: (value: Value) => void;
   project?: string | undefined;
   choices: Choices;
+  disabled?: boolean;
+  limits?: Readonly<Record<string, number>> | undefined;
 }) {
+  const prefix = useId();
   return (
     <>
       {fields.map((field) => {
-        const current = value[field.key],
+        const id = prefix + '-' + field.key,
+          current = value[field.key],
           change = (v: unknown) => onChange({ ...value, [field.key]: v });
         if ((field.key === 'id' && !field.reference) || field.key === 'version')
           return null;
@@ -144,6 +169,8 @@ function Fields({
                 >
                   <Fields
                     fields={field.children!}
+                    disabled={disabled}
+                    limits={limits}
                     choices={choices}
                     value={row}
                     project={project}
@@ -153,6 +180,7 @@ function Fields({
                   />
                   <button
                     type="button"
+                    disabled={disabled}
                     className="text-left text-xs underline"
                     onClick={() => change(rows.filter((_, i) => i !== index))}
                   >
@@ -163,7 +191,7 @@ function Fields({
               <button
                 type="button"
                 className="text-sm underline"
-                disabled={rows.length >= 100}
+                disabled={disabled || rows.length >= 100}
                 onClick={() => change([...rows, {}])}
               >
                 Add line
@@ -176,15 +204,14 @@ function Fields({
             key={field.key}
             className={field.type === 'textarea' ? 'col-span-full' : ''}
           >
-            <label
-              className="mb-1 block text-sm"
-              htmlFor={field.reference ? undefined : field.key}
-            >
+            <label className="mb-1 block text-sm" htmlFor={id}>
               {field.label}
               {field.required ? ' *' : ''}
             </label>
             {field.reference ? (
               <Reference
+                id={id}
+                disabled={disabled}
                 field={field}
                 choices={choices}
                 value={current}
@@ -193,6 +220,8 @@ function Fields({
               />
             ) : field.type === 'boolean' ? (
               <input
+                id={id}
+                disabled={disabled}
                 aria-label={field.label}
                 type="checkbox"
                 checked={current === true}
@@ -200,7 +229,8 @@ function Fields({
               />
             ) : field.options ? (
               <select
-                id={field.key}
+                id={id}
+                disabled={disabled}
                 className="w-full rounded border p-2"
                 required={field.required}
                 value={String(current ?? '')}
@@ -215,7 +245,9 @@ function Fields({
               </select>
             ) : field.type === 'textarea' ? (
               <textarea
-                id={field.key}
+                id={id}
+                disabled={disabled}
+                maxLength={limits?.[field.key]}
                 className="w-full rounded border p-2"
                 required={field.required}
                 value={String(current ?? '')}
@@ -223,7 +255,9 @@ function Fields({
               />
             ) : (
               <input
-                id={field.key}
+                id={id}
+                disabled={disabled}
+                maxLength={limits?.[field.key]}
                 className="w-full rounded border p-2"
                 required={field.required}
                 type={
@@ -263,11 +297,13 @@ export function OperationForm({
   initial = {},
   choices = {},
   project,
+  access,
 }: {
   action: string;
   initial?: Value;
   choices?: Choices;
   project?: string | undefined;
+  access?: MilestoneCommandAccess | undefined;
 }) {
   const definition = operationDefinitions[action]!,
     router = useRouter();
@@ -282,12 +318,28 @@ export function OperationForm({
     [pending, start] = useTransition(),
     [message, setMessage] = useState(''),
     [retryKey, setRetryKey] = useState<string | null>(null);
+  const draft = useMilestoneDraft({
+    enabled: action === 'milestone_progress',
+    access,
+    initial,
+    form: milestoneDraftForm(value),
+    restore: (form) => setValue((current) => ({ ...current, ...form })),
+  });
+  const localBlocked =
+    draft.local && (!draft.ready || draft.blocked || pending);
+  const permissionBlocked =
+    action === 'milestone_progress' && access?.permissions.submit === false;
   return (
     <form
       className="grid max-w-3xl gap-4 rounded border p-4 sm:grid-cols-2"
       onSubmit={(event) => {
         event.preventDefault();
+        if (permissionBlocked) return;
         start(async () => {
+          if (draft.local) {
+            await draft.submit();
+            return;
+          }
           const input = payload(definition.fields, value);
           if (definition.group === 'save' && initial.id) {
             input.id = initial.id;
@@ -334,6 +386,10 @@ export function OperationForm({
     >
       <Fields
         fields={definition.fields}
+        disabled={permissionBlocked || localBlocked}
+        limits={
+          draft.local ? { completion_percentage: 26, reason: 10000 } : undefined
+        }
         choices={
           value.project_id && value.project_id !== project
             ? { projects: choices.projects ?? [] }
@@ -347,15 +403,20 @@ export function OperationForm({
       />
       <div className="col-span-full flex items-center gap-3">
         <button
-          disabled={pending}
+          disabled={pending || permissionBlocked || localBlocked}
           className="rounded bg-primary px-4 py-2 text-sm text-primary-foreground"
         >
           {pending ? 'Saving…' : definition.label}
         </button>
         <p role="status" className="text-sm">
-          {message}
+          {draft.local
+            ? draft.message
+            : permissionBlocked
+              ? 'Current access allows viewing this milestone only.'
+              : message}
         </p>
       </div>
+      <MilestoneDraftControls draft={draft} />
     </form>
   );
 }

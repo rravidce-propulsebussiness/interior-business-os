@@ -35,6 +35,7 @@ const envelope = z.object({
     'record',
     'crm',
     'project',
+    'operation',
   ]),
   input: z.record(z.string(), z.unknown()),
 });
@@ -103,6 +104,10 @@ export async function POST(request: Request) {
     return reply({ ok: false }, 403);
   if (kind === 'site') return reply(await deliverSite(input, file));
   if (file) return reply({ ok: false }, 400);
+  if (kind === 'operation') {
+    const { deliverOperation } = await import('./operation');
+    return deliverOperation(input);
+  }
   if (kind === 'conditions') return deliverQuotationConditions(request, input);
   if (
     kind === 'custom-brand' ||

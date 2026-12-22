@@ -1,0 +1,80 @@
+import Link from 'next/link';
+import { operationDefinitions } from '@business-os/core/operations-command';
+import { record, records, text } from '../execution/presentation';
+import { Panel, PremiumIcon } from '../premium-page';
+import { OperationForm } from './command-form';
+import { OperationsHeader } from './view-header';
+import type { MilestoneCommandAccess } from './milestone-command-types';
+
+/** The website and packaged workspace render the same command content. */
+export function OperationCommandView({
+  action,
+  initial,
+  choices = {},
+  project,
+  access,
+}: {
+  action: string;
+  initial: Record<string, unknown>;
+  choices?: Record<string, { id: string; label: string }[]>;
+  project?: string | undefined;
+  access?: MilestoneCommandAccess | undefined;
+}) {
+  const definition = operationDefinitions[action];
+  if (!definition || (access && access.permissions?.view !== true))
+    return (
+      <p role="status">This operation is not available with current access.</p>
+    );
+  return (
+    <section className="bos-stack" data-operation-command={action}>
+      <OperationsHeader
+        project={project}
+        icon={
+          definition.fields.some((field) => field.key === 'id')
+            ? 'settings'
+            : 'plus'
+        }
+        title={definition.label}
+        description="Fields marked * are required."
+        actions={
+          <Link
+            className="bos-btn bos-btn-secondary"
+            href={`/dashboard/operations${project ? `?project=${project}` : ''}`}
+          >
+            <PremiumIcon name="back" size={16} />
+            Project execution
+          </Link>
+        }
+      />
+      {Array.isArray(initial.checklist) && (
+        <Panel
+          title="Checklist"
+          description="Items recorded on this checklist."
+        >
+          <ul className="bos-gates">
+            {records(initial.checklist).map((item) => (
+              <li key={text(item.key)}>
+                <span className="bos-icon-tile bos-icon-sm bos-tone-neutral">
+                  <PremiumIcon name="check" size={16} />
+                </span>
+                <strong>
+                  {text(item.key)}: {text(item.label)}
+                </strong>
+                {item.required ? (
+                  <span className="bos-pill bos-pill-warning">Required</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
+      <OperationForm
+        action={action}
+        initial={record(initial)}
+        choices={choices}
+        project={project}
+        access={access}
+      />
+    </section>
+  );
+}

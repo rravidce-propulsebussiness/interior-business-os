@@ -28,6 +28,8 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
         }
 
         fun index(module:String,path:List<String>,rows:JSONArray):JSONArray? {
+            if(module==OperationWorkspaces.ENTITY && path==listOf("options","props","records"))
+                return runCatching {OperationWorkspaces.inventory(rows)}.getOrNull()
             val keys=when {
                 module=="leads" && path==listOf("options","props","rows") ->
                     fields.values+search+listOf("id","createdAt","updatedAt","nextFollowUpAt","budgetMax","budgetMin")
@@ -40,6 +42,7 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
                 LeadWorkspaces.id(module)!=null && path==listOf("options","props","details")->listOf("id")
                 LeadWorkspaces.id(module)!=null && path==listOf("options","props","activities")->listOf("id")
                 QuotationWorkspaces.id(module)!=null && path==listOf("options","props","details")->listOf("id")
+                OperationWorkspaces.id(module)!=null && path==listOf("options","props","details")->listOf("id")
                 module=="projects" && path==listOf("options","props","projects")->listOf("id")
                 module in ModuleRuntime.registers && path==listOf("options","props","records")->listOf("id","project_id")
                 else -> return null
@@ -70,6 +73,7 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
         fun eq(field:String,value:String)=all.filter { index.getJSONObject(it).optString(field)==value }
         ProjectWorkspaces.id(name)?.let { return eq("id",it) }
         QuotationWorkspaces.id(name)?.let { return eq("id",it) }
+        OperationWorkspaces.id(name)?.let { return eq("id",it) }
         LeadWorkspaces.id(name)?.let { lead ->
             if(path.last()=="details")return eq("id",lead)
             if(path.last()=="activities") {

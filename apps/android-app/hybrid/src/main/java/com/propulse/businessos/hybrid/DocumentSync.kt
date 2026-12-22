@@ -15,6 +15,7 @@ internal object DocumentSync {
         if(row.has("recovery"))return false
         if(row.optString("state")!="pending")return false
         if(row.optString("kind") in QuotationCommands.kinds)return QuotationDrafts.ready(row)
+        if(row.optString("kind")=="operation")return OperationDrafts.ready(row)
         val input=row.optJSONObject("input") ?: return false
         if(row.optString("kind")!="site")return row.optString("kind") in supported && !row.has("file")
         if(!NativeCallUiPolicy.validConnection(input.optString("projectId")))return false
@@ -28,8 +29,14 @@ internal object DocumentSync {
             .map { it.optJSONObject("input")?.optString("projectId") }.toMutableSet()
         val revisions=list.filter {it.optString("kind") in QuotationCommands.revisionKinds && it.optString("state") in setOf("review","sending")}
             .map {it.optJSONObject("input")?.optString("id")}.toSet()
+        val milestones=list.filter {it.optString("state")!="done"}.mapNotNull {row->
+            OperationCommands.target(row)?.let {it to row.getString("key")}
+        }
         for(row in list){
             if(row.optString("key") in excluded)continue
+            if(row.optString("kind")=="operation" && milestones.any {
+                it.first==OperationCommands.target(row) && it.second!=row.optString("key")
+            })continue
             if(row.optString("kind") in QuotationCommands.revisionKinds && row.optString("state")=="pending" &&
                 row.optJSONObject("input")?.optString("id") in revisions)continue
             if(row.optString("kind")=="site" && row.optString("state")=="pending"){
@@ -95,11 +102,16 @@ internal object DocumentSync {
                 val token=UUID.randomUUID().toString()
                 var claim:JSONObject?=null
                 var quotation:String?=null
+                var milestone:String?=null
                 val claimed=mutate { rows->
                     val row=next(rows,excluded)?:return@mutate false
                     if(visible || !active())return@mutate false
                     if(row.optString("kind") in QuotationCommands.kinds) {
                         quotation=row.getString("key")
+                        return@mutate false
+                    }
+                    if(row.optString("kind")=="operation") {
+                        milestone=row.getString("key")
                         return@mutate false
                     }
                     claim=row.put("state","sending").put("claim",token)
@@ -120,6 +132,24 @@ internal object DocumentSync {
                     if(resolved.opt("acknowledged")==true) {
                         changed=true
                         ModuleRuntime.quotationChanged(c,owner,menu,resolved.getString("revisionId"))
+                    }
+                    return@repeat
+                }
+                if(milestone!=null) {
+                    val operation=requireNotNull(milestone)
+                    val ticket=runCatching {LocalWork.io.submit<JSONObject> {OperationDrafts.claim(c,owner,menu,operation)}.get()}.getOrNull()
+                    if(ticket==null || ticket.optBoolean("held")) {excluded.add(operation);return@repeat}
+                    val sending=ticket.getJSONObject("row")
+                    val result=if(active() && !visible && current() && SavedWebsite.connected(c))runCatching {
+                        api.uploadDocument(owner,"operation",sending.getJSONObject("input"),null)
+                    }.getOrDefault(JSONObject()) else JSONObject()
+                    if(!current())return true
+                    val resolved=runCatching {LocalWork.io.submit<JSONObject> {
+                        OperationDrafts.resolve(c,owner,menu,operation,ticket.getString("claim"),result)
+                    }.get()}.getOrNull()?:return true
+                    if(resolved.opt("acknowledged")==true) {
+                        changed=true
+                        ModuleRuntime.operationChanged(c,owner,menu,resolved.getString("sourceId"),resolved.getString("projectId"))
                     }
                     return@repeat
                 }

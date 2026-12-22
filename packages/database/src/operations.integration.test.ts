@@ -20,6 +20,12 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
     expect(result.stderr).toContain(
       'PASS: Site cannot bypass cost policy through search',
     );
+    expect(result.stderr).toContain(
+      'PASS: milestone command increments the submitted version exactly once',
+    );
+    expect(result.stderr).toContain(
+      'PASS: final milestone cannot be reopened by a saved progress command',
+    );
   },
   100000,
 );

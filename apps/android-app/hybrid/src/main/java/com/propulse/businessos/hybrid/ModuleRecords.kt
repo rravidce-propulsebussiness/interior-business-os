@@ -4,8 +4,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** Applies the authorized transfer ordering to encrypted row references.
- * Unchanged business records are never decrypted or rewritten. Legacy inline
- * collections fall back to the existing reader, then migrate on a full save. */
+ * Unchanged business records retain their encrypted bodies. An older incomplete
+ * milestone index is rebuilt once from its retained body; complete indexes do
+ * not require those reads. Legacy inline collections retain the full reader. */
 internal object ModuleRecords {
     private const val FORMAT="business-records-v2"
     private val revision=Regex("[0-9a-f]{64}")
@@ -86,7 +87,11 @@ internal object ModuleRecords {
                         order.put(j,saved.version)
                         removed.remove(entry)
                         if(directory!=null) {
-                            val position=saved.index?:run {
+                            val reusable=saved.index?.takeIf {
+                                module!=OperationWorkspaces.ENTITY || fullPath!=listOf("options","props","records") ||
+                                    runCatching {OperationWorkspaces.index(it)}.isSuccess
+                            }
+                            val position=reusable?:run {
                                 val row=JSONObject(String(load(local),Charsets.UTF_8))
                                 requireNotNull(DirectoryQuery.index(module,fullPath,JSONArray().put(row))).getJSONObject(0)
                             }

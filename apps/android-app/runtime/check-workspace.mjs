@@ -6,6 +6,7 @@ import { checkLeadWorkspace } from './check-lead-workspace.mjs';
 import { checkPhoneRecovery } from './check-phone-recovery.mjs';
 import { checkQuotationDirectory } from './check-quotation-directory.mjs';
 import { checkQuotationStudio } from './check-quotation-studio.mjs';
+import { checkMilestoneWorkspace } from './check-milestone-workspace.mjs';
 const dir = new URL(
   '../hybrid/build/generated/runtime/studio/',
   import.meta.url,
@@ -587,6 +588,12 @@ try {
       shell: data[base].shell,
     });
     await checkQuotationStudio({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkMilestoneWorkspace({
       context,
       offline,
       dir,

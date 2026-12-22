@@ -643,6 +643,12 @@ function fieldSchema(field: OperationField): z.ZodType {
       .min(1)
       .max(100);
   else if (field.type === 'boolean') schema = z.boolean();
+  else if (field.key === 'version')
+    schema = z
+      .number()
+      .int()
+      .positive()
+      .max(Number.MAX_SAFE_INTEGER - 1);
   else if (field.type === 'integer')
     schema = z.number().int().nonnegative().max(1000000);
   else if (field.reference || field.key === 'id' || field.key === 'source_id')

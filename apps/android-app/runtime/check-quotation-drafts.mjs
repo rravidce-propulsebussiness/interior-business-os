@@ -49,7 +49,27 @@ export async function checkQuotationDrafts({
   const constructionReads = sections.reads.filter(
     (x) => x.id === savedConstructionId && x.section === 'terms',
   ).length;
+  // Keep one bridge read pending so the final raw save reaches native after
+  // navigation. It must retain the original token and exact source grant.
+  store.delayNextRead = true;
+  await inclusions().fill('Last construction inclusions before navigation');
   await navigate(page, url(savedInteriorId) + '?step=files');
+  await wait(() => store.releaseRead !== null);
+  store.releaseRead();
+  store.releaseRead = null;
+  await wait(
+    () =>
+      draft(savedConstructionId, 'terms')?.values?.form.inclusions ===
+      'Last construction inclusions before navigation',
+  );
+  assert.ok(
+    sections.traffic.some(
+      (request) =>
+        request.action === 'save' &&
+        request.id === savedConstructionId &&
+        request.url === url(savedInteriorId) + '?step=files',
+    ),
+  );
   await terms()
     .getByLabel(/Quotation validity/)
     .fill('2027-02-02');
@@ -64,7 +84,7 @@ export async function checkQuotationDrafts({
   );
   assert.equal(
     await inclusions().inputValue(),
-    'Unsubmitted construction inclusions',
+    'Last construction inclusions before navigation',
   );
   assert.equal(
     sections.reads.filter(
@@ -185,6 +205,10 @@ export async function checkQuotationDrafts({
   await terms()
     .getByText('Restored unfinished changes from this phone.', { exact: true })
     .waitFor();
+  assert.equal(
+    await inclusions().inputValue(),
+    'Last construction inclusions before navigation',
+  );
   const changed = draft(savedConstructionId, 'terms');
   changed.values.form.inclusions = 'Other reviewed copy';
   changed.values.conditions.inclusions = 'Other reviewed copy';

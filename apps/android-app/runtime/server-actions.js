@@ -46,6 +46,7 @@ export {
   unavailable as previewConstructionPackage,
   unavailable as removeManualBoq,
   unavailable as runCrmCommand,
+  unavailable as operationCommand,
   unavailable as saveCustomBrandQuote,
   unavailable as saveInteriorDefaults,
   unavailable as saveInteriorProject,
@@ -88,6 +89,9 @@ export {
   unavailable as scheduleLeadFollowUp,
   unavailable as syncPropulseLeads,
 };
+export async function operationChoices() {
+  throw Error('Connect to load these operation choices.');
+}
 export async function signOut() {
   try {
     const res = await fetch('/api/mobile/logout', {

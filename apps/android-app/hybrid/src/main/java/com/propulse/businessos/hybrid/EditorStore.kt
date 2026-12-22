@@ -27,11 +27,12 @@ internal object EditorStore {
             val key="editor:$scope:$menu"
             val generation=EditorRecovery.generation(key)
             if(request.has("rows") || request.has("contactDraft") || request.has("part") ||
+                request.has("operationCommand") || request.optJSONObject("operationDraft")?.optString("action") in setOf("save","submit","start") ||
                 request.has("conditionsCommand") || request.has("quotationCommand") || request.optJSONObject("quotationDraft")?.optString("action") in setOf("save","submit","start") ||
                 request.optJSONObject("recovery")?.optString("action") in setOf("restore","release","contact_restore"))
                 require(request.optString("generation")==generation) { "Workspace changed. Reopen before saving." }
             result.put("generation",generation)
-            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("quotationDraft") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
+            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("quotationDraft") || request.has("operationDraft") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
                 EditorLineage.capture(c,scope,setOf(menu))
             val snapshot=LocalWork.editorSnapshot(c,key)
             val stored=snapshot.value
@@ -39,7 +40,19 @@ internal object EditorStore {
             val version=stored.optLong("version",0)
             fun rowAllowed(row:JSONObject,p:EditorAccess.Policy)=p.allows(row) &&
                 (!row.has("recovery") || RecoveryAccess.allowed(c,scope,menu,row))
-            if(request.has("quotationDraft")) {
+            if(request.has("operationDraft")) {
+                result.put("operationDraft",OperationDrafts.handle(c,scope,menu,page,request.getJSONObject("operationDraft")))
+            }else if(request.has("operationCommand")) {
+                val command=request.getJSONObject("operationCommand")
+                val operation=command.getString("key");require(NativeCallUiPolicy.validConnection(operation))
+                val answer=when(command.getString("action")) {
+                    "claim" -> OperationDrafts.claim(c,scope,menu,operation)
+                    "resolve" -> OperationDrafts.resolve(c,scope,menu,operation,command.getString("claim"),command.getJSONObject("result"))
+                    else -> error("Unknown milestone command action")
+                }
+                if(answer.opt("acknowledged")==true)ModuleRuntime.operationChanged(c,scope,menu,answer.getString("sourceId"),answer.getString("projectId"))
+                result.put("operationCommand",answer)
+            }else if(request.has("quotationDraft")) {
                 result.put("quotationDraft",QuotationDrafts.handle(c,scope,menu,page,request.getJSONObject("quotationDraft")))
             }else if(request.has("conditionsCommand") || request.has("quotationCommand")) {
                 require(!(request.has("conditionsCommand") && request.has("quotationCommand")))
@@ -113,11 +126,11 @@ internal object EditorStore {
                 val historicalContact=stored.optBoolean("contactRecovered")
                 EditorFiles.validate(c,key,rows)
                 QuotationEdits.validateChanges(c,scope,menu,prior,rows)
-                QuotationDrafts.merge(prior,rows,access()::allows)
+                OperationDrafts.merge(prior,rows,access()::allows)
                 ContactDrafts.consume(stored,rows,fromContact)
                 // Recheck after attachment validation and immediately before
                 // the transaction. A revoked or newly expired row stays saved.
-                val next=QuotationDrafts.merge(prior,rows,access()::allows)
+                val next=OperationDrafts.merge(prior,rows,access()::allows)
                 require(next.toString().length<=6*1024*1024)
                 stored.put("version",version+1).put("rows",next)
                 QuotationEdits.validateChanges(c,scope,menu,prior,rows)

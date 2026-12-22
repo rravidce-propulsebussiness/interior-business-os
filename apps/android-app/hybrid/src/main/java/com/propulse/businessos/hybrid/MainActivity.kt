@@ -62,6 +62,7 @@ import kotlin.coroutines.resume
 class MainActivity : ComponentActivity() {
     @Volatile private var moduleLease: String? = null
     @Volatile private var studioLease: String? = null
+    private var editorDocumentEpoch=0L
     private lateinit var web: WebView
     private lateinit var progress: ProgressBar
     private lateinit var errorPanel: LinearLayout
@@ -273,10 +274,17 @@ class MainActivity : ComponentActivity() {
                     val app=applicationContext
                     val scope=ChatFiles.scope(app)
                     val raw=message.data.orEmpty()
+                    val identity=app.getSharedPreferences("mobile_identity",MODE_PRIVATE)
+                    val document=EditorReplies.Document(editorDocumentEpoch,scope,identity.getString("menu",null),moduleLease,studioLease)
                     LocalWork.io.execute {
                         val answer=EditorStore.handle(app,scope,raw,current)
+                        val generation=JSONObject(answer).optString("generation").takeIf {it.isNotEmpty()}
                         runOnUiThread {
-                            if(!isDestroyed && ChatFiles.scope(app)==scope && web.url==current.toString())
+                            if(isDestroyed)return@runOnUiThread
+                            val address=web.url.orEmpty();val page=Uri.parse(address)
+                            val after=EditorReplies.Document(editorDocumentEpoch,ChatFiles.scope(app),identity.getString("menu",null),moduleLease,studioLease)
+                            if(EditorReplies.allowed(document,after,current.toString(),address,
+                                QuotationRuntime.key(app),trusted(page) && dashboard(page),generation))
                                 runCatching { reply.postMessage(answer) }
                         }
                     }
@@ -383,6 +391,7 @@ class MainActivity : ComponentActivity() {
                 return true
             }
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                editorDocumentEpoch++
                 refreshAfterResume=null
                 failedUrl=null
                 retryGet=false
@@ -1142,7 +1151,8 @@ class MainActivity : ComponentActivity() {
                 if((moduleLease!=null || studioLease!=null) && trusted(page) && dashboard(page) &&
                     (denied==null || denied==current || denied=="projects" && current?.startsWith(ProjectWorkspaces.PREFIX)==true ||
                         denied=="leads" && current?.startsWith(LeadWorkspaces.PREFIX)==true ||
-                        denied=="quotations" && current?.startsWith(QuotationWorkspaces.PREFIX)==true)){
+                        denied=="quotations" && current?.startsWith(QuotationWorkspaces.PREFIX)==true ||
+                        denied==OperationWorkspaces.ENTITY && current?.startsWith(OperationWorkspaces.PREFIX)==true)){
                     web.evaluateJavascript("window.dispatchEvent(new Event('business-access-revoked'))",null)
                 }
             }
@@ -1179,6 +1189,8 @@ class MainActivity : ComponentActivity() {
                     (LeadWorkspaces.id(name)==null || LeadWorkspaces.permits(data,page,owner)) &&
                     (QuotationWorkspaces.id(name)==null || QuotationWorkspaces.permits(data,page,owner) &&
                         QuotationWorkspaces.member(app,lease,owner,requireNotNull(QuotationWorkspaces.id(name)),data.getJSONObject("quotationAccess").getString("quotationId"))) &&
+                    (OperationWorkspaces.id(name)==null || OperationWorkspaces.permits(data,page,owner) &&
+                        OperationWorkspaces.member(app,lease,owner,requireNotNull(OperationWorkspaces.id(name)),data.getJSONObject("operationAccess"))) &&
                     data.optLong("leaseMs",OfflineGrant.DAY)<=OfflineGrant.duration(if(studio)"quotations" else name,Long.MAX_VALUE) &&
                     OfflineGrant.valid(data.optLong("verified"),data.optLong("leaseMs",OfflineGrant.DAY),System.currentTimeMillis()) &&
                     lease==QuotationRuntime.key(app)

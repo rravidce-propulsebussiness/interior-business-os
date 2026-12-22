@@ -320,16 +320,24 @@ internal object QuotationDrafts {
         return merged
     }
 
+    fun route(page:Uri,id:String,action:String):Boolean {
+        if(!NativeCallUiPolicy.validConnection(id) || action !in setOf("read","save","submit","start","history"))return false
+        // Activity cleanup may flush after same-document navigation. A pinned
+        // raw SAVE can finish on the next authorized dashboard page; reading,
+        // submitting and restarting still require the exact studio route.
+        if(action=="save")return page.encodedPath=="/dashboard" || page.encodedPath?.startsWith("/dashboard/")==true
+        return QuotationWorkspaces.module(page)==QuotationWorkspaces.PREFIX+id
+    }
     fun handle(c:Context,owner:String,menu:String,page:Uri,request:JSONObject):JSONObject {
         val id=request.getString("id");val section=request.getString("section")
         require(request.opt("version").let {it is Int || it is Long})
         val version=request.getLong("version")
-        require(QuotationWorkspaces.module(page)==QuotationWorkspaces.PREFIX+id && section in sections && version>0)
+        val action=request.getString("action")
+        require(route(page,id,action) && section in sections && version>0)
         val storage=key(owner,menu,id)
         val before=LocalWork.editorSnapshot(c,storage)
         val data=document(owner,menu,id,before.value)
         val access=currentGrant(c,owner,menu,id,version,section)
-        val action=request.getString("action")
         if(action=="read")return view(storage,section,version,data,access).also {require(same(access,currentGrant(c,owner,menu,id,version,section)))}
         if(action=="history") {
             val entries=data.optJSONObject("archives")?:JSONObject()

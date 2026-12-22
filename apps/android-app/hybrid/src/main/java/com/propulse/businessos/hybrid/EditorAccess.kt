@@ -10,7 +10,7 @@ import org.json.JSONObject
  * rows instead of replacing the whole queue with the visible projection. */
 internal object EditorAccess {
     private val hash=Regex("[0-9a-f]{64}")
-    private val kinds=setOf("boq","quote","sft","conditions","custom-brand","interior-line","interior-package","bill","site","cutlist","finance","media",
+    private val kinds=setOf("boq","quote","sft","conditions","custom-brand","interior-line","interior-package","operation","bill","site","cutlist","finance","media",
         "defaults","crm","project","record","workflow")
 
     class Policy(
@@ -25,7 +25,8 @@ internal object EditorAccess {
         private val line:(String)->Boolean,
         private val projectMember:(String)->Boolean,
         private val leadMember:(String)->Boolean,
-        private val quotationMember:(String)->Boolean={false}
+        private val quotationMember:(String)->Boolean={false},
+        private val operationMember:(String,JSONObject)->Boolean={_,_->false}
     ) {
         private val modules=mutableMapOf<String,Boolean>()
         private val snapshot by lazy { workspace() }
@@ -46,12 +47,16 @@ internal object EditorAccess {
             val project=ProjectWorkspaces.id(name)
             val lead=LeadWorkspaces.id(name)
             val revision=QuotationWorkspaces.id(name)
+            val operation=OperationWorkspaces.id(name)
             data.optString("module")==name && valid(data,name) &&
                 (!name.startsWith(ProjectWorkspaces.PREFIX) || project!=null && projectMember(project)) &&
                 (!name.startsWith(LeadWorkspaces.PREFIX) || lead!=null && leadMember(lead) &&
                     LeadWorkspaces.permits(data,Uri.parse("/dashboard/crm/leads/$lead"),owner)) &&
                 (!name.startsWith(QuotationWorkspaces.PREFIX) || revision!=null && quotationMember(revision) &&
-                    QuotationWorkspaces.permits(data,Uri.parse("/dashboard/quotations/$revision/studio"),owner))
+                    QuotationWorkspaces.permits(data,Uri.parse("/dashboard/quotations/$revision/studio"),owner)) &&
+                (!name.startsWith(OperationWorkspaces.PREFIX) || operation!=null &&
+                    OperationWorkspaces.permits(data,Uri.parse("${OperationWorkspaces.PATH}?id=$operation"),owner) &&
+                    operationMember(operation,data.getJSONObject("operationAccess")))
         }
 
         fun workspaceValid():Boolean = owner.length==73 && hash.matches(menu) && session.isNotEmpty() &&
@@ -95,6 +100,7 @@ internal object EditorAccess {
                         QuotationEdits.allowed(module(QuotationWorkspaces.PREFIX+id),owner,id,input.optLong("version"),now,false,false) &&
                         QuotationCommands.allowed(kind,module(QuotationWorkspaces.PREFIX+id).getJSONObject("quotationAccess").optJSONObject("quotationActions")?:JSONObject())
                 }
+                "operation" -> OperationCommands.valid(input) && grant(OperationWorkspaces.PREFIX+input.getJSONObject("input").getString("id"))
                 "boq" -> permitted("boq","/dashboard/execution/boq")
                 "cutlist","defaults" -> permitted("cutlist","/dashboard/execution/interior") ||
                     (!bundled && hosted("/dashboard/execution/cutlist"))
@@ -117,7 +123,8 @@ internal object EditorAccess {
                 "media" -> line(input.optString("connectionId"))
                 "record" -> when(input.optString("section")) {
                     "lead" -> permitted("leads","/dashboard/crm/leads")
-                    "operations" -> permitted("operations","/dashboard/operations")
+                    "operations" -> (!bundled || input.optJSONObject("values")?.optString("action") !in setOf(OperationWorkspaces.ACTION,"save_project_milestones")) &&
+                        permitted("operations","/dashboard/operations")
                     "branding" -> permitted("settings","/dashboard/settings")
                     "proof" -> permitted("payments","/dashboard/finance")
                     // Catalog forms still use hosted pages. Their independent
@@ -132,8 +139,9 @@ internal object EditorAccess {
         fun route(uri:Uri):Boolean {
             if(uri.encodedPath==QuotationRuntime.PATH)return contact()
             val name=ModuleRuntime.module(uri,true)
-            if(bundled && name!=null)return grant(name)
+            if(bundled && name!=null)return grant(name) && (OperationWorkspaces.id(name)==null || OperationWorkspaces.permits(module(name),uri,owner))
             val path=uri.encodedPath.orEmpty()
+            if(bundled && OperationWorkspaces.routeFamily(uri))return false
             if(!path.startsWith("/dashboard/") && path!="/dashboard")return false
             if(path=="/dashboard")return if(bundled)grant("dashboard") else hosted(path)
             val roots=listOf("/dashboard/catalog","/dashboard/settings","/dashboard/finance",
@@ -155,7 +163,8 @@ internal object EditorAccess {
             { line -> ChatAccess.allowed(c,owner,line) },
             { project -> ProjectWorkspaces.member(c,base,owner,project) },
             { lead -> LeadWorkspaces.member(c,base,owner,lead) },
-            { revision -> QuotationWorkspaces.member(c,base,owner,revision) })
+            { revision -> QuotationWorkspaces.member(c,base,owner,revision) },
+            { id,grant -> OperationWorkspaces.member(c,base,owner,id,grant) })
     }
 
     fun visible(rows:JSONArray,allows:(JSONObject)->Boolean)=JSONArray((0 until rows.length())

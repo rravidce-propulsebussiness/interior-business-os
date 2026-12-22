@@ -2,6 +2,7 @@ import type { Section } from './sections';
 import { operationsPermissions } from '@business-os/core/operations';
 import { operationsServices } from './service';
 import { collectRegister } from './collect-register';
+import { canUseOperations } from './access';
 
 export async function loadRegister(
   entity: Section,
@@ -14,10 +15,27 @@ export async function loadRegister(
     s.context.organizationId !== organizationId
   )
     return null;
+  const records = await collectRegister((page) =>
+    s.operations.search(entity, {}, page),
+  );
+  const fresh =
+    await s.authorization.requireOrganizationMembership(organizationId);
+  if (
+    fresh.userId !== userId ||
+    fresh.organizationId !== organizationId ||
+    !canUseOperations(fresh, operationsPermissions[entity])
+  )
+    return null;
   return {
     entity,
-    records: await collectRegister((page) =>
-      s.operations.search(entity, {}, page),
-    ),
+    records,
+    directoryComplete: true,
+    ...(entity === 'project_milestones'
+      ? {
+          actions: {
+            milestoneProgress: canUseOperations(fresh, 'milestone.manage'),
+          },
+        }
+      : {}),
   };
 }

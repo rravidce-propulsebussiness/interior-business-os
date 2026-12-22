@@ -40,7 +40,14 @@ export async function checkQuotationStudio({ context, offline, dir, shell }) {
     persistViews: true,
     shell,
   };
-  const store = { rows: [], version: 0, writes: [], reads: 0 };
+  const store = {
+    rows: [],
+    version: 0,
+    writes: [],
+    reads: 0,
+    delayNextRead: false,
+    releaseRead: null,
+  };
   const sections = quotationDraftFixture({
     store,
     entries,
@@ -59,10 +66,20 @@ export async function checkQuotationStudio({ context, offline, dir, shell }) {
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.exposeFunction('savedStudioStore', (request) => {
+    await page.exposeFunction('savedStudioStore', async (request, pageUrl) => {
       assert.equal(request.owner, owner);
+      if (
+        store.delayNextRead &&
+        !request.quotationDraft &&
+        !('rows' in request)
+      ) {
+        store.delayNextRead = false;
+        await new Promise((resolve) => {
+          store.releaseRead = resolve;
+        });
+      }
       const sectionReply = request.quotationDraft
-        ? sections.handle(request)
+        ? sections.handle(request, pageUrl)
         : null;
       if (sectionReply) {
         return {
@@ -110,7 +127,7 @@ export async function checkQuotationStudio({ context, offline, dir, shell }) {
         onmessage: null,
         postMessage(raw) {
           void window
-            .savedStudioStore(JSON.parse(raw))
+            .savedStudioStore(JSON.parse(raw), location.href)
             .then((result) =>
               this.onmessage?.({ data: JSON.stringify(result) }),
             );
@@ -358,7 +375,7 @@ export async function checkQuotationStudio({ context, offline, dir, shell }) {
   assert.equal(documents, 8);
   console.log(
     offline ? 'offline' : 'online',
-    'saved quotation studio: SFT and independent section restart, typed custom/interior/package queues, immutable inputs, exact receipt/current restart, denied and stale references, protected revision, and sandboxed preview with eight deliberate documents',
+    'saved quotation studio: SFT and independent section restart, immediate navigation draft handoff, typed custom/interior/package queues, immutable inputs, exact receipt/current restart, denied and stale references, protected revision, and sandboxed preview with eight deliberate documents',
   );
   await page.close();
 }

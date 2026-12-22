@@ -98,6 +98,8 @@ export function PhoneSync({
         );
       case 'workflow':
         return false;
+      case 'operation':
+        return path.startsWith('/dashboard/operations');
       case 'bill':
       case 'finance':
         return path === '/dashboard/finance';
@@ -252,6 +254,17 @@ export function PhoneSync({
                   · Review saved section
                 </a>
               )}
+              {row.kind === 'operation' && (
+                <a
+                  href={
+                    '/dashboard/operations/command/milestone_progress?id=' +
+                    String((row.input.input as { id?: string } | undefined)?.id)
+                  }
+                >
+                  {' '}
+                  · Review milestone inputs
+                </a>
+              )}
               {row.kind === 'boq' && row.state === 'pending' && (
                 <a
                   href={
@@ -287,21 +300,23 @@ export function PhoneSync({
                         2,
                       )}
                     </pre>
-                    {!row.recovery && !isQuotationCommand(row.kind) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              'Discard this phone copy? Check your cloud record first.',
+                    {!row.recovery &&
+                      !isQuotationCommand(row.kind) &&
+                      row.kind !== 'operation' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                'Discard this phone copy? Check your cloud record first.',
+                              )
                             )
-                          )
-                            void removeReviewed(row.key);
-                        }}
-                      >
-                        Discard phone copy
-                      </button>
-                    )}
+                              void removeReviewed(row.key);
+                          }}
+                        >
+                          Discard phone copy
+                        </button>
+                      )}
                   </details>
                 )}
             </div>

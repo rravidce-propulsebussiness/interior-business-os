@@ -32,6 +32,7 @@ const routes = {
   'lead-workspaces': '/dashboard/crm/leads',
   'project-workspaces': '/dashboard/projects',
   'quotation-workspaces': '/dashboard/quotations',
+  'operation-workspaces': '/dashboard/operations/command/milestone_progress',
   operations: '/dashboard/operations',
   project_execution_members: '/dashboard/operations/project_execution_members',
   execution_plans: '/dashboard/operations/execution_plans',
@@ -125,6 +126,10 @@ async function load(
     /^quotation-workspaces:([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})$/.exec(
       requested,
     );
+  const operation =
+    /^operation-workspaces:(milestone_progress):([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})$/.exec(
+      requested,
+    );
   const name = (
     project
       ? 'project-workspaces'
@@ -132,12 +137,22 @@ async function load(
         ? 'lead-workspaces'
         : quotation
           ? 'quotation-workspaces'
-          : requested
+          : operation
+            ? 'operation-workspaces'
+            : requested
   ) as keyof typeof routes;
   if (!Object.hasOwn(routes, name)) return deny(400);
   if (name === 'project-workspaces' && !project) return deny(400);
   if (name === 'lead-workspaces' && !lead) return deny(400);
   if (name === 'quotation-workspaces' && !quotation) return deny(400);
+  if (name === 'operation-workspaces' && !operation) return deny(400);
+  if (
+    operation &&
+    (q.getAll('module').length !== 1 ||
+      q.getAll('version').length > 1 ||
+      Array.from(q.keys()).some((key) => key !== 'module' && key !== 'version'))
+  )
+    return deny(400);
   if (
     q.has('format') &&
     (name !== 'quotations' ||
@@ -279,6 +294,17 @@ async function load(
       );
     };
     switch (name) {
+      case 'operation-workspaces': {
+        const { loadOperationWorkspace } =
+          await import('../../../dashboard/operations/mobile-operation-workspace');
+        const props = await loadOperationWorkspace(
+          userId,
+          organizationId,
+          operation![1]!,
+          operation![2]!,
+        );
+        return props ? await serialize(props) : deny(403);
+      }
       case 'quotation-workspaces': {
         const { loadQuotationWorkspace } =
           await import('../../../dashboard/quotations/mobile-quotation-workspace');

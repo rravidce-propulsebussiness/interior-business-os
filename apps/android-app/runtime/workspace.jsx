@@ -1,4 +1,5 @@
 import { ExecutionView } from '@dash/operations/execution-view';
+import { OperationCommandView } from '@dash/operations/command-view';
 import { ProjectWorkspaceView } from '@dash/projects/project-workspace-view';
 import { ProjectClientAccessView } from '@dash/projects/project-client-access-view';
 import Link from 'next/link';
@@ -16,6 +17,7 @@ import { quotationDirectoryProps } from '@dash/quotations/quotation-directory-pr
 import '@dash/quotations/studio.css';
 import '@dash/../globals.css';
 import '@dash/dashboard-shared-theme.css';
+import '@dash/premium-page.css';
 import { createRoot } from 'react-dom/client';
 import { OwnerShell } from '@dash/owner-shell';
 import { PhoneSync } from '@dash/phone-sync';
@@ -123,6 +125,28 @@ function Screen({
     );
   }
   if (name.startsWith('lead-workspaces:')) return <LeadDetailView {...p} />;
+  if (name.startsWith('operation-workspaces:milestone_progress:'))
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationCommandView
+          action="milestone_progress"
+          initial={p.initial}
+          choices={p.choices}
+          project={p.projectId}
+          access={{
+            schemaVersion: p.schemaVersion,
+            action: p.action,
+            sourceEntity: p.sourceEntity,
+            sourceId: p.sourceId,
+            sourceVersion: p.sourceVersion,
+            sourceStatus: p.sourceStatus,
+            organizationId: p.organizationId,
+            projectId: p.projectId,
+            permissions: p.permissions,
+          }}
+        />
+      </main>
+    );
   if (name.startsWith('quotation-workspaces:'))
     return (
       <div className="qs-layout qs-unified-workspace">
@@ -154,7 +178,25 @@ function Screen({
     case 'project_snags':
     case 'handover_templates':
     case 'handover_records':
-      return p.row ? <RecordView {...p} /> : <RegisterView {...p} />;
+      return p.row ? (
+        <RecordView
+          {...p}
+          actions={
+            name === 'project_milestones' && p.milestoneProgress === true ? (
+              <nav className="bos-inline-actions" aria-label="Record actions">
+                <Link
+                  className="bos-btn bos-btn-secondary capitalize"
+                  href={`/dashboard/operations/command/milestone_progress?id=${p.row.id}&project=${p.row.project_id}`}
+                >
+                  Update milestone
+                </Link>
+              </nav>
+            ) : undefined
+          }
+        />
+      ) : (
+        <RegisterView {...p} />
+      );
     case 'orders':
       return <OrdersView orders={p.orders} />;
     case 'rates':

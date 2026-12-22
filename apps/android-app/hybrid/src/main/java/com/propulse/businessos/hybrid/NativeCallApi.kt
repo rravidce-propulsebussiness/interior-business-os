@@ -195,7 +195,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         val format=if(name=="quotations")"&format=quotation-directory-v1" else ""
         return request("$origin/api/mobile/modules?module=$name&version=$version$format",inventory,
             if(name in ModuleRuntime.registers || name in setOf("leads","sites","payments","operations","quotations") ||
-                LeadWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null || QuotationWorkspaces.id(name)!=null)60000 else 20000,owner)
+                LeadWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null || QuotationWorkspaces.id(name)!=null || OperationWorkspaces.id(name)!=null)60000 else 20000,owner)
     }
 
     fun quotationOptions(owner:String,version:String) =

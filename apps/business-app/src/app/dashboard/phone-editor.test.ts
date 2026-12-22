@@ -21,6 +21,8 @@ import {
   readSavedSftDraft,
   saveSavedSftDraft,
   openQuotationDraft,
+  openOperationDraft,
+  removeReviewed,
   type QuotationDraftSection,
   type ContactDraft,
   type PhoneRow,
@@ -48,6 +50,12 @@ function device() {
   const conditions = vi.fn<
     (command: Record<string, unknown>) => Record<string, unknown>
   >(() => ({}));
+  const operationDraft = vi.fn<
+    (command: Record<string, unknown>) => Record<string, unknown>
+  >(() => ({}));
+  const operationCommand = vi.fn<
+    (command: Record<string, unknown>) => Record<string, unknown>
+  >(() => ({}));
   const bridge = {
     onmessage: vi.fn<(event: { data: string }) => void>(),
     postMessage(raw: string) {
@@ -70,6 +78,8 @@ function device() {
         input.part ||
         input.conditionsCommand ||
         input.quotationCommand ||
+        input.operationCommand ||
+        ['save', 'submit', 'start'].includes(input.operationDraft?.action) ||
         ['save', 'submit', 'start'].includes(input.quotationDraft?.action) ||
         ['restore', 'release', 'contact_restore'].includes(
           input.recovery?.action,
@@ -101,6 +111,18 @@ function device() {
             input.recovery.action === 'contact_inspect'
               ? { contactRecovery: value }
               : { recovery: value },
+          );
+        } catch (error) {
+          reply({ ok: false, message: (error as Error).message });
+        }
+        return;
+      }
+      if (input.operationDraft || input.operationCommand) {
+        try {
+          reply(
+            input.operationDraft
+              ? { operationDraft: operationDraft(input.operationDraft) }
+              : { operationCommand: operationCommand(input.operationCommand) },
           );
         } catch (error) {
           reply({ ok: false, message: (error as Error).message });
@@ -178,6 +200,8 @@ function device() {
     recovery,
     quotation,
     conditions,
+    operationDraft,
+    operationCommand,
     reopen,
     contact: () => contact,
     contactToken,
@@ -451,6 +475,213 @@ function contactDraft(notes = 'Contact notes'): ContactDraft {
     },
   };
 }
+// Transport fixture only: native grant, immutable source and SQLite CAS tests
+// live in OperationWorkspacesTest and OperationDraftsTest.
+function operationDevice() {
+  const d = device();
+  type Entry = {
+    version: number;
+    values: Record<string, unknown> | null;
+    epoch: number;
+    status: PhoneRow['state'];
+    submission?: string;
+    sourceToken?: string;
+    restart?: string;
+    restartToken?: string;
+  };
+  const entries = new Map<string, Entry>();
+  const rows: PhoneRow[] = [];
+  const archives = new Map<
+    string,
+    Array<{
+      id: string;
+      version: number;
+      status: 'done';
+      values: Record<string, unknown>;
+    }>
+  >();
+  let currentVersion = 3;
+  let allowed = true;
+  let capability = true;
+  let lostReply = false;
+  let legacyHeld = false;
+  const get = (id: string, version: number) => {
+    if (!entries.has(id))
+      entries.set(id, { version, values: null, epoch: 0, status: 'draft' });
+    return entries.get(id)!;
+  };
+  const token = (id: string, entry: Entry) =>
+    `${id}:${entry.epoch}:${currentVersion}:${capability}`;
+  d.operationDraft.mockImplementation((command) => {
+    if (!allowed || command.operation !== 'milestone_progress')
+      throw Error('Current milestone access is needed.');
+    const id = String(command.id);
+    const version = Number(command.version);
+    const entry = get(id, version);
+    const response = () => ({
+      supported: true,
+      token: token(id, entry),
+      values: entry.values,
+      version: entry.version,
+      currentVersion,
+      status: entry.status,
+      canStartCurrent:
+        entry.status === 'done' &&
+        entry.version < currentVersion &&
+        version === currentVersion &&
+        capability &&
+        !legacyHeld,
+      conflict:
+        entry.version !== version ||
+        version !== currentVersion ||
+        !capability ||
+        legacyHeld,
+      message:
+        entry.status === 'draft' ? '' : 'Milestone update retained for review.',
+    });
+    if (command.action === 'read') return response();
+    if (command.action === 'history')
+      return {
+        ...response(),
+        values: null,
+        history: { items: archives.get(id) ?? [], next: null },
+      };
+    if (
+      command.action === 'submit' &&
+      entry.submission === command.submission &&
+      entry.sourceToken === command.token
+    )
+      return response();
+    if (
+      command.action === 'start' &&
+      entry.restart === command.restart &&
+      entry.restartToken === command.token
+    )
+      return response();
+    if (
+      command.token !== token(id, entry) ||
+      version !== currentVersion ||
+      !capability
+    )
+      throw Error('The milestone form changed.');
+    if (command.action === 'start') {
+      if (entry.status !== 'done')
+        throw Error('Only an acknowledged update can start a new draft.');
+      const history = archives.get(id) ?? [];
+      history.push({
+        id: 'history-' + history.length,
+        version: entry.version,
+        status: 'done',
+        values: structuredClone(entry.values!),
+      });
+      archives.set(id, history);
+      entry.version = version;
+      entry.status = 'draft';
+      delete entry.submission;
+      entry.restart = String(command.restart);
+      entry.restartToken = String(command.token);
+    } else if (entry.status !== 'draft' || entry.version !== version)
+      throw Error('This milestone update is held.');
+    if (command.action === 'save' || command.action === 'start') {
+      entry.values = structuredClone(command.values as Record<string, unknown>);
+      entry.epoch++;
+    } else if (command.action === 'submit') {
+      if (!entry.values) throw Error('Save this milestone form first.');
+      const form = entry.values.form as Record<string, unknown>;
+      entry.submission = String(command.submission);
+      entry.sourceToken = String(command.token);
+      entry.status = 'pending';
+      entry.epoch++;
+      rows.push({
+        key: entry.submission,
+        kind: 'operation',
+        state: 'pending',
+        label: 'Milestone progress',
+        input: {
+          action: 'milestone_progress',
+          input: {
+            id,
+            version,
+            status: form.status,
+            completion_percentage: form.completion_percentage,
+            ...(form.reason ? { reason: form.reason } : {}),
+          },
+        },
+      });
+      d.seed(rows);
+      if (lostReply) {
+        lostReply = false;
+        throw Error('Submission acknowledgement interrupted.');
+      }
+    }
+    return response();
+  });
+  d.operationCommand.mockImplementation((command) => {
+    const row = rows.find((item) => item.key === command.key)!;
+    const input = row.input.input as { id: string; version: number };
+    const entry = get(input.id, input.version);
+    const claim = 'claim-' + row.key;
+    if (command.action === 'claim') {
+      if (!allowed || row.state !== 'pending')
+        throw Error('Current milestone access is needed.');
+      if (!capability || currentVersion !== input.version) {
+        row.state = 'review';
+        entry.status = 'review';
+        d.seed(rows);
+        return { held: true };
+      }
+      row.state = 'sending';
+      entry.status = 'sending';
+      entry.epoch++;
+      d.seed(rows);
+      return { row: structuredClone(row), claim };
+    }
+    if (command.claim !== claim || row.state !== 'sending')
+      throw Error('Claim changed.');
+    const result = command.result as Record<string, unknown>;
+    const acknowledged =
+      result.ok === true &&
+      result.id === input.id &&
+      result.entity === 'project_milestones' &&
+      result.version === input.version + 1;
+    row.state = acknowledged ? 'done' : 'review';
+    entry.status = row.state;
+    entry.epoch++;
+    d.seed(rows);
+    return {
+      resolved: true,
+      acknowledged,
+      sourceId: input.id,
+      projectId: 'project',
+    };
+  });
+  return {
+    ...d,
+    entries,
+    archives,
+    revoke: () => {
+      allowed = false;
+    },
+    loseCapability: () => {
+      capability = false;
+    },
+    legacyHold: () => {
+      legacyHeld = true;
+    },
+    freshVersion: (version: number) => {
+      currentVersion = version;
+    },
+    loseSubmissionReply: () => {
+      lostReply = true;
+    },
+  };
+}
+function operationValues(reason = 'Awaiting inspection', progress = '33.25') {
+  return {
+    form: { status: 'in_progress', completion_percentage: progress, reason },
+  };
+}
+
 describe('encrypted Android editor queue', () => {
   it('binds direct draft writes to the generation read from native storage', async () => {
     const d = device();
@@ -1426,5 +1657,271 @@ describe('independent saved quotation sections', () => {
     expect(
       d.requests.some((request) => request.rows || request.conditionsCommand),
     ).toBe(false);
+  });
+});
+
+describe('independent milestone drafts', () => {
+  it('saves raw fields independently by target and rejects another mounted token without creating commands', async () => {
+    const d = operationDevice();
+    const first = await openOperationDraft('first', 3);
+    const stale = await openOperationDraft('first', 3);
+    const other = await openOperationDraft('other', 3);
+    await first.save(operationValues('First target', '33.'));
+    await other.save(operationValues('Other target', ''));
+    await expect(
+      stale.save(operationValues('Stale overwrite')),
+    ).rejects.toThrow('changed');
+    expect((await openOperationDraft('first', 3)).view.values).toEqual(
+      operationValues('First target', '33.'),
+    );
+    expect((await openOperationDraft('other', 3)).view.values).toEqual(
+      operationValues('Other target', ''),
+    );
+    expect(await phoneRows()).toEqual([]);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+  it('uses a stable submission UUID across an interrupted local acknowledgement and sends only through native claim', async () => {
+    const d = operationDevice();
+    const session = await openOperationDraft('first', 3);
+    await session.save(operationValues());
+    d.loseSubmissionReply();
+    await expect(session.submit()).rejects.toThrow('interrupted');
+    await session.submit();
+    expect(await phoneRows()).toHaveLength(1);
+    const submissions = d.requests
+      .map(
+        (request) =>
+          request.operationDraft as Record<string, unknown> | undefined,
+      )
+      .filter((value) => value?.action === 'submit');
+    expect(submissions[0]?.submission).toBe(submissions[1]?.submission);
+    expect(submissions[0]).not.toHaveProperty('input');
+    expect(d.post).not.toHaveBeenCalled();
+    d.post.mockImplementation(async (_path, request) => {
+      expect(d.operationCommand.mock.calls[0]?.[0].action).toBe('claim');
+      const sent = JSON.parse(String(request.body));
+      expect(sent).toEqual({
+        owner: 'account',
+        kind: 'operation',
+        input: {
+          action: 'milestone_progress',
+          input: {
+            id: 'first',
+            version: 3,
+            status: 'in_progress',
+            completion_percentage: '33.25',
+            reason: 'Awaiting inspection',
+          },
+        },
+      });
+      return Response.json({
+        ok: true,
+        id: 'first',
+        entity: 'project_milestones',
+        version: 4,
+      });
+    });
+    d.online();
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect((await phoneRows())[0]?.state).toBe('done');
+    expect((await phoneRows())[0]?.input).toEqual({
+      action: 'milestone_progress',
+      input: {
+        id: 'first',
+        version: 3,
+        status: 'in_progress',
+        completion_percentage: '33.25',
+        reason: 'Awaiting inspection',
+      },
+    });
+    expect(d.requests.some((request) => request.rows !== undefined)).toBe(
+      false,
+    );
+  });
+  it('retains a lost receipt for review and never retries or discards its operation', async () => {
+    const d = operationDevice();
+    const session = await openOperationDraft('first', 3);
+    await session.save(operationValues());
+    await session.submit();
+    d.post.mockRejectedValueOnce(Error('Lost reply'));
+    d.online();
+    await syncEditors();
+    await syncEditors();
+    const row = (await phoneRows())[0]!;
+    expect(row.state).toBe('review');
+    expect(d.post).toHaveBeenCalledTimes(1);
+    await expect(removeReviewed(row.key)).rejects.toThrow('remain saved');
+    const held = await openOperationDraft('first', 3);
+    expect(held.view.values).toEqual(operationValues());
+    await expect(held.submit()).rejects.toThrow('review');
+  });
+  it('requires a fresh reopen and explicit archive before repeating an acknowledged edit', async () => {
+    const d = operationDevice();
+    const session = await openOperationDraft('first', 3);
+    await session.save(operationValues());
+    await session.submit();
+    d.post.mockResolvedValueOnce(
+      Response.json({
+        ok: true,
+        id: 'first',
+        entity: 'project_milestones',
+        version: 4,
+      }),
+    );
+    d.online();
+    await syncEditors();
+    d.freshVersion(4);
+    const current = await openOperationDraft('first', 4);
+    expect(current.view.status).toBe('done');
+    expect(current.view.conflict).toBe(true);
+    await current.startCurrent(operationValues('Current server form', '40'));
+    expect(current.view).toMatchObject({
+      status: 'draft',
+      version: 4,
+      currentVersion: 4,
+      conflict: false,
+    });
+    expect((await current.history()).items[0]?.values).toEqual(
+      operationValues(),
+    );
+    await current.save(operationValues('Second edit', '45'));
+    await current.submit();
+    expect(await phoneRows()).toHaveLength(2);
+    expect((await phoneRows())[0]?.state).toBe('done');
+    expect((await phoneRows())[1]?.input).toMatchObject({
+      input: { version: 4, reason: 'Second edit' },
+    });
+  });
+  it('does not offer or send restart when an acknowledged draft has a legacy hold or no capability flag', async () => {
+    const d = operationDevice();
+    const session = await openOperationDraft('first', 3);
+    await session.save(operationValues());
+    await session.submit();
+    d.post.mockResolvedValueOnce(
+      Response.json({
+        ok: true,
+        id: 'first',
+        entity: 'project_milestones',
+        version: 4,
+      }),
+    );
+    d.online();
+    await syncEditors();
+    d.freshVersion(4);
+    d.legacyHold();
+    const held = await openOperationDraft('first', 4);
+    expect(held.view).toMatchObject({
+      status: 'done',
+      conflict: true,
+      currentVersion: 4,
+      canStartCurrent: false,
+    });
+    await expect(
+      held.startCurrent(operationValues('Replacement')),
+    ).rejects.toThrow('acknowledged');
+    expect(
+      d.requests.some(
+        (request) =>
+          (request.operationDraft as { action?: string } | undefined)
+            ?.action === 'start',
+      ),
+    ).toBe(false);
+    expect(held.view.values).toEqual(operationValues());
+    const older = device();
+    older.operationDraft.mockReturnValue({
+      supported: true,
+      token: 'older-token',
+      version: 3,
+      currentVersion: 4,
+      values: operationValues(),
+      status: 'done',
+      conflict: true,
+      message: '',
+    });
+    const missing = await openOperationDraft('first', 4);
+    expect(missing.view.canStartCurrent).toBe(false);
+    await expect(missing.startCurrent(operationValues())).rejects.toThrow(
+      'acknowledged',
+    );
+    expect(older.operationDraft).toHaveBeenCalledTimes(1);
+  });
+  it('blocks permission, generation and owner changes while preserving the prior draft', async () => {
+    const d = operationDevice();
+    const session = await openOperationDraft('first', 3);
+    await session.save(operationValues());
+    d.loseCapability();
+    await expect(session.save(operationValues('Overwrite'))).rejects.toThrow(
+      'changed',
+    );
+    expect((await openOperationDraft('first', 3)).view.values).toEqual(
+      operationValues(),
+    );
+    d.revoke();
+    await expect(openOperationDraft('first', 3)).rejects.toThrow('access');
+    const next = operationDevice();
+    const mounted = await openOperationDraft('first', 3);
+    next.changeBeforeWrite();
+    await expect(mounted.save(operationValues())).rejects.toThrow(
+      'Workspace changed',
+    );
+    vi.stubGlobal('document', {
+      querySelector: () => ({ dataset: { editorOwner: 'another-account' } }),
+    });
+    await expect(mounted.save(operationValues())).rejects.toThrow(
+      'account changed',
+    );
+    expect(next.post).not.toHaveBeenCalled();
+  });
+  it('exposes stale-version text for comparison without advancing its token or version', async () => {
+    const d = operationDevice();
+    const mounted = await openOperationDraft('first', 3);
+    await mounted.save(operationValues());
+    d.freshVersion(4);
+    const current = await openOperationDraft('first', 4);
+    expect(current.view).toMatchObject({
+      conflict: true,
+      version: 3,
+      currentVersion: 4,
+      values: operationValues(),
+    });
+    await expect(current.save(operationValues('Overwrite'))).rejects.toThrow(
+      'review',
+    );
+    await expect(current.startCurrent(operationValues())).rejects.toThrow(
+      'acknowledged',
+    );
+    await mounted.history();
+    await expect(
+      mounted.save(operationValues('Stale mounted')),
+    ).rejects.toThrow('changed');
+    expect(d.entries.get('first')?.values).toEqual(operationValues());
+  });
+  it('does not fall back to unrestricted rows on an older bridge or a missing dedicated claim', async () => {
+    const d = device();
+    await expect(openOperationDraft('first', 3)).rejects.toThrow(
+      'Update the Android app',
+    );
+    d.seed([
+      {
+        key: 'pending',
+        kind: 'operation',
+        state: 'pending',
+        label: 'Milestone',
+        input: {
+          action: 'milestone_progress',
+          input: { id: 'first', version: 3 },
+        },
+      },
+    ]);
+    d.online();
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+    expect(d.requests.some((request) => request.rows !== undefined)).toBe(
+      false,
+    );
+    await expect(
+      openOperationDraft('first', Number.MAX_SAFE_INTEGER),
+    ).rejects.toThrow('Reopen');
   });
 });

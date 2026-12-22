@@ -82,6 +82,49 @@ class ModuleRecordsTest {
             .getJSONObject("options").getJSONObject("props").getJSONArray("rows").length())
     }
 
+    @Test fun retainedMilestonesUpgradeOldMembershipIndexesOnceWithoutRewritingBodies() {
+        val module=OperationWorkspaces.ENTITY
+        val storage="editor:user:company:menu:module:$module"
+        val project="11111111-1111-4111-8111-111111111111"
+        val milestones=JSONArray((1..2).map {
+            JSONObject().put("id","22222222-2222-4222-8222-22222222222$it").put("project_id",project)
+                .put("version",it+1).put("status","in_progress").put("name","Milestone $it")
+        })
+        fun ordering(order:JSONArray)=JSONArray().put(JSONObject().put("path",JSONArray(listOf("props","records"))).put("order",order))
+        fun options(records:JSONArray)=JSONObject().put("module",module).put("props",JSONObject()
+            .put("entity",module).put("directoryComplete",true).put("actions",JSONObject().put("milestoneProgress",true)).put("records",records))
+        val original=JSONObject().put("mobileScope","user:company").put("version",version(20)).put("verified",100L).put("leaseMs",1000L)
+            .put("options",options(milestones)).put("batches",ordering(JSONArray(listOf(version(21),version(22)))))
+        val (envelope,bodies)=RecordStore.split(storage,original)
+        val groups=envelope.getJSONArray("groups")
+        val group=(0 until groups.length()).map {groups.getJSONObject(it)}.single {
+            it.getJSONArray("path").toString()==JSONArray(listOf("options","props","records")).toString()
+        }
+        val business=(0 until group.getJSONArray("order").length()).map {group.getJSONArray("order").getString(it)}.toSet()
+        val directory=group.getJSONArray("directory")
+        for(i in 0 until directory.length()) {
+            directory.getJSONObject(i).remove("version")
+            directory.getJSONObject(i).remove("status")
+        }
+        fun next(stamp:Int)=JSONObject().put("mobileScope","user:company").put("version",version(stamp)).put("options",options(JSONArray()))
+            .put("batches",ordering(JSONArray(listOf(0,1)))).put("changes",JSONObject()).put("removed",JSONArray())
+        var reads=0
+        val upgraded=requireNotNull(ModuleRecords.apply(storage,envelope,next(23)){if(it in business)reads++;bodies.getValue(it)})
+        assertEquals(2,reads)
+        assertTrue(upgraded.writes.keys.intersect(business).isEmpty())
+        assertTrue(upgraded.retained.containsAll(business))
+        val members=RecordStore.moduleHeader(upgraded.envelope,false){error("Typed membership must not read a body")}.getJSONArray("operationMembers")
+        assertEquals(2,members.length())
+        assertEquals(2,members.getJSONObject(0).getInt("version"))
+        assertEquals("in_progress",members.getJSONObject(1).getString("status"))
+        val available=bodies+upgraded.writes
+        val second=requireNotNull(ModuleRecords.apply(storage,upgraded.envelope,next(24)){
+            check(it !in business) {"A current index must reuse its sealed metadata"};available.getValue(it)
+        })
+        assertTrue(second.writes.keys.intersect(business).isEmpty())
+        assertTrue(second.retained.containsAll(business))
+    }
+
     @Test fun inlineLegacyAndOversizedRecordsKeepTheExistingMigrationPath() {
         assertNull(ModuleRecords.apply(id,document(100),delta(100)){error("No indexed read")})
         val original=document(100)

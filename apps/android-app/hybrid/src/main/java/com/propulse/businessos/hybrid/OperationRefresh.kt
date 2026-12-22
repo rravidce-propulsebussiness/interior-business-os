@@ -1,0 +1,45 @@
+package com.propulse.businessos.hybrid
+
+import android.content.Context
+import org.json.JSONObject
+import java.util.UUID
+
+/** Durable acknowledgements request fresh target/register/project snapshots.
+ * They never renew a lease and an older fetch cannot clear a newer hint. */
+internal object OperationRefresh {
+    private fun known(name:String)=name in setOf(OperationWorkspaces.ENTITY,"operations","projects") ||
+        OperationWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null
+    private fun checked(value:JSONObject):JSONObject {
+        require(value.length()<=10003)
+        for(name in value.keys())require(known(name) && NativeCallUiPolicy.validConnection(value.getString(name)))
+        return value
+    }
+    fun record(value:JSONObject,id:String,project:String,token:String):JSONObject {
+        require(NativeCallUiPolicy.validConnection(id) && NativeCallUiPolicy.validConnection(project) && NativeCallUiPolicy.validConnection(token))
+        val next=JSONObject(checked(value).toString())
+        for(name in listOf(OperationWorkspaces.ENTITY,OperationWorkspaces.PREFIX+id,"operations","projects",ProjectWorkspaces.PREFIX+project))next.put(name,token)
+        return checked(next)
+    }
+    fun token(value:JSONObject,module:String):String?=checked(value).optString(module).takeIf {known(module) && it.isNotEmpty()}
+    fun targets(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationWorkspaces::id).toList()
+    fun projects(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(ProjectWorkspaces::id).toList()
+    fun complete(value:JSONObject,module:String,expected:String):JSONObject {
+        val next=JSONObject(checked(value).toString())
+        if(known(module) && next.optString(module)==expected)next.remove(module)
+        return next
+    }
+    private fun current(c:Context,owner:String,base:String)=owner.length==73 && owner==ChatFiles.scope(c) && base==QuotationRuntime.key(c)
+    private fun key(base:String)="$base:operation-refresh"
+    @Synchronized fun changed(c:Context,owner:String,base:String,id:String,project:String) {
+        if(!current(c,owner,base))return
+        val next=record(LocalWork.read(c,key(base)),id,project,UUID.randomUUID().toString())
+        if(current(c,owner,base))LocalWork.save(c,key(base),next)
+    }
+    @Synchronized fun snapshot(c:Context,owner:String,base:String):JSONObject =
+        if(current(c,owner,base))checked(LocalWork.read(c,key(base))) else JSONObject()
+    @Synchronized fun acknowledge(c:Context,owner:String,base:String,module:String,expected:String?) {
+        if(expected==null || !current(c,owner,base))return
+        val prior=LocalWork.read(c,key(base));val next=complete(prior,module,expected)
+        if(next.length()!=prior.length() && current(c,owner,base))LocalWork.save(c,key(base),next)
+    }
+}

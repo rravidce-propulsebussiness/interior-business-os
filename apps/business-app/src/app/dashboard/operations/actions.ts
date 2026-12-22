@@ -7,12 +7,27 @@ import {
 import { safeFailure } from '@business-os/shared';
 import { operationsServices } from './service';
 import { parseOperationCommand } from '@business-os/core/operations-command';
+import { commitMilestoneProgress } from './milestone-command';
+export async function saveMilestoneProgress(value: unknown) {
+  const result = await commitMilestoneProgress(value);
+  if (result.ok) {
+    // A cache refresh failure after commit must not erase an exact receipt.
+    try {
+      revalidatePath('/dashboard', 'layout');
+    } catch {
+      /* Refresh on the next read. */
+    }
+  }
+  return result;
+}
 export async function operationCommand(
   value: unknown,
 ): Promise<{ message: string; id?: string; entity?: string }> {
   try {
-    const command = parseOperationCommand(value),
-      s = await operationsServices(command.definition.permission);
+    const command = parseOperationCommand(value);
+    if (command.action === 'milestone_progress')
+      return saveMilestoneProgress(value);
+    const s = await operationsServices(command.definition.permission);
     const result = await s.operations.command(value);
     revalidatePath('/dashboard', 'layout');
     return { message: 'Saved.', ...result };

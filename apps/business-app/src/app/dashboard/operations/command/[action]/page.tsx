@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { headers } from 'next/headers';
 
 import { notFound } from 'next/navigation';
@@ -7,10 +6,9 @@ import {
   operationSourceEntity,
 } from '@business-os/core/operations-command';
 import { operationsServices } from '../../service';
-import { OperationForm } from '../../command-form';
+import { OperationCommandView } from '../../command-view';
+import { loadMilestoneCommand } from '../../milestone-command-data';
 import { record, records, text } from '../../../execution/presentation';
-import { OperationsHeader } from '../../view-header';
-import { Panel, PremiumIcon } from '../../../premium-page';
 export default async function CommandPage({
   params,
   searchParams,
@@ -27,6 +25,28 @@ export default async function CommandPage({
     q = await searchParams,
     definition = operationDefinitions[action];
   if (!definition) notFound();
+  if (action === 'milestone_progress') {
+    if (
+      !q.id ||
+      Object.entries(q).some(
+        ([key, value]) =>
+          !['id', 'project'].includes(key) || typeof value !== 'string',
+      )
+    )
+      notFound();
+    const result = await loadMilestoneCommand(q.id, q.project, true);
+    if (!result) notFound();
+    const { access, initial, choices } = result.data;
+    return (
+      <OperationCommandView
+        action={access.action}
+        initial={initial}
+        choices={choices}
+        project={access.projectId}
+        access={access}
+      />
+    );
+  }
   const s = await operationsServices(definition.permission, true);
   let initial: Record<string, unknown> = {
     ...(q.project ? { project_id: q.project } : {}),
@@ -95,52 +115,11 @@ export default async function CommandPage({
     );
   }
   return (
-    <section className="bos-stack">
-      <OperationsHeader
-        project={project}
-        icon={
-          definition.fields.some((f) => f.key === 'id') ? 'settings' : 'plus'
-        }
-        title={definition.label}
-        description="Fields marked * are required."
-        actions={
-          <Link
-            className="bos-btn bos-btn-secondary"
-            href={`/dashboard/operations${project ? `?project=${project}` : ''}`}
-          >
-            <PremiumIcon name="back" size={16} />
-            Project execution
-          </Link>
-        }
-      />
-      {Array.isArray(initial.checklist) && (
-        <Panel
-          title="Checklist"
-          description="Items recorded on this checklist."
-        >
-          <ul className="bos-gates">
-            {records(initial.checklist).map((item) => (
-              <li key={text(item.key)}>
-                <span className="bos-icon-tile bos-icon-sm bos-tone-neutral">
-                  <PremiumIcon name="check" size={16} />
-                </span>
-                <strong>
-                  {text(item.key)}: {text(item.label)}
-                </strong>
-                {item.required ? (
-                  <span className="bos-pill bos-pill-warning">Required</span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      )}
-      <OperationForm
-        action={action}
-        initial={record(initial)}
-        choices={choices}
-        project={project}
-      />
-    </section>
+    <OperationCommandView
+      action={action}
+      initial={record(initial)}
+      choices={choices}
+      project={project}
+    />
   );
 }

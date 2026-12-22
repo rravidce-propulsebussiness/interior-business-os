@@ -59,6 +59,20 @@ export type QuotationDraftSession = {
   startCurrent: (values: Input) => Promise<void>;
   history: (cursor?: string) => Promise<QuotationDraftHistory>;
 };
+export type OperationDraftView = QuotationDraftView & {
+  canStartCurrent: boolean;
+};
+export type OperationDraftHistory = {
+  items: Array<{ id: string; version: number; status: 'done'; values: Input }>;
+  next: string | null;
+};
+export type OperationDraftSession = {
+  readonly view: OperationDraftView;
+  save: (values: Input) => Promise<void>;
+  submit: () => Promise<void>;
+  startCurrent: (values: Input) => Promise<void>;
+  history: (cursor?: string) => Promise<OperationDraftHistory>;
+};
 export type PhoneRow = {
   key: string;
   kind:
@@ -66,6 +80,7 @@ export type PhoneRow = {
     | 'quote'
     | 'sft'
     | QuotationCommandKind
+    | 'operation'
     | 'bill'
     | 'site'
     | 'cutlist'
@@ -124,6 +139,16 @@ type Store = {
   };
   conditionsCommand?: QuotationCommandReply;
   quotationCommand?: QuotationCommandReply;
+  operationDraft?: QuotationDraftView & {
+    supported: boolean;
+    token: string;
+    history?: OperationDraftHistory;
+    canStartCurrent?: boolean;
+  };
+  operationCommand?: Omit<QuotationCommandReply, 'revisionId'> & {
+    sourceId?: string;
+    projectId?: string;
+  };
   recoveryAvailable?: boolean;
   recovery?: {
     items?: RecoveryItem[];
@@ -173,7 +198,9 @@ type Exchange = (
     | { recovery: Input }
     | { quotationDraft: Input }
     | { conditionsCommand: Input }
-    | { quotationCommand: Input },
+    | { quotationCommand: Input }
+    | { operationDraft: Input }
+    | { operationCommand: Input },
 ) => Promise<Store & { data?: string; written?: boolean }>;
 function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
   const account = owner();
@@ -410,6 +437,168 @@ export async function openQuotationDraft(
   };
 }
 
+function operationDraftReply(result: Store) {
+  const value = result.operationDraft;
+  if (
+    value?.supported !== true ||
+    !value.token ||
+    !Number.isSafeInteger(value.version) ||
+    value.version <= 0 ||
+    !Number.isSafeInteger(value.currentVersion) ||
+    value.currentVersion <= 0 ||
+    typeof value.conflict !== 'boolean' ||
+    !['draft', 'pending', 'sending', 'review', 'done'].includes(value.status) ||
+    (value.values !== null &&
+      (typeof value.values !== 'object' || Array.isArray(value.values)))
+  )
+    throw Error(
+      'Update the Android app and reopen this milestone to use durable milestone drafts. Existing phone inputs are retained.',
+    );
+  return value;
+}
+export async function openOperationDraft(
+  id: string,
+  version: number,
+): Promise<OperationDraftSession> {
+  const account = owner();
+  if (
+    !id ||
+    !Number.isSafeInteger(version) ||
+    version <= 0 ||
+    version >= Number.MAX_SAFE_INTEGER
+  )
+    throw Error('Reopen the current milestone before editing this milestone.');
+  let current = operationDraftReply(
+    await transact((send) =>
+      send({
+        operationDraft: {
+          operation: 'milestone_progress',
+          action: 'read',
+          id,
+          version,
+        },
+      }),
+    ),
+  );
+  let submission: string | undefined;
+  let restart: string | undefined;
+  function check() {
+    if (!account || account !== owner())
+      throw Error('The account changed. Reopen the milestone before saving.');
+    if (current.conflict || current.status !== 'draft')
+      throw Error(
+        current.message ||
+          'This milestone is retained for review or awaits confirmation.',
+      );
+  }
+  return {
+    get view() {
+      return {
+        values: current.values,
+        version: current.version,
+        currentVersion: current.currentVersion,
+        conflict: current.conflict,
+        status: current.status,
+        message: current.message,
+        canStartCurrent: current.canStartCurrent === true,
+      };
+    },
+    save: (values) =>
+      transact(async (send) => {
+        check();
+        current = operationDraftReply(
+          await send({
+            operationDraft: {
+              action: 'save',
+              id,
+              version,
+              operation: 'milestone_progress',
+              token: current.token,
+              values,
+            },
+          }),
+        );
+      }),
+    submit: () =>
+      transact(async (send) => {
+        check();
+        submission ??= crypto.randomUUID();
+        current = operationDraftReply(
+          await send({
+            operationDraft: {
+              action: 'submit',
+              id,
+              version,
+              operation: 'milestone_progress',
+              token: current.token,
+              submission,
+            },
+          }),
+        );
+        if (current.status === 'draft')
+          throw Error(
+            'Submission unconfirmed. Reopen to check the saved copy.',
+          );
+        window.dispatchEvent(new Event('phone-editor-updated'));
+      }),
+    startCurrent: (values) =>
+      transact(async (send) => {
+        if (
+          !account ||
+          account !== owner() ||
+          current.status !== 'done' ||
+          current.canStartCurrent !== true ||
+          current.currentVersion !== version
+        )
+          throw Error(
+            'Refresh the milestone and review the acknowledged copy before starting a new draft.',
+          );
+        restart ??= crypto.randomUUID();
+        current = operationDraftReply(
+          await send({
+            operationDraft: {
+              action: 'start',
+              id,
+              version,
+              operation: 'milestone_progress',
+              token: current.token,
+              restart,
+              values,
+            },
+          }),
+        );
+        if (current.conflict || current.status !== 'draft')
+          throw Error(
+            'The new draft was not confirmed. Earlier inputs remain retained.',
+          );
+        submission = undefined;
+        window.dispatchEvent(new Event('phone-editor-updated'));
+      }),
+    history: (cursor = '') =>
+      transact(async (send) => {
+        if (!account || account !== owner())
+          throw Error('The account changed. Reopen the milestone.');
+        const result = operationDraftReply(
+          await send({
+            operationDraft: {
+              operation: 'milestone_progress',
+              action: 'history',
+              id,
+              version,
+              cursor,
+            },
+          }),
+        );
+        if (!result.history || !Array.isArray(result.history.items))
+          throw Error(
+            'Earlier milestone history could not be confirmed. Existing copies remain saved.',
+          );
+        // Inspection never renews the mounted form's write token.
+        return result.history;
+      }),
+  };
+}
+
 async function syncQuotation(account: string, item: PhoneRow) {
   const operation = item.key;
   // The conditions-only spelling remains compatible with earlier native apps.
@@ -477,6 +666,83 @@ async function syncQuotation(account: string, item: PhoneRow) {
   );
   if (reply[field]?.resolved !== true)
     throw Error('Quotation acknowledgement was not saved. Reopen to review.');
+  window.dispatchEvent(new Event('phone-editor-updated'));
+}
+function milestoneTarget(row: PhoneRow): string | undefined {
+  const command =
+    row.kind === 'operation'
+      ? row.input
+      : row.kind === 'record' && row.input.section === 'operations'
+        ? (row.input.values as Input | undefined)
+        : undefined;
+  if (
+    !command ||
+    !['milestone_progress', 'save_project_milestones'].includes(
+      String(command.action),
+    )
+  )
+    return;
+  const input = command.input as Input | undefined;
+  return typeof input?.id === 'string' ? input.id : undefined;
+}
+async function syncOperation(account: string, item: PhoneRow) {
+  const key = item.key;
+  const ticket = (
+    await transact((send) =>
+      send({ operationCommand: { action: 'claim', key } }),
+    )
+  ).operationCommand;
+  if (ticket?.held) {
+    window.dispatchEvent(new Event('phone-editor-updated'));
+    return;
+  }
+  if (
+    !ticket?.claim ||
+    ticket.row?.kind !== 'operation' ||
+    ticket.row.state !== 'sending' ||
+    ticket.row.key !== key ||
+    ticket.row.input.action !== 'milestone_progress' ||
+    !milestoneTarget(ticket.row) ||
+    milestoneTarget(ticket.row) !== milestoneTarget(item)
+  )
+    throw Error(
+      'Milestone submission claim was not confirmed. Reopen to review.',
+    );
+  let result: Input = {};
+  if (account !== owner()) return;
+  if (!phoneOffline()) {
+    try {
+      const response = await fetch('/api/mobile/editor', {
+        method: 'POST',
+        cache: 'no-store',
+        redirect: 'error',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Business-Editor': '1',
+        },
+        body: JSON.stringify({
+          owner: account,
+          kind: 'operation',
+          input: ticket.row.input,
+        }),
+        signal: AbortSignal.timeout(90000),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (body && typeof body === 'object' && !Array.isArray(body))
+        result = body as Input;
+      if (!response.ok) result = { ...result, ok: false };
+    } catch {
+      /* A persisted claim remains held after an uncertain response. */
+    }
+  }
+  if (account !== owner()) return;
+  const reply = await transact((send) =>
+    send({
+      operationCommand: { action: 'resolve', key, claim: ticket.claim, result },
+    }),
+  );
+  if (reply.operationCommand?.resolved !== true)
+    throw Error('Milestone acknowledgement was not saved. Reopen to review.');
   window.dispatchEvent(new Event('phone-editor-updated'));
 }
 const contactEditors = new Set<() => Promise<() => void>>();
@@ -857,7 +1123,13 @@ export async function storeBoq(input: Input) {
 export async function removeReviewed(key: string) {
   if (running) throw Error('Wait for the current sync to finish.');
   await access((rows) => {
-    if (rows.some((row) => row.key === key && isQuotationCommand(row.kind)))
+    if (
+      rows.some(
+        (row) =>
+          row.key === key &&
+          (isQuotationCommand(row.kind) || row.kind === 'operation'),
+      )
+    )
       throw Error(
         'Submitted section inputs remain saved for review. Check the current quotation before another submission.',
       );
@@ -881,6 +1153,16 @@ export async function syncEditors() {
         (row) =>
           row.state === 'pending' &&
           !row.recovery &&
+          !(
+            row.kind === 'operation' &&
+            list.some(
+              (other) =>
+                other.key !== row.key &&
+                other.state !== 'done' &&
+                milestoneTarget(other) !== undefined &&
+                milestoneTarget(other) === milestoneTarget(row),
+            )
+          ) &&
           !list.some(
             (other) =>
               (other.state === 'review' || other.state === 'sending') &&
@@ -899,6 +1181,10 @@ export async function syncEditors() {
       if (!item) break;
       if (isQuotationCommand(item.kind)) {
         await syncQuotation(account, item);
+        continue;
+      }
+      if (item.kind === 'operation') {
+        await syncOperation(account, item);
         continue;
       }
       // Persist the claim before transmitting. A lost response must never

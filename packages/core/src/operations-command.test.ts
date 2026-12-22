@@ -36,6 +36,25 @@ describe('operational command boundaries', () => {
         }),
       ).toThrow();
   });
+  it('requires a positive exact command version without applying quantity limits to versions', () => {
+    const milestone = {
+      action: 'milestone_progress',
+      input: {
+        id,
+        version: 1000001,
+        status: 'in_progress',
+        completion_percentage: '25.125000',
+      },
+    };
+    expect(parseOperationCommand(milestone).input.version).toBe(1000001);
+    for (const version of [0, -1, 1.5, '1', Number.MAX_SAFE_INTEGER])
+      expect(() =>
+        parseOperationCommand({
+          ...milestone,
+          input: { ...milestone.input, version },
+        }),
+      ).toThrow();
+  });
   it('validates every nested approval item and bounds batch sizes', () => {
     const command = {
       action: 'request_approve',

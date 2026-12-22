@@ -1,6 +1,7 @@
 package com.propulse.businessos.hybrid
 
 import android.app.Application
+import android.net.Uri
 import android.util.AtomicFile
 import java.io.File
 import java.util.UUID
@@ -74,6 +75,25 @@ class QuotationDraftsTest {
         assertThrows(IllegalArgumentException::class.java) {QuotationDrafts.save(storage,"terms",3,updated,grant(),termsNextToken,values("Stale mounted text"))}
         assertNotEquals(token(blank),QuotationDrafts.token(QuotationDrafts.key(owner,"c".repeat(64),id),"terms",3,blank,grant()))
         assertNotEquals(token(blank),QuotationDrafts.token(QuotationDrafts.key("$root:${owner.substringAfter(':')}",menu,id),"terms",3,blank,grant()))
+    }
+    @Test fun hiddenStudioFlushKeepsPinnedSectionButCannotReadSubmitOrRestartFromAnotherPage() {
+        val data=saved();val mounted=token(data)
+        for(page in listOf(Uri.parse("/dashboard"),Uri.parse("/dashboard/quotations/$root/studio"),Uri.parse("/dashboard/quotations"))) {
+            assertTrue(QuotationDrafts.route(page,id,"save"))
+            for(action in listOf("read","submit","start","history","unknown"))assertFalse(QuotationDrafts.route(page,id,action))
+            val next=QuotationDrafts.save(storage,"terms",3,data,grant(),mounted,values("Last typed terms"))
+            assertEquals("Last typed terms",next.getJSONObject("sections").getJSONObject("terms").getJSONObject("values").getJSONObject("form").getString("inclusions"))
+            assertFalse(next.getJSONObject("sections").getJSONObject("terms").has("submission"));assertFalse(next.has("verified"))
+        }
+        assertFalse(QuotationDrafts.route(Uri.parse("/login"),id,"save"))
+        assertThrows(IllegalArgumentException::class.java) {QuotationDrafts.save(storage,"terms",3,data,grant(),"wrong-token",values())}
+        assertThrows(IllegalArgumentException::class.java) {QuotationDrafts.save(storage,"terms",4,data,grant(4),mounted,values())}
+        assertThrows(IllegalArgumentException::class.java) {QuotationDrafts.save(storage,"terms",3,data,grant(discount=false),mounted,values())}
+        assertThrows(IllegalArgumentException::class.java) {QuotationDrafts.save(QuotationDrafts.key(owner,"b".repeat(64),id),"terms",3,data,grant(),mounted,values())}
+        val differentSource=QuotationDrafts.document(owner,menu,root,JSONObject())
+        assertThrows(IllegalArgumentException::class.java) {QuotationDrafts.save(QuotationDrafts.key(owner,menu,root),"terms",3,differentSource,grant(),mounted,values())}
+        assertThrows(IllegalArgumentException::class.java) {QuotationDrafts.document(owner,menu,root,data)}
+        assertEquals(values().toString(),data.getJSONObject("sections").getJSONObject("terms").getJSONObject("values").toString())
     }
 
     @Test fun currentMembershipAndExactEditingCapabilityAreRequiredBeforeWrites() {

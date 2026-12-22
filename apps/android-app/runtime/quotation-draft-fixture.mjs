@@ -9,6 +9,7 @@ export function quotationDraftFixture({ store, entries, address, generation }) {
   const submissions = [];
   const restarts = [];
   const rejected = [];
+  const traffic = [];
   const sources = new Map();
   const key = (id, section) => id + ':' + section;
   const version = (id) => entries[address(id)].props.revisionVersion;
@@ -42,6 +43,7 @@ export function quotationDraftFixture({ store, entries, address, generation }) {
     submissions,
     restarts,
     rejected,
+    traffic,
     key,
     confirm(operation, receipt) {
       const row = store.rows.find((item) => item.key === operation);
@@ -55,10 +57,20 @@ export function quotationDraftFixture({ store, entries, address, generation }) {
       source.epoch++;
       store.version++;
     },
-    handle(request) {
+    handle(request, pageUrl) {
       const command = request.quotationDraft;
       assert.equal(request.generation, generation);
       const { action, id, section } = command;
+      traffic.push({ action, id, section, url: pageUrl });
+      const page = new URL(pageUrl);
+      const expected = new URL(address(id));
+      if (
+        page.origin !== expected.origin ||
+        !entries[page.origin + page.pathname]
+      )
+        return reject(command, 'Current workspace access is required.');
+      if (action !== 'save' && page.pathname !== expected.pathname)
+        return reject(command, 'Open this exact quotation before continuing.');
       assert.ok(
         ['terms', 'payments', 'custom-pricing', 'interior'].includes(section),
       );
@@ -85,6 +97,7 @@ export function quotationDraftFixture({ store, entries, address, generation }) {
           ok: true,
           quotationDraft: {
             ...reply(id, section, value),
+            values: null,
             history: {
               items: structuredClone(items),
               next:

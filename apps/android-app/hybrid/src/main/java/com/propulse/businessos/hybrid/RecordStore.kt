@@ -97,6 +97,18 @@ internal object RecordStore {
             header.put("leadAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
         if(QuotationWorkspaces.id(header.optString("module"))!=null)
             header.put("quotationAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
+        if(OperationWorkspaces.id(header.optString("module"))!=null)
+            header.put("operationAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
+        if(header.optString("module")==OperationWorkspaces.ENTITY) {
+            val props=data.optJSONObject("options")?.optJSONObject("props")
+            header.put("directoryComplete",props?.opt("directoryComplete")==true).put("actions",props?.optJSONObject("actions"))
+            val groups=envelope.optJSONArray("groups")?:JSONArray()
+            val directory=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+                val path=it.getJSONArray("path")
+                path.length()==3 && path.getString(0)=="options" && path.getString(1)=="props" && path.getString(2)=="records"
+            }?.optJSONArray("directory")?:props?.optJSONArray("records")
+            if(directory!=null)runCatching {OperationWorkspaces.inventory(directory)}.getOrNull()?.let {header.put("operationMembers",it)}
+        }
         if(header.optString("module")=="quotations") {
             header.put("directoryComplete",data.optJSONObject("options")?.optJSONObject("props")?.optBoolean("directoryComplete")==true)
             val groups=envelope.optJSONArray("groups")?:JSONArray()

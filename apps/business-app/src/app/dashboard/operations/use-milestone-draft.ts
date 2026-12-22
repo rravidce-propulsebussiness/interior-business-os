@@ -1,0 +1,394 @@
+'use client';
+
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { hasPhone, phoneOffline, openOperationDraft } from '../phone-editor';
+import type { MilestoneCommandAccess } from './milestone-command-types';
+import {
+  decodeMilestoneDraft,
+  milestoneDraftForm,
+  milestoneDraftScope,
+  type MilestoneDraftForm,
+} from './milestone-draft-form';
+
+type Session = Awaited<ReturnType<typeof openOperationDraft>>;
+type Binding = {
+  scope: string;
+  version: number;
+  session: Session;
+  current: MilestoneDraftForm;
+  acknowledged: string | null;
+  restoring: string | null;
+  blocked: boolean;
+  failed: boolean;
+  submitting: boolean;
+  message: string;
+  serial: Promise<void>;
+};
+
+/** A mounted milestone form retains one native token and one source version. */
+export function useMilestoneDraft({
+  enabled,
+  access,
+  initial,
+  form,
+  restore,
+}: {
+  enabled: boolean;
+  access?: MilestoneCommandAccess | undefined;
+  initial: Record<string, unknown>;
+  form: MilestoneDraftForm;
+  restore: (form: MilestoneDraftForm) => void;
+}) {
+  const local = enabled && hasPhone() && phoneOffline();
+  const scope = milestoneDraftScope(access, initial);
+  const id = access?.sourceId ?? '';
+  const version = access?.sourceVersion ?? 0;
+  const editable = scope !== null && access?.permissions.submit === true;
+  const [originalScope] = useState(scope);
+  const currentScope = useRef(scope);
+  const seed = useRef(milestoneDraftForm(initial));
+  const binding = useRef<Binding | null>(null);
+  const epoch = useRef(0);
+  const live = useRef(false);
+  const latest = useRef({ form, editable, restore });
+  const [state, setState] = useState({
+    ready: false,
+    blocked: false,
+    canStartCurrent: false,
+    message: '',
+  });
+  const formKey = JSON.stringify(form);
+  useLayoutEffect(() => {
+    currentScope.current = scope;
+    latest.current = { form, editable, restore };
+    if (binding.current?.scope === scope) binding.current.current = form;
+  });
+
+  const fail = useCallback((entry: Binding | null, error: unknown) => {
+    const message =
+      error instanceof Error
+        ? error.message
+        : 'The saved milestone needs review. Your values remain on this phone.';
+    if (entry) {
+      entry.blocked = true;
+      entry.failed = true;
+      entry.message = message;
+    }
+    if (!live.current || (entry && entry !== binding.current)) return;
+    setState({ ready: true, blocked: true, canStartCurrent: false, message });
+  }, []);
+
+  const save = useCallback((entry: Binding): Promise<void> => {
+    const form = entry.current;
+    const key = JSON.stringify(form);
+    const write = entry.serial.then(async () => {
+      if (
+        entry.scope !== currentScope.current ||
+        entry.blocked ||
+        !latest.current.editable
+      )
+        throw Error('This milestone form needs review before it can change.');
+      if (entry.acknowledged === key) return;
+      try {
+        await entry.session.save({ form });
+        const view = entry.session.view;
+        if (
+          view.conflict ||
+          view.version !== entry.version ||
+          view.status !== 'draft'
+        )
+          throw Error(
+            view.message ||
+              'This milestone form needs review before editing or submitting.',
+          );
+        entry.acknowledged = key;
+        entry.message = 'Unfinished changes saved on this phone.';
+        if (live.current && entry === binding.current && !entry.submitting)
+          setState({
+            ready: true,
+            blocked: false,
+            canStartCurrent: false,
+            message: entry.message,
+          });
+      } catch (error) {
+        entry.blocked = true;
+        throw error;
+      }
+    });
+    entry.serial = write.catch(() => {});
+    return write;
+  }, []);
+
+  useEffect(() => {
+    const currentEpoch = ++epoch.current;
+    const initialKey = JSON.stringify(latest.current.form);
+    const previous = binding.current;
+    live.current = true;
+    if (!local)
+      return () => {
+        live.current = false;
+      };
+    if (!scope || scope !== originalScope) {
+      fail(
+        previous,
+        Error(
+          !scope
+            ? 'Current milestone access is required. Reopen this form after refreshing access; your saved values will not be submitted.'
+            : 'The milestone version or access changed. Reopen this form to review its saved values before editing.',
+        ),
+      );
+      return () => {
+        live.current = false;
+      };
+    }
+    if (previous?.scope === scope) {
+      // Activity restores effects on the same component. Never reacquire a
+      // token or replace unacknowledged text after a stale-session failure.
+      setState({
+        ready: true,
+        blocked: previous.blocked || previous.submitting,
+        canStartCurrent:
+          !previous.failed &&
+          !previous.submitting &&
+          previous.session.view.canStartCurrent === true &&
+          previous.session.view.status === 'done' &&
+          previous.session.view.currentVersion === version &&
+          latest.current.editable,
+        message: previous.message,
+      });
+      return () => {
+        live.current = false;
+      };
+    }
+    let alive = true;
+    setState({
+      ready: false,
+      blocked: false,
+      canStartCurrent: false,
+      message: '',
+    });
+    void openOperationDraft(id, version)
+      .then((session) => {
+        if (!alive || currentEpoch !== epoch.current) return;
+        const view = session.view;
+        const restored = view.values
+          ? decodeMilestoneDraft(view.values.form)
+          : null;
+        if (JSON.stringify(latest.current.form) !== initialKey)
+          throw Error(
+            'The form changed while saved values were opening. Reopen it to review both copies.',
+          );
+        const current = restored ?? latest.current.form;
+        const key = JSON.stringify(current);
+        const blocked =
+          view.conflict ||
+          view.version !== version ||
+          view.status !== 'draft' ||
+          !latest.current.editable;
+        const message =
+          view.message ||
+          (blocked
+            ? 'This saved milestone needs review before editing or submitting.'
+            : restored
+              ? 'Restored unfinished changes from this phone.'
+              : '');
+        const entry: Binding = {
+          scope,
+          version,
+          session,
+          current,
+          acknowledged: restored ? key : null,
+          restoring: restored ? key : null,
+          blocked,
+          failed: false,
+          submitting: false,
+          message,
+          serial: Promise.resolve(),
+        };
+        binding.current = entry;
+        if (restored) latest.current.restore(restored);
+        setState({
+          ready: true,
+          blocked,
+          canStartCurrent:
+            view.canStartCurrent === true &&
+            view.status === 'done' &&
+            view.currentVersion === version &&
+            latest.current.editable,
+          message,
+        });
+      })
+      .catch((error) => {
+        if (alive && currentEpoch === epoch.current) fail(null, error);
+      });
+    return () => {
+      alive = false;
+      live.current = false;
+    };
+  }, [id, version, scope, originalScope, local, fail]);
+
+  useEffect(() => {
+    const entry = binding.current;
+    if (
+      !local ||
+      !entry ||
+      !state.ready ||
+      state.blocked ||
+      entry.blocked ||
+      entry.submitting ||
+      !editable
+    )
+      return;
+    if (entry.restoring !== null) {
+      if (entry.restoring !== formKey) return;
+      entry.restoring = null;
+    }
+    // Opening a pristine form is a read. Only changed raw values are autosaved.
+    if (
+      entry.acknowledged === formKey ||
+      (entry.acknowledged === null && formKey === JSON.stringify(seed.current))
+    )
+      return;
+    let written = false;
+    const flush = () => {
+      if (written || entry.blocked || entry.submitting) return;
+      written = true;
+      void save(entry).catch((error) => fail(entry, error));
+    };
+    const hide = () => {
+      if (document.hidden) flush();
+    };
+    const timer = window.setTimeout(flush, 200);
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      window.clearTimeout(timer);
+      flush();
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', hide);
+    };
+  }, [formKey, local, editable, state.ready, state.blocked, fail, save]);
+
+  const submit = async (): Promise<string> => {
+    const entry = binding.current;
+    if (
+      !local ||
+      !entry ||
+      entry.blocked ||
+      entry.submitting ||
+      !editable ||
+      !state.ready
+    )
+      return (
+        state.message ||
+        'Wait for the saved milestone to open before submitting.'
+      );
+    entry.submitting = true;
+    try {
+      await save(entry);
+      await entry.session.submit();
+      entry.blocked = true;
+      const view = entry.session.view;
+      entry.message =
+        view.conflict || view.status === 'review'
+          ? view.message ||
+            'This milestone is retained for review before another submission.'
+          : 'Saved on phone. Pending sync and server approval.';
+      if (live.current && entry === binding.current)
+        setState({
+          ready: true,
+          blocked: true,
+          canStartCurrent: false,
+          message: entry.message,
+        });
+      return entry.message;
+    } catch (error) {
+      fail(entry, error);
+      return error instanceof Error
+        ? error.message
+        : 'Save was not confirmed. Review this milestone before trying again.';
+    }
+  };
+
+  const startCurrent = async (): Promise<void> => {
+    const entry = binding.current;
+    if (
+      !local ||
+      !entry ||
+      !editable ||
+      entry.failed ||
+      entry.submitting ||
+      originalScope !== scope ||
+      entry.scope !== scope ||
+      entry.version !== version ||
+      entry.session.view.canStartCurrent !== true ||
+      entry.session.view.status !== 'done' ||
+      entry.session.view.currentVersion !== version
+    )
+      throw Error(
+        'Only a confirmed update can start again from the current milestone.',
+      );
+    entry.submitting = true;
+    setState({
+      ready: false,
+      blocked: true,
+      canStartCurrent: false,
+      message: 'Starting from the current milestone…',
+    });
+    try {
+      await entry.serial;
+      await entry.session.startCurrent({ form: seed.current });
+      const view = entry.session.view;
+      if (view.conflict || view.status !== 'draft' || view.version !== version)
+        throw Error(
+          view.message ||
+            'The current milestone was not confirmed. Reopen it for review.',
+        );
+      const key = JSON.stringify(seed.current);
+      entry.current = seed.current;
+      entry.acknowledged = key;
+      entry.restoring = key;
+      entry.submitting = false;
+      entry.blocked = false;
+      entry.message =
+        'Started a new unfinished update from the current milestone.';
+      latest.current.restore(seed.current);
+      if (live.current)
+        setState({
+          ready: true,
+          blocked: false,
+          canStartCurrent: false,
+          message: entry.message,
+        });
+    } catch (error) {
+      entry.submitting = false;
+      fail(entry, error);
+      throw error;
+    }
+  };
+
+  const history = async (cursor = '') => {
+    const entry = binding.current;
+    if (!local || !entry)
+      throw Error('Open the saved milestone before reviewing earlier copies.');
+    return entry.session.history(cursor);
+  };
+
+  return {
+    local,
+    ready: !local || state.ready,
+    blocked: local && (state.blocked || !editable || scope !== originalScope),
+    message: local ? state.message : '',
+    submit,
+    canStartCurrent:
+      local && editable && scope === originalScope && state.canStartCurrent,
+    startCurrent,
+    history,
+  };
+}

@@ -16,6 +16,7 @@ const mock = vi.hoisted(() => ({
   quotations: vi.fn(),
   quotationDirectory: vi.fn(),
   quotationDetail: vi.fn(),
+  operationDetail: vi.fn(),
 }));
 vi.mock('@business-os/auth/server', () => ({
   activeOrganization: mock.auth,
@@ -56,6 +57,9 @@ vi.mock('../app/dashboard/crm/leads/mobile-lead-workspace', () => ({
 }));
 vi.mock('../app/dashboard/quotations/mobile-quotation-workspace', () => ({
   loadQuotationWorkspace: mock.quotationDetail,
+}));
+vi.mock('../app/dashboard/operations/mobile-operation-workspace', () => ({
+  loadOperationWorkspace: mock.operationDetail,
 }));
 vi.mock('../app/dashboard/execution/boq/workspace-data', () => ({
   loadBoq: vi.fn(),
@@ -108,6 +112,40 @@ describe('APK module data', () => {
     mock.nav.mockReturnValue([]);
     expect((await request('leads')).status).toBe(403);
     expect(mock.lead).not.toHaveBeenCalled();
+  });
+  it('authorizes one exact milestone form module independently of the register', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const module = 'operation-workspaces:milestone_progress:' + id;
+    mock.nav.mockReturnValue([{ href: '/dashboard/projects' }]);
+    const props = {
+      access: { action: 'milestone_progress', sourceId: id },
+      details: [],
+    };
+    mock.operationDetail.mockResolvedValue(props);
+    const response = await request(module);
+    expect(response.status).toBe(200);
+    expect((await response.json()).options).toMatchObject({ module, props });
+    expect(mock.operationDetail).toHaveBeenCalledExactlyOnceWith(
+      'user',
+      'org',
+      'milestone_progress',
+      id,
+    );
+    mock.operationDetail.mockResolvedValue(null);
+    expect((await request(module)).status).toBe(403);
+    mock.operationDetail.mockClear();
+    for (const invalid of [
+      'operation-workspaces',
+      'operation-workspaces:task_progress:' + id,
+      module + '&module=' + module,
+      module + '&project=' + id,
+      module + '&version=one&version=two',
+    ])
+      expect((await request(invalid)).status).toBe(400);
+    expect(mock.operationDetail).not.toHaveBeenCalled();
+    mock.nav.mockReturnValue([]);
+    expect((await request(module)).status).toBe(403);
+    expect(mock.operationDetail).not.toHaveBeenCalled();
   });
   it('rechecks current membership after loading before granting or renewing a module', async () => {
     const first = await (await request('leads')).json();
