@@ -23,6 +23,10 @@ class ModuleRuntimeTest {
         assertFalse(ChatAccess.matches("$user:$org",key+"x"))
     }
     @Test fun exactLocalRoutes() {
+        assertEquals("marketplace",route("/marketplace"))
+        assertEquals("packages",route("/quotations/packages"))
+        assertNull(route("/marketplace/orders"))
+        assertNull(route("/quotations/packages?edit=1"))
         assertEquals("dashboard",route(""))
         assertEquals("expenses",route("/finance?tab=expenses"))
         assertEquals("cutlist",route("/execution/cutlist/new"))

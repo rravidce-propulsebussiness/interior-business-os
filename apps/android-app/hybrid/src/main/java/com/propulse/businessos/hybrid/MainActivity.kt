@@ -879,7 +879,7 @@ class MainActivity : ComponentActivity() {
         if(!trusted(page)||!dashboard(page)||!updates.supported)return
         web.evaluateJavascript("window.__businessUpdate?.("+
             JSONObject.quote(updates.currentVersion)+","+
-            JSONObject.quote(updates.latestVersion.orEmpty())+","+updates.inProgress+")",null)
+            JSONObject.quote(updates.latestVersion.orEmpty())+","+updates.inProgress+","+JSONObject.quote(updates.stage)+")",null)
     }
     private fun publishSyncState(){
         val page=Uri.parse(web.url.orEmpty())

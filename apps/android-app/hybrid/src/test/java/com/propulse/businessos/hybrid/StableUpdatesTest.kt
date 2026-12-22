@@ -13,6 +13,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
 class StableUpdatesTest {
+    @Test fun progressCountsOnlyBytesWritten() {
+        val progress = mutableListOf<Int>()
+        val bytes = ByteArray(131072)
+        val output = ByteArrayOutputStream()
+        StableRelease.copy(bytes.inputStream(), output, bytes.size.toLong()) {
+            assertEquals(output.size() * 100 / bytes.size, it)
+            progress.add(it)
+        }
+        assertEquals(listOf(50, 100), progress)
+    }
+
     private val id = "com.propulse.businessos.stable"
     private val cert = "78893c1ebaef7438800b9b685bdb7227ab079bab4c93561190afaf282fb88378"
     private fun manifest() = JSONObject()

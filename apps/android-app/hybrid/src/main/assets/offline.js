@@ -37,6 +37,7 @@
     // Before the native handshake, never let navigator.onLine release an outbox.
     validated = false;
     let updateVersion = '',
+      updateStage = '',
       availableVersion = '',
       updating = false;
     const paintUpdates = (root, path) => {
@@ -54,11 +55,13 @@
           'display:block;margin:12px;padding:12px 18px;border:1px solid #88352b;background:#88352b;color:white;border-radius:12px;font-weight:600';
         root.prepend(button);
       }
-      const label = updating
-        ? 'Checking / downloading update…'
-        : availableVersion
-          ? 'Update available · ' + availableVersion
-          : 'App updates · ' + updateVersion;
+      const label = [
+        'App updates · ' + updateVersion,
+        availableVersion && 'Update available · ' + availableVersion,
+        updateStage || (updating ? 'Checking / downloading update…' : ''),
+      ]
+        .filter(Boolean)
+        .join(' · ');
       if (button.textContent !== label) button.textContent = label;
       button.disabled = updating;
       button.onclick = () => settings.postMessage('updates');
@@ -101,7 +104,8 @@
       if (button.textContent !== label) button.textContent = label;
       button.onclick = () => settings.postMessage(action);
     };
-    window.__businessUpdate = (current, latest, busy) => {
+    window.__businessUpdate = (current, latest, busy, stage) => {
+      updateStage = typeof stage === 'string' ? stage : '';
       updateVersion = typeof current === 'string' ? current : '';
       availableVersion = typeof latest === 'string' ? latest : '';
       updating = busy === true;

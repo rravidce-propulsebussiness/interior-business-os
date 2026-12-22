@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { PackageLibrary } from '@dash/quotations/packages/package-library';
+import { CatalogView } from '@dash/marketplace/catalog-view';
 import { QuotationDirectory } from '@dash/quotations/directory';
 import '@dash/quotations/studio.css';
 import '@dash/../globals.css';
@@ -47,13 +50,47 @@ const initial = JSON.parse(document.getElementById('options').textContent);
 window.__businessRefreshRoute = () =>
   window.dispatchEvent(new Event('business-inbox-refresh'));
 if (initial.module !== 'whatsapp') window.businessPhoneOffline = () => true;
+function LocalMarketplace({ catalog }) {
+  const [filter, setFilter] = useState({ industry: '', q: '' });
+  const products = catalog.products.filter(
+    (item) =>
+      (!filter.industry || item.industryId === filter.industry) &&
+      (!filter.q ||
+        [item.name, item.category, item.sku, item.seller].some((field) =>
+          field?.toLowerCase().includes(filter.q),
+        )),
+  );
+  return (
+    <CatalogView
+      {...catalog}
+      products={products}
+      onSearch={(event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        setFilter({
+          industry: String(form.get('industry') || ''),
+          q: String(form.get('q') || '')
+            .trim()
+            .toLowerCase(),
+        });
+      }}
+    />
+  );
+}
 function Screen({ data: { module: name, props: p, verified }, path }) {
   switch (name) {
+    case 'marketplace':
+      return <LocalMarketplace catalog={p} />;
+    case 'packages':
     case 'quotations':
       return (
         <div className="qs-layout qs-unified-workspace">
           <main className="qs-main" id="main-content" tabIndex={-1}>
-            <QuotationDirectory {...p} />
+            {name === 'packages' ? (
+              <PackageLibrary {...p} canManage={false} />
+            ) : (
+              <QuotationDirectory {...p} />
+            )}
           </main>
         </div>
       );
@@ -204,22 +241,42 @@ const bridge = window.BusinessModules;
 if (bridge && initial.module !== 'whatsapp') {
   history.scrollRestoration = 'manual';
   let waiting;
-  function navigate(url, pop) {
+  function navigate(url, pop, replace = false) {
     clearTimeout(waiting?.timer);
     const fallback = () => {
       waiting = null;
       if (pop) location.reload();
+      else if (replace) location.replace(url);
       else location.assign(url);
     };
-    waiting = { url, pop, fallback, timer: setTimeout(fallback, 3000) };
+    waiting = {
+      url,
+      pop,
+      replace,
+      fallback,
+      timer: setTimeout(fallback, 3000),
+    };
     bridge.postMessage(url);
   }
+  window.addEventListener('business-route', (event) => {
+    const url = new URL(event.detail.url, location.href);
+    if (
+      url.origin !== location.origin ||
+      url.hash ||
+      !/^\/dashboard(?:\/|$)/.test(url.pathname) ||
+      url.pathname.startsWith('/dashboard/whatsapp')
+    )
+      return;
+    event.preventDefault();
+    navigate(url.href, false, event.detail.replace);
+  });
   bridge.onmessage = (event) => {
     const { url, options } = JSON.parse(event.data);
     if (url !== waiting?.url) return;
     clearTimeout(waiting.timer);
     if (!options) return waiting.fallback();
-    if (!waiting.pop) history.pushState({}, '', url);
+    if (!waiting.pop)
+      history[waiting.replace ? 'replaceState' : 'pushState']({}, '', url);
     waiting = null;
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     render(url, options);

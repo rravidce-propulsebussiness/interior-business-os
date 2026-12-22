@@ -8,6 +8,8 @@ import org.json.JSONObject
 /** Validation builds only. Pages are shared React components, never cached HTML. */
 internal object ModuleRuntime {
     private val routes = mapOf(
+        "/dashboard/marketplace" to "marketplace",
+        "/dashboard/quotations/packages" to "packages",
         "/dashboard/quotations" to "quotations",
         "/dashboard" to "dashboard", "/dashboard/crm/leads" to "leads",
         "/dashboard/projects" to "projects", "/dashboard/execution/boq" to "boq",

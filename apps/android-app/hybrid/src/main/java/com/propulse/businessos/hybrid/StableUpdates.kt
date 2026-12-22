@@ -87,9 +87,10 @@ internal data class StableRelease(val code: Long, val size: Long, val hash: Stri
             url.userInfo == null && url.host in setOf("github.com", "release-assets.githubusercontent.com",
                 "objects.githubusercontent.com")
 
-        fun copy(input: InputStream, output: OutputStream?, limit: Long): String {
+        fun copy(input: InputStream, output: OutputStream?, limit: Long, progress: (Int) -> Unit = {}): String {
             val digest = MessageDigest.getInstance("SHA-256")
             var total = 0L
+            var previous = -1
             val buffer = ByteArray(65536)
             while (true) {
                 val read = input.read(buffer)
@@ -98,6 +99,13 @@ internal data class StableRelease(val code: Long, val size: Long, val hash: Stri
                 require(total <= limit)
                 output?.write(buffer, 0, read)
                 digest.update(buffer, 0, read)
+                if (limit > 0 && output != null) {
+                    val percent = (total * 100 / limit).toInt()
+                    if (previous != percent) {
+                        previous = percent
+                        progress(percent)
+                    }
+                }
             }
             return digest.digest().updateHex()
         }
@@ -127,6 +135,14 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
     val label get() = "Check for updates · " + currentVersion
     var latestVersion: String? = null
         private set
+    var stage = ""
+        private set
+
+    private fun publish(value: String) = activity.runOnUiThread {
+        stage = value
+        if (available()) onStateChanged()
+    }
+
     val inProgress get() = busy
     private var busy = false
     private var lastAttempt = 0L
@@ -202,7 +218,9 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
             if (existing == null) {
                 dir.listFiles()?.filter { it != apk && it.isFile && it.extension=="apk" }
                     ?.forEach { it.delete() }
-                val digest = apk.outputStream().use { fetch(release.asset, it, release.size) }
+                val digest = apk.outputStream().use { fetch(release.asset, it, release.size) { percent ->
+                    publish("Downloading $percent%")
+                } }
                 require(digest == release.hash)
             } else {
                 val digest = apk.inputStream().use {
@@ -210,6 +228,7 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
                 }
                 require(digest == release.hash)
             }
+            publish("Verifying APK…")
             require(apk.length() == release.size)
             @Suppress("DEPRECATION")
             val info = requireNotNull(manager.getPackageArchiveInfo(apk.path, flags))
@@ -217,6 +236,7 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
             require(release.accepts(info.packageName, info.currentSigner(), debug,
                 PackageInfoCompat.getLongVersionCode(info), info.versionName,
                 PackageInfoCompat.getLongVersionCode(installed)))
+            publish("APK verified")
             apk
         } catch (failure: Exception) {
             apk.delete()
@@ -226,6 +246,7 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
 
     private fun runTask(report: Boolean, block: suspend () -> Unit) {
         if (busy) return
+        stage = "Checking…"
         busy = true
         onStateChanged()
         scope.launch {
@@ -234,8 +255,10 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
+                stage = "Update check failed"
                 if (report && available()) notice("Could not verify the update. Your app is unchanged. Try again later.")
             } finally {
+                if (stage == "Checking…") stage = ""
                 busy = false
                 onStateChanged()
             }
@@ -274,7 +297,7 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
         prepare(release, file, true)
     }
 
-    private fun fetch(start: String, output: OutputStream, limit: Long): String {
+    private fun fetch(start: String, output: OutputStream, limit: Long, progress: (Int) -> Unit = {}): String {
         var url = URL(start)
         repeat(6) {
             require(if(start==NATIVE_FEED) url.toString()==NATIVE_FEED else StableRelease.allowed(url))
@@ -292,7 +315,7 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
                     301, 302, 303, 307, 308 -> url = URL(url, requireNotNull(request.getHeaderField("Location")))
                     200 -> {
                         require(request.contentLengthLong <= limit)
-                        return request.inputStream.use { StableRelease.copy(it, output, limit) }
+                        return request.inputStream.use { StableRelease.copy(it, output, limit, progress) }
                     }
                     else -> error("Release unavailable")
                 }

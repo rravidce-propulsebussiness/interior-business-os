@@ -1,10 +1,23 @@
 export default function Link(props) {
   return <a {...props} />;
 }
+function route(url, replace) {
+  if (
+    window.dispatchEvent(
+      new CustomEvent('business-route', {
+        cancelable: true,
+        detail: { url, replace },
+      }),
+    )
+  ) {
+    if (replace) location.replace(url);
+    else location.assign(url);
+  }
+}
 export function useRouter() {
   return {
-    replace: (url) => location.replace(url),
-    push: (url) => location.assign(url),
+    replace: (url) => route(url, true),
+    push: (url) => route(url, false),
     refresh: () => {
       throw Error('Server navigation unavailable');
     },

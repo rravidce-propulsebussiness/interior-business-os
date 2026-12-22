@@ -20,6 +20,8 @@ import { loadFinanceOverview } from '../../../dashboard/finance/workspace-data';
 import { loadReportOverview } from '../../../dashboard/reports/workspace-data';
 
 const routes = {
+  packages: '/dashboard/quotations/packages',
+  marketplace: '/dashboard/marketplace',
   quotations: '/dashboard/quotations',
   dashboard: '/dashboard',
   leads: '/dashboard/crm/leads',
@@ -133,6 +135,26 @@ async function load(request: Request, inventory: string[] | null) {
       );
     };
     switch (name) {
+      case 'packages': {
+        const { loadPackageLibrary } =
+          await import('../../../dashboard/quotations/packages/workspace-data');
+        const data = await loadPackageLibrary();
+        if (data.org !== organizationId || data.userId !== userId)
+          return deny(403);
+        return serialize({ ...data.props, canManage: false });
+      }
+      case 'marketplace': {
+        const { loadMarketplace } =
+          await import('../../../dashboard/marketplace/workspace-data');
+        const data = await loadMarketplace({});
+        if (
+          !data ||
+          data.organizationId !== organizationId ||
+          data.userId !== userId
+        )
+          return deny(403);
+        return serialize({ ...data, canOrder: false });
+      }
       case 'quotations': {
         const { organization, props } = await loadQuotations(requestData);
         return serialize(
