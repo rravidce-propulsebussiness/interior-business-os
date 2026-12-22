@@ -121,7 +121,8 @@ class EditJob:JobService(){
         current=params
         Edits.network.execute {
             val retry=runCatching { Edits.drain(this){current===params} }.getOrDefault(true)
-            if(current===params)jobFinished(params,retry)
+            val documents=runCatching { DocumentSync.drain(this){current===params} }.getOrDefault(true)
+            if(current===params)jobFinished(params,retry || documents)
         }
         return true
     }

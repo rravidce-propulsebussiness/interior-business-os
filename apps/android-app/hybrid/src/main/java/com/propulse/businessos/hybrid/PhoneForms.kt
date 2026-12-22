@@ -59,6 +59,22 @@ internal object PhoneForms {
             val snapshot=LocalWork.read(c,"snapshot")
             require(snapshot.getString("scope")==scope)
             val kind=request.getString("kind")
+            if(kind=="phone_leads"){
+                require(page.encodedPath==LeadAlerts.PATH && request.optString("owner")==scope)
+                require(snapshot.getJSONObject("offlineCommands").optString("cmd_create_lead")=="Leads")
+                val items=org.json.JSONArray()
+                val queue=Edits.read(c)
+                for(key in queue.keys()){
+                    val entry=queue.getJSONObject(key)
+                    val body=entry.getJSONObject("body")
+                    if(body.optString("scope")!=scope || body.optString("kind")!="cmd_create_lead")continue
+                    val input=JSONObject(body.getJSONObject("fields").getString("payload"))
+                    items.put(JSONObject().put("id",body.optString("id")).put("name",input.optString("name").take(200))
+                        .put("phone",input.optString("phone").take(50)).put("location",input.optString("location").take(250))
+                        .put("review",entry.has("error")))
+                }
+                return reply.put("items",items)
+            }
             val id=request.getString("record")
             require(uuid.matches(id))
             val path=page.encodedPath.orEmpty().trimEnd('/')
@@ -81,7 +97,9 @@ internal object PhoneForms {
                 if(kind=="leads"||kind=="projects")require(path==form.routes.first()+"/"+id)
                 val rows=snapshot.getJSONObject("records").getJSONArray(form.section)
                 val row=(0 until rows.length()).mapNotNull { rows.getJSONObject(it).optJSONObject("edit") }
-                    .first { it.optString("kind")==kind && it.optString("id")==id && it.optString("section")==form.section }
+                    .firstOrNull { it.optString("kind")==kind && it.optString("id")==id && it.optString("section")==form.section && it.optInt("version")==version }
+                    ?: (if(kind=="leads")SavedWebsite.leadEdit(c,scope,id) else null)
+                    ?: return reply.put("reason","stale")
                 if(row.getInt("version")!=version)return reply.put("reason","stale")
                 val values=row.getJSONObject("fields")
                 require(patch.length()>0)

@@ -2109,3 +2109,27 @@
   background: #ffe9dc;
   color: #b03f08 !important;
 }
+
+.phone-lead-list {
+  margin: 12px;
+  padding: 12px 16px;
+  border: 1px solid #d3e1dd;
+  border-radius: 12px;
+  color: #16372f;
+  background: #f6fbfa;
+  overflow-wrap: anywhere;
+}
+.phone-lead-list summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.phone-lead-list > div {
+  display: grid;
+  gap: 3px;
+  padding: 10px 0 4px;
+  margin-top: 8px;
+  border-top: 1px solid #d3e1dd;
+}
+.phone-lead-list small {
+  color: #45625a;
+}

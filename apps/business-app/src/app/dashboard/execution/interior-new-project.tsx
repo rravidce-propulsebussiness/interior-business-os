@@ -48,6 +48,16 @@ export function InteriorNewProject({
         const config = rows.find(
           (r) => r.kind === 'defaults' && r.state === 'draft',
         );
+        if (!id && !initialChoice && phoneOffline()) {
+          const source = new URL(location.href).searchParams.get('source');
+          const selected = choices.find((c) => c.id === source);
+          if (selected) {
+            setChoice(selected.id);
+            setName(selected.projectName || '');
+            setCustomer(selected.customerName || selected.leadName || '');
+            setAddress(selected.address || '');
+          }
+        }
         if (config && phoneOffline())
           setWorkshop(config.input as CutlistBuildOptions);
         if (!id) return;
@@ -69,7 +79,7 @@ export function InteriorNewProject({
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [choices, initialChoice]);
   if (local)
     return (
       <InteriorCutlistWorkspace

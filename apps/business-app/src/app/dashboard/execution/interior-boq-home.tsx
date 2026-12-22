@@ -49,6 +49,12 @@ export function InteriorBoqHome({
 }) {
   return (
     <main className="erp-page interior-boq-home">
+      <span
+        hidden
+        data-phone-records={projects
+          .map((p) => p.id + ':' + p.version)
+          .join(',')}
+      />
       <section
         className="interior-boq-home-hero"
         aria-labelledby="interior-boq-title"

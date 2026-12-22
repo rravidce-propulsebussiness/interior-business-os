@@ -663,6 +663,11 @@ export async function processMetaLead(input: {
     lead_name?: string;
     company_name?: string;
   };
+  if (result.status === 'imported') {
+    await import('./lead-refresh')
+      .then((m) => m.refreshLeadDevices(form.organization_id))
+      .catch(() => {});
+  }
   if (result.status !== 'imported' || !input.notify)
     return { status: result.status };
 

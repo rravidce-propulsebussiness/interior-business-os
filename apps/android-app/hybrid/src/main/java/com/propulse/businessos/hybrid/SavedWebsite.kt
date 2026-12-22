@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
 /** The renderer always uses the real HTTPS address. Store only authenticated
  * dashboard HTML and immutable Next assets, never redirects or mutation responses. */
 internal object SavedWebsite {
+    private val leadChecks=Executors.newSingleThreadExecutor()
     private val pages=Executors.newSingleThreadExecutor()
     private val assets=Executors.newFixedThreadPool(3)
     private val pending=ConcurrentHashMap.newKeySet<String>()
@@ -128,6 +129,7 @@ internal object SavedWebsite {
         try {
         val now=android.os.SystemClock.elapsedRealtime()
         if(LocalWork.exists(c,k)&&now-(last[k]?:-300000L)<120000L)return
+        last.remove(k)
         val session=LocalWork.session(c)
         val result=try { get(c,u,true,agent) } catch(e:NativeCallApi.Failure){
             if(e.status in listOf(301,302,303,307,308,401,403,404,410))LocalWork.forget(c,k)
@@ -162,6 +164,28 @@ internal object SavedWebsite {
         }
         } finally { pending.remove("save:$k") }
     }
+    fun expired(c:Context,scope:String,u:Uri)=LocalWork.olderThan(c,saved(c,scope,u),86400000L)
+    fun forgetPage(c:Context,scope:String,menu:String,path:String) {
+        if(active(c,scope))LocalWork.forget(c,"website:$scope:$menu:$path")
+    }
+    fun libraryPage(c:Context,scope:String,u:Uri,agent:String,refresh:Boolean,html:Boolean):String? = runCatching {
+        val k=saved(c,scope,u)
+        if(!active(c,scope)||!page(c,u))return null
+        if(refresh || !LocalWork.exists(c,k) || LocalWork.olderThan(c,k,120000L)){
+            if(refresh && !html)last.remove(k)
+            // A primary-page worker may already be preparing this exact page.
+            for(attempt in 1..120){
+                if(!pending.contains("save:$k"))break
+                if(!active(c,scope)||!connected(c))return null
+                Thread.sleep(100)
+            }
+            snapshot(c,u,scope,agent,false,false)
+            if(!last.containsKey(k) || LocalWork.olderThan(c,k,120000L))return null
+        }
+        if(k!=saved(c,scope,u)||!active(c,scope))return null
+        if(html)read(c,k)?.data?.bufferedReader()?.use { it.readText() }
+        else if(LocalWork.exists(c,k)) "saved" else null
+    }.getOrNull()
     fun coverage(c:Context,scope:String):String {
         val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
         val roots=prefs.getStringSet("sync-roots:$scope",emptySet()).orEmpty()
@@ -171,7 +195,9 @@ internal object SavedWebsite {
         val open=pending.count { it.startsWith("warm:website:$scope:") }
         val details=if(open>0)" $open page downloads pending." else ""
         val waiting=if(missing.isEmpty())"" else "\nStill needed · "+missing.take(5).joinToString { it.substringAfterLast('/').replace('_',' ') }
-        return "${roots.size-missing.size} of ${roots.size} main pages saved.$details Chats and files download separately.$waiting"
+        val menu=prefs.getString("menu",null)
+        val progress=prefs.getString("library-count:$scope:$menu","Preparing record views…")
+        return "${roots.size-missing.size} of ${roots.size} main pages saved.$details\n$progress Chats and files download separately.$waiting"
     }
     private val editorRoots=listOf("/dashboard","/dashboard/quotations","/dashboard/quotations/new","/dashboard/execution/boq")
     @Synchronized private fun editorReady(c:Context,scope:String,u:Uri,html:String){
@@ -280,7 +306,10 @@ internal object SavedWebsite {
             }
             if(href=="/dashboard/quotations")add("$href?status=shared",dirty||force)
             if(href=="/dashboard/execution/boq")add("$href/new",dirty||force)
-            if(href=="/dashboard/crm/leads")add("$href?view=board",dirty||force)
+            if(href=="/dashboard/crm/leads"){
+                add("$href?view=board",dirty||force)
+                add("$href/new",dirty||force)
+            }
             for(j in 0 until children.length()){
                 val child=children.getJSONObject(j).getString("href")
                 add(child,dirty||force)
@@ -325,10 +354,12 @@ internal object SavedWebsite {
                 LocalWork.save(c,"website-state:$scope",state)
             }
         }
+        if (paths.containsKey(LeadAlerts.PATH)) leadChecks.execute { runCatching { LeadAlerts.check(c,false) } }
         add("/dashboard",changed||force)
         prefs.edit().putStringSet("sync-roots:$scope",paths.keys.filter { OfflineRoutes.isPrimary(it) }.toSet()).apply()
         for((path,refresh) in paths.entries.sortedBy { OfflineRoutes.priority(it.key) })
             if(path!=key(u))warm(c,Uri.parse(origin+path),scope,agent,refresh)
+        OfflineLibrary.start(c,scope,LocalWork.digest(menu.toString()),paths.keys.toSet(),agent,force||changed)
         val currentKey=saved(c,scope,u)
         val before=rendered[currentKey]
         if(force||changed)last.remove(currentKey)
@@ -455,6 +486,18 @@ internal object SavedWebsite {
         }
         return null
     }
+    // Older leads are outside the workspace summary. Reconstruct only the
+    // fields authorized by the exact saved editor, never by caller metadata.
+    fun leadEdit(c:Context,scope:String,id:String):JSONObject?=runCatching {
+        if(!active(c,scope)||!NativeCallUiPolicy.validConnection(id))return null
+        val uri=Uri.parse(c.getString(R.string.business_os_origin)+LeadAlerts.PATH+"/"+id)
+        val k=saved(c,scope,uri)
+        val html=read(c,k)?.data?.bufferedReader()?.use { it.readText() }?:return null
+        val encoded=Regex("""data-phone-lead="([^"]{1,100000})"""").find(html)?.groupValues?.get(1)?:return null
+        val edit=JSONObject(Uri.decode(encoded))
+        if(edit.getString("id")!=id || !active(c,scope)||k!=saved(c,scope,uri))return null
+        edit.put("kind","leads").put("section","Leads")
+    }.getOrNull()
     fun hasPage(c:Context,u:Uri):Boolean = runCatching {
         val scope=ChatFiles.scope(c)
         if(!active(c,scope))return false

@@ -21,9 +21,21 @@ const payload = z
   })
   .strict();
 
+// Registering a device grants no access to messages. Each delivery is
+// independently checked by the WhatsApp recipient RPC or the CRM read policy.
+async function deviceContext() {
+  try {
+    return await whatsappContext();
+  } catch (error) {
+    const { crmServices } = await import('../../../../dashboard/crm/service');
+    const s = await crmServices('lead.view').catch(() => null);
+    if (!s) throw error;
+    return { organizationId: s.org, client: s.client };
+  }
+}
 export async function GET() {
   try {
-    await whatsappContext();
+    await deviceContext();
     return Response.json(
       { configured: Boolean(androidPushCredentials()) },
       { headers: privateHeaders },
@@ -55,7 +67,7 @@ export async function POST(request: Request) {
         { message: 'Invalid device registration.' },
         { status: 400, headers: privateHeaders },
       );
-    const { organizationId, client } = await whatsappContext();
+    const { organizationId, client } = await deviceContext();
     const { data, error } = await client.auth.getUser();
     if (error || !data.user)
       return Response.json(
