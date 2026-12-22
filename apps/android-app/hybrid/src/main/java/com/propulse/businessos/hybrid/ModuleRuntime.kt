@@ -38,6 +38,20 @@ internal object ModuleRuntime {
             if ("page" in names && (uri.getQueryParameter("page")?.toIntOrNull() ?: 0) !in 1..20) return null
             return entity
         }
+        if (path=="/dashboard/customers" && uri.encodedQuery==null) return "projects"
+        if (path.startsWith("/dashboard/customers/") && uri.encodedQuery==null &&
+            NativeCallUiPolicy.validConnection(path.removePrefix("/dashboard/customers/"))) return "projects"
+        if (path=="/dashboard/crm/leads" && uri.encodedQuery in setOf("view=board","view=list")) return "leads"
+        if (path=="/dashboard/quotations" && uri.encodedQuery=="status=shared") return "shared"
+        if (path=="/dashboard/finance" && uri.encodedQuery=="tab=gst") return "gst"
+        if (path=="/dashboard/finance" && uri.getQueryParameter("tab")=="payments") {
+            val names=uri.queryParameterNames
+            if (names.any { it !in setOf("tab","contract_id","payment_page") || uri.getQueryParameters(it).size!=1 }) return null
+            val contract=uri.getQueryParameter("contract_id").orEmpty()
+            if (contract.isNotEmpty() && !NativeCallUiPolicy.validConnection(contract)) return null
+            if ("payment_page" in names && (uri.getQueryParameter("payment_page")?.toIntOrNull() ?: 0) !in 1..20) return null
+            return "payments"
+        }
         if (path=="/dashboard/projects" && uri.encodedQuery!=null) {
             if (uri.queryParameterNames!=setOf("customer") || uri.getQueryParameters("customer").size!=1) return null
             return if (NativeCallUiPolicy.validConnection(uri.getQueryParameter("customer").orEmpty())) "projects" else null
@@ -87,6 +101,23 @@ internal object ModuleRuntime {
             .put("page",page).put("rows",org.json.JSONArray(matches.drop(offset).take(25))))
     }
 
+    fun receiptPage(ledger:JSONObject,uri:Uri):Boolean {
+        if(module(uri)!="payments") return false
+        val selected=uri.getQueryParameter("contract_id").orEmpty()
+        val contracts=ledger.getJSONArray("contracts")
+        if(selected.isNotEmpty() && (0 until contracts.length()).none { contracts.getJSONObject(it).optString("id")==selected })return false
+        val page=uri.getQueryParameter("payment_page")?.toIntOrNull() ?: 1
+        val payments=ledger.getJSONArray("payments")
+        val rows=(0 until payments.length()).map { payments.getJSONObject(it) }
+        if(selected.isNotEmpty() && rows.any { !it.has("contract_id") })return false
+        val filtered=rows.filter { selected.isEmpty() || it.optString("contract_id")==selected }
+        val offset=(page-1)*25
+        if(page>1 && offset>=filtered.size)return false
+        ledger.put("payments",org.json.JSONArray(filtered.drop(offset).take(25)))
+            .put("selected",selected).put("safePage",page).put("total",filtered.size)
+        return true
+    }
+
     fun filterProjects(props:JSONObject,customer:String):Boolean {
         val list=props.getJSONArray("projects")
         val matches=(0 until list.length()).map { list.getJSONObject(it) }.filter { it.optString("customerId")==customer }
@@ -113,7 +144,8 @@ internal object ModuleRuntime {
             val children = item.optJSONArray("children") ?: continue
             for (j in 0 until children.length()) routes[children.getJSONObject(j).optString("href")]?.let { allowed.add(it) }
         }
-        if ("finance" in allowed) allowed.add("expenses")
+        if ("finance" in allowed) allowed.addAll(listOf("expenses","payments","gst"))
+        if ("quotations" in allowed) allowed.add("shared")
         if ("projects" in allowed) allowed.addAll(registers)
         for (name in allowed) {
             if (!current()) return
@@ -155,8 +187,13 @@ internal object ModuleRuntime {
         val options = data.optJSONObject("options") ?: return null
         if (options.optString("module")!=name) return null
         if (name in registers) options.put("props",registerPage(options.getJSONObject("props"),uri) ?: return null)
-        if (name=="projects" && uri.getQueryParameter("customer")!=null &&
-            !filterProjects(options.getJSONObject("props"),uri.getQueryParameter("customer").orEmpty())) return null
+        if (name=="projects") {
+            val customer=if(uri.pathSegments.getOrNull(1)=="customers")uri.pathSegments.getOrNull(2) else uri.getQueryParameter("customer")
+            if(customer!=null && !filterProjects(options.getJSONObject("props"),customer)) return null
+        }
+        if(name=="leads" && uri.getQueryParameter("view")!=null)
+            options.getJSONObject("props").getJSONObject("params").put("view",uri.getQueryParameter("view"))
+        if(name=="payments" && !receiptPage(options.getJSONObject("props").getJSONObject("ledger"),uri)) return null
         if (name=="whatsapp") {
             val lines=options.getJSONObject("props").getJSONArray("connections")
             val requested=uri.getQueryParameter("connectionId")

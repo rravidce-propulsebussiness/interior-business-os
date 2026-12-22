@@ -31,6 +31,7 @@ const visible = new Set([
 // incorrectly turn missing pages into deletions during reconciliation.
 export async function collectRegister(
   read: (page: number) => Promise<{ rows: Row[]; page: number; total: number }>,
+  fields: ReadonlySet<string> = visible,
 ) {
   const records: Row[] = [];
   const seen = new Set<string>();
@@ -53,7 +54,7 @@ export async function collectRegister(
         Object.fromEntries(
           Object.entries(row).filter(
             ([key, value]) =>
-              visible.has(key) &&
+              fields.has(key) &&
               (typeof value === 'number' || typeof value === 'string'),
           ),
         ),

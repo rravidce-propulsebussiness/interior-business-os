@@ -23,6 +23,7 @@ import { InteriorNewProject } from '@dash/execution/interior-new-project';
 import { InteriorProjectEditor } from '@dash/execution/interior-project-editor';
 import { InteriorCutlistSettings } from '@dash/execution/interior-cutlist-settings';
 import { SettingsHome } from '@dash/settings/settings-home';
+import { ReceiptView } from '@dash/finance/receipt-view';
 import { FinanceOverview } from '@dash/finance/overview';
 import { ReportOverview } from '@dash/reports/overview';
 import { WhatsAppHub } from '@dash/whatsapp/hub';
@@ -102,6 +103,7 @@ function Screen({ data: { module: name, props: p, verified }, path }) {
     case 'marketplace':
       return <LocalMarketplace catalog={p} />;
     case 'packages':
+    case 'shared':
     case 'quotations':
       return (
         <div className="qs-layout qs-unified-workspace">
@@ -175,6 +177,18 @@ function Screen({ data: { module: name, props: p, verified }, path }) {
           <SettingsHome {...p} />
         </main>
       );
+    case 'payments':
+      return (
+        <FinanceOverview
+          {...p}
+          payments={
+            <div className="fw-payment-workspace">
+              <ReceiptView {...p.ledger} />
+            </div>
+          }
+        />
+      );
+    case 'gst':
     case 'finance':
     case 'expenses':
       return <FinanceOverview {...p} />;
@@ -328,5 +342,20 @@ if (bridge && initial.module !== 'whatsapp') {
     },
     true,
   );
+  window.addEventListener('submit', (event) => {
+    const form = event.target;
+    if (
+      event.defaultPrevented ||
+      !form.matches('form.fw-payment-filter') ||
+      form.method !== 'get'
+    )
+      return;
+    const url = new URL(form.action);
+    if (url.origin !== location.origin || url.pathname !== '/dashboard/finance')
+      return;
+    event.preventDefault();
+    url.search = new URLSearchParams(new FormData(form)).toString();
+    navigate(url.href, false);
+  });
   window.addEventListener('popstate', () => navigate(location.href, true));
 }

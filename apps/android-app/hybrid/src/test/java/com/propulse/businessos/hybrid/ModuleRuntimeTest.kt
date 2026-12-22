@@ -76,8 +76,26 @@ class ModuleRuntimeTest {
         assertNull(ModuleRuntime.registerPage(props,Uri.parse(base.replace("project_inspections","project_tasks"))))
     }
 
+    @Test fun localReceiptsRequireAuthorizedContractAndPage() {
+        val id="11111111-1111-4111-8111-111111111111"
+        val base="https://example.org/dashboard/finance?tab=payments"
+        assertEquals("payments",route("/finance?tab=payments"))
+        assertEquals("gst",route("/finance?tab=gst"))
+        assertEquals("shared",route("/quotations?status=shared"))
+        assertEquals("leads",route("/crm/leads?view=board"))
+        assertEquals("projects",route("/customers/$id"))
+        assertNull(route("/customers/$id?edit=1"))
+        val ledger=org.json.JSONObject().put("contracts",JSONArray().put(org.json.JSONObject().put("id",id)))
+            .put("payments",JSONArray().put(org.json.JSONObject().put("contract_id",id))
+                .put(org.json.JSONObject().put("contract_id","other")))
+        assertFalse(ModuleRuntime.receiptPage(ledger,Uri.parse("$base&contract_id=${id.replace('1','2')}")))
+        assertFalse(ModuleRuntime.receiptPage(ledger,Uri.parse("$base&payment_page=2")))
+        assertTrue(ModuleRuntime.receiptPage(ledger,Uri.parse("$base&contract_id=$id")))
+        assertEquals(1,ledger.getInt("total"))
+    }
+
     @Test fun neverSubstituteAnotherView() {
-        for (path in listOf("/finance?tab=payments","/finance?tab=expenses&q=x","/crm/leads?page=2","/whatsapp?connectionId=1","/execution/cutlist/a/labels","/%73ettings","/projects/id","/settings?tab=team"))
+        for (path in listOf("/finance?tab=payments&payment_page=0","/finance?tab=expenses&q=x","/crm/leads?page=2","/whatsapp?connectionId=1","/execution/cutlist/a/labels","/%73ettings","/projects/id","/settings?tab=team"))
             assertNull(path,route(path))
     }
 }

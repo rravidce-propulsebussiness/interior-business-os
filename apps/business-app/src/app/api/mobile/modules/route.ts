@@ -37,6 +37,9 @@ const routes = {
   cutlist: '/dashboard/execution/interior',
   settings: '/dashboard/settings',
   finance: '/dashboard/finance',
+  payments: '/dashboard/finance',
+  gst: '/dashboard/finance',
+  shared: '/dashboard/quotations',
   expenses: '/dashboard/finance',
   reports: '/dashboard/reports',
   whatsapp: '/dashboard/whatsapp',
@@ -201,8 +204,13 @@ async function load(request: Request, inventory: string[] | null) {
           return deny(403);
         return serialize({ ...data, canOrder: false });
       }
+      case 'shared':
       case 'quotations': {
-        const { organization, props } = await loadQuotations(requestData);
+        const { organization, props } = await loadQuotations(
+          name === 'shared'
+            ? { searchParams: Promise.resolve({ status: 'shared' }) }
+            : requestData,
+        );
         return serialize(
           { organization, props },
           {
@@ -233,12 +241,43 @@ async function load(request: Request, inventory: string[] | null) {
         return serialize(await interiorWorkspaceData());
       }
       case 'finance':
+      case 'gst':
+      case 'payments':
       case 'expenses': {
-        const tab = name === 'expenses' ? 'expenses' : 'invoices';
+        const tab = name === 'finance' ? 'invoices' : name;
         const data = await loadFinanceOverview({
           searchParams: Promise.resolve({ tab }),
         });
-        return data.props?.tab === tab ? serialize(data.props) : deny(403);
+        if (
+          !data.props ||
+          data.orgId !== organizationId ||
+          data.props.tab !== tab
+        )
+          return deny(403);
+        if (tab === 'payments') {
+          if (!data.props.canPayments) return deny(403);
+          const { loadReceipts } =
+            await import('../../../dashboard/finance/receipt-data');
+          const ledger = await loadReceipts(userId, organizationId);
+          if (!ledger) return deny(403);
+          const { bottomNav, period, canPayments } = data.props;
+          return serialize({ tab, bottomNav, period, canPayments, ledger });
+        }
+        if (tab === 'gst') {
+          if (!data.props.gstReports) return deny(503);
+          const { bottomNav, period, gstReports, gstFrom, gstTo, gstInvalid } =
+            data.props;
+          return serialize({
+            tab,
+            bottomNav,
+            period,
+            gstReports,
+            gstFrom,
+            gstTo,
+            gstInvalid,
+          });
+        }
+        return serialize(data.props);
       }
       case 'reports': {
         const data = await loadReportOverview(requestData);

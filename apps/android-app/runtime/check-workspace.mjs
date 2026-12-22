@@ -21,6 +21,29 @@ const fixtures = {
       finance: null,
       team: null,
       invoices: [],
+      payments: [
+        '/finance?tab=payments',
+        {
+          tab: 'payments',
+          period: 'all',
+          bottomNav: [],
+          canPayments: true,
+          ledger: {
+            contracts: [],
+            payments: [
+              {
+                id: 'one',
+                status: 'recorded',
+                amount: 250,
+                payment_number: 'Test receipt',
+              },
+            ],
+            safePage: 1,
+            total: 1,
+            selected: '',
+          },
+        },
+      ],
       expenses: [],
       navigation: [],
     },
