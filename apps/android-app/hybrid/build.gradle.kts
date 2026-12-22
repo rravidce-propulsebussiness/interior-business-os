@@ -21,6 +21,14 @@ val signingAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
 val signingKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
 val compileOnly = providers.gradleProperty("businessOsCompileOnly").orElse("false").get().toBooleanStrict()
 // Original and Stable are distinct packages and use distinct Firebase clients and signers.
+val localFirst = providers.gradleProperty("businessOsLocalFirst").orElse("false").get().toBooleanStrict()
+val recoveryFrom = providers.gradleProperty("businessOsRecoveryFrom").orNull?.toInt()
+if(localFirst || recoveryFrom!=null) {
+    require(!compileOnly && releaseCode>37) { "Use a registered channel and a code above Original 37" }
+    if(recoveryFrom!=null) require(!localFirst && recoveryFrom>=38 && releaseCode>recoveryFrom) {
+        "Recovery keeps the SQLite and queue readers and must upgrade the installed local-first build"
+    }
+}
 val original = providers.gradleProperty("businessOsOriginal").orElse("false").get().toBooleanStrict()
 val appPackage = if (original) "com.propulse.businessos" else "com.propulse.businessos.stable"
 val firebaseKeys = listOf("FCM_ANDROID_APP_ID", "FCM_ANDROID_PROJECT_ID", "FCM_ANDROID_SENDER_ID", "FCM_ANDROID_API_KEY")
@@ -99,6 +107,7 @@ android {
         applicationId = if (compileOnly) "com.propulse.businessos.validation" else appPackage
         minSdk = 26
         targetSdk = 36
+        resValue("bool", "business_os_local_first", (compileOnly || localFirst).toString())
         versionCode = releaseCode
         versionName = "1.0.$releaseCode" + if (compileOnly) "-build-check" else ""
         resValue("string", "business_os_origin", origin)

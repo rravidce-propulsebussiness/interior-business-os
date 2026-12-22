@@ -71,6 +71,7 @@ internal object ChatFiles {
                     bytes=file.bytes
                 }
                 if(!open)return@runCatching null
+                require(ChatAccess.allowed(c,owner,line))
                 val type=meta.getString("mime")
                 val ext=MimeTypeMap.getSingleton().getExtensionFromMimeType(type)?.takeIf{it.matches(Regex("[a-zA-Z0-9]{1,10}"))} ?: "bin"
                 val dir=File(c.cacheDir,"chat-view").apply{mkdirs()}
@@ -82,7 +83,10 @@ internal object ChatFiles {
                 Intent(Intent.ACTION_VIEW).setDataAndType(uri,type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             if(!open)pending.remove(key)
-            main.post{done(result)}
+            main.post{
+                if(open && !ChatAccess.allowed(c,owner,line))done(Result.failure(SecurityException("Conversation access changed")))
+                else done(result)
+            }
         }
     }
 }

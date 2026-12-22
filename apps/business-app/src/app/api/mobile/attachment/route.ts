@@ -1,3 +1,4 @@
+import { attachmentResponse } from '../../../../lib/mobile-file';
 import { z } from 'zod';
 import { DomainError } from '@business-os/shared';
 import { createOwnerProvisioningDatabase } from '@business-os/database/server';
@@ -11,18 +12,10 @@ const query = z.object({ connectionId: z.uuid(), messageId: z.uuid() });
 const bucket = 'business-chat-files';
 const max = 16 * 1024 * 1024;
 const fail = (status: number) => Response.json({}, { status, headers });
-const serve = (file: Blob, stored: boolean) =>
-  new Response(file, {
-    headers: {
-      ...headers,
-      'Content-Type': file.type || 'application/octet-stream',
-      'Content-Disposition': 'attachment',
-      'X-Content-Type-Options': 'nosniff',
-      'X-Cloud-Copy': stored ? 'yes' : 'no',
-    },
-  });
 export async function GET(request: Request) {
   try {
+    const serve = (file: Blob, stored: boolean) =>
+      attachmentResponse(request, file, stored, headers);
     const parsed = query.safeParse(
       Object.fromEntries(new URL(request.url).searchParams),
     );
@@ -32,7 +25,7 @@ export async function GET(request: Request) {
       organizationId: org,
       userId,
       client,
-    } = await whatsappContext('automation.view');
+    } = await whatsappContext('automation.view', connectionId);
     if (request.headers.get('X-Workspace-Scope') !== userId + ':' + org)
       return fail(403);
     const message = await client

@@ -5,7 +5,7 @@ import android.net.Uri
 import android.webkit.WebResourceResponse
 import org.json.JSONObject
 
-/** Validation builds only. Pages are shared React components, never cached HTML. */
+/** Bundled on validation builds and explicitly selected upgrade builds. Pages are shared React components, never cached HTML. */
 internal object ModuleRuntime {
     private val registers = setOf("project_tasks","project_milestones","project_inspections","handover_records")
     private val routes = registers.associateBy { "/dashboard/operations/$it" } + mapOf(
@@ -23,7 +23,7 @@ internal object ModuleRuntime {
     )
     private val tools = Regex("/dashboard/execution/cutlist(/(settings|new|[a-fA-F0-9-]{36}/(cabinets|cutlist|hardware|boards|labels)))?")
     private val hash = Regex("[a-f0-9]{64}")
-    fun enabled(c:Context) = c.packageName == "com.propulse.businessos.validation"
+    fun enabled(c:Context) = c.resources.getBoolean(R.bool.business_os_local_first)
     fun module(uri:Uri):String? {
         val path = uri.encodedPath ?: return null
         if (path.startsWith("/dashboard/operations/")) {

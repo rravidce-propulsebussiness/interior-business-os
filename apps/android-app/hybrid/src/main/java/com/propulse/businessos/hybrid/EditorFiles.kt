@@ -39,14 +39,22 @@ internal object EditorFiles {
         require(data.size in 1..CHUNK)
         val prior=index.optJSONObject(id)
         val size=prior?.optInt("size")?:0
+        // A lost bridge reply can replay the same immutable chunk. Never
+        // accept different bytes for a committed offset.
+        if(size>i*CHUNK){
+            require(data.size==minOf(CHUNK,size-i*CHUNK))
+            require(LocalWork.bytes(c,name)?.contentEquals(data)==true)
+            result.put("written",true)
+            return
+        }
         require(size==i*CHUNK && size+data.size<=MAX)
         require(index.length()<256 || prior!=null)
         val total=index.keys().asSequence().sumOf { index.getJSONObject(it).getInt("size") }
         require(total+data.size<=256*1024*1024 && c.noBackupFilesDir.usableSpace>32*1024*1024)
         index.put(id,JSONObject().put("size",size+data.size).put("time",System.currentTimeMillis()))
-        LocalWork.save(c,"$key:uploads",index)
         LocalWork.saveBytes(c,name,data)
         require(LocalWork.bytes(c,name)?.contentEquals(data)==true)
+        LocalWork.save(c,"$key:uploads",index)
         result.put("written",true)
     }
     fun validate(c:Context,key:String,rows:JSONArray){
