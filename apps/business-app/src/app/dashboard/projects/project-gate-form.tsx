@@ -195,7 +195,7 @@ function GateEditor({
               {feedback}
             </p>
           )}
-          <GateDraftControls draft={draft} />
+          <GateDraftControls draft={draft} feedback={feedback} />
         </form>
       ) : (
         hosted
@@ -234,7 +234,13 @@ function EarlierEntry({ copy }: { copy: Copy }) {
   );
 }
 
-function GateDraftControls({ draft }: { draft: Draft }) {
+function GateDraftControls({
+  draft,
+  feedback,
+}: {
+  draft: Draft;
+  feedback: string;
+}) {
   const [copies, setCopies] = useState<Copy[]>([]);
   const [next, setNext] = useState('');
   const [loaded, setLoaded] = useState(false);
@@ -340,7 +346,7 @@ function GateDraftControls({ draft }: { draft: Draft }) {
           )}
         </div>
       </details>
-      {message && (
+      {message && message !== feedback && (
         <p role="status" className="pv2-form-feedback bad">
           {message}
         </p>

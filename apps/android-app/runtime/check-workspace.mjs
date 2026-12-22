@@ -405,6 +405,7 @@ for (const suffix of [
 ]) {
   data[base + '/reports' + suffix] = data[base + '/reports'];
 }
+data[base + '/marketplace?q=birch'] = data[base + '/marketplace'];
 try {
   for (const offline of [false, true]) {
     const context = await browser.newContext({
@@ -549,6 +550,7 @@ try {
           .getByPlaceholder('Plywood, steel, tiles, supplies...')
           .fill('birch');
         await page.getByRole('button', { name: 'Find products' }).click();
+        await page.waitForURL(base + '/marketplace?q=birch');
         assert.equal(
           await page.getByRole('heading', { name: 'Birch' }).count(),
           1,
@@ -560,6 +562,19 @@ try {
         assert.equal(
           await page.getByRole('button', { name: 'Request purchase' }).count(),
           0,
+        );
+        await page.goBack();
+        await page.waitForURL(base + '/marketplace');
+        await page.getByRole('heading', { name: 'Oak' }).waitFor();
+        await page.goForward();
+        await page.waitForURL(base + '/marketplace?q=birch');
+        assert.equal(
+          await page
+            .locator(
+              'form[action="/dashboard/marketplace"]:visible input[name=q]',
+            )
+            .inputValue(),
+          'birch',
         );
       }
       if (name === 'projects') {

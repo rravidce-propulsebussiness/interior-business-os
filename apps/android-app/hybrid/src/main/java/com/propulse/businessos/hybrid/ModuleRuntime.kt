@@ -66,6 +66,14 @@ internal object ModuleRuntime {
             return null
         }
         if (path=="/dashboard/crm/leads" && uri.encodedQuery in setOf("view=board","view=list")) return "leads"
+        if(path=="/dashboard/marketplace" && uri.encodedQuery!=null) {
+            if(uri.queryParameterNames.any { it !in setOf("q","industry") || uri.getQueryParameters(it).size!=1 })return null
+            val industry=uri.getQueryParameter("industry").orEmpty()
+            if(industry.isNotEmpty() && !NativeCallUiPolicy.validConnection(industry))return null
+            val search=uri.getQueryParameter("q").orEmpty()
+            if(search.length>80 || search.any { it.isISOControl() })return null
+            return "marketplace"
+        }
         if(path=="/dashboard/reports" && uri.encodedQuery!=null) {
             val names=uri.queryParameterNames
             if(names.any { it !in setOf("period","from","to","projectId") || uri.getQueryParameters(it).size!=1 })return null

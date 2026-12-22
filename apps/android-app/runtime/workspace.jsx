@@ -18,7 +18,6 @@ import { RegisterView, RecordView } from '@dash/operations/register-view';
 import { OrdersView } from '@dash/marketplace/orders/orders-view';
 import { RatesView } from '@dash/pricing/construction/rates-view';
 import { BoqRateCard } from '@dash/execution/boq-rate-card';
-import { useState } from 'react';
 import { PackageLibrary } from '@dash/quotations/packages/package-library';
 import { CatalogView } from '@dash/marketplace/catalog-view';
 import { QuotationDirectory } from '@dash/quotations/directory';
@@ -80,30 +79,25 @@ window.businessBundledWorkspace = true;
 window.__businessRefreshRoute = () =>
   window.dispatchEvent(new Event('business-inbox-refresh'));
 if (initial.module !== 'whatsapp') window.businessPhoneOffline = () => true;
-function LocalMarketplace({ catalog }) {
-  const [filter, setFilter] = useState({ industry: '', q: '' });
+function LocalMarketplace({ catalog, url }) {
+  const params = new URL(url).searchParams;
+  const industryId = params.get('industry') || '';
+  const query = (params.get('q') || '').trim().slice(0, 80);
+  const needle = query.toLowerCase();
   const products = catalog.products.filter(
     (item) =>
-      (!filter.industry || item.industryId === filter.industry) &&
-      (!filter.q ||
+      (!industryId || item.industryId === industryId) &&
+      (!needle ||
         [item.name, item.category, item.sku, item.seller].some((field) =>
-          field?.toLowerCase().includes(filter.q),
+          field?.toLowerCase().includes(needle),
         )),
   );
   return (
     <CatalogView
       {...catalog}
+      industryId={industryId}
+      query={query}
       products={products}
-      onSearch={(event) => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        setFilter({
-          industry: String(form.get('industry') || ''),
-          q: String(form.get('q') || '')
-            .trim()
-            .toLowerCase(),
-        });
-      }}
     />
   );
 }
@@ -255,7 +249,7 @@ function Screen({
         </div>
       );
     case 'marketplace':
-      return <LocalMarketplace catalog={p} />;
+      return <LocalMarketplace catalog={p} url={url} />;
     case 'packages':
     case 'shared':
     case 'quotations':
@@ -871,12 +865,14 @@ if (bridge && initial.module !== 'whatsapp') {
     )
       return;
     const url = new URL(form.action);
+    const catalog = form.matches('form[action="/dashboard/marketplace"]');
     const quotation =
       form.matches('form.qs-quotes-filters') ||
       (form.matches('form.owner-search') &&
         url.pathname === '/dashboard/quotations');
     if (
       !quotation &&
+      !catalog &&
       !form.matches(
         'form.rp-filters,form.fw-search,form.fw-period,form.fw-payment-filter,form.crm-filters,form.ops-picker,form.ops-project-search',
       )
@@ -885,15 +881,17 @@ if (bridge && initial.module !== 'whatsapp') {
     if (
       url.origin !== location.origin ||
       url.pathname !==
-        (quotation
-          ? '/dashboard/quotations'
-          : form.matches('form.rp-filters')
-            ? '/dashboard/reports'
-            : form.matches('form.crm-filters')
-              ? '/dashboard/crm/leads'
-              : form.matches('.ops-picker,.ops-project-search')
-                ? '/dashboard/operations'
-                : '/dashboard/finance')
+        (catalog
+          ? '/dashboard/marketplace'
+          : quotation
+            ? '/dashboard/quotations'
+            : form.matches('form.rp-filters')
+              ? '/dashboard/reports'
+              : form.matches('form.crm-filters')
+                ? '/dashboard/crm/leads'
+                : form.matches('.ops-picker,.ops-project-search')
+                  ? '/dashboard/operations'
+                  : '/dashboard/finance')
     )
       return;
     event.preventDefault();
@@ -902,7 +900,11 @@ if (bridge && initial.module !== 'whatsapp') {
       params.delete('from');
       params.delete('to');
     }
-    if (quotation || form.matches('form.crm-filters,form.rp-filters'))
+    if (
+      catalog ||
+      quotation ||
+      form.matches('form.crm-filters,form.rp-filters')
+    )
       for (const [key, value] of [...params]) if (!value) params.delete(key);
     url.search = params.toString();
     navigate(url.href, false);

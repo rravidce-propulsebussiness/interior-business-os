@@ -24,6 +24,10 @@ class ModuleRuntimeTest {
     }
     @Test fun exactLocalRoutes() {
         assertEquals("marketplace",route("/marketplace"))
+        assertEquals("marketplace",route("/marketplace?q=birch&industry=11111111-1111-4111-8111-111111111111"))
+        assertNull(route("/marketplace?q=birch&q=oak"))
+        assertNull(route("/marketplace?industry=bad"))
+        assertNull(route("/marketplace?updated=request"))
         assertEquals("packages",route("/quotations/packages"))
         assertEquals("orders",route("/marketplace/orders"))
         assertNull(route("/marketplace/orders?updated=true"))
