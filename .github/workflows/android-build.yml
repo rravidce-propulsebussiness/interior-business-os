@@ -72,6 +72,15 @@ jobs:
       BUSINESS_OS_ANDROID_ORIGIN: ${{ vars.BUSINESS_OS_ANDROID_ORIGIN || 'https://sghomesinterior.in' }}
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: .
+        env:
+          FCM_ANDROID_API_KEY: ''
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

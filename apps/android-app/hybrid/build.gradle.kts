@@ -160,3 +160,14 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging:24.1.2")
     implementation("io.github.webrtc-sdk:android:150.7871.10")
 }
+
+val bundleStudio by tasks.registering(Exec::class) {
+    workingDir(rootProject.projectDir)
+    commandLine("node", "runtime/build.mjs")
+    // esbuild resolves transitive dependencies in the shared workspace.
+    // Always bundle so changes in shared packages cannot leave stale JS.
+    outputs.dir(layout.buildDirectory.dir("generated/runtime"))
+    outputs.upToDateWhen { false }
+}
+android.sourceSets.getByName("main").assets.srcDir(layout.buildDirectory.dir("generated/runtime"))
+tasks.named("preBuild").configure { dependsOn(bundleStudio) }

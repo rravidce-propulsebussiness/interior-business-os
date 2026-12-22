@@ -44,7 +44,10 @@ internal object LocalWork {
         val elapsed=System.currentTimeMillis()-file(c,id).baseFile.lastModified()
         return elapsed !in 0L..age
     }
-    fun forget(c:Context,id:String)=file(c,id).delete()
+    fun forget(c:Context,id:String) {
+        if (WorkspaceDb.handles(id)) WorkspaceDb.open(c).forget(id,file(c,id))
+        else file(c,id).delete()
+    }
     fun clear(c: Context) {
         c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().apply()
         java.io.File(c.cacheDir,"chat-view").deleteRecursively()
@@ -52,15 +55,18 @@ internal object LocalWork {
         c.getSystemService(JobScheduler::class.java).cancel(7284)
         c.getSystemService(JobScheduler::class.java).cancel(7285)
         c.getSystemService(JobScheduler::class.java).cancel(HybridSync.JOB)
-        io.execute { folder(c).deleteRecursively() }
-        queueIO.execute { file(c,"queue").delete() }
+        io.execute { folder(c).deleteRecursively(); WorkspaceDb.open(c).clear(false) }
+        queueIO.execute { file(c,"queue").delete(); WorkspaceDb.open(c).clear(true) }
     }
     fun read(c:Context,id:String): JSONObject =
         bytes(c,id)?.let { JSONObject(String(it,Charsets.UTF_8)) } ?: JSONObject()
     fun bytes(c: Context,id: String): ByteArray? {
         val f = file(c,id)
+        if (WorkspaceDb.handles(id)) return WorkspaceDb.open(c).read(id,f) { decrypt(id,it) }
         if (!f.baseFile.exists()) return null
-        val bytes = f.readFully()
+        return decrypt(id,f.readFully())
+    }
+    private fun decrypt(id:String,bytes:ByteArray):ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE,InboxPreview.key(),GCMParameterSpec(128,bytes,0,12))
         cipher.updateAAD(id.toByteArray())
@@ -73,6 +79,7 @@ internal object LocalWork {
         cipher.updateAAD(id.toByteArray())
         val bytes = cipher.iv + cipher.doFinal(value)
         val f = file(c,id)
+        if (WorkspaceDb.handles(id)) return WorkspaceDb.open(c).write(id,f,bytes)
         val out = f.startWrite()
         try {
             out.write(bytes)
@@ -83,7 +90,7 @@ internal object LocalWork {
         val scheduler = c.getSystemService(JobScheduler::class.java)
         if (scheduler.getPendingJob(7284)==null)
             scheduler.schedule(JobInfo.Builder(7284,ComponentName(c,ReplyJob::class.java))
-                .setBackoffCriteria(10000L,JobInfo.BACKOFF_POLICY_LINEAR)
+                .setBackoffCriteria(10000L,JobInfo.BACKOFF_POLICY_EXPONENTIAL)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
     }
     fun queue(c: Context) = read(c,"queue").optJSONArray("rows") ?: JSONArray()

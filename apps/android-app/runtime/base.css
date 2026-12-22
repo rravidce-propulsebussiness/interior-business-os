@@ -1,0 +1,23 @@
+body {
+  margin: 0;
+  font:
+    16px system-ui,
+    sans-serif;
+}
+button,
+select,
+input,
+textarea {
+  font: inherit;
+}
+.qs-main {
+  min-width: 0;
+  width: 100%;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

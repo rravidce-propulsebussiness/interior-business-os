@@ -40,13 +40,17 @@ internal object HybridSync {
         val app = c.applicationContext
         val session = LocalWork.session(app)
         Edits.network.execute {
-            fun current() = active() && session == LocalWork.session(app)
+            val owner = ChatFiles.scope(app)
+            fun current() = active() && session == LocalWork.session(app) &&
+                owner == ChatFiles.scope(app) && PhoneSync.enabled(app, owner)
             var handedOff = false
             try {
                 if (!current()) return@execute
                 val retry = runCatching { Edits.drain(app, ::current) }.getOrDefault(true)
                 val documents = runCatching { DocumentSync.drain(app, ::current) }.getOrDefault(true)
                 if ((retry || documents) && current()) runCatching { Edits.schedule(app) }
+                if (!current()) return@execute
+                runCatching { QuotationRuntime.refresh(app, ::current) }
                 if (!current()) return@execute
                 PhoneBook.refresh(app)
                 ReplyPump.kick(app)

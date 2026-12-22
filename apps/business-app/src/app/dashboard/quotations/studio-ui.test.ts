@@ -280,7 +280,9 @@ describe('lead-driven quotation creation', () => {
   });
 
   it('derives category from the tenant lead and rejects unknown classifications', () => {
-    expect(page).toContain('resolveLeadCategory(entry, enabledIndustries)');
+    expect(file('./new/choices.ts')).toContain(
+      'resolveLeadCategory(entry, enabledIndustries)',
+    );
     expect(action).toContain('leadId: z.uuid().optional()');
     expect(action).toContain('customerId: z.uuid().optional()');
     expect(action).toContain(

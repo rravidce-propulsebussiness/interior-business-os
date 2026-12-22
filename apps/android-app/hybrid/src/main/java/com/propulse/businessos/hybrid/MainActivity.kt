@@ -285,7 +285,7 @@ class MainActivity : ComponentActivity() {
         }
         val script=assets.open("offline.js").bufferedReader().use { it.readText() }
         val early=WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
-        if(early)WebViewCompat.addDocumentStartJavaScript(web,script,setOf(origin.toString()))
+        if(early)WebViewCompat.addDocumentStartJavaScript(web,"if(location.pathname!='/dashboard/device-quotation'){"+script+"\n}",setOf(origin.toString()))
         web.setOnLongClickListener {
             val page=Uri.parse(web.url.orEmpty())
             if (!trusted(page) || web.hitTestResult.type != WebView.HitTestResult.UNKNOWN_TYPE) {
@@ -293,11 +293,14 @@ class MainActivity : ComponentActivity() {
             } else if (dashboard(page)) {
                 val items = mutableListOf("Saved records and pending changes", "Sync settings")
                 if (updates.supported) items.add(updates.label)
+                val studio = items.size
+                if (QuotationRuntime.key(this) != null) items.add("Create quotation on device")
                 AlertDialog.Builder(this).setItems(items.toTypedArray()) { _, which ->
                     when (which) {
                         0 -> startActivity(Intent(this, WorkspaceActivity::class.java).putExtra("path", page.path))
                         1 -> syncSettings()
-                        2 -> updates.check(true)
+                        studio -> web.loadUrl(origin.toString()+QuotationRuntime.PATH)
+                        else -> updates.check(true)
                     }
                 }.show()
                 true
@@ -308,6 +311,9 @@ class MainActivity : ComponentActivity() {
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view:WebView,request:WebResourceRequest):android.webkit.WebResourceResponse? {
+                if (trusted(request.url) && request.method == "GET") {
+                    QuotationRuntime.serve(applicationContext,request.url,request.isForMainFrame)?.let { return it }
+                }
                 if (request.isForMainFrame && launchPage.getAndSet(null) == request.url.toString() &&
                     request.method == "GET" && !request.isRedirect && !request.hasGesture()) {
                     SavedWebsite.launch(applicationContext,request.url)?.let { return it }
@@ -353,7 +359,7 @@ class MainActivity : ComponentActivity() {
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                 rememberPage(url)
                 val page=Uri.parse(url)
-                if(trusted(page)&&dashboard(page))SavedWebsite.visit(applicationContext,page,agent)
+                if(trusted(page)&&dashboard(page)&&page.path!=QuotationRuntime.PATH)SavedWebsite.visit(applicationContext,page,agent)
             }
             override fun onPageFinished(view: WebView, url: String) {
                 rememberPage(url)
@@ -361,6 +367,8 @@ class MainActivity : ComponentActivity() {
                 CookieManager.getInstance().flush()
                 val page=Uri.parse(url)
                 if(trusted(page)&&dashboard(page)){
+                    DocumentSync.visible = page.path != QuotationRuntime.PATH
+                    if (page.path == QuotationRuntime.PATH) return
                     if(!early)web.evaluateJavascript(script,null)
                     if(errorPanel.visibility!=View.VISIBLE){
                         web.evaluateJavascript("window.__businessNetwork?.("+SavedWebsite.connected(this@MainActivity)+")",null)
@@ -1016,6 +1024,10 @@ class MainActivity : ComponentActivity() {
         val page=Uri.parse(web.url.orEmpty())
         if(!trusted(page)||!dashboard(page))return
         if (!settingsOpen && SavedWebsite.connected(this)) updates.check(false)
+        if (page.path == QuotationRuntime.PATH) {
+            HybridSync.refresh(applicationContext, Uri.parse(origin.toString()+"/dashboard"), web.settings.userAgentString, reconnect)
+            return
+        }
         val recover=failedUrl?.takeIf { retryGet && errorPanel.visibility==View.VISIBLE && it==web.url }
         val address=web.url
         val epoch=visibilityEpoch
@@ -1106,7 +1118,7 @@ class MainActivity : ComponentActivity() {
     private var printPage:String?=null
     override fun onResume() {
         super.onResume()
-        DocumentSync.visible=true
+        DocumentSync.visible= !::web.isInitialized || Uri.parse(web.url.orEmpty()).path != QuotationRuntime.PATH
         if (::web.isInitialized) web.post {
             updates.resumed()
             val current = Uri.parse(web.url.orEmpty())

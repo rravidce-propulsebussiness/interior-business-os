@@ -1,0 +1,106 @@
+// Run after build.mjs. Chromium exercises production JS with only a simulated native bridge.
+import { chromium } from '@playwright/test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH || undefined,
+});
+const dir = new URL(
+  '../hybrid/build/generated/runtime/studio/',
+  import.meta.url,
+);
+try {
+  for (const offline of [false, true]) {
+    const context = await browser.newContext({
+      offline,
+      viewport: { width: 390, height: 840 },
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const failures = [];
+    page.on('pageerror', (e) => failures.push(e.message));
+    const options = {
+      defaultCurrency: 'INR',
+      industries: [{ key: 'construction', name: 'Construction' }],
+      leads: [
+        {
+          id: 'a',
+          name: 'Sample Client',
+          phone: '9999999999',
+          email: '',
+          industryKey: 'construction',
+          location: 'Hyderabad',
+          project_size: '110',
+          floorCount: 2,
+          lead_number: 'A1',
+        },
+      ],
+      pricing: {
+        rates: [],
+        packages: [
+          {
+            id: '00000000-0000-4000-8000-000000000001',
+            name: 'Standard',
+            code: 'STD',
+            ratePerSqft: '2000',
+            specSections: [],
+            status: 'active',
+          },
+        ],
+      },
+    };
+    const address = 'https://local.test/dashboard/device-quotation';
+    await page.route('**/*', async (r) => {
+      const url = r.request().url();
+      if (url === address)
+        return r.fulfill({
+          contentType: 'text/html',
+          body: `<div id="studio" data-editor-owner="fixture"></div><script id="options" type="application/json">${JSON.stringify(options)}</script><link rel="stylesheet" href="/studio.css"><script src="/studio.js"></script>`,
+        });
+      if (/^https:\/\/local\.test\/studio\.(js|css)$/.test(url))
+        return r.fulfill({
+          body: await readFile(new URL(url.split('/').pop(), dir)),
+          contentType: url.endsWith('js')
+            ? 'application/javascript'
+            : 'text/css',
+        });
+      failures.push(url);
+      return r.abort();
+    });
+    await page.addInitScript(() => {
+      window.saved = { rows: [], version: 0 };
+      window.BusinessEditorStore = {
+        postMessage(text) {
+          const { id, owner, version, rows } = JSON.parse(text);
+          const ok =
+            owner === 'fixture' && (!rows || version === window.saved.version);
+          if (ok && rows) window.saved = { rows, version: version + 1 };
+          this.onmessage({ data: JSON.stringify({ id, ok, ...window.saved }) });
+        },
+      };
+    });
+    await page.goto(address);
+    await page.locator('select').first().selectOption('a');
+    await page.locator('button[type=submit]').click();
+    await page
+      .locator('.qs-build-package select')
+      .selectOption({ label: 'Standard' });
+    await page.locator('.qs-work-summary').waitFor();
+    assert.match(
+      await page.locator('.qs-work-summary').innerText(),
+      /2 floors/,
+    );
+    const saved = await page.evaluate(() => window.saved);
+    assert.equal(saved.rows.length, 1);
+    assert.equal(saved.rows[0].state, 'draft');
+    assert.equal(saved.rows[0].floors, 2);
+    assert.deepEqual(failures, []);
+    console.log(
+      offline ? 'Offline' : 'Online',
+      'G+1 draft created, no external traffic',
+    );
+    await context.close();
+  }
+} finally {
+  await browser.close();
+}
