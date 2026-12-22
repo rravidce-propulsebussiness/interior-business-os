@@ -16,9 +16,11 @@ import '@dash/../globals.css';
 import '@dash/dashboard-shared-theme.css';
 import { createRoot } from 'react-dom/client';
 import { OwnerShell } from '@dash/owner-shell';
+import { PhoneSync } from '@dash/phone-sync';
 import { CompanyNavigationProvider } from '@dash/company-navigation-provider';
 import { CommandCentre } from '@dash/command-centre';
 import { LeadsWorkspace } from '@dash/crm/leads/workspace';
+import { LeadDetailView } from '@dash/crm/leads/lead-detail-view';
 import { PendingLeads } from '@dash/crm/leads/pending-leads';
 import { Execution, Checks } from '@dash/projects/site-panels';
 import { ProjectsDirectory } from '@dash/projects/project-v2-list';
@@ -104,6 +106,7 @@ function Screen({
       />
     );
   }
+  if (name.startsWith('lead-workspaces:')) return <LeadDetailView {...p} />;
   switch (name) {
     case 'operations':
       return <ExecutionView {...p} />;
@@ -339,6 +342,7 @@ function render(url, data) {
   flushSync(() =>
     app.render(
       <CompanyNavigationProvider navigation={shell.navigation}>
+        <PhoneSync key={root.dataset.editorOwner} />
         <OwnerShell {...shell}>
           {[...pages].map(([key, value]) => (
             <Activity key={key} mode={key === active ? 'visible' : 'hidden'}>

@@ -29,6 +29,7 @@ internal object ModuleRuntime {
     fun module(uri:Uri,indexed:Boolean=false):String? {
         if(indexed && DirectoryQuery.accepts(uri))return "leads"
         ProjectWorkspaces.module(uri)?.let { return it }
+        LeadWorkspaces.module(uri)?.let { return it }
         val path = uri.encodedPath ?: return null
         if(path.startsWith("/dashboard/projects/") && uri.encodedQuery==null){
             val parts=path.split('/')
@@ -243,8 +244,13 @@ internal object ModuleRuntime {
                 val next = response.getString("version")
                 require(hash.matches(next) && response.getString("mobileScope")==owner)
                 val lease = OfflineGrant.duration(name,response.optLong("offlineSeconds",-1))
-                val accessChanged=ProjectWorkspaces.id(name)!=null && prior.optJSONObject("projectAccess")!=null &&
-                    prior.optJSONObject("projectAccess").toString()!=response.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access")?.toString()
+                val accessKey=when {
+                    ProjectWorkspaces.id(name)!=null -> "projectAccess"
+                    LeadWorkspaces.id(name)!=null -> "leadAccess"
+                    else -> ""
+                }
+                val accessChanged=accessKey.isNotEmpty() && prior.optJSONObject(accessKey)!=null &&
+                    prior.optJSONObject(accessKey).toString()!=response.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access")?.toString()
                 if(version==next) {
                     if(current())LocalWork.renew(c,key,prior,now,lease)
                     return
@@ -272,10 +278,12 @@ internal object ModuleRuntime {
             } catch (_:Exception) { /* Keep the last verified snapshot until its lease expires. */ }
         }
         var projectRows:org.json.JSONArray?=null
+        var leadRows:org.json.JSONArray?=null
         for(name in allowed) {
             if(!current())return
             refreshOne(name)
             if(name=="projects" && current())projectRows=runCatching { reconcileProjects(c,base,owner,::current) }.getOrNull()
+            if(name=="leads" && current())leadRows=runCatching { reconcileLeads(c,base,owner,::current) }.getOrNull()
         }
         if("projects" in allowed && current())runCatching {
             val projects=projectRows?:return
@@ -288,6 +296,42 @@ internal object ModuleRuntime {
                 if(current())LocalWork.save(c,cursorKey,savedCursor.put("after",id))
             }
         }
+        if("leads" in allowed && current())runCatching {
+            val leads=leadRows?:return
+            val cursorKey="$base:lead-sync"
+            val savedCursor=LocalWork.read(c,cursorKey)
+            for(id in LeadWorkspaces.pending(leads,savedCursor.optString("after"))) {
+                if(!current())return
+                refreshOne(LeadWorkspaces.PREFIX+id)
+                if(current())LocalWork.save(c,cursorKey,savedCursor.put("after",id))
+            }
+        }
+    }
+
+    private fun reconcileLeads(c:Context,base:String,owner:String,current:()->Boolean):org.json.JSONArray {
+        val key="$base:module:leads"
+        val header=LocalWork.header(c,key)
+        val duration=header.optLong("leaseMs",OfflineGrant.DAY)
+        require(header.optString("mobileScope")==owner && hash.matches(header.optString("version")) &&
+            header.optString("module")=="leads" && header.optBoolean("directoryComplete") &&
+            duration<=OfflineGrant.duration("leads",Long.MAX_VALUE) && OfflineGrant.valid(header.optLong("verified"),duration,System.currentTimeMillis()))
+        val indexed=header.optJSONArray("directoryIds")
+        val leads=if(indexed!=null)org.json.JSONArray((0 until indexed.length()).map { JSONObject().put("id",indexed.getString(it)) })
+            else LocalWork.read(c,key).getJSONObject("options").getJSONObject("props").getJSONArray("rows")
+        require(LocalWork.header(c,key).optString("version")==header.getString("version"))
+        val ids=LeadWorkspaces.pending(leads,"",5000).toSet()
+        val cursorKey="$base:lead-sync"
+        val cursor=LocalWork.read(c,cursorKey)
+        val previous=cursor.optJSONArray("ids")?:org.json.JSONArray()
+        for(i in 0 until previous.length()) {
+            val id=previous.getString(i)
+            if(NativeCallUiPolicy.validConnection(id) && id !in ids && current()) {
+                try { LocalWork.forget(c,"$base:module:${LeadWorkspaces.PREFIX}$id") }
+                finally { OfflineGrant.invalidated?.invoke(LeadWorkspaces.PREFIX+id) }
+            }
+        }
+        if(current())LocalWork.save(c,cursorKey,cursor.put("ids",org.json.JSONArray(ids)))
+        return leads
     }
 
     private fun reconcileProjects(c:Context,base:String,owner:String,current:()->Boolean):org.json.JSONArray {
@@ -345,12 +389,16 @@ internal object ModuleRuntime {
         ProjectWorkspaces.id(name)?.let {
             if(!ProjectWorkspaces.member(c,base,ChatFiles.scope(c),it))return null
         }
+        LeadWorkspaces.id(name)?.let {
+            if(!LeadWorkspaces.member(c,base,ChatFiles.scope(c),it))return null
+        }
         if(name!="whatsapp" && hash.matches(cachedVersion)){
             val header=LocalWork.header(c,"$base:module:$name")
             val verified=header.optLong("verified")
             val lease=header.optLong("leaseMs",OfflineGrant.DAY)
             if(header.optString("version")==cachedVersion && header.optString("module")==name &&
                 (ProjectWorkspaces.id(name)==null || ProjectWorkspaces.permits(header,uri,ChatFiles.scope(c))) &&
+                (LeadWorkspaces.id(name)==null || LeadWorkspaces.permits(header,uri,ChatFiles.scope(c))) &&
                 lease<=OfflineGrant.duration(name,Long.MAX_VALUE) &&
                 OfflineGrant.valid(verified,lease,System.currentTimeMillis()) &&
                 header.optString("mobileScope")==ChatFiles.scope(c) && base==QuotationRuntime.key(c))
@@ -368,6 +416,11 @@ internal object ModuleRuntime {
             val project=ProjectWorkspaces.select(options.getJSONObject("props"),uri) ?: return null
             if(project.getJSONObject("data").optString("org")!=ChatFiles.scope(c).substringAfter(':'))return null
             options.put("props",project)
+        }
+        if(LeadWorkspaces.id(name)!=null) {
+            val lead=LeadWorkspaces.select(options.getJSONObject("props"),uri,query.projectedTotal())?:return null
+            if(lead.getJSONObject("lead").optString("organization_id")!=ChatFiles.scope(c).substringAfter(':'))return null
+            options.put("props",lead)
         }
         if(name=="operations")options.put("props",executionPage(options.getJSONObject("props"),uri) ?: return null)
         if(name=="sites")options.put("props",selectSite(options.getJSONObject("props"),uri.pathSegments[2]) ?: return null)
@@ -426,13 +479,15 @@ internal object ModuleRuntime {
         val requested=module(uri,true) ?: return null
         val saved=runCatching { read(c,uri,base) }.getOrNull()
         if(saved==null) {
-            if(ProjectWorkspaces.id(requested)==null)return null
+            if(ProjectWorkspaces.id(requested)==null && LeadWorkspaces.id(requested)==null)return null
             // A supported project route without a current grant must not fall
             // through to an older saved HTML page or reveal financial content.
+            val title=if(LeadWorkspaces.id(requested)!=null)"Lead" else "Project"
+            val directory=if(LeadWorkspaces.id(requested)!=null)"crm/leads" else "projects"
             return QuotationRuntime.response("text/html","""<!doctype html><html><head><meta charset="utf-8">
                 <meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
-                <main><h1>Project access needs verification</h1><p>Reconnect and sync this workspace. Saved drafts remain on this device.</p>
-                <a href="">Refresh access</a> <a href="/dashboard/projects">Projects</a></main></body></html>""".byteInputStream(),true)
+                <main><h1>$title access needs verification</h1><p>Reconnect and sync this workspace. Saved drafts remain on this device.</p>
+                <a href="">Refresh access</a> <a href="/dashboard/$directory">${title}s</a></main></body></html>""".byteInputStream(),true)
         }
         val options=saved.put("persistViews",true).toString().replace("<","\\u003c")
         if (base!=QuotationRuntime.key(c) || owner!=ChatFiles.scope(c)) return null

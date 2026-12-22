@@ -23,7 +23,8 @@ internal object EditorAccess {
         private val quotation:()->JSONObject,
         private val workspace:()->JSONObject,
         private val line:(String)->Boolean,
-        private val projectMember:(String)->Boolean
+        private val projectMember:(String)->Boolean,
+        private val leadMember:(String)->Boolean
     ) {
         private val modules=mutableMapOf<String,Boolean>()
         private val snapshot by lazy { workspace() }
@@ -42,8 +43,11 @@ internal object EditorAccess {
         fun grant(name:String)=modules.getOrPut(name) {
             val data=module(name)
             val project=ProjectWorkspaces.id(name)
+            val lead=LeadWorkspaces.id(name)
             data.optString("module")==name && valid(data,name) &&
-                (!name.startsWith(ProjectWorkspaces.PREFIX) || project!=null && projectMember(project))
+                (!name.startsWith(ProjectWorkspaces.PREFIX) || project!=null && projectMember(project)) &&
+                (!name.startsWith(LeadWorkspaces.PREFIX) || lead!=null && leadMember(lead) &&
+                    LeadWorkspaces.permits(data,Uri.parse("/dashboard/crm/leads/$lead"),owner))
         }
 
         fun workspaceValid():Boolean = owner.length==73 && hash.matches(menu) && session.isNotEmpty() &&
@@ -65,6 +69,7 @@ internal object EditorAccess {
         }
 
         private fun permitted(name:String,root:String)=if(bundled)grant(name) else hosted(root)
+        private fun currentLead(id:String)=NativeCallUiPolicy.validConnection(id) && leadMember(id)
 
         fun contact()=if(bundled)quote else hosted("/dashboard/quotations")
 
@@ -78,8 +83,9 @@ internal object EditorAccess {
                 "boq" -> permitted("boq","/dashboard/execution/boq")
                 "cutlist","defaults" -> permitted("cutlist","/dashboard/execution/interior") ||
                     (!bundled && hosted("/dashboard/execution/cutlist"))
-                "crm" -> permitted("leads","/dashboard/crm/leads")
-                "project" -> permitted("leads","/dashboard/crm/leads") &&
+                "crm" -> (!bundled || currentLead(input.optString("id")) && input.optString("action") in setOf("stage","assign")) &&
+                    permitted("leads","/dashboard/crm/leads")
+                "project" -> (!bundled || currentLead(input.optString("leadId"))) && permitted("leads","/dashboard/crm/leads") &&
                     (permitted("projects","/dashboard/projects") || (!bundled && hosted("/dashboard/site-projects")))
                 "site" -> if(bundled) {
                     val project=input.optString("projectId")
@@ -132,7 +138,8 @@ internal object EditorAccess {
             { LocalWork.bytes(c,base)?.let { RecordStore.data(JSONObject(String(it,Charsets.UTF_8))) } ?: JSONObject() },
             { LocalWork.workspaceGrant(c) },
             { line -> ChatAccess.allowed(c,owner,line) },
-            { project -> ProjectWorkspaces.member(c,base,owner,project) })
+            { project -> ProjectWorkspaces.member(c,base,owner,project) },
+            { lead -> LeadWorkspaces.member(c,base,owner,lead) })
     }
 
     fun visible(rows:JSONArray,allows:(JSONObject)->Boolean)=JSONArray((0 until rows.length())

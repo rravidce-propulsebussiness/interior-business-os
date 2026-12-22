@@ -12,6 +12,7 @@ internal object DocumentSync {
     private val supported=setOf("boq","cutlist","defaults","quote","sft","crm")
     private val automatic=setOf("gate_add","upload","survey","schedule","curing","plan","drawing","materials")
     fun ready(row:JSONObject):Boolean {
+        if(row.has("recovery"))return false
         if(row.optString("state")!="pending")return false
         val input=row.optJSONObject("input") ?: return false
         if(row.optString("kind")!="site")return row.optString("kind") in supported && !row.has("file")

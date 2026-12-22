@@ -26,6 +26,7 @@ import { loadFinanceOverview } from '../../../dashboard/finance/workspace-data';
 import { loadReportOverview } from '../../../dashboard/reports/workspace-data';
 
 const routes = {
+  'lead-workspaces': '/dashboard/crm/leads',
   'project-workspaces': '/dashboard/projects',
   operations: '/dashboard/operations',
   project_execution_members: '/dashboard/operations/project_execution_members',
@@ -112,11 +113,16 @@ async function load(
     /^project-workspaces:([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.exec(
       requested,
     );
+  const lead =
+    /^lead-workspaces:([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})$/.exec(
+      requested,
+    );
   const name = (
-    project ? 'project-workspaces' : requested
+    project ? 'project-workspaces' : lead ? 'lead-workspaces' : requested
   ) as keyof typeof routes;
   if (!Object.hasOwn(routes, name)) return deny(400);
   if (name === 'project-workspaces' && !project) return deny(400);
+  if (name === 'lead-workspaces' && !lead) return deny(400);
   try {
     const context = await activeOrganization();
     if (!context) return deny(403);
@@ -147,7 +153,7 @@ async function load(
         permission,
         ...(moduleKey ? { moduleKey } : {}),
       });
-    const { client } = await serverServices();
+    const { client, authorization } = await serverServices();
     const {
       data: { user },
     } = await client.auth.getUser();
@@ -160,7 +166,35 @@ async function load(
     if (error) return deny(503);
     if (!company) return deny(403);
     const requestData = { searchParams: Promise.resolve({}) };
-    const serialize = (props: object, specific: object = {}) => {
+    const grantVersion = (
+      value: NonNullable<Awaited<ReturnType<typeof activeOrganization>>>,
+    ) =>
+      JSON.stringify({
+        user: value.userId,
+        organization: value.organizationId,
+        member: value.membershipId,
+        status: value.membershipStatus,
+        roles: (value.roles ?? [])
+          .map((role) => JSON.stringify([role.id, role.name, role.branchId]))
+          .sort(),
+        grants: (value.grants ?? [])
+          .map((grant) =>
+            JSON.stringify([
+              grant.permission,
+              grant.scope.kind,
+              grant.scope.kind === 'branch' ? grant.scope.branchId : '',
+            ]),
+          )
+          .sort(),
+        entitlements: [...(value.entitlements ?? [])].sort(),
+      });
+    const before = grantVersion(context);
+    const serialize = async (props: object, specific: object = {}) => {
+      // activeOrganization is request-cached. A separate authorization read
+      // prevents a long history/project load from renewing an obsolete grant.
+      const fresh =
+        await authorization.requireOrganizationMembership(organizationId);
+      if (grantVersion(fresh) !== before) return deny(403);
       const shell = {
         companyName: company.name,
         accountLabel: user.email?.split('@')[0] || 'Account',
@@ -223,6 +257,16 @@ async function load(
       );
     };
     switch (name) {
+      case 'lead-workspaces': {
+        const { loadLeadWorkspace } =
+          await import('../../../dashboard/crm/leads/mobile-lead-workspace');
+        const props = await loadLeadWorkspace(
+          userId,
+          organizationId,
+          lead![1]!,
+        );
+        return props ? await serialize(props) : deny(403);
+      }
       case 'project-workspaces': {
         const { loadProjectWorkspace } =
           await import('../../../dashboard/projects/mobile-project-workspace');
@@ -231,13 +275,13 @@ async function load(
           organizationId,
           project![1]!,
         );
-        return props ? serialize(props) : deny(403);
+        return props ? await serialize(props) : deny(403);
       }
       case 'operations': {
         const { loadExecution } =
           await import('../../../dashboard/operations/execution-data');
         const data = await loadExecution(userId, organizationId);
-        return data ? serialize(data) : deny(403);
+        return data ? await serialize(data) : deny(403);
       }
       case 'project_execution_members':
       case 'execution_plans':
@@ -259,7 +303,7 @@ async function load(
           await import('../../../dashboard/operations/workspace-data');
         const result = await loadRegister(name, userId, organizationId);
         if (!result) return deny(403);
-        return serialize(result);
+        return await serialize(result);
       }
       case 'orders': {
         const { loadOrders } =
@@ -271,14 +315,14 @@ async function load(
           data.organizationId !== organizationId
         )
           return deny(403);
-        return serialize({ orders: data.orders });
+        return await serialize({ orders: data.orders });
       }
       case 'rates': {
         const { loadRates } =
           await import('../../../dashboard/pricing/construction/workspace-data');
         const data = await loadRates();
         if (data.org !== organizationId) return deny(403);
-        return serialize({ rates: data.rates, canManagePrice: false });
+        return await serialize({ rates: data.rates, canManagePrice: false });
       }
       case 'ratecard': {
         const { loadRateCard } =
@@ -286,7 +330,7 @@ async function load(
         const data = await loadRateCard();
         if (data.org !== organizationId || data.userId !== userId)
           return deny(403);
-        return serialize({ ...data.props, canEdit: false });
+        return await serialize({ ...data.props, canEdit: false });
       }
       case 'packages': {
         const { loadPackageLibrary } =
@@ -294,7 +338,7 @@ async function load(
         const data = await loadPackageLibrary();
         if (data.org !== organizationId || data.userId !== userId)
           return deny(403);
-        return serialize({ ...data.props, canManage: false });
+        return await serialize({ ...data.props, canManage: false });
       }
       case 'marketplace': {
         const { loadMarketplace } =
@@ -306,7 +350,7 @@ async function load(
           data.userId !== userId
         )
           return deny(403);
-        return serialize({ ...data, canOrder: false });
+        return await serialize({ ...data, canOrder: false });
       }
       case 'shared':
       case 'quotations': {
@@ -315,7 +359,7 @@ async function load(
             ? { searchParams: Promise.resolve({ status: 'shared' }) }
             : requestData,
         );
-        return serialize(
+        return await serialize(
           { organization, props },
           {
             searchAction: '/dashboard/quotations',
@@ -325,17 +369,17 @@ async function load(
       }
       case 'dashboard': {
         const data = await loadDashboard(requestData);
-        return data ? serialize(data.props, data.shell) : deny(403);
+        return data ? await serialize(data.props, data.shell) : deny(403);
       }
       case 'sites': {
         const { loadSites } =
           await import('../../../dashboard/projects/mobile-site');
         const props = await loadSites(userId, organizationId);
-        return props ? serialize(props) : deny(403);
+        return props ? await serialize(props) : deny(403);
       }
       case 'projects': {
         const data = await loadProjects(requestData);
-        return serialize(data.props, data.shell);
+        return await serialize(data.props, data.shell);
       }
       case 'leads': {
         const { props, shell } = await loadLeads(
@@ -343,16 +387,16 @@ async function load(
             ? { ...requestData, mobileScope }
             : requestData,
         );
-        return serialize({ ...props, asOf: undefined }, shell);
+        return await serialize({ ...props, asOf: undefined }, shell);
       }
       case 'boq': {
         const { props } = await loadBoq(requestData);
-        return props.canViewCost ? serialize(props) : deny(403);
+        return props.canViewCost ? await serialize(props) : deny(403);
       }
       case 'cutlist': {
         if (!has('lead.view', 'crm') || !has('project.view', 'projects'))
           return deny(403);
-        return serialize(await interiorWorkspaceData());
+        return await serialize(await interiorWorkspaceData());
       }
       case 'finance':
       case 'gst':
@@ -375,13 +419,19 @@ async function load(
           const ledger = await loadReceipts(userId, organizationId);
           if (!ledger) return deny(403);
           const { bottomNav, period, canPayments } = data.props;
-          return serialize({ tab, bottomNav, period, canPayments, ledger });
+          return await serialize({
+            tab,
+            bottomNav,
+            period,
+            canPayments,
+            ledger,
+          });
         }
         if (tab === 'gst') {
           if (!data.props.gstReports) return deny(503);
           const { bottomNav, period, gstReports, gstFrom, gstTo, gstInvalid } =
             data.props;
-          return serialize({
+          return await serialize({
             tab,
             bottomNav,
             period,
@@ -391,15 +441,15 @@ async function load(
             gstInvalid,
           });
         }
-        return serialize(data.props);
+        return await serialize(data.props);
       }
       case 'reports': {
         const data = await loadReportOverview(requestData);
-        return data.props ? serialize(data.props) : deny(403);
+        return data.props ? await serialize(data.props) : deny(403);
       }
       case 'settings':
         return has('organization.view')
-          ? serialize({ sections: settingsSections(has) })
+          ? await serialize({ sections: settingsSections(has) })
           : deny(403);
       case 'whatsapp': {
         const s = await whatsappContext('automation.view');
@@ -421,7 +471,7 @@ async function load(
         const { data, error } = await lines;
         if (error) return deny(503);
         if (!s.access.manager && !data?.length) return deny(403);
-        return serialize({
+        return await serialize({
           cacheScope: JSON.stringify([organizationId, userId]),
           canManage: true,
           canManageAccounts: s.access.manager,

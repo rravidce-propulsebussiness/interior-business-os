@@ -16,8 +16,9 @@ import javax.crypto.spec.GCMParameterSpec
 internal object LocalWork {
     val queueIO = Executors.newSingleThreadExecutor()
     val io = Executors.newSingleThreadExecutor()
-    fun digest(value: String) = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
+    fun digest(value: String) = digest(value.toByteArray())
+    fun digest(value: ByteArray) = MessageDigest.getInstance("SHA-256")
+        .digest(value).joinToString("") { "%02x".format(it) }
     fun session(c: Context): String {
         val raw = CookieManager.getInstance().getCookie(c.getString(R.string.business_os_origin)+"/api/mobile/workspace")
         return if (raw.isNullOrBlank()) "" else digest(raw)
@@ -80,6 +81,10 @@ internal object LocalWork {
         WorkspaceDb.open(c).header(id,file(c,id),inventory,::decrypt)
 
     fun workspaceGrant(c:Context)=WorkspaceDb.open(c).workspaceGrant(file(c,"snapshot"),::decrypt)
+
+    fun editorSnapshot(c:Context,id:String)=WorkspaceDb.open(c).editorSnapshot(id,file(c,id),::decrypt)
+    fun editorTransaction(c:Context,expected:Map<String,String>,values:Map<String,JSONObject>,current:()->Boolean)=
+        WorkspaceDb.open(c).editorTransaction(expected,values,{file(c,it)},current,::encrypt)
 
     fun applyModule(c:Context,id:String,expected:JSONObject,next:JSONObject,issued:Long,duration:Long,current:()->Boolean) =
         WorkspaceDb.open(c).applyModule(id,file(c,id),expected,next,issued,duration,current,::decrypt,::encrypt)

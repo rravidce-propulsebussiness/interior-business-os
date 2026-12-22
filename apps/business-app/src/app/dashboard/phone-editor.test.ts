@@ -12,6 +12,9 @@ import {
   storeQuote,
   storeEstimate,
   syncEditors,
+  saveContactDraft,
+  restoreRecovery,
+  continueRecovered,
   type PhoneRow,
 } from './phone-editor';
 
@@ -21,30 +24,62 @@ function device() {
   const blocks = new Map<string, string>();
   let version = 0;
   let disconnected = true;
+  let generation: string | undefined = 'generation-one';
+  let changeOnWrite = false;
+  const requests: Record<string, unknown>[] = [];
+  const recovery = vi.fn<
+    (command: Record<string, unknown>) => Record<string, unknown>
+  >(() => ({}));
   const bridge = {
     onmessage: vi.fn<(event: { data: string }) => void>(),
     postMessage(raw: string) {
       const input = JSON.parse(raw);
-      if (input.part) {
-        const key = input.part + ':' + input.index;
-        if (input.data) blocks.set(key, input.data);
+      requests.push(input);
+      const reply = (result: Record<string, unknown>) =>
         bridge.onmessage({
           data: JSON.stringify({
             ok: true,
             id: input.id,
-            data: blocks.get(key),
-            written: !!input.data,
+            generation,
+            rows,
+            version,
+            ...result,
           }),
         });
+      const writes =
+        input.rows ||
+        input.contactDraft ||
+        input.part ||
+        ['restore', 'release'].includes(input.recovery?.action);
+      if (writes && changeOnWrite) {
+        generation = 'generation-two';
+        changeOnWrite = false;
+      }
+      if (writes && generation && input.generation !== generation) {
+        reply({
+          ok: false,
+          message: 'Workspace changed. Reopen before saving.',
+        });
+        return;
+      }
+      if (input.part) {
+        const key = input.part + ':' + input.index;
+        if (input.data) blocks.set(key, input.data);
+        reply({
+          data: blocks.get(key),
+          written: !!input.data,
+        });
+        return;
+      }
+      if (input.recovery) {
+        reply({ recovery: recovery(input.recovery) });
         return;
       }
       if (input.rows) {
         expect(input.version).toBe(version++);
         rows = input.rows;
       }
-      bridge.onmessage({
-        data: JSON.stringify({ ok: true, id: input.id, rows, version }),
-      });
+      reply({});
     },
   };
   vi.stubGlobal('window', {
@@ -69,12 +104,143 @@ function device() {
   vi.stubGlobal('fetch', post);
   return {
     post,
+    requests,
+    recovery,
+    seed: (saved: PhoneRow[]) => {
+      rows = structuredClone(saved);
+    },
+    changeBeforeWrite: () => {
+      changeOnWrite = true;
+    },
+    legacy: () => {
+      generation = undefined;
+    },
     online: () => {
       disconnected = false;
     },
   };
 }
 describe('encrypted Android editor queue', () => {
+  it('binds direct draft writes to the generation read from native storage', async () => {
+    const d = device();
+    await saveContactDraft({
+      key: 'contact',
+      leadId: null,
+      industryKey: 'construction',
+      data: { name: 'Draft' },
+    });
+    expect(d.requests).toHaveLength(2);
+    expect(d.requests[0]?.generation).toBeUndefined();
+    expect(d.requests[1]).toMatchObject({
+      generation: 'generation-one',
+      contactDraft: { key: 'contact' },
+    });
+    expect(d.post).not.toHaveBeenCalled();
+  });
+
+  it('rejects a stale generation without reporting a save or overwriting the new workspace', async () => {
+    const d = device();
+    d.changeBeforeWrite();
+    const row: PhoneRow = {
+      key: 'new',
+      kind: 'quote',
+      state: 'draft',
+      label: 'Draft',
+      input: {},
+    };
+    await expect(storeQuote(row)).rejects.toThrow('Workspace changed');
+    expect(await phoneRows()).toEqual([]);
+    await storeQuote(row);
+    expect(await phoneRows()).toEqual([row]);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+
+  it('keeps recovery holds out of automatic sync even if a saved state says pending', async () => {
+    const d = device();
+    const row: PhoneRow = {
+      key: 'restored',
+      kind: 'boq',
+      state: 'pending',
+      label: 'Saved work',
+      input: {},
+      recovery: {
+        handle: 'saved-operation',
+        state: 'pending',
+        ambiguous: false,
+      },
+    };
+    d.seed([row]);
+    d.online();
+    await syncEditors();
+    await syncEditors();
+    expect(await phoneRows()).toEqual([row]);
+    expect(d.post).not.toHaveBeenCalled();
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+  });
+
+  it('requires a confirmed recovery acknowledgement and never sends a restored review copy', async () => {
+    const d = device();
+    const item = {
+      source: 'old-menu',
+      key: 'restored',
+      fingerprint: 'payload',
+      kind: 'boq',
+      label: 'Saved',
+      state: 'pending',
+    };
+    d.online();
+    await expect(restoreRecovery(item)).rejects.toThrow('not confirmed');
+    d.recovery.mockImplementationOnce(() => {
+      d.seed([
+        {
+          key: item.key,
+          kind: 'boq',
+          state: 'review',
+          label: item.label,
+          input: {},
+          recovery: {
+            handle: 'saved-operation',
+            state: 'pending',
+            ambiguous: false,
+          },
+        },
+      ]);
+      return { restored: true };
+    });
+    await restoreRecovery(item);
+    await syncEditors();
+    expect((await phoneRows())[0]?.state).toBe('review');
+    expect(d.post).not.toHaveBeenCalled();
+    await expect(
+      continueRecovered(item.key, 'saved-operation'),
+    ).rejects.toThrow('not confirmed');
+    expect(d.recovery).toHaveBeenLastCalledWith({
+      action: 'release',
+      key: item.key,
+      handle: 'saved-operation',
+    });
+    expect((await phoneRows())[0]?.recovery).toBeDefined();
+    expect(
+      d.requests
+        .filter((request) => request.recovery)
+        .every((request) => request.generation === 'generation-one'),
+    ).toBe(true);
+  });
+
+  it('retains compatibility when an older native bridge omits generation metadata', async () => {
+    const d = device();
+    d.legacy();
+    await storeQuote({
+      key: 'legacy',
+      kind: 'quote',
+      state: 'draft',
+      label: 'Draft',
+      input: {},
+    });
+    expect((await phoneRows())[0]?.key).toBe('legacy');
+    expect(d.post).not.toHaveBeenCalled();
+  });
+
   it('keeps edited invoice drafts local when Sync turns on', async () => {
     const d = device();
     await storeBill(

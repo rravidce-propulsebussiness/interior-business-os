@@ -50,6 +50,8 @@ export {
   unavailable as saveLeadBrochureAutomation,
   unavailable as saveProjectSite,
   unavailable as saveCommercial,
+  unavailable as saveCrm,
+  unavailable as classifyLead,
   unavailable as setClientProjectAccess,
   unavailable as removeProjectKeepQuotations,
   unavailable as linkSavedQuotationToProject,

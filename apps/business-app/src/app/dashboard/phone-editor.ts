@@ -25,8 +25,38 @@ export type PhoneRow = {
   estimate?: Input;
   pricingDraft?: Input;
   floors?: number;
+  recovery?: {
+    handle: string;
+    state: string;
+    ambiguous: boolean;
+    conflict?: boolean;
+  };
 };
-type Store = { rows: PhoneRow[]; version: number };
+export type RecoveryItem = {
+  source: string;
+  key: string;
+  fingerprint: string;
+  kind: string;
+  label: string;
+  state: string;
+  conflict?: boolean;
+  file?: PhoneRow['file'];
+};
+type Store = {
+  rows: PhoneRow[];
+  version: number;
+  generation?: string;
+  recoveryAvailable?: boolean;
+  recovery?: {
+    items?: RecoveryItem[];
+    next?: string | null;
+    restored?: boolean;
+    already?: boolean;
+    continued?: boolean;
+    conflict?: boolean;
+  };
+  recoveryRow?: PhoneRow;
+};
 type Bridge = {
   postMessage: (message: string) => void;
   onmessage: ((event: { data: string }) => void) | null;
@@ -59,14 +89,16 @@ type Exchange = (
   data?:
     | Store
     | { contactDraft: Input }
-    | { part: string; index: number; data?: string },
+    | { part: string; index: number; data?: string }
+    | { recovery: Input },
 ) => Promise<Store & { data?: string; written?: boolean }>;
 function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
   const account = owner();
   const run = transaction.then(async () => {
     const bridge = (window as Device).BusinessEditorStore;
     if (!bridge || !account || owner() !== account) throw Error(unavailable);
-    const send: Exchange = (change) =>
+    let generation: string | undefined;
+    const exchange: Exchange = (change) =>
       new Promise<Store>((resolve, reject) => {
         const id = crypto.randomUUID();
         const timeout = window.setTimeout(
@@ -81,13 +113,29 @@ function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
           if (!result.ok || owner() !== account)
             reject(
               Error(
-                'Could not confirm phone storage. Check available space and reopen the page.',
+                result.message ||
+                  'Could not confirm phone storage. Check available space and reopen the page.',
               ),
             );
-          else resolve(result);
+          else {
+            if (typeof result.generation === 'string')
+              generation = result.generation;
+            resolve(result);
+          }
         };
-        bridge.postMessage(JSON.stringify({ owner: account, id, ...change }));
+        bridge.postMessage(
+          JSON.stringify({
+            owner: account,
+            id,
+            ...(generation ? { generation } : {}),
+            ...change,
+          }),
+        );
       });
+    const send: Exchange = async (change) => {
+      if (change && !generation) await exchange();
+      return exchange(change);
+    };
     return task(send);
   });
   transaction = run.then(
@@ -154,7 +202,60 @@ export function readAttachment(row: PhoneRow) {
 export function phoneRows() {
   return hasPhone() ? access() : Promise.resolve([] as PhoneRow[]);
 }
+export function phoneState(): Promise<Store> {
+  return hasPhone()
+    ? transact((send) => send())
+    : Promise.resolve({ rows: [], version: 0 });
+}
+export async function recoveryPage(cursor = '') {
+  const result = await transact((send) =>
+    send({ recovery: { action: 'list', cursor } }),
+  );
+  return result.recovery ?? { items: [], next: null };
+}
+export async function inspectRecovery(item: RecoveryItem) {
+  const result = await transact((send) =>
+    send({
+      recovery: {
+        action: 'inspect',
+        source: item.source,
+        key: item.key,
+        fingerprint: item.fingerprint,
+      },
+    }),
+  );
+  if (!result.recoveryRow) throw Error('Reopen the earlier phone copy.');
+  return {
+    row: result.recoveryRow,
+    conflict: result.recovery?.conflict === true,
+  };
+}
+export async function restoreRecovery(item: RecoveryItem) {
+  const result = await transact((send) =>
+    send({
+      recovery: {
+        action: 'restore',
+        source: item.source,
+        key: item.key,
+        fingerprint: item.fingerprint,
+      },
+    }),
+  );
+  if (result.recovery?.restored !== true)
+    throw Error('Recovery was not confirmed. Reopen to check the saved copy.');
+  window.dispatchEvent(new Event('phone-editor-updated'));
+  return result.recovery;
+}
+export async function continueRecovered(key: string, handle: string) {
+  const result = await transact((send) =>
+    send({ recovery: { action: 'release', key, handle } }),
+  );
+  if (result.recovery?.continued !== true)
+    throw Error('Continuation was not confirmed. Reopen the saved copy.');
+  window.dispatchEvent(new Event('phone-editor-updated'));
+}
 function writable(row: PhoneRow) {
+  if (row.recovery) throw Error('Review recovered work before continuing.');
   if (row.state === 'sending' || row.state === 'review')
     throw Error(
       row.error || 'Sync needs confirmation. Check the online record first.',
@@ -273,6 +374,7 @@ export async function syncEditors() {
       const item = list.find(
         (row) =>
           row.state === 'pending' &&
+          !row.recovery &&
           !list.some(
             (other) =>
               (other.state === 'review' || other.state === 'sending') &&

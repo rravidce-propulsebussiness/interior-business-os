@@ -73,6 +73,67 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         }
     }
 
+    data class EditorSnapshot(val value:JSONObject,val stamp:String)
+
+    // Recovery reads may inspect a legacy generation without retiring its
+    // original file. The ciphertext stamp also covers equal-version writers.
+    private fun editorBytes(db:SQLiteDatabase,id:String,legacy:AtomicFile):ByteArray? =
+        load(db,id) ?: LocalWork.readFile(legacy) { it }
+
+    @Synchronized fun editorSnapshot(id:String,legacy:AtomicFile,open:(String,ByteArray)->ByteArray):EditorSnapshot {
+        require(id.startsWith("editor:"))
+        val bytes=editorBytes(readableDatabase,id,legacy)?:return EditorSnapshot(JSONObject(),"")
+        val value=RecordStore.join(JSONObject(String(open(id,bytes),Charsets.UTF_8)),0,Int.MAX_VALUE,{ revision ->
+            readableDatabase.rawQuery("SELECT payload FROM item_versions WHERE family=? AND parent=? AND revision=?",
+                arrayOf(bucket(id).toString(),LocalWork.digest(id),revision)).use {
+                check(it.moveToFirst()) { "Offline record missing" }
+                open("$id:item:$revision",it.getBlob(0))
+            }
+        })
+        return EditorSnapshot(value,LocalWork.digest(bytes))
+    }
+
+    // Queue, source retirement, immutable archive, uploads and owner ledger
+    // become visible together. Attachment bytes are verified before this call.
+    @Synchronized fun editorTransaction(expected:Map<String,String>,values:Map<String,JSONObject>,
+                                         legacy:(String)->AtomicFile,current:()->Boolean,
+                                         seal:(String,ByteArray)->ByteArray):Boolean {
+        require(values.isNotEmpty() && values.keys.all { it.startsWith("editor:") && it in expected })
+        val parts=values.keys.first().split(':')
+        require(parts.size>=4 && NativeCallUiPolicy.validConnection(parts[1]) && NativeCallUiPolicy.validConnection(parts[2]))
+        val owner=parts.take(3).joinToString(":")+":"
+        require(expected.keys.all {it.startsWith(owner)})
+        val db=writableDatabase
+        db.beginTransaction()
+        try {
+            if(!current())return false
+            for((id,stamp) in expected) {
+                require(id.startsWith("editor:"))
+                if(editorBytes(db,id,legacy(id))?.let(LocalWork::digest).orEmpty()!=stamp)return false
+            }
+            for((id,value) in values) {
+                val (envelope,rows)=RecordStore.split(id,value)
+                val bytes=seal(id,envelope.toString().toByteArray())
+                val key=LocalWork.digest(id)
+                db.delete("documents","bucket=? AND token=?",arrayOf(bucket(id).toString(),key))
+                db.compileStatement("INSERT INTO documents VALUES (?,?,?,?)").use { statement ->
+                    statement.bindLong(1,bucket(id).toLong())
+                    statement.bindString(2,key)
+                    for(offset in bytes.indices step 256*1024) {
+                        statement.bindLong(3,(offset/(256*1024)).toLong())
+                        statement.bindBlob(4,bytes.copyOfRange(offset,minOf(offset+256*1024,bytes.size)))
+                        statement.execute()
+                    }
+                }
+                RecordStore.replace(db,bucket(id),id,rows,seal)
+                check(bytes.contentEquals(load(db,id)))
+            }
+            check(current()) { "Workspace access changed" }
+            db.setTransactionSuccessful()
+            return true
+        } finally { db.endTransaction() }
+    }
+
     @Synchronized fun read(id: String, legacy: AtomicFile, decrypt: (ByteArray) -> ByteArray): ByteArray? {
         load(readableDatabase, id)?.let { return decrypt(it) }
         if (!legacy.baseFile.exists() && !File(legacy.baseFile.path + ".bak").exists()) return null

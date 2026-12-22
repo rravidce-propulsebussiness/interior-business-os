@@ -25,10 +25,35 @@ internal object EditorStore {
             }
             val policy=access()
             val key="editor:$scope:$menu"
+            val generation=EditorRecovery.generation(key)
+            if(request.has("rows") || request.has("contactDraft") || request.has("part") ||
+                request.optJSONObject("recovery")?.optString("action") in setOf("restore","release"))
+                require(request.optString("generation")==generation) { "Workspace changed. Reopen before saving." }
+            result.put("generation",generation)
+            if(request.has("rows") || request.has("contactDraft") || request.has("part"))
+                EditorLineage.capture(c,scope,setOf(menu))
             val stored=LocalWork.read(c,key)
             val prior=stored.optJSONArray("rows")?:JSONArray()
             val version=stored.optLong("version",0)
-            if(request.has("contactDraft")){
+            fun rowAllowed(row:JSONObject,p:EditorAccess.Policy)=p.allows(row) &&
+                (!row.has("recovery") || RecoveryAccess.allowed(c,scope,menu,row))
+            if(request.has("recovery")) {
+                val recovery=request.getJSONObject("recovery")
+                when(recovery.getString("action")) {
+                    "list" -> result.put("recovery",EditorRecovery.page(c,scope,menu,recovery.optString("cursor")))
+                    "inspect" -> {
+                        val view=EditorRecovery.inspect(c,scope,menu,recovery)
+                        result.put("recoveryRow",view.getJSONObject("row"))
+                            .put("recovery",JSONObject().put("conflict",view.getBoolean("conflict")))
+                    }
+                    "restore" -> result.put("recovery",EditorRecovery.restore(c,scope,menu,recovery))
+                    "release" -> {
+                        result.put("recovery",EditorRecovery.release(c,scope,menu,recovery))
+                        runCatching { Edits.schedule(c) }
+                    }
+                    else -> error("Unknown recovery action")
+                }
+            }else if(request.has("contactDraft")){
                 require(policy.contact())
                 val draft=request.getJSONObject("contactDraft")
                 require(draft.toString().length<=65536 && draft.getString("key").length==36)
@@ -39,7 +64,7 @@ internal object EditorStore {
                 require(access().contact())
                 LocalWork.save(c,key,stored.put("contactDraft",draft))
             }else if(request.has("part")){
-                val visible=EditorAccess.visible(prior,policy::allows)
+                val visible=EditorAccess.visible(prior) {rowAllowed(it,policy)}
                 // Keep every attachment reference here so a visible editor
                 // cannot append chunks to an expired row's existing file.
                 EditorFiles.handle(c,key,stored,request,result) {
@@ -49,7 +74,7 @@ internal object EditorStore {
                         require((0 until visible.length()).any { i->
                             val row=visible.getJSONObject(i)
                             val file=row.optJSONObject("file")
-                            file!=null && file.optString("key",row.optString("key"))==id && active.allows(row)
+                            file!=null && file.optString("key",row.optString("key"))==id && rowAllowed(row,active)
                         })
                     }
                     current()
@@ -58,23 +83,25 @@ internal object EditorStore {
                 val rows=request.getJSONArray("rows")
                 require(rows.length()<=250 && request.getLong("version")==version)
                 EditorFiles.validate(c,key,rows)
-                EditorAccess.merge(prior,rows,access()::allows)
+                EditorRecovery.merge(prior,rows,access()::allows)
                 val draftKey=stored.optJSONObject("contactDraft")?.optString("key")
                 if(draftKey!=null && (0 until rows.length()).any { rows.getJSONObject(it).optString("key")==draftKey })
                     stored.remove("contactDraft")
                 // Recheck after attachment validation and immediately before
                 // the transaction. A revoked or newly expired row stays saved.
-                val next=EditorAccess.merge(prior,rows,access()::allows)
+                val next=EditorRecovery.merge(prior,rows,access()::allows)
                 require(next.toString().length<=6*1024*1024)
                 LocalWork.save(c,key,stored.put("version",version+1).put("rows",next))
                 runCatching { EditorFiles.collect(c,key,prior,next) }
                 if(runCatching { DocumentSync.hasPending(next) }.getOrDefault(false))runCatching { Edits.schedule(c) }
                 result.put("version",version+1)
             }else{
-                result.put("version",version).put("rows",EditorAccess.visible(prior,access()::allows))
+                val active=access()
+                result.put("version",version).put("rows",EditorAccess.visible(prior) {rowAllowed(it,active)})
+                    .put("recoveryAvailable",EditorRecovery.available(c,scope,menu))
             }
             require(current())
             result.put("ok",true).toString()
-        }.getOrElse { result.put("ok",false).toString() }
+        }.getOrElse { result.put("ok",false).put("message",it.message?.take(240) ?: "Saved work could not be changed. Reopen to review.").toString() }
     }
 }

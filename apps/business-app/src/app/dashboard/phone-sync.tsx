@@ -3,7 +3,12 @@ import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import {
   hasPhone,
-  phoneRows,
+  phoneState,
+  recoveryPage,
+  inspectRecovery,
+  restoreRecovery,
+  continueRecovered,
+  type RecoveryItem,
   syncEditors,
   submitDraft,
   readAttachment,
@@ -17,15 +22,27 @@ export function PhoneSync({
 }: { quotationPath?: string } = {}) {
   const path = usePathname();
   const [items, setItems] = useState<PhoneRow[]>([]);
+  const [recoveryAvailable, setRecoveryAvailable] = useState(false);
+  const [reviewEpoch, setReviewEpoch] = useState(0);
   useEffect(() => {
     if (!hasPhone()) return;
     let active = true;
     function refresh() {
-      void phoneRows()
-        .then((rows) => {
-          if (active) setItems(rows);
+      void phoneState()
+        .then((store) => {
+          if (active) {
+            setItems(store.rows);
+            setRecoveryAvailable(store.recoveryAvailable === true);
+            setReviewEpoch((before) => before + 1);
+          }
         })
-        .catch(() => {});
+        .catch(() => {
+          if (active) {
+            setItems([]);
+            setRecoveryAvailable(false);
+            setReviewEpoch((before) => before + 1);
+          }
+        });
     }
     function run() {
       refresh();
@@ -37,7 +54,7 @@ export function PhoneSync({
     window.addEventListener('business-network-changed', run);
     window.addEventListener('pageshow', run);
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void syncEditors();
+      if (document.visibilityState === 'visible') run();
     }, 60000);
     return () => {
       active = false;
@@ -101,7 +118,7 @@ export function PhoneSync({
         return path === '/dashboard/quotations';
     }
   });
-  if (!rows.length) return null;
+  if (!rows.length && !recoveryAvailable) return null;
   return (
     <aside
       aria-label="Phone saves"
@@ -113,125 +130,300 @@ export function PhoneSync({
         borderRadius: 12,
       }}
     >
-      <details open={rows.length < 4}>
-        <summary style={{ cursor: 'pointer' }}>
-          Saved on this phone ({rows.length})
-        </summary>
-        {rows.map((row) => (
-          <div key={row.key}>
-            <strong>{row.label}</strong> ·{' '}
-            {row.state === 'draft'
-              ? 'On this phone'
-              : row.state === 'sending'
-                ? 'Waiting for confirmation'
-                : row.error || 'Pending sync'}
-            {row.kind === 'cutlist' && row.state === 'pending' && (
-              <a
-                href={
-                  row.input.id
-                    ? '/dashboard/execution/cutlist/' +
-                      row.input.id +
-                      '/cutlist'
-                    : '/dashboard/execution/cutlist/new#local-' + row.key
-                }
-              >
-                {' '}
-                · Open cutlist
-              </a>
-            )}
-            {[
-              'site',
-              'project',
-              'workflow',
-              'record',
-              'crm',
-              'finance',
-              'media',
-              'defaults',
-            ].includes(row.kind) && <WorkReview row={row} />}
-            {row.kind === 'bill' && (
-              <>
+      {recoveryAvailable && <EarlierSaves key={path + ':' + reviewEpoch} />}
+      {!!rows.length && (
+        <details open={rows.length < 4}>
+          <summary style={{ cursor: 'pointer' }}>
+            Saved on this phone ({rows.length})
+          </summary>
+          {rows.map((row) => (
+            <div key={row.key}>
+              <strong>{row.label}</strong> ·{' '}
+              {row.state === 'draft'
+                ? 'On this phone'
+                : row.state === 'sending'
+                  ? 'Waiting for confirmation'
+                  : row.error || 'Pending sync'}
+              {row.recovery && <RecoveredReview row={row} />}
+              {row.kind === 'cutlist' && row.state === 'pending' && (
                 <a
                   href={
-                    '/dashboard/billing/new?kind=' +
-                    (row.input.kind === 'purchase_bill'
-                      ? 'purchase_bill'
-                      : 'sales_invoice') +
-                    '#bill-' +
-                    row.key
+                    row.input.id
+                      ? '/dashboard/execution/cutlist/' +
+                        row.input.id +
+                        '/cutlist'
+                      : '/dashboard/execution/cutlist/new#local-' + row.key
                   }
                 >
                   {' '}
-                  · Review draft{' '}
-                </a>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (window.confirm('Discard this local draft?'))
-                      void removeReviewed(row.key);
-                  }}
-                >
-                  Discard
-                </button>
-              </>
-            )}
-            {row.kind === 'quote' &&
-              (row.state === 'draft' ||
-                (row.state === 'pending' && Boolean(row.estimate))) && (
-                <a href={quotationPath + '#phone-' + row.key}>
-                  {' '}
-                  · Continue quotation
+                  · Open cutlist
                 </a>
               )}
-            {row.kind === 'boq' && row.state === 'pending' && (
-              <a
-                href={'/dashboard/execution/boq?open=' + row.key + '&mode=edit'}
-              >
-                {' '}
-                · Edit BOQ
-              </a>
-            )}
-            {![
-              'site',
-              'project',
-              'workflow',
-              'record',
-              'crm',
-              'finance',
-              'media',
-              'defaults',
-            ].includes(row.kind) &&
-              (row.state === 'review' || row.state === 'sending') && (
-                <details>
-                  <summary>Review phone copy</summary>
-                  <pre
-                    style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+              {[
+                'site',
+                'project',
+                'workflow',
+                'record',
+                'crm',
+                'finance',
+                'media',
+                'defaults',
+              ].includes(row.kind) && <WorkReview row={row} />}
+              {row.kind === 'bill' && (
+                <>
+                  <a
+                    href={
+                      '/dashboard/billing/new?kind=' +
+                      (row.input.kind === 'purchase_bill'
+                        ? 'purchase_bill'
+                        : 'sales_invoice') +
+                      '#bill-' +
+                      row.key
+                    }
                   >
-                    {JSON.stringify(
-                      { ...row.input, estimate: row.estimate },
-                      null,
-                      2,
-                    )}
-                  </pre>
+                    {' '}
+                    · Review draft{' '}
+                  </a>
                   <button
                     type="button"
                     onClick={() => {
-                      if (
-                        window.confirm(
-                          'Discard this phone copy? Check your cloud record first.',
-                        )
-                      )
+                      if (window.confirm('Discard this local draft?'))
                         void removeReviewed(row.key);
                     }}
                   >
-                    Discard phone copy
+                    Discard
                   </button>
-                </details>
+                </>
               )}
-          </div>
-        ))}
-      </details>
+              {row.kind === 'quote' &&
+                (row.state === 'draft' ||
+                  (row.state === 'pending' && Boolean(row.estimate))) && (
+                  <a href={quotationPath + '#phone-' + row.key}>
+                    {' '}
+                    · Continue quotation
+                  </a>
+                )}
+              {row.kind === 'boq' && row.state === 'pending' && (
+                <a
+                  href={
+                    '/dashboard/execution/boq?open=' + row.key + '&mode=edit'
+                  }
+                >
+                  {' '}
+                  · Edit BOQ
+                </a>
+              )}
+              {![
+                'site',
+                'project',
+                'workflow',
+                'record',
+                'crm',
+                'finance',
+                'media',
+                'defaults',
+              ].includes(row.kind) &&
+                (row.state === 'review' || row.state === 'sending') && (
+                  <details>
+                    <summary>Review phone copy</summary>
+                    <pre
+                      style={{
+                        whiteSpace: 'pre-wrap',
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
+                      {JSON.stringify(
+                        { ...row.input, estimate: row.estimate },
+                        null,
+                        2,
+                      )}
+                    </pre>
+                    {!row.recovery && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              'Discard this phone copy? Check your cloud record first.',
+                            )
+                          )
+                            void removeReviewed(row.key);
+                        }}
+                      >
+                        Discard phone copy
+                      </button>
+                    )}
+                  </details>
+                )}
+            </div>
+          ))}
+        </details>
+      )}
     </aside>
+  );
+}
+
+function EarlierSaves() {
+  const [items, setItems] = useState<RecoveryItem[]>([]);
+  const [next, setNext] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Awaited<
+    ReturnType<typeof inspectRecovery>
+  > | null>(null);
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function run(task: () => Promise<void>) {
+    setBusy(true);
+    setNotice('');
+    try {
+      await task();
+    } catch (error) {
+      setNotice(
+        error instanceof Error ? error.message : 'Reopen saved work to retry.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  function load(cursor = '') {
+    return run(async () => {
+      const result = await recoveryPage(cursor);
+      setItems(result.items ?? []);
+      setNext(result.next ?? null);
+      setPreview(null);
+      if (!result.items?.length)
+        setNotice(
+          'No earlier copies are available with the current permissions on this page. Other saved work remains on this phone.',
+        );
+    });
+  }
+  return (
+    <details>
+      <summary>Earlier phone saves</summary>
+      <p>
+        Find work retained after workspace permissions changed. Restored work
+        stays in review until you choose to continue.
+      </p>
+      <button type="button" disabled={busy} onClick={() => void load()}>
+        Find earlier saves
+      </button>
+      {items.map((item) => (
+        <div key={item.source + item.key + item.fingerprint}>
+          <strong>{item.label || item.kind}</strong> · {item.state}
+          {item.conflict && <span> · Server version changed; review only</span>}
+          {item.file && (
+            <span>
+              {' '}
+              · {item.file.name} ({Math.ceil(item.file.size / 1024)} KB)
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => setPreview(await inspectRecovery(item)))
+            }
+          >
+            Review saved copy
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              if (
+                window.confirm(
+                  'Restore this phone copy for review? It will not be sent.',
+                )
+              )
+                void run(async () => {
+                  const result = await restoreRecovery(item);
+                  setItems((before) => before.filter((row) => row !== item));
+                  setPreview(null);
+                  setNotice(
+                    result.already
+                      ? 'This copy was already recovered. Review the current phone saves.'
+                      : 'Phone copy recovered for review. Nothing was sent.',
+                  );
+                });
+            }}
+          >
+            Restore for review
+          </button>
+        </div>
+      ))}
+      {next && (
+        <button type="button" disabled={busy} onClick={() => void load(next)}>
+          More earlier saves
+        </button>
+      )}
+      {preview && (
+        <section aria-label="Earlier phone copy">
+          <strong>{preview.row.label}</strong>
+          {preview.conflict && (
+            <p>
+              The server record has changed. This saved copy can be compared
+              with the current record, but cannot be resubmitted from recovery.
+            </p>
+          )}
+          <Fields values={preview.row.input} />
+          {preview.row.estimate && <Fields values={preview.row.estimate} />}
+        </section>
+      )}
+      <p role="status">{notice}</p>
+    </details>
+  );
+}
+
+function RecoveredReview({ row }: { row: PhoneRow }) {
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  return (
+    <div>
+      {row.recovery?.ambiguous ? (
+        <p>
+          Earlier delivery was unconfirmed. Review the online record before
+          making another entry. This copy will not be resent.
+        </p>
+      ) : row.recovery?.conflict ? (
+        <p>
+          The server record has changed. Compare this saved copy with the
+          current record and reconcile it there. This copy stays on hold and
+          will not be resent.
+        </p>
+      ) : (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            if (
+              !window.confirm(
+                row.recovery?.state === 'pending'
+                  ? 'Resume this saved operation when Sync is enabled? Check the live record first. The server will recheck permissions and versions.'
+                  : 'Continue editing this recovered draft? Nothing will be submitted by this action.',
+              )
+            )
+              return;
+            setBusy(true);
+            setNotice('');
+            try {
+              await continueRecovered(row.key, row.recovery!.handle);
+            } catch (error) {
+              setNotice(
+                error instanceof Error
+                  ? error.message
+                  : 'Reopen the recovered copy.',
+              );
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {row.recovery?.state === 'pending'
+            ? 'Resume pending sync'
+            : 'Continue draft'}
+        </button>
+      )}
+      <p role="status">{notice}</p>
+    </div>
   );
 }
 
@@ -342,7 +534,7 @@ function WorkReview({ row }: { row: PhoneRow }) {
           entry.
         </p>
       )}
-      {row.state !== 'pending' && (
+      {row.state !== 'pending' && !row.recovery && (
         <button
           type="button"
           className="erp-button"

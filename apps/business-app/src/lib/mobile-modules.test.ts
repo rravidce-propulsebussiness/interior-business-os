@@ -2,6 +2,7 @@ vi.mock('../app/dashboard/quotations/workspace-data', () => ({
   loadQuotations: vi.fn(),
 }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DomainError } from '@business-os/shared';
 import { GET, POST } from '../app/api/mobile/modules/route';
 const mock = vi.hoisted(() => ({
   nav: vi.fn(),
@@ -9,10 +10,13 @@ const mock = vi.hoisted(() => ({
   auth: vi.fn(),
   access: vi.fn(),
   project: vi.fn(),
+  leadDetail: vi.fn(),
+  fresh: vi.fn(),
 }));
 vi.mock('@business-os/auth/server', () => ({
   activeOrganization: mock.auth,
   serverServices: async () => ({
+    authorization: { requireOrganizationMembership: mock.fresh },
     client: {
       auth: { getUser: async () => ({ data: { user: { id: 'user' } } }) },
       from: () => ({
@@ -43,6 +47,9 @@ vi.mock('../app/dashboard/projects/mobile-project-workspace', () => ({
 vi.mock('../app/dashboard/crm/leads/workspace-data', () => ({
   loadLeads: mock.lead,
 }));
+vi.mock('../app/dashboard/crm/leads/mobile-lead-workspace', () => ({
+  loadLeadWorkspace: mock.leadDetail,
+}));
 vi.mock('../app/dashboard/execution/boq/workspace-data', () => ({
   loadBoq: vi.fn(),
 }));
@@ -69,6 +76,9 @@ function request(
     }),
   );
 }
+beforeEach(() => {
+  mock.fresh.mockReset().mockImplementation(async () => mock.auth());
+});
 describe('APK module data', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -91,6 +101,121 @@ describe('APK module data', () => {
     mock.nav.mockReturnValue([]);
     expect((await request('leads')).status).toBe(403);
     expect(mock.lead).not.toHaveBeenCalled();
+  });
+  it('rechecks current membership after loading before granting or renewing a module', async () => {
+    const first = await (await request('leads')).json();
+    mock.fresh.mockResolvedValue({
+      userId: 'user',
+      organizationId: 'org',
+      grants: [
+        {
+          permission: 'lead.view',
+          scope: { kind: 'branch', branchId: 'restricted' },
+        },
+      ],
+    });
+    const response = await request('leads');
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({});
+    const body = JSON.stringify({ probe: true });
+    const renewal = await POST(
+      new Request(
+        'https://local.test/api/mobile/modules?module=leads&version=' +
+          first.version,
+        {
+          method: 'POST',
+          body,
+          headers: {
+            origin: 'https://local.test',
+            'X-Workspace-Scope': 'user:org',
+            'Content-Length': String(body.length),
+          },
+        },
+      ),
+    );
+    expect(renewal.status).toBe(403);
+    expect(await renewal.json()).toEqual({});
+    mock.fresh.mockRejectedValue(new DomainError('FORBIDDEN'));
+    expect((await request('leads')).status).toBe(403);
+    mock.fresh.mockRejectedValue(
+      new Error('Authorization service unavailable'),
+    );
+    expect((await request('leads')).status).toBe(503);
+  });
+  it('compares membership content without treating grant ordering as a permission change', async () => {
+    const context = {
+      userId: 'user',
+      organizationId: 'org',
+      membershipId: 'member',
+      membershipStatus: 'active',
+      roles: [
+        { id: 'one', name: 'Sales', branchId: null },
+        { id: 'two', name: 'Viewer', branchId: null },
+      ],
+      grants: [
+        { permission: 'lead.view', scope: { kind: 'organization' } },
+        { permission: 'project.view', scope: { kind: 'organization' } },
+      ],
+      entitlements: ['crm', 'projects'],
+    };
+    mock.auth.mockResolvedValue(context);
+    mock.fresh.mockResolvedValue({
+      ...context,
+      roles: [...context.roles].reverse(),
+      grants: [...context.grants].reverse(),
+      entitlements: [...context.entitlements].reverse(),
+    });
+    expect((await request('leads')).status).toBe(200);
+  });
+  it('serves one authorized lead history with its own 24-hour grant', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    mock.leadDetail.mockResolvedValue({
+      access: {
+        leadId: id,
+        organizationId: 'org',
+        permissions: { view: true, manage: false },
+      },
+      details: [
+        { id, data: { lead: { id, organization_id: 'org' }, historyTotal: 1 } },
+      ],
+      activities: [
+        {
+          id: '22222222-2222-4222-8222-222222222222',
+          body: 'Authorized history',
+        },
+      ],
+    });
+    expect((await request('lead-workspaces')).status).toBe(400);
+    expect((await request('lead-workspaces:invalid')).status).toBe(400);
+    expect((await request('lead-workspaces:' + id, 'user:other')).status).toBe(
+      403,
+    );
+    expect(mock.leadDetail).not.toHaveBeenCalled();
+    const body = JSON.stringify({ versions: [] });
+    const response = await POST(
+      new Request(
+        'https://local.test/api/mobile/modules?module=lead-workspaces:' + id,
+        {
+          method: 'POST',
+          body,
+          headers: {
+            origin: 'https://local.test',
+            'X-Workspace-Scope': 'user:org',
+            'Content-Length': String(body.length),
+          },
+        },
+      ),
+    );
+    const result = await response.json();
+    expect(response.status).toBe(200);
+    expect(mock.leadDetail).toHaveBeenCalledExactlyOnceWith('user', 'org', id);
+    expect(result.options.module).toBe('lead-workspaces:' + id);
+    expect(result.offlineSeconds).toBe(86400);
+    expect(
+      result.batches.map((batch: { path: string[] }) => batch.path),
+    ).toContainEqual(['props', 'activities']);
+    mock.leadDetail.mockResolvedValue(null);
+    expect((await request('lead-workspaces:' + id)).status).toBe(403);
   });
   it('versions each authorized project separately and keeps its grant at 24 hours', async () => {
     const id = '11111111-1111-4111-8111-111111111111';

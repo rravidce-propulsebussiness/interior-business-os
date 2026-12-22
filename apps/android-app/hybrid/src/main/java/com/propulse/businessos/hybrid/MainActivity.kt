@@ -1133,7 +1133,8 @@ class MainActivity : ComponentActivity() {
                 val page=Uri.parse(web.url.orEmpty())
                 val current=if(studioLease!=null)QuotationRuntime.PATH else ModuleRuntime.module(page,true)
                 if((moduleLease!=null || studioLease!=null) && trusted(page) && dashboard(page) &&
-                    (denied==null || denied==current || denied=="projects" && current?.startsWith(ProjectWorkspaces.PREFIX)==true)){
+                    (denied==null || denied==current || denied=="projects" && current?.startsWith(ProjectWorkspaces.PREFIX)==true ||
+                        denied=="leads" && current?.startsWith(LeadWorkspaces.PREFIX)==true)){
                     web.evaluateJavascript("window.dispatchEvent(new Event('business-access-revoked'))",null)
                 }
             }
@@ -1156,6 +1157,9 @@ class MainActivity : ComponentActivity() {
                 ProjectWorkspaces.id(name)?.let {
                     if(!ProjectWorkspaces.member(app,lease,owner,it))return@runCatching false
                 }
+                LeadWorkspaces.id(name)?.let {
+                    if(!LeadWorkspaces.member(app,lease,owner,it))return@runCatching false
+                }
                 val data=when {
                     studio -> LocalWork.read(app,lease)
                     name=="whatsapp" -> return@runCatching ModuleRuntime.read(app,page,lease)!=null
@@ -1164,6 +1168,7 @@ class MainActivity : ComponentActivity() {
                 val valid=data.optString("mobileScope")==owner && (studio || data.optString("module")==name) &&
                     data.optString("version").matches(Regex("[0-9a-f]{64}")) &&
                     (ProjectWorkspaces.id(name)==null || ProjectWorkspaces.permits(data,page,owner)) &&
+                    (LeadWorkspaces.id(name)==null || LeadWorkspaces.permits(data,page,owner)) &&
                     data.optLong("leaseMs",OfflineGrant.DAY)<=OfflineGrant.duration(if(studio)"quotations" else name,Long.MAX_VALUE) &&
                     OfflineGrant.valid(data.optLong("verified"),data.optLong("leaseMs",OfflineGrant.DAY),System.currentTimeMillis()) &&
                     lease==QuotationRuntime.key(app)

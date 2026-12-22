@@ -22,12 +22,14 @@ internal object PhoneForms {
     private val site=setOf("cmd_task","cmd_snag","cmd_stock")
     private val uuid=Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
 
-    // A recent-list descriptor cannot override the current detailed project's
+    // A recent-list descriptor cannot override the current detailed record's
     // permissions or optimistic version in the bundled workspace.
     internal fun editDescriptor(kind:String,id:String,version:Int,rows:JSONArray,bundled:Boolean,
+                                lead:()->JSONObject?={null},
                                 project:()->JSONObject?):JSONObject? {
         val form=forms[kind]?:return null
         if(kind=="projects" && bundled)return project()
+        if(kind=="leads" && bundled)return lead()
         return (0 until rows.length()).mapNotNull { rows.getJSONObject(it).optJSONObject("edit") }
             .firstOrNull { it.optString("kind")==kind && it.optString("id")==id &&
                 it.optString("section")==form.section && it.optInt("version")==version }
@@ -76,6 +78,8 @@ internal object PhoneForms {
             fun authorized()=scope==ChatFiles.scope(c) && prefs.getString("menu",null)==menu &&
                 EditorAccess.policy(c,scope,menu).workspaceValid() &&
                 (kind!="projects" || !ModuleRuntime.enabled(c) || ProjectWorkspaces.member(c,
+                    "editor:$scope:$menu:quotation-options",scope,request.optString("record"))) &&
+                (kind!="leads" || !ModuleRuntime.enabled(c) || LeadWorkspaces.member(c,
                     "editor:$scope:$menu:quotation-options",scope,request.optString("record")))
             require(authorized())
             val snapshot=LocalWork.read(c,"snapshot")
@@ -104,6 +108,7 @@ internal object PhoneForms {
             val version=request.getInt("version")
             val all=Edits.read(c)
             var projectGrant=false
+            var leadGrant=false
             val edit=if(kind in crm || kind in site || kind in projects || kind=="cmd_quote" || kind.startsWith("cmd_op_")){
                 require(version==0)
                 val next=command(snapshot,path,kind,id,patch)
@@ -119,11 +124,14 @@ internal object PhoneForms {
                 require(form.routes.any { path==it || path.startsWith("$it/") })
                 if(kind=="leads"||kind=="projects")require(path==form.routes.first()+"/"+id)
                 val rows=snapshot.getJSONObject("records").optJSONArray(form.section)?:org.json.JSONArray()
-                val row=editDescriptor(kind,id,version,rows,ModuleRuntime.enabled(c)) {
+                val row=editDescriptor(kind,id,version,rows,ModuleRuntime.enabled(c),lead={
+                    leadGrant=true
+                    LeadEdit.read(c,scope,menu,id,version)
+                }) {
                     projectGrant=true
                     ProjectEdit.read(c,scope,menu,id,version)
                 }
-                    ?: (if(kind=="leads")SavedWebsite.leadEdit(c,scope,id) else null)
+                    ?: (if(kind=="leads" && !ModuleRuntime.enabled(c))SavedWebsite.leadEdit(c,scope,id) else null)
                     ?: return reply.put("reason","stale")
                 if(row.getInt("version")!=version)return reply.put("reason","stale")
                 val values=row.getJSONObject("fields")
@@ -138,6 +146,7 @@ internal object PhoneForms {
             }
             require(authorized())
             if(projectGrant)require(ProjectEdit.read(c,scope,menu,id,version)!=null)
+            if(leadGrant)require(LeadEdit.read(c,scope,menu,id,version)!=null)
             if(all.has(scope+":"+Edits.key(edit)))return reply.put("reason","pending")
             Edits.change(c,scope,edit)
             reply.put("queued",true)

@@ -93,6 +93,22 @@ internal object RecordStore {
         header.put("module",data.optJSONObject("options")?.opt("module"))
         if(ProjectWorkspaces.id(header.optString("module"))!=null)
             header.put("projectAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
+        if(LeadWorkspaces.id(header.optString("module"))!=null)
+            header.put("leadAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
+        if(header.optString("module")=="leads") {
+            val props=data.optJSONObject("options")?.optJSONObject("props")
+            header.put("directoryComplete",props?.optBoolean("directoryComplete")==true)
+            val groups=envelope.optJSONArray("groups")?:JSONArray()
+            val directory=(0 until groups.length()).map { groups.getJSONObject(it) }.singleOrNull {
+                val path=it.getJSONArray("path")
+                path.length()==3 && path.getString(0)=="options" && path.getString(1)=="props" && path.getString(2)=="rows"
+            }?.optJSONArray("directory")?:props?.optJSONArray("rows")
+            if(directory!=null) {
+                val ids=(0 until directory.length()).map { directory.getJSONObject(it).optString("id") }
+                if(ids.size<=5000 && ids.distinct().size==ids.size && ids.all(NativeCallUiPolicy::validConnection))
+                    header.put("directoryIds",JSONArray(ids))
+            }
+        }
         if(!inventory)return header
         header.put("batches",data.optJSONArray("batches"))
         if(data===envelope)return header

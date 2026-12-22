@@ -14,6 +14,7 @@ import org.robolectric.annotation.Config
 @Config(sdk=[34],application=Application::class)
 class EditorAccessTest {
     private val owner="11111111-1111-4111-8111-111111111111:22222222-2222-4222-8222-222222222222"
+    private val lead="33333333-3333-4333-8333-333333333333"
     private val start=10*OfflineGrant.DAY
     private val menu=JSONArray().put(JSONObject().put("href","/dashboard/finance"))
         .put(JSONObject().put("href","/dashboard/quotations"))
@@ -26,13 +27,13 @@ class EditorAccessTest {
         .put("time",start).put("menu",menu)
     private fun policy(now:Long=start,grants:Map<String,JSONObject> = emptyMap(),
                        workspace:JSONObject=snapshot(),quote:JSONObject=grant("quotations",7),
-                       bundled:Boolean=true,projectMember:(String)->Boolean={true})=EditorAccess.Policy(owner,menuHash,"session",now,bundled,
-        {grants[it]?:JSONObject()},{quote},{workspace},{it=="line-allowed"},projectMember)
+                       bundled:Boolean=true,projectMember:(String)->Boolean={true},leadMember:(String)->Boolean={true})=EditorAccess.Policy(owner,menuHash,"session",now,bundled,
+        {grants[it]?:JSONObject()},{quote},{workspace},{it=="line-allowed"},projectMember,leadMember)
     private fun row(key:String,kind:String,input:JSONObject=JSONObject())=JSONObject()
         .put("key",key).put("kind",kind).put("state","pending").put("input",input)
 
     @Test fun expiryIsIndependentForEveryOutboxKindAt24Hours48HoursAndSevenDays() {
-        val rows=listOf(row("quote","quote"),row("lead","crm"),row("invoice","finance"))
+        val rows=listOf(row("quote","quote"),row("lead","crm",JSONObject().put("id",lead).put("action","stage")),row("invoice","finance"))
         val grants=mapOf("leads" to grant("leads",7),"finance" to grant("finance"))
         for(days in listOf(1L,2L)) {
             val active=policy(start+days*OfflineGrant.DAY,grants)
@@ -156,5 +157,46 @@ class EditorAccessTest {
         assertEquals(0,EditorAccess.visible(JSONArray().put(pending),removed::allows).length())
         assertSame(pending,EditorAccess.merge(JSONArray().put(pending),JSONArray(),removed::allows).getJSONObject(0))
         assertFalse(retained.allows(row("missing-id","site")))
+    }
+
+    @Test fun broadLeadGrantCannotExposeOrDiscardRemovedLeadWorkDuringOtherEdits() {
+        val pending=row("stage","crm",JSONObject().put("id",lead).put("action","stage"))
+        val conversion=row("conversion","project",JSONObject().put("leadId",lead))
+        val grants=mapOf("leads" to grant("leads",7),"projects" to grant("projects",7))
+        val current=policy(grants=grants,leadMember={it==lead})
+        assertTrue(current.allows(pending));assertTrue(current.allows(conversion))
+        for(input in listOf(JSONObject(),JSONObject().put("id","not-a-lead").put("action","stage"),
+            JSONObject().put("id",lead).put("action","unknown")))assertFalse(current.allows(row("invalid","crm",input)))
+        assertFalse(current.allows(row("missing","project")))
+        val removed=policy(grants=grants,leadMember={false})
+        val prior=JSONArray().put(pending).put(conversion).put(row("quote","quote"))
+        assertEquals(1,EditorAccess.visible(prior,removed::allows).length())
+        val next=EditorAccess.merge(prior,JSONArray().put(row("quote","quote").put("label","Updated quote")),removed::allows)
+        assertSame(pending,next.getJSONObject(0));assertSame(conversion,next.getJSONObject(1))
+        assertEquals("Updated quote",next.getJSONObject(2).getString("label"))
+    }
+
+    @Test fun detailedLeadRouteRequiresCurrentMembershipAndItsExactViewGrant() {
+        val name=LeadWorkspaces.PREFIX+lead
+        val access=JSONObject().put("leadId",lead).put("organizationId",owner.substringAfter(':'))
+            .put("permissions",JSONObject().put("view",true))
+        val detail=grant(name).put("leadAccess",access)
+        val grants=mapOf(name to detail,"leads" to grant("leads",7))
+        val uri=Uri.parse("https://example.test/dashboard/crm/leads/$lead")
+        assertTrue(policy(grants=grants,leadMember={it==lead}).route(uri))
+        assertFalse(policy(grants=grants,leadMember={false}).route(uri))
+        assertFalse(policy(start+OfflineGrant.DAY,grants).route(uri))
+        for(value in listOf<Any>(false,"true")) {
+            access.getJSONObject("permissions").put("view",value)
+            assertFalse(policy(grants=grants).route(uri))
+        }
+        access.getJSONObject("permissions").put("view",true)
+        access.put("organizationId","44444444-4444-4444-8444-444444444444")
+        assertFalse(policy(grants=grants).route(uri))
+        access.put("organizationId",owner.substringAfter(':')).put("leadId","44444444-4444-4444-8444-444444444444")
+        assertFalse(policy(grants=grants).route(uri))
+        access.put("leadId",lead)
+        detail.put("mobileScope","44444444-4444-4444-8444-444444444444:${owner.substringAfter(':')}")
+        assertFalse(policy(grants=grants).route(uri))
     }
 }

@@ -30,12 +30,14 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
         fun index(module:String,path:List<String>,rows:JSONArray):JSONArray? {
             val keys=when {
                 module=="leads" && path==listOf("options","props","rows") ->
-                    fields.values+search+listOf("createdAt","updatedAt","nextFollowUpAt","budgetMax","budgetMin")
+                    fields.values+search+listOf("id","createdAt","updatedAt","nextFollowUpAt","budgetMax","budgetMin")
                 module=="sites" && path==listOf("options","props","projects")->listOf("id")
                 module=="sites" && path.size==3 && path.take(2)==listOf("options","props") && path.last() in listOf("reports","checks")->listOf("project_id")
                 module=="payments" && path==listOf("options","props","ledger","payments")->listOf("contract_id")
                 module=="operations" && path==listOf("options","props","details")->listOf("id")
                 ProjectWorkspaces.id(module)!=null && path==listOf("options","props","details")->listOf("id")
+                LeadWorkspaces.id(module)!=null && path==listOf("options","props","details")->listOf("id")
+                LeadWorkspaces.id(module)!=null && path==listOf("options","props","activities")->listOf("id")
                 module=="projects" && path==listOf("options","props","projects")->listOf("id")
                 module in ModuleRuntime.registers && path==listOf("options","props","records")->listOf("id","project_id")
                 else -> return null
@@ -57,6 +59,18 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
         val all=(0 until index.length()).toList()
         fun eq(field:String,value:String)=all.filter { index.getJSONObject(it).optString(field)==value }
         ProjectWorkspaces.id(name)?.let { return eq("id",it) }
+        LeadWorkspaces.id(name)?.let { lead ->
+            if(path.last()=="details")return eq("id",lead)
+            if(path.last()=="activities") {
+                total=index.length()
+                return all.drop((page-1)*25).take(25)
+            }
+        }
+        if(name=="leads")LeadWorkspaces.module(uri)?.let(LeadWorkspaces::id)?.let { lead ->
+            // Earlier lead indexes did not include IDs. Keep their authenticated
+            // full-reader fallback until the manifest has been rewritten.
+            return if(all.any { !index.getJSONObject(it).has("id") })all else eq("id",lead)
+        }
         if(name=="projects") {
             val pathParts=uri.pathSegments
             return if(pathParts.size>=3 && pathParts[1]=="projects" && NativeCallUiPolicy.validConnection(pathParts[2]))
