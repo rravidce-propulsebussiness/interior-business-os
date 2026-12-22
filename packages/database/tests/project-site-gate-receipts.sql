@@ -314,6 +314,18 @@ savepoint gate_reset;
 select public.owner_test_data_reset_preview('dddddddd-dddd-4ddd-8ddd-dddddddddddd') as reset_preview \gset
 select pg_temp.gate_assert((:'reset_preview'::jsonb->'counts'->>'private.project_site_gate_receipts')::integer=2,
  'guarded reset preview includes gate receipts');
+select pg_temp.gate_denied(format('select public.owner_test_data_reset_execute(%L,%L,%L)',
+ 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'reset_preview'::jsonb->>'required_phrase',:'reset_preview'::jsonb->>'signature'),
+ '23514','unmarked project history remains immutable during an owner reset');
+select pg_temp.gate_assert((select count(*)=2 from private.project_site_gate_receipts where project_id=:'gate_project')
+ and exists(select 1 from private.project_agreement_events where project_id=:'gate_project'),
+ 'rejected unmarked reset preserves gate receipts and agreement history');
+-- The guarded history cleanup explicitly requires a TEST ONLY customer. Mark
+-- only this disposable fixture inside the reset savepoint, then re-preview.
+update public.customers c set display_name='TEST ONLY — Gate receipt reset fixture'
+from public.projects p where p.organization_id='dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+ and p.id=:'gate_project' and c.organization_id=p.organization_id and c.id=p.customer_id;
+select public.owner_test_data_reset_preview('dddddddd-dddd-4ddd-8ddd-dddddddddddd') as reset_preview \gset
 select public.owner_test_data_reset_execute('dddddddd-dddd-4ddd-8ddd-dddddddddddd',
  :'reset_preview'::jsonb->>'required_phrase',:'reset_preview'::jsonb->>'signature');
 select pg_temp.gate_assert(not exists(select 1 from private.project_site_gate_receipts

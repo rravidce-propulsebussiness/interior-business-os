@@ -410,6 +410,9 @@ export async function checkProjectGateWorkspace({
   assert.equal(requests.length, 0);
   assert.equal(await kind().inputValue(), raw.kind);
   assert.equal(await description().inputValue(), raw.description);
+  await drawer()
+    .getByRole('button', { name: 'Save site entry', exact: true })
+    .waitFor();
   await syncOn(
     () => original.state === 'review' && server.mutations.length === 1,
   );
