@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { projectGateAccessSchema } from './project-gate-draft-model';
 
 const permissions = z
   .object({
@@ -69,9 +70,10 @@ function canonical(value: unknown): unknown {
 }
 
 /** Missing or changed non-planning authority uses the existing access lock. */
-export function sameProjectScheduleAuthority(
+function sameProjectAuthority(
   current: unknown,
   next: unknown,
+  independent: 'gateAccess' | 'scheduleAccess',
 ): boolean {
   const before = authoritySchema.safeParse(current);
   const after = authoritySchema.safeParse(next);
@@ -79,6 +81,42 @@ export function sameProjectScheduleAuthority(
     before.success &&
     after.success &&
     JSON.stringify(canonical(before.data)) ===
+      JSON.stringify(canonical(after.data)) &&
+    sameIndependentAccess(current, next, independent)
+  );
+}
+
+function sameIndependentAccess(
+  current: unknown,
+  next: unknown,
+  field: 'gateAccess' | 'scheduleAccess',
+) {
+  const schema = z.object({
+    props: z.object({ [field]: projectGateAccessSchema.nullable().optional() }),
+  });
+  const before = schema.safeParse(current);
+  const after = schema.safeParse(next);
+  return (
+    before.success &&
+    after.success &&
+    JSON.stringify(canonical(before.data)) ===
       JSON.stringify(canonical(after.data))
   );
+}
+
+/** A schedule-only review must not retain a stale gate-entry capability. */
+export function sameProjectScheduleAuthority(
+  current: unknown,
+  next: unknown,
+): boolean {
+  return sameProjectAuthority(current, next, 'gateAccess');
+}
+
+/** A gate-only review retains other forms only under unchanged schedule and
+ * non-gate authority. Their raw input and rich project body stay mounted. */
+export function sameProjectGateAuthority(
+  current: unknown,
+  next: unknown,
+): boolean {
+  return sameProjectAuthority(current, next, 'scheduleAccess');
 }

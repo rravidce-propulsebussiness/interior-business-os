@@ -5,6 +5,7 @@ const mock = vi.hoisted(() => ({
   workspace: vi.fn(),
   access: vi.fn(),
   schedule: vi.fn(),
+  gate: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@business-os/auth/server', () => ({
@@ -16,6 +17,9 @@ vi.mock('../app/dashboard/projects/project-v2-data', () => ({
 }));
 vi.mock('../app/dashboard/projects/project-client-access-data', () => ({
   loadProjectClientAccess: mock.access,
+}));
+vi.mock('../app/dashboard/projects/project-gate-data', () => ({
+  loadProjectGateContext: mock.gate,
 }));
 vi.mock(
   '../app/dashboard/projects/project-schedule-data',
@@ -38,6 +42,9 @@ describe('authorized per-project background workspace', () => {
       itemPlans: [],
     });
     mock.access.mockResolvedValue(null);
+    mock.gate.mockResolvedValue({
+      access: { schemaVersion: 1, complete: true, submit: false },
+    });
     mock.schedule.mockResolvedValue({
       access: { schemaVersion: 1, complete: true, submit: false },
       sources: [],
@@ -60,9 +67,14 @@ describe('authorized per-project background workspace', () => {
       organizationId: 'org',
       payments: false,
       schedule: { schemaVersion: 1, complete: true, submit: false },
+      gate: { schemaVersion: 1, complete: true, submit: false },
     });
     expect(value?.scheduleSources).toEqual([]);
     expect(mock.schedule.mock.calls).toEqual([
+      ['org', id],
+      ['org', id],
+    ]);
+    expect(mock.gate.mock.calls).toEqual([
       ['org', id],
       ['org', id],
     ]);
@@ -77,6 +89,7 @@ describe('authorized per-project background workspace', () => {
     expect(mock.workspace).not.toHaveBeenCalled();
     expect(mock.access).not.toHaveBeenCalled();
     expect(mock.schedule).not.toHaveBeenCalled();
+    expect(mock.gate).not.toHaveBeenCalled();
   });
   it('rejects a mismatched authorized data result before loading sharing metadata', async () => {
     mock.workspace
@@ -125,6 +138,46 @@ describe('authorized per-project background workspace', () => {
     );
     expect(mock.workspace).not.toHaveBeenCalled();
     expect(mock.access).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { schemaVersion: 1, complete: true, submit: true },
+    { schemaVersion: 1, complete: false, submit: false },
+  ])(
+    'rejects changed gate permission during the rich project read',
+    async (access) => {
+      mock.gate
+        .mockResolvedValueOnce({
+          access: { schemaVersion: 1, complete: true, submit: false },
+        })
+        .mockResolvedValueOnce({ access });
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'gate-entry permission changed during the read',
+      );
+    },
+  );
+
+  it('does not load the rich project after a failed authoritative gate read', async () => {
+    mock.gate.mockRejectedValue(new Error('Gate permission unavailable'));
+    await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+      'Gate permission unavailable',
+    );
+    expect(mock.workspace).not.toHaveBeenCalled();
+    expect(mock.access).not.toHaveBeenCalled();
+  });
+
+  it('preserves an explicit denied gate capability without inventing an append source version', async () => {
+    mock.gate.mockResolvedValue({
+      access: { schemaVersion: 1, complete: false, submit: false },
+    });
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.access.gate).toEqual({
+      schemaVersion: 1,
+      complete: false,
+      submit: false,
+    });
+    expect(value?.details).toHaveLength(1);
+    expect(value?.access.gate).not.toHaveProperty('version');
   });
 
   it('exposes a read-only project with an explicitly denied, incomplete schedule capability', async () => {

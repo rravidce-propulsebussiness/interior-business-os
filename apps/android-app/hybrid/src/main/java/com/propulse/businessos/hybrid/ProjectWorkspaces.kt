@@ -31,6 +31,7 @@ internal object ProjectWorkspaces {
         if(access.optString("projectId")!=expected || access.optString("organizationId")!=row.getJSONObject("data").optString("org"))return null
         if(uri.lastPathSegment=="payments" && (!access.optBoolean("payments") || !row.getJSONObject("data").getJSONObject("permissions").optBoolean("payments")))return null
         return JSONObject(row.toString()).put("scheduleAccess",access.optJSONObject("schedule")?.let {JSONObject(it.toString())}?:JSONObject.NULL)
+            .put("gateAccess",access.optJSONObject("gate")?.let {JSONObject(it.toString())}?:JSONObject.NULL)
             .put("scheduleSources",props.optJSONArray("scheduleSources")?.let {JSONArray(it.toString())}?:JSONArray())
     }
 

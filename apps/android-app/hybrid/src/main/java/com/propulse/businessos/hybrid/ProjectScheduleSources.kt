@@ -69,7 +69,7 @@ internal object ProjectScheduleSources {
             duration<=OfflineGrant.duration("projects",Long.MAX_VALUE) && OfflineGrant.valid(header.optLong("verified"),duration,now) &&
             members.distinct().size==members.size && members.all(NativeCallUiPolicy::validConnection) && projectId in members
     }.getOrDefault(false)
-    data class ReadSnapshot(val expected:Map<String,String>)
+    data class ReadSnapshot(val expected:Map<String,String>,val header:JSONObject)
     fun readProject(c:Context,owner:String,menu:String,projectId:String):ReadSnapshot {
         require(EditorRecovery.current(c,owner,menu))
         val base="editor:$owner:$menu:quotation-options";val directoryKey="$base:module:projects"
@@ -79,7 +79,7 @@ internal object ProjectScheduleSources {
         require(readable(module.value,owner,projectId,now,projectMember(directory.value,owner,projectId,now)) && EditorRecovery.current(c,owner,menu)) {
             "Current project read access is needed to check the saved receipt. Original dates and notes remain on this phone."
         }
-        return ReadSnapshot(mapOf(directoryKey to directory.stamp,moduleKey to module.stamp))
+        return ReadSnapshot(mapOf(directoryKey to directory.stamp,moduleKey to module.stamp),module.value)
     }
     fun grant(header:JSONObject,owner:String,projectId:String,sourceId:String,now:Long,member:Boolean):Grant?=runCatching {
         require(member && owner.length==73 && NativeCallUiPolicy.validConnection(owner.substringBefore(':')) && NativeCallUiPolicy.validConnection(owner.substringAfter(':')))

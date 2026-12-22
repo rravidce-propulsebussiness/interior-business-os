@@ -19,6 +19,46 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[34],application=Application::class)
 class EditorStoreGenerationTest {
+    @Test fun gateMutationsRequireGenerationAndAllGateDeliveryActionsRequireSyncBeforeReadingOriginals() {
+        val app=RuntimeEnvironment.getApplication();val owner="${UUID.randomUUID()}:${UUID.randomUUID()}";val menu="a".repeat(64)
+        val project=UUID.randomUUID().toString();val storage=ProjectGateDrafts.key(owner,menu,project);val queue=EditorRecovery.store(owner,menu)
+        val archive="$storage:archive:${LocalWork.digest("retained-gate-entry")}";val proposed="$storage:archive:${LocalWork.digest("next-gate-entry")}";val lineage="editor:$owner:menu-history"
+        CookieManager.getInstance().setCookie(app.getString(R.string.business_os_origin),"session=gate-generation-fixture; Path=/")
+        ChatFiles.bind(app,owner);app.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().putString("menu",menu).commit()
+        assertTrue(PhoneSync.set(app,owner,false));val db=WorkspaceDb.open(app)
+        fun legacy(key:String)=AtomicFile(File(app.noBackupFilesDir,"gate-generation-${LocalWork.digest(key)}"))
+        fun snapshot(key:String)=db.editorSnapshot(key,legacy(key)){_,bytes->bytes}
+        val initial=linkedMapOf(storage to JSONObject().put("raw","Original entry"),queue to JSONObject().put("rows",JSONArray()),archive to JSONObject().put("raw","Acknowledged earlier entry"))
+        assertTrue(db.editorTransaction(initial.keys.associateWith {""},initial,::legacy,{true}){_,bytes->bytes})
+        val observed=initial.keys+setOf(proposed,lineage);val before=observed.associateWith {snapshot(it).stamp}
+        val commands=listOf("save","submit","startAnother").map {JSONObject().put("projectGateDraft",JSONObject().put("action",it).put("projectId",project))}+
+            listOf("claim","resolve","prepareReceipt","reconcile").map {JSONObject().put("projectGateCommand",JSONObject().put("action",it).put("key",UUID.randomUUID().toString()))}
+        val page=Uri.parse("/dashboard/projects/$project/labour")
+        try {
+            for(command in commands)for(generation in listOf<String?>(null,"",EditorRecovery.generation(EditorRecovery.store(owner,"b".repeat(64))))) {
+                val request=JSONObject(command.toString()).put("id",UUID.randomUUID().toString()).put("owner",owner)
+                if(generation!=null)request.put("generation",generation)
+                val denied=JSONObject(EditorStore.handle(app,owner,request.toString(),page))
+                assertFalse(denied.getBoolean("ok"));assertEquals("Workspace changed. Reopen before saving.",denied.getString("message"))
+                assertEquals(before,observed.associateWith {snapshot(it).stamp})
+            }
+            val message="Turn on Sync to submit or check the original gate entry. Its text remains on this phone."
+            for(command in commands.filter {it.has("projectGateCommand")}) {
+                val request=JSONObject(command.toString()).put("id",UUID.randomUUID().toString()).put("owner",owner).put("generation",EditorRecovery.generation(queue))
+                val denied=JSONObject(EditorStore.handle(app,owner,request.toString(),page))
+                assertFalse(denied.getBoolean("ok"));assertEquals(message,denied.getString("message"));assertEquals(before,observed.associateWith {snapshot(it).stamp})
+                assertTrue(PhoneSync.set(app,owner,true))
+                val noGrant=JSONObject(EditorStore.handle(app,owner,request.toString(),page))
+                assertFalse(noGrant.getBoolean("ok"));assertNotEquals(message,noGrant.optString("message"));assertEquals(before,observed.associateWith {snapshot(it).stamp})
+                assertTrue(PhoneSync.set(app,owner,false))
+            }
+        } finally {
+            for(key in observed)db.forget(key,legacy(key))
+            app.getSharedPreferences("phone_sync",Context.MODE_PRIVATE).edit().clear().commit()
+            app.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().commit();CookieManager.getInstance().removeAllCookies(null)
+        }
+    }
+
     @Test fun receiptPreparationAndReconciliationRejectSyncOffBeforeReadingOrChangingOriginals() {
         val app=RuntimeEnvironment.getApplication();val owner="${UUID.randomUUID()}:${UUID.randomUUID()}";val menu="a".repeat(64)
         val target=ProjectScheduleSources.Target(UUID.randomUUID().toString(),UUID.randomUUID().toString(),"work",0,"Foundation work",0)

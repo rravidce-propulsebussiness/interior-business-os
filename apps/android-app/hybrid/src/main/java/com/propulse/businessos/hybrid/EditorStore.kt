@@ -26,6 +26,7 @@ internal object EditorStore {
             val key="editor:$scope:$menu"
             val generation=EditorRecovery.generation(key)
             if(request.has("rows") || request.has("contactDraft") || request.has("part") ||
+                request.has("projectGateCommand") || request.optJSONObject("projectGateDraft")?.optString("action") in setOf("save","submit","startAnother") ||
                 request.has("projectScheduleCommand") || request.optJSONObject("projectScheduleDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.has("operationCommand") || request.optJSONObject("operationDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.has("conditionsCommand") || request.has("quotationCommand") || request.optJSONObject("quotationDraft")?.optString("action") in setOf("save","submit","start") ||
@@ -33,9 +34,10 @@ internal object EditorStore {
                 require(request.optString("generation")==generation) { "Workspace changed. Reopen before saving." }
             if(request.optJSONObject("projectScheduleCommand")?.optString("action") in setOf("prepareReceipt","reconcile"))
                 require(PhoneSync.enabled(c,scope)) { "Turn on Sync to check the original planning receipt. Saved dates and notes remain on this phone." }
+            if(request.has("projectGateCommand"))require(PhoneSync.enabled(c,scope)) {"Turn on Sync to submit or check the original gate entry. Its text remains on this phone."}
             val policy=access()
             result.put("generation",generation)
-            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("quotationDraft") || request.has("operationDraft") || request.has("projectScheduleDraft") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
+            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("quotationDraft") || request.has("operationDraft") || request.has("projectScheduleDraft") || request.has("projectGateDraft") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
                 EditorLineage.capture(c,scope,setOf(menu))
             val snapshot=LocalWork.editorSnapshot(c,key)
             val stored=snapshot.value
@@ -43,7 +45,20 @@ internal object EditorStore {
             val version=stored.optLong("version",0)
             fun rowAllowed(row:JSONObject,p:EditorAccess.Policy)=p.allows(row) &&
                 (!row.has("recovery") || RecoveryAccess.allowed(c,scope,menu,row))
-            if(request.has("projectScheduleDraft")) {
+            if(request.has("projectGateDraft")) {
+                result.put("projectGateDraft",ProjectGateDrafts.handle(c,scope,menu,page,request.getJSONObject("projectGateDraft")))
+            }else if(request.has("projectGateCommand")) {
+                val command=request.getJSONObject("projectGateCommand");val operation=command.getString("key");require(NativeCallUiPolicy.validConnection(operation))
+                val answer=when(command.getString("action")) {
+                    "claim" -> ProjectGateDrafts.claim(c,scope,menu,operation)
+                    "resolve" -> ProjectGateDrafts.resolve(c,scope,menu,operation,command.getString("claim"),command.getJSONObject("result"))
+                    "prepareReceipt" -> ProjectGateDrafts.prepareReceipt(c,scope,menu,operation)
+                    "reconcile" -> ProjectGateDrafts.reconcile(c,scope,menu,operation,command.getString("receiptProof"),command.getJSONObject("result"))
+                    else -> error("Unknown gate-entry command action")
+                }
+                if(answer.opt("acknowledged")==true)ModuleRuntime.projectGateChanged(c,scope,menu,answer.getString("projectId"))
+                result.put("projectGateCommand",answer)
+            }else if(request.has("projectScheduleDraft")) {
                 result.put("projectScheduleDraft",ProjectScheduleDrafts.handle(c,scope,menu,page,request.getJSONObject("projectScheduleDraft")))
             }else if(request.has("projectScheduleCommand")) {
                 val command=request.getJSONObject("projectScheduleCommand");val operation=command.getString("key")
@@ -143,11 +158,11 @@ internal object EditorStore {
                 val historicalContact=stored.optBoolean("contactRecovered")
                 EditorFiles.validate(c,key,rows)
                 QuotationEdits.validateChanges(c,scope,menu,prior,rows)
-                ProjectScheduleCommands.merge(prior,rows,access()::allows,ModuleRuntime.enabled(c))
+                ProjectGateCommands.merge(prior,rows,access()::allows,ModuleRuntime.enabled(c))
                 ContactDrafts.consume(stored,rows,fromContact)
                 // Recheck after attachment validation and immediately before
                 // the transaction. A revoked or newly expired row stays saved.
-                val next=ProjectScheduleCommands.merge(prior,rows,access()::allows,ModuleRuntime.enabled(c))
+                val next=ProjectGateCommands.merge(prior,rows,access()::allows,ModuleRuntime.enabled(c))
                 require(next.toString().length<=6*1024*1024)
                 stored.put("version",version+1).put("rows",next)
                 QuotationEdits.validateChanges(c,scope,menu,prior,rows)

@@ -6,7 +6,11 @@ import {
   selectProjectSchedule,
   sameProjectScheduleTarget,
 } from '@dash/projects/project-schedule-draft-model';
-import { sameProjectScheduleAuthority } from '@dash/projects/project-schedule-review';
+import {
+  sameProjectScheduleAuthority,
+  sameProjectGateAuthority,
+} from '@dash/projects/project-schedule-review';
+import { projectGateSelection } from '@dash/projects/project-gate-draft-model';
 import { ProjectClientAccessView } from '@dash/projects/project-client-access-view';
 import Link from 'next/link';
 import { remaining, showLock, watchAccess } from './lease.mjs';
@@ -129,6 +133,7 @@ function Screen({
         navigation={shell.navigation}
         scheduleAccess={p.scheduleAccess}
         scheduleSources={p.scheduleSources}
+        gateAccess={p.gateAccess}
         clientAccess={<ProjectClientAccessView data={p.clientAccess} />}
       />
     );
@@ -510,6 +515,19 @@ if (bridge && initial.module !== 'whatsapp') {
       ? selected
       : null;
   }
+  function gateSelection(entry, projectId) {
+    if (
+      entry?.module !== 'project-workspaces:' + projectId ||
+      entry.props?.id !== projectId ||
+      entry.props?.data?.project?.id !== projectId
+    )
+      return null;
+    return projectGateSelection({
+      projectId,
+      organizationId: entry.props.data.org,
+      access: entry.props.gateAccess,
+    });
+  }
   function navigate(
     url,
     pop,
@@ -630,6 +648,34 @@ if (bridge && initial.module !== 'whatsapp') {
       complete: request.complete,
     });
   });
+  window.addEventListener('business-project-gate-review', (event) => {
+    const request = event.detail;
+    const entry = pages.get(active);
+    const selected = request && gateSelection(entry, request.projectId);
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      new URL(active).pathname !==
+        '/dashboard/projects/' + request.projectId + '/labour' ||
+      typeof request.complete !== 'function' ||
+      !selected ||
+      selected.organizationId !== request.organizationId ||
+      selected.scope !== request.scope
+    )
+      return;
+    event.preventDefault();
+    navigate(active, false, false, false, undefined, {
+      kind: 'project-gate',
+      projectId: selected.projectId,
+      organizationId: selected.organizationId,
+      scope: selected.scope,
+      moduleVersion: entry.version,
+      complete: request.complete,
+    });
+  });
   window.addEventListener('business-route', (event) => {
     const url = new URL(event.detail.url, location.href);
     if (
@@ -655,19 +701,31 @@ if (bridge && initial.module !== 'whatsapp') {
     const resumed = waiting.resume;
     const reviewed = waiting.review;
     if (
-      reviewed?.kind === 'project-schedule' &&
+      (reviewed?.kind === 'project-schedule' ||
+        reviewed?.kind === 'project-gate') &&
       !options.unchanged &&
-      !sameProjectScheduleAuthority(cached, options)
+      !(reviewed.kind === 'project-gate'
+        ? sameProjectGateAuthority(cached, options)
+        : sameProjectScheduleAuthority(cached, options))
     )
       return waiting.fallback(true);
     if (
       reviewed &&
       !options.unchanged &&
-      (reviewed.kind === 'project-schedule'
+      (reviewed.kind === 'project-schedule' || reviewed.kind === 'project-gate'
         ? options.module !==
-            'project-workspaces:' + reviewed.target.projectId ||
-          options.props?.id !== reviewed.target.projectId ||
-          options.props?.data?.project?.id !== reviewed.target.projectId ||
+            'project-workspaces:' +
+              (reviewed.kind === 'project-gate'
+                ? reviewed.projectId
+                : reviewed.target.projectId) ||
+          options.props?.id !==
+            (reviewed.kind === 'project-gate'
+              ? reviewed.projectId
+              : reviewed.target.projectId) ||
+          options.props?.data?.project?.id !==
+            (reviewed.kind === 'project-gate'
+              ? reviewed.projectId
+              : reviewed.target.projectId) ||
           options.props?.data?.org !== reviewed.organizationId
         : options.module !==
             'operation-workspaces:' + reviewed.action + ':' + reviewed.id ||
@@ -684,31 +742,46 @@ if (bridge && initial.module !== 'whatsapp') {
     if (reviewed) {
       const changed = next.version !== reviewed.moduleVersion;
       const schedule = reviewed.kind === 'project-schedule';
-      const selected = !schedule || scheduleSelection(next, reviewed.target);
-      const projected = schedule
-        ? {
-            ...cached,
-            version: next.version,
-            verified: next.verified,
-            expires: next.expires,
-            props: {
-              ...cached.props,
-              scheduleAccess: next.props.scheduleAccess,
-              scheduleSources: next.props.scheduleSources,
-            },
-            // The rich body deliberately stays mounted, including removed items
-            // with an unconfirmed tail. Normal navigation/resume must fetch it fully.
-            retainedProjectBody:
-              cached.retainedProjectBody === true || !options.unchanged,
-          }
-        : next;
-      render(url, projected, { review: true, remount: !schedule && !changed });
+      const gate = reviewed.kind === 'project-gate';
+      const selected = schedule
+        ? scheduleSelection(next, reviewed.target)
+        : gate
+          ? gateSelection(next, reviewed.projectId)?.scope === reviewed.scope
+          : true;
+      const projected =
+        schedule || gate
+          ? {
+              ...cached,
+              version: next.version,
+              verified: next.verified,
+              expires: next.expires,
+              props: {
+                ...cached.props,
+                ...(gate
+                  ? { gateAccess: next.props.gateAccess }
+                  : {
+                      scheduleAccess: next.props.scheduleAccess,
+                      scheduleSources: next.props.scheduleSources,
+                    }),
+              },
+              // The rich body deliberately stays mounted, including removed items
+              // with an unconfirmed tail. Normal navigation/resume must fetch it fully.
+              retainedProjectBody:
+                cached.retainedProjectBody === true || !options.unchanged,
+            }
+          : next;
+      render(url, projected, {
+        review: true,
+        remount: !schedule && !gate && !changed,
+      });
       reviewed.complete(
         !changed && Boolean(selected),
         changed
           ? 'The record changed during review. Review the current form again.'
           : !selected
-            ? 'Current planning access could not be confirmed. Your saved dates remain held.'
+            ? gate
+              ? 'Current gate entry access could not be confirmed. Your saved values remain held.'
+              : 'Current planning access could not be confirmed. Your saved dates remain held.'
             : undefined,
       );
       return;

@@ -111,7 +111,10 @@ internal object EditorAccess {
                 "site" -> if(bundled) {
                     val project=input.optString("projectId")
                     NativeCallUiPolicy.validConnection(project) && projectMember(project) &&
-                        if(ProjectScheduleCommands.marked(row)) {
+                        if(ProjectGateCommands.marked(row)) {
+                            ProjectGateCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
+                                ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
+                        } else if(ProjectScheduleCommands.marked(row)) {
                             ProjectScheduleCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
                                 (if(ProjectScheduleDrafts.receiptReady(row))ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
                                 else ProjectScheduleSources.grant(module(ProjectWorkspaces.PREFIX+project),owner,project,

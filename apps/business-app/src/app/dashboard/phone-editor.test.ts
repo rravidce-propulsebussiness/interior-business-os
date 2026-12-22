@@ -24,6 +24,8 @@ import {
   openOperationDraft,
   openProjectScheduleDraft,
   canCheckProjectScheduleReceipt,
+  openProjectGateDraft,
+  canCheckProjectGateReceipt,
   removeReviewed,
   type QuotationDraftSection,
   type OperationDraftAction,
@@ -66,6 +68,12 @@ function device() {
   const projectScheduleCommand = vi.fn<
     (command: Record<string, unknown>) => Record<string, unknown>
   >(() => ({}));
+  const projectGateDraft = vi.fn<
+    (command: Record<string, unknown>) => Record<string, unknown>
+  >(() => ({}));
+  const projectGateCommand = vi.fn<
+    (command: Record<string, unknown>) => Record<string, unknown>
+  >(() => ({}));
   const bridge = {
     onmessage: vi.fn<(event: { data: string }) => void>(),
     postMessage(raw: string) {
@@ -90,6 +98,10 @@ function device() {
         input.quotationCommand ||
         input.operationCommand ||
         input.projectScheduleCommand ||
+        input.projectGateCommand ||
+        ['save', 'submit', 'startAnother'].includes(
+          input.projectGateDraft?.action,
+        ) ||
         ['save', 'submit', 'start', 'startFresh'].includes(
           input.projectScheduleDraft?.action,
         ) ||
@@ -127,6 +139,22 @@ function device() {
             input.recovery.action === 'contact_inspect'
               ? { contactRecovery: value }
               : { recovery: value },
+          );
+        } catch (error) {
+          reply({ ok: false, message: (error as Error).message });
+        }
+        return;
+      }
+      if (input.projectGateDraft || input.projectGateCommand) {
+        try {
+          reply(
+            input.projectGateDraft
+              ? { projectGateDraft: projectGateDraft(input.projectGateDraft) }
+              : {
+                  projectGateCommand: projectGateCommand(
+                    input.projectGateCommand,
+                  ),
+                },
           );
         } catch (error) {
           reply({ ok: false, message: (error as Error).message });
@@ -240,6 +268,8 @@ function device() {
     operationCommand,
     projectScheduleDraft,
     projectScheduleCommand,
+    projectGateDraft,
+    projectGateCommand,
     reopen,
     contact: () => contact,
     contactToken,
@@ -3762,5 +3792,586 @@ describe('read-only project schedule receipt reconciliation', () => {
         (request) => request.projectScheduleDraft || request.rows,
       ),
     ).toBe(false);
+  });
+});
+
+const gateProject = '11111111-1111-4111-8111-111111111111';
+const gateEntry = '55555555-5555-4555-8555-555555555555';
+const gateValues = (
+  description = '  Original entry\n保留  ',
+  notes = '\tNote / </ > ',
+  kind = 'labour',
+) => ({ form: { kind, description, notes } });
+function gateReply(
+  projectId = gateProject,
+  extra: Record<string, unknown> = {},
+) {
+  return {
+    supported: true,
+    projectId,
+    token: 'gate-token',
+    values: null,
+    status: 'draft',
+    conflict: false,
+    message: '',
+    canStartAnother: false,
+    ...extra,
+  };
+}
+function gateRow(
+  state: PhoneRow['state'] = 'pending',
+  receiptVersion?: 1,
+): PhoneRow {
+  return {
+    key: '66666666-6666-4666-8666-666666666666',
+    kind: 'site',
+    state,
+    label: 'Gate entry · labour',
+    projectGate: {
+      format: 1,
+      sourceId: `gate_add:${gateProject}`,
+      epoch: '77777777-7777-4777-8777-777777777777',
+      ...(receiptVersion === undefined ? {} : { receiptVersion }),
+    },
+    input: {
+      operation: 'gate_add',
+      projectId: gateProject,
+      target: {},
+      values: gateValues().form,
+    },
+  };
+}
+const gateReceipt = (row: PhoneRow = gateRow()) => ({
+  ok: true,
+  operation: 'gate_add',
+  projectId: row.input.projectId,
+  entryId: gateEntry,
+  submissionId: row.key,
+});
+
+describe('independent retained project gate entries', () => {
+  it('opens lazily and saves unfinished or long canonical Unicode raw fields without creating or sending a command', async () => {
+    const d = device();
+    d.projectGateDraft.mockImplementation((command) =>
+      gateReply(
+        gateProject,
+        command.action === 'save'
+          ? { token: 'saved', values: command.values }
+          : {},
+      ),
+    );
+    const session = await openProjectGateDraft(gateProject);
+    expect(session.view.values).toBeNull();
+    expect(d.requests.filter((request) => request.rows)).toHaveLength(0);
+    const incomplete = gateValues('  ', 'Unfinished notes', '');
+    await session.save(incomplete);
+    expect(session.view.values).toEqual(incomplete);
+    const unicode = gateValues('😀'.repeat(1500), '😀'.repeat(3000));
+    await session.save(unicode);
+    expect(session.view.values).toEqual(unicode);
+    expect(d.projectGateDraft.mock.calls.at(-1)?.[0]).toEqual({
+      action: 'save',
+      projectId: gateProject,
+      token: 'saved',
+      values: unicode,
+    });
+    expect(d.post).not.toHaveBeenCalled();
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+  });
+  it('serializes independent project forms and pins each save to its last acknowledged token', async () => {
+    const d = device();
+    const forms = new Map<string, { epoch: number; values: unknown }>();
+    d.projectGateDraft.mockImplementation((command) => {
+      const project = String(command.projectId);
+      const entry = forms.get(project) ?? { epoch: 0, values: null };
+      if (command.action === 'save') {
+        expect(command.token).toBe(`${project}-${entry.epoch}`);
+        entry.epoch++;
+        entry.values = structuredClone(command.values);
+        forms.set(project, entry);
+      }
+      return gateReply(project, {
+        token: `${project}-${entry.epoch}`,
+        values: entry.values,
+      });
+    });
+    const first = await openProjectGateDraft(gateProject);
+    const other = await openProjectGateDraft(gateEntry);
+    const raw = gateValues('First');
+    const saving = first.save(raw);
+    raw.form.description = 'Caller changed after save';
+    await Promise.all([
+      saving,
+      other.save(gateValues('Other')),
+      first.save(gateValues('Latest first')),
+    ]);
+    expect(first.view.values).toEqual(gateValues('Latest first'));
+    expect(other.view.values).toEqual(gateValues('Other'));
+    expect(
+      d.projectGateDraft.mock.calls
+        .filter(([command]) => command.action === 'save')
+        .map(([command]) => command.token),
+    ).toEqual([`${gateProject}-0`, `${gateEntry}-0`, `${gateProject}-1`]);
+    expect(
+      (
+        d.projectGateDraft.mock.calls.find(
+          ([command]) => command.action === 'save',
+        )?.[0].values as ReturnType<typeof gateValues>
+      ).form.description,
+    ).toBe('First');
+  });
+  it('retains the mounted last acknowledgement after stale-token, generation or account denial', async () => {
+    const d = device();
+    let epoch = 0;
+    let values: unknown = null;
+    d.projectGateDraft.mockImplementation((command) => {
+      if (command.action === 'save') {
+        if (command.token !== `token-${epoch}`) throw Error('Stale entry');
+        epoch++;
+        values = command.values;
+      }
+      return gateReply(gateProject, { token: `token-${epoch}`, values });
+    });
+    const first = await openProjectGateDraft(gateProject);
+    const stale = await openProjectGateDraft(gateProject);
+    await first.save(gateValues('Confirmed'));
+    await expect(stale.save(gateValues('Overwrite'))).rejects.toThrow(
+      'Stale entry',
+    );
+    expect(stale.view.values).toBeNull();
+    d.changeBeforeWrite();
+    await expect(first.save(gateValues('Wrong generation'))).rejects.toThrow(
+      'Workspace changed',
+    );
+    expect(first.view.values).toEqual(gateValues('Confirmed'));
+    vi.stubGlobal('document', {
+      querySelector: () => ({ dataset: { editorOwner: 'different-account' } }),
+    });
+    await expect(first.save(gateValues('Wrong owner'))).rejects.toThrow(
+      'account changed',
+    );
+    expect(first.view.values).toEqual(gateValues('Confirmed'));
+    expect(d.post).not.toHaveBeenCalled();
+  });
+  it('fails closed for older native replies, foreign projects and malformed raw shapes', async () => {
+    for (const reply of [
+      {},
+      gateReply(gateEntry),
+      gateReply(gateProject, { status: 'unknown' }),
+      gateReply(gateProject, { values: { form: { kind: 'labour' } } }),
+    ]) {
+      const d = device();
+      d.projectGateDraft.mockReturnValue(reply);
+      await expect(openProjectGateDraft(gateProject)).rejects.toThrow(
+        'Update the Android app',
+      );
+      expect(d.post).not.toHaveBeenCalled();
+    }
+    const d = device();
+    d.projectGateDraft.mockReturnValue(gateReply());
+    const session = await openProjectGateDraft(gateProject);
+    for (const value of [
+      gateValues('x'.repeat(16001)),
+      gateValues('abc', 'x'.repeat(16001)),
+      gateValues('abc', '', 'unknown'),
+      gateValues('a\ud800b'),
+      gateValues('abc', 'a\udc00b'),
+    ])
+      await expect(session.save(value)).rejects.toThrow('saved-form limits');
+    expect(d.projectGateDraft.mock.calls).toHaveLength(1);
+    await expect(openProjectGateDraft('another-project')).rejects.toThrow(
+      'exact project',
+    );
+  });
+  it('reuses one submission UUID after an unconfirmed bridge reply and never sends during local submit', async () => {
+    const d = device();
+    const attempts: Record<string, unknown>[] = [];
+    d.projectGateDraft.mockImplementation((command) => {
+      if (command.action === 'submit') {
+        attempts.push(command);
+        if (attempts.length === 1)
+          throw Error('Submission acknowledgement lost');
+        return gateReply(gateProject, {
+          status: 'pending',
+          token: 'queued',
+          values: gateValues(),
+        });
+      }
+      return gateReply(gateProject, { values: gateValues() });
+    });
+    const session = await openProjectGateDraft(gateProject);
+    await expect(session.submit()).rejects.toThrow('acknowledgement lost');
+    expect(session.view.status).toBe('draft');
+    await session.submit();
+    expect(attempts[0]?.submission).toBe(attempts[1]?.submission);
+    expect(attempts[0]?.token).toBe(attempts[1]?.token);
+    expect(session.view.status).toBe('pending');
+    expect(session.view.values).toEqual(gateValues());
+    expect(d.post).not.toHaveBeenCalled();
+    await expect(session.submit()).rejects.toThrow();
+    await expect(session.save(gateValues('Replace pending'))).rejects.toThrow();
+  });
+  it('keeps acknowledged raw until an explicit stable startAnother receives the fixed empty native seed', async () => {
+    const d = device();
+    const restarts: Record<string, unknown>[] = [];
+    d.projectGateDraft.mockImplementation((command) => {
+      if (command.action === 'startAnother') {
+        restarts.push(command);
+        if (restarts.length === 1) throw Error('Restart acknowledgement lost');
+        return gateReply(gateProject, {
+          token: 'next-entry',
+          values: gateValues('', ''),
+        });
+      }
+      return gateReply(gateProject, {
+        status: 'done',
+        values: gateValues(),
+        canStartAnother: true,
+      });
+    });
+    const session = await openProjectGateDraft(gateProject);
+    expect(session.view.canStartAnother).toBe(true);
+    await expect(session.startAnother()).rejects.toThrow(
+      'acknowledgement lost',
+    );
+    expect(session.view.values).toEqual(gateValues());
+    await session.startAnother();
+    expect(restarts[0]?.restart).toBe(restarts[1]?.restart);
+    expect(restarts[0]).not.toHaveProperty('values');
+    expect(session.view.status).toBe('draft');
+    expect(session.view.values).toEqual(gateValues('', ''));
+    expect(d.post).not.toHaveBeenCalled();
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+  });
+  it('requires acknowledged restart capability and rejects uncertain, missing-flag or wrong-seed resets', async () => {
+    for (const extra of [
+      { status: 'pending', canStartAnother: true },
+      { status: 'sending', canStartAnother: true },
+      { status: 'review', canStartAnother: true },
+      { status: 'done', canStartAnother: undefined },
+      { status: 'done', canStartAnother: true, conflict: true },
+    ]) {
+      const d = device();
+      d.projectGateDraft.mockReturnValue(
+        gateReply(gateProject, { values: gateValues(), ...extra }),
+      );
+      const session = await openProjectGateDraft(gateProject);
+      expect(session.view.canStartAnother).toBe(false);
+      await expect(session.startAnother()).rejects.toThrow(
+        'acknowledged entry',
+      );
+      expect(d.projectGateDraft.mock.calls).toHaveLength(1);
+    }
+    const d = device();
+    d.projectGateDraft.mockImplementation((command) =>
+      command.action === 'startAnother'
+        ? gateReply(gateProject, {
+            token: 'new',
+            values: gateValues('Unexpected replacement', ''),
+          })
+        : gateReply(gateProject, {
+            status: 'done',
+            values: gateValues(),
+            canStartAnother: true,
+          }),
+    );
+    const session = await openProjectGateDraft(gateProject);
+    await expect(session.startAnother()).rejects.toThrow('not confirmed');
+    expect(session.view.values).toEqual(gateValues());
+  });
+  it('reads retained entry provenance without renewing the mounted write token', async () => {
+    const d = device();
+    const archived = {
+      id: 'a'.repeat(64),
+      status: 'done',
+      values: gateValues('Earlier'),
+      entryId: gateEntry,
+      submissionId: gateRow().key,
+    };
+    d.projectGateDraft.mockImplementation((command) =>
+      command.action === 'history'
+        ? gateReply(gateProject, {
+            token: 'inspection-only',
+            history: { items: [archived], next: null },
+          })
+        : gateReply(
+            gateProject,
+            command.action === 'save'
+              ? { token: 'saved', values: command.values }
+              : {},
+          ),
+    );
+    const session = await openProjectGateDraft(gateProject);
+    const history = await session.history();
+    expect(history.items).toEqual([archived]);
+    await session.save(gateValues('After review'));
+    expect(d.projectGateDraft.mock.calls.at(-1)?.[0].token).toBe('gate-token');
+    d.projectGateDraft.mockReturnValue(
+      gateReply(gateProject, {
+        history: {
+          items: [{ ...archived, submissionId: 'unknown' }],
+          next: null,
+        },
+      }),
+    );
+    await expect(session.history()).rejects.toThrow('could not be confirmed');
+    expect(session.view.values).toEqual(gateValues('After review'));
+  });
+  it('claims before the one fixed mutation and preserves raw after exact acknowledgement', async () => {
+    const d = device();
+    const original = gateRow();
+    const sending = gateRow('sending', 1);
+    d.seed([original]);
+    d.online();
+    d.projectGateCommand.mockImplementation((command) => {
+      if (command.action === 'claim') {
+        d.seed([sending]);
+        return { row: sending, claim: 'native-gate-claim' };
+      }
+      expect(command.action).toBe('resolve');
+      expect(command.claim).toBe('native-gate-claim');
+      expect(command.result).toEqual(gateReceipt());
+      d.seed([{ ...sending, state: 'done' }]);
+      return { resolved: true, acknowledged: true, projectId: gateProject };
+    });
+    d.post.mockImplementation(async (_path, request) => {
+      expect(d.projectGateCommand.mock.calls[0]?.[0].action).toBe('claim');
+      expect(JSON.parse(String(request.body))).toEqual({
+        owner: 'account',
+        kind: 'project-gate',
+        input: original.input,
+        submissionId: original.key,
+      });
+      return Response.json(gateReceipt());
+    });
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect((await phoneRows())[0]?.input).toEqual(original.input);
+    expect(
+      d.projectGateCommand.mock.calls.map(([command]) => command.action),
+    ).toEqual(['claim', 'resolve']);
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+  });
+  it('reconciles a lost first response by read-only receipt without repeating or resetting the append', async () => {
+    const d = device();
+    let row = gateRow();
+    const raw = structuredClone(row.input);
+    let receipt: ReturnType<typeof gateReceipt> | undefined;
+    d.seed([row]);
+    d.online();
+    d.projectGateCommand.mockImplementation((command) => {
+      if (command.action === 'claim') {
+        row = gateRow('sending', 1);
+        d.seed([row]);
+        return { row, claim: 'first-claim' };
+      }
+      if (command.action === 'resolve') {
+        expect(command.result).toEqual({});
+        row = { ...row, state: 'review' };
+        d.seed([row]);
+        return { resolved: true, acknowledged: false };
+      }
+      if (command.action === 'prepareReceipt')
+        return { row, receiptProof: 'a'.repeat(64) };
+      expect(command.action).toBe('reconcile');
+      expect(command.receiptProof).toBe('a'.repeat(64));
+      expect(command.result).toEqual(receipt);
+      row = { ...row, state: 'done' };
+      d.seed([row]);
+      return { reconciled: true, acknowledged: true, projectId: gateProject };
+    });
+    d.post.mockImplementation(async (_path, request) => {
+      const envelope = JSON.parse(String(request.body));
+      expect(envelope.input).toEqual(raw);
+      expect(envelope.submissionId).toBe(row.key);
+      expect(envelope).not.toHaveProperty('receiptOnly');
+      if (envelope.kind === 'project-gate') {
+        receipt = gateReceipt(row);
+        throw Error('Response lost after insert');
+      }
+      expect(envelope.kind).toBe('project-gate-receipt');
+      return Response.json(receipt);
+    });
+    await syncEditors();
+    expect((await phoneRows())[0]?.state).toBe('review');
+    await syncEditors();
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(2);
+    expect((await phoneRows())[0]?.state).toBe('done');
+    expect((await phoneRows())[0]?.input).toEqual(raw);
+    expect(
+      d.projectGateCommand.mock.calls.map(([command]) => command.action),
+    ).toEqual(['claim', 'resolve', 'prepareReceipt', 'reconcile']);
+    expect(
+      d.requests.some((request) => request.rows || request.projectGateDraft),
+    ).toBe(false);
+  });
+  it('keeps missing, mismatched and old-server receipts held without generic fallback or repeated polling', async () => {
+    for (const response of [
+      { ok: false, message: 'Missing receipt' },
+      { ...gateReceipt(), submissionId: gateEntry },
+      { ...gateReceipt(), projectId: gateEntry },
+      { ...gateReceipt(), version: 1 },
+    ]) {
+      const d = device();
+      const row = gateRow('review', 1);
+      d.seed([row]);
+      d.online();
+      d.projectGateCommand.mockImplementation((command) =>
+        command.action === 'prepareReceipt'
+          ? { row, receiptProof: 'b'.repeat(64) }
+          : { reconciled: true, acknowledged: false },
+      );
+      d.post.mockResolvedValue(Response.json(response));
+      await syncEditors();
+      await syncEditors();
+      expect(d.post).toHaveBeenCalledTimes(1);
+      expect((await phoneRows())[0]).toEqual(row);
+      expect(JSON.parse(String(d.post.mock.calls[0]?.[1].body)).kind).toBe(
+        'project-gate-receipt',
+      );
+      expect(
+        d.requests.some((request) => request.rows || request.projectGateDraft),
+      ).toBe(false);
+    }
+    const d = device();
+    const row = gateRow('review', 1);
+    d.seed([row]);
+    d.online();
+    d.projectGateCommand.mockImplementation((command) =>
+      command.action === 'prepareReceipt'
+        ? { row, receiptProof: 'b'.repeat(64) }
+        : { reconciled: true, acknowledged: false },
+    );
+    d.post.mockResolvedValue(
+      Response.json({ message: 'Unsupported kind' }, { status: 422 }),
+    );
+    await syncEditors();
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect((await phoneRows())[0]).toEqual(row);
+  });
+  it('denies changed input, epoch or unsupported native receipt provenance before HTTP', async () => {
+    const original = gateRow('review', 1);
+    const wrongRaw = structuredClone(original);
+    (wrongRaw.input.values as Record<string, unknown>).description =
+      'Different original';
+    const wrongEpoch = structuredClone(original);
+    wrongEpoch.projectGate!.epoch = gateEntry;
+    const old = gateRow('sending');
+    for (const row of [wrongRaw, wrongEpoch, old]) {
+      const d = device();
+      d.seed([original]);
+      d.online();
+      d.projectGateCommand.mockReturnValue({
+        row,
+        receiptProof: 'c'.repeat(64),
+      });
+      await syncEditors();
+      expect(d.post).not.toHaveBeenCalled();
+      expect((await phoneRows())[0]).toEqual(original);
+    }
+    const d = device();
+    const pending = gateRow();
+    d.seed([pending]);
+    d.online();
+    d.projectGateCommand.mockReturnValue({ row: old, claim: 'old-native' });
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+  });
+  it('does not probe pre-wrapper uncertain entries and keeps legacy and protected originals out of generic discard or submit', async () => {
+    const d = device();
+    const old = gateRow('review');
+    const legacy = { ...gateRow('sending'), key: gateEntry };
+    delete legacy.projectGate;
+    d.seed([old, legacy]);
+    d.online();
+    expect(canCheckProjectGateReceipt(old)).toBe(false);
+    expect(canCheckProjectGateReceipt(legacy)).toBe(false);
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+    expect(d.projectGateCommand).not.toHaveBeenCalled();
+    await expect(removeReviewed(old.key)).rejects.toThrow('remains saved');
+    await expect(submitDraft(old.key)).rejects.toThrow('gate entry');
+    await expect(removeReviewed(legacy.key)).rejects.toThrow('remains saved');
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+  });
+  it('requires Sync and current generation around preparation and does not reconcile a changed native proof', async () => {
+    const d = device();
+    const row = gateRow('review', 1);
+    d.seed([row]);
+    await syncEditors();
+    expect(d.projectGateCommand).not.toHaveBeenCalled();
+    d.online();
+    d.changeBeforeWrite();
+    await syncEditors();
+    expect(d.projectGateCommand).not.toHaveBeenCalled();
+    expect(d.post).not.toHaveBeenCalled();
+    const changed = device();
+    changed.seed([row]);
+    changed.online();
+    changed.projectGateCommand.mockImplementation((command) => {
+      if (command.action === 'prepareReceipt')
+        return { row, receiptProof: 'd'.repeat(64) };
+      throw Error('Source or read grant changed');
+    });
+    changed.post.mockResolvedValue(Response.json(gateReceipt(row)));
+    await syncEditors();
+    expect((await phoneRows())[0]).toEqual(row);
+    const toggled = device();
+    toggled.seed([row]);
+    toggled.online();
+    toggled.projectGateCommand.mockImplementation(() => {
+      toggled.offline();
+      return { row, receiptProof: 'd'.repeat(64) };
+    });
+    await syncEditors();
+    expect(toggled.post).not.toHaveBeenCalled();
+    expect((await phoneRows())[0]).toEqual(row);
+  });
+  it('shares one bounded receipt pass with planning saves and leaves every miss unchanged', async () => {
+    const d = device();
+    const rows: PhoneRow[] = Array.from({ length: 6 }, (_, i) =>
+      i % 2 === 0
+        ? {
+            ...gateRow('review', 1),
+            key: `88888888-8888-4888-8888-${i.toString().padStart(12, '0')}`,
+          }
+        : receiptPlanningRow('review', i),
+    );
+    d.seed(rows);
+    d.online();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(100000);
+    const command = (value: Record<string, unknown>) =>
+      value.action === 'prepareReceipt'
+        ? {
+            row: rows.find((row) => row.key === value.key),
+            receiptProof: 'e'.repeat(64),
+          }
+        : { reconciled: true, acknowledged: false };
+    d.projectGateCommand.mockImplementation(command);
+    d.projectScheduleCommand.mockImplementation(command);
+    d.post.mockResolvedValue(
+      Response.json({ ok: false, message: 'Missing receipt' }),
+    );
+    try {
+      await syncEditors();
+      await syncEditors();
+      expect(d.post).toHaveBeenCalledTimes(4);
+      now.mockReturnValue(160001);
+      await syncEditors();
+      expect(d.post).toHaveBeenCalledTimes(8);
+      const sent = d.post.mock.calls.map(([, request]) =>
+        JSON.parse(String(request.body)),
+      );
+      expect(new Set(sent.map((item) => item.submissionId)).size).toBe(6);
+      expect(new Set(sent.map((item) => item.kind))).toEqual(
+        new Set(['project-schedule-receipt', 'project-gate-receipt']),
+      );
+      expect(await phoneRows()).toEqual(rows);
+    } finally {
+      now.mockRestore();
+    }
   });
 });

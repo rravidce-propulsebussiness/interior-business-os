@@ -13743,6 +13743,32 @@ export interface Database {
         };
         Returns: Json;
       };
+      project_site_gate_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_kind: string;
+          p_description: string;
+          p_notes: string;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_site_gate_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_site_gate_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_kind: string;
+          p_description: string;
+          p_notes: string;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       project_site_manager_command: {
         Args: {
           p_organization_id: string;

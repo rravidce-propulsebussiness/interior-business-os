@@ -2,6 +2,7 @@ import 'server-only';
 import { activeOrganization } from '@business-os/auth/server';
 import { projectWorkspace } from './project-v2-data';
 import { loadProjectClientAccess } from './project-client-access-data';
+import { loadProjectGateContext } from './project-gate-data';
 import {
   coherentProjectSchedulePlans,
   loadProjectScheduleContext,
@@ -23,7 +24,10 @@ export async function loadProjectWorkspace(
     );
   };
   if (!(await current())) return null;
-  const before = await loadProjectScheduleContext(organizationId, projectId);
+  const [before, gateBefore] = await Promise.all([
+    loadProjectScheduleContext(organizationId, projectId),
+    loadProjectGateContext(organizationId, projectId),
+  ]);
   const data = await projectWorkspace(projectId, false, { readOnly: true });
   if (data.org !== organizationId || data.project.id !== projectId) return null;
   const clientAccess = await loadProjectClientAccess({
@@ -31,10 +35,17 @@ export async function loadProjectWorkspace(
     customerId: data.project.customerId,
     organizationId,
   });
-  const schedule = await loadProjectScheduleContext(organizationId, projectId);
+  const [schedule, gate] = await Promise.all([
+    loadProjectScheduleContext(organizationId, projectId),
+    loadProjectGateContext(organizationId, projectId),
+  ]);
   if (JSON.stringify(before) !== JSON.stringify(schedule))
     throw new Error(
       'Project planning sources changed during the read. Retry the project refresh.',
+    );
+  if (JSON.stringify(gateBefore) !== JSON.stringify(gate))
+    throw new Error(
+      'Project gate-entry permission changed during the read. Retry the project refresh.',
     );
   if (!(await current())) return null;
   const itemPlans = coherentProjectSchedulePlans(
@@ -53,6 +64,7 @@ export async function loadProjectWorkspace(
       qualityReview: data.stageQc?.canReview ?? false,
       materialApproval: data.materialAccess?.canApprove ?? false,
       schedule: schedule.access,
+      gate: gate.access,
     },
     scheduleSources: schedule.sources,
     details: [{ id: projectId, data: { ...data, itemPlans }, clientAccess }],

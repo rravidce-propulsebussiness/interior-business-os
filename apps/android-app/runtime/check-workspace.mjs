@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { checkProjectWorkspace } from './check-project-workspace.mjs';
 import { checkProjectScheduleWorkspace } from './check-project-schedule-workspace.mjs';
 import { checkProjectScheduleReceipts } from './check-project-schedule-receipts.mjs';
+import { checkProjectGateWorkspace } from './check-project-gate-workspace.mjs';
 import { checkLeadWorkspace } from './check-lead-workspace.mjs';
 import { checkPhoneRecovery } from './check-phone-recovery.mjs';
 import { checkQuotationDirectory } from './check-quotation-directory.mjs';
@@ -585,6 +586,12 @@ try {
       shell: data[base].shell,
     });
     await checkProjectScheduleReceipts({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkProjectGateWorkspace({
       context,
       offline,
       dir,

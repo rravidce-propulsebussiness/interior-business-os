@@ -29,6 +29,7 @@ import type {
   ProjectScheduleAccess,
   ProjectScheduleSource,
 } from './project-schedule-types';
+import type { ProjectGateAccess } from './project-gate-types';
 import { MasterForm } from '../commercial/master-form';
 import { formatMoney, pretty, shortDate, stringValue } from './project-format';
 import type { WorkspaceData, SiteRow } from './project-v2-data';
@@ -964,7 +965,7 @@ function Procurement({ d }: { d: WorkspaceData }) {
     </div>
   );
 }
-function Labour({ d }: { d: WorkspaceData }) {
+function Labour({ d, gateAccess }: ProjectPageProps) {
   const reports = d.site?.reports ?? [];
   return (
     <div className="pv2-content">
@@ -1026,10 +1027,11 @@ function Labour({ d }: { d: WorkspaceData }) {
         )}
         {d.site?.stage === 'execution' &&
           ['manager', 'watchman'].includes(d.site.role) && (
-            <details className="pv2-edit-drawer">
-              <summary>＋ Add gate / curing entry</summary>
-              <GateForm id={d.project.id} />
-            </details>
+            <GateForm
+              id={d.project.id}
+              organizationId={d.org}
+              access={gateAccess}
+            />
           )}
       </section>
     </div>
@@ -1185,8 +1187,12 @@ function Team({ d }: { d: WorkspaceData }) {
     </div>
   );
 }
+type ProjectPageProps = {
+  d: WorkspaceData;
+  gateAccess?: ProjectGateAccess | null | undefined;
+};
 const pages: {
-  [key in ProjectPageSlug]: (p: { d: WorkspaceData }) => React.ReactNode;
+  [key in ProjectPageSlug]: (p: ProjectPageProps) => React.ReactNode;
 } = {
   overview: Milestones,
   timeline: Milestones,
@@ -1207,6 +1213,7 @@ export function ProjectWorkspaceView({
   navigation = [],
   scheduleAccess,
   scheduleSources,
+  gateAccess,
 }: {
   data: WorkspaceData;
   view: ProjectPageSlug;
@@ -1214,6 +1221,7 @@ export function ProjectWorkspaceView({
   navigation?: MobileNavItem[];
   scheduleAccess?: ProjectScheduleAccess | undefined;
   scheduleSources?: readonly ProjectScheduleSource[] | undefined;
+  gateAccess?: ProjectGateAccess | null | undefined;
 }) {
   const Component = pages[view];
   return (
@@ -1235,7 +1243,7 @@ export function ProjectWorkspaceView({
         </nav>
         <ProjectHeader data={data} active={view} clientAccess={clientAccess} />
         <section className="pv2-view">
-          {Component && <Component d={data} />}
+          {Component && <Component d={data} gateAccess={gateAccess} />}
         </section>
       </main>
       <OwnerMobileNav

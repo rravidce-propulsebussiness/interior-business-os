@@ -38,6 +38,8 @@ const envelope = z.object({
     'operation',
     'project-schedule',
     'project-schedule-receipt',
+    'project-gate',
+    'project-gate-receipt',
   ]),
   input: z.record(z.string(), z.unknown()),
   submissionId: z.uuid().optional(),
@@ -120,6 +122,18 @@ export async function POST(request: Request) {
           ? { receiptOnly: true as const }
           : {}),
       }),
+    );
+  }
+  if (kind === 'project-gate' || kind === 'project-gate-receipt') {
+    if (!submissionId || file || input.operation !== 'gate_add')
+      return reply({ ok: false }, 400);
+    const { deliverProjectGate } = await import('./project-gate');
+    return reply(
+      await deliverProjectGate(
+        input,
+        submissionId,
+        kind === 'project-gate-receipt',
+      ),
     );
   }
   if (submissionId !== undefined) return reply({ ok: false }, 400);

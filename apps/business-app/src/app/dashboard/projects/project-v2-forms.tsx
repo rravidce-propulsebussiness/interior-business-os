@@ -28,6 +28,8 @@ import {
 import { prepareAgreementFromProjectQuote } from './project-agreement-actions';
 import { financeCommand } from '../finance/actions';
 import { submitProjectDrawing } from './project-design-actions';
+import { ProjectGateFields, ProjectGateForm } from './project-gate-form';
+import type { ProjectGateAccess } from './project-gate-types';
 
 type Result = { saved: boolean; message: string };
 const initial: Result = { saved: false, message: '' };
@@ -1326,34 +1328,30 @@ export function SiteMediaForm({
     </ProjectForm>
   );
 }
-export function GateForm({ id }: { id: string }) {
+export function GateForm({
+  id,
+  organizationId,
+  access,
+}: {
+  id: string;
+  organizationId: string;
+  access?: ProjectGateAccess | null | undefined;
+}) {
   return (
-    <ProjectForm projectId={id} operation="gate_add" label="Save site entry">
-      <label>
-        Entry type
-        <select name="kind">
-          {[
-            'labour',
-            'curing',
-            'material_delivery',
-            'security_round',
-            'visitor',
-          ].map((v) => (
-            <option key={v} value={v}>
-              {v.replaceAll('_', ' ')}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Description
-        <textarea name="description" minLength={3} required rows={2} />
-      </label>
-      <label>
-        Notes
-        <textarea name="notes" rows={2} />
-      </label>
-    </ProjectForm>
+    <ProjectGateForm
+      projectId={id}
+      organizationId={organizationId}
+      access={access}
+      hosted={
+        <ProjectForm
+          projectId={id}
+          operation="gate_add"
+          label="Save site entry"
+        >
+          <ProjectGateFields />
+        </ProjectForm>
+      }
+    />
   );
 }
 export function InitializeSite({ id }: { id: string }) {

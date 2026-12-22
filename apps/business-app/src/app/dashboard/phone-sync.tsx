@@ -22,6 +22,8 @@ import {
   isOperationDraftAction,
   isProjectSchedule,
   canCheckProjectScheduleReceipt,
+  isProjectGate,
+  canCheckProjectGateReceipt,
   type PhoneRow,
 } from './phone-editor';
 
@@ -174,6 +176,25 @@ export function PhoneSync({
                   · Sync checks the original server receipt. Your dates and note
                   stay saved until confirmation.
                 </span>
+              )}
+              {canCheckProjectGateReceipt(row) && (
+                <span>
+                  {' '}
+                  · Sync checks the original server receipt. This entry stays
+                  saved until confirmation.
+                </span>
+              )}
+              {isProjectGate(row) && (
+                <a
+                  href={
+                    '/dashboard/projects/' +
+                    String(row.input.projectId) +
+                    '/labour#project-gate-entry'
+                  }
+                >
+                  {' '}
+                  · Review saved gate entry
+                </a>
               )}
               {isProjectSchedule(row) && (
                 <a
@@ -731,6 +752,8 @@ function WorkReview({ row }: { row: PhoneRow }) {
       )}
       {row.state === 'draft' &&
         !isProjectSchedule(row) &&
+        !isProjectGate(row) &&
+        !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') && (
           <button
             type="button"
@@ -763,6 +786,8 @@ function WorkReview({ row }: { row: PhoneRow }) {
       {row.state !== 'pending' &&
         !row.recovery &&
         !isProjectSchedule(row) &&
+        !isProjectGate(row) &&
+        !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') && (
           <button
             type="button"

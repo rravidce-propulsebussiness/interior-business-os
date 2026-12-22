@@ -195,6 +195,8 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         require(NativeCallUiPolicy.validConnection(submissionId) && ProjectScheduleCommands.valid(input))
         return request("$origin/api/mobile/editor",ProjectScheduleCommands.envelope(owner,input,submissionId,receiptOnly),if(receiptOnly)15000 else 90000,owner)
     }
+    fun projectGate(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false):JSONObject =
+        request("$origin/api/mobile/editor",ProjectGateCommands.envelope(owner,input,submissionId,receiptOnly),if(receiptOnly)15000 else 90000,owner)
     fun module(owner:String,name:String,version:String,inventory:JSONObject?=null):JSONObject {
         val format=if(name=="quotations")"&format=quotation-directory-v1" else ""
         return request("$origin/api/mobile/modules?module=$name&version=$version$format",inventory,
