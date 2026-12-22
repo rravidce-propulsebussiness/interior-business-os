@@ -343,7 +343,7 @@ release savepoint schedule_entitlement;
 
 savepoint schedule_inactive_project;
 reset role;
-update public.projects set status='completed' where id=:'schedule_project';
+update public.projects set status='inactive' where id=:'schedule_project';
 set local role authenticated;
 select pg_temp.schedule_denied(format('select public.project_stage_item_schedule_context(%L,%L)',
  'dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'schedule_project'),

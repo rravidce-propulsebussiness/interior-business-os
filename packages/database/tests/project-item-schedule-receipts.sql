@@ -190,7 +190,7 @@ release savepoint receipt_entitlement;
 
 savepoint receipt_inactive;
 reset role;
-update public.projects set status='completed' where id=:'schedule_project';
+update public.projects set status='inactive' where id=:'schedule_project';
 set local role authenticated;
 select pg_temp.receipt_denied(format('select pg_temp.receipt_call(''receipt_read'',%L::jsonb)',:'engineer_request'::jsonb),
  '42501','receipt read requires the current active project');
