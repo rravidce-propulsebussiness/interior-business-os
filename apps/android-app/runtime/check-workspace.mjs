@@ -267,7 +267,13 @@ const fixtures = {
       gstFrom: '2026-12-01',
       gstTo: '2026-12-22',
       gstInvalid: false,
-      gstReports: { sales: [], purchases: [] },
+      gstReports: {
+        sales: [
+          { date: '2026-12-03', number: 'Excluded', lines: [] },
+          { date: '2026-12-10', number: 'Included', lines: [] },
+        ],
+        purchases: [],
+      },
     },
   ],
   expenses: [
@@ -405,6 +411,10 @@ for (const suffix of [
 ]) {
   data[base + '/reports' + suffix] = data[base + '/reports'];
 }
+for (const from of ['2026-12-10', '2026-11-01']) {
+  data[base + '/finance?tab=gst&from=' + from + '&to=2026-12-22'] =
+    data[base + '/finance?tab=gst'];
+}
 data[base + '/marketplace?q=birch'] = data[base + '/marketplace'];
 try {
   for (const offline of [false, true]) {
@@ -540,6 +550,56 @@ try {
         await page
           .getByRole('heading', { name: 'GST reports & reconciliation' })
           .waitFor();
+      if (name === 'gst') {
+        await page.evaluate(() => {
+          window.workpapers = [];
+          window.BusinessGstExport = {
+            postMessage(raw) {
+              window.workpapers.push(JSON.parse(raw));
+            },
+          };
+        });
+        const panel = page.locator('.fw-gst-panel:visible');
+        const apply = async (from) => {
+          await panel.locator('[name=from]').fill(from);
+          await panel.getByRole('button', { name: 'Apply dates' }).click();
+          await page.waitForURL(
+            base + '/finance?tab=gst&from=' + from + '&to=2026-12-22',
+          );
+        };
+        await apply('2026-12-10');
+        const exports = panel.locator('a[href*="gst-reports/export"]');
+        assert.equal(await exports.count(), 4);
+        for (const link of await exports.all()) await link.click();
+        const workpapers = await page.evaluate(() => window.workpapers);
+        assert.deepEqual(
+          workpapers.map((r) => [r.kind, r.format]),
+          [
+            ['sales_invoice', 'summary'],
+            ['sales_invoice', 'items'],
+            ['purchase_bill', 'summary'],
+            ['purchase_bill', 'items'],
+          ],
+        );
+        assert.ok(
+          workpapers[0].csv.includes('Included') &&
+            !workpapers[0].csv.includes('Excluded'),
+        );
+        assert.ok(
+          workpapers.every(
+            (r) => r.version === 'f'.repeat(64) && r.csv.startsWith('\uFEFF'),
+          ),
+        );
+        await apply('2026-11-01');
+        await panel.getByRole('alert').waitFor();
+        assert.equal(await exports.count(), 0);
+        await page.goBack();
+        await page.waitForURL(
+          base + '/finance?tab=gst&from=2026-12-10&to=2026-12-22',
+        );
+        await page.goBack();
+        await page.waitForURL(base + '/finance?tab=gst');
+      }
       if (name === 'sites') {
         await page.getByText('Synthetic work', { exact: true }).waitFor();
         await page.getByText('＋ Add Work Update').click();

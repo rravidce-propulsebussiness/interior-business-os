@@ -1,4 +1,5 @@
 import 'server-only';
+import { validGstDates } from './gst-window';
 import { filterFinanceRegister } from './register';
 import Link from 'next/link';
 import { activeOrganization, pageServices } from '@business-os/auth/server';
@@ -156,15 +157,7 @@ export async function loadFinanceOverview({
   const india = indianToday();
   const gstFrom = params.from ?? india.first;
   const gstTo = params.to ?? india.today;
-  const validIso = (value: string) =>
-    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-    !Number.isNaN(Date.parse(value)) &&
-    new Date(value).toISOString().slice(0, 10) === value;
-  const gstInvalid =
-    !validIso(gstFrom) ||
-    !validIso(gstTo) ||
-    gstFrom > gstTo ||
-    Date.parse(gstTo) - Date.parse(gstFrom) > 366 * 86400000;
+  const gstInvalid = !validGstDates(gstFrom, gstTo);
   const gstReports =
     tab === 'gst' && !gstInvalid
       ? await Promise.all([

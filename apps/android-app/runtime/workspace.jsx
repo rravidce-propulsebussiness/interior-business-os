@@ -45,6 +45,8 @@ import { InteriorCutlistSettings } from '@dash/execution/interior-cutlist-settin
 import { SettingsHome } from '@dash/settings/settings-home';
 import { ReceiptView } from '@dash/finance/receipt-view';
 import { filterFinanceRegister } from '@dash/finance/register';
+import { savedGstWindow } from '@dash/finance/gst-window';
+import { filingCsv } from '@dash/billing/gst-reports/filing-csv';
 import { FinanceOverview } from '@dash/finance/overview';
 import { savedReportFilters } from '@dash/reports/report-filters';
 import { ReportOverview } from '@dash/reports/overview';
@@ -370,6 +372,7 @@ function Screen({
       return (
         <FinanceOverview
           {...p}
+          {...savedGstWindow(p, new URL(url).searchParams)}
           period={new URL(url).searchParams.get('period') || p.period}
         />
       );
@@ -832,6 +835,47 @@ if (bridge && initial.module !== 'whatsapp') {
       const url = new URL(a.href);
       if (
         url.origin === location.origin &&
+        url.pathname === '/dashboard/billing/gst-reports/export' &&
+        pages.get(active)?.module === 'gst'
+      ) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!guardActive()) return;
+        const entry = pages.get(active);
+        const saved = savedGstWindow(entry.props, new URL(active).searchParams);
+        const kind = url.searchParams.get('kind');
+        const format = url.searchParams.get('format');
+        if (
+          !saved.gstReports ||
+          !['summary', 'items'].includes(format) ||
+          !['sales_invoice', 'purchase_bill'].includes(kind) ||
+          url.searchParams.get('from') !== saved.gstFrom ||
+          url.searchParams.get('to') !== saved.gstTo
+        )
+          return;
+        if (!window.BusinessGstExport) {
+          window.alert(
+            'Update the Android app to export saved GST workpapers.',
+          );
+          return;
+        }
+        const rows =
+          kind === 'sales_invoice'
+            ? saved.gstReports.sales
+            : saved.gstReports.purchases;
+        window.BusinessGstExport.postMessage(
+          JSON.stringify({
+            kind,
+            format,
+            version: entry.version,
+            csv: filingCsv(rows, format),
+          }),
+        );
+        return;
+      }
+
+      if (
+        url.origin === location.origin &&
         url.pathname === '/dashboard/quotations/new' &&
         !url.search &&
         !url.hash
@@ -874,7 +918,7 @@ if (bridge && initial.module !== 'whatsapp') {
       !quotation &&
       !catalog &&
       !form.matches(
-        'form.rp-filters,form.fw-search,form.fw-period,form.fw-payment-filter,form.crm-filters,form.ops-picker,form.ops-project-search',
+        'form.fw-gst-period,form.rp-filters,form.fw-search,form.fw-period,form.fw-payment-filter,form.crm-filters,form.ops-picker,form.ops-project-search',
       )
     )
       return;

@@ -142,6 +142,10 @@ class ModuleRuntimeTest {
         assertEquals("finance",route("/finance?q=Project+advance&period=quarter"))
         assertEquals("payments",route("/finance?tab=payments&period=quarter"))
         assertEquals("gst",route("/finance?tab=gst&period=month"))
+        assertEquals("gst",route("/finance?tab=gst&from=2026-02-01&to=2026-02-20"))
+        assertNull(route("/finance?tab=gst&from=2026-02-01"))
+        assertNull(route("/finance?tab=gst&from=bad&to=2026-02-20"))
+        assertNull(route("/finance?tab=gst&from=2026-02-01&to=2026-02-20&format=json"))
         for(query in listOf("tab=expenses&tab=invoices","tab=expenses&contract_id=1","tab=invoices&period=week",
             "tab=gst&q=x","tab=payments&q=x","q=%00","q="+"a".repeat(81),"tab=salaries","tab=invoices&action=issue"))
             assertNull(query,route("/finance?$query"))

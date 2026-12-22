@@ -73,7 +73,9 @@ function Empty({ title, detail }: { title: string; detail: string }) {
     </div>
   );
 }
+type Coverage = { from: string; to: string };
 function GstInline({
+  coverage,
   from,
   to,
   rows,
@@ -83,6 +85,7 @@ function GstInline({
   to: string;
   rows: { sales: GstFilingDocument[]; purchases: GstFilingDocument[] } | null;
   invalid: boolean;
+  coverage?: Coverage | undefined;
 }) {
   const total = (
     list: GstFilingDocument[],
@@ -125,13 +128,21 @@ function GstInline({
         </label>
         <button type="submit">Apply dates</button>
       </form>
+      {coverage && (
+        <p className="fw-muted">
+          Saved on this phone from {coverage.from} through {coverage.to}. CSV
+          files are draft workpapers.
+        </p>
+      )}
       {invalid ? (
         <p role="alert" className="fw-muted">
           Choose valid dates in order, up to 366 days apart.
         </p>
       ) : rows === null ? (
         <p role="alert" className="fw-muted">
-          GST reports could not be loaded. Please try again later.
+          {coverage
+            ? 'Choose dates within the saved range or connect and refresh GST.'
+            : 'GST reports could not be loaded. Please try again later.'}
         </p>
       ) : (
         <>
@@ -255,6 +266,7 @@ type Model = NonNullable<
   Awaited<ReturnType<typeof loadFinanceOverview>>['props']
 >;
 export function FinanceOverview({
+  gstCoverage,
   canCreate,
   canPayments,
   canMarketplace,
@@ -276,7 +288,11 @@ export function FinanceOverview({
   acceptedOrders,
   payments,
   salary,
-}: Model & { payments?: React.ReactNode; salary?: React.ReactNode }) {
+}: Model & {
+  gstCoverage?: Coverage | undefined;
+  payments?: React.ReactNode;
+  salary?: React.ReactNode;
+}) {
   return (
     <main className="fw-page" id="main-content" tabIndex={-1}>
       <div className="fw-crumb">
@@ -589,6 +605,7 @@ export function FinanceOverview({
       )}
       {tab === 'gst' && (
         <GstInline
+          coverage={gstCoverage}
           from={gstFrom}
           to={gstTo}
           rows={gstReports}

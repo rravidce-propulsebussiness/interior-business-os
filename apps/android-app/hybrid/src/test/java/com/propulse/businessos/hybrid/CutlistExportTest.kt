@@ -12,4 +12,17 @@ class CutlistExportTest {
         assertFalse(CutlistExport.valid(csv.replace("Cabinet","a".repeat(2_000_000))))
         assertFalse(CutlistExport.valid("content://documents/private"))
     }
+
+    @Test fun distinguishesDraftRegistersAndChecksVersionAndSize(){
+        val version="a".repeat(64)
+        val summary="\uFEFF\"Document No.\",\"Date\",\"Document Type\",\"Our Business\",\"Our GSTIN\"\r\n"
+        val items=summary.replace("Our Business","Counterparty")
+        assertTrue(CutlistExport.validGst(summary,"summary",version))
+        assertTrue(CutlistExport.validGst(items,"items",version))
+        assertFalse(CutlistExport.validGst(items,"summary",version))
+        assertFalse(CutlistExport.validGst(summary,"json",version))
+        assertFalse(CutlistExport.validGst(summary,"summary","unknown"))
+        assertFalse(CutlistExport.validGst(summary+"a".repeat(2_000_000)+"\r\n","summary",version))
+        assertFalse(CutlistExport.valid(summary))
+    }
 }

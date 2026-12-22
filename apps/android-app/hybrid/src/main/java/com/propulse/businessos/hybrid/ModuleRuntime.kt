@@ -100,7 +100,14 @@ internal object ModuleRuntime {
                     if(q.length>80 || q.any { it.isISOControl() })return null
                     if(tab=="expenses")"expenses" else "finance"
                 }
-                "gst" -> "gst".takeIf { names.all { it=="tab" || it=="period" } }
+                "gst" -> {
+                    if(names.any { it !in setOf("tab","period","from","to") })return null
+                    if("from" in names || "to" in names) {
+                        val iso=Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+                        if(!listOf("from","to").all { iso.matches(uri.getQueryParameter(it).orEmpty()) })return null
+                    }
+                    "gst"
+                }
                 "payments" -> {
                     if(names.any { it !in setOf("tab","contract_id","payment_page","period") })return null
                     val contract=uri.getQueryParameter("contract_id").orEmpty()
