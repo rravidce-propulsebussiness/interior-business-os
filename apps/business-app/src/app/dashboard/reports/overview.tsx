@@ -1,3 +1,4 @@
+import { periodUrl, safeNumber } from './report-filters';
 import Link from 'next/link';
 import { OwnerIcon, type OwnerIconName } from '../owner-shell';
 import type { reportKinds } from '@business-os/core/automation';
@@ -31,20 +32,6 @@ function money(value: number | null): string {
   if (Math.abs(value) >= 100000)
     return '₹' + (value / 100000).toFixed(2).replace(/\.?0+$/, '') + 'L';
   return inr.format(value);
-}
-function periodUrl(
-  kind: Kind,
-  from: string,
-  to: string,
-  projectId: string | null,
-): string {
-  const query = new URLSearchParams({ from, to });
-  if (projectId) query.set('projectId', projectId);
-  return '/dashboard/reports/' + kind + '?' + query.toString();
-}
-function safeNumber(value: unknown): number {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : 0;
 }
 function Trend({ documents }: { documents: Model['documents'] }) {
   const now = new Date();

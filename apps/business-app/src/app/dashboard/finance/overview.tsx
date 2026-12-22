@@ -233,7 +233,6 @@ function RegisterFilters({
       </form>
       <form action="/dashboard/finance" className="fw-period">
         <input name="tab" type="hidden" value={tab} />
-        {q && <input type="hidden" name="q" value={q} />}
         <select
           name="period"
           defaultValue={period}
@@ -246,6 +245,7 @@ function RegisterFilters({
           <option value="quarter">Last 3 months</option>
           <option value="year">Last 12 months</option>
         </select>
+        {q && <input type="hidden" name="q" value={q} />}
         <button>Apply</button>
       </form>
     </div>

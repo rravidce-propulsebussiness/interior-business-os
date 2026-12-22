@@ -399,6 +399,12 @@ for (const [path, tab] of [
       data[base + path];
   }
 }
+for (const suffix of [
+  '?period=custom',
+  '?period=custom&from=2026-01-01&to=2026-01-31',
+]) {
+  data[base + '/reports' + suffix] = data[base + '/reports'];
+}
 try {
   for (const offline of [false, true]) {
     const context = await browser.newContext({
@@ -506,6 +512,26 @@ try {
         await page.goBack();
         await page.waitForURL(base + path);
         assert.equal(await rows.count(), 2);
+      }
+      if (name === 'reports') {
+        const filters = page.locator('.rp-filters:visible');
+        await filters.locator('select[name=period]').selectOption('custom');
+        await filters.locator('.rp-apply').click();
+        await page.waitForURL(base + '/reports?period=custom');
+        await filters.locator('input[name=from]').fill('2026-01-01');
+        await filters.locator('input[name=to]').fill('2026-01-31');
+        await filters.locator('.rp-apply').click();
+        await page.waitForURL(
+          base + '/reports?period=custom&from=2026-01-01&to=2026-01-31',
+        );
+        assert.equal(
+          await filters.locator('input[name=from]').inputValue(),
+          '2026-01-01',
+        );
+        await page.goBack();
+        await page.waitForURL(base + '/reports?period=custom');
+        await page.goBack();
+        await page.waitForURL(base + '/reports');
       }
       if (name === 'payments')
         await page.getByText('Test receipt', { exact: true }).waitFor();

@@ -143,6 +143,17 @@ class ModuleRuntimeTest {
             assertNull(query,route("/finance?$query"))
     }
 
+    @Test fun reportFiltersDoNotAdmitExportOrOtherReportRoutes() {
+        val project="11111111-1111-4111-8111-111111111111"
+        assertEquals("reports",route("/reports?period=week&projectId=$project"))
+        assertEquals("reports",route("/reports?period=custom&from=2026-04-01&to=2026-04-30"))
+        assertEquals("reports",route("/reports?period=custom"))
+        for(query in listOf("projectId=bad","period=year&period=week","period=all","export=true",
+             "period=custom&from=bad&to=2026-01-01","period=month&to=2026-01-01"))
+            assertNull(query,route("/reports?$query"))
+        assertNull(route("/reports/billing?period=month"))
+    }
+
     @Test fun neverSubstituteAnotherView() {
         for (path in listOf("/finance?tab=payments&payment_page=0","/finance?tab=expenses&q=x&q=y","/crm/leads?page=2","/whatsapp?connectionId=1","/execution/cutlist/a/labels","/%73ettings","/projects/id","/settings?tab=team"))
             assertNull(path,route(path))

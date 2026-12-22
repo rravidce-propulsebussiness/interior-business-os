@@ -66,6 +66,20 @@ internal object ModuleRuntime {
             return null
         }
         if (path=="/dashboard/crm/leads" && uri.encodedQuery in setOf("view=board","view=list")) return "leads"
+        if(path=="/dashboard/reports" && uri.encodedQuery!=null) {
+            val names=uri.queryParameterNames
+            if(names.any { it !in setOf("period","from","to","projectId") || uri.getQueryParameters(it).size!=1 })return null
+            val period=uri.getQueryParameter("period") ?: "month"
+            if(period !in setOf("today","week","month","quarter","year","custom"))return null
+            val project=uri.getQueryParameter("projectId").orEmpty()
+            if(project.isNotEmpty() && !NativeCallUiPolicy.validConnection(project))return null
+            if("from" in names || "to" in names) {
+                if(period!="custom")return null
+                val iso=Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+                if(!listOf("from","to").all { iso.matches(uri.getQueryParameter(it).orEmpty()) })return null
+            }
+            return "reports"
+        }
         if (path=="/dashboard/finance") {
             val names=uri.queryParameterNames
             if(names.any { uri.getQueryParameters(it).size!=1 })return null

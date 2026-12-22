@@ -1,9 +1,17 @@
 import 'server-only';
+import {
+  localDay,
+  selectedDates,
+  periodUrl,
+  reportSummary,
+  type Query,
+  type ProjectRecord,
+} from './report-filters';
 import { ownerWorkspaceNavigation } from '../owner-workspace-navigation';
 import Link from 'next/link';
 import { activeOrganization, pageServices } from '@business-os/auth/server';
 import { canAccess } from '@business-os/auth';
-import { reportFilterSchema, reportKinds } from '@business-os/core/automation';
+import { reportKinds } from '@business-os/core/automation';
 import { createReportingRepository } from '@business-os/database/reporting';
 import { createGstRepository } from '@business-os/database/gst';
 import type { OwnerIconName } from '../owner-shell';
@@ -11,16 +19,7 @@ import type { OwnerIconName } from '../owner-shell';
 import { reportPermissions } from './service';
 
 type Kind = (typeof reportKinds)[number];
-type Period = 'today' | 'week' | 'month' | 'quarter' | 'year' | 'custom';
-type Query = {
-  period?: string;
-  from?: string;
-  to?: string;
-  projectId?: string;
-};
 type SavedReport = { id: string; kind: Kind; createdAt: string };
-type ProjectRecord = { id: string; name: string; status: string };
-
 const families: {
   title: string;
   description: string;
@@ -59,69 +58,6 @@ const families: {
   },
 ];
 
-function localDay(zone: string): string {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    timeZone: zone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date());
-  const get = (key: string) =>
-    parts.find((part) => part.type === key)?.value ?? '01';
-  return get('year') + '-' + get('month') + '-' + get('day');
-}
-function selectedDates(
-  today: string,
-  query: Query,
-): { period: Period; from: string; to: string } {
-  const allowed: Period[] = [
-    'today',
-    'week',
-    'month',
-    'quarter',
-    'year',
-    'custom',
-  ];
-  const period: Period = allowed.includes(query.period as Period)
-    ? (query.period as Period)
-    : 'month';
-  const date = new Date(today + 'T12:00:00Z');
-  let from = today.slice(0, 7) + '-01';
-  if (period === 'today') from = today;
-  if (period === 'week') {
-    date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
-    from = date.toISOString().slice(0, 10);
-  }
-  if (period === 'quarter') {
-    from =
-      today.slice(0, 4) +
-      '-' +
-      String(Math.floor(date.getUTCMonth() / 3) * 3 + 1).padStart(2, '0') +
-      '-01';
-  }
-  if (period === 'year') from = today.slice(0, 4) + '-01-01';
-  const custom = reportFilterSchema.safeParse({
-    from: query.from,
-    to: query.to,
-  });
-  if (period === 'custom' && custom.success)
-    return { period, from: custom.data.from, to: custom.data.to };
-  return { period, from, to: today };
-}
-function periodUrl(
-  kind: Kind,
-  from: string,
-  to: string,
-  projectId: string | null,
-): string {
-  const query = new URLSearchParams({ from, to });
-  if (projectId) query.set('projectId', projectId);
-  return '/dashboard/reports/' + kind + '?' + query.toString();
-}
-function safeNumber(value: unknown): number {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : 0;
-}
 export async function loadReportOverview({
   searchParams,
 }: {
@@ -216,55 +152,14 @@ export async function loadReportOverview({
           status: project.status,
         }))
       : [];
-  const selectedProject =
-    projects.find((project) => project.id === query.projectId) ?? null;
-  const scopedProjects = selectedProject ? [selectedProject] : projects;
-  const bucket = { active: 0, completed: 0, onHold: 0, planned: 0 };
-  for (const project of scopedProjects) {
-    const status = (project.status || '').toLowerCase();
-    if (['completed', 'closed', 'handed_over'].includes(status))
-      bucket.completed++;
-    else if (['on_hold', 'blocked', 'delayed', 'paused'].includes(status))
-      bucket.onHold++;
-    else if (['active', 'in_progress', 'ongoing', 'execution'].includes(status))
-      bucket.active++;
-    else bucket.planned++;
-  }
-  const totalProjects = scopedProjects.length;
-  const activePct = totalProjects ? (bucket.active / totalProjects) * 100 : 0;
-  const holdPct = totalProjects
-    ? ((bucket.active + bucket.onHold) / totalProjects) * 100
-    : 0;
-  const donePct = totalProjects
-    ? ((bucket.active + bucket.onHold + bucket.completed) / totalProjects) * 100
-    : 0;
-  const ring = totalProjects
-    ? 'conic-gradient(#15a568 0% ' +
-      activePct +
-      '%, #ff6a17 ' +
-      activePct +
-      '% ' +
-      holdPct +
-      '%, #f9ba25 ' +
-      holdPct +
-      '% ' +
-      donePct +
-      '%, #9aa5b4 ' +
-      donePct +
-      '% 100%)'
-    : '#eef0f4';
-  const docsInPeriod =
-    documents?.filter((doc) => doc.date >= from && doc.date <= to) ?? null;
-  const invoiceTotal =
-    docsInPeriod
-      ?.filter((doc) => doc.kind === 'sales_invoice' && doc.status === 'issued')
-      .reduce((sum, doc) => sum + safeNumber(doc.total), 0) ?? null;
-  const expenseTotal =
-    docsInPeriod
-      ?.filter(
-        (doc) => doc.kind === 'purchase_bill' && doc.status === 'recorded',
-      )
-      .reduce((sum, doc) => sum + safeNumber(doc.total), 0) ?? null;
+  const {
+    selectedProject,
+    bucket,
+    totalProjects,
+    ring,
+    invoiceTotal,
+    expenseTotal,
+  } = reportSummary(projects, documents, query.projectId, from, to);
   const saved: SavedReport[] = histories
     .flatMap(({ kind, result }) =>
       (result?.rows ?? []).flatMap((row) =>

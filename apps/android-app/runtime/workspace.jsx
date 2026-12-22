@@ -47,6 +47,7 @@ import { SettingsHome } from '@dash/settings/settings-home';
 import { ReceiptView } from '@dash/finance/receipt-view';
 import { filterFinanceRegister } from '@dash/finance/register';
 import { FinanceOverview } from '@dash/finance/overview';
+import { savedReportFilters } from '@dash/reports/report-filters';
 import { ReportOverview } from '@dash/reports/overview';
 import { WhatsAppHub } from '@dash/whatsapp/hub';
 import './base.css';
@@ -387,8 +388,18 @@ function Screen({
       );
       return <FinanceOverview {...p} {...register} />;
     }
-    case 'reports':
-      return <ReportOverview {...p} canExport={false} />;
+    case 'reports': {
+      const params = new URL(url).searchParams;
+      const filtered = savedReportFilters(p, Object.fromEntries(params));
+      if (!filtered)
+        return (
+          <p role="status">
+            This report selection is unavailable.{' '}
+            <a href="/dashboard/reports">Return to reports</a>
+          </p>
+        );
+      return <ReportOverview {...p} {...filtered} canExport={false} />;
+    }
     case 'whatsapp':
       return (
         <main id="main-content" tabIndex={-1}>
@@ -867,7 +878,7 @@ if (bridge && initial.module !== 'whatsapp') {
     if (
       !quotation &&
       !form.matches(
-        'form.fw-search,form.fw-period,form.fw-payment-filter,form.crm-filters,form.ops-picker,form.ops-project-search',
+        'form.rp-filters,form.fw-search,form.fw-period,form.fw-payment-filter,form.crm-filters,form.ops-picker,form.ops-project-search',
       )
     )
       return;
@@ -876,16 +887,22 @@ if (bridge && initial.module !== 'whatsapp') {
       url.pathname !==
         (quotation
           ? '/dashboard/quotations'
-          : form.matches('form.crm-filters')
-            ? '/dashboard/crm/leads'
-            : form.matches('.ops-picker,.ops-project-search')
-              ? '/dashboard/operations'
-              : '/dashboard/finance')
+          : form.matches('form.rp-filters')
+            ? '/dashboard/reports'
+            : form.matches('form.crm-filters')
+              ? '/dashboard/crm/leads'
+              : form.matches('.ops-picker,.ops-project-search')
+                ? '/dashboard/operations'
+                : '/dashboard/finance')
     )
       return;
     event.preventDefault();
     const params = new URLSearchParams(new FormData(form));
-    if (quotation || form.matches('form.crm-filters'))
+    if (form.matches('form.rp-filters') && params.get('period') !== 'custom') {
+      params.delete('from');
+      params.delete('to');
+    }
+    if (quotation || form.matches('form.crm-filters,form.rp-filters'))
       for (const [key, value] of [...params]) if (!value) params.delete(key);
     url.search = params.toString();
     navigate(url.href, false);
