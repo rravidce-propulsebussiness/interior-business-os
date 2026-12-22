@@ -44,8 +44,11 @@ class WorkspaceRecordsTest {
     @Test fun aRegisterDetailDoesNotDecryptUnrelatedRecords() {
         val entity="project_tasks"
         val target="11111111-1111-4111-8111-111111111111"
-        val props=JSONObject().put("entity",entity).put("records",JSONArray((1..501).map {
-            JSONObject().put("id",if(it==501)target else it.toString())
+        val project="33333333-3333-4333-8333-333333333333"
+        val props=JSONObject().put("entity",entity).put("directoryComplete",true)
+            .put("actions",JSONObject().put("siteNote",true)).put("records",JSONArray((1..501).map {
+            JSONObject().put("id",if(it==501)target else "22222222-2222-4222-8222-"+it.toString().padStart(12,'0'))
+                .put("project_id",project).put("version",1).put("status","in_progress").put("title","Task $it")
         }))
         val value=JSONObject().put("options",JSONObject().put("module",entity).put("props",props))
         val (sealed,records)=RecordStore.split("editor:scope:menu:module:$entity",value)
