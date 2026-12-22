@@ -6,6 +6,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1639,6 +1640,21 @@ function InboxPanel({
   const [selected, setSelected] = useState('');
   const [thread, setThread] = useState<Message[]>([]);
   const historyRef = useRef<HTMLDivElement | null>(null);
+  const [before, setBefore] = useState('');
+  const [paging, setPaging] = useState(false);
+  const anchor = useRef<{
+    box: HTMLDivElement;
+    height: number;
+    top: number;
+  } | null>(null);
+  const paged = useRef(false);
+  useLayoutEffect(() => {
+    const prior = anchor.current;
+    if (!prior) return;
+    anchor.current = null;
+    if (prior.box === historyRef.current)
+      prior.box.scrollTop = prior.top + prior.box.scrollHeight - prior.height;
+  }, [thread]);
   const photoInput = useRef<HTMLInputElement>(null);
   const [attachMenu, setAttachMenu] = useState(false);
   const cameraInput = useRef<HTMLInputElement>(null);
@@ -1723,6 +1739,10 @@ function InboxPanel({
   const selectChat = useCallback(
     (waId: string) => {
       threadRequest.current++;
+      setBefore('');
+      setPaging(false);
+      paged.current = false;
+      anchor.current = null;
       const old = selectedRef.current;
       if (old !== waId) {
         uploadController.current?.abort();
@@ -1764,6 +1784,53 @@ function InboxPanel({
       setShowProfile,
     ],
   );
+  async function olderMessages() {
+    const box = historyRef.current;
+    if (
+      !box ||
+      !before ||
+      paging ||
+      !selected ||
+      selectedRef.current !== selected
+    )
+      return;
+    const request = threadRequest.current;
+    setPaging(true);
+    try {
+      const result = await androidCommand('inbox_read', {
+        scope: cacheKey,
+        thread: selected,
+        before,
+      });
+      if (
+        request !== threadRequest.current ||
+        selectedRef.current !== selected ||
+        historyRef.current !== box
+      )
+        return;
+      const page = result.thread as
+        { contact?: Contact; rows?: Message[]; before?: string } | undefined;
+      if (
+        page?.contact?.wa_id !== selected ||
+        !Array.isArray(page.rows) ||
+        !page.rows.length
+      )
+        throw Error('Missing local page');
+      const seen = new Set(thread.map((row) => row.id));
+      const older = page.rows.filter((row) => !seen.has(row.id));
+      anchor.current = { box, height: box.scrollHeight, top: box.scrollTop };
+      paged.current = true;
+      setThread([...older, ...thread]);
+      setBefore(page.before ?? '');
+    } catch {
+      if (request === threadRequest.current && selectedRef.current === selected)
+        setNotice(
+          'Earlier messages are unavailable. Refresh this chat and try again.',
+        );
+    } finally {
+      if (selectedRef.current === selected) setPaging(false);
+    }
+  }
   const lastReceiptRef = useRef('');
   const newestInboundRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1831,9 +1898,13 @@ function InboxPanel({
         request === threadRequest.current
       ) {
         setThread([]);
+        setBefore('');
+        paged.current = false;
         setContact(null);
       }
       const data = (await readApiResponse(response)) as {
+        before?: string;
+        offline?: boolean;
         rows?: Message[];
         contact?: Contact;
         message?: string;
@@ -1884,7 +1955,22 @@ function InboxPanel({
           rows: rows.slice(-50),
           contact: data.contact,
         });
-      setThread(rows);
+      if (!data.offline || !paged.current) {
+        paged.current = false;
+        setBefore(
+          data.offline && hasAndroidBridge() ? (data.before ?? '') : '',
+        );
+        setThread(rows);
+      } else {
+        // Preserve previously loaded history across a notification refresh.
+        setThread((previous) => {
+          const known = new Set(rows.map((r) => r.id));
+          return [
+            ...previous.filter((r) => !r.local && !known.has(r.id)),
+            ...rows,
+          ];
+        });
+      }
       setContact(data.contact ?? null);
       const savedIds = new Set(rows.map((row) => row.id));
       setPending((items) =>
@@ -1984,7 +2070,7 @@ function InboxPanel({
     const box = historyRef.current;
     if (!box) return;
     if (
-      box.scrollTop === 0 ||
+      (!paged.current && box.scrollTop === 0) ||
       box.scrollHeight - box.scrollTop - box.clientHeight < 180
     )
       box.scrollTop = box.scrollHeight;
@@ -2819,6 +2905,16 @@ function InboxPanel({
               </div>
             </header>
             <div key={selected} className="wa-message-history" ref={historyRef}>
+              {before && (
+                <button
+                  type="button"
+                  className="wa-day-separator"
+                  disabled={paging}
+                  onClick={() => void olderMessages()}
+                >
+                  {paging ? 'Loading…' : 'Earlier messages'}
+                </button>
+              )}
               {thread.length === 0 &&
                 !pending.some((item) => item.waId === contact.wa_id) && (
                   <p className="rounded-xl bg-white p-4 text-sm text-stone-500">

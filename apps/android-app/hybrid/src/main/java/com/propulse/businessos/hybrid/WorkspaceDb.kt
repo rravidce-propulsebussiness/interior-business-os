@@ -104,10 +104,21 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
 
     @Synchronized fun readJson(id: String, legacy: AtomicFile, offset: Int, limit: Int,
                                open: (String,ByteArray) -> ByteArray): JSONObject {
+        return decode(id,legacy,open) { envelope,load -> RecordStore.join(envelope,offset,limit,load) }
+    }
+
+    @Synchronized fun history(id:String,legacy:AtomicFile,before:String?,number:String?,
+                              open:(String,ByteArray)->ByteArray):JSONObject {
+        require(id.startsWith("history:") && id.endsWith(":")== (number!=null))
+        return decode(id,legacy,open) { envelope,load -> RecordStore.history(envelope,before,number,40,load) }
+    }
+
+    private fun decode(id:String,legacy:AtomicFile,open:(String,ByteArray)->ByteArray,
+                       select:(JSONObject,(String)->ByteArray)->JSONObject):JSONObject {
         val raw = read(id,legacy) { open(id,it) } ?: return JSONObject()
         val parent = LocalWork.digest(id)
         val family = bucket(id).toString()
-        return RecordStore.join(JSONObject(String(raw,Charsets.UTF_8)),offset,limit) { revision ->
+        return select(JSONObject(String(raw,Charsets.UTF_8))) { revision ->
             readableDatabase.rawQuery("SELECT payload FROM item_versions WHERE family=? AND parent=? AND revision=?",
                 arrayOf(family,parent,revision)).use {
                 check(it.moveToFirst()) { "Offline record missing" }

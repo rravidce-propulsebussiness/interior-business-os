@@ -38,12 +38,63 @@ internal object RecordStore {
                     bodies[revision] = row.toByteArray()
                     order.put(revision)
                 }
-                groups.put(JSONObject().put("path",JSONArray(next)).put("order",order))
+                val group=JSONObject().put("path",JSONArray(next)).put("order",order)
+                // Keep identifiers in the authenticated, encrypted manifest only.
+                // Old manifests without an index remain readable until rewritten.
+                if(id.startsWith("history:") && next==listOf("rows")) {
+                    val fieldName=if(id.endsWith(":")) "wa_id" else "id"
+                    val positions=JSONObject()
+                    for(i in 0 until list.length()) {
+                        val key=list.getJSONObject(i).optString(fieldName)
+                        if(key.isNotEmpty()) positions.put(key,i)
+                    }
+                    group.put("positions",positions)
+                }
+                groups.put(group)
                 node.remove(field)
             }
         }
         visit(doc, emptyList())
         return JSONObject().put("format",MARK).put("data",doc).put("groups",groups) to bodies
+    }
+
+    // A stable message ID anchors each older page even if new messages arrive.
+    // Never use an offset supplied by a different conversation or account.
+    fun history(envelope:JSONObject, before:String?, number:String?, limit:Int, load:(String)->ByteArray):JSONObject {
+        require(limit in 1..200)
+        val group=if(envelope.optString("format")==MARK) {
+            val groups=envelope.getJSONArray("groups")
+            (0 until groups.length()).map { groups.getJSONObject(it) }.singleOrNull {
+                val path=it.getJSONArray("path")
+                path.length()==1 && path.getString(0)=="rows"
+            }
+        } else null
+        val positions=group?.optJSONObject("positions")
+        val legacy=if(positions==null) join(envelope,0,Int.MAX_VALUE,load).optJSONArray("rows") else null
+        val order=group?.getJSONArray("order")
+        val size=legacy?.length() ?: order?.length() ?: 0
+        fun at(i:Int):JSONObject {
+            require(i in 0 until size)
+            return legacy?.getJSONObject(i) ?: JSONObject(String(load(requireNotNull(order).getString(i)),Charsets.UTF_8))
+        }
+        fun find(field:String,key:String):Int {
+            val i=positions?.optInt(key,-1) ?: (0 until size).indexOfFirst { at(it).optString(field)==key }
+            require(i>=0 && at(i).getString(field)==key)
+            return i
+        }
+        if(number!=null) {
+            val i=positions?.optInt(number,-1) ?: (0 until size).indexOfFirst { at(it).optString("wa_id")==number }
+            if(i<0) return JSONObject()
+            val row=at(i)
+            require(row.getString("wa_id")==number)
+            return JSONObject().put("contact",row)
+        }
+        val end=before?.let { find("id",it) } ?: size
+        val start=maxOf(0,end-limit)
+        val rows=JSONArray((start until end).map { at(it) })
+        val result=JSONObject().put("rows",rows)
+        if(start>0) result.put("before",rows.getJSONObject(0).getString("id"))
+        return result
     }
 
     fun join(envelope: JSONObject, offset: Int, limit: Int, load: (String) -> ByteArray): JSONObject {

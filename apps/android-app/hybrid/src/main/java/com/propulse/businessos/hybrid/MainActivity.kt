@@ -1365,11 +1365,12 @@ class MainActivity : ComponentActivity() {
                 val owner = ChatFiles.scope(applicationContext)
                 val key = request.optString("scope")
                 val phone = request.optString("thread")
+                val before = request.optString("before").takeIf { it.isNotEmpty() }
                 LocalWork.io.execute {
-                    val saved = SavedWebsite.threadPreview(applicationContext, owner, key, phone)
+                    val saved = SavedWebsite.threadPreview(applicationContext, owner, key, phone,before)
                     runOnUiThread {
                         if (!isDestroyed && web.url == page.toString() && ChatFiles.scope(applicationContext) == owner)
-                            respond(JSONObject().put("thread", saved))
+                            respond(JSONObject().put("thread", saved?.takeIf { ChatAccess.allowed(applicationContext,owner,key.takeLast(36)) }))
                     }
                 }
                 return

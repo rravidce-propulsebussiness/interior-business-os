@@ -18,6 +18,13 @@ internal object ChatHistory {
         check(ChatAccess.allowed(c,scope,line))
         return data
     }
+    @Synchronized fun window(c:Context,scope:String,line:String,number:String,before:String?):JSONObject {
+        require(number.matches(Regex("[1-9][0-9]{7,14}")) && ChatAccess.allowed(c,scope,line))
+        val contact=LocalWork.history(c,key(scope,line,""),null,number).getJSONObject("contact")
+        val history=LocalWork.history(c,key(scope,line,number),before,null)
+        check(ChatAccess.allowed(c,scope,line))
+        return history.put("contact",contact)
+    }
     @Synchronized fun forget(c:Context,scope:String,line:String,number:String) {
         LocalWork.forget(c,key(scope,line,number))
     }
@@ -157,9 +164,9 @@ internal object ChatSync {
                     page++
                 }
                 // One older page per chat per round so a large thread cannot starve others.
-                while(backlog.isNotEmpty() && ChatFiles.scope(c)==scope){
+                while(backlog.isNotEmpty() && ChatFiles.scope(c)==scope && PhoneSync.enabled(c,scope)){
                     val from=backlog.removeFirst()
-                    val cursor=ChatHistory.read(c,scope,line,from).optString("older")
+                    val cursor=ChatHistory.page(c,scope,line,from,0,1).optString("older")
                     if(cursor.isEmpty())continue
                     val current=try { savePage(from,cursor,"") }catch(e:NativeCallApi.Failure){
                         if(e.status==404)continue else throw e

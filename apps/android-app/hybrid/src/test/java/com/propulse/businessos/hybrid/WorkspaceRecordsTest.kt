@@ -65,6 +65,31 @@ class WorkspaceRecordsTest {
         }
     }
 
+    @Test fun encryptedHistoryUsesStableAnchorsAndOnlyLoadsSelectedBodies() {
+        val id="history:scope:line:911111111111"
+        fun split(size:Int)=RecordStore.split(id,JSONObject().put("rows",JSONArray(
+            (1..size).map { JSONObject().put("id",it.toString()) }
+        )))
+        val (first,bodies)=split(1000)
+        var reads=0
+        val recent=RecordStore.history(first,null,null,40){reads++;bodies.getValue(it)}
+        assertEquals(40,reads)
+        assertEquals("961",recent.getString("before"))
+        val (updated,values)=split(1001)
+        val older=RecordStore.history(updated,"961",null,40){values.getValue(it)}
+        assertEquals("921",older.getString("before"))
+        assertEquals("960",older.getJSONArray("rows").getJSONObject(39).getString("id"))
+        assertThrows(IllegalArgumentException::class.java) {
+            RecordStore.history(updated,"unrelated",null,40){values.getValue(it)}
+        }
+        val (index,contacts)=RecordStore.split("history:scope:line:",JSONObject().put("rows",
+            JSONArray((1..1000).map { JSONObject().put("wa_id",it.toString()) })))
+        reads=0
+        val result=RecordStore.history(index,null,"839",40){reads++;contacts.getValue(it)}
+        assertEquals("839",result.getJSONObject("contact").getString("wa_id"))
+        assertEquals(1,reads)
+    }
+
     @Test fun rejectsCrossTenantDeltasAndRetiresMissingRows() {
         fun view(scope:String,rows:JSONArray,order:JSONArray)=JSONObject().put("mobileScope",scope)
             .put("options",JSONObject().put("module","projects").put("props",JSONObject().put("rows",rows)))

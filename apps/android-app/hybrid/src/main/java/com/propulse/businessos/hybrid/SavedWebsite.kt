@@ -417,17 +417,17 @@ internal object SavedWebsite {
             .put("message","This conversation has not finished saving on this phone. Connect once to download it.")
             .toString().byteInputStream())
 
-    private fun inbox(c:Context,scope:String,u:Uri,preview:Boolean=false):WebResourceResponse?{
+    private fun inbox(c:Context,scope:String,u:Uri,preview:Boolean=false,before:String?=null):WebResourceResponse?{
         val line=u.getQueryParameter("connectionId")?:return null
         if (!ChatAccess.allowed(c,scope,line)) return unavailable()
         val section=u.getQueryParameter("section")
         if(!line.matches(Regex("[0-9a-fA-F-]{36}")) || section !in listOf("thread","inbox","contacts"))return null
         val to=if(section=="thread")u.getQueryParameter("waId")?:return null else ""
         if(to.isNotEmpty() && !to.matches(Regex("[1-9][0-9]{7,14}")))return null
-        val index=ChatHistory.read(c,scope,line,"").optJSONArray("rows")?:return unavailable()
         val out=JSONObject().put("offline",true)
         val rows=JSONArray()
         if(to.isEmpty()){
+            val index=ChatHistory.read(c,scope,line,"").optJSONArray("rows")?:return unavailable()
             val query=u.getQueryParameter("search").orEmpty()
             var unread=0
             for(i in 0 until index.length()){
@@ -439,11 +439,16 @@ internal object SavedWebsite {
             }
             out.put("total",rows.length()).put("unread",unread)
         }else{
-            val contact=(0 until index.length()).map{index.getJSONObject(it)}.find{it.optString("wa_id")==to}?:return unavailable()
-            out.put("contact",contact)
-            val history=(if(preview) ChatHistory.page(c,scope,line,to,0,40) else ChatHistory.read(c,scope,line,to)).optJSONArray("rows")?:return unavailable()
-            val first = if (preview) (history.length()-40).coerceAtLeast(0) else 0
-            for(i in first until history.length()){
+            val window=if(preview || ModuleRuntime.enabled(c)) {
+                ChatHistory.window(c,scope,line,to,before)
+            } else {
+                val index=ChatHistory.read(c,scope,line,"").optJSONArray("rows")?:return unavailable()
+                val contact=(0 until index.length()).map{index.getJSONObject(it)}.find{it.optString("wa_id")==to}?:return unavailable()
+                ChatHistory.read(c,scope,line,to).put("contact",contact)
+            }
+            out.put("contact",window.getJSONObject("contact")).put("before",window.opt("before"))
+            val history=window.optJSONArray("rows")?:return unavailable()
+            for(i in 0 until history.length()){
                 val item=JSONObject(history.getJSONObject(i).toString()).put("provider_id","").put("error_code","")
                 item.put("body",item.optString("webBody",item.optString("body")))
                 // Let the website render its existing document card. This identifier
@@ -457,16 +462,19 @@ internal object SavedWebsite {
                 }
                 rows.put(item)
             }
-            val queue=LocalWork.queueIO.submit(java.util.concurrent.Callable{LocalWork.queue(c)}).get()
-            val pending=PhoneOutbox.rows(queue,scope,line,to,ReplyPump.inFlight)
-            for(i in 0 until pending.length())rows.put(pending.getJSONObject(i))
+            if(before==null){
+                val queue=LocalWork.queueIO.submit(java.util.concurrent.Callable{LocalWork.queue(c)}).get()
+                val pending=PhoneOutbox.rows(queue,scope,line,to,ReplyPump.inFlight)
+                for(i in 0 until pending.length())rows.put(pending.getJSONObject(i))
+            }
         }
+        if(!ChatAccess.allowed(c,scope,line))return unavailable()
         return WebResourceResponse("application/json","UTF-8",200,"OK",mapOf("Cache-Control" to "private, no-store"),out.put("rows",rows).toString().byteInputStream())
     }
 
     // The WebView and the offline store encode user and company in opposite order.
     // Never use a page-supplied workspace as the authority for a disk lookup.
-    fun threadPreview(c:Context, owner:String, key:String, phone:String):JSONObject? = runCatching {
+    fun threadPreview(c:Context, owner:String, key:String, phone:String, before:String?=null):JSONObject? = runCatching {
         if (!active(c,owner) || !phone.matches(Regex("[1-9][0-9]{7,14}"))) return null
         val line = key.takeLast(36)
         val expected = JSONArray().put(owner.substringAfter(':')).put(owner.substringBefore(':')).toString() + line
@@ -474,7 +482,8 @@ internal object SavedWebsite {
         val url = Uri.parse(c.getString(R.string.business_os_origin)+"/api/whatsapp/inbox")
             .buildUpon().appendQueryParameter("connectionId",line)
             .appendQueryParameter("section","thread").appendQueryParameter("waId",phone).build()
-        val response = inbox(c,owner,url,true) ?: return null
+        if(before!=null && !NativeCallUiPolicy.validConnection(before)) return null
+        val response = inbox(c,owner,url,true,before) ?: return null
         val data = response.data.bufferedReader().use { it.readText() }
         if (response.statusCode != 200 || data.length > 250000 || !active(c,owner)) return null
         JSONObject(data)

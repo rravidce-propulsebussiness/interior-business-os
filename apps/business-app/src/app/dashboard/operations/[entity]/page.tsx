@@ -1,3 +1,4 @@
+import { PremiumIcon } from '../../premium-page';
 import { RegisterView } from '../register-view';
 import { notFound } from 'next/navigation';
 import { activeOrganization, pageServices } from '@business-os/auth/server';

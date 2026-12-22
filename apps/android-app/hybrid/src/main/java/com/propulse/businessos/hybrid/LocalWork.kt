@@ -68,6 +68,9 @@ internal object LocalWork {
         require(WorkspaceDb.handles(id))
         return WorkspaceDb.open(c).readJson(id,file(c,id),offset,limit,::decrypt)
     }
+    fun history(c:Context,id:String,before:String?,number:String?) =
+        WorkspaceDb.open(c).history(id,file(c,id),before,number,::decrypt)
+
     fun bytes(c: Context,id: String): ByteArray? {
         val f = file(c,id)
         if (WorkspaceDb.handles(id)) return WorkspaceDb.open(c).read(id,f) { decrypt(id,it) }
