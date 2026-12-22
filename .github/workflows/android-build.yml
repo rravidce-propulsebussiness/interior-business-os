@@ -149,6 +149,38 @@ jobs:
       - name: Build and lint both debug applications
         run: |
           gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsCompileOnly=${{ steps.firebase.outputs.compile_only }} :twa:assembleDebug :hybrid:assembleDebug :hybrid:testDebugUnitTest :twa:lintDebug :hybrid:lintDebug
+      - name: Show native JVM failure causes
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          reports = sorted(Path('hybrid/build/test-results/testDebugUnitTest').glob('TEST-*.xml'))
+          shown = 0
+          for report in reports:
+              suite = ET.parse(report).getroot()
+              failures = int(suite.get('failures', '0')) + int(suite.get('errors', '0'))
+              if not failures:
+                  continue
+              print(f"{suite.get('name')}: {failures} failure(s)")
+              for failure in list(suite.iter('failure')) + list(suite.iter('error')):
+                  if shown < 3:
+                      print(failure.get('message', ''))
+                      print('\n'.join((failure.text or '').splitlines()[:80]))
+                      shown += 1
+          if not reports:
+              print('No native JVM test report was produced; inspect the build failure above.')
+          PY
+      - name: Preserve native JVM test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-jvm-test-results
+          path: |
+            apps/android-app/hybrid/build/test-results/testDebugUnitTest/
+            apps/android-app/hybrid/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: warn
       - name: Test Firebase packaging guard
         run: node checks/firebase-build.mjs
       - name: Verify debug APK signatures and 16 KiB ZIP alignment

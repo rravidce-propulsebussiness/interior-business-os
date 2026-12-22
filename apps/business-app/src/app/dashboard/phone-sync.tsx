@@ -494,7 +494,12 @@ function ContactSaves() {
         </section>
       )}
       <p role="status">{notice}</p>
-      <a href="/dashboard/device-quotation">Reopen contact form</a>
+      <button
+        type="button"
+        onClick={() => window.location.assign('/dashboard/device-quotation')}
+      >
+        Reopen contact form
+      </button>
     </details>
   );
 }

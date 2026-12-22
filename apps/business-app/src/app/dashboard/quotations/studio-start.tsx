@@ -128,35 +128,37 @@ export function QuotationStudioStart({
   const persistContact = useRef<
     (mode?: 'normal' | 'flush' | 'submit') => Promise<void>
   >(async () => {});
-  persistContact.current = async (mode = 'normal') => {
-    if (
-      !onContactEdit ||
-      savedPhone ||
-      contactBlocked ||
-      (paused.current && mode === 'normal')
-    )
-      return writing.current;
-    if (!edited.current && mode !== 'submit') return writing.current;
-    edited.current = false;
-    const save = onContactEdit({
-      key: (draftKey.current ||= crypto.randomUUID()),
-      leadId,
-      industryKey,
-      data,
-    });
-    writing.current = save;
-    try {
-      await save;
-    } catch (error) {
-      edited.current = true;
-      setFeedback(
-        error instanceof Error
-          ? error.message
-          : 'Draft save unconfirmed. Reopen to check the saved copy.',
-      );
-      throw error;
-    }
-  };
+  useEffect(() => {
+    persistContact.current = async (mode = 'normal') => {
+      if (
+        !onContactEdit ||
+        savedPhone ||
+        contactBlocked ||
+        (paused.current && mode === 'normal')
+      )
+        return writing.current;
+      if (!edited.current && mode !== 'submit') return writing.current;
+      edited.current = false;
+      const save = onContactEdit({
+        key: (draftKey.current ||= crypto.randomUUID()),
+        leadId,
+        industryKey,
+        data,
+      });
+      writing.current = save;
+      try {
+        await save;
+      } catch (error) {
+        edited.current = true;
+        setFeedback(
+          error instanceof Error
+            ? error.message
+            : 'Draft save unconfirmed. Reopen to check the saved copy.',
+        );
+        throw error;
+      }
+    };
+  }, [onContactEdit, savedPhone, contactBlocked, leadId, industryKey, data]);
   useEffect(() => {
     if (!onContactEdit) return;
     return registerContactEditor(async () => {
