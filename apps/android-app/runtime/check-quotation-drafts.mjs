@@ -181,6 +181,12 @@ export async function checkQuotationDrafts({
 
   // Custom and interior inputs survive unavailable authoritative adapters.
   await navigate(page, url(savedConstructionId) + '?mode=custom');
+  await active()
+    .getByRole('combobox', {
+      name: 'Select construction quotation package',
+      exact: true,
+    })
+    .selectOption('custom');
   const customArea = () =>
     active().getByLabel('Built-up construction area (SFT)', { exact: true });
   await customArea().fill('4321');
@@ -234,6 +240,12 @@ export async function checkQuotationDrafts({
   assert.equal(sections.submissions.length, 2);
   await page.close();
   page = await open(url(savedConstructionId) + '?mode=custom');
+  await active()
+    .getByRole('combobox', {
+      name: 'Select construction quotation package',
+      exact: true,
+    })
+    .selectOption('custom');
   await active()
     .getByText('Restored unfinished changes from this phone.', { exact: true })
     .waitFor();
