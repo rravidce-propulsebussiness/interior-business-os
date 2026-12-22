@@ -1,4 +1,5 @@
 import { remaining, showLock, watchAccess } from './lease.mjs';
+import { RegisterView, RecordView } from '@dash/operations/register-view';
 import { OrdersView } from '@dash/marketplace/orders/orders-view';
 import { RatesView } from '@dash/pricing/construction/rates-view';
 import { BoqRateCard } from '@dash/execution/boq-rate-card';
@@ -83,6 +84,11 @@ function LocalMarketplace({ catalog }) {
 }
 function Screen({ data: { module: name, props: p, verified }, path }) {
   switch (name) {
+    case 'project_milestones':
+    case 'project_inspections':
+    case 'project_tasks':
+    case 'handover_records':
+      return p.row ? <RecordView {...p} /> : <RegisterView {...p} />;
     case 'orders':
       return <OrdersView orders={p.orders} />;
     case 'rates':

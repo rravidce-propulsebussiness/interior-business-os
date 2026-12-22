@@ -58,6 +58,23 @@ const fixtures = {
       query: '',
     },
   ],
+  project_inspections: [
+    '/operations/project_inspections',
+    {
+      entity: 'project_inspections',
+      result: {
+        page: 1,
+        total: 1,
+        rows: [
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            title: 'Slab check',
+            status: 'approved',
+          },
+        ],
+      },
+    },
+  ],
   orders: ['/marketplace/orders', { orders: [] }],
   rates: ['/pricing/construction', { rates: [] }],
   ratecard: [

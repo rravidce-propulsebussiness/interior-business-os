@@ -20,6 +20,10 @@ import { loadFinanceOverview } from '../../../dashboard/finance/workspace-data';
 import { loadReportOverview } from '../../../dashboard/reports/workspace-data';
 
 const routes = {
+  handover_records: '/dashboard/operations/handover_records',
+  project_tasks: '/dashboard/operations/project_tasks',
+  project_inspections: '/dashboard/operations/project_inspections',
+  project_milestones: '/dashboard/operations/project_milestones',
   ratecard: '/dashboard/execution/boq/pricing',
   rates: '/dashboard/pricing/construction',
   orders: '/dashboard/marketplace/orders',
@@ -69,6 +73,8 @@ async function load(request: Request, inventory: string[] | null) {
     if (
       !navigation.some(
         (item) =>
+          (currentHref.startsWith('/dashboard/operations/') &&
+            item.href === '/dashboard/projects') ||
           item.href === currentHref ||
           item.children?.some((child) => child.href === currentHref),
       )
@@ -138,6 +144,16 @@ async function load(request: Request, inventory: string[] | null) {
       );
     };
     switch (name) {
+      case 'project_milestones':
+      case 'project_inspections':
+      case 'project_tasks':
+      case 'handover_records': {
+        const { loadRegister } =
+          await import('../../../dashboard/operations/workspace-data');
+        const result = await loadRegister(name, userId, organizationId);
+        if (!result) return deny(403);
+        return serialize(result);
+      }
       case 'orders': {
         const { loadOrders } =
           await import('../../../dashboard/marketplace/orders/workspace-data');

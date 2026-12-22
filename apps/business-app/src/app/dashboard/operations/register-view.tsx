@@ -1,0 +1,250 @@
+import Link from 'next/link';
+import type { ReactNode } from 'react';
+import { text } from '../execution/presentation';
+import {
+  EmptyState,
+  PageHeader,
+  Pager,
+  Panel,
+  PremiumIcon,
+  StatusPill,
+  humanize,
+  statusTone,
+} from '../premium-page';
+
+type Row = Record<string, unknown>;
+export function RegisterView({
+  entity,
+  project,
+  result,
+  createActions = [],
+  children,
+}: {
+  entity: string;
+  project?: string | undefined;
+  result: { rows: Row[]; total: number; page: number };
+  createActions?: [string, { label: string }][];
+  children?: ReactNode;
+}) {
+  const columns = [
+    'status',
+    'completion_percentage',
+    'quantity',
+    'unit',
+    'kind',
+    'planned_end',
+    'priority',
+  ].filter((k) => result.rows.some((r) => r[k] != null));
+  const projectQuery = project ? `?project=${project}` : '';
+  const title = humanize(entity);
+  return (
+    <section className="bos-stack">
+      <PageHeader
+        crumbs={[
+          { label: 'Dashboard', href: '/dashboard' },
+          {
+            label: 'Project execution',
+            href: `/dashboard/operations${projectQuery}`,
+          },
+          { label: title },
+        ]}
+        icon="layers"
+        eyebrow="Project execution"
+        title={title}
+        description={
+          project
+            ? 'Records for the selected project.'
+            : 'Records across your company projects.'
+        }
+        actions={
+          createActions.length > 0 && (
+            <nav
+              className="bos-inline-actions"
+              aria-label="Create or record actions"
+            >
+              {createActions.map(([action, d], index) => (
+                <Link
+                  className={`bos-btn ${
+                    index === 0 ? 'bos-btn-primary' : 'bos-btn-secondary'
+                  } capitalize`}
+                  key={action}
+                  href={`/dashboard/operations/command/${action}${projectQuery}`}
+                >
+                  <PremiumIcon name="plus" size={16} />
+                  {d.label}
+                </Link>
+              ))}
+            </nav>
+          )
+        }
+      />
+      <Panel title="Records" description={`${result.total} records`} flush>
+        {result.rows.length ? (
+          <div className="bos-table-wrap">
+            <table className="bos-table">
+              <thead>
+                <tr>
+                  <th>Record</th>
+                  {columns.map((k) => (
+                    <th key={k}>{humanize(k)}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {result.rows.map((row) => (
+                  <tr key={text(row.id)}>
+                    <td>
+                      <Link
+                        className="bos-row-title"
+                        href={`/dashboard/operations/${entity}/${text(row.id)}`}
+                      >
+                        {text(
+                          row.name ||
+                            row.title ||
+                            row.number ||
+                            row.plan_number ||
+                            row.request_number,
+                        ) || 'Record'}
+                      </Link>
+                    </td>
+                    {columns.map((k) => (
+                      <td key={k}>
+                        {k === 'status' ? (
+                          <StatusPill tone={statusTone(row[k])}>
+                            {humanize(row[k])}
+                          </StatusPill>
+                        ) : (
+                          text(row[k]).replaceAll('_', ' ')
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <EmptyState
+            icon="inbox"
+            title="No records yet."
+            description={
+              createActions.length
+                ? 'Use the buttons above to add the first one.'
+                : 'Records appear here once they are added to a project.'
+            }
+          />
+        )}
+      </Panel>
+      {children}
+      <Pager
+        label="Pagination"
+        summary={`${result.total} records`}
+        previousHref={
+          result.page > 1
+            ? `?page=${result.page - 1}${project ? `&project=${project}` : ''}`
+            : undefined
+        }
+        nextHref={
+          result.page * 25 < result.total
+            ? `?page=${result.page + 1}${project ? `&project=${project}` : ''}`
+            : undefined
+        }
+      />
+    </section>
+  );
+}
+
+export function RecordView({
+  entity,
+  row,
+  actions,
+  children,
+}: {
+  entity: string;
+  row: Row;
+  actions?: ReactNode;
+  children?: ReactNode;
+}) {
+  const fields = [
+    'status',
+    'description',
+    'kind',
+    'quantity',
+    'unit',
+    'completion_percentage',
+    'planned_start',
+    'planned_end',
+    'actual_start',
+    'actual_end',
+    'priority',
+    'block_reason',
+    'reason',
+    'notes',
+    'resolution',
+    'verification',
+    'created_at',
+  ];
+  const projectQuery = row.project_id ? `?project=${text(row.project_id)}` : '';
+  const heading =
+    text(
+      row.title ||
+        row.name ||
+        row.number ||
+        row.plan_number ||
+        row.request_number,
+    ) || 'Execution record';
+  const facts = fields.filter((k) => text(row[k]));
+  return (
+    <section className="bos-stack">
+      <PageHeader
+        crumbs={[
+          { label: 'Dashboard', href: '/dashboard' },
+          {
+            label: 'Project execution',
+            href: `/dashboard/operations${projectQuery}`,
+          },
+          {
+            label: humanize(entity),
+            href: `/dashboard/operations/${entity}${projectQuery}`,
+          },
+          { label: heading },
+        ]}
+        icon="file"
+        eyebrow={humanize(entity)}
+        title={heading}
+        description={
+          text(row.status) ? (
+            <StatusPill tone={statusTone(row.status)}>
+              {humanize(row.status)}
+            </StatusPill>
+          ) : undefined
+        }
+        actions={
+          <Link
+            className="bos-btn bos-btn-secondary"
+            href={`/dashboard/operations/${entity}${projectQuery}`}
+          >
+            <PremiumIcon name="back" size={16} />
+            Back to records
+          </Link>
+        }
+      />
+      {actions}
+      <Panel title="Details" flush>
+        {facts.length ? (
+          <dl className="bos-facts">
+            {facts.map((k) => (
+              <div key={k}>
+                <dt>{humanize(k)}</dt>
+                <dd>{text(row[k])}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <EmptyState icon="file" title="No details recorded yet." />
+        )}
+      </Panel>
+      {children}
+    </section>
+  );
+}

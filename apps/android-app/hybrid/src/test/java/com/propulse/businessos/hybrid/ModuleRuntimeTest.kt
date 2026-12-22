@@ -60,6 +60,22 @@ class ModuleRuntimeTest {
         assertEquals(1,props.getJSONArray("projects").length())
         assertEquals("Test",props.getString("clientName"))
     }
+    @Test fun registerDetailsAndPagingOnlyUseGrantedRows() {
+        val base="https://example.org/dashboard/operations/project_inspections"
+        val project="11111111-1111-4111-8111-111111111111"
+        val other="22222222-2222-4222-8222-222222222222"
+        val rows=JSONArray((1..26).map {
+            org.json.JSONObject().put("id",if(it==26)project else it.toString()).put("project_id",project)
+        })
+        val props=org.json.JSONObject().put("entity","project_inspections").put("records",rows)
+        fun page(s:String)=ModuleRuntime.registerPage(props,Uri.parse(base+s))
+        assertEquals(1,page("?page=2&project=$project")!!.getJSONObject("result").getJSONArray("rows").length())
+        assertEquals(project,page("/$project")!!.getJSONObject("row").getString("id"))
+        for (suffix in listOf("/$other","/$project?page=2","?project=$other","?page=3","?page=0","?page=1&page=2","?edit=true"))
+            assertNull(suffix,page(suffix))
+        assertNull(ModuleRuntime.registerPage(props,Uri.parse(base.replace("project_inspections","project_tasks"))))
+    }
+
     @Test fun neverSubstituteAnotherView() {
         for (path in listOf("/finance?tab=payments","/finance?tab=expenses&q=x","/crm/leads?page=2","/whatsapp?connectionId=1","/execution/cutlist/a/labels","/%73ettings","/projects/id","/settings?tab=team"))
             assertNull(path,route(path))

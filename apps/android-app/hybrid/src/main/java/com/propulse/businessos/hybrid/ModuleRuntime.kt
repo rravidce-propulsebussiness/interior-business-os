@@ -7,7 +7,8 @@ import org.json.JSONObject
 
 /** Validation builds only. Pages are shared React components, never cached HTML. */
 internal object ModuleRuntime {
-    private val routes = mapOf(
+    private val registers = setOf("project_tasks","project_milestones","project_inspections","handover_records")
+    private val routes = registers.associateBy { "/dashboard/operations/$it" } + mapOf(
         "/dashboard/execution/boq/pricing" to "ratecard",
         "/dashboard/pricing/construction" to "rates",
         "/dashboard/marketplace/orders" to "orders",
@@ -25,6 +26,18 @@ internal object ModuleRuntime {
     fun enabled(c:Context) = c.packageName == "com.propulse.businessos.validation"
     fun module(uri:Uri):String? {
         val path = uri.encodedPath ?: return null
+        if (path.startsWith("/dashboard/operations/")) {
+            val parts=path.split('/')
+            val entity=parts.getOrNull(3) ?: return null
+            if (entity !in registers) return null
+            if (parts.size==5) return entity.takeIf { uri.encodedQuery==null && NativeCallUiPolicy.validConnection(parts[4]) }
+            if (parts.size!=4) return null
+            val names=uri.queryParameterNames
+            if (names.any { it !in setOf("project","page") || uri.getQueryParameters(it).size!=1 }) return null
+            if ("project" in names && !NativeCallUiPolicy.validConnection(uri.getQueryParameter("project").orEmpty())) return null
+            if ("page" in names && (uri.getQueryParameter("page")?.toIntOrNull() ?: 0) !in 1..20) return null
+            return entity
+        }
         if (path=="/dashboard/projects" && uri.encodedQuery!=null) {
             if (uri.queryParameterNames!=setOf("customer") || uri.getQueryParameters("customer").size!=1) return null
             return if (NativeCallUiPolicy.validConnection(uri.getQueryParameter("customer").orEmpty())) "projects" else null
@@ -54,6 +67,26 @@ internal object ModuleRuntime {
         return routes[path]
     }
 
+    fun registerPage(props:JSONObject,uri:Uri):JSONObject? {
+        val entity=module(uri) ?: return null
+        if (entity !in registers || props.optString("entity")!=entity) return null
+        val list=props.getJSONArray("records")
+        val id=uri.pathSegments.getOrNull(3)
+        val project=uri.getQueryParameter("project")
+        val rows=(0 until list.length()).map { list.getJSONObject(it) }
+        val out=JSONObject().put("entity",entity)
+        if (id!=null) {
+            val row=rows.singleOrNull { it.optString("id")==id } ?: return null
+            return out.put("row",row)
+        }
+        val matches=rows.filter { project==null || it.optString("project_id")==project }
+        val page=uri.getQueryParameter("page")?.toIntOrNull() ?: 1
+        val offset=(page-1)*25
+        if (offset>=matches.size && (page>1 || project!=null)) return null
+        return out.put("project",project).put("result",JSONObject().put("total",matches.size)
+            .put("page",page).put("rows",org.json.JSONArray(matches.drop(offset).take(25))))
+    }
+
     fun filterProjects(props:JSONObject,customer:String):Boolean {
         val list=props.getJSONArray("projects")
         val matches=(0 until list.length()).map { list.getJSONObject(it) }.filter { it.optString("customerId")==customer }
@@ -81,6 +114,7 @@ internal object ModuleRuntime {
             for (j in 0 until children.length()) routes[children.getJSONObject(j).optString("href")]?.let { allowed.add(it) }
         }
         if ("finance" in allowed) allowed.add("expenses")
+        if ("projects" in allowed) allowed.addAll(registers)
         for (name in allowed) {
             if (!current()) return
             val key = "$base:module:$name"
@@ -120,6 +154,7 @@ internal object ModuleRuntime {
             data.optString("mobileScope")!=ChatFiles.scope(c) || base!=QuotationRuntime.key(c)) return null
         val options = data.optJSONObject("options") ?: return null
         if (options.optString("module")!=name) return null
+        if (name in registers) options.put("props",registerPage(options.getJSONObject("props"),uri) ?: return null)
         if (name=="projects" && uri.getQueryParameter("customer")!=null &&
             !filterProjects(options.getJSONObject("props"),uri.getQueryParameter("customer").orEmpty())) return null
         if (name=="whatsapp") {
