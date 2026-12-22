@@ -327,6 +327,17 @@ export function WhatsAppAlerts() {
         </a>
       </div>
     );
+  // A rejected registration needs attention even when the phone is offline.
+  // Never present a permission prompt, or log the user out on a transport error.
+  if (
+    hasAndroidBridge() &&
+    /^Sign in again in the Android app \(40[13]\)$/.test(setup.issue)
+  )
+    return (
+      <p role="status" className="rounded-lg bg-amber-50 p-3 text-amber-950">
+        {setup.issue} to reconnect notifications.
+      </p>
+    );
   // Android owns the permission flow. Never show a permission banner over
   // the native workspace; diagnostics remain in the explicit call settings.
   if (hasAndroidBridge() || !setup.issue) return null;

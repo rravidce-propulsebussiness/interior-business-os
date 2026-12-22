@@ -22,6 +22,23 @@ internal object ModuleRuntime {
         val path = uri.encodedPath ?: return null
         if (path == "/dashboard/finance" && uri.encodedQuery == "tab=expenses") return "expenses"
         if (path == "/dashboard/finance" && uri.encodedQuery == "tab=invoices") return "finance"
+        if (path=="/dashboard/whatsapp" && uri.encodedQuery!=null) {
+            val names=uri.queryParameterNames
+            if (names.any { it !in setOf("tab","connectionId","waId","contactId") || uri.getQueryParameters(it).size!=1 }) return null
+            if (uri.getQueryParameter("tab") !in listOf(null,"inbox","chats","calling")) return null
+            if (!NativeCallUiPolicy.validConnection(uri.getQueryParameter("connectionId").orEmpty())) return null
+            if ("waId" in names && !NativeCallUiPolicy.validNumber(uri.getQueryParameter("waId").orEmpty())) return null
+            if ("contactId" in names && !NativeCallUiPolicy.validConnection(uri.getQueryParameter("contactId").orEmpty())) return null
+            return "whatsapp"
+        }
+        if (path in setOf("/dashboard/execution/boq","/dashboard/execution/boq/new") && uri.encodedQuery!=null) {
+            val names=uri.queryParameterNames
+            if (names.any { it !in setOf("open","mode","project") || uri.getQueryParameters(it).size!=1 }) return null
+            if (uri.getQueryParameter("mode") !in listOf(null,"new","edit","view")) return null
+            if (names.any { it!="mode" && !NativeCallUiPolicy.validConnection(uri.getQueryParameter(it).orEmpty()) }) return null
+            if ("open" in names && (path.endsWith("/new") || uri.getQueryParameter("mode")=="new")) return null
+            return "boq"
+        }
         if (uri.encodedQuery != null) return null
         if (tools.matches(path)) return "cutlist"
         if (path == "/dashboard/execution/boq/new") return "boq"
@@ -77,7 +94,20 @@ internal object ModuleRuntime {
         if (options.optString("module")!=name) return null
         if (name=="whatsapp") {
             val lines=options.getJSONObject("props").getJSONArray("connections")
+            val requested=uri.getQueryParameter("connectionId")
+            if (requested!=null && (0 until lines.length()).none { lines.getJSONObject(it).optString("id")==requested }) return null
             if ((0 until lines.length()).any { !ChatAccess.allowed(c,data.getString("mobileScope"),lines.getJSONObject(it).getString("id")) }) return null
+        }
+        if (name=="boq") {
+            val props=options.getJSONObject("props")
+            for ((parameter,collection) in mapOf("open" to "documents","project" to "projects")) {
+                val id=uri.getQueryParameter(parameter) ?: continue
+                val records=props.getJSONArray(collection)
+                if ((0 until records.length()).none { records.getJSONObject(it).optString("id")==id }) return null
+            }
+            val mode=if(uri.encodedPath?.endsWith("/new")==true) "new" else uri.getQueryParameter("mode") ?: "view"
+            if (mode=="new" && !props.optBoolean("canCreate") || mode=="edit" && !props.optBoolean("canEdit")) return null
+            props.put("initialMode",mode).put("initialOpenId",uri.getQueryParameter("open")).put("initialProjectId",uri.getQueryParameter("project"))
         }
         if (name=="cutlist") {
             val id=uri.pathSegments.getOrNull(3)

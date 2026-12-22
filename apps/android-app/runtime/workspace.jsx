@@ -42,6 +42,7 @@ import '@dash/finance/finance-home.css';
 import '@dash/reports/reports-home.css';
 import '@dash/settings/settings.css';
 const root = document.getElementById('workspace');
+const query = new URLSearchParams(location.search);
 const initial = JSON.parse(document.getElementById('options').textContent);
 window.__businessRefreshRoute = () =>
   window.dispatchEvent(new Event('business-inbox-refresh'));
@@ -127,10 +128,10 @@ function Screen({ data: { module: name, props: p, verified }, path }) {
         <main id="main-content" tabIndex={-1}>
           <WhatsAppHub
             {...p}
-            initialContactId=""
-            initialConnectionId=""
-            initialWaId=""
-            initialTab="inbox"
+            initialContactId={query.get('contactId') ?? ''}
+            initialConnectionId={query.get('connectionId') ?? ''}
+            initialWaId={query.get('waId') ?? ''}
+            initialTab={query.get('tab') === 'calling' ? 'calling' : 'inbox'}
             settingsPanel={null}
           />
         </main>

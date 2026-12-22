@@ -29,6 +29,18 @@ class ModuleRuntimeTest {
         assertEquals("boq",route("/execution/boq/new"))
         assertEquals("whatsapp",route("/whatsapp"))
     }
+    @Test fun scopedNotificationAndBoqLinks() {
+        val id="11111111-1111-4111-8111-111111111111"
+        val path="/whatsapp?tab=chats&connectionId=$id&waId=911111111111"
+        assertEquals("whatsapp",route(path))
+        assertNull(route("$path&connectionId=$id"))
+        assertNull(route("$path&redirect=other"))
+        assertNull(route("/whatsapp?connectionId=$id&waId=abc"))
+        assertEquals("boq",route("/execution/boq?open=$id&mode=edit"))
+        assertEquals("boq",route("/execution/boq/new?project=$id"))
+        assertNull(route("/execution/boq?open=$id&mode=new"))
+        assertNull(route("/execution/boq?open=$id&open=$id"))
+    }
     @Test fun neverSubstituteAnotherView() {
         for (path in listOf("/finance?tab=payments","/finance?tab=expenses&q=x","/crm/leads?page=2","/whatsapp?connectionId=1","/execution/cutlist/a/labels","/%73ettings","/projects/id","/settings?tab=team"))
             assertNull(path,route(path))

@@ -129,6 +129,9 @@ internal object SavedWebsite {
     }
     private fun snapshot(c:Context,u:Uri,scope:String,agent:String,discover:Boolean=true,observe:Boolean=true){
         if(!page(c,u)||!active(c,scope)||!connected(c))return
+        // The APK renderer already has styles and scripts. Do not refresh a
+        // second HTML copy in the background for migrated navigation paths.
+        if(ModuleRuntime.enabled(c) && ModuleRuntime.module(u)!=null)return
         val k=saved(c,scope,u)
         if(c.noBackupFilesDir.usableSpace<128L*1024*1024)return
         if(!pending.add("save:$k"))return
