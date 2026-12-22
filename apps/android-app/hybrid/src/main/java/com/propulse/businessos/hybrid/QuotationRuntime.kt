@@ -30,7 +30,9 @@ internal object QuotationRuntime {
         val response = try {
             NativeCallApi(c, "").quotationOptions(owner, version)
         } catch (e: NativeCallApi.Failure) {
-            if (e.apiResponse && e.status in listOf(401, 403, 404) && storageKey == key(c)) LocalWork.forget(c, storageKey)
+            if (e.apiResponse && e.status in listOf(401, 403, 404) && storageKey == key(c)) {
+                try { LocalWork.forget(c, storageKey) } finally { OfflineGrant.invalidated?.invoke(PATH) }
+            }
             return
         }
         if (!current() || response.getString("mobileScope") != owner) return

@@ -253,6 +253,7 @@ internal object SavedWebsite {
             if(e.apiResponse && e.status in listOf(401,403)&&session==LocalWork.session(c)){
                 AndroidAlertRegistration.revoke(c,session)
                 c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit().clear().apply()
+                OfflineGrant.invalidated?.invoke(null)
                 LocalWork.io.execute { LocalWork.forget(c,"snapshot") }
             }
             throw e
@@ -353,7 +354,10 @@ internal object SavedWebsite {
         if(!activeJob()||!active(c,scope))return false
         // A changed menu retires pages created under previous module permissions.
         val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
-        prefs.edit().putString("menu",LocalWork.digest(menu.toString())).apply()
+        val digest=LocalWork.digest(menu.toString())
+        val previousMenu=prefs.getString("menu",null)
+        prefs.edit().putString("menu",digest).apply()
+        if(previousMenu!=null && previousMenu!=digest) OfflineGrant.invalidated?.invoke(null)
         val lines=records.optJSONArray("WhatsApp")?:JSONArray()
         ChatAccess.replace(c,scope,lines)
         for(i in 0 until lines.length())ChatSync.start(c,scope,lines.getJSONObject(i).optString("connection"))

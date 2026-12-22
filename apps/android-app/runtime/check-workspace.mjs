@@ -623,6 +623,15 @@ try {
       'Updated tile estimate',
     );
     assert.equal(await chat.evaluate(() => window.messageAttempts), 0);
+    await chat.evaluate(() =>
+      window.dispatchEvent(new Event('business-access-revoked')),
+    );
+    await chat.getByRole('button', { name: 'Refresh access' }).waitFor();
+    assert.equal(await chat.locator('#whatsapp-reply').count(), 0);
+    assert.doesNotMatch(
+      await chat.locator('#workspace').innerText(),
+      /Saved client|Updated tile estimate/,
+    );
     assert.deepEqual(errors, []);
     console.log(
       offline ? 'offline' : 'online',

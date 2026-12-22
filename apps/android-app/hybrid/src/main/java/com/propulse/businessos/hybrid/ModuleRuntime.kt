@@ -245,7 +245,9 @@ internal object ModuleRuntime {
                 require(value.getString("mobileScope")==owner && value.getJSONObject("options").getString("module")==name)
                 if (current()) LocalWork.save(c,key,value.put("verified",now).put("leaseMs",lease))
             } catch (e:NativeCallApi.Failure) {
-                if (e.apiResponse && e.status in listOf(401,403,404) && current()) LocalWork.forget(c,key)
+                if (e.apiResponse && e.status in listOf(401,403,404) && current()){
+                    try { LocalWork.forget(c,key) } finally { OfflineGrant.invalidated?.invoke(name) }
+                }
                 if (e.status==401) return
             } catch (_:Exception) { /* Keep the last verified snapshot until its lease expires. */ }
         }

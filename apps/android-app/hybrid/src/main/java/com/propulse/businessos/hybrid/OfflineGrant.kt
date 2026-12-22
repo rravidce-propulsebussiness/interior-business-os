@@ -2,6 +2,9 @@ package com.propulse.businessos.hybrid
 
 /** Only an authorized module response can renew a lease. Cached reads never do. */
 internal object OfflineGrant {
+    // Notify the active WebView after an authenticated denial. Background
+    // changes are checked again from storage when the activity resumes.
+    @Volatile var invalidated:((String?)->Unit)?=null
     const val DAY=86_400_000L
     private val extended=setOf("dashboard","projects","boq","cutlist","quotations","leads")
     fun duration(module:String, serverSeconds:Long):Long {

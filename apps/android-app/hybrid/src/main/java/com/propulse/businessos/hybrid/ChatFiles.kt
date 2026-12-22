@@ -23,8 +23,13 @@ internal object ChatFiles {
     }
     fun bind(c:Context,owner:String,session:String=LocalWork.session(c)) {
         if(owner.length!=73 || session.isEmpty() || session!=LocalWork.session(c))return
-        c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).edit()
-            .putString("scope",owner).putString("session",session).apply()
+        val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
+        val previous=prefs.getString("scope",null)
+        val next=prefs.edit().putString("scope",owner).putString("session",session)
+        val switched=previous!=null && previous!=owner
+        if(switched)next.remove("menu").remove("chat_grants").remove("chat_verified")
+        next.apply()
+        if(switched)OfflineGrant.invalidated?.invoke(null)
     }
     fun key(scope:String,line:String,id:String)="attachment:$scope:$line:$id"
     fun label(c:Context,key:String):String {

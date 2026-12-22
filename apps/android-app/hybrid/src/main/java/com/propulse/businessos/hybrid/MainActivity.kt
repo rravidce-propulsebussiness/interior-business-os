@@ -61,6 +61,7 @@ import kotlin.coroutines.resume
  */
 class MainActivity : ComponentActivity() {
     @Volatile private var moduleLease: String? = null
+    @Volatile private var studioLease: String? = null
     private lateinit var web: WebView
     private lateinit var progress: ProgressBar
     private lateinit var errorPanel: LinearLayout
@@ -337,7 +338,7 @@ class MainActivity : ComponentActivity() {
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view:WebView,request:WebResourceRequest):android.webkit.WebResourceResponse? {
-                if (request.isForMainFrame) moduleLease=null
+                if (request.isForMainFrame) { moduleLease=null; studioLease=null }
                 if (trusted(request.url) && request.method == "GET") {
                     val app=applicationContext
                     if (ModuleRuntime.enabled(app)) {
@@ -347,7 +348,11 @@ class MainActivity : ComponentActivity() {
                             return it
                         }
                     }
-                    QuotationRuntime.serve(applicationContext,request.url,request.isForMainFrame)?.let { return it }
+                    val studioKey=if(request.isForMainFrame && request.url.path==QuotationRuntime.PATH)QuotationRuntime.key(app) else null
+                    QuotationRuntime.serve(applicationContext,request.url,request.isForMainFrame)?.let {
+                        if(request.isForMainFrame)studioLease=studioKey
+                        return it
+                    }
                 }
                 if (request.isForMainFrame && launchPage.getAndSet(null) == request.url.toString() &&
                     request.method == "GET" && !request.isRedirect && !request.hasGesture()) {
@@ -1122,10 +1127,51 @@ class MainActivity : ComponentActivity() {
             runOnUiThread { networkState(SavedWebsite.connected(this@MainActivity)) }
         }
     }
+    private val grantListener:(String?)->Unit={ denied ->
+        runOnUiThread {
+            if(foreground && !isDestroyed && ::web.isInitialized){
+                val page=Uri.parse(web.url.orEmpty())
+                val current=if(studioLease!=null)QuotationRuntime.PATH else ModuleRuntime.module(page,true)
+                if((moduleLease!=null || studioLease!=null) && trusted(page) && dashboard(page) &&
+                    (denied==null || denied==current)){
+                    web.evaluateJavascript("window.dispatchEvent(new Event('business-access-revoked'))",null)
+                }
+            }
+        }
+    }
+
+    private fun verifyResumedGrant(){
+        val lease=moduleLease ?: studioLease ?: return
+        val address=web.url ?: return
+        val page=Uri.parse(address)
+        if(!trusted(page) || !dashboard(page))return
+        val studio=studioLease!=null
+        val name=if(studio)QuotationRuntime.PATH else ModuleRuntime.module(page,true) ?: return
+        val app=applicationContext
+        LocalWork.io.execute {
+            val allowed=runCatching {
+                val owner=ChatFiles.scope(app)
+                if(lease!=QuotationRuntime.key(app))return@runCatching false
+                val data=when {
+                    studio -> LocalWork.read(app,lease)
+                    name=="whatsapp" -> return@runCatching ModuleRuntime.read(app,page,lease)!=null
+                    else -> LocalWork.header(app,"$lease:module:$name")
+                }
+                data.optString("mobileScope")==owner && (studio || data.optString("module")==name) &&
+                    OfflineGrant.valid(data.optLong("verified"),data.optLong("leaseMs",OfflineGrant.DAY),System.currentTimeMillis()) &&
+                    lease==QuotationRuntime.key(app)
+            }.getOrDefault(false)
+            if(!allowed) runOnUiThread {
+                if(!isDestroyed && foreground && web.url==address && (moduleLease ?: studioLease)==lease)grantListener(name)
+            }
+        }
+    }
+
     override fun onStart(){
         super.onStart()
         foreground=true
         ReplyPump.notifyChat=phoneDataListener
+        OfflineGrant.invalidated=grantListener
         validated=false
         connectivity.registerDefaultNetworkCallback(onConnected)
         networkState(SavedWebsite.connected(this), resuming=visibilityEpoch>0)
@@ -1134,6 +1180,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop(){
         visibilityEpoch++
         foreground=false
+        if(OfflineGrant.invalidated===grantListener)OfflineGrant.invalidated=null
         if (ReplyPump.notifyChat===phoneDataListener) ReplyPump.notifyChat=null
         web.removeCallbacks(syncTick)
         connectivity.unregisterNetworkCallback(onConnected)
@@ -1160,6 +1207,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         DocumentSync.visible= !::web.isInitialized || moduleLease==null && Uri.parse(web.url.orEmpty()).path != QuotationRuntime.PATH
         if (::web.isInitialized) web.post {
+            verifyResumedGrant()
             offerFirstRunCallSetup()
             updates.resumed()
             val current = Uri.parse(web.url.orEmpty())

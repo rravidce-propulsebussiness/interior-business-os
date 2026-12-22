@@ -15,20 +15,27 @@ export function remaining(entry, now) {
 export function watchAccess(current, lock) {
   let timer;
   let locked = false;
+  function revoke() {
+    if (locked) return;
+    locked = true;
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', check);
+    window.removeEventListener('pageshow', check);
+    window.removeEventListener('business-access-revoked', revoke);
+    lock();
+  }
   function check() {
     if (locked) return false;
     clearTimeout(timer);
     const delay = remaining(current(), Date.now());
     if (!delay) {
-      locked = true;
-      document.removeEventListener('visibilitychange', check);
-      window.removeEventListener('pageshow', check);
-      lock();
+      revoke();
       return false;
     }
     timer = setTimeout(check, Math.min(60000, delay));
     return true;
   }
+  window.addEventListener('business-access-revoked', revoke);
   document.addEventListener('visibilitychange', check);
   window.addEventListener('pageshow', check);
   return check;
@@ -36,7 +43,7 @@ export function watchAccess(current, lock) {
 
 export function showLock(root) {
   root.textContent =
-    'Offline access has expired. Reconnect and sync this workspace. Saved drafts remain on this device.';
+    'Workspace access needs verification. Reconnect and sync this workspace. Saved drafts remain on this device.';
   const retry = document.createElement('button');
   retry.textContent = 'Refresh access';
   retry.onclick = () => location.reload();

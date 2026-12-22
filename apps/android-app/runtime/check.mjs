@@ -165,6 +165,15 @@ try {
         ?.innerText.includes('39,60,000'),
     );
     assert.equal(await page.evaluate(() => window.saved.rows.length), 1);
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event('business-access-revoked')),
+    );
+    await page.getByRole('button', { name: 'Refresh access' }).waitFor();
+    assert.equal(await page.locator('.qs-work-summary').count(), 0);
+    assert.equal(
+      await page.evaluate(() => window.saved.rows[0].state),
+      'pending',
+    );
     assert.deepEqual(failures, []);
     console.log(
       offline ? 'Offline' : 'Online',
