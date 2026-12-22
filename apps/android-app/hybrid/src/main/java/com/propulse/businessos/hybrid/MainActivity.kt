@@ -868,7 +868,7 @@ class MainActivity : ComponentActivity() {
             identifying=true
             val app=applicationContext
             Edits.network.execute {
-                runCatching { NativeCallApi(app,"").workspace() }
+                runCatching { NativeCallApi(app,"").identify() }
                 runOnUiThread {
                     identifying=false
                     if(!isDestroyed && !isFinishing){

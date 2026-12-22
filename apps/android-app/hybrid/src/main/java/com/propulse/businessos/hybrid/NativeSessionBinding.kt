@@ -10,7 +10,7 @@ internal object NativeSessionBinding {
     private val scopePattern=Regex("$uuid:$uuid")
     fun scope(path:String,result:JSONObject):String? {
         val key=when(path) {
-            "/api/mobile/workspace" -> "scope"
+            "/api/mobile/workspace", "/api/mobile/sync" -> "scope"
             "/api/mobile/quotation-options", "/api/mobile/lead-alerts", "/api/mobile/history", "/api/whatsapp/inbox", "/api/whatsapp/calling", "/api/whatsapp/calling/android-push" -> "mobileScope"
             else -> return null
         }

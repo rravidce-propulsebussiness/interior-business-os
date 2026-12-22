@@ -156,6 +156,8 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner)
     fun quotationOptions(owner:String,version:String) =
         request("$origin/api/mobile/quotation-options?version=$version",null,10000,owner)
+    // No workspace payload before the installation has a verified consent key.
+    fun identify() = request("$origin/api/mobile/sync", null, 8000, identityOnly = true).getString("scope")
     fun workspace() = request("$origin/api/mobile/workspace", null, 10000)
     fun editScope() = request("$origin/api/mobile/sync",null,8000).getString("scope")
     fun uploadEdit(edit: JSONObject) = request("$origin/api/mobile/sync", edit, 14000,edit.getString("scope")).optBoolean("saved")
@@ -168,7 +170,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
     }
 
     private fun request(target: String, data: JSONObject?, timeout: Int? = null, scope: String? = null,
-                        previewOnly: Boolean = false): JSONObject {
+                        previewOnly: Boolean = false, identityOnly: Boolean = false): JSONObject {
         val uri = Uri.parse(target)
         val expected = callOwner?.takeIf { uri.path == "/api/whatsapp/calling" }
         val bound = ChatFiles.scope(app)
@@ -179,8 +181,9 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
             AndroidAlertRegistration.incomingOwner(app) == expected
         if (expected != null && !restore && (expected.isBlank() || expected != bound))
             throw Failure(409, "Sign in to the original workspace to answer this call.")
-        if (!restore && (data != null || target != "$origin/api/mobile/workspace" || bound.isNotEmpty()))
-            PhoneSync.requireEnabled(app)
+        val identifying = identityOnly && data == null && bound.isEmpty() && target == "$origin/api/mobile/sync"
+        if (identityOnly && !identifying) throw Failure(409, "Workspace already identified.")
+        if (!restore && !identifying) PhoneSync.requireEnabled(app)
         val cookies = CookieManager.getInstance()
         val session = cookies.getCookie(endpoint)
         if (session.isNullOrBlank()) throw Failure(401, "Sign in again")
@@ -231,7 +234,14 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
                 .flatMap { it.value }
             val parsed = runCatching { JSONObject(input?.bufferedReader()?.use { it.readText() } ?: "{}") }
             val result = parsed.getOrDefault(JSONObject())
-            val verifiedScope = NativeSessionBinding.scope(uri.path.orEmpty(), result)
+            val verifiedScope = if (uri.path == "/api/mobile/sync" && data != null) null
+                else NativeSessionBinding.scope(uri.path.orEmpty(), result)
+            if (identifying && status in 200..299 &&
+                (verifiedScope == null || ChatFiles.scope(app).isNotEmpty()))
+                throw Failure(409, "Workspace changed.")
+            if (uri.path == "/api/mobile/workspace" && status in 200..299 &&
+                (verifiedScope != bound || bound != ChatFiles.scope(app) || !PhoneSync.enabled(app, bound)))
+                throw Failure(409, "Workspace changed.")
             if (cookies.getCookie(endpoint) != session) throw Failure(409, "Sign-in changed")
             if (uri.path == "/api/mobile/quotation-options" && status in 200..299 &&
                 (verifiedScope != bound || bound != ChatFiles.scope(app) || !PhoneSync.enabled(app, bound)))
