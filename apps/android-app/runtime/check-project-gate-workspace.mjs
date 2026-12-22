@@ -367,6 +367,7 @@ export async function checkProjectGateWorkspace({
     0,
     'Canonical code-point validation runs before submission',
   );
+  await ready();
   assert.equal(await description().isDisabled(), false);
   await description().fill(raw.description);
   await wait(() => gate.slot.values?.form.description === raw.description);
