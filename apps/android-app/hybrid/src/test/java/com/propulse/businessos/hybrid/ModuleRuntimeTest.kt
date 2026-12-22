@@ -94,6 +94,28 @@ class ModuleRuntimeTest {
         assertEquals(1,ledger.getInt("total"))
     }
 
+    @Test fun executionProjectSelectionIsScopedAndRegisterRoutesMatch() {
+        val id="11111111-1111-4111-8111-111111111111"
+        val other="22222222-2222-4222-8222-222222222222"
+        val base="https://example.org/dashboard/operations"
+        val option=org.json.JSONObject().put("id",id).put("label","Synthetic house")
+        val detail=org.json.JSONObject().put("id",id).put("selected",option)
+        val props=org.json.JSONObject().put("options",JSONArray().put(option)).put("details",JSONArray().put(detail))
+        assertEquals("operations",route("/operations?project=$id&query=house"))
+        assertNull(route("/operations?project=$id&project=$other"))
+        assertNull(ModuleRuntime.executionPage(props,Uri.parse("$base?project=$other")))
+        assertEquals(id,ModuleRuntime.executionPage(props,Uri.parse("$base?project=$id&query=HOUSE"))!!
+            .getJSONObject("detail").getString("id"))
+        detail.put("selected",org.json.JSONObject().put("id",other))
+        assertNull(ModuleRuntime.executionPage(props,Uri.parse("$base?project=$id")))
+        assertEquals(16,ModuleRuntime.registers.size)
+        for(entity in ModuleRuntime.registers) {
+            assertEquals(entity,route("/operations/$entity?page=21"))
+            assertEquals(entity,route("/operations/$entity/$id"))
+            assertNull(route("/operations/$entity?page=201"))
+        }
+    }
+
     @Test fun siteRowsStayWithinTheSelectedProject() {
         val id="11111111-1111-4111-8111-111111111111"
         assertEquals("sites",route("/projects/$id/checks"))

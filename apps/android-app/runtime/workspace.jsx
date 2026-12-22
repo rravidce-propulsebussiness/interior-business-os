@@ -1,3 +1,4 @@
+import { ExecutionView } from '@dash/operations/execution-view';
 import Link from 'next/link';
 import { remaining, showLock, watchAccess } from './lease.mjs';
 import { RegisterView, RecordView } from '@dash/operations/register-view';
@@ -91,9 +92,23 @@ function Screen({
   url,
 }) {
   switch (name) {
+    case 'operations':
+      return <ExecutionView {...p} />;
+    case 'project_execution_members':
+    case 'execution_plans':
+    case 'work_packages':
     case 'project_milestones':
-    case 'project_inspections':
     case 'project_tasks':
+    case 'inventory_locations':
+    case 'material_issue_requests':
+    case 'inventory_transactions':
+    case 'vendor_execution_profiles':
+    case 'subcontractor_work_orders':
+    case 'work_measurements':
+    case 'inspection_templates':
+    case 'project_inspections':
+    case 'project_snags':
+    case 'handover_templates':
     case 'handover_records':
       return p.row ? <RecordView {...p} /> : <RegisterView {...p} />;
     case 'orders':
@@ -434,7 +449,9 @@ if (bridge && initial.module !== 'whatsapp') {
     const form = event.target;
     if (
       event.defaultPrevented ||
-      !form.matches('form.fw-payment-filter,form.crm-filters') ||
+      !form.matches(
+        'form.fw-payment-filter,form.crm-filters,form.ops-picker,form.ops-project-search',
+      ) ||
       form.method !== 'get'
     )
       return;
@@ -444,7 +461,9 @@ if (bridge && initial.module !== 'whatsapp') {
       url.pathname !==
         (form.matches('form.crm-filters')
           ? '/dashboard/crm/leads'
-          : '/dashboard/finance')
+          : form.matches('.ops-picker,.ops-project-search')
+            ? '/dashboard/operations'
+            : '/dashboard/finance')
     )
       return;
     event.preventDefault();

@@ -20,10 +20,23 @@ import { loadFinanceOverview } from '../../../dashboard/finance/workspace-data';
 import { loadReportOverview } from '../../../dashboard/reports/workspace-data';
 
 const routes = {
-  handover_records: '/dashboard/operations/handover_records',
-  project_tasks: '/dashboard/operations/project_tasks',
-  project_inspections: '/dashboard/operations/project_inspections',
+  operations: '/dashboard/operations',
+  project_execution_members: '/dashboard/operations/project_execution_members',
+  execution_plans: '/dashboard/operations/execution_plans',
+  work_packages: '/dashboard/operations/work_packages',
   project_milestones: '/dashboard/operations/project_milestones',
+  project_tasks: '/dashboard/operations/project_tasks',
+  inventory_locations: '/dashboard/operations/inventory_locations',
+  material_issue_requests: '/dashboard/operations/material_issue_requests',
+  inventory_transactions: '/dashboard/operations/inventory_transactions',
+  vendor_execution_profiles: '/dashboard/operations/vendor_execution_profiles',
+  subcontractor_work_orders: '/dashboard/operations/subcontractor_work_orders',
+  work_measurements: '/dashboard/operations/work_measurements',
+  inspection_templates: '/dashboard/operations/inspection_templates',
+  project_inspections: '/dashboard/operations/project_inspections',
+  project_snags: '/dashboard/operations/project_snags',
+  handover_templates: '/dashboard/operations/handover_templates',
+  handover_records: '/dashboard/operations/handover_records',
   ratecard: '/dashboard/execution/boq/pricing',
   rates: '/dashboard/pricing/construction',
   orders: '/dashboard/marketplace/orders',
@@ -90,7 +103,10 @@ async function load(
           (currentHref === '/dashboard/projects' &&
             item.href === '/dashboard/site-projects') ||
           (currentHref.startsWith('/dashboard/operations/') &&
-            item.href === '/dashboard/projects') ||
+            (item.href === '/dashboard/projects' ||
+              item.children?.some(
+                (child) => child.href === '/dashboard/operations',
+              ))) ||
           item.href === currentHref ||
           item.children?.some((child) => child.href === currentHref),
       )
@@ -162,9 +178,27 @@ async function load(
       );
     };
     switch (name) {
+      case 'operations': {
+        const { loadExecution } =
+          await import('../../../dashboard/operations/execution-data');
+        const data = await loadExecution(userId, organizationId);
+        return data ? serialize(data) : deny(403);
+      }
+      case 'project_execution_members':
+      case 'execution_plans':
+      case 'work_packages':
       case 'project_milestones':
-      case 'project_inspections':
       case 'project_tasks':
+      case 'inventory_locations':
+      case 'material_issue_requests':
+      case 'inventory_transactions':
+      case 'vendor_execution_profiles':
+      case 'subcontractor_work_orders':
+      case 'work_measurements':
+      case 'inspection_templates':
+      case 'project_inspections':
+      case 'project_snags':
+      case 'handover_templates':
       case 'handover_records': {
         const { loadRegister } =
           await import('../../../dashboard/operations/workspace-data');

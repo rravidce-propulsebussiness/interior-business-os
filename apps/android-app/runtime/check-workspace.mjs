@@ -58,6 +58,57 @@ const fixtures = {
       query: '',
     },
   ],
+  operations: [
+    '/operations?project=11111111-1111-4111-8111-111111111111',
+    {
+      projects: {
+        rows: [
+          {
+            id: '11111111-1111-4111-8111-111111111111',
+            label: 'Example build',
+          },
+        ],
+        has_more: false,
+      },
+      page: 1,
+      query: '',
+      requestedId: '11111111-1111-4111-8111-111111111111',
+      detail: {
+        selected: {
+          id: '11111111-1111-4111-8111-111111111111',
+          name: 'Example build',
+          status: 'active',
+        },
+        permitted: { tasks: true, materials: true },
+        permissions: [],
+        allSections: ['project_tasks'],
+        tasks: {
+          rows: [
+            {
+              id: 't',
+              title: 'Roof waterproofing',
+              priority: 'high',
+              status: 'planned',
+            },
+          ],
+        },
+        materials: { rows: [{ material: 'Cement', unit: 'bag', issued: 16 }] },
+        timeline: { rows: [{ action: 'started', note: 'Curing has started' }] },
+        summary: { progress: 47, readiness: { ready: false } },
+      },
+    },
+  ],
+  project_snags: [
+    '/operations/project_snags',
+    {
+      entity: 'project_snags',
+      result: {
+        page: 1,
+        total: 1,
+        rows: [{ id: 's', title: 'Tile alignment', status: 'open' }],
+      },
+    },
+  ],
   project_inspections: [
     '/operations/project_inspections',
     {
@@ -354,6 +405,21 @@ try {
         }, base + path);
       await page.waitForURL(base + path);
       await page.waitForTimeout(80);
+      if (name === 'operations') {
+        for (const text of [
+          'Roof waterproofing',
+          'Cement',
+          'Curing has started',
+          '47%',
+        ])
+          await page.getByText(text, { exact: true }).waitFor();
+        assert.equal(
+          await page.locator('.ops-dashboard a[href*="/command/"]').count(),
+          0,
+        );
+      }
+      if (name === 'project_snags')
+        await page.getByText('Tile alignment', { exact: true }).waitFor();
       if (name === 'payments')
         await page.getByText('Test receipt', { exact: true }).waitFor();
       if (name === 'gst')

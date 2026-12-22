@@ -1,13 +1,10 @@
+import type { Section } from './sections';
 import { operationsPermissions } from '@business-os/core/operations';
 import { operationsServices } from './service';
 import { collectRegister } from './collect-register';
 
 export async function loadRegister(
-  entity:
-    | 'project_milestones'
-    | 'project_tasks'
-    | 'project_inspections'
-    | 'handover_records',
+  entity: Section,
   userId: string,
   organizationId: string,
 ) {

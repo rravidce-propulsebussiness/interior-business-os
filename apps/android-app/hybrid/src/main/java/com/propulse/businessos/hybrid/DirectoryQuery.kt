@@ -34,7 +34,8 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
                 module=="sites" && path==listOf("options","props","projects")->listOf("id")
                 module=="sites" && path.size==3 && path.take(2)==listOf("options","props") && path.last() in listOf("reports","checks")->listOf("project_id")
                 module=="payments" && path==listOf("options","props","ledger","payments")->listOf("contract_id")
-                module in setOf("project_tasks","project_milestones","project_inspections","handover_records") && path==listOf("options","props","records")->listOf("id","project_id")
+                module=="operations" && path==listOf("options","props","details")->listOf("id")
+                module in ModuleRuntime.registers && path==listOf("options","props","records")->listOf("id","project_id")
                 else -> return null
             }
             return JSONArray((0 until rows.length()).map { i ->
@@ -54,6 +55,7 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
         val all=(0 until index.length()).toList()
         fun eq(field:String,value:String)=all.filter { index.getJSONObject(it).optString(field)==value }
         val matches=when(name) {
+            "operations" ->return eq("id",param("project"))
             "sites" ->return eq(if(path.last()=="projects")"id" else "project_id",uri.pathSegments[2])
             "payments" -> {
                 if(param("contract_id").isEmpty())all else {
@@ -79,7 +81,7 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
             }
             else -> {
                 uri.pathSegments.getOrNull(3)?.let { return eq("id",it) }
-                if(param("project").isEmpty())all else eq("project_id",param("project"))
+                if(ModuleRuntime.projectFilter(name,uri)==null)all else eq("project_id",param("project"))
             }
         }
         total=matches.size

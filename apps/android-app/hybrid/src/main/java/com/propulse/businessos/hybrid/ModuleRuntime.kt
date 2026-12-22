@@ -7,8 +7,9 @@ import org.json.JSONObject
 
 /** Bundled on validation builds and explicitly selected upgrade builds. Pages are shared React components, never cached HTML. */
 internal object ModuleRuntime {
-    private val registers = setOf("project_tasks","project_milestones","project_inspections","handover_records")
+    val registers = setOf("project_execution_members","execution_plans","work_packages","project_milestones","project_tasks","inventory_locations","material_issue_requests","inventory_transactions","vendor_execution_profiles","subcontractor_work_orders","work_measurements","inspection_templates","project_inspections","project_snags","handover_templates","handover_records")
     private val routes = registers.associateBy { "/dashboard/operations/$it" } + mapOf(
+        "/dashboard/operations" to "operations",
         "/dashboard/execution/boq/pricing" to "ratecard",
         "/dashboard/pricing/construction" to "rates",
         "/dashboard/marketplace/orders" to "orders",
@@ -32,6 +33,13 @@ internal object ModuleRuntime {
             val parts=path.split('/')
             if(parts.size==5 && NativeCallUiPolicy.validConnection(parts[3]) && parts[4] in setOf("checks","execution"))return "sites"
             return null
+        }
+        if(path=="/dashboard/operations"){
+            if(uri.queryParameterNames.any { it !in setOf("project","query","page") || uri.getQueryParameters(it).size!=1 })return null
+            if("project" in uri.queryParameterNames && !NativeCallUiPolicy.validConnection(uri.getQueryParameter("project").orEmpty()))return null
+            if(uri.getQueryParameter("query").orEmpty().length>100)return null
+            if("page" in uri.queryParameterNames && (uri.getQueryParameter("page")?.toIntOrNull()?:0) !in 1..10)return null
+            return "operations"
         }
         if (path.startsWith("/dashboard/operations/")) {
             val parts=path.split('/')
@@ -88,12 +96,33 @@ internal object ModuleRuntime {
         return routes[path]
     }
 
+    fun projectFilter(entity:String,uri:Uri)=if(entity in setOf("inventory_locations","vendor_execution_profiles","inspection_templates","handover_templates"))null else uri.getQueryParameter("project")
+
+    fun executionPage(props:JSONObject,uri:Uri):JSONObject? {
+        val project=uri.getQueryParameter("project").orEmpty()
+        val query=uri.getQueryParameter("query").orEmpty().trim()
+        val page=uri.getQueryParameter("page")?.toIntOrNull()?:1
+        val list=props.getJSONArray("options")
+        val rows=(0 until list.length()).map {list.getJSONObject(it)}
+        if(project.isNotEmpty() && rows.none { it.getString("id")==project })return null
+        val matches=rows.filter { it.getString("label").contains(query,true) }
+        val start=(page-1)*25
+        if(page>1 && start>=matches.size)return null
+        val details=props.getJSONArray("details")
+        val detail=if(project.isEmpty())props.getJSONObject("empty") else
+            (0 until details.length()).map { details.getJSONObject(it) }.singleOrNull {
+                it.getString("id")==project && it.getJSONObject("selected").getString("id")==project
+            } ?: return null
+        return JSONObject().put("projects",JSONObject().put("rows",org.json.JSONArray(matches.drop(start).take(25)))
+            .put("has_more",matches.size>start+25)).put("requestedId",project).put("query",query).put("page",page).put("detail",detail)
+    }
+
     fun registerPage(props:JSONObject,uri:Uri,projected:Int?=null):JSONObject? {
         val entity=module(uri) ?: return null
         if (entity !in registers || props.optString("entity")!=entity) return null
         val list=props.getJSONArray("records")
         val id=uri.pathSegments.getOrNull(3)
-        val project=uri.getQueryParameter("project")
+        val project=projectFilter(entity,uri)
         val rows=(0 until list.length()).map { list.getJSONObject(it) }
         val out=JSONObject().put("entity",entity)
         if (id!=null) {
@@ -166,6 +195,7 @@ internal object ModuleRuntime {
         }
         if ("finance" in allowed) allowed.addAll(listOf("expenses","payments","gst"))
         if ("quotations" in allowed) allowed.add("shared")
+        if("operations" in allowed)allowed.addAll(registers)
         if ("projects" in allowed) {
             allowed.add("sites")
             allowed.addAll(registers)
@@ -226,7 +256,7 @@ internal object ModuleRuntime {
     // Encrypted scope/menu-bound state. Preserve only explicit UI preferences,
     // never arbitrary form values, credentials, file paths or action payloads.
     @Synchronized fun remember(c:Context,uri:Uri,base:String,request:JSONObject) {
-        val name=module(uri) ?: return
+        val name=module(uri,true) ?: return
         if(name=="whatsapp" || base!=QuotationRuntime.key(c))return
         val version=request.getString("version")
         val header=LocalWork.header(c,"$base:module:$name")
@@ -266,6 +296,7 @@ internal object ModuleRuntime {
             data.optString("mobileScope")!=ChatFiles.scope(c) || base!=QuotationRuntime.key(c)) return null
         val options = data.optJSONObject("options") ?: return null
         if (options.optString("module")!=name) return null
+        if(name=="operations")options.put("props",executionPage(options.getJSONObject("props"),uri) ?: return null)
         if(name=="sites")options.put("props",selectSite(options.getJSONObject("props"),uri.pathSegments[2]) ?: return null)
         if (name in registers) options.put("props",registerPage(options.getJSONObject("props"),uri,query.projectedTotal()) ?: return null)
         if (name=="projects") {
