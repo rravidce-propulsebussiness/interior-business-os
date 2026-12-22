@@ -8,7 +8,7 @@ import org.json.JSONObject
 /** Called only on LocalWork.io, after EditorStore verifies the owner.
  * Keep large attachments out of the JSON index and the evictable media cache. */
 internal object EditorFiles {
-    private const val CHUNK=192*1024
+    const val CHUNK=192*1024
     private const val MAX=16*1024*1024
     private val uuid=Regex("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
     private fun parts(size:Int)=(size+CHUNK-1)/CHUNK

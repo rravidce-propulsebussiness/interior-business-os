@@ -10,9 +10,30 @@ import java.util.UUID
 internal object DocumentSync {
     @Volatile var visible=false
     private val supported=setOf("boq","cutlist","defaults","quote","sft","crm")
-    fun ready(row:JSONObject)=row.optString("state")=="pending" &&
-        row.optString("kind") in supported && !row.has("file") && row.has("input")
-    fun hasPending(rows:JSONArray)=(0 until rows.length()).any { ready(rows.getJSONObject(it)) }
+    private val automatic=setOf("gate_add","upload","survey","schedule","curing","plan","drawing","materials")
+    fun ready(row:JSONObject):Boolean {
+        if(row.optString("state")!="pending")return false
+        val input=row.optJSONObject("input") ?: return false
+        if(row.optString("kind")!="site")return row.optString("kind") in supported && !row.has("file")
+        if(!NativeCallUiPolicy.validConnection(input.optString("projectId")))return false
+        val op=input.optString("operation")
+        if(row.has("file") && op !in setOf("upload","curing","work","drawing"))return false
+        return op in automatic || (op=="work" && input.optJSONObject("values")?.optString("action") in setOf("start","pause","resume","measure"))
+    }
+    fun next(rows:JSONArray):JSONObject? {
+        val list=(0 until rows.length()).map { rows.getJSONObject(it) }
+        val blocked=list.filter { it.optString("kind")=="site" && it.optString("state") in setOf("review","sending") }
+            .map { it.optJSONObject("input")?.optString("projectId") }.toMutableSet()
+        for(row in list){
+            if(row.optString("kind")=="site" && row.optString("state")=="pending"){
+                val project=row.optJSONObject("input")?.optString("projectId")
+                if(!blocked.add(project))continue
+            }
+            if(ready(row))return row
+        }
+        return null
+    }
+    fun hasPending(rows:JSONArray)=next(rows)!=null
 
     fun resolve(row:JSONObject,result:JSONObject){
         val kind=row.getString("kind")
@@ -20,11 +41,11 @@ internal object DocumentSync {
         val remote=when(kind){
             "quote" -> result.optString("revisionId")
             "sft" -> input.optString("id")
-            "defaults","crm" -> row.optString("key")
+            "defaults","crm","site" -> row.optString("key")
             else -> result.optString("id")
         }
         row.remove("claim")
-        if(!result.optBoolean("ok") || remote.isBlank() || remote=="null"){
+        if(result.opt("ok")!=true || remote.isBlank() || remote=="null"){
             row.put("state","review").put("error",result.optString("message").ifBlank {
                 "Sync unconfirmed. Check the online record before retrying."
             })
@@ -35,6 +56,7 @@ internal object DocumentSync {
             row.put("kind","sft").put("state","pending").put("input",
                 JSONObject().put("id",remote).put("version",1).put("input",row.remove("estimate")))
         }else{
+            row.remove("file")
             row.put("state","done").put("input",JSONObject().put("id",remote)
                 .put("version",result.optInt("version",input.optInt("version")+1)))
         }
@@ -51,8 +73,10 @@ internal object DocumentSync {
             if(!current())return@submit false
             val store=LocalWork.read(c,key)
             val rows=store.optJSONArray("rows")?:return@submit false
+            val before=if((0 until rows.length()).any {rows.getJSONObject(it).has("file")})JSONArray(rows.toString()) else null
             if(!block(rows)||!current())return@submit false
             LocalWork.save(c,key,store.put("version",store.optLong("version")+1))
+            if(before!=null)runCatching { EditorFiles.collect(c,key,before,rows) }
             true
         }.get()
         val api=NativeCallApi(c,"")
@@ -63,7 +87,7 @@ internal object DocumentSync {
                 val token=UUID.randomUUID().toString()
                 var claim:JSONObject?=null
                 if(!mutate { rows->
-                    val row=(0 until rows.length()).map { rows.getJSONObject(it) }.firstOrNull(::ready)?:return@mutate false
+                    val row=next(rows)?:return@mutate false
                     if(visible || !active())return@mutate false
                     claim=row.put("state","sending").put("claim",token)
                     true
@@ -71,7 +95,7 @@ internal object DocumentSync {
                 val row=checkNotNull(claim)
                 val send=active() && current() && SavedWebsite.connected(c)
                 val result=if(send)runCatching {
-                    api.uploadDocument(owner,row.getString("kind"),row.getJSONObject("input"))
+                    api.uploadDocument(owner,row.getString("kind"),row.getJSONObject("input"),SiteUpload.from(c,key,row))
                 }.getOrDefault(JSONObject()) else null
                 if(!mutate { rows->
                     val entry=(0 until rows.length()).map { rows.getJSONObject(it) }
@@ -85,7 +109,7 @@ internal object DocumentSync {
                     true
                 })return false
                 if(result==null)return true
-                if(result.optBoolean("ok"))changed=true else return true
+                if(result.opt("ok")==true)changed=true else return true
             }
             return true
         }finally{

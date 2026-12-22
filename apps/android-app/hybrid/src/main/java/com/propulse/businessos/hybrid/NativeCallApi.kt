@@ -189,8 +189,8 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
 
     fun leadAlerts(owner:String,since:Long) =
         request("$origin/api/mobile/lead-alerts?since=$since",null,4000,owner)
-    fun uploadDocument(owner:String,kind:String,input:JSONObject) =
-        request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner)
+    fun uploadDocument(owner:String,kind:String,input:JSONObject,file:SiteUpload?=null) =
+        request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner,upload=file)
     fun module(owner:String,name:String,version:String,inventory:JSONObject?=null) =
         request("$origin/api/mobile/modules?module=$name&version=$version",inventory,if(name in ModuleRuntime.registers || name in setOf("leads","sites","payments","operations"))60000 else 20000,owner)
 
@@ -210,7 +210,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
     }
 
     private fun request(target: String, data: JSONObject?, timeout: Int? = null, scope: String? = null,
-                        previewOnly: Boolean = false, identityOnly: Boolean = false): JSONObject {
+                        previewOnly: Boolean = false, identityOnly: Boolean = false, upload:SiteUpload?=null): JSONObject {
         val uri = Uri.parse(target)
         val expected = callOwner?.takeIf { uri.path == "/api/whatsapp/calling" }
         val bound = ChatFiles.scope(app)
@@ -246,11 +246,19 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
                 connection.requestMethod = "POST"
                 if (scope != null) {
                     connection.setRequestProperty("X-Workspace-Scope", scope)
-                    connection.setFixedLengthStreamingMode(data.toString().toByteArray().size)
+                    connection.setFixedLengthStreamingMode(upload?.length(data) ?: data.toString().toByteArray().size)
                 }
                 connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(data.toString().toByteArray(Charsets.UTF_8)) }
+                connection.setRequestProperty("Content-Type", upload?.type ?: "application/json")
+                if(upload==null)connection.outputStream.use { it.write(data.toString().toByteArray(Charsets.UTF_8)) }
+                else {
+                    require(target=="$origin/api/mobile/editor" && scope==bound && bound.isNotEmpty())
+                    connection.outputStream.use { stream ->
+                        upload.write(data,stream) {
+                            cookies.getCookie(endpoint)==session && ChatFiles.scope(app)==bound && PhoneSync.enabled(app,bound)
+                        }
+                    }
+                }
             }
             val status = connection.responseCode
             val input = if (status in 200..299) connection.inputStream else connection.errorStream
