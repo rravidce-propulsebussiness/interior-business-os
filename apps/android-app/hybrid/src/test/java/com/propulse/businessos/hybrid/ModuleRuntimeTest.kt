@@ -51,6 +51,9 @@ class ModuleRuntimeTest {
     @Test fun customerFiltersOnlySelectAuthorizedProjects() {
         val id="11111111-1111-4111-8111-111111111111"
         assertEquals("projects",route("/projects?customer=$id"))
+        assertEquals("projects",route("/customers/$id/activity"))
+        for(path in listOf("/customers/$id/activity/","/customers/$id/activity?edit=1","/customers/$id/unknown",
+            "/customers/%31${id.substring(1)}/activity","/customers/not-a-customer/activity"))assertNull(route(path))
         assertNull(route("/projects?customer=$id&customer=$id"))
         val props=org.json.JSONObject().put("customers",JSONArray()).put("projects",JSONArray()
             .put(org.json.JSONObject().put("customerId",id).put("client","Test"))

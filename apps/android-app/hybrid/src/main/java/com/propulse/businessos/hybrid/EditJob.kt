@@ -94,6 +94,10 @@ internal object Edits {
                 }catch(_:Exception){
                     if(once)uncertain else { retry=true;continue }
                 }
+                if(problem==null && kind=="cmd_quote") {
+                    val menu=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).getString("menu",null)
+                    if(!menu.isNullOrBlank())ModuleRuntime.quotationChanged(c,scope,menu,body.getString("id"))
+                }
                 finish(c,id,token,problem)
                 changed=true
             }

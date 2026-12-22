@@ -1070,7 +1070,14 @@ class MainActivity : ComponentActivity() {
         if(!trusted(page)||!dashboard(page))return
         if (!settingsOpen && SavedWebsite.connected(this)) updates.check(false)
         if (moduleLease!=null || page.path == QuotationRuntime.PATH) {
-            HybridSync.refresh(applicationContext, Uri.parse(origin.toString()+"/dashboard"), web.settings.userAgentString, reconnect)
+            // The hosted dashboard refresh retains the session binding. The
+            // actual open record determines native data priority independently.
+            HybridSync.refresh(applicationContext, Uri.parse(origin.toString()+"/dashboard"), web.settings.userAgentString, reconnect,priority=page) {
+                runOnUiThread {
+                    if(foreground && !isDestroyed && !isFinishing && web.url==page.toString())
+                        web.evaluateJavascript("window.dispatchEvent(new Event('phone-editor-updated'));",null)
+                }
+            }
             return
         }
         val recover=failedUrl?.takeIf { retryGet && errorPanel.visibility==View.VISIBLE && it==web.url }

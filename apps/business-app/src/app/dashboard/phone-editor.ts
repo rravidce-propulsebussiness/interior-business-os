@@ -19,12 +19,34 @@ export type ContactInspection = {
   currentExists: boolean;
   contactToken: string;
 };
+export type QuotationDraftSection =
+  'terms' | 'payments' | 'custom-pricing' | 'interior';
+export type QuotationDraftView = {
+  values: Input | null;
+  version: number;
+  currentVersion: number;
+  conflict: boolean;
+  status: 'draft' | 'pending' | 'sending' | 'review' | 'done';
+  message: string;
+};
+export type QuotationDraftHistory = {
+  items: Array<{ id: string; version: number; status: 'done'; values: Input }>;
+  next: string | null;
+};
+export type QuotationDraftSession = {
+  readonly view: QuotationDraftView;
+  save: (values: Input) => Promise<void>;
+  submit: () => Promise<void>;
+  startCurrent: (values: Input) => Promise<void>;
+  history: (cursor?: string) => Promise<QuotationDraftHistory>;
+};
 export type PhoneRow = {
   key: string;
   kind:
     | 'boq'
     | 'quote'
     | 'sft'
+    | 'conditions'
     | 'bill'
     | 'site'
     | 'cutlist'
@@ -68,6 +90,19 @@ type Store = {
   generation?: string;
   contactToken?: string;
   contactRecovery?: ContactInspection;
+  quotationDraft?: QuotationDraftView & {
+    supported: boolean;
+    token: string;
+    history?: QuotationDraftHistory;
+  };
+  conditionsCommand?: {
+    row?: PhoneRow;
+    claim?: string;
+    held?: boolean;
+    resolved?: boolean;
+    acknowledged?: boolean;
+    revisionId?: string;
+  };
   recoveryAvailable?: boolean;
   recovery?: {
     items?: RecoveryItem[];
@@ -114,7 +149,9 @@ type Exchange = (
     | Store
     | { contactDraft: Input; contactToken: string }
     | { part: string; index: number; data?: string }
-    | { recovery: Input },
+    | { recovery: Input }
+    | { quotationDraft: Input }
+    | { conditionsCommand: Input },
 ) => Promise<Store & { data?: string; written?: boolean }>;
 function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
   const account = owner();
@@ -206,6 +243,214 @@ export function createContactSession(initial: string) {
       });
     },
   };
+}
+
+function quotationDraftReply(result: Store) {
+  const value = result.quotationDraft;
+  if (
+    value?.supported !== true ||
+    !value.token ||
+    !Number.isSafeInteger(value.version) ||
+    value.version <= 0 ||
+    !Number.isSafeInteger(value.currentVersion) ||
+    value.currentVersion <= 0 ||
+    typeof value.conflict !== 'boolean' ||
+    !['draft', 'pending', 'sending', 'review', 'done'].includes(value.status) ||
+    (value.values !== null &&
+      (typeof value.values !== 'object' || Array.isArray(value.values)))
+  )
+    throw Error(
+      'Update the Android app and reopen this quotation to use durable section drafts. Existing phone inputs are retained.',
+    );
+  return value;
+}
+export async function openQuotationDraft(
+  id: string,
+  version: number,
+  section: QuotationDraftSection,
+): Promise<QuotationDraftSession> {
+  const account = owner();
+  if (!id || !Number.isSafeInteger(version) || version <= 0)
+    throw Error('Reopen the current quotation before editing this section.');
+  let current = quotationDraftReply(
+    await transact((send) =>
+      send({ quotationDraft: { action: 'read', id, version, section } }),
+    ),
+  );
+  let submission: string | undefined;
+  let restart: string | undefined;
+  function check() {
+    if (!account || account !== owner())
+      throw Error('The account changed. Reopen the quotation before saving.');
+    if (current.conflict || current.status !== 'draft')
+      throw Error(
+        current.message ||
+          'This section is retained for review or awaits confirmation.',
+      );
+  }
+  return {
+    get view() {
+      return {
+        values: current.values,
+        version: current.version,
+        currentVersion: current.currentVersion,
+        conflict: current.conflict,
+        status: current.status,
+        message: current.message,
+      };
+    },
+    save: (values) =>
+      transact(async (send) => {
+        check();
+        current = quotationDraftReply(
+          await send({
+            quotationDraft: {
+              action: 'save',
+              id,
+              version,
+              section,
+              token: current.token,
+              values,
+            },
+          }),
+        );
+      }),
+    submit: () =>
+      transact(async (send) => {
+        check();
+        if (!['terms', 'payments'].includes(section))
+          throw Error(
+            'These unfinished inputs remain saved. Connect to complete this quotation action.',
+          );
+        submission ??= crypto.randomUUID();
+        current = quotationDraftReply(
+          await send({
+            quotationDraft: {
+              action: 'submit',
+              id,
+              version,
+              section,
+              token: current.token,
+              submission,
+            },
+          }),
+        );
+        if (current.status === 'draft')
+          throw Error(
+            'Submission unconfirmed. Reopen to check the saved copy.',
+          );
+        window.dispatchEvent(new Event('phone-editor-updated'));
+      }),
+    startCurrent: (values) =>
+      transact(async (send) => {
+        if (
+          !account ||
+          account !== owner() ||
+          current.status !== 'done' ||
+          current.currentVersion !== version
+        )
+          throw Error(
+            'Refresh the quotation and review the acknowledged copy before starting a new draft.',
+          );
+        restart ??= crypto.randomUUID();
+        current = quotationDraftReply(
+          await send({
+            quotationDraft: {
+              action: 'start',
+              id,
+              version,
+              section,
+              token: current.token,
+              restart,
+              values,
+            },
+          }),
+        );
+        if (current.conflict || current.status !== 'draft')
+          throw Error(
+            'The new draft was not confirmed. Earlier inputs remain retained.',
+          );
+        submission = undefined;
+        window.dispatchEvent(new Event('phone-editor-updated'));
+      }),
+    history: (cursor = '') =>
+      transact(async (send) => {
+        if (!account || account !== owner())
+          throw Error('The account changed. Reopen the quotation.');
+        const result = quotationDraftReply(
+          await send({
+            quotationDraft: { action: 'history', id, version, section, cursor },
+          }),
+        );
+        if (!result.history || !Array.isArray(result.history.items))
+          throw Error(
+            'Earlier section history could not be confirmed. Existing copies remain saved.',
+          );
+        // Inspection never renews the mounted form's write token.
+        return result.history;
+      }),
+  };
+}
+
+async function syncConditions(account: string, operation: string) {
+  const ticket = (
+    await transact((send) =>
+      send({ conditionsCommand: { action: 'claim', key: operation } }),
+    )
+  ).conditionsCommand;
+  if (ticket?.held) {
+    window.dispatchEvent(new Event('phone-editor-updated'));
+    return;
+  }
+  if (
+    !ticket?.claim ||
+    ticket.row?.kind !== 'conditions' ||
+    ticket.row.key !== operation
+  )
+    throw Error(
+      'Quotation submission claim was not confirmed. Reopen to review.',
+    );
+  let result: Input = {};
+  if (account !== owner()) return;
+  if (!phoneOffline()) {
+    try {
+      const response = await fetch('/api/mobile/editor', {
+        method: 'POST',
+        cache: 'no-store',
+        redirect: 'error',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Business-Editor': '1',
+        },
+        body: JSON.stringify({
+          owner: account,
+          kind: 'conditions',
+          input: ticket.row.input,
+        }),
+        signal: AbortSignal.timeout(90000),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (body && typeof body === 'object' && !Array.isArray(body))
+        result = body as Input;
+      if (!response.ok) result = { ...result, ok: false };
+    } catch {
+      // A claimed submission always becomes review after an uncertain reply.
+    }
+  }
+  if (account !== owner()) return;
+  const reply = await transact((send) =>
+    send({
+      conditionsCommand: {
+        action: 'resolve',
+        key: operation,
+        claim: ticket.claim,
+        result,
+      },
+    }),
+  );
+  if (reply.conditionsCommand?.resolved !== true)
+    throw Error('Quotation acknowledgement was not saved. Reopen to review.');
+  window.dispatchEvent(new Event('phone-editor-updated'));
 }
 const contactEditors = new Set<() => Promise<() => void>>();
 export function registerContactEditor(prepare: () => Promise<() => void>) {
@@ -585,6 +830,10 @@ export async function storeBoq(input: Input) {
 export async function removeReviewed(key: string) {
   if (running) throw Error('Wait for the current sync to finish.');
   await access((rows) => {
+    if (rows.some((row) => row.key === key && row.kind === 'conditions'))
+      throw Error(
+        'Submitted section inputs remain saved for review. Check the current quotation before another submission.',
+      );
     const index = rows.findIndex(
       (item) =>
         item.key === key && ['review', 'sending', 'draft'].includes(item.state),
@@ -614,10 +863,17 @@ export async function syncEditors() {
                 (row.kind === 'media' &&
                   other.kind === 'media' &&
                   other.input.to === row.input.to &&
-                  other.input.connectionId === row.input.connectionId)),
+                  other.input.connectionId === row.input.connectionId) ||
+                (['sft', 'conditions'].includes(row.kind) &&
+                  ['sft', 'conditions'].includes(other.kind) &&
+                  other.input.id === row.input.id)),
           ),
       );
       if (!item) break;
+      if (item.kind === 'conditions') {
+        await syncConditions(account, item.key);
+        continue;
+      }
       // Persist the claim before transmitting. A lost response must never
       // replay a non-idempotent create on the next launch.
       const claimed = await access((rows) => {

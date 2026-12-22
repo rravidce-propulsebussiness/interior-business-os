@@ -1,9 +1,10 @@
 'use client';
 
-import { queueOnPhone } from '../../../lib/mobile-form';
-
 import { useId, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { termsDraftForm } from './quotation-draft-forms';
+import { useQuotationDraft } from './use-quotation-draft';
+import { QuotationDraftControls } from './quotation-draft-controls';
 import {
   joinQuotationTerms,
   splitQuotationTerms,
@@ -59,9 +60,53 @@ export function QuotationTermsEditor({
   const [message, setMessage] = useState('');
   const [pending, startTransition] = useTransition();
   const router = useRouter();
+  const form = {
+    validUntil,
+    inclusions,
+    exclusions,
+    warranty,
+    additional,
+    workProgramme,
+    termination,
+    disputeResolution,
+    customerNotes,
+    internalNotes,
+    discount,
+  };
+  const conditions = {
+    ...form,
+    kind: 'terms',
+    discount: canDiscount ? discount : savedDiscount,
+  };
+  const draft = useQuotationDraft({
+    id: initial.revision_id,
+    version: initial.version,
+    section: 'terms',
+    enabled: editable,
+    editable,
+    form,
+    conditions,
+    decode: (value) => termsDraftForm.parse(value),
+    restore: (value) => {
+      setValidUntil(value.validUntil);
+      setInclusions(value.inclusions);
+      setExclusions(value.exclusions);
+      setWarranty(value.warranty);
+      setAdditional(value.additional);
+      setWorkProgramme(value.workProgramme);
+      setTermination(value.termination);
+      setDisputeResolution(value.disputeResolution);
+      setCustomerNotes(value.customerNotes);
+      setInternalNotes(value.internalNotes);
+      setDiscount(value.discount);
+    },
+  });
+  const canEdit =
+    editable && draft.ready && !draft.blocked && !(draft.local && pending);
+  const feedback = draft.blocked ? draft.message : message || draft.message;
 
   const save = () => {
-    if (!editable || pending) return;
+    if (!canEdit || pending) return;
     if (
       !/^\d{4}-\d\d-\d\d$/.test(validUntil) ||
       !Number.isFinite(Date.parse(validUntil))
@@ -93,25 +138,7 @@ export function QuotationTermsEditor({
     setMessage('');
     startTransition(async () => {
       try {
-        const conditions = {
-          kind: 'terms',
-          validUntil,
-          inclusions,
-          exclusions,
-          warranty,
-          additional,
-          workProgramme,
-          termination,
-          disputeResolution,
-          customerNotes,
-          internalNotes,
-          discount: canDiscount ? discount : savedDiscount,
-        };
-        const phone = queueOnPhone(
-          'quote',
-          { version: initial.version, conditions },
-          initial.revision_id,
-        );
+        const phone = draft.submit();
         if (phone) {
           setMessage(await phone);
           return;
@@ -176,7 +203,7 @@ export function QuotationTermsEditor({
         value={value}
         rows={rows}
         maxLength={key === 'additional' ? 9000 : 7000}
-        disabled={!editable}
+        disabled={!canEdit}
         placeholder={'Enter ' + label.toLowerCase() + '…'}
         onChange={(e) => onChange(e.target.value)}
         className="qs-terms-input qs-terms-textarea"
@@ -217,7 +244,7 @@ export function QuotationTermsEditor({
             required
             className="qs-terms-input"
             value={validUntil}
-            disabled={!editable}
+            disabled={!canEdit}
             onChange={(event) => setValidUntil(event.target.value)}
           />
         </label>
@@ -328,7 +355,7 @@ export function QuotationTermsEditor({
                 <select
                   id={fieldId + '-discount'}
                   value={discount.kind}
-                  disabled={!editable}
+                  disabled={!canEdit}
                   onChange={(event) =>
                     setDiscount((old) => ({
                       ...old,
@@ -346,7 +373,7 @@ export function QuotationTermsEditor({
                     min="0"
                     step="0.01"
                     aria-label="Discount value"
-                    disabled={!editable}
+                    disabled={!canEdit}
                     value={discount.value}
                     onChange={(event) =>
                       setDiscount((old) => ({
@@ -374,18 +401,19 @@ export function QuotationTermsEditor({
             type="button"
             data-studio-save="files"
             onClick={save}
-            disabled={pending}
+            disabled={pending || !canEdit}
             className="qs-terms-save"
           >
             {pending ? 'Saving conditions…' : 'Save Terms & Inclusions →'}
           </button>
         )}
       </div>
-      {message && (
+      {feedback && (
         <p className="qs-terms-message" role="status">
-          {message}
+          {feedback}
         </p>
       )}
+      <QuotationDraftControls draft={draft} />
     </section>
   );
 }

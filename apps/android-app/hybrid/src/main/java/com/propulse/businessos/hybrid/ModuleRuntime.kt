@@ -58,8 +58,12 @@ internal object ModuleRuntime {
             return entity
         }
         if (path=="/dashboard/customers" && uri.encodedQuery==null) return "projects"
-        if (path.startsWith("/dashboard/customers/") && uri.encodedQuery==null &&
-            NativeCallUiPolicy.validConnection(path.removePrefix("/dashboard/customers/"))) return "projects"
+        if (path.startsWith("/dashboard/customers/") && uri.encodedQuery==null) {
+            val parts=path.split('/')
+            if((parts.size==4 || parts.size==5 && parts[4]=="activity") &&
+                NativeCallUiPolicy.validConnection(parts[3]))return "projects"
+            return null
+        }
         if (path=="/dashboard/crm/leads" && uri.encodedQuery in setOf("view=board","view=list")) return "leads"
         if (path=="/dashboard/finance" && uri.encodedQuery=="tab=gst") return "gst"
         if (path=="/dashboard/finance" && uri.getQueryParameter("tab")=="payments") {
@@ -181,6 +185,11 @@ internal object ModuleRuntime {
         return true
     }
 
+    fun quotationChanged(c:Context,owner:String,menu:String,id:String) {
+        if(!enabled(c))return
+        runCatching { QuotationRefresh.changed(c,owner,"editor:$owner:$menu:quotation-options",id) }
+    }
+
     fun refresh(c:Context,active:()->Boolean,priority:Uri?=null) {
         if (!enabled(c) || !active()) return
         val owner = ChatFiles.scope(c)
@@ -203,13 +212,23 @@ internal object ModuleRuntime {
             allowed.add("sites")
             allowed.addAll(registers)
         }
+        val changes=runCatching { QuotationRefresh.snapshot(c,owner,base) }.getOrDefault(JSONObject())
+        val attempted=mutableSetOf<String>()
+        val refreshed=mutableSetOf<String>()
         fun refreshOne(name:String,force:Boolean=false) {
-            if (!current()) return
+            if (!current() || name in attempted) return
             val key = "$base:module:$name"
+            val hint=QuotationRefresh.token(changes,name)
+            fun acknowledged() {
+                if(!current())return
+                refreshed.add(name)
+                runCatching { QuotationRefresh.acknowledge(c,owner,base,name,hint) }
+            }
             try {
                 val prior = LocalWork.header(c,key)
                 val now = System.currentTimeMillis()
-                if (!force && now-prior.optLong("verified") in 0L..120000L) return
+                if (!force && hint==null && now-prior.optLong("verified") in 0L..120000L) return
+                attempted.add(name)
                 val version = prior.optString("version").takeIf { hash.matches(it) && prior.optString("module")==name && prior.optString("mobileScope")==owner } ?: ""
                 if (!current()) return
                 val api = NativeCallApi(c,"")
@@ -253,13 +272,20 @@ internal object ModuleRuntime {
                 val accessChanged=accessKey.isNotEmpty() && prior.optJSONObject(accessKey)!=null &&
                     prior.optJSONObject(accessKey).toString()!=response.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access")?.toString()
                 if(version==next) {
-                    if(current())LocalWork.renew(c,key,prior,now,lease)
+                    if(current()) {
+                        LocalWork.renew(c,key,prior,now,lease)
+                        val confirmed=LocalWork.header(c,key)
+                        if(confirmed.optString("version")==next && confirmed.optLong("verified")>=now)acknowledged()
+                    }
                     return
                 }
                 if(version.isNotEmpty()) {
                     val applied=LocalWork.applyModule(c,key,prior,response,now,lease,::current)
                     if(applied!=null) {
-                        if(applied && accessChanged)OfflineGrant.invalidated?.invoke(name)
+                        if(applied) {
+                            acknowledged()
+                            if(accessChanged)OfflineGrant.invalidated?.invoke(name)
+                        }
                         return
                     }
                 }
@@ -269,6 +295,7 @@ internal object ModuleRuntime {
                 require(value.getString("mobileScope")==owner && value.getJSONObject("options").getString("module")==name)
                 if (current()) {
                     LocalWork.save(c,key,value.put("verified",now).put("leaseMs",lease))
+                    acknowledged()
                     if(accessChanged)OfflineGrant.invalidated?.invoke(name)
                 }
             } catch (e:NativeCallApi.Failure) {
@@ -336,7 +363,16 @@ internal object ModuleRuntime {
             val rows=quotationRows?:return@runCatching
             val cursorKey="$base:quotation-sync"
             val savedCursor=LocalWork.read(c,cursorKey)
-            for(id in QuotationWorkspaces.pending(rows,savedCursor.optString("after"))) {
+            val candidates=QuotationWorkspaces.pending(rows,"",5000).toSet()
+            val changed=QuotationRefresh.revisions(changes)
+            if("quotations" in refreshed)for(id in changed.filter {it !in candidates}) {
+                if(!current())return
+                val name=QuotationWorkspaces.PREFIX+id
+                QuotationRefresh.acknowledge(c,owner,base,name,QuotationRefresh.token(changes,name))
+            }
+            val priorityIds=changed.filter {it in candidates && QuotationWorkspaces.PREFIX+it !in attempted}
+            val background=QuotationWorkspaces.pending(rows,savedCursor.optString("after"))
+            for(id in (priorityIds+background).distinct().take(12)) {
                 if(!current())return
                 refreshOne(QuotationWorkspaces.PREFIX+id)
                 if(current())LocalWork.save(c,cursorKey,savedCursor.put("after",id))

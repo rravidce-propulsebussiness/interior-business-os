@@ -117,7 +117,24 @@ function data(revisionId, number, industry, issued = false) {
     conditions,
     existingSft: industry === 'construction' ? structuredClone(schedule) : null,
     existingCustomQuote: null,
-    rates: [],
+    rates:
+      industry === 'construction'
+        ? [
+            {
+              id: id('c', 1),
+              category: 'Cement',
+              name: 'Fixture cement',
+              specification: 'Synthetic grade',
+              ratePerSqft: '100',
+              unitPrice: '100',
+              consumptionPerSqft: '1',
+              priceUnit: 'sqft',
+              isDefault: true,
+              status: 'active',
+              version: 1,
+            },
+          ]
+        : [],
     packages:
       industry === 'construction'
         ? [

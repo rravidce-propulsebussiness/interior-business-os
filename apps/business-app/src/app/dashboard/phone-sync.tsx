@@ -118,6 +118,11 @@ export function PhoneSync({
           path === '/dashboard/whatsapp' &&
           ['sending', 'review'].includes(r.state)
         );
+      case 'conditions':
+        return (
+          path === '/dashboard/quotations' ||
+          path === '/dashboard/quotations/' + String(r.input.id) + '/studio'
+        );
       default:
         return path === '/dashboard/quotations';
     }
@@ -224,6 +229,22 @@ export function PhoneSync({
                   · Continue measurements
                 </a>
               )}
+              {row.kind === 'conditions' && (
+                <a
+                  href={
+                    '/dashboard/quotations/' +
+                    String(row.input.id) +
+                    '/studio?step=' +
+                    ((row.input.conditions as { kind?: string } | undefined)
+                      ?.kind === 'payments'
+                      ? 'payments'
+                      : 'files')
+                  }
+                >
+                  {' '}
+                  · Review saved section
+                </a>
+              )}
               {row.kind === 'boq' && row.state === 'pending' && (
                 <a
                   href={
@@ -259,7 +280,7 @@ export function PhoneSync({
                         2,
                       )}
                     </pre>
-                    {!row.recovery && (
+                    {!row.recovery && row.kind !== 'conditions' && (
                       <button
                         type="button"
                         onClick={() => {
@@ -496,7 +517,11 @@ function ContactSaves() {
       <p role="status">{notice}</p>
       <button
         type="button"
-        onClick={() => window.location.assign('/dashboard/device-quotation')}
+        onClick={() =>
+          window.location.assign(
+            new URL('/dashboard/device-quotation', window.location.origin).href,
+          )
+        }
       >
         Reopen contact form
       </button>

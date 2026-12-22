@@ -27,10 +27,11 @@ internal object EditorStore {
             val key="editor:$scope:$menu"
             val generation=EditorRecovery.generation(key)
             if(request.has("rows") || request.has("contactDraft") || request.has("part") ||
+                request.has("conditionsCommand") || request.optJSONObject("quotationDraft")?.optString("action") in setOf("save","submit","start") ||
                 request.optJSONObject("recovery")?.optString("action") in setOf("restore","release","contact_restore"))
                 require(request.optString("generation")==generation) { "Workspace changed. Reopen before saving." }
             result.put("generation",generation)
-            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
+            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("quotationDraft") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
                 EditorLineage.capture(c,scope,setOf(menu))
             val snapshot=LocalWork.editorSnapshot(c,key)
             val stored=snapshot.value
@@ -38,7 +39,20 @@ internal object EditorStore {
             val version=stored.optLong("version",0)
             fun rowAllowed(row:JSONObject,p:EditorAccess.Policy)=p.allows(row) &&
                 (!row.has("recovery") || RecoveryAccess.allowed(c,scope,menu,row))
-            if(request.has("recovery")) {
+            if(request.has("quotationDraft")) {
+                result.put("quotationDraft",QuotationDrafts.handle(c,scope,menu,page,request.getJSONObject("quotationDraft")))
+            }else if(request.has("conditionsCommand")) {
+                val command=request.getJSONObject("conditionsCommand")
+                val operation=command.getString("key")
+                require(NativeCallUiPolicy.validConnection(operation))
+                val answer=when(command.getString("action")) {
+                    "claim" -> QuotationDrafts.claim(c,scope,menu,operation)
+                    "resolve" -> QuotationDrafts.resolve(c,scope,menu,operation,command.getString("claim"),command.getJSONObject("result"))
+                    else -> error("Unknown quotation command action")
+                }
+                if(answer.opt("acknowledged")==true)ModuleRuntime.quotationChanged(c,scope,menu,answer.getString("revisionId"))
+                result.put("conditionsCommand",answer)
+            }else if(request.has("recovery")) {
                 val recovery=request.getJSONObject("recovery")
                 when(recovery.getString("action")) {
                     "list" -> result.put("recovery",EditorRecovery.page(c,scope,menu,recovery.optString("cursor")))
@@ -97,11 +111,11 @@ internal object EditorStore {
                 val historicalContact=stored.optBoolean("contactRecovered")
                 EditorFiles.validate(c,key,rows)
                 QuotationEdits.validateChanges(c,scope,menu,prior,rows)
-                EditorRecovery.merge(prior,rows,access()::allows)
+                QuotationDrafts.merge(prior,rows,access()::allows)
                 ContactDrafts.consume(stored,rows,fromContact)
                 // Recheck after attachment validation and immediately before
                 // the transaction. A revoked or newly expired row stays saved.
-                val next=EditorRecovery.merge(prior,rows,access()::allows)
+                val next=QuotationDrafts.merge(prior,rows,access()::allows)
                 require(next.toString().length<=6*1024*1024)
                 stored.put("version",version+1).put("rows",next)
                 QuotationEdits.validateChanges(c,scope,menu,prior,rows)
@@ -113,6 +127,12 @@ internal object EditorStore {
                     }) { "This contact form changed. Reopen before creating a quotation." }
                     result.put("contactToken",ContactDrafts.token(key,stored))
                 } else LocalWork.save(c,key,stored)
+                for(i in 0 until prior.length()) {
+                    val before=prior.getJSONObject(i)
+                    if(before.optString("kind")!="sft" || before.optString("state")!="sending")continue
+                    val after=(0 until next.length()).map {next.getJSONObject(it)}.singleOrNull {it.optString("key")==before.optString("key")}
+                    if(after?.optString("state")=="done")ModuleRuntime.quotationChanged(c,scope,menu,before.getJSONObject("input").getString("id"))
+                }
                 runCatching { EditorFiles.collect(c,key,prior,next) }
                 if(runCatching { DocumentSync.hasPending(next) }.getOrDefault(false))runCatching { Edits.schedule(c) }
                 result.put("version",version+1)

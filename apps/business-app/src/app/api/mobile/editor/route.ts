@@ -13,6 +13,7 @@ import { runCrmCommand } from '../../../dashboard/crm/actions';
 import { saveConstructionPaymentDefaults } from '../../../dashboard/settings/payment-default-actions';
 import { deliverRecord } from './review';
 import { deliverSite } from './site';
+import { deliverQuotationConditions } from './conditions';
 import { z } from 'zod';
 
 const envelope = z.object({
@@ -21,6 +22,7 @@ const envelope = z.object({
     'boq',
     'quote',
     'sft',
+    'conditions',
     'cutlist',
     'defaults',
     'finance',
@@ -97,6 +99,7 @@ export async function POST(request: Request) {
     return reply({ ok: false }, 403);
   if (kind === 'site') return reply(await deliverSite(input, file));
   if (file) return reply({ ok: false }, 400);
+  if (kind === 'conditions') return deliverQuotationConditions(request, input);
   if (kind === 'record')
     return reply(await deliverRecord(input, context.organizationId));
   if (kind === 'crm') {

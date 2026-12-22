@@ -10,7 +10,7 @@ import org.json.JSONObject
  * rows instead of replacing the whole queue with the visible projection. */
 internal object EditorAccess {
     private val hash=Regex("[0-9a-f]{64}")
-    private val kinds=setOf("boq","quote","sft","bill","site","cutlist","finance","media",
+    private val kinds=setOf("boq","quote","sft","conditions","bill","site","cutlist","finance","media",
         "defaults","crm","project","record","workflow")
 
     class Policy(
@@ -88,6 +88,13 @@ internal object EditorAccess {
                     NativeCallUiPolicy.validConnection(id) && grant(QuotationWorkspaces.PREFIX+id) &&
                         QuotationEdits.allowed(module(QuotationWorkspaces.PREFIX+id),owner,id,input.optLong("version"),now,true,false)
                 } else contact() || permitted("quotations","/dashboard/quotations")
+                "conditions" -> {
+                    val id=input.optString("id")
+                    NativeCallUiPolicy.validConnection(id) && input.opt("version").let {it is Int || it is Long} &&
+                        input.optJSONObject("conditions")?.optString("kind") in setOf("terms","payments") &&
+                        grant(QuotationWorkspaces.PREFIX+id) &&
+                        QuotationEdits.allowed(module(QuotationWorkspaces.PREFIX+id),owner,id,input.optLong("version"),now,false,false)
+                }
                 "boq" -> permitted("boq","/dashboard/execution/boq")
                 "cutlist","defaults" -> permitted("cutlist","/dashboard/execution/interior") ||
                     (!bundled && hosted("/dashboard/execution/cutlist"))

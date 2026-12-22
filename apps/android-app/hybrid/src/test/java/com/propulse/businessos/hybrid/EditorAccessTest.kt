@@ -224,4 +224,26 @@ class EditorAccessTest {
         access.put("revisionStatus","issued")
         assertFalse(policy(grants=grants).allows(pending))
     }
+
+    @Test fun conditionsUseCurrentExactRevisionMembershipAndNeverTheBroadQuotationLease() {
+        val name=QuotationWorkspaces.PREFIX+lead
+        val permission=JSONObject().put("view",true).put("edit",true).put("price",false)
+            .put("share",false).put("create",false).put("discount",false)
+        val detail=grant(name).put("quotationAccess",JSONObject().put("revisionId",lead)
+            .put("quotationId","44444444-4444-4444-8444-444444444444").put("organizationId",owner.substringAfter(':'))
+            .put("revisionVersion",4).put("revisionStatus","draft").put("permissions",permission))
+        val pending=row("terms","conditions",JSONObject().put("id",lead).put("version",3)
+            .put("conditions",JSONObject().put("kind","terms").put("inclusions","Retain old version")))
+        val grants=mapOf(name to detail,"quotations" to grant("quotations",7))
+        assertTrue(policy(grants=grants).allows(pending))
+        assertFalse(policy(grants=mapOf("quotations" to grant("quotations",7))).allows(pending))
+        assertFalse(policy(start+OfflineGrant.DAY,grants).allows(pending))
+        val removed=policy(grants=grants,quotationMember={false})
+        assertFalse(removed.allows(pending))
+        assertSame(pending,QuotationDrafts.merge(JSONArray().put(pending),JSONArray(),removed::allows).getJSONObject(0))
+        val malformed=JSONObject(pending.toString()).apply {getJSONObject("input").getJSONObject("conditions").put("kind","future-action")}
+        assertFalse(policy(grants=grants).allows(malformed))
+        permission.put("edit",false)
+        assertFalse(policy(grants=grants).allows(pending))
+    }
 }

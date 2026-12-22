@@ -1,10 +1,12 @@
 'use client';
 
-import { useState, useTransition } from 'react';
+import { useId, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import type { QuotationPackage } from '@business-os/database/quotation-packages';
 import { applyIndustryQuotationPackage } from './industry-package-actions';
 import { addInteriorStudioLine } from './interior-actions';
+import { interiorDraftForm } from './quotation-draft-forms';
+import { useQuotationDraft } from './use-quotation-draft';
 
 const furniture = [
   'Wardrobe',
@@ -47,6 +49,7 @@ export function InteriorRoomBuilder({
   currency: string;
   initialPackageId?: string;
 }) {
+  const fieldId = useId();
   const router = useRouter();
   const [pending, start] = useTransition();
   const [message, setMessage] = useState('');
@@ -87,6 +90,21 @@ export function InteriorRoomBuilder({
     door: '',
     remarks: '',
   });
+  const draft = useQuotationDraft({
+    id: revisionId,
+    version,
+    section: 'interior',
+    editable: true,
+    form: { packageId, packageQuantity, entry },
+    decode: (value) => interiorDraftForm.parse(value),
+    restore: (value) => {
+      setPackageId(value.packageId);
+      setPackageQuantity(value.packageQuantity);
+      setEntry(value.entry);
+    },
+  });
+  const canEdit = draft.ready && !draft.blocked && !(draft.local && pending);
+  const feedback = draft.blocked ? draft.message : message || draft.message;
   const change = (key: keyof typeof entry, value: string) => {
     setEntry((previous) => ({ ...previous, [key]: value }));
     setMessage('');
@@ -118,6 +136,7 @@ export function InteriorRoomBuilder({
             <select
               className={inputClass}
               value={packageId}
+              disabled={!canEdit}
               onChange={(event) => {
                 setPackageId(event.target.value);
                 setPackageQuantity('1');
@@ -156,7 +175,9 @@ export function InteriorRoomBuilder({
                     : '.01'
                 }
                 disabled={
-                  !selectedPackage || selectedPackage.pricingBasis === 'fixed'
+                  !canEdit ||
+                  !selectedPackage ||
+                  selectedPackage.pricingBasis === 'fixed'
                 }
                 value={packageQuantity}
                 onChange={(event) => setPackageQuantity(event.target.value)}
@@ -179,6 +200,7 @@ export function InteriorRoomBuilder({
                   type="button"
                   className="qs-btn primary"
                   disabled={
+                    !canEdit ||
                     pending ||
                     !Number.isFinite(packageTotal) ||
                     Number(packageQuantity) <= 0
@@ -186,18 +208,29 @@ export function InteriorRoomBuilder({
                   data-studio-save={selectedPackage ? 'quote' : undefined}
                   onClick={() => {
                     setMessage('');
+                    if (!canEdit || pending) return;
                     start(async () => {
-                      const result = await applyIndustryQuotationPackage({
-                        revisionId,
-                        version,
-                        packageId,
-                        quantity: packageQuantity,
-                      });
-                      setMessage(result.message);
-                      if (result.ok) {
-                        setPackageId('');
-                        setPackageQuantity('1');
-                        router.refresh();
+                      try {
+                        const savedDraft = draft.persist();
+                        if (savedDraft) await savedDraft;
+                        const result = await applyIndustryQuotationPackage({
+                          revisionId,
+                          version,
+                          packageId,
+                          quantity: packageQuantity,
+                        });
+                        setMessage(result.message);
+                        if (result.ok) {
+                          setPackageId('');
+                          setPackageQuantity('1');
+                          router.refresh();
+                        }
+                      } catch (error) {
+                        setMessage(
+                          error instanceof Error
+                            ? error.message
+                            : 'Could not apply the quotation package. Your inputs remain here.',
+                        );
                       }
                     });
                   }}
@@ -220,22 +253,32 @@ export function InteriorRoomBuilder({
             className="qs-fields"
             onSubmit={(event) => {
               event.preventDefault();
-              if (pending) return;
+              if (!canEdit || pending) return;
               start(async () => {
-                const result = await addInteriorStudioLine({
-                  revisionId,
-                  version,
-                  ...entry,
-                });
-                setMessage(result.message);
-                if (result.ok) {
-                  setEntry((prev) => ({
-                    ...prev,
-                    length: '',
-                    width: '',
-                    remarks: '',
-                  }));
-                  router.refresh();
+                try {
+                  const savedDraft = draft.persist();
+                  if (savedDraft) await savedDraft;
+                  const result = await addInteriorStudioLine({
+                    revisionId,
+                    version,
+                    ...entry,
+                  });
+                  setMessage(result.message);
+                  if (result.ok) {
+                    setEntry((prev) => ({
+                      ...prev,
+                      length: '',
+                      width: '',
+                      remarks: '',
+                    }));
+                    router.refresh();
+                  }
+                } catch (error) {
+                  setMessage(
+                    error instanceof Error
+                      ? error.message
+                      : 'Could not add the quotation item. Your inputs remain here.',
+                  );
                 }
               });
             }}
@@ -244,14 +287,15 @@ export function InteriorRoomBuilder({
               Room / Area *
               <input
                 className={inputClass}
-                list="studio-rooms"
+                disabled={!canEdit}
+                list={fieldId + '-rooms'}
                 value={entry.room}
                 maxLength={80}
                 minLength={2}
                 required
                 onChange={(e) => change('room', e.target.value)}
               />
-              <datalist id="studio-rooms">
+              <datalist id={fieldId + '-rooms'}>
                 {roomPresets.map((name) => (
                   <option key={name} value={name} />
                 ))}
@@ -261,13 +305,14 @@ export function InteriorRoomBuilder({
               Work description *
               <input
                 className={inputClass}
-                list="studio-items"
+                disabled={!canEdit}
+                list={fieldId + '-items'}
                 value={entry.item}
                 maxLength={150}
                 required
                 onChange={(e) => change('item', e.target.value)}
               />
-              <datalist id="studio-items">
+              <datalist id={fieldId + '-items'}>
                 {furniture.map((name) => (
                   <option key={name} value={name} />
                 ))}
@@ -278,6 +323,7 @@ export function InteriorRoomBuilder({
               Length (feet) *
               <input
                 className={inputClass}
+                disabled={!canEdit}
                 type="number"
                 inputMode="decimal"
                 min=".01"
@@ -293,6 +339,7 @@ export function InteriorRoomBuilder({
               Breadth / height (feet) *
               <input
                 className={inputClass}
+                disabled={!canEdit}
                 type="number"
                 inputMode="decimal"
                 min=".01"
@@ -308,6 +355,7 @@ export function InteriorRoomBuilder({
               Selling rate (₹ / sq ft) *
               <input
                 className={inputClass}
+                disabled={!canEdit}
                 type="number"
                 inputMode="decimal"
                 min=".01"
@@ -323,6 +371,7 @@ export function InteriorRoomBuilder({
               Plywood / core
               <input
                 className={inputClass}
+                disabled={!canEdit}
                 value={entry.plywood}
                 maxLength={120}
                 onChange={(e) => change('plywood', e.target.value)}
@@ -333,6 +382,7 @@ export function InteriorRoomBuilder({
               Finish / laminate
               <input
                 className={inputClass}
+                disabled={!canEdit}
                 value={entry.finish}
                 maxLength={120}
                 onChange={(e) => change('finish', e.target.value)}
@@ -343,6 +393,7 @@ export function InteriorRoomBuilder({
               Hardware brand
               <input
                 className={inputClass}
+                disabled={!canEdit}
                 value={entry.hardware}
                 maxLength={120}
                 onChange={(e) => change('hardware', e.target.value)}
@@ -353,6 +404,7 @@ export function InteriorRoomBuilder({
               Door / shutter type
               <input
                 className={inputClass}
+                disabled={!canEdit}
                 value={entry.door}
                 maxLength={120}
                 onChange={(e) => change('door', e.target.value)}
@@ -363,6 +415,7 @@ export function InteriorRoomBuilder({
               Item specification / additional notes
               <input
                 className={inputClass}
+                disabled={!canEdit}
                 value={entry.remarks}
                 maxLength={350}
                 onChange={(e) => change('remarks', e.target.value)}
@@ -395,7 +448,7 @@ export function InteriorRoomBuilder({
               <button
                 className="qs-btn primary"
                 type="submit"
-                disabled={pending}
+                disabled={pending || !canEdit}
                 data-studio-save={!selectedPackage ? 'quote' : undefined}
               >
                 {pending ? 'Saving item…' : '＋ Add item to quotation'}
@@ -407,9 +460,9 @@ export function InteriorRoomBuilder({
       {packageId === '' && (
         <p className="qs-info-box">Select a saved package or Custom Quote.</p>
       )}
-      {message && (
+      {feedback && (
         <p role="status" className="qs-message" style={{ marginTop: 12 }}>
-          {message}
+          {feedback}
         </p>
       )}
     </section>

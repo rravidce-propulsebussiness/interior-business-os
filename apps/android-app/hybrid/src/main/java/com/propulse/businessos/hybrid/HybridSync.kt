@@ -29,7 +29,7 @@ internal object HybridSync {
 
     // A validated Wi-Fi/mobile transition may produce several callbacks.
     fun refresh(c: Context, page: Uri, agent: String, reconnect: Boolean,
-                active: () -> Boolean = { true }, done: (Boolean) -> Unit = {}) {
+                active: () -> Boolean = { true }, priority:Uri=page, done: (Boolean) -> Unit = {}) {
         val now = SystemClock.elapsedRealtime()
         if (!SavedWebsite.connected(c) || LocalWork.session(c).isEmpty() ||
             (!reconnect && now - lastStart < 45000L) || !running.compareAndSet(false, true)) {
@@ -55,7 +55,7 @@ internal object HybridSync {
                 ReplyPump.kick(app)
                 SavedWebsite.update(app, page, agent, ::current) { changed ->
                     runCatching { QuotationRuntime.refresh(app, ::current) }
-                    runCatching { ModuleRuntime.refresh(app, ::current, page) }
+                    runCatching { ModuleRuntime.refresh(app, ::current, priority) }
                     running.set(false)
                     done(changed)
                 }

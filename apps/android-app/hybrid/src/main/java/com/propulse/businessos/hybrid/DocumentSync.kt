@@ -14,6 +14,7 @@ internal object DocumentSync {
     fun ready(row:JSONObject):Boolean {
         if(row.has("recovery"))return false
         if(row.optString("state")!="pending")return false
+        if(row.optString("kind")=="conditions")return QuotationDrafts.ready(row)
         val input=row.optJSONObject("input") ?: return false
         if(row.optString("kind")!="site")return row.optString("kind") in supported && !row.has("file")
         if(!NativeCallUiPolicy.validConnection(input.optString("projectId")))return false
@@ -21,11 +22,16 @@ internal object DocumentSync {
         if(row.has("file") && op !in setOf("upload","curing","work","drawing"))return false
         return op in automatic || (op=="work" && input.optJSONObject("values")?.optString("action") in setOf("start","pause","resume","measure"))
     }
-    fun next(rows:JSONArray):JSONObject? {
+    fun next(rows:JSONArray,excluded:Set<String> = emptySet()):JSONObject? {
         val list=(0 until rows.length()).map { rows.getJSONObject(it) }
         val blocked=list.filter { it.optString("kind")=="site" && it.optString("state") in setOf("review","sending") }
             .map { it.optJSONObject("input")?.optString("projectId") }.toMutableSet()
+        val revisions=list.filter {it.optString("kind") in setOf("sft","conditions") && it.optString("state") in setOf("review","sending")}
+            .map {it.optJSONObject("input")?.optString("id")}.toSet()
         for(row in list){
+            if(row.optString("key") in excluded)continue
+            if(row.optString("kind") in setOf("sft","conditions") && row.optString("state")=="pending" &&
+                row.optJSONObject("input")?.optString("id") in revisions)continue
             if(row.optString("kind")=="site" && row.optString("state")=="pending"){
                 val project=row.optJSONObject("input")?.optString("projectId")
                 if(!blocked.add(project))continue
@@ -82,17 +88,42 @@ internal object DocumentSync {
         }.get()
         val api=NativeCallApi(c,"")
         var changed=false
+        val excluded=mutableSetOf<String>()
         try{
             repeat(20){
                 if(!active() || visible || !current() || !SavedWebsite.connected(c))return true
                 val token=UUID.randomUUID().toString()
                 var claim:JSONObject?=null
-                if(!mutate { rows->
-                    val row=next(rows)?:return@mutate false
+                var conditions:String?=null
+                val claimed=mutate { rows->
+                    val row=next(rows,excluded)?:return@mutate false
                     if(visible || !active())return@mutate false
+                    if(row.optString("kind")=="conditions") {
+                        conditions=row.getString("key")
+                        return@mutate false
+                    }
                     claim=row.put("state","sending").put("claim",token)
                     true
-                })return false
+                }
+                if(conditions!=null) {
+                    val operation=requireNotNull(conditions)
+                    val ticket=runCatching {LocalWork.io.submit<JSONObject> {QuotationDrafts.claim(c,owner,menu,operation)}.get()}.getOrNull()
+                    if(ticket==null || ticket.optBoolean("held")) {excluded.add(operation);return@repeat}
+                    val sending=ticket.getJSONObject("row")
+                    val result=if(active() && !visible && current() && SavedWebsite.connected(c))runCatching {
+                        api.uploadDocument(owner,"conditions",sending.getJSONObject("input"),null)
+                    }.getOrDefault(JSONObject()) else JSONObject()
+                    if(!current())return true
+                    val resolved=runCatching {LocalWork.io.submit<JSONObject> {
+                        QuotationDrafts.resolve(c,owner,menu,operation,ticket.getString("claim"),result)
+                    }.get()}.getOrNull()?:return true
+                    if(resolved.opt("acknowledged")==true) {
+                        changed=true
+                        ModuleRuntime.quotationChanged(c,owner,menu,resolved.getString("revisionId"))
+                    }
+                    return@repeat
+                }
+                if(!claimed)return false
                 val row=checkNotNull(claim)
                 val send=active() && current() && SavedWebsite.connected(c)
                 val result=if(send)runCatching {
@@ -110,7 +141,10 @@ internal object DocumentSync {
                     true
                 })return false
                 if(result==null)return true
-                if(result.opt("ok")==true)changed=true else return true
+                if(result.opt("ok")==true) {
+                    changed=true
+                    if(row.optString("kind")=="sft")ModuleRuntime.quotationChanged(c,owner,menu,row.getJSONObject("input").getString("id"))
+                } else return true
             }
             return true
         }finally{

@@ -20,6 +20,8 @@ import {
   recoverContact,
   readSavedSftDraft,
   saveSavedSftDraft,
+  openQuotationDraft,
+  type QuotationDraftSection,
   type ContactDraft,
   type PhoneRow,
 } from './phone-editor';
@@ -38,6 +40,12 @@ function device() {
   const reopen = vi.fn();
   const requests: Record<string, unknown>[] = [];
   const recovery = vi.fn<
+    (command: Record<string, unknown>) => Record<string, unknown>
+  >(() => ({}));
+  const quotation = vi.fn<
+    (command: Record<string, unknown>) => Record<string, unknown>
+  >(() => ({}));
+  const conditions = vi.fn<
     (command: Record<string, unknown>) => Record<string, unknown>
   >(() => ({}));
   const bridge = {
@@ -60,6 +68,8 @@ function device() {
         input.rows ||
         input.contactDraft ||
         input.part ||
+        input.conditionsCommand ||
+        ['save', 'submit', 'start'].includes(input.quotationDraft?.action) ||
         ['restore', 'release', 'contact_restore'].includes(
           input.recovery?.action,
         );
@@ -90,6 +100,18 @@ function device() {
             input.recovery.action === 'contact_inspect'
               ? { contactRecovery: value }
               : { recovery: value },
+          );
+        } catch (error) {
+          reply({ ok: false, message: (error as Error).message });
+        }
+        return;
+      }
+      if (input.quotationDraft || input.conditionsCommand) {
+        try {
+          reply(
+            input.quotationDraft
+              ? { quotationDraft: quotation(input.quotationDraft) }
+              : { conditionsCommand: conditions(input.conditionsCommand) },
           );
         } catch (error) {
           reply({ ok: false, message: (error as Error).message });
@@ -147,6 +169,8 @@ function device() {
     post,
     requests,
     recovery,
+    quotation,
+    conditions,
     reopen,
     contact: () => contact,
     contactToken,
@@ -170,6 +194,204 @@ function device() {
       disconnected = true;
     },
   };
+}
+
+// Protocol fixture only. Kotlin tests exercise authorization, transaction
+// rollback, immutable archives and the actual native state machine separately.
+function sectionDevice() {
+  const d = device();
+  type Entry = {
+    version: number;
+    values: Record<string, unknown> | null;
+    epoch: number;
+    status: string;
+    operation?: string;
+    sourceToken?: string;
+    restart?: string;
+    restartToken?: string;
+  };
+  const saved = new Map<string, Entry>();
+  const archives = new Map<
+    string,
+    Array<{
+      id: string;
+      version: number;
+      status: 'done';
+      values: Record<string, unknown>;
+    }>
+  >();
+  let rows: PhoneRow[] = [];
+  let currentVersion = 3;
+  let capability = 1;
+  let allowed = true;
+  let lost = false;
+  let loseReply = false;
+  let acknowledged = 0;
+  const token = (id: string, section: string, value: Entry) =>
+    `${id}:${section}:${value.epoch}:${currentVersion}:${capability}`;
+  const get = (id: string, section: string, version: number) => {
+    const key = id + ':' + section;
+    if (!saved.has(key))
+      saved.set(key, { version, values: null, epoch: 0, status: 'draft' });
+    return saved.get(key)!;
+  };
+  const sync = () => d.seed(rows);
+  d.quotation.mockImplementation((command) => {
+    if (!allowed) throw Error('Current quotation editing access is needed.');
+    const id = String(command.id);
+    const section = String(command.section);
+    const version = Number(command.version);
+    const entry = get(id, section, version);
+    const response = () => ({
+      supported: true,
+      token: token(id, section, entry),
+      version: entry.version,
+      currentVersion,
+      values: entry.values,
+      status: entry.status,
+      conflict: version !== currentVersion || entry.version !== version || lost,
+      message:
+        entry.status === 'draft'
+          ? ''
+          : 'This section is retained for review or awaits confirmation.',
+    });
+    if (command.action === 'read') return response();
+    if (command.action === 'history')
+      return {
+        ...response(),
+        history: { items: archives.get(section) ?? [], next: null },
+      };
+    if (
+      command.action === 'submit' &&
+      entry.operation === command.submission &&
+      entry.sourceToken === command.token
+    )
+      return response();
+    if (
+      command.action === 'start' &&
+      entry.restart === command.restart &&
+      entry.restartToken === command.token
+    )
+      return response();
+    if (
+      command.token !== token(id, section, entry) ||
+      version !== currentVersion ||
+      lost
+    )
+      throw Error('The reviewed section changed.');
+    if (command.action === 'start') {
+      if (entry.status !== 'done')
+        throw Error('Only an acknowledged section can start a new draft.');
+      const history = archives.get(section) ?? [];
+      history.push({
+        id: 'archive-' + history.length,
+        version: entry.version,
+        status: 'done',
+        values: structuredClone(entry.values!),
+      });
+      archives.set(section, history);
+      entry.version = version;
+      entry.status = 'draft';
+      delete entry.operation;
+      entry.restart = String(command.restart);
+      entry.restartToken = String(command.token);
+    } else if (entry.status !== 'draft')
+      throw Error('This section awaits confirmation.');
+    if (command.action === 'save' || command.action === 'start') {
+      entry.values = structuredClone(command.values as Record<string, unknown>);
+      entry.epoch++;
+    } else if (command.action === 'submit') {
+      if (!entry.values || !['terms', 'payments'].includes(section))
+        throw Error('Keep these unfinished inputs.');
+      entry.status = 'pending';
+      entry.operation = String(command.submission);
+      entry.sourceToken = String(command.token);
+      entry.epoch++;
+      rows.push({
+        key: entry.operation,
+        kind: 'conditions',
+        state: 'pending',
+        label: section,
+        input: {
+          id,
+          version,
+          conditions: structuredClone(entry.values.conditions),
+        },
+      });
+      sync();
+      if (loseReply) {
+        loseReply = false;
+        throw Error('Submission acknowledgement interrupted.');
+      }
+    }
+    return response();
+  });
+  d.conditions.mockImplementation((command) => {
+    const row = rows.find((item) => item.key === command.key)!;
+    const payload = row.input.conditions as { kind: string };
+    const entry = get(
+      String(row.input.id),
+      payload.kind,
+      Number(row.input.version),
+    );
+    const claim = 'claim-' + row.key;
+    if (command.action === 'claim') {
+      if (row.state !== 'pending') throw Error('Not pending');
+      if (
+        Number(row.input.version) !== currentVersion ||
+        acknowledged > Number(row.input.version)
+      ) {
+        row.state = 'review';
+        entry.status = 'review';
+        sync();
+        return { held: true };
+      }
+      row.state = 'sending';
+      entry.status = 'sending';
+      sync();
+      return { row: structuredClone(row), claim };
+    }
+    if (command.claim !== claim || row.state !== 'sending')
+      throw Error('Claim changed');
+    const result = command.result as {
+      ok?: boolean;
+      id?: string;
+      version?: number;
+    };
+    const ok =
+      result.ok === true &&
+      result.id === row.input.id &&
+      result.version === Number(row.input.version) + 1;
+    row.state = ok ? 'done' : 'review';
+    entry.status = row.state;
+    if (ok) acknowledged = result.version!;
+    sync();
+    return { resolved: true, acknowledged: ok, revisionId: row.input.id };
+  });
+  return {
+    ...d,
+    entries: saved,
+    archives,
+    freshVersion: (version: number) => {
+      currentVersion = version;
+    },
+    revoke: () => {
+      allowed = false;
+    },
+    loseCapability: () => {
+      capability++;
+      lost = true;
+    },
+    loseSubmissionReply: () => {
+      loseReply = true;
+    },
+    entry: (id: string, section: QuotationDraftSection) =>
+      get(id, section, currentVersion),
+  };
+}
+
+function sectionValues(section: 'terms' | 'payments', text: string) {
+  return { form: { text }, conditions: { kind: section, note: text } };
 }
 function contactDraft(notes = 'Contact notes'): ContactDraft {
   return {
@@ -805,5 +1027,236 @@ describe('encrypted Android editor queue', () => {
       'draft',
       'draft',
     ]);
+  });
+});
+
+describe('independent saved quotation sections', () => {
+  const id = '00000000-0000-4000-8000-000000000009';
+
+  it('serializes interleaved section saves without queuing either unfinished form', async () => {
+    const d = sectionDevice();
+    const terms = await openQuotationDraft(id, 3, 'terms');
+    const payments = await openQuotationDraft(id, 3, 'payments');
+    await Promise.all([
+      terms.save(sectionValues('terms', 'Warranty draft')),
+      payments.save(sectionValues('payments', 'Advance draft')),
+      terms.save(sectionValues('terms', 'Newer warranty draft')),
+    ]);
+    expect(terms.view.values).toEqual(
+      sectionValues('terms', 'Newer warranty draft'),
+    );
+    expect(payments.view.values).toEqual(
+      sectionValues('payments', 'Advance draft'),
+    );
+    expect(d.entry(id, 'payments').values).toEqual(
+      sectionValues('payments', 'Advance draft'),
+    );
+    expect(await phoneRows()).toEqual([]);
+    d.online();
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+  });
+
+  it('never adopts another mounted form token from an inspection or generic read', async () => {
+    const d = sectionDevice();
+    const older = await openQuotationDraft(id, 3, 'terms');
+    const newer = await openQuotationDraft(id, 3, 'terms');
+    await newer.save(sectionValues('terms', 'Kept newer text'));
+    await phoneRows();
+    await older.history();
+    await expect(
+      older.save(sectionValues('terms', 'Late old form')),
+    ).rejects.toThrow('reviewed section changed');
+    await expect(older.submit()).rejects.toThrow('reviewed section changed');
+    expect(d.entry(id, 'terms').values).toEqual(
+      sectionValues('terms', 'Kept newer text'),
+    );
+    expect(await phoneRows()).toEqual([]);
+  });
+
+  it('preserves prior text on version, capability, owner and generation changes', async () => {
+    const d = sectionDevice();
+    const terms = await openQuotationDraft(id, 3, 'terms');
+    await terms.save(sectionValues('terms', 'Original version'));
+    d.freshVersion(4);
+    const current = await openQuotationDraft(id, 4, 'terms');
+    expect(current.view.conflict).toBe(true);
+    expect(current.view.values).toEqual(
+      sectionValues('terms', 'Original version'),
+    );
+    await expect(
+      current.save(sectionValues('terms', 'Implicit rebase')),
+    ).rejects.toThrow();
+    await expect(
+      current.startCurrent(sectionValues('terms', 'Discard unsent')),
+    ).rejects.toThrow('acknowledged copy');
+    d.freshVersion(3);
+    d.loseCapability();
+    await expect(
+      terms.save(sectionValues('terms', 'Lost discount access')),
+    ).rejects.toThrow();
+    expect(d.entry(id, 'terms').values).toEqual(
+      sectionValues('terms', 'Original version'),
+    );
+    vi.stubGlobal('document', {
+      querySelector: () => ({ dataset: { editorOwner: 'other-account' } }),
+    });
+    await expect(
+      terms.save(sectionValues('terms', 'Other owner')),
+    ).rejects.toThrow('account changed');
+    expect(d.post).not.toHaveBeenCalled();
+  });
+
+  it('rejects changed generations and missing native capability without a generic fallback', async () => {
+    const d = sectionDevice();
+    const terms = await openQuotationDraft(id, 3, 'terms');
+    await terms.save(sectionValues('terms', 'Retain this generation'));
+    d.changeBeforeWrite();
+    await expect(
+      terms.save(sectionValues('terms', 'Unconfirmed generation')),
+    ).rejects.toThrow('Workspace changed');
+    expect(d.entry(id, 'terms').values).toEqual(
+      sectionValues('terms', 'Retain this generation'),
+    );
+    const legacy = device();
+    await expect(openQuotationDraft(id, 3, 'terms')).rejects.toThrow(
+      'Update the Android app',
+    );
+    expect(legacy.requests.some((request) => request.rows)).toBe(false);
+    expect(legacy.post).not.toHaveBeenCalled();
+  });
+
+  it('uses one stable submission identity on a lost acknowledgement while preserving a second section', async () => {
+    const d = sectionDevice();
+    const terms = await openQuotationDraft(id, 3, 'terms');
+    const payments = await openQuotationDraft(id, 3, 'payments');
+    await terms.save(sectionValues('terms', 'Agreed terms'));
+    await payments.save(sectionValues('payments', 'Unsubmitted payment plan'));
+    d.loseSubmissionReply();
+    await expect(terms.submit()).rejects.toThrow('acknowledgement interrupted');
+    await terms.submit();
+    const submitted = d.quotation.mock.calls
+      .map(([request]) => request)
+      .filter((request) => request.action === 'submit');
+    expect(submitted).toHaveLength(2);
+    expect(submitted[0]!.submission).toBe(submitted[1]!.submission);
+    expect(await phoneRows()).toHaveLength(1);
+    expect(terms.view.status).toBe('pending');
+    expect(d.entry(id, 'terms').values).toEqual(
+      sectionValues('terms', 'Agreed terms'),
+    );
+    expect(d.entry(id, 'payments').values).toEqual(
+      sectionValues('payments', 'Unsubmitted payment plan'),
+    );
+    await expect(
+      terms.startCurrent(sectionValues('terms', 'Overwrite pending')),
+    ).rejects.toThrow();
+    await payments.submit();
+    const rows = await phoneRows();
+    expect(rows).toHaveLength(2);
+    expect(new Set(rows.map((row) => row.key)).size).toBe(2);
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+
+  it('uses dedicated claims and keeps uncertain delivery in review without another POST', async () => {
+    const d = sectionDevice();
+    const terms = await openQuotationDraft(id, 3, 'terms');
+    await terms.save(sectionValues('terms', 'Original server-bound values'));
+    await terms.submit();
+    d.post.mockImplementation(async () => {
+      throw Error('Connection ended after send');
+    });
+    d.online();
+    await syncEditors();
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect(d.conditions.mock.calls.map(([request]) => request.action)).toEqual([
+      'claim',
+      'resolve',
+    ]);
+    expect((await phoneRows())[0]?.state).toBe('review');
+    expect(d.entry(id, 'terms').values).toEqual(
+      sectionValues('terms', 'Original server-bound values'),
+    );
+    expect(d.requests.some((request) => request.rows)).toBe(false);
+  });
+
+  it('archives acknowledged inputs before an explicit new current-version form and keeps the other section', async () => {
+    const d = sectionDevice();
+    const terms = await openQuotationDraft(id, 3, 'terms');
+    const payments = await openQuotationDraft(id, 3, 'payments');
+    await terms.save(sectionValues('terms', 'First submitted terms'));
+    await payments.save(sectionValues('payments', 'Keep unfinished payments'));
+    await terms.submit();
+    d.post.mockImplementation(async (_path, request) => {
+      const body = JSON.parse(String(request.body));
+      return Response.json({
+        ok: true,
+        id: body.input.id,
+        version: body.input.version + 1,
+      });
+    });
+    d.online();
+    await syncEditors();
+    expect((await phoneRows())[0]?.state).toBe('done');
+    expect(d.entry(id, 'terms').version).toBe(3);
+    d.freshVersion(4);
+    const reopened = await openQuotationDraft(id, 4, 'terms');
+    expect(reopened.view).toMatchObject({
+      status: 'done',
+      conflict: true,
+      version: 3,
+      currentVersion: 4,
+    });
+    await reopened.startCurrent(
+      sectionValues('terms', 'Fresh server initial terms'),
+    );
+    expect(reopened.view).toMatchObject({
+      status: 'draft',
+      conflict: false,
+      version: 4,
+    });
+    const history = await reopened.history();
+    expect(history.items[0]?.values).toEqual(
+      sectionValues('terms', 'First submitted terms'),
+    );
+    expect(d.entry(id, 'payments').values).toEqual(
+      sectionValues('payments', 'Keep unfinished payments'),
+    );
+    await reopened.save(sectionValues('terms', 'Second explicit edit'));
+    await reopened.submit();
+    expect((await phoneRows()).map((row) => row.input.version)).toEqual([3, 4]);
+    expect(d.post).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps custom and interior inputs durable without enabling unavailable submissions', async () => {
+    const d = sectionDevice();
+    const custom = await openQuotationDraft(id, 3, 'custom-pricing');
+    const interior = await openQuotationDraft(id, 3, 'interior');
+    await custom.save({
+      form: { area: '1200', chosen: { cement: 'saved-brand' } },
+    });
+    await interior.save({
+      form: { entry: { room: 'Kitchen', rate: '200' }, packageId: 'custom' },
+    });
+    await expect(custom.submit()).rejects.toThrow(
+      'unfinished inputs remain saved',
+    );
+    await expect(interior.submit()).rejects.toThrow(
+      'unfinished inputs remain saved',
+    );
+    expect(
+      (await openQuotationDraft(id, 3, 'custom-pricing')).view.values,
+    ).toEqual(custom.view.values);
+    expect((await openQuotationDraft(id, 3, 'interior')).view.values).toEqual(
+      interior.view.values,
+    );
+    d.revoke();
+    await expect(
+      interior.save({ form: { entry: { room: 'Overwrite' } } }),
+    ).rejects.toThrow('editing access');
+    expect(await phoneRows()).toEqual([]);
+    expect(d.post).not.toHaveBeenCalled();
   });
 });

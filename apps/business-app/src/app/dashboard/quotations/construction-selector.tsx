@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import type { ConstructionRate } from '@business-os/database/construction-rates';
 import type { ConstructionPackage } from '@business-os/database/construction-packages';
 import { PremiumSftBuilder } from './premium-sft-builder';
+import { customPricingDraftForm } from './quotation-draft-forms';
+import { useQuotationDraft } from './use-quotation-draft';
 import {
   initialConstructionPackageSelection,
   SAVED_PACKAGE_OPTION,
@@ -32,6 +34,7 @@ function CustomizedQuote({
   quoteNumber,
   canSharePdf,
   initialQuote,
+  recoverSavedDraft,
 }: {
   rates: ConstructionRate[];
   revisionId: string;
@@ -39,6 +42,7 @@ function CustomizedQuote({
   quoteNumber: string;
   canSharePdf: boolean;
   initialQuote: CustomBrandQuote | null;
+  recoverSavedDraft: boolean;
 }) {
   const areaId = useId();
   const router = useRouter();
@@ -63,6 +67,23 @@ function CustomizedQuote({
     rate: string;
     total: string;
   } | null>(null);
+  const draft = useQuotationDraft({
+    id: revisionId,
+    version,
+    section: 'custom-pricing',
+    enabled: recoverSavedDraft,
+    editable: true,
+    form: { area, chosen },
+    decode: (value) => customPricingDraftForm.parse(value),
+    restore: (value) => {
+      setArea(value.area);
+      setChosen(value.chosen);
+      setDirty(true);
+      setVerified(null);
+    },
+  });
+  const canEdit = draft.ready && !draft.blocked && !(draft.local && pending);
+  const feedback = draft.blocked ? draft.message : message || draft.message;
   const active = rates.filter(
     (r) => r.status === 'active' && Number(r.ratePerSqft) >= 0,
   );
@@ -92,10 +113,12 @@ function CustomizedQuote({
   };
 
   function submit(save: boolean) {
-    if (!eligible || pending) return;
+    if (!canEdit || !eligible || pending) return;
     setMessage('');
     start(async () => {
       try {
+        const savedDraft = draft.persist();
+        if (savedDraft) await savedDraft;
         if (!save) {
           const result = await previewConstructionPackage(revisionId, {
             ids,
@@ -123,8 +146,12 @@ function CustomizedQuote({
             router.refresh();
           }
         }
-      } catch {
-        setMessage('The quotation could not be updated. Reload and try again.');
+      } catch (error) {
+        setMessage(
+          error instanceof Error
+            ? error.message
+            : 'The quotation could not be updated. Reload and try again.',
+        );
       }
     });
   }
@@ -145,6 +172,7 @@ function CustomizedQuote({
             max="1000000"
             step=".01"
             value={area}
+            disabled={!canEdit}
             placeholder="e.g. 3200"
             onChange={(event) => {
               setArea(event.target.value);
@@ -180,6 +208,7 @@ function CustomizedQuote({
                   <select
                     className={field}
                     value={chosen[category] ?? ''}
+                    disabled={!canEdit}
                     onChange={(event) => {
                       setChosen((current) => ({
                         ...current,
@@ -238,7 +267,7 @@ function CustomizedQuote({
         <div className="qs-custom-actions">
           <button
             type="button"
-            disabled={!eligible || pending}
+            disabled={!eligible || pending || !canEdit}
             onClick={() => submit(false)}
             className="qs-custom-verify"
           >
@@ -247,7 +276,7 @@ function CustomizedQuote({
           <button
             data-studio-save="quote"
             type="button"
-            disabled={!eligible || pending}
+            disabled={!eligible || pending || !canEdit}
             onClick={() => submit(true)}
             className="qs-custom-save"
           >
@@ -261,9 +290,9 @@ function CustomizedQuote({
           {money(Number(verified.total))}.
         </p>
       )}
-      {message && (
+      {feedback && (
         <p className="qs-custom-message" role="status">
-          {message}
+          {feedback}
         </p>
       )}
       <section className="qs-work-card qs-work-preview-card">
@@ -338,7 +367,7 @@ export function ConstructionSelector({
     void readSavedSftDraft(revisionId, version)
       .then((input) => {
         if (!live) return;
-        if (input && !choiceTouched.current) {
+        if (input && !choiceTouched.current && initialMode !== 'custom') {
           const packageId =
             typeof input.packageId === 'string' ? input.packageId : '';
           const active = packages.find(
@@ -371,7 +400,14 @@ export function ConstructionSelector({
     return () => {
       live = false;
     };
-  }, [recoverSavedDraft, revisionId, version, packages, initialSchedule]);
+  }, [
+    recoverSavedDraft,
+    revisionId,
+    version,
+    packages,
+    initialSchedule,
+    initialMode,
+  ]);
   const chosen = activePackages.find((pkg) => pkg.id === selected);
   const savedPackageUnavailable = Boolean(
     initialSchedule &&
@@ -454,6 +490,7 @@ export function ConstructionSelector({
             quoteNumber={quoteNumber || 'Quotation'}
             canSharePdf={canSharePdf}
             initialQuote={initialCustomQuote ?? null}
+            recoverSavedDraft={recoverSavedDraft}
           />
         </section>
       ) : chosen || editingSavedPackage ? (

@@ -339,6 +339,36 @@ const data = Object.fromEntries(
     },
   ]),
 );
+const customerId = '10000000-0000-4000-8000-000000000009';
+const filteredProjects = {
+  ...data[base + '/projects'],
+  props: {
+    projects: [
+      {
+        id: '10000000-0000-4000-8000-000000000010',
+        name: 'Fixture customer project',
+        code: 'FIXTURE-DELIVERY',
+        status: 'active',
+        projectType: 'Villa',
+        address: 'Synthetic site',
+        createdAt: '2026-12-01T00:00:00Z',
+        client: 'Fixture customer account',
+        industry: 'Construction',
+        progress: 20,
+        customerId,
+      },
+    ],
+    customers: [],
+    quotesByCustomer: {},
+    clientId: customerId,
+    clientName: 'Fixture customer account',
+  },
+};
+for (const path of [
+  '/projects?customer=' + customerId,
+  '/customers/' + customerId + '/activity',
+])
+  data[base + path] = filteredProjects;
 try {
   for (const offline of [false, true]) {
     const context = await browser.newContext({
@@ -453,6 +483,41 @@ try {
         assert.equal(
           await page.getByRole('button', { name: 'Request purchase' }).count(),
           0,
+        );
+      }
+      if (name === 'projects') {
+        const openProjectRoute = async (href) => {
+          await page.evaluate((href) => {
+            const link = document.createElement('a');
+            link.href = href;
+            document.body.append(link);
+            link.click();
+            link.remove();
+          }, href);
+          await page.waitForURL(href);
+          await page
+            .locator('.pv2-list-page:visible')
+            .getByRole('heading', {
+              name: 'Fixture customer account · Projects',
+              exact: true,
+            })
+            .waitFor();
+        };
+        await openProjectRoute(base + '/projects?customer=' + customerId);
+        const expected = await page
+          .locator('.pv2-list-page:visible')
+          .innerText();
+        await openProjectRoute(base + '/customers/' + customerId + '/activity');
+        assert.equal(
+          await page.locator('.pv2-list-page:visible').innerText(),
+          expected,
+        );
+        assert.equal(
+          await page
+            .locator('.pv2-list-page:visible')
+            .getByText('Fixture customer project', { exact: true })
+            .count(),
+          1,
         );
       }
       if (name === 'settings')

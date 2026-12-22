@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { quotationDraftFixture } from './quotation-draft-fixture.mjs';
+import { checkQuotationDrafts } from './check-quotation-drafts.mjs';
 import {
   savedConstructionId,
-  savedInteriorId,
   savedIssuedId,
   savedPackageId,
   savedStudios,
@@ -39,6 +40,12 @@ export async function checkQuotationStudio({ context, offline, dir, shell }) {
     shell,
   };
   const store = { rows: [], version: 0, writes: [], reads: 0 };
+  const sections = quotationDraftFixture({
+    store,
+    entries,
+    address: url,
+    generation,
+  });
   const commands = [];
   const errors = [];
   const mutations = [];
@@ -53,6 +60,18 @@ export async function checkQuotationStudio({ context, offline, dir, shell }) {
     page.on('pageerror', (error) => errors.push(error.message));
     await page.exposeFunction('savedStudioStore', (request) => {
       assert.equal(request.owner, owner);
+      const sectionReply = request.quotationDraft
+        ? sections.handle(request)
+        : null;
+      if (sectionReply) {
+        return {
+          id: request.id,
+          rows: structuredClone(store.rows),
+          version: store.version,
+          generation,
+          ...sectionReply,
+        };
+      }
       if ('rows' in request) {
         assert.equal(request.generation, generation);
         assert.equal(request.version, store.version);
@@ -63,7 +82,8 @@ export async function checkQuotationStudio({ context, offline, dir, shell }) {
         assert.equal(
           'part' in request ||
             'contactDraft' in request ||
-            'recovery' in request,
+            'recovery' in request ||
+            'conditionsCommand' in request,
           false,
         );
         store.reads++;
@@ -247,18 +267,22 @@ export async function checkQuotationStudio({ context, offline, dir, shell }) {
   assert.equal(store.rows[0].input.version, 7);
   assert.equal(store.rows[0].input.input.rows[0].widthFeet, '31');
   const pendingCopy = structuredClone(store.rows);
-  await page.evaluate((address) => {
-    const entry = window.savedStudioEntries[address];
-    entry.version = 'a'.repeat(64);
-    entry.props.revisionVersion = 8;
-    entry.props.conditions.version = 8;
-    entry.props.existingSft.rows[0].lengthFeet = '22';
-    window.dispatchEvent(
-      new CustomEvent('business-workspace-resume', {
-        detail: { version: entry.version },
-      }),
-    );
-  }, url(savedConstructionId));
+  const changedConstruction = entries[url(savedConstructionId)];
+  changedConstruction.version = 'a'.repeat(64);
+  changedConstruction.props.revisionVersion = 8;
+  changedConstruction.props.conditions.version = 8;
+  changedConstruction.props.existingSft.rows[0].lengthFeet = '22';
+  await page.evaluate(
+    ({ address, entry }) => {
+      window.savedStudioEntries[address] = entry;
+      window.dispatchEvent(
+        new CustomEvent('business-workspace-resume', {
+          detail: { version: entry.version },
+        }),
+      );
+    },
+    { address: url(savedConstructionId), entry: changedConstruction },
+  );
   await page.waitForFunction(
     () =>
       document.querySelector('[aria-label="Ground Floor lengthFeet"]')
@@ -269,77 +293,17 @@ export async function checkQuotationStudio({ context, offline, dir, shell }) {
     .fill('26');
   await page.waitForTimeout(350);
   assert.deepEqual(store.rows, pendingCopy);
-  // Terms and payments retain the exact revision version in the existing command payload.
-  await active
-    .getByRole('button', { name: 'Terms & Inclusions', exact: true })
-    .click();
-  const terms = active.getByRole('region', {
-    name: 'Quotation terms and inclusions',
-    exact: true,
+  page = await checkQuotationDrafts({
+    page,
+    open,
+    navigate,
+    entries,
+    url,
+    store,
+    sections,
+    commands,
   });
-  await terms.getByLabel(/Quotation validity/).fill('2027-02-01');
-  await terms
-    .getByRole('textbox', { name: /^Inclusions/ })
-    .fill('Unsubmitted construction inclusions');
-  await navigate(page, url(savedInteriorId) + '?step=files');
-  const interiorTerms = active.getByRole('region', {
-    name: 'Quotation terms and inclusions',
-    exact: true,
-  });
-  await interiorTerms.getByLabel(/Quotation validity/).fill('2027-02-02');
-  await page.goBack();
-  await page.waitForURL(url(savedConstructionId));
-  assert.equal(
-    await terms.getByLabel(/Quotation validity/).inputValue(),
-    '2027-02-01',
-  );
-  assert.equal(
-    await terms.getByRole('textbox', { name: /^Inclusions/ }).inputValue(),
-    'Unsubmitted construction inclusions',
-  );
-  await navigate(page, url(savedInteriorId) + '?step=files');
-  await interiorTerms.locator('[data-studio-save="files"]').click();
-  await interiorTerms
-    .getByText('Saved on phone. Pending sync and server approval.', {
-      exact: true,
-    })
-    .waitFor();
-  assert.equal(commands[0].kind, 'cmd_quote');
-  assert.equal(commands[0].record, savedInteriorId);
-  assert.equal(JSON.parse(commands[0].patch.payload).version, 7);
-  assert.equal(
-    JSON.parse(commands[0].patch.payload).conditions.validUntil,
-    '2027-02-02',
-  );
-  await active
-    .getByRole('button', { name: 'Payments & Work', exact: true })
-    .click();
-  await active
-    .getByRole('heading', {
-      name: 'Interior workflow · Payments & Work',
-      exact: true,
-    })
-    .waitFor();
-  await active
-    .getByRole('spinbutton', {
-      name: 'Payment amount for Fixture agreement building Fixture advance',
-      exact: true,
-    })
-    .fill('60000');
-  await active
-    .getByRole('button', { name: 'Save payment schedule', exact: true })
-    .click();
-  await active
-    .getByText('Saved on phone. Pending sync and server approval.', {
-      exact: true,
-    })
-    .waitFor();
-  assert.equal(commands[1].record, savedInteriorId);
-  assert.equal(JSON.parse(commands[1].patch.payload).version, 7);
-  assert.equal(
-    JSON.parse(commands[1].patch.payload).conditions.kind,
-    'payments',
-  );
+  active = page.locator('main.qs-main:visible');
   await active.getByRole('button', { name: 'Scope', exact: true }).click();
   await active
     .getByRole('heading', { name: 'Saved quotation items', exact: true })
@@ -377,13 +341,13 @@ export async function checkQuotationStudio({ context, offline, dir, shell }) {
     .getByRole('alert')
     .getByText('Open the connected workspace for this action.', { exact: true })
     .waitFor();
-  assert.equal(commands.length, 2);
+  assert.equal(commands.length, 0);
   assert.deepEqual(mutations, []);
   assert.deepEqual(errors, []);
-  assert.equal(documents, 2);
+  assert.equal(documents, 5);
   console.log(
     offline ? 'offline' : 'online',
-    'saved quotation shared studio, exact-version unfinished SFT restart, terms/payments, protected revision, and sandboxed local preview with two deliberate documents',
+    'saved quotation studio: SFT restart, independent section drafts, explicit conditions submissions, custom/interior restart, stale Activity hold, archived current restart, protected revision, and sandboxed preview with five deliberate documents',
   );
   await page.close();
 }

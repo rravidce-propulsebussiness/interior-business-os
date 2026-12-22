@@ -141,7 +141,11 @@ try {
                 response.recovery = { items: [], next: null };
               else if (recovery.action === 'contact_list')
                 response.recovery = {
-                  items: copies.map(({ draft, ...item }) => item),
+                  items: copies.map((copy) => {
+                    const item = { ...copy };
+                    delete item.draft;
+                    return item;
+                  }),
                   next: null,
                 };
               else if (recovery.action === 'contact_inspect') {

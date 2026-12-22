@@ -1318,3 +1318,29 @@ describe('saved studio shared view boundary', () => {
     expect(data).toContain("import 'server-only'");
   });
 });
+
+describe('durable quotation section submission boundary', () => {
+  it('uses the dedicated section session while preserving connected conditions endpoints', () => {
+    for (const name of [
+      'quotation-terms-editor.tsx',
+      'payment-schedule-editor.tsx',
+      'construction-program-editor.tsx',
+    ]) {
+      const source = file('./' + name);
+      expect(source).toContain('useQuotationDraft(');
+      expect(source).toContain('draft.submit()');
+      expect(source).toContain('/conditions');
+      expect(source).toContain("method: 'POST'");
+      expect(source).not.toContain('queueOnPhone');
+    }
+    expect(file('./quotation-terms-editor.tsx')).toContain("section: 'terms'");
+    expect(file('./payment-schedule-editor.tsx')).toContain(
+      "section: 'payments'",
+    );
+    expect(file('./construction-program-editor.tsx')).toContain(
+      "section: 'payments'",
+    );
+    expect(file('./construction-selector.tsx')).toContain('draft.persist()');
+    expect(file('./interior-room-builder.tsx')).toContain('draft.persist()');
+  });
+});

@@ -11,7 +11,13 @@ import {
 import { ConstructionSelector } from './construction-selector';
 import type { ConstructionRate } from '@business-os/database/construction-rates';
 import type { ConstructionPackage } from '@business-os/database/construction-packages';
-import { useState, useTransition, useEffect, useRef } from 'react';
+import {
+  useState,
+  useTransition,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+} from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createStudioQuotation } from './studio-actions';
@@ -128,7 +134,7 @@ export function QuotationStudioStart({
   const persistContact = useRef<
     (mode?: 'normal' | 'flush' | 'submit') => Promise<void>
   >(async () => {});
-  useEffect(() => {
+  useLayoutEffect(() => {
     persistContact.current = async (mode = 'normal') => {
       if (
         !onContactEdit ||
