@@ -2492,13 +2492,22 @@ export async function syncEditors() {
 }
 
 // Issuing a tax invoice is a separate, explicit online operation.
+export function billRevision(row: PhoneRow) {
+  const version = row.input.billVersion;
+  return typeof version === 'string' && version
+    ? version
+    : JSON.stringify([row.input, row.file]);
+}
+
 export async function storeBill(
   key: string,
   kind: 'sales_invoice' | 'purchase_bill',
   fields: Record<string, string>,
   state: Input,
   file?: File,
+  expected?: string | null,
 ) {
+  const billVersion = crypto.randomUUID();
   const blobKey = crypto.randomUUID();
   await access(
     (rows) => {
@@ -2520,9 +2529,18 @@ export async function storeBill(
           (kind === 'sales_invoice' ? 'Sales invoice' : 'Supplier bill') +
           ' · ' +
           (fields.partyName || fields.date || 'Draft'),
-        input: { kind, fields, state },
+        input: { kind, fields, state, billVersion },
       };
       const old = rows.find((r) => r.key === key);
+      if (
+        expected !== undefined &&
+        expected !== (old ? billRevision(old) : null)
+      )
+        throw Error(
+          'This bill changed or was discarded. Reopen saved changes before saving.',
+        );
+      if (old?.recovery)
+        throw Error('Review recovered work before continuing.');
       if (!old) rows.push(row);
       else if (
         old.kind === 'bill' &&
@@ -2535,6 +2553,7 @@ export async function storeBill(
     },
     file ? { key: blobKey, blob: file } : undefined,
   );
+  return billVersion;
 }
 
 async function deliverAttachment(account: string, row: PhoneRow, file: File) {

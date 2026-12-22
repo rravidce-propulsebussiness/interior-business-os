@@ -9,6 +9,7 @@ import {
   phoneRows,
   storeBoq,
   storeBill,
+  billRevision,
   storeQuote,
   storeEstimate,
   syncEditors,
@@ -1211,6 +1212,52 @@ describe('encrypted Android editor queue', () => {
     expect(d.post).not.toHaveBeenCalled();
   });
 
+  it('rejects stale supplier edits without replacing the newer attachment', async () => {
+    device();
+    const save = (name: string, expected: string | null) =>
+      storeBill(
+        'a',
+        'purchase_bill',
+        { partyName: name },
+        {},
+        new File([name], name + '.pdf'),
+        expected,
+      );
+    const first = await save('one', null);
+    const second = await save('two', first);
+    await expect(save('stale', first)).rejects.toThrow('changed');
+    const row = (await phoneRows())[0]!;
+    expect(billRevision(row)).toBe(second);
+    expect(await (await readAttachment(row)).text()).toBe('two');
+    await removeReviewed('a');
+    await expect(save('discarded', second)).rejects.toThrow('discarded');
+    expect(await phoneRows()).toHaveLength(0);
+  });
+  it('upgrades legacy invoice drafts and rejects a second editor holding the original', async () => {
+    const d = device();
+    const row: PhoneRow = {
+      key: 'legacy',
+      kind: 'bill',
+      state: 'draft',
+      label: 'Invoice',
+      input: { kind: 'sales_invoice', fields: {}, state: { lines: [1] } },
+    };
+    d.seed([row]);
+    const initial = billRevision(row);
+    const save = () =>
+      storeBill(
+        'legacy',
+        'sales_invoice',
+        {},
+        { lines: [2] },
+        undefined,
+        initial,
+      );
+    const version = await save();
+    expect(version).not.toBe(initial);
+    await expect(save()).rejects.toThrow('changed');
+    expect(billRevision((await phoneRows())[0]!)).toBe(version);
+  });
   it('keeps edited invoice drafts local when Sync turns on', async () => {
     const d = device();
     await storeBill(

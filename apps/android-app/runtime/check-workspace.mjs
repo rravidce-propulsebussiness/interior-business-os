@@ -701,6 +701,18 @@ try {
           ),
           [[kind, 'draft']],
         );
+        await page.evaluate(() => {
+          window.testBills[0].input.billVersion = crypto.randomUUID();
+          window.testBills[0].input.fields.notes = 'Newer copy';
+        });
+        await notes.fill('Older unsaved edit');
+        await save.click();
+        await billing.getByText(/This bill changed or was discarded/).waitFor();
+        assert.equal(await notes.inputValue(), 'Older unsaved edit');
+        assert.equal(
+          await page.evaluate(() => window.testBills[0].input.fields.notes),
+          'Newer copy',
+        );
         await page.goBack();
         await page.waitForURL(base + path);
         await page.evaluate(() => {

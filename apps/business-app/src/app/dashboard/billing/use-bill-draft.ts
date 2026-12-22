@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   hasPhone,
+  billRevision,
   phoneOffline,
   phoneRows,
   storeBill,
@@ -26,6 +27,7 @@ export function useBillDraft<T extends Record<string, unknown>>(
   bundledDraft?: string,
 ) {
   const key = useRef('');
+  const revision = useRef<string | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const apply = useRef(restore);
   const bundled = bundledDraft !== undefined;
@@ -77,6 +79,7 @@ export function useBillDraft<T extends Record<string, unknown>>(
             )
               el.value = values[name];
           }
+          revision.current = billRevision(row);
           key.current = id;
           setBlocked(false);
           setMessage(
@@ -140,8 +143,10 @@ export function useBillDraft<T extends Record<string, unknown>>(
       values,
       state,
       file instanceof File && file.size ? file : undefined,
+      revision.current,
     )
-      .then(() => {
+      .then((nextVersion) => {
+        revision.current = nextVersion;
         const text =
           'Draft saved on this phone. Review in Finance before issuing or posting online.';
         setMessage(text);
@@ -154,11 +159,15 @@ export function useBillDraft<T extends Record<string, unknown>>(
           );
         } else if (!bundled) window.alert(text);
       })
-      .catch(() =>
-        window.alert(
-          'Draft could not be saved. Keep this form open and check phone storage.',
-        ),
-      )
+      .catch((error: unknown) => {
+        const text =
+          error instanceof Error &&
+          error.message.startsWith('This bill changed')
+            ? error.message
+            : 'Draft could not be saved. Keep this form open and check phone storage.';
+        setMessage(text);
+        if (!bundled) window.alert(text);
+      })
       .finally(() => setLoading(false));
   }
   return {
