@@ -120,6 +120,8 @@ class AndroidAlertRegistrationTest {
             val result = registration.response(status, "{\"message\":\"Sign in again.\"}")
             assertTrue(result.getString("error").contains("Sign in again"))
             assertFalse(registration.saved().getBoolean("subscribed"))
+            assertFalse(prefs.getBoolean("enabled", false))
+            assertFalse(registration.current())
         }
     }
 

@@ -112,7 +112,7 @@ internal class AndroidAlertRegistration(
             return value.put("nativeConfigured", true)
         }
         if (retryableStatus(status) || (status in 200..299 && value == null)) return deferred()
-        if (status == 401 || status == 403) invalidateConfirmation()
+        if ((status == 401 || status == 403) && current()) revoke(context, session)
         if (operation == "subscribe") clearPending()
         return JSONObject().put("error", when (status) {
             401, 403 -> "Sign in again in the Android app ($status)"
@@ -167,12 +167,28 @@ internal class AndroidAlertRegistration(
     }
 
     companion object {
+        /** Only a current authenticated request can retire this phone's alert lease.
+         * Transport errors must not be treated as a logout. */
+        internal fun revoke(context: Context, session: String) {
+            if (session.isBlank() || LocalWork.session(context) != session) return
+            val prefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
+            prefs.edit().putBoolean("enabled", false)
+                .remove("registered_token").remove("registered_session").remove("registered_scope")
+                .remove("pending_session").remove("pending_scope").remove("resume_scope")
+                .putBoolean("registration_pending", false).remove("registration_generation").apply()
+            runCatching { AlertRegistrationJob.cancel(context) }
+            runCatching { IncomingRingService.stop() }
+            runCatching { context.getSystemService(android.app.NotificationManager::class.java).cancelAll() }
+        }
+
         // FCM can start this process with no WebView. The last confirmed
         // registration permits a generic ring only, never access to call data.
         internal fun incomingOwner(context: Context): String? {
             val prefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
             val owner = prefs.getString("registered_scope", null) ?: return null
             val identity = context.getSharedPreferences("mobile_identity", Context.MODE_PRIVATE)
+            val currentSession = LocalWork.session(context)
+            if (currentSession.isNotEmpty() && identity.getString("session", null) != currentSession) return null
             if (!prefs.getBoolean("enabled", false) ||
                 prefs.getString("registered_token", null).isNullOrBlank() ||
                 prefs.getString("registered_session", null).isNullOrBlank() ||

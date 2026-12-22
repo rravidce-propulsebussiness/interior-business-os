@@ -60,6 +60,7 @@ internal object NativeCallUiPolicy {
         held -> "On hold"
         phase == "connected" -> duration(if (connectedAt > 0) (now - connectedAt).coerceAtLeast(0) / 1000 else 0)
         phase == "dialing" -> "Calling…"
+        phase == "connecting" && connectedAt > 0L -> "Reconnecting…"
         phase == "ending" || phase == "idle" -> "Call ended"
         else -> "Connecting…"
     }

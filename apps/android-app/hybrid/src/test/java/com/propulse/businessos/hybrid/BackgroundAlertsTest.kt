@@ -215,30 +215,39 @@ class BackgroundAlertsTest {
         assertFalse(AndroidAlertRegistration.resumeAfterSync(context, owner))
     }
 
-    @Test fun firebasePostsAGenericMessageOnALockedPhoneWithoutAnActivityOrWebSession() {
-        // Exercise Firebase's Android display path with the bundle delivered by
-        // Play services. No account, WebView, real FCM token or network is used.
-        CookieManager.getInstance().removeAllCookies(null)
+    @Test fun dataOnlyMessageRequiresAConfirmedRegistrationEvenOnALockedPhone() {
         val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
         shadowOf(keyguard).setKeyguardLocked(true)
         shadowOf(keyguard).setInRestrictedInputMode(true)
-        assertTrue(keyguard.isKeyguardLocked)
-        val path = WhatsAppRoute.path(line)!!
         val service = Robolectric.buildService(BusinessMessagingService::class.java).create().get()
-        val bundle = Intent("com.google.android.c2dm.intent.RECEIVE")
-            .putExtra("gcm.n.e", "1")
-            .putExtra("gcm.n.title", "New WhatsApp message")
-            .putExtra("gcm.n.body", "Open Business OS to view the message.")
-            .putExtra("gcm.n.android_channel_id", BusinessMessagingService.MESSAGES)
-            .putExtra("gcm.n.tag", "whatsapp-message-example")
-            .putExtra("kind", "message")
-            .putExtra("notification_path", path)
-        service.handleIntent(bundle)
-        val alert = manager.activeNotifications.single { it.tag == "whatsapp-message-example" }.notification
+        val id = "test-event".hashCode()
+        service.deliver(payload("message"), true) { _, _, _ -> error("Unexpected preview") }
+        assertNull(shadowOf(manager).getNotification(id))
+        confirm()
+        CookieManager.getInstance().removeAllCookies(null)
+        service.deliver(payload("message"), true) { _, _, _ -> error("No private preview without a session") }
+        val alert = shadowOf(manager).getNotification(id)
+        assertNotNull(alert)
         assertEquals(BusinessMessagingService.MESSAGES, alert.channelId)
         assertEquals("New WhatsApp message", alert.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
-        assertEquals(path, WhatsAppRoute.takeMessage(shadowOf(alert.contentIntent).savedIntent))
     }
+
+    @Test fun revokingCurrentRegistrationStopsAlertsAndRejectsLateRegistration() {
+        confirm()
+        val registration = AndroidAlertRegistration(context, "notification_status")
+        val session = LocalWork.session(context)
+        val service = Robolectric.buildService(BusinessMessagingService::class.java).create().get()
+        service.deliver(payload("message"), true) { _, _, _ -> JSONObject() }
+        val id = "test-event".hashCode()
+        assertNotNull(shadowOf(manager).getNotification(id))
+        AndroidAlertRegistration.revoke(context, session)
+        assertNull(shadowOf(manager).getNotification(id))
+        assertNull(AndroidAlertRegistration.incomingOwner(context))
+        assertTrue(registration.accept("late", JSONObject().put("subscribed", true)).has("error"))
+        service.deliver(payload("call"), true) { _, _, _ -> error("Unexpected preview") }
+        assertNull(shadowOf(manager).getNotification(id))
+    }
+
     @Test fun lockedIdlePhonePostsBothAlertsWithoutAnActivityAndRedactsThePreview() {
         confirm()
         val lock = context.getSystemService(android.app.KeyguardManager::class.java)
