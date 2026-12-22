@@ -899,10 +899,10 @@ function BoqEditor({
       );
       return;
     }
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- The offline WebView must request the saved HTML document.
-    if (!bundledUrl && phoneOffline())
+    if (!bundledUrl && phoneOffline()) {
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- Legacy offline WebViews need the saved HTML document.
       window.location.href = '/dashboard/execution/boq/new';
-    else router.push('/dashboard/execution/boq/new');
+    } else router.push('/dashboard/execution/boq/new');
   }
   function openDocument(document: Document, mode: 'view' | 'edit' = 'view') {
     setAutoSaveState('saved');
