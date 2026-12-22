@@ -151,7 +151,7 @@ reset role;
 update private.site_team set active=false where project_id=:'schedule_project'
  and user_id='33333333-3333-4333-8333-333333333333';
 set local role authenticated;
-select pg_temp.receipt_assert(not private.project_can_plan_item('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'schedule_project')
+select pg_temp.receipt_assert((public.project_stage_item_schedule_context('dddddddd-dddd-4ddd-8ddd-dddddddddddd',:'schedule_project')->'can_submit')='false'::jsonb
  and pg_temp.receipt_call('receipt_read',:'engineer_request'::jsonb)='{"saved":true,"version":1}'::jsonb
  and pg_temp.receipt_call('commit',:'engineer_request'::jsonb)='{"saved":true,"version":1}'::jsonb,
  'revoked write permission still permits exact own receipt under current read access');
