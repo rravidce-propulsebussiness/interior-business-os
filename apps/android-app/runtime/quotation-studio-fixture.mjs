@@ -131,7 +131,22 @@ function data(revisionId, number, industry, issued = false) {
           ]
         : [],
     industryPackages: [],
-    companyPayments: [],
+    companyPayments: [
+      {
+        id: 'preconstruction',
+        name: 'Fixture agreement',
+        repeatsPerFloor: false,
+        days: 1,
+        items: [
+          {
+            id: 'fixture-advance',
+            kind: 'payment',
+            title: 'Fixture advance',
+            days: 0,
+          },
+        ],
+      },
+    ],
     projectId: id('b', number),
     isSalesProspect: true,
     contractHandoff: issued

@@ -7,6 +7,7 @@ import { parseSftEstimate } from '@business-os/core/sft-quotation';
 import { parseCustomBrandQuote } from '@business-os/core/custom-brand-quote';
 import { lineSnapshotSchema } from '@business-os/quotation-engine';
 import { createConstructionRatesRepository } from '@business-os/database/construction-rates';
+import type { Database } from '@business-os/database';
 import { createConstructionPackagesRepository } from '@business-os/database/construction-packages';
 import { createQuotationPackagesRepository } from '@business-os/database/quotation-packages';
 import { commercialServices } from '../../../commercial/service';
@@ -105,7 +106,9 @@ export async function loadQuotationStudio(
     !access.view
   )
     throw new DomainError('FORBIDDEN');
-  const revision = checked(
+  const revision = checked<
+    Database['public']['Tables']['quotation_revisions']['Row']
+  >(
     await s.client
       .from('quotation_revisions')
       .select('*')

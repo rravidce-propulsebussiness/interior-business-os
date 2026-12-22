@@ -315,8 +315,17 @@ export async function checkQuotationStudio({ context, offline, dir, shell }) {
     .getByRole('button', { name: 'Payments & Work', exact: true })
     .click();
   await active
-    .getByRole('heading', { name: 'Payment schedule', exact: true })
+    .getByRole('heading', {
+      name: 'Interior workflow · Payments & Work',
+      exact: true,
+    })
     .waitFor();
+  await active
+    .getByRole('spinbutton', {
+      name: 'Payment amount for Fixture agreement building Fixture advance',
+      exact: true,
+    })
+    .fill('60000');
   await active
     .getByRole('button', { name: 'Save payment schedule', exact: true })
     .click();
