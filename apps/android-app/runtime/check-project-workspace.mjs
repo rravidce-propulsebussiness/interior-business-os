@@ -247,7 +247,9 @@ export async function checkProjectWorkspace({ context, offline, dir, shell }) {
     await tabs.getByRole('link', { name: label, exact: true }).click();
     await page.waitForURL(rootUrl + path);
     await active.getByRole('heading', { name: title, exact: true }).waitFor();
-    await active.getByText(record, { exact: true }).waitFor();
+    const recordRegion =
+      label === 'Team' ? active.locator('.pv2-team-list') : active;
+    await recordRegion.getByText(record, { exact: true }).waitFor();
     assert.equal(
       await tabs
         .getByRole('link', { name: label, exact: true })
@@ -267,7 +269,10 @@ export async function checkProjectWorkspace({ context, offline, dir, shell }) {
   await active.getByText('Evening gate secured', { exact: true }).waitFor();
   await page.goForward();
   await page.waitForURL(rootUrl + '/team');
-  await active.getByText('Fixture site engineer', { exact: true }).waitFor();
+  await active
+    .locator('.pv2-team-list')
+    .getByText('Fixture site engineer', { exact: true })
+    .waitFor();
   await tabs.getByRole('link', { name: 'Milestones', exact: true }).click();
   await page.waitForURL(rootUrl);
   await active
@@ -334,7 +339,10 @@ export async function checkProjectWorkspace({ context, offline, dir, shell }) {
       .count(),
     0,
   );
-  await active.getByText('Fixture site engineer', { exact: true }).waitFor();
+  await active
+    .locator('.pv2-team-list')
+    .getByText('Fixture site engineer', { exact: true })
+    .waitFor();
   assert.equal(
     await tabs
       .getByRole('link', { name: 'Payments & Expenses', exact: true })
