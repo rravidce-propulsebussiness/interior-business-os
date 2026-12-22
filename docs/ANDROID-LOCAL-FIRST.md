@@ -104,6 +104,12 @@ Keep the default production configuration unchanged until the gates below pass. 
 
 For recovery, build the same source with businessOsLocalFirst=false, businessOsRecoveryFrom set to the candidate code, and a strictly higher version code. The same database, keys and queue readers are retained. Rehearse both directions on isolated installations with the correct per-channel signer. Verify saved sessions, pending edits, encrypted files and IDs after each restart. The existing signing process must supply credentials outside Git. Run python3 checks/stable-release.py SIGNED_APK NEW_DIRECTORY original INSTALLED_CODE or the corresponding stable variant inside apps/android-app. The script checks the selected certificate, package, non-debug build, version, alignment, size and installation permission. Recheck the resulting digest independently. Never publish an unsigned bundle, a recovery rehearsal or a validation package.
 
+### Channel build controls
+
+On pull requests with registered Firebase clients, Android APKs builds unsigned workspace and forward recovery variants for Stable, plus Original when the corresponding offline signing channel is present. These are rehearsal artifacts only. At the current base version of 37, they use codes 38 and 39. A packaged marker and four nonempty React assets are checked against the intended channel, code and runtime. After offline signing use the channel verifier above with the installed code. Append the argument recovery for a forward recovery package. The verifier rejects hosted and validation builds in migration mode.
+
+The main-only Stable signing job accepts workspace_mode (hosted by default, workspace or recovery), version_code and installed_code. Workspace and recovery require explicit increasing codes. Original retains its separate offline signer. Nothing is uploaded to a public release by these checks. These flags cannot establish possession of either key or successful updates on a real installation.
+
 ## Release gates
 
 | Scenario                   | Current evidence                                                                                                                               | Required before release                                                                                                                      |

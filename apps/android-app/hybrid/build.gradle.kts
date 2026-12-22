@@ -173,7 +173,22 @@ dependencies {
     implementation("io.github.webrtc-sdk:android:150.7871.10")
 }
 
+// Use the very same flags as applicationId, versionCode and business_os_local_first.
+// This marker is covered by the APK signature and inspected before packaging updates.
+val runtimeStamp = listOf(
+    if(compileOnly) "validation" else appPackage,
+    releaseCode.toString(),
+    when {
+        compileOnly -> "validation"
+        localFirst -> "workspace"
+        recoveryFrom != null -> "recovery:$recoveryFrom"
+        else -> "hosted"
+    }
+).joinToString("|")
+val runtimeFile=layout.buildDirectory.file("generated/runtime/business-os-build.txt")
 val bundleStudio by tasks.registering(Exec::class) {
+    inputs.property("runtimeStamp",runtimeStamp)
+    doLast { runtimeFile.get().asFile.writeText(runtimeStamp) }
     workingDir(rootProject.projectDir)
     commandLine("node", "runtime/build.mjs")
     // esbuild resolves transitive dependencies in the shared workspace.

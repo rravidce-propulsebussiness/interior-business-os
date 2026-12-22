@@ -17,6 +17,18 @@ on:
         description: Build signed release APKs and AABs
         type: boolean
         default: false
+      workspace_mode:
+        description: Stable signed build mode. Original uses offline signing.
+        type: choice
+        options:
+          - hosted
+          - workspace
+          - recovery
+        default: hosted
+      installed_code:
+        description: Installed channel version required for workspace or recovery
+        type: string
+        default: ''
       version_code:
         description: Monotonically increasing Android version code
         type: string
@@ -185,6 +197,41 @@ jobs:
               ! grep -q '^application-debuggable' "$RUNNER_TEMP/original"
             fi
           fi
+          if [[ "${{ steps.firebase.outputs.compile_only }}" == false ]]; then
+            tools="$ANDROID_HOME/build-tools/35.0.0"
+            current=$(sed -n 's/^businessOsVersionCode=//p' gradle.properties)
+            candidate=$((current+1))
+            for channel in stable original; do
+              package=com.propulse.businessos.stable
+              original=false
+              if [[ "$channel" == original ]]; then
+                [[ -f offline/original-release-unsigned.apk ]] || continue
+                package=com.propulse.businessos
+                original=true
+              fi
+              for mode in workspace recovery; do
+                code=$candidate
+                flag=-PbusinessOsLocalFirst=true
+                if [[ "$mode" == recovery ]]; then
+                  code=$((candidate+1))
+                  flag="-PbusinessOsRecoveryFrom=$candidate"
+                fi
+                gradle --daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsOriginal="$original" -PbusinessOsVersionCode="$code" "$flag" :hybrid:assembleRelease
+                apk="offline/$channel-$mode-$code-unsigned.apk"
+                cp hybrid/build/outputs/apk/release/hybrid-release-unsigned.apk "$apk"
+                "$tools/zipalign" -c -P 16 4 "$apk"
+                "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/channel"
+                grep -F "package: name='$package' versionCode='$code' versionName='1.0.$code'" "$RUNNER_TEMP/channel"
+                grep -F 'android.permission.REQUEST_INSTALL_PACKAGES' "$RUNNER_TEMP/channel"
+                if grep -q '^application-debuggable' "$RUNNER_TEMP/channel"; then exit 1; fi
+                python3 - "$apk" "$package" "$code" "$mode" <<'PY'
+          import runpy,sys
+          apk, package, code, mode = sys.argv[1:]
+          runpy.run_path('checks/stable-release.py')['verify_workspace'](apk, package, int(code), int(code)-1, mode=='recovery')
+          PY
+              done
+            done
+          fi
           cp /usr/share/common-licenses/Apache-2.0 offline/LICENSE-apksig.txt
           echo "Android Open Source Project - $(basename "$lib")" > offline/NOTICE.txt
           cd offline
@@ -204,6 +251,8 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           VERSION_CODE: ${{ inputs.version_code }}
+          WORKSPACE_MODE: ${{ inputs.workspace_mode }}
+          INSTALLED_CODE: ${{ inputs.installed_code }}
         run: |
           set -euo pipefail
           test -n "$KEYSTORE_BASE64"
@@ -213,13 +262,25 @@ jobs:
           current=$(sed -n 's/^businessOsVersionCode=//p' gradle.properties)
           VERSION_CODE=${VERSION_CODE:-$current}
           [[ "$VERSION_CODE" =~ ^[1-9][0-9]*$ && "$VERSION_CODE" -ge "$current" ]]
+          flags=()
+          if [[ "$WORKSPACE_MODE" != hosted ]]; then
+            [[ "$INSTALLED_CODE" =~ ^[1-9][0-9]{0,9}$ && "$VERSION_CODE" -gt "$INSTALLED_CODE" && "$VERSION_CODE" -gt 37 && "$VERSION_CODE" -le 2100000000 ]]
+            case "$WORKSPACE_MODE" in
+              workspace) flags+=(-PbusinessOsLocalFirst=true) ;;
+              recovery) flags+=("-PbusinessOsRecoveryFrom=$INSTALLED_CODE") ;;
+              *) exit 1 ;;
+            esac
+          fi
           umask 077
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/business-os-release.jks"
           trap 'rm -f "$ANDROID_KEYSTORE_PATH"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
-          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsVersionCode="$VERSION_CODE" :twa:assembleRelease :twa:bundleRelease :hybrid:assembleRelease :hybrid:bundleRelease
+          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsVersionCode="$VERSION_CODE" "${flags[@]}" :twa:assembleRelease :twa:bundleRelease :hybrid:assembleRelease :hybrid:bundleRelease
       - name: Verify release APK signatures, alignment and bundle signatures
         if: github.event_name == 'workflow_dispatch' && inputs.release && github.ref == 'refs/heads/main'
+        env:
+          WORKSPACE_MODE: ${{ inputs.workspace_mode }}
+          INSTALLED_CODE: ${{ inputs.installed_code }}
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/35.0.0"
@@ -229,7 +290,12 @@ jobs:
             "$tools/zipalign" -c -P 16 -v 4 "$apk"
             sha256sum "$apk"
           done
-          python3 checks/stable-release.py hybrid/build/outputs/apk/release/*.apk "$RUNNER_TEMP/public-release"
+          args=()
+          if [[ "$WORKSPACE_MODE" != hosted ]]; then
+            args+=(stable "$INSTALLED_CODE")
+            if [[ "$WORKSPACE_MODE" == recovery ]]; then args+=(recovery); fi
+          fi
+          python3 checks/stable-release.py hybrid/build/outputs/apk/release/*.apk "$RUNNER_TEMP/public-release" "${args[@]}"
           for bundle in twa/build/outputs/bundle/release/*.aab hybrid/build/outputs/bundle/release/*.aab; do
             test -f "$bundle"
             jarsigner -verify "$bundle"

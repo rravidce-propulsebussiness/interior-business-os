@@ -4,16 +4,21 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 gate = runpy.run_path(str(Path(__file__).with_name('stable-release.py')))
 
 
 class WorkspaceRelease(unittest.TestCase):
-    def check(self, original, package, signer, installed=37, code=38, debug=False):
+    def check(self, original, package, signer, installed=37, code=38, debug=False, mode="workspace", recovery=False, missing=False):
         with tempfile.TemporaryDirectory() as folder:
             apk = Path(folder) / 'fixture.apk'
-            apk.write_bytes(b'synthetic')
+            with zipfile.ZipFile(apk, 'w') as archive:
+                archive.writestr('assets/business-os-build.txt', f'{package}|{code}|{mode}')
+                for name in ['studio.js', 'studio.css', 'workspace.js', 'workspace.css']:
+                    if not missing or name != 'workspace.js':
+                        archive.writestr('assets/studio/' + name, b'synthetic')
             out = Path(folder) / 'out'
             info = (f"package: name='{package}' versionCode='{code}' versionName='1.0.{code}'\n"
                     "android.permission.REQUEST_INSTALL_PACKAGES\n")
@@ -21,7 +26,7 @@ class WorkspaceRelease(unittest.TestCase):
                 info += 'application-debuggable'
             responses = [f'Signer #1 certificate SHA-256 digest: {signer}', '', info]
             with patch.dict(os.environ, ANDROID_HOME=folder), patch('subprocess.check_output', side_effect=responses):
-                gate['prepare'](apk, out, original, installed)
+                gate['prepare'](apk, out, original, installed, recovery)
             return sorted(p.name for p in out.iterdir())
 
     def test_channels_and_recovery(self):
@@ -32,6 +37,12 @@ class WorkspaceRelease(unittest.TestCase):
             self.assertIn('SHA256SUMS' if original else 'Business-OS-Android.json',
                           self.check(original, package, signer))
             self.check(original, package, signer, 38, 39)
+            self.check(original, package, signer, 38, 39, mode='recovery:38', recovery=True)
+            for opts in [dict(mode='hosted'), dict(mode='validation'), dict(missing=True),
+                         dict(installed=38, code=39, mode='recovery:37', recovery=True),
+                         dict(installed=38, code=39, recovery=True), dict(mode='recovery:37')]:
+                with self.assertRaises(ValueError):
+                    self.check(original, package, signer, **opts)
             other = '' if original else 'ORIGINAL_'
             for bad_package, bad_signer in [(gate[other+'PACKAGE'], signer), (package, gate[other+'SIGNER'])]:
                 with self.assertRaises(ValueError):
