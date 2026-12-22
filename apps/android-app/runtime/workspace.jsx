@@ -45,6 +45,7 @@ import { InteriorProjectEditor } from '@dash/execution/interior-project-editor';
 import { InteriorCutlistSettings } from '@dash/execution/interior-cutlist-settings';
 import { SettingsHome } from '@dash/settings/settings-home';
 import { ReceiptView } from '@dash/finance/receipt-view';
+import { filterFinanceRegister } from '@dash/finance/register';
 import { FinanceOverview } from '@dash/finance/overview';
 import { ReportOverview } from '@dash/reports/overview';
 import { WhatsAppHub } from '@dash/whatsapp/hub';
@@ -362,6 +363,7 @@ function Screen({
       return (
         <FinanceOverview
           {...p}
+          period={new URL(url).searchParams.get('period') || p.period}
           payments={
             <div className="fw-payment-workspace">
               <ReceiptView {...p.ledger} />
@@ -370,9 +372,21 @@ function Screen({
         />
       );
     case 'gst':
+      return (
+        <FinanceOverview
+          {...p}
+          period={new URL(url).searchParams.get('period') || p.period}
+        />
+      );
     case 'finance':
-    case 'expenses':
-      return <FinanceOverview {...p} />;
+    case 'expenses': {
+      const params = new URL(url).searchParams;
+      const register = filterFinanceRegister(
+        { ...p, acceptedOrders: p.acceptedOrders ?? [] },
+        { period: params.get('period'), q: params.get('q') },
+      );
+      return <FinanceOverview {...p} {...register} />;
+    }
     case 'reports':
       return <ReportOverview {...p} canExport={false} />;
     case 'whatsapp':
@@ -853,7 +867,7 @@ if (bridge && initial.module !== 'whatsapp') {
     if (
       !quotation &&
       !form.matches(
-        'form.fw-payment-filter,form.crm-filters,form.ops-picker,form.ops-project-search',
+        'form.fw-search,form.fw-period,form.fw-payment-filter,form.crm-filters,form.ops-picker,form.ops-project-search',
       )
     )
       return;

@@ -131,8 +131,20 @@ class ModuleRuntimeTest {
         assertEquals(0,ModuleRuntime.selectSite(props,id)!!.getJSONObject("site").getJSONArray("checks").length())
     }
 
+    @Test fun financeRegisterFiltersStayOnTheirAuthorizedTab() {
+        assertEquals("expenses",route("/finance?tab=expenses&q=x"))
+        assertEquals("expenses",route("/finance?period=year&q=Cement%20Ltd&tab=expenses"))
+        assertEquals("finance",route("/finance?tab=invoices&period=month&q=INV"))
+        assertEquals("finance",route("/finance?q=Project+advance&period=quarter"))
+        assertEquals("payments",route("/finance?tab=payments&period=quarter"))
+        assertEquals("gst",route("/finance?tab=gst&period=month"))
+        for(query in listOf("tab=expenses&tab=invoices","tab=expenses&contract_id=1","tab=invoices&period=week",
+            "tab=gst&q=x","tab=payments&q=x","q=%00","q="+"a".repeat(81),"tab=salaries","tab=invoices&action=issue"))
+            assertNull(query,route("/finance?$query"))
+    }
+
     @Test fun neverSubstituteAnotherView() {
-        for (path in listOf("/finance?tab=payments&payment_page=0","/finance?tab=expenses&q=x","/crm/leads?page=2","/whatsapp?connectionId=1","/execution/cutlist/a/labels","/%73ettings","/projects/id","/settings?tab=team"))
+        for (path in listOf("/finance?tab=payments&payment_page=0","/finance?tab=expenses&q=x&q=y","/crm/leads?page=2","/whatsapp?connectionId=1","/execution/cutlist/a/labels","/%73ettings","/projects/id","/settings?tab=team"))
             assertNull(path,route(path))
     }
 }

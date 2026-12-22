@@ -200,6 +200,57 @@ function GstInline({
     </section>
   );
 }
+function RegisterFilters({
+  tab,
+  period,
+  q,
+}: {
+  tab: 'invoices' | 'expenses';
+  period: Period;
+  q: string;
+}) {
+  return (
+    <div className="fw-toolbar">
+      <form action="/dashboard/finance" className="fw-search">
+        <input type="hidden" name="tab" value={tab} />
+        <input type="hidden" name="period" value={period} />
+        <OwnerIcon name="search" size={16} />
+        <input
+          type="search"
+          name="q"
+          defaultValue={q ?? ''}
+          maxLength={80}
+          placeholder={
+            tab === 'expenses'
+              ? 'Search bills, suppliers or orders…'
+              : 'Search invoices or clients…'
+          }
+          aria-label={
+            tab === 'expenses' ? 'Search expenses' : 'Search invoices'
+          }
+        />
+        <button>Search</button>
+      </form>
+      <form action="/dashboard/finance" className="fw-period">
+        <input name="tab" type="hidden" value={tab} />
+        {q && <input type="hidden" name="q" value={q} />}
+        <select
+          name="period"
+          defaultValue={period}
+          aria-label={
+            tab === 'expenses' ? 'Bill date range' : 'Invoice date range'
+          }
+        >
+          <option value="all">All dates</option>
+          <option value="month">This month</option>
+          <option value="quarter">Last 3 months</option>
+          <option value="year">Last 12 months</option>
+        </select>
+        <button>Apply</button>
+      </form>
+    </div>
+  );
+}
 type Model = NonNullable<
   Awaited<ReturnType<typeof loadFinanceOverview>>['props']
 >;
@@ -289,35 +340,7 @@ export function FinanceOverview({
             />
           </div>
           <div className="fw-register">
-            <div className="fw-toolbar">
-              <form action="/dashboard/finance" className="fw-search">
-                <input type="hidden" name="tab" value={tab} />
-                <input type="hidden" name="period" value={period} />
-                <OwnerIcon name="search" size={16} />
-                <input
-                  type="search"
-                  name="q"
-                  defaultValue={q ?? ''}
-                  placeholder="Search invoices or clients…"
-                  aria-label="Search invoices"
-                />
-                <button>Search</button>
-              </form>
-              <form action="/dashboard/finance" className="fw-period">
-                <input name="tab" type="hidden" value={tab} />
-                <select
-                  name="period"
-                  defaultValue={period}
-                  aria-label="Invoice date range"
-                >
-                  <option value="all">All dates</option>
-                  <option value="month">This month</option>
-                  <option value="quarter">Last 3 months</option>
-                  <option value="year">Last 12 months</option>
-                </select>
-                <button>Apply</button>
-              </form>
-            </div>
+            <RegisterFilters tab={tab} period={period} q={q} />
             <div className="fw-table-wrap">
               <table>
                 <thead>
@@ -440,6 +463,7 @@ export function FinanceOverview({
                 </a>
               )}
             </div>
+            <RegisterFilters tab={tab} period={period} q={q} />
             <div className="fw-table-wrap">
               <table>
                 <thead>

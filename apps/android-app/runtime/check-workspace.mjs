@@ -318,6 +318,21 @@ const fixtures = {
     },
   ],
 };
+const financeRows = ['Oak', 'Cedar'].map((partyName, index) => ({
+  id: 'bill-' + index,
+  partyName,
+  number: 'REF-' + index,
+  date: '2024-01-01',
+  total: 150,
+  status: 'issued',
+  detail: 'Issued',
+  href: '/dashboard/billing/' + index,
+}));
+fixtures.finance[1].invoiceRows = financeRows;
+fixtures.expenses[1].expenseRows = financeRows.map((row) => ({
+  ...row,
+  status: 'recorded',
+}));
 const base = 'https://local.test/dashboard';
 const navigation = Object.entries(fixtures).map(([label, [path]]) => ({
   label,
@@ -375,6 +390,15 @@ for (const path of [
   '/customers/' + customerId + '/activity',
 ])
   data[base + path] = filteredProjects;
+for (const [path, tab] of [
+  ['/finance', 'invoices'],
+  ['/finance?tab=expenses', 'expenses'],
+]) {
+  for (const period of ['all', 'month']) {
+    data[base + '/finance?tab=' + tab + '&period=' + period + '&q=oak'] =
+      data[base + path];
+  }
+}
 try {
   for (const offline of [false, true]) {
     const context = await browser.newContext({
@@ -462,6 +486,27 @@ try {
       }
       if (name === 'project_snags')
         await page.getByText('Tile alignment', { exact: true }).waitFor();
+      if (name === 'finance' || name === 'expenses') {
+        const tab = name === 'finance' ? 'invoices' : 'expenses';
+        const form = page.locator('.fw-search:visible');
+        await form.locator('input[name=q]').fill('oak');
+        await form.locator('button').click();
+        const selected = base + '/finance?tab=' + tab + '&period=all&q=oak';
+        await page.waitForURL(selected);
+        const rows = page.locator('.fw-page:visible .fw-mobile-row');
+        assert.equal(await rows.count(), 1);
+        assert.match(await rows.first().innerText(), /Oak/);
+        await page.locator('.fw-period:visible select').selectOption('month');
+        await page.locator('.fw-period:visible button').click();
+        await page.waitForURL(selected.replace('period=all', 'period=month'));
+        assert.equal(await rows.count(), 0);
+        await page.goBack();
+        await page.waitForURL(selected);
+        assert.equal(await rows.count(), 1);
+        await page.goBack();
+        await page.waitForURL(base + path);
+        assert.equal(await rows.count(), 2);
+      }
       if (name === 'payments')
         await page.getByText('Test receipt', { exact: true }).waitFor();
       if (name === 'gst')

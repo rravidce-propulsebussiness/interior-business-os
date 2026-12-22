@@ -1,10 +1,8 @@
 import 'server-only';
+import { filterFinanceRegister } from './register';
 import Link from 'next/link';
 import { activeOrganization, pageServices } from '@business-os/auth/server';
-import {
-  createGstRepository,
-  type GstDocumentRow,
-} from '@business-os/database/gst';
+import { createGstRepository } from '@business-os/database/gst';
 import {
   createMarketplaceRepository,
   type MarketplaceOrder,
@@ -18,7 +16,7 @@ import type { OwnerNavItem } from '../owner-shell';
 import { createGstTemplatesRepository } from '@business-os/database/gst-templates';
 
 type Tab = 'invoices' | 'payments' | 'expenses' | 'gst' | 'salaries';
-type Period = 'month' | 'quarter' | 'year' | 'all';
+
 const tabs: {
   id: Tab;
   label: string;
@@ -30,19 +28,6 @@ const tabs: {
   { id: 'gst', label: 'GST', icon: 'reports' },
   { id: 'salaries', label: 'Salaries', icon: 'team' },
 ];
-function fromDate(period: Period): string | null {
-  if (period === 'all') return null;
-  const now = new Date();
-  const start = new Date(
-    Date.UTC(
-      now.getUTCFullYear(),
-      now.getUTCMonth() -
-        (period === 'month' ? 0 : period === 'quarter' ? 2 : 11),
-      1,
-    ),
-  );
-  return start.toISOString().slice(0, 10);
-}
 function indianToday() {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',
@@ -90,12 +75,6 @@ export async function loadFinanceOverview({
   const tab: Tab = tabs.some((t) => t.id === params.tab)
     ? (params.tab as Tab)
     : 'invoices';
-  const period: Period = ['month', 'quarter', 'year', 'all'].includes(
-    params.period ?? '',
-  )
-    ? (params.period as Period)
-    : 'all';
-  const q = (params.q ?? '').trim().slice(0, 80).toLowerCase();
   const grants = new Set(
     ctx.grants
       .filter((g) => g.scope.kind === 'organization')
@@ -134,31 +113,12 @@ export async function loadFinanceOverview({
         )
       : Promise.resolve([] as LabourDisbursement[]),
   ]);
-  const cutoff = fromDate(period);
-  const inPeriod = all.filter((doc) => !cutoff || doc.date >= cutoff);
-  const sales = inPeriod.filter((doc) => doc.kind === 'sales_invoice');
-  const issued = sales.filter((doc) => doc.status === 'issued');
-  const bills = inPeriod.filter((doc) => doc.kind === 'purchase_bill');
-  const recorded = bills.filter((doc) => doc.status === 'recorded');
-  const filterRows = (rows: GstDocumentRow[]) =>
-    rows
-      .filter(
-        (doc) =>
-          !q ||
-          [doc.number ?? '', doc.partyName, doc.status]
-            .join(' ')
-            .toLowerCase()
-            .includes(q),
-      )
-      .sort(
-        (a, b) =>
-          b.date.localeCompare(a.date) ||
-          b.createdAt.localeCompare(a.createdAt),
-      );
+  const sales = all.filter((doc) => doc.kind === 'sales_invoice');
+  const bills = all.filter((doc) => doc.kind === 'purchase_bill');
   // Show advance proformas alongside GST sales invoices in one Finance register.
   // A proforma is not proof of payment and is not a GST tax invoice.
   const invoiceRows = [
-    ...filterRows(sales).map((d) => ({
+    ...sales.map((d) => ({
       id: d.id,
       number: d.number ?? 'Draft',
       partyName: d.partyName,
@@ -168,38 +128,29 @@ export async function loadFinanceOverview({
       detail: d.status === 'issued' ? 'Issued' : 'Draft',
       href: '/dashboard/billing/' + d.id,
     })),
-    ...(advanceProformas.data ?? [])
-      .filter(
-        (d) =>
-          (!cutoff || (d.issue_date ?? d.created_at.slice(0, 10)) >= cutoff) &&
-          (!q ||
-            [d.invoice_number ?? '', d.status, 'project advance', 'proforma']
-              .join(' ')
-              .toLowerCase()
-              .includes(q)),
-      )
-      .map((d) => ({
-        id: d.id,
-        number: d.invoice_number ?? 'Project advance',
-        partyName: 'Project advance · Proforma',
-        date: d.issue_date ?? d.created_at.slice(0, 10),
-        total: Number(d.total),
-        status: d.status,
-        detail: 'Proforma · Not a receipt',
-        href: '/dashboard/finance/invoices/' + d.id + '/pdf',
-      })),
+    ...(advanceProformas.data ?? []).map((d) => ({
+      id: d.id,
+      number: d.invoice_number ?? 'Project advance',
+      partyName: 'Project advance · Proforma',
+      date: d.issue_date ?? d.created_at.slice(0, 10),
+      total: Number(d.total),
+      status: d.status,
+      detail: 'Proforma · Not a receipt',
+      href: '/dashboard/finance/invoices/' + d.id + '/pdf',
+    })),
   ].sort(
     (a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number),
   );
-  const expenseRows = filterRows(bills);
+  const expenseRows = bills.sort(
+    (a, b) =>
+      b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt),
+  );
   const acceptedOrders = marketplace.filter(
-    (order) =>
-      order.status === 'accepted' &&
-      (!q ||
-        [order.productName, order.sellerName]
-          .join(' ')
-          .toLowerCase()
-          .includes(q)),
+    (order) => order.status === 'accepted',
+  );
+  const register = filterFinanceRegister(
+    { invoiceRows, expenseRows, acceptedOrders },
+    params,
   );
   const paidLabour = labour.filter((row) => row.status === 'paid');
   const india = indianToday();
@@ -300,18 +251,13 @@ export async function loadFinanceOverview({
       bottomNav,
       headlineAction,
       tab,
-      period,
-      q,
-      invoiceRows,
+      ...register,
       gstFrom,
       gstTo,
       gstInvalid,
       gstReports,
-      issuedTotal: issued.reduce((sum, d) => sum + Number(d.total), 0),
-      recordedTotal: recorded.reduce((sum, d) => sum + Number(d.total), 0),
-      billCount: bills.length,
       paidTotal: paidLabour.reduce((sum, d) => sum + Number(d.netAmount), 0),
-      expenseRows: expenseRows.map(
+      expenseRows: register.expenseRows.map(
         ({ id, date, total, number, partyName, status }) => ({
           id,
           date,
@@ -321,7 +267,7 @@ export async function loadFinanceOverview({
           status,
         }),
       ),
-      acceptedOrders: acceptedOrders.map(
+      acceptedOrders: register.acceptedOrders.map(
         ({ id, createdAt, quantity, total, sellerName, productName }) => ({
           id,
           createdAt,

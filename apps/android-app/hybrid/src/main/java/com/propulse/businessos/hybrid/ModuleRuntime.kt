@@ -66,21 +66,33 @@ internal object ModuleRuntime {
             return null
         }
         if (path=="/dashboard/crm/leads" && uri.encodedQuery in setOf("view=board","view=list")) return "leads"
-        if (path=="/dashboard/finance" && uri.encodedQuery=="tab=gst") return "gst"
-        if (path=="/dashboard/finance" && uri.getQueryParameter("tab")=="payments") {
+        if (path=="/dashboard/finance") {
             val names=uri.queryParameterNames
-            if (names.any { it !in setOf("tab","contract_id","payment_page") || uri.getQueryParameters(it).size!=1 }) return null
-            val contract=uri.getQueryParameter("contract_id").orEmpty()
-            if (contract.isNotEmpty() && !NativeCallUiPolicy.validConnection(contract)) return null
-            if ("payment_page" in names && (uri.getQueryParameter("payment_page")?.toIntOrNull() ?: 0) !in 1..200) return null
-            return "payments"
+            if(names.any { uri.getQueryParameters(it).size!=1 })return null
+            if("period" in names && uri.getQueryParameter("period") !in setOf("all","month","quarter","year"))return null
+            val tab=uri.getQueryParameter("tab") ?: "invoices"
+            return when(tab) {
+                "invoices","expenses" -> {
+                    if(names.any { it !in setOf("tab","period","q") })return null
+                    val q=uri.getQueryParameter("q").orEmpty()
+                    if(q.length>80 || q.any { it.isISOControl() })return null
+                    if(tab=="expenses")"expenses" else "finance"
+                }
+                "gst" -> "gst".takeIf { names.all { it=="tab" || it=="period" } }
+                "payments" -> {
+                    if(names.any { it !in setOf("tab","contract_id","payment_page","period") })return null
+                    val contract=uri.getQueryParameter("contract_id").orEmpty()
+                    if (contract.isNotEmpty() && !NativeCallUiPolicy.validConnection(contract)) return null
+                    if ("payment_page" in names && (uri.getQueryParameter("payment_page")?.toIntOrNull() ?: 0) !in 1..200) return null
+                    "payments"
+                }
+                else -> null
+            }
         }
         if (path=="/dashboard/projects" && uri.encodedQuery!=null) {
             if (uri.queryParameterNames!=setOf("customer") || uri.getQueryParameters("customer").size!=1) return null
             return if (NativeCallUiPolicy.validConnection(uri.getQueryParameter("customer").orEmpty())) "projects" else null
         }
-        if (path == "/dashboard/finance" && uri.encodedQuery == "tab=expenses") return "expenses"
-        if (path == "/dashboard/finance" && uri.encodedQuery == "tab=invoices") return "finance"
         if (path=="/dashboard/whatsapp" && uri.encodedQuery!=null) {
             val names=uri.queryParameterNames
             if (names.any { it !in setOf("tab","connectionId","waId","contactId") || uri.getQueryParameters(it).size!=1 }) return null
