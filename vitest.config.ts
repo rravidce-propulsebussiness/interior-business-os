@@ -18,6 +18,8 @@ export default defineConfig({
       'apps/business-app/src/*.test.ts',
       'apps/business-app/src/app/dashboard/layout-auth.test.ts',
       'apps/business-app/src/app/dashboard/phone-editor.test.ts',
+      'apps/business-app/src/app/dashboard/finance/receipt-data.test.ts',
+      'apps/business-app/src/app/dashboard/operations/register-fields.test.ts',
       'apps/business-app/src/app/dashboard/whatsapp/composer-drafts.test.ts',
       'apps/business-app/src/app/dashboard/quotations/quotations-list-recovery.test.ts',
       'apps/business-app/src/app/dashboard/live-workspace.test.ts',

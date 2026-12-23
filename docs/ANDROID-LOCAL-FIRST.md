@@ -600,3 +600,14 @@ minimization and lookup failure. The ten additional register fixtures at
 `4b7ff07` changed the final Back destination. They now run before Reports
 and BOQ, retaining the original history assertion. These checks do not
 establish physical-device delivery, posting or production upgrade success.
+
+## Packaged verification at 1f4f220 – 23 December 2026
+
+All seven workflows passed. Foundation reported 2,609 tests across 256 files,
+42 browser passes with 93 skipped, and eight recovery passes. Packaged
+Chromium ran the added register lists and details online and offline, saved
+and edited a single receipt draft, and verified Back navigation without
+a document reload. The native storage and upgrade emulator job passed.
+The default Vitest list omitted the separate receipt loader and register
+projection tests at this checkpoint. They are explicitly included next.
+These results do not establish physical performance or release signing.
