@@ -147,19 +147,42 @@ function Screen({
           back={sale ? '/dashboard/finance' : '/dashboard/finance?tab=expenses'}
           actions={
             finalized ? (
-              <button
-                type="button"
-                className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold"
-                disabled={!window.BusinessSyncSettings}
-                onClick={() => {
-                  if (active === url && location.href === url && guardActive())
-                    window.BusinessSyncSettings.postMessage(
-                      'billing-print:' + pages.get(url).version,
-                    );
-                }}
-              >
-                Print or save PDF
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold"
+                  disabled={!window.BusinessSyncSettings}
+                  onClick={() => {
+                    if (
+                      active === url &&
+                      location.href === url &&
+                      guardActive()
+                    )
+                      window.BusinessSyncSettings.postMessage(
+                        'billing-file:' + pages.get(url).version,
+                      );
+                  }}
+                >
+                  {sale ? 'Download PDF' : 'Download supplier bill'}
+                </button>
+                <button
+                  type="button"
+                  className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold"
+                  disabled={!window.BusinessSyncSettings}
+                  onClick={() => {
+                    if (
+                      active === url &&
+                      location.href === url &&
+                      guardActive()
+                    )
+                      window.BusinessSyncSettings.postMessage(
+                        'billing-print:' + pages.get(url).version,
+                      );
+                  }}
+                >
+                  Print or save PDF
+                </button>
+              </>
             ) : (
               <p role="status">
                 Draft changes and final approval require an online connection.

@@ -760,6 +760,16 @@ try {
           await page.evaluate(() => window.printCommand),
           'billing-print:' + 'f'.repeat(64),
         );
+        await sheet
+          .getByRole('button', {
+            name:
+              name === 'finance' ? 'Download PDF' : 'Download supplier bill',
+          })
+          .click();
+        assert.equal(
+          await page.evaluate(() => window.printCommand),
+          'billing-file:' + 'f'.repeat(64),
+        );
         await page.emulateMedia({ media: 'print' });
         await sheet
           .getByText('Oak cupboards', { exact: false })

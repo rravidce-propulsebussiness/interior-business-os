@@ -1,3 +1,4 @@
+import { billingDigest, billingFileRequest } from '../../billing-file';
 import { activeOrganization, pageServices } from '@business-os/auth/server';
 import { createGstRepository } from '@business-os/database/gst';
 import { invoicePdf } from '../../../../invoice-pdf';
@@ -24,9 +25,15 @@ export async function GET(
     );
     if (!doc.isOwner || doc.kind !== 'sales_invoice' || doc.status !== 'issued')
       return new Response('Not found', { status: 404 });
+    const source = billingFileRequest(_request, context, doc.version);
+    if (source === 'denied')
+      return new Response('Document changed', { status: 409 });
     const bytes = await invoicePdf(doc);
     return new Response(new Uint8Array(bytes), {
       headers: {
+        ...(source === 'phone'
+          ? { 'X-Billing-SHA256': billingDigest(new Uint8Array(bytes)) }
+          : {}),
         'Content-Type': 'application/pdf',
         'Content-Disposition':
           'attachment; filename="invoice-' +

@@ -1,3 +1,4 @@
+import { billingDigest, billingFileRequest } from '../../billing-file';
 import { activeOrganization, pageServices } from '@business-os/auth/server';
 import { createGstRepository } from '@business-os/database/gst';
 import { idSchema } from '@business-os/shared';
@@ -21,10 +22,23 @@ export async function GET(
   );
   if (!document.isOwner || document.kind !== 'purchase_bill')
     return new Response('Not found', { status: 404 });
+  const source = billingFileRequest(_request, ctx, document.version);
+  if (
+    source === 'denied' ||
+    (source === 'phone' && document.status !== 'recorded')
+  )
+    return new Response('Document changed', { status: 409 });
   const file = await readSupplierBillAttachment(ctx.organizationId, id);
   if (!file) return new Response('No attachment', { status: 404 });
   return new Response(file, {
     headers: {
+      ...(source === 'phone'
+        ? {
+            'X-Billing-SHA256': billingDigest(
+              new Uint8Array(await file.arrayBuffer()),
+            ),
+          }
+        : {}),
       'Content-Type': file.type || 'application/octet-stream',
       'Content-Disposition': 'attachment; filename="supplier-bill"',
       'Cache-Control': 'private, no-store',

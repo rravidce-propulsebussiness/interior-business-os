@@ -89,6 +89,16 @@ class MainActivity : ComponentActivity() {
             else null
         }
     }
+    private val billingFiles=BillingFiles(this,nativeGoogleScope) {
+        if(!::web.isInitialized || isDestroyed || isFinishing)null
+        else web.url?.let { url ->
+            val uri=Uri.parse(url)
+            val lease=moduleLease
+            if(trusted(uri) && BillingWorkspaces.module(uri)!=null && lease!=null && lease==QuotationRuntime.key(this))
+                CutlistExport.Page(uri,lease,editorDocumentEpoch)
+            else null
+        }
+    }
     private var nativeGoogleJob: Job? = null
     private var nativeGoogleClearJob: Job? = null
     private val nativeGoogleNavigation = NativeGoogleSignInPolicy.SessionNavigation()
@@ -251,6 +261,7 @@ class MainActivity : ComponentActivity() {
                         }
                         else -> message.data?.let { raw ->
                             if(raw.startsWith("billing-print:"))printSavedBill(page,raw.removePrefix("billing-print:"))
+                            else if(raw.startsWith("billing-file:"))billingFiles.request(raw.removePrefix("billing-file:"))
                             else if(raw.startsWith("{"))draftPrint.show(raw,ChatFiles.scope(this))
                         }
                     }
