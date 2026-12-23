@@ -504,3 +504,17 @@ An omitted expiry keeps the legacy 24-hour limit. Explicit null expiry
 fails closed. This guard is in memory only and cannot detect clock changes
 across process restarts. It does not delete queued work or renew permissions.
 The lease and offline Node suites passed locally (23 passed, zero skipped).
+
+## Directory filter recovery – 23 December 2026
+
+The bundled Marketplace and Quotations forms reuse the website controls.
+Unsubmitted search text and the industry or status selection use the existing
+encrypted, URL-scoped view state for the matching module version. Applying
+filters still requires Find products or Filter. A new catalog version or
+eviction from the 40-view history can reset controls. Purchase submission
+and official quotation changes still need server confirmation.
+
+The previous packaged expiry failure was reproduced with a clock replacement
+on page restoration. After the repair all 24 local Node cases passed with
+zero skips. A synthetic input check covered both directories, unrelated
+modules and POST exclusion. Packaged device persistence remains unverified.

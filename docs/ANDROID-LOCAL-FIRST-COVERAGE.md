@@ -1445,3 +1445,17 @@ modified sources, `node --test tests/*.mjs` in apps/android-app ran 23 tests
 (23 passed, zero skipped), including three lease cases and 20 offline cases.
 Simulated checks cover 24 hours, 48 hours, seven days and clock rollback on
 page restoration. No new route, physical-device or release coverage is implied.
+
+## Directory filter recovery – 23 December 2026
+
+The bundled Marketplace and Quotations forms reuse the website controls.
+Unsubmitted search text and the industry or status selection use the existing
+encrypted, URL-scoped view state for the matching module version. Applying
+filters still requires Find products or Filter. A new catalog version or
+eviction from the 40-view history can reset controls. Purchase submission
+and official quotation changes still need server confirmation.
+
+The previous packaged expiry failure was reproduced with a clock replacement
+on page restoration. After the repair all 24 local Node cases passed with
+zero skips. A synthetic input check covered both directories, unrelated
+modules and POST exclusion. Packaged device persistence remains unverified.

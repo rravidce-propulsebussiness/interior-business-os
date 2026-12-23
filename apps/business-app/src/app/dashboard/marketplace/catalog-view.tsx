@@ -15,7 +15,9 @@ export function CatalogView({
   error,
   order,
   onSearch,
+  filterDraft,
 }: Catalog & {
+  filterDraft?: { query: string; choice: string };
   error?: string | undefined;
   order?: typeof placeMarketplaceOrder;
   onSearch?: FormEventHandler<HTMLFormElement>;
@@ -73,7 +75,7 @@ export function CatalogView({
             Industry
             <select
               name="industry"
-              defaultValue={industryId ?? ''}
+              defaultValue={filterDraft?.choice ?? industryId ?? ''}
               className="w-full rounded-lg border p-3 text-slate-900 bg-white"
             >
               <option value="">All industries</option>
@@ -89,7 +91,7 @@ export function CatalogView({
             <input
               name="q"
               maxLength={80}
-              defaultValue={query}
+              defaultValue={filterDraft?.query ?? query}
               placeholder="Plywood, steel, tiles, supplies..."
               className="w-full rounded-lg border p-3 text-slate-900 bg-white"
             />

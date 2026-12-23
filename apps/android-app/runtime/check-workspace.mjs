@@ -528,7 +528,10 @@ for (const from of ['2026-12-10', '2026-11-01']) {
   data[base + '/finance?tab=gst&from=' + from + '&to=2026-12-22'] =
     data[base + '/finance?tab=gst'];
 }
-data[base + '/marketplace?q=birch'] = data[base + '/marketplace'];
+data[base + '/marketplace?q=birch'] = { ...data[base + '/marketplace'] };
+data[base + '/marketplace'].viewState = {
+  directory: { query: 'Oak', choice: '' },
+};
 for (const [path, kind] of [
   ['/finance', 'sales_invoice'],
   ['/finance?tab=expenses', 'purchase_bill'],
@@ -700,6 +703,7 @@ try {
           if (request.remember) {
             if (entry && entry.version === version)
               entry.viewState = {
+                directory: request.directory,
                 search: request.search,
                 filter: request.filter,
                 y: request.y,
@@ -1044,6 +1048,13 @@ try {
         await page.locator('.pv2-form:visible').first().waitFor();
       }
       if (name === 'marketplace') {
+        assert.equal(
+          await page
+            .getByPlaceholder('Plywood, steel, tiles, supplies...')
+            .inputValue(),
+          'Oak',
+        );
+        await page.getByRole('heading', { name: 'Birch' }).waitFor();
         await page
           .getByPlaceholder('Plywood, steel, tiles, supplies...')
           .fill('birch');

@@ -669,6 +669,15 @@ internal object ModuleRuntime {
         if(name=="projects")state.put("filter",request.optString("filter").takeIf {
             it in setOf("all","ongoing","completed","on_hold","other")
         } ?: "all")
+        if(name=="marketplace" || name=="quotations")request.optJSONObject("directory")?.let { draft ->
+            val query=draft.opt("query") as? String
+            val choice=draft.opt("choice") as? String
+            val valid=if(name=="quotations")choice=="" || choice=="shared"
+                else choice=="" || NativeCallUiPolicy.validConnection(choice.orEmpty())
+            if(query!=null && query.length<=(if(name=="marketplace") 80 else 160)) {
+                if(valid)state.put("directory",JSONObject().put("query",query).put("choice",choice))
+            }
+        }
         data.put(key,state)
         if(data.length()>40) data.keys().asSequence().minByOrNull { data.getJSONObject(it).optLong("saved") }?.let { data.remove(it) }
         if(base==QuotationRuntime.key(c)) LocalWork.save(c,id,data)

@@ -41,8 +41,10 @@ const statusTabs = [
 
 export function QuotationDirectory({
   organization,
+  filterDraft,
   props,
 }: {
+  filterDraft?: { query: string; choice: string };
   organization: QuotationDirectoryData['organization'];
   props: QuotationDirectoryProps;
 }) {
@@ -423,14 +425,17 @@ export function QuotationDirectory({
             <input
               type="search"
               name="q"
-              defaultValue={filter.query}
+              defaultValue={filterDraft?.query ?? filter.query}
               placeholder="Search client, project, quote number…"
               aria-label="Search quotations"
             />
           </label>
           <label className="qs-quotes-status-filter">
             <span className="sr-only">Quotation status</span>
-            <select name="status" defaultValue={viewStatus}>
+            <select
+              name="status"
+              defaultValue={filterDraft?.choice ?? viewStatus}
+            >
               <option value="">All quotations</option>
               <option value="shared">Shared</option>
             </select>

@@ -92,7 +92,7 @@ window.businessBundledWorkspace = true;
 window.__businessRefreshRoute = () =>
   window.dispatchEvent(new Event('business-inbox-refresh'));
 if (initial.module !== 'whatsapp') window.businessPhoneOffline = () => true;
-function LocalMarketplace({ catalog, url }) {
+function LocalMarketplace({ catalog, url, draft }) {
   const params = new URL(url).searchParams;
   const industryId = params.get('industry') || '';
   const query = (params.get('q') || '').trim().slice(0, 80);
@@ -108,13 +108,14 @@ function LocalMarketplace({ catalog, url }) {
   return (
     <CatalogView
       {...catalog}
+      filterDraft={draft}
       industryId={industryId}
       query={query}
       products={products}
     />
   );
 }
-function LocalQuotationDirectory({ data }) {
+function LocalQuotationDirectory({ data, draft }) {
   let projected;
   try {
     projected = quotationDirectoryProps(data, data.selection);
@@ -126,7 +127,7 @@ function LocalQuotationDirectory({ data }) {
       </p>
     );
   }
-  return <QuotationDirectory {...projected} />;
+  return <QuotationDirectory {...projected} filterDraft={draft} />;
 }
 function Screen({
   data: { module: name, props: p, verified, viewState, shell },
@@ -327,7 +328,9 @@ function Screen({
         </div>
       );
     case 'marketplace':
-      return <LocalMarketplace catalog={p} url={url} />;
+      return (
+        <LocalMarketplace catalog={p} url={url} draft={viewState?.directory} />
+      );
     case 'packages':
     case 'shared':
     case 'quotations':
@@ -337,7 +340,7 @@ function Screen({
             {name === 'packages' ? (
               <PackageLibrary {...p} canManage={false} />
             ) : (
-              <LocalQuotationDirectory data={p} />
+              <LocalQuotationDirectory data={p} draft={viewState?.directory} />
             )}
           </main>
         </div>
@@ -737,6 +740,7 @@ function persist() {
       y: Math.round(window.scrollY),
       search,
       filter,
+      directory: entry.viewState?.directory,
     }),
   );
 }
@@ -795,6 +799,24 @@ function render(url, data, { review = false, remount = false } = {}) {
 }
 render(active, initial);
 if (initial.persistViews && initial.module !== 'whatsapp') {
+  window.addEventListener('input', (event) => {
+    const form = event.target.form;
+    if (!form || form.method !== 'get') return;
+    const name = pages.get(active)?.module;
+    const catalog = form.matches('form[action="/dashboard/marketplace"]');
+    const quotes = form.matches('form.qs-quotes-filters');
+    let field;
+    if (name === 'marketplace' && catalog) field = 'industry';
+    else if (name === 'quotations' && quotes) field = 'status';
+    else return;
+    const query = form.elements.namedItem('q');
+    const choice = form.elements.namedItem(field);
+    if (!(query instanceof HTMLInputElement)) return;
+    if (!(choice instanceof HTMLSelectElement)) return;
+    remember(active, {
+      directory: { query: query.value, choice: choice.value },
+    });
+  });
   window.addEventListener('pagehide', persist);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) persist();
