@@ -46,6 +46,7 @@ beforeEach(() => {
       requirePermission: mock.permission,
     },
   });
+  mock.authenticate.mockResolvedValue({ id: marketplaceOther });
   mock.context.mockResolvedValue({ organizationId: marketplaceOrg });
   mock.rpc.mockResolvedValue({
     data: marketplaceDatabaseReceipt(),
@@ -57,6 +58,20 @@ afterEach(() => {
 });
 
 describe('durable supplier request delivery and read-only recovery', () => {
+  it('rejects unauthenticated delivery and receipt recovery before writing', async () => {
+    mock.authenticate.mockRejectedValue(new Error('Authentication required'));
+    for (const lookup of [false, true]) {
+      expect(
+        await deliverProjectMarketplace(
+          marketplaceCommand(),
+          marketplaceSubmission,
+          lookup,
+        ),
+      ).toMatchObject({ ok: false });
+    }
+    expect(mock.rpc).not.toHaveBeenCalled();
+    expect(mock.revalidate).not.toHaveBeenCalled();
+  });
   it('sends the exact original snapshots and submission to the single fixed writer', async () => {
     const result = await deliverProjectMarketplace(
       marketplaceCommand(),
