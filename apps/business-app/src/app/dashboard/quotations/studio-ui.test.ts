@@ -1008,8 +1008,15 @@ describe('screenshot-matched Package Library with real company pricing', () => {
 
   it('shows exactly two industry tabs and only one Custom Package Management toolbar button', () => {
     expect(library).toContain(
-      "useState<'construction' | 'other'>('construction')",
+      "type PackageView = {tab: 'construction' | 'other';",
     );
+    expect(library).toContain(
+      "useState<PackageView>(initialView ?? { tab:'construction', filter:'all', search:'' })",
+    );
+    expect(library.match(/role="tab"/g)).toHaveLength(2);
+    expect(library.match(/Custom Package Management/g)).toHaveLength(1);
+    expect(library).toContain("aria-selected={tab === 'construction'}");
+    expect(library).toContain("aria-selected={tab === 'other'}");
     expect(library).toContain('Add Package');
     expect(library).toContain('Compare');
     expect(library).toContain('Custom Package Management');
