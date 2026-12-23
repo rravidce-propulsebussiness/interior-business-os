@@ -22,5 +22,7 @@ export function workflowSourceConflict(
   current: string,
 ): boolean {
   if (retained === undefined) return false;
-  return retained === 'unbound' || current === 'unbound' || retained !== current;
+  return (
+    retained === 'unbound' || current === 'unbound' || retained !== current
+  );
 }

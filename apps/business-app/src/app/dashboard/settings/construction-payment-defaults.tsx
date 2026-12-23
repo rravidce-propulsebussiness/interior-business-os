@@ -689,8 +689,8 @@ export function ConstructionPaymentDefaults({
       )}
       {sourceConflict && (
         <p role="alert">
-          The original company workflow revision is different or unknown.
-          Your phone draft remains saved. Review the source before publishing.
+          The original company workflow revision is different or unknown. Your
+          phone draft remains saved. Review the source before publishing.
         </p>
       )}
       {bundledPreparation && canEdit && (
