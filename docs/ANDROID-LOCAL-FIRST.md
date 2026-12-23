@@ -731,3 +731,11 @@ The workspace now removes expired and superseded views before applying the five-
 Finance and Employees now use the same India payroll month boundary. The shared ledger filters loaded entries by employee and payment status while retaining the month totals. Android stores the bounded search and allowed status with scoped, versioned view state. Other months, recording and payment confirmation still require the online service.
 
 Local checks passed 26 Android Node tests and four salary snapshot tests, including year rollover and invalid amounts. The new packaged filter scenario requires CI verification. Physical upgrades, offline recovery on handsets, production signing and release remain outstanding.
+
+## Attachment staging and release channel checks
+
+One missed native write reply retries the same local attachment part once, with a new request ID and the same file key, offset and bytes. This requires a storage generation and unchanged owner. A second timeout leaves the row uncommitted. The final row save and external submissions are never retried by this mechanism. Resuming a server upload after process termination remains separate work.
+
+The hosted packaging path checks the signed runtime marker, including when no installed version was supplied. Only pre-migration versions through code 37 may omit the marker. Both Original and Stable use this check.
+
+Local verification passed 130 editor and payroll Vitest cases, 31 Node cases and two Python release tests with synthetic Android tool output. The 390-pixel packaged test at 40c7cc0 found an invisible payroll search field. The filter now reserves its own full-width input row. Verify the packaged interaction again before promotion.

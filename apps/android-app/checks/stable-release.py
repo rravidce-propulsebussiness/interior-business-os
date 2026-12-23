@@ -34,6 +34,19 @@ def verify_workspace(apk, package, code, installed, recovery=False):
             raise ValueError('APK runtime does not match the requested migration')
 
 
+def verify_hosted(apk, package, code):
+    # Legacy releases predate the signed runtime marker. A workspace or
+    # recovery artifact must never pass through the hosted-only command.
+    with zipfile.ZipFile(apk) as archive:
+        path = 'assets/business-os-build.txt'
+        count = archive.namelist().count(path)
+        if count == 0 and code <= 37:
+            return
+        expected = f'{package}|{code}|hosted'.encode()
+        if count != 1 or archive.getinfo(path).file_size != len(expected) or archive.read(path) != expected:
+            raise ValueError('Expected the selected hosted runtime')
+
+
 def prepare(apk, out, original=False, installed=None, recovery=False):
     package, signer = (ORIGINAL_PACKAGE, ORIGINAL_SIGNER) if original else (PACKAGE, SIGNER)
     sdk = Path(os.environ['ANDROID_HOME']) / 'build-tools' / '35.0.0'
@@ -53,7 +66,11 @@ def prepare(apk, out, original=False, installed=None, recovery=False):
     code = int(match[2])
     if installed is not None:
         verify_workspace(apk, package, code, installed, recovery)
-    if code < 31 or match[3] != f'1.0.{code}' or 'android.permission.REQUEST_INSTALL_PACKAGES' not in info:
+    elif recovery:
+        raise ValueError('Recovery requires the installed version')
+    else:
+        verify_hosted(apk, package, code)
+    if code > 2_100_000_000 or code < 31 or match[3] != f'1.0.{code}' or 'android.permission.REQUEST_INSTALL_PACKAGES' not in info:
         raise ValueError('Invalid release version or missing installer permission')
     if not 0 < apk.stat().st_size <= 120 * 1024 * 1024:
         raise ValueError('APK outside updater size limits')

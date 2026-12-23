@@ -15,7 +15,8 @@ class WorkspaceRelease(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             apk = Path(folder) / 'fixture.apk'
             with zipfile.ZipFile(apk, 'w') as archive:
-                archive.writestr('assets/business-os-build.txt', f'{package}|{code}|{mode}')
+                if mode is not None:
+                    archive.writestr('assets/business-os-build.txt', f'{package}|{code}|{mode}')
                 for name in ['studio.js', 'studio.css', 'workspace.js', 'workspace.css']:
                     if not missing or name != 'workspace.js':
                         archive.writestr('assets/studio/' + name, b'synthetic')
@@ -28,6 +29,18 @@ class WorkspaceRelease(unittest.TestCase):
             with patch.dict(os.environ, ANDROID_HOME=folder), patch('subprocess.check_output', side_effect=responses):
                 gate['prepare'](apk, out, original, installed, recovery)
             return sorted(p.name for p in out.iterdir())
+
+    def test_hosted_cannot_package_a_migration(self):
+        for original in (True, False):
+            prefix = 'ORIGINAL_' if original else ''
+            channel = (original, gate[prefix+'PACKAGE'], gate[prefix+'SIGNER'])
+            self.check(*channel, installed=None, code=37, mode=None)
+            self.check(*channel, installed=None, mode='hosted')
+            for mode in [None, 'workspace', 'validation', 'recovery:38']:
+                with self.assertRaises(ValueError):
+                    self.check(*channel, installed=None, code=39, mode=mode)
+            with self.assertRaises(ValueError):
+                self.check(*channel, installed=None, mode='hosted', recovery=True)
 
     def test_channels_and_recovery(self):
         for original in (True, False):

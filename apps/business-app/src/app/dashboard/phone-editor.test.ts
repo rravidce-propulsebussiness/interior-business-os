@@ -37,7 +37,7 @@ import {
 import type { ProjectScheduleTarget } from './projects/project-schedule-types';
 
 afterEach(() => vi.unstubAllGlobals());
-function device() {
+function device(lostPartReplies = 0) {
   let rows: PhoneRow[] = [];
   const blocks = new Map<string, string>();
   let version = 0;
@@ -127,7 +127,13 @@ function device() {
       }
       if (input.part) {
         const key = input.part + ':' + input.index;
-        if (input.data) blocks.set(key, input.data);
+        if (input.data) {
+          blocks.set(key, input.data);
+          if (lostPartReplies > 0) {
+            lostPartReplies--;
+            return;
+          }
+        }
         reply({
           data: blocks.get(key),
           written: !!input.data,
@@ -1416,6 +1422,35 @@ describe('encrypted Android editor queue', () => {
     await syncEditors();
     expect(d.post).toHaveBeenCalledTimes(1);
     expect((await phoneRows())[0]?.state).toBe('review');
+  });
+
+  it('replays only the identical attachment part after a lost local reply', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const lost of [1, 2]) {
+        const d = device(lost);
+        const form = new FormData();
+        form.set('file', new File(['photo'], 'site.jpg'));
+        const save = phoneSite('upload', 'siteA', form);
+        await vi.advanceTimersByTimeAsync(30001);
+        expect(await save).toMatchObject({ onPhone: lost === 1 });
+        const parts = d.requests.filter((r) => r.part);
+        expect(parts).toHaveLength(2);
+        expect(parts[1]).toMatchObject({
+          part: parts[0]!.part,
+          index: 0,
+          data: parts[0]!.data,
+          generation: parts[0]!.generation,
+        });
+        expect(parts[1]!.id).not.toBe(parts[0]!.id);
+        expect(d.requests.filter((r) => r.rows)).toHaveLength(
+          lost === 1 ? 1 : 0,
+        );
+        expect(d.post).not.toHaveBeenCalled();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('restores multi-part evidence locally and removes the attachment after confirmation', async () => {

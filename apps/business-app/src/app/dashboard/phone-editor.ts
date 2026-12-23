@@ -324,6 +324,7 @@ function owner() {
 }
 const unavailable =
   'Phone storage unavailable. Connect once and reopen the dashboard.';
+class StorageTimeout extends Error {}
 let transaction = Promise.resolve();
 type Exchange = (
   data?:
@@ -352,7 +353,11 @@ function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
         const id = crypto.randomUUID();
         const timeout = window.setTimeout(
           () =>
-            reject(Error('Save unconfirmed. Reopen to check before retrying.')),
+            reject(
+              new StorageTimeout(
+                'Save unconfirmed. Reopen to check before retrying.',
+              ),
+            ),
           15000,
         );
         bridge.onmessage = (event) => {
@@ -2011,6 +2016,7 @@ export function access(
       update(store.rows);
       if (file) {
         const { key, blob } = file;
+        const storeOwner = owner();
         for (let start = 0; start < blob.size; start += chunk) {
           const bytes = new Uint8Array(
             await blob.slice(start, start + chunk).arrayBuffer(),
@@ -2018,12 +2024,19 @@ export function access(
           let binary = '';
           for (let i = 0; i < bytes.length; i += 8192)
             binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-          const result = await send({
-            part: key,
-            index: start / chunk,
-            data: btoa(binary),
+          const part = { part: key, index: start / chunk, data: btoa(binary) };
+          // Android only acknowledges an existing offset for identical bytes.
+          // Never replay the row commit, an access denial or a provider call.
+          const result = await send(part).catch((error: unknown) => {
+            if (
+              !(error instanceof StorageTimeout) ||
+              owner() !== storeOwner ||
+              !store.generation
+            )
+              throw error;
+            return send(part);
           });
-          if (!result.written)
+          if (result.written !== true)
             throw Error('Update the Android app to save attachments.');
         }
       }

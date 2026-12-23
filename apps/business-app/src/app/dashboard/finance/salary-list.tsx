@@ -31,7 +31,7 @@ export function SalaryList({
   );
   return (
     <>
-      <div className="fw-search">
+      <div className="fw-search fw-salary-filters">
         <input
           type="search"
           aria-label="Search salaries by employee"
