@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { studioSelection } from './quotation-start.mjs';
 import { showLock, watchAccess } from './lease.mjs';
 import { createContactSession } from '../../business-app/src/app/dashboard/phone-editor';
@@ -26,7 +27,7 @@ function Studio() {
       <main role="alert">
         This construction package is unavailable in saved pricing. Refresh
         access and pricing before using this package.{' '}
-        <a href="/dashboard/quotations/packages">Return to packages</a>
+        <Link href="/dashboard/quotations/packages">Return to packages</Link>
       </main>
     );
   return (
