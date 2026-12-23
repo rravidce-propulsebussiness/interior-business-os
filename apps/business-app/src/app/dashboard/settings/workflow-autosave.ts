@@ -46,7 +46,7 @@ export function createWorkflowAutosave<T>({
   // controller. Record acknowledgments even then; defer only UI callbacks.
   const report = (industry: string, status: AutosaveStatus, rows?: T) => {
     if (disposed) {
-      deferred.set(industry, { status, rows });
+      deferred.set(industry, rows === undefined ? { status } : { status, rows });
       return;
     }
     if (rows !== undefined) onCommitted(industry, rows);
