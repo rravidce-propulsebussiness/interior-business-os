@@ -353,6 +353,8 @@ function Screen({
             />
           ) : project ? (
             <InteriorProjectEditor
+              key={project.id + ':' + project.version}
+              bundled
               project={project}
               choices={p.choices}
               companyDefaults={p.defaults}

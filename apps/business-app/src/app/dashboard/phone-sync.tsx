@@ -114,6 +114,11 @@ export function PhoneSync({
           path.startsWith('/dashboard/projects/' + r.input.projectId)
         );
       case 'cutlist':
+        return [
+          '/dashboard/execution/interior',
+          '/dashboard/execution/cutlist',
+          '/dashboard/execution/boq',
+        ].includes(path);
       case 'defaults':
         return [
           '/dashboard/execution/cutlist',
@@ -221,6 +226,21 @@ export function PhoneSync({
                   · Review saved dates
                 </a>
               )}
+              {row.kind === 'cutlist' &&
+                row.state === 'draft' &&
+                typeof row.input.cutlistParent === 'string' &&
+                /^[0-9a-f-]{36}$/.test(row.input.cutlistParent) && (
+                  <a
+                    href={
+                      '/dashboard/execution/cutlist/' +
+                      row.input.cutlistParent +
+                      '/cutlist'
+                    }
+                  >
+                    {' '}
+                    · Resume cutlist draft
+                  </a>
+                )}
               {row.kind === 'cutlist' && row.state === 'pending' && (
                 <a
                   href={

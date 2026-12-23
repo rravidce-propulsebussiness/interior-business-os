@@ -10,7 +10,13 @@ import {
   InteriorNavigation,
   type InteriorTool,
 } from './interior-workspace-home';
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import {
   CUTLIST_ITEMS,
   createCutlistPanel,
@@ -142,6 +148,7 @@ export function InteriorCutlistWorkspace({
   initialDraft,
   companyDefaults,
   storageScope,
+  phoneDraft,
   projectId,
   tool: initialTool = 'cabinets',
   localProject = false,
@@ -151,7 +158,8 @@ export function InteriorCutlistWorkspace({
   projectChoices?: readonly InteriorProjectChoice[];
   initialDraft?: InteriorDraft;
   companyDefaults?: CutlistBuildOptions;
-  storageScope?: string;
+  storageScope?: string | undefined;
+  phoneDraft?: ((draft: InteriorDraft) => Promise<void>) | undefined;
   projectId?: string;
   tool?: InteriorTool;
   localProject?: boolean;
@@ -291,29 +299,46 @@ export function InteriorCutlistWorkspace({
   }, [storageKey, initialDraft, projectChoices]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
+  const previousDraft = useRef<string | null>(null);
   useEffect(() => {
-    if (!draftLoaded || !storageKey) return;
+    if (!draftLoaded || (!storageKey && !phoneDraft)) return;
+    const document = {
+      projectName,
+      selectedProjectId,
+      customerName,
+      leadName,
+      projectCode,
+      contactPhone,
+      siteAddress,
+      panels,
+      buildOptions,
+      boardKey,
+      allowRotation,
+    };
+    if (phoneDraft) {
+      const serialized = JSON.stringify(document);
+      const previous = previousDraft.current;
+      previousDraft.current = serialized;
+      if (previous === null || previous === serialized) return;
+      let active = true;
+      void phoneDraft(document).catch(() => {
+        if (active)
+          setSaveMessage(
+            'Draft not saved. Check the fields, available storage and other saved changes.',
+          );
+      });
+      return () => {
+        active = false;
+      };
+    }
+    if (!storageKey) return;
     try {
-      localStorage.setItem(
-        storageKey,
-        JSON.stringify({
-          projectName,
-          selectedProjectId,
-          customerName,
-          leadName,
-          projectCode,
-          contactPhone,
-          siteAddress,
-          panels,
-          buildOptions,
-          boardKey,
-          allowRotation,
-        }),
-      );
+      localStorage.setItem(storageKey, JSON.stringify(document));
     } catch {
       /* Saving to the company database remains available. */
     }
   }, [
+    phoneDraft,
     storageKey,
     boardKey,
     allowRotation,

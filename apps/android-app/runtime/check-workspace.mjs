@@ -532,7 +532,7 @@ data[boardsUrl] = {
     ...interior.props,
     org: 'sample',
     defaults: workshop,
-    canEdit: false,
+    canEdit: true,
     projects: [
       {
         id: projectId,
@@ -976,7 +976,10 @@ try {
           window.BusinessEditorStore = {
             postMessage(raw) {
               const request = JSON.parse(raw);
-              if (request.rows) rows = request.rows;
+              if (request.rows) {
+                rows = request.rows;
+                window.cutlistRows = rows;
+              }
               const data = JSON.stringify({
                 ok: true,
                 generation: 'fixture',
@@ -1032,6 +1035,29 @@ try {
           delete window.print;
         });
         await boardSheet.waitFor({ state: 'hidden' });
+        const rotation = page.locator(
+          '#interior-step-layout:visible input[type=checkbox]',
+        );
+        await rotation.uncheck();
+        await page.waitForFunction(() =>
+          window.cutlistRows?.some(
+            (row) =>
+              row.state === 'draft' &&
+              row.input.document.allowRotation === false,
+          ),
+        );
+        assert.deepEqual(
+          await page.evaluate(() => window.cutlistRows.map((row) => row.state)),
+          ['draft'],
+        );
+        assert.equal(
+          await page.evaluate(() =>
+            Object.keys(localStorage).some((k) =>
+              k.startsWith('business-os-interior-cutlist-v1:'),
+            ),
+          ),
+          false,
+        );
         await page.goBack();
         await page.waitForURL(base + path);
         for (const [prefix, id, projectName] of handoffs) {

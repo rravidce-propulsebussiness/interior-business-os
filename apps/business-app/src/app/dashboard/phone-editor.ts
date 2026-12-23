@@ -2680,6 +2680,14 @@ export async function submitDraft(key: string) {
   await syncEditors();
 }
 
+export function cutlistWriter() {
+  const account = owner();
+  return (update: (rows: PhoneRow[]) => void) => {
+    if (!account || owner() !== account || !hasPhone())
+      throw Error(unavailable);
+    return access(update);
+  };
+}
 export async function storeCutlist(
   key: string,
   document: Input,
