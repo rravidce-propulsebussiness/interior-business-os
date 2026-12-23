@@ -15,10 +15,16 @@ async function context(projectId: string) {
   return { client: service.client, org: org.organizationId };
 }
 function refresh(projectId: string) {
-  revalidatePath('/dashboard/projects/' + projectId);
-  revalidatePath('/dashboard/projects/' + projectId + '/timeline');
-  revalidatePath('/dashboard/projects/' + projectId + '/procurement');
-  revalidatePath('/client');
+  // Invalidation is not part of the canonical transaction. Do not report a
+  // committed action as failed merely because the cache could not refresh.
+  try {
+    revalidatePath('/dashboard/projects/' + projectId);
+    revalidatePath('/dashboard/projects/' + projectId + '/timeline');
+    revalidatePath('/dashboard/projects/' + projectId + '/procurement');
+    revalidatePath('/client');
+  } catch {
+    /* The canonical write already returned successfully. */
+  }
 }
 export async function saveMaterialOrderPermission(
   projectId: string,
@@ -54,12 +60,25 @@ export async function saveMaterialOrderPermission(
     };
   }
 }
-/** Blank stays null; a number must be finite and not negative. */
-function optionalNumber(value: FormDataEntryValue | null): number | null {
-  const text = String(value ?? '').trim();
+/** Match the existing money/quantity field precision without rounding or coercion. */
+function optionalMaterialNumber(
+  value: FormDataEntryValue | null,
+  kind: 'amount' | 'quantity',
+): number | null {
+  if (value === null) return null;
+  if (typeof value !== 'string')
+    throw new Error('Enter a valid amount or quantity.');
+  const text = value.trim();
   if (!text) return null;
+  const pattern =
+    kind === 'amount' ? /^\d+(?:\.\d{1,2})?$/ : /^\d+(?:\.\d{1,3})?$/;
   const number = Number(text);
-  if (!Number.isFinite(number) || number < 0)
+  if (
+    !pattern.test(text) ||
+    !Number.isFinite(number) ||
+    number > 100000000 ||
+    (kind === 'quantity' && number === 0)
+  )
     throw new Error('Enter a valid amount or quantity.');
   return number;
 }
@@ -67,6 +86,8 @@ export async function saveMaterialDelivery(
   projectId: string,
   form: FormData,
 ): Promise<Result> {
+  let deliveryDispatched = false;
+  let deliveryRecorded = false;
   try {
     const id = uuid.parse(form.get('material_id'));
     const action = z
@@ -82,12 +103,22 @@ export async function saveMaterialDelivery(
       throw new Error('Enter the outside supplier or order reference.');
     if (action !== 'confirm_received') {
       if (
-        !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+        !z.iso.date().safeParse(day).success ||
         !['morning', 'afternoon', 'evening', 'anytime'].includes(window)
       )
         throw new Error('Choose the expected delivery date and time window.');
     }
+    // Validate every applicable detail before the first server mutation.
+    const amount =
+      action === 'place_outside_order'
+        ? optionalMaterialNumber(form.get('order_amount'), 'amount')
+        : null;
+    const received =
+      action === 'confirm_received'
+        ? optionalMaterialNumber(form.get('received_quantity'), 'quantity')
+        : null;
     const { client, org } = await context(projectId);
+    deliveryDispatched = true;
     const { error } = await client.rpc(
       'project_material_delivery_command' as never,
       {
@@ -100,9 +131,11 @@ export async function saveMaterialDelivery(
         p_window: action === 'confirm_received' ? null : window,
       } as never,
     );
-    if (error) throw new Error(error.message);
-    const amount = optionalNumber(form.get('order_amount'));
-    const received = optionalNumber(form.get('received_quantity'));
+    if (error) {
+      deliveryDispatched = false;
+      throw new Error(error.message);
+    }
+    deliveryRecorded = true;
     if (
       (action === 'place_outside_order' && amount !== null) ||
       (action === 'confirm_received' && received !== null)
@@ -130,6 +163,20 @@ export async function saveMaterialDelivery(
             : 'Material arrival confirmed and visible to the client.',
     };
   } catch (e) {
+    // The existing writers are separate transactions. Never imply that a
+    // successfully acknowledged status change was rolled back with its details.
+    if (deliveryRecorded)
+      return {
+        saved: false,
+        message:
+          'Delivery status was recorded, but its amount or quantity was not confirmed. Refresh and review the material before retrying.',
+      };
+    if (deliveryDispatched)
+      return {
+        saved: false,
+        message:
+          'Delivery outcome could not be confirmed. Refresh and review the material before retrying.',
+      };
     return {
       saved: false,
       message:
@@ -145,7 +192,7 @@ export async function saveMaterialOrderAmount(
 ): Promise<Result> {
   try {
     const id = uuid.parse(form.get('material_id'));
-    const amount = optionalNumber(form.get('order_amount'));
+    const amount = optionalMaterialNumber(form.get('order_amount'), 'amount');
     if (amount === null) throw new Error('Enter the order amount.');
     const { client, org } = await context(projectId);
     const { error } = await client.rpc(
