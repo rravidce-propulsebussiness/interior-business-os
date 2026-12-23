@@ -18,7 +18,7 @@ import java.net.URL
 /** Cache only acknowledged documents. Unsynced originals belong to EditorFiles. */
 internal class BillingFiles(private val activity:ComponentActivity,private val scope:CoroutineScope,
     private val current:()->CutlistExport.Page?) {
-    private val app=activity.applicationContext
+    private val app by lazy { activity.applicationContext }
     private data class Ticket(val page:CutlistExport.Page,val version:String,val identity:WorkspaceDownload){
         val key="media:${identity.owner}:${identity.menu}:billing:${page.uri.lastPathSegment}:$version"
     }
@@ -60,6 +60,7 @@ internal class BillingFiles(private val activity:ComponentActivity,private val s
                         val file=fetch(ticket,doc)
                         authorized(ticket)
                         LocalWork.saveBytes(app,ticket.key,(file.mime+"\n").toByteArray()+file.bytes)
+                        LocalWork.forget(app,ticket.key+":partial")
                         LocalWork.trimMedia(app)
                         file
                     }
@@ -103,15 +104,34 @@ internal class BillingFiles(private val activity:ComponentActivity,private val s
             connection.setRequestProperty("Accept-Encoding","identity")
             connection.setRequestProperty("X-Workspace-Scope",ticket.identity.owner)
             connection.setRequestProperty("X-Billing-Version",doc.optString("version"))
-            require(connection.responseCode==200)
+            val part=ticket.key+":partial"
+            val prefix=runCatching { LocalWork.bytes(app,part) }.getOrNull()
+            BillingTransfer.prior(prefix)?.let { prior ->
+                connection.setRequestProperty("Range","bytes=${requireNotNull(prefix).size-64}-")
+                connection.setRequestProperty("If-Range","\"$prior\"")
+            }
+            val status=connection.responseCode
+            if(status==416)LocalWork.forget(app,part)
+            require(status==200 || status==206)
             val mime=connection.contentType.orEmpty().substringBefore(';').trim().lowercase()
             require(accepts(doc,mime))
-            val bytes=connection.inputStream.use { input ->
-                requireNotNull(WorkspaceDownload.transfer(input,null,connection.contentLengthLong,mime=="application/pdf",true){
-                    PhoneSync.enabled(app) && ticket.identity==WorkspaceDownload.capture(app,ticket.identity.url)
-                })
+            val bytes=try {
+                connection.inputStream.use { input ->
+                    BillingTransfer.read(input,status,connection.getHeaderField("Content-Range"),
+                        requireNotNull(connection.getHeaderField("X-Billing-SHA256")),
+                        connection.getHeaderFieldInt("X-Billing-Length",-1),connection.contentLengthLong,prefix,
+                        { PhoneSync.enabled(app) && ticket.identity==WorkspaceDownload.capture(app,ticket.identity.url) }) { packed ->
+                            if(app.noBackupFilesDir.usableSpace>64L*1024*1024)runCatching {
+                                LocalWork.saveBytes(app,part,packed)
+                                LocalWork.trimMedia(app)
+                            }
+                        }
+                }
+            } catch(e:IllegalArgumentException) {
+                LocalWork.forget(app,part)
+                throw e
             }
-            require(LocalWork.digest(bytes)==connection.getHeaderField("X-Billing-SHA256"))
+            if(mime=="application/pdf")require(WorkspaceDownload.pdfComplete(bytes))
             return FileBody(mime,bytes)
         }finally{connection.disconnect()}
     }

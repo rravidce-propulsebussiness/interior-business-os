@@ -1,4 +1,4 @@
-import { billingDigest, billingFileRequest } from '../../billing-file';
+import { phoneBillingResponse, billingFileRequest } from '../../billing-file';
 import { activeOrganization, pageServices } from '@business-os/auth/server';
 import { createGstRepository } from '@business-os/database/gst';
 import { idSchema } from '@business-os/shared';
@@ -30,15 +30,17 @@ export async function GET(
     return new Response('Document changed', { status: 409 });
   const file = await readSupplierBillAttachment(ctx.organizationId, id);
   if (!file) return new Response('No attachment', { status: 404 });
+  if (source === 'phone')
+    return phoneBillingResponse(
+      _request,
+      new Uint8Array(await file.arrayBuffer()),
+      {
+        'Content-Type': file.type || 'application/octet-stream',
+        'Content-Disposition': 'attachment; filename="supplier-bill"',
+      },
+    );
   return new Response(file, {
     headers: {
-      ...(source === 'phone'
-        ? {
-            'X-Billing-SHA256': billingDigest(
-              new Uint8Array(await file.arrayBuffer()),
-            ),
-          }
-        : {}),
       'Content-Type': file.type || 'application/octet-stream',
       'Content-Disposition': 'attachment; filename="supplier-bill"',
       'Cache-Control': 'private, no-store',
