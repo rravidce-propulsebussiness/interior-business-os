@@ -959,12 +959,10 @@ async function load(
           'organization_industry_workflows_read' as never,
           { p_org: organizationId } as never,
         );
+        const mayEdit = has('organization.manage');
         const workflowSettings = workflows.error
           ? null
-          : workflowSettingsSnapshot(
-              workflows.data,
-              has('organization.manage'),
-            );
+          : workflowSettingsSnapshot(workflows.data, mayEdit);
         return await serialize({
           sections,
           ...(workflowSettings ? { workflowSettings } : {}),

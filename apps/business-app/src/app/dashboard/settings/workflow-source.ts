@@ -1,10 +1,8 @@
 const version = /^[a-f0-9]{64}$/;
 
 export function retainedWorkflowSource(value: unknown): string {
-  return typeof value === 'string' &&
-    (value === 'missing' || version.test(value))
-    ? value
-    : 'unbound';
+  if (typeof value !== 'string') return 'unbound';
+  return value === 'missing' || version.test(value) ? value : 'unbound';
 }
 
 /** Missing means the server confirmed the complete industry inventory.

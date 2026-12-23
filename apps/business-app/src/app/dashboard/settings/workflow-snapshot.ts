@@ -16,6 +16,10 @@ export function workflowSettingsSnapshot(value: unknown, canEdit: boolean) {
       key === 'prototype'
     )
       return null;
+    // The existing read RPC returns an empty construction array when no
+    // company programme has been saved. This is a confirmed missing source.
+    if (key === 'construction' && Array.isArray(raw) && raw.length === 0)
+      continue;
     const rows = companyConstructionStages.safeParse(raw);
     if (!rows.success) return null;
     entries.push([key, rows.data]);

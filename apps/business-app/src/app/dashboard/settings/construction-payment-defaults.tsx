@@ -6,6 +6,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
   useEffect,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -18,6 +19,10 @@ import {
 import { phoneOffline, hasPhone, access, phoneRows } from '../phone-editor';
 import { saveConstructionPaymentDefaults } from './payment-default-actions';
 import { workflowPreparationRows } from './workflow-preparation';
+import {
+  saveWorkflowPreparation,
+  workflowDraftRevision,
+} from './workflow-draft';
 import {
   currentWorkflowSource,
   retainedWorkflowSource,
@@ -354,6 +359,9 @@ export function ConstructionPaymentDefaults({
   const [draftLoadError, setDraftLoadError] = useState('');
   const [draftLoadAttempt, setDraftLoadAttempt] = useState(0);
   const [draftSources, setDraftSources] = useState<Record<string, string>>({});
+  const draftRevisions = useRef(new Map<string, string>());
+  const editingAllowed = useRef(allowedToEdit);
+  editingAllowed.current = allowedToEdit;
   const canEdit = allowedToEdit && draftsReady;
   const [industryKey, setIndustryKey] = useState(
     industries[0]?.key ?? 'construction',
@@ -392,7 +400,7 @@ export function ConstructionPaymentDefaults({
         );
       },
       persist: async (industry, rows) => {
-        if (!allowedToEdit)
+        if (!editingAllowed.current)
           throw Error('Current workflow editing access is needed.');
         if (bundledPreparation && !hasPhone())
           throw Error('Phone storage is unavailable.');
@@ -405,25 +413,36 @@ export function ConstructionPaymentDefaults({
             (!workflowPreparationRows.safeParse(rows).success ||
               JSON.stringify(rows).length > 300000)
           )
-            throw Error('This phone draft exceeds the supported storage limits.');
+            throw Error('Phone draft exceeds the supported storage limits.');
+          if (bundledPreparation) {
+            let saved: { revision: string; sourceVersion: string } | undefined;
+            await access((list) => {
+              saved = saveWorkflowPreparation(
+                list,
+                industry,
+                rows,
+                draftRevisions.current.get(industry),
+                currentWorkflowSource(sourceVersions, industry),
+                () => crypto.randomUUID(),
+              );
+            });
+            if (!saved) throw Error('Phone save was not acknowledged.');
+            draftRevisions.current.set(industry, saved.revision);
+            setDraftSources((current) => ({
+              ...current,
+              [industry]: saved!.sourceVersion,
+            }));
+            return { ok: true, rows, message: 'Saved on phone' };
+          }
           await access((list) => {
             const item = list.find(
               (r) =>
                 r.kind === 'workflow' &&
                 r.input.industry === industry &&
                 r.state === 'draft' &&
-                (r.input.localPreparation === true) === bundledPreparation,
+                r.input.localPreparation !== true,
             );
-            const sourceVersion = item
-              ? retainedWorkflowSource(item.input.sourceVersion)
-              : currentWorkflowSource(sourceVersions, industry);
-            const input = {
-              industry,
-              rows,
-              ...(bundledPreparation
-                ? { localPreparation: true, sourceVersion }
-                : {}),
-            };
+            const input = { industry, rows };
             if (item) item.input = input;
             else
               list.push({
@@ -462,14 +481,13 @@ export function ConstructionPaymentDefaults({
       setDraftsReady(false);
       setDraftLoadError('');
     }
-    if (
-      allowedToEdit &&
-      hasPhone() &&
-      (bundledPreparation || phoneOffline())
-    )
+    const restoreDrafts =
+      allowedToEdit && hasPhone() && (bundledPreparation || phoneOffline());
+    if (restoreDrafts)
       void phoneRows()
         .then((list) => {
           if (!active) return;
+          const seen = new Set<string>();
           for (const r of list)
             if (
               r.kind === 'workflow' &&
@@ -492,11 +510,20 @@ export function ConstructionPaymentDefaults({
               }
               if (stages.success) {
                 const key = r.input.industry;
-                if (bundledPreparation)
+                if (bundledPreparation) {
+                  if (seen.has(key))
+                    throw Error('Multiple saved workflow drafts need review.');
+                  seen.add(key);
+                  const revision = workflowDraftRevision(r);
+                  const previous = draftRevisions.current.get(key);
+                  if (previous !== undefined && previous !== revision)
+                    throw Error('Saved workflow changed in another view.');
+                  draftRevisions.current.set(key, revision);
                   setDraftSources((current) => ({
                     ...current,
                     [key]: retainedWorkflowSource(r.input.sourceVersion),
                   }));
+                }
                 autosave.restore(key, stages.data);
                 setKnownIndustries((current) =>
                   current.some((item) => item.key === key)

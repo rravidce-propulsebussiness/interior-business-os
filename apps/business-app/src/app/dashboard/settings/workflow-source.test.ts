@@ -17,6 +17,18 @@ describe('workflow draft source binding', () => {
     expect(workflowSourceConflict('missing', 'missing')).toBe(false);
   });
 
+  it('uses shared defaults for the confirmed empty construction fallback', () => {
+    const snapshot = workflowSettingsSnapshot({ construction: [] }, true);
+    expect(snapshot?.initial).toEqual({});
+    expect(snapshot?.sourceVersions).toEqual({});
+    const source = currentWorkflowSource(
+      snapshot?.sourceVersions,
+      'construction',
+    );
+    expect(source).toBe('missing');
+    expect(workflowSettingsSnapshot({ interior: [] }, true)).toBeNull();
+  });
+
   it('detects changes to the original saved workflow', () => {
     const row = {
       id: 'foundation',

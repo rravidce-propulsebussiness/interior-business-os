@@ -32,9 +32,7 @@ describe('local workflow preparation', () => {
     expect(workflowPreparationRows.safeParse([...rows, ...rows]).success).toBe(
       false,
     );
-    expect(
-      workflowPreparationRows.safeParse([{ ...rows[0], name: 'x'.repeat(1001) }])
-        .success,
-    ).toBe(false);
+    const oversized = [{ ...rows[0], name: 'x'.repeat(1001) }];
+    expect(workflowPreparationRows.safeParse(oversized).success).toBe(false);
   });
 });
