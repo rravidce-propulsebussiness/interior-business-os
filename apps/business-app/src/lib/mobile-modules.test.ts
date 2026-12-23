@@ -224,6 +224,7 @@ describe('APK module data', () => {
     expect(body.options.props.workflowSettings).toMatchObject({
       canEdit: true,
       initial: {},
+      sourceVersions: {},
       industries: [
         { key: 'construction', name: 'Construction' },
         { key: 'interior', name: 'Interior' },

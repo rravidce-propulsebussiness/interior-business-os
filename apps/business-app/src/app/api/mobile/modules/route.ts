@@ -961,7 +961,10 @@ async function load(
         );
         const workflowSettings = workflows.error
           ? null
-          : workflowSettingsSnapshot(workflows.data, has('organization.manage'));
+          : workflowSettingsSnapshot(
+              workflows.data,
+              has('organization.manage'),
+            );
         return await serialize({
           sections,
           ...(workflowSettings ? { workflowSettings } : {}),

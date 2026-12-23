@@ -19,6 +19,11 @@ import { phoneOffline, hasPhone, access, phoneRows } from '../phone-editor';
 import { saveConstructionPaymentDefaults } from './payment-default-actions';
 import { workflowPreparationRows } from './workflow-preparation';
 import {
+  currentWorkflowSource,
+  retainedWorkflowSource,
+  workflowSourceConflict,
+} from './workflow-source';
+import {
   scheduledStageItemDays,
   stageWithUpdatedItems,
 } from './workflow-stage-days';
@@ -333,16 +338,23 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export function ConstructionPaymentDefaults({
-  canEdit,
+  canEdit: allowedToEdit,
   initial,
   industries,
+  sourceVersions,
   bundledPreparation = false,
 }: {
   canEdit: boolean;
   bundledPreparation?: boolean;
+  sourceVersions?: Record<string, string>;
   initial: Record<string, CompanyConstructionStage[]>;
   industries: { key: string; name: string }[];
 }) {
+  const [draftsReady, setDraftsReady] = useState(!bundledPreparation);
+  const [draftLoadError, setDraftLoadError] = useState('');
+  const [draftLoadAttempt, setDraftLoadAttempt] = useState(0);
+  const [draftSources, setDraftSources] = useState<Record<string, string>>({});
+  const canEdit = allowedToEdit && draftsReady;
   const [industryKey, setIndustryKey] = useState(
     industries[0]?.key ?? 'construction',
   );
@@ -380,7 +392,8 @@ export function ConstructionPaymentDefaults({
         );
       },
       persist: async (industry, rows) => {
-        if (!canEdit) throw Error('Current workflow editing access is needed.');
+        if (!allowedToEdit)
+          throw Error('Current workflow editing access is needed.');
         if (bundledPreparation && !hasPhone())
           throw Error('Phone storage is unavailable.');
         const form = new FormData();
@@ -401,10 +414,15 @@ export function ConstructionPaymentDefaults({
                 r.state === 'draft' &&
                 (r.input.localPreparation === true) === bundledPreparation,
             );
+            const sourceVersion = item
+              ? retainedWorkflowSource(item.input.sourceVersion)
+              : currentWorkflowSource(sourceVersions, industry);
             const input = {
               industry,
               rows,
-              ...(bundledPreparation ? { localPreparation: true } : {}),
+              ...(bundledPreparation
+                ? { localPreparation: true, sourceVersion }
+                : {}),
             };
             if (item) item.input = input;
             else
@@ -440,7 +458,15 @@ export function ConstructionPaymentDefaults({
   useEffect(() => {
     autosave.activate();
     let active = true;
-    if (canEdit && hasPhone() && (bundledPreparation || phoneOffline()))
+    if (bundledPreparation) {
+      setDraftsReady(false);
+      setDraftLoadError('');
+    }
+    if (
+      allowedToEdit &&
+      hasPhone() &&
+      (bundledPreparation || phoneOffline())
+    )
       void phoneRows()
         .then((list) => {
           if (!active) return;
@@ -455,8 +481,22 @@ export function ConstructionPaymentDefaults({
                 ? workflowPreparationRows
                 : companyConstructionStages;
               const stages = schema.safeParse(r.input.rows);
+              if (
+                !/^[a-z][a-z0-9-]{0,59}$/.test(r.input.industry) ||
+                ['constructor', 'prototype'].includes(r.input.industry) ||
+                !stages.success
+              ) {
+                if (bundledPreparation)
+                  throw Error('A retained workflow could not be read safely.');
+                continue;
+              }
               if (stages.success) {
                 const key = r.input.industry;
+                if (bundledPreparation)
+                  setDraftSources((current) => ({
+                    ...current,
+                    [key]: retainedWorkflowSource(r.input.sourceVersion),
+                  }));
                 autosave.restore(key, stages.data);
                 setKnownIndustries((current) =>
                   current.some((item) => item.key === key)
@@ -465,8 +505,16 @@ export function ConstructionPaymentDefaults({
                 );
               }
             }
+          if (bundledPreparation) setDraftsReady(true);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (active && bundledPreparation)
+            setDraftLoadError(
+              'Saved workflow drafts could not be read. Retry before editing.',
+            );
+        });
+    else if (bundledPreparation && allowedToEdit)
+      setDraftLoadError('Phone storage is unavailable.');
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       if (!autosave.hasPending()) return;
       event.preventDefault();
@@ -478,7 +526,7 @@ export function ConstructionPaymentDefaults({
       active = false;
       autosave.dispose();
     };
-  }, [autosave, bundledPreparation, canEdit]);
+  }, [autosave, bundledPreparation, allowedToEdit, draftLoadAttempt]);
 
   const stages = workflows[industryKey] ?? defaultStages(industryKey);
   const industryName =
@@ -486,6 +534,12 @@ export function ConstructionPaymentDefaults({
     'Construction';
   const currentIndex = stages.findIndex((stage) => stage.id === expandedStage);
   const status = saveStatuses[industryKey];
+  const sourceConflict =
+    bundledPreparation &&
+    workflowSourceConflict(
+      draftSources[industryKey],
+      currentWorkflowSource(sourceVersions, industryKey),
+    );
 
   const mutateStages = (
     updater: (rows: CompanyConstructionStage[]) => CompanyConstructionStage[],
@@ -593,6 +647,25 @@ export function ConstructionPaymentDefaults({
       className="wf-editor us-company-stage-editor"
       aria-label="Project workflow settings"
     >
+      {bundledPreparation && allowedToEdit && !draftsReady && (
+        <p role="status">
+          {draftLoadError || 'Reading saved workflow drafts…'}
+          {draftLoadError && (
+            <button
+              type="button"
+              onClick={() => setDraftLoadAttempt((attempt) => attempt + 1)}
+            >
+              Retry loading drafts
+            </button>
+          )}
+        </p>
+      )}
+      {sourceConflict && (
+        <p role="alert">
+          The original company workflow revision is different or unknown.
+          Your phone draft remains saved. Review the source before publishing.
+        </p>
+      )}
       {bundledPreparation && canEdit && (
         <p role="status">
           Changes are saved on this phone for review. They are not published to

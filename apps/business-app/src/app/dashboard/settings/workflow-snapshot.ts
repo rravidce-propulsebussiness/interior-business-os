@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   companyConstructionStages,
   type CompanyConstructionStage,
@@ -22,6 +23,12 @@ export function workflowSettingsSnapshot(value: unknown, canEdit: boolean) {
   return {
     canEdit,
     initial: Object.fromEntries(entries),
+    sourceVersions: Object.fromEntries(
+      entries.map(([key, rows]) => [
+        key,
+        createHash('sha256').update(JSON.stringify(rows)).digest('hex'),
+      ]),
+    ),
     industries: [
       { key: 'construction', name: 'Construction' },
       { key: 'interior', name: 'Interior' },
