@@ -1452,6 +1452,28 @@ describe('encrypted Android editor queue', () => {
     expect((await phoneRows())[0]?.state).toBe('done');
     expect((await phoneRows())[0]?.file).toBeUndefined();
   });
+  it('claims a confirmed attendance draft once after reconnect', async () => {
+    const d = device();
+    const session = attendanceSession('one');
+    const values = {
+      employeeId: 'one',
+      date: '2026-12-20',
+      status: 'present' as const,
+      notes: 'Site A',
+    };
+    const first = await session.save(values, '');
+    const changed = { ...values, notes: 'Edited' };
+    await expect(session.queue(changed, first.token)).rejects.toThrow();
+    await session.queue(values, first.token);
+    await expect(session.queue(values, first.token)).rejects.toThrow();
+    expect(await phoneRows()).toMatchObject([{ state: 'pending' }]);
+    d.online();
+    d.post.mockRejectedValueOnce(Error('connection lost'));
+    await syncEditors();
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect(await phoneRows()).toMatchObject([{ state: 'review' }]);
+  });
   it('isolates attendance drafts and rejects stale or duplicate writes', async () => {
     const d = device();
     const session = attendanceSession('one');

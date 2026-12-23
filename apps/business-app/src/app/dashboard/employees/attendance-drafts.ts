@@ -18,6 +18,29 @@ export function attendanceSession(employee: string) {
         (r) => r.state === 'draft' && !r.recovery,
       );
     },
+    async queue(values: EmployeeAttendance, token: string) {
+      await write((current) => {
+        const prior = matching(current, employee).filter(
+          (r) => r.input.date === values.date,
+        );
+        const row = prior[0];
+        if (
+          !token ||
+          values.employeeId !== employee ||
+          prior.length !== 1 ||
+          !row ||
+          row.recovery ||
+          row.state !== 'draft' ||
+          row.input.token !== token ||
+          row.input.status !== values.status ||
+          row.input.notes !== values.notes
+        )
+          throw Error('Save the latest attendance draft first.');
+        row.input.confirmedToken = token;
+        row.label = 'Attendance · ' + values.date;
+        row.state = 'pending';
+      });
+    },
     async save(values: EmployeeAttendance, token: string) {
       if (values.employeeId !== employee) throw Error('Employee changed');
       const next = crypto.randomUUID();

@@ -43,6 +43,14 @@ class EditorAccessTest {
         assertFalse(policy(start+OfflineGrant.DAY,grants).allows(draft))
         assertFalse(policy(grants=grants,bundled=false).allows(draft))
         assertFalse(policy(grants=grants).allows(draft.put("state","pending")))
+        assertFalse(DocumentSync.ready(draft))
+        draft.getJSONObject("input").put("token",lead).put("confirmedToken",lead)
+        assertTrue(policy(grants=grants).allows(draft))
+        assertTrue(DocumentSync.ready(draft))
+        draft.put("state","sending")
+        DocumentSync.resolve(draft,JSONObject())
+        assertEquals("review",draft.getString("state"))
+        assertFalse(DocumentSync.ready(draft))
     }
 
     @Test fun receiptDraftRequiresCurrentContractAndCannotBecomePending() {

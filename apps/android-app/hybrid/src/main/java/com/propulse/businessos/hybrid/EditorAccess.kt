@@ -158,7 +158,11 @@ internal object EditorAccess {
                     "branding" -> permitted("settings","/dashboard/settings")
                     "attendance" -> {
                         val id=input.optString("employeeId")
-                        if(!bundled || row.optString("state")!="draft" || !grant("employees") ||
+                        val state=row.optString("state")
+                        if(state!="draft" && (state !in setOf("pending","sending","review","done") ||
+                            !NativeCallUiPolicy.validConnection(input.optString("token")) ||
+                            input.optString("token")!=input.optString("confirmedToken")))return false
+                        if(!bundled || !grant("employees") ||
                             !NativeCallUiPolicy.validConnection(id))return false
                         val ids=module("employees").optJSONArray("employeeIds")?:return false
                         (0 until ids.length()).any { ids.optString(it)==id }

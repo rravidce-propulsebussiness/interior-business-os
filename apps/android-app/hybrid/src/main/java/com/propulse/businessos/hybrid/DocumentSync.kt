@@ -22,6 +22,9 @@ internal object DocumentSync {
         if(row.optString("kind") in QuotationCommands.kinds)return QuotationDrafts.ready(row)
         if(row.optString("kind")=="operation")return OperationDrafts.ready(row)
         val input=row.optJSONObject("input") ?: return false
+        if(row.optString("kind")=="record")return !row.has("file") &&
+            input.optString("section")=="attendance" && NativeCallUiPolicy.validConnection(input.optString("token")) &&
+            input.optString("confirmedToken")==input.optString("token")
         if(row.optString("kind")!="site")return row.optString("kind") in supported && !row.has("file")
         if(!NativeCallUiPolicy.validConnection(input.optString("projectId")))return false
         val op=input.optString("operation")
@@ -91,6 +94,8 @@ internal object DocumentSync {
         if(kind=="quote" && row.optJSONObject("estimate")!=null){
             row.put("kind","sft").put("state","pending").put("input",
                 JSONObject().put("id",remote).put("version",1).put("input",row.remove("estimate")))
+        }else if(kind=="record" && input.optString("section")=="attendance"){
+            row.put("state","done")
         }else{
             row.remove("file")
             row.put("state","done").put("input",JSONObject().put("id",remote)
@@ -172,6 +177,8 @@ internal object DocumentSync {
                         gate=row.getString("key")
                         return@mutate false
                     }
+                    if(row.optString("kind")=="record" && !EditorAccess.policy(c,owner,menu).allows(row))
+                        return@mutate false
                     claim=row.put("state","sending").put("claim",token)
                     true
                 }

@@ -1260,6 +1260,15 @@ try {
         assert.equal(rows.length, 1);
         assert.equal(rows[0].state, 'draft');
         assert.equal(rows[0].input.employeeId, 'staff');
+        await form
+          .getByRole('button', { name: 'Queue attendance for sync' })
+          .click();
+        await page.waitForFunction(
+          () => window.attendanceRows[0]?.state === 'pending',
+        );
+        const queued = await page.evaluate(() => window.attendanceRows[0]);
+        assert.equal(queued.key, rows[0].key);
+        assert.equal(queued.input.confirmedToken, rows[0].input.token);
         await page.evaluate(() => {
           delete window.BusinessEditorStore;
         });

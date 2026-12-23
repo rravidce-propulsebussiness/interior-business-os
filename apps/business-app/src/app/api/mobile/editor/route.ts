@@ -150,6 +150,10 @@ export async function POST(request: Request) {
     kind === 'interior-package'
   )
     return deliverQuotationAuthoring(kind, input);
+  if (kind === 'record' && input.section === 'attendance') {
+    const { deliverAttendance } = await import('./attendance');
+    return reply(await deliverAttendance(input, owner));
+  }
   if (kind === 'record')
     return reply(await deliverRecord(input, context.organizationId));
   if (kind === 'crm') {

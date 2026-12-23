@@ -341,6 +341,25 @@ export function EmployeeWorkspace({
       if (result.ok) router.refresh();
     });
   };
+  const queueAttendance = () => {
+    if (!session || pending || !person || person.id !== selectedId) return;
+    const values = {
+      employeeId: person.id,
+      date: attendanceDate,
+      status: attendanceStatus,
+      notes: attendanceNote,
+    };
+    startTransition(async () => {
+      try {
+        await session.queue(values, token);
+        setDrafts((rows) => rows.filter((row) => row.input.token !== token));
+        setToken('');
+        flash('Attendance queued. Check sync before assuming it was posted.');
+      } catch {
+        flash('Save or reopen the latest draft before queueing.', false);
+      }
+    });
+  };
   const makeSalary = () => {
     if (!person) return;
     startTransition(async () => {
@@ -1203,6 +1222,16 @@ export function EmployeeWorkspace({
                           ? 'Save attendance draft'
                           : 'Save attendance'}
                       </button>
+                      {savedView && token && (
+                        <button
+                          type="button"
+                          className="emp-outline"
+                          disabled={pending}
+                          onClick={queueAttendance}
+                        >
+                          Queue attendance for sync
+                        </button>
+                      )}
                     </form>
                     <div className="emp-attendance-history">
                       {employeeAttendance.length ? (

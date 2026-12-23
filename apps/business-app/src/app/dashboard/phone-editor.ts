@@ -2474,10 +2474,11 @@ export async function syncEditors() {
         }
         current.state = 'done';
         delete current.file;
-        current.input = {
-          id: remote,
-          version: result.version ?? Number(row.input.version ?? 0) + 1,
-        };
+        if (row.kind !== 'record' || row.input.section !== 'attendance')
+          current.input = {
+            id: remote,
+            version: result.version ?? Number(row.input.version ?? 0) + 1,
+          };
         const done = rows.filter((r) => r.state === 'done');
         for (const expired of done.slice(0, -10))
           rows.splice(rows.indexOf(expired), 1);

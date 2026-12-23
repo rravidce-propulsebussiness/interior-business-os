@@ -637,3 +637,13 @@ snapshots. Reopen a dated draft to edit it. The editor checks the employee,
 date and saved revision before replacing a draft. A current roster grant is
 required. Generic submission and background posting are blocked. Recording
 authoritative attendance still requires the connected employee service.
+
+## Attendance delivery
+
+Queue attendance for sync explicitly promotes an unchanged saved draft.
+The native worker requires a matching confirmation token and employee grant.
+The endpoint checks the current roster and date. Identical existing entries
+are acknowledged, differing entries require review. A lost response stays
+unconfirmed. The preflight and the existing attendance RPC are separate
+operations. Concurrent writers still need database-level conflict tests.
+No production attendance entries were submitted during development.
