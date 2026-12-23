@@ -89,6 +89,19 @@ describe('saved interior project on phone', () => {
     await session.submit(document);
     expect(db.rows()[0]?.state).toBe('pending');
   });
+  it('keeps a pending request intact when Save is pressed again', async () => {
+    const db = store();
+    const session = db.open();
+    expect(await session.submit(document)).toBe(true);
+    const pending = structuredClone(db.rows()[0]);
+    const later = { ...document, projectName: 'Updated workshop' };
+    expect(await session.submit(later)).toBe(false);
+    expect(db.rows()[0]).toEqual(pending);
+    expect(db.rows()).toHaveLength(2);
+    expect(db.open().initial?.projectName).toBe(later.projectName);
+    expect(db.open(3).stale).toBe(true);
+    expect(db.open(3).initial?.projectName).toBe(later.projectName);
+  });
   it('does not replace an uncertain submission', async () => {
     const db = store();
     await db.open().submit(document);

@@ -63,16 +63,15 @@ export function openCutlistSession(
       if (stale) throw Error(conflict);
       const validated = interiorDraftSchema.parse(document);
       let next = '';
+      let queued = false;
       await write((current) => {
         const { stamp: latest, original, copy } = select(current, id);
         if (stamp !== latest) throw Error(conflict);
-        if (submit) {
-          if (
-            original &&
-            original.state !== 'done' &&
-            original.state !== 'pending'
-          )
-            throw Error(conflict);
+        // A pending request can be in flight even before its receipt arrives.
+        // Keep subsequent edits separate until the saved version is reviewed.
+        if (submit && original?.state !== 'pending') {
+          if (original && original.state !== 'done') throw Error(conflict);
+          queued = true;
           const row: PhoneRow = {
             kind: 'cutlist',
             key: id,
@@ -102,14 +101,20 @@ export function openCutlistSession(
         next = select(current, id).stamp;
       });
       stamp = next;
+      return queued;
     });
-    tail = run.catch(() => {});
+    tail = run.then(
+      () => {},
+      () => {},
+    );
     return run;
   }
   return {
     initial,
     stale,
-    save: (document: InteriorDraft) => persist(document, false),
+    save: async (document: InteriorDraft) => {
+      await persist(document, false);
+    },
     submit: (document: InteriorDraft) => persist(document, true),
   };
 }

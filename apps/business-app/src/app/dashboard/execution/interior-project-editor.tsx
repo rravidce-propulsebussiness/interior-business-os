@@ -18,6 +18,35 @@ import { saveInteriorProject } from './cutlist/actions';
 import type { InteriorSavedProject } from './interior-project';
 import type { CutlistBuildOptions } from './interior-cutlist';
 import type { InteriorTool } from './interior-workspace-home';
+function ReviewCopy({
+  label,
+  draft,
+}: {
+  label: string;
+  draft: InteriorSavedProject['document'];
+}) {
+  return (
+    <details className="tenant-v2-panel">
+      <summary>
+        {label} · {draft.projectName} · {draft.panels.length} panel rows
+      </summary>
+      <p>
+        {draft.customerName} · {draft.boardKey} · Rotation{' '}
+        {draft.allowRotation ? 'allowed' : 'off'}
+      </p>
+      <ol>
+        {draft.panels.map((row, index) => (
+          <li key={index}>
+            {row.code} · {row.panel} · {row.length} × {row.width} ×{' '}
+            {row.thickness} mm · Qty {row.quantity} · {row.material} ·{' '}
+            {row.innerLaminate} / {row.outerLaminate}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 export function InteriorProjectEditor({
   project,
   choices,
@@ -80,10 +109,19 @@ export function InteriorProjectEditor({
     );
   if (session?.stale)
     return (
-      <p role="alert">
-        The project version changed. Your saved copy is retained on this phone.
-        Review the project before continuing.
-      </p>
+      <section aria-label="Review cutlist changes">
+        <p role="alert">
+          The project version changed. Your saved copy is retained on this phone.
+          Review the project before continuing.
+        </p>
+        {session.initial && (
+          <ReviewCopy label="Phone copy" draft={session.initial} />
+        )}
+        <ReviewCopy
+          label={`Synced version ${project.version}`}
+          draft={project.document}
+        />
+      </section>
     );
   return (
     <InteriorCutlistWorkspace
@@ -101,7 +139,13 @@ export function InteriorProjectEditor({
       onSave={async (document) => {
         if (bundled) {
           if (!session) throw Error('Reopen the project.');
-          await session.submit(document);
+          const queued = await session.submit(document);
+          if (!queued)
+            return {
+              ok: true,
+              message:
+                'Saved as a separate phone draft. Sync the earlier request and review both versions before submitting again.',
+            };
           if (!phoneOffline()) void syncEditors();
           return { ok: true, message: 'Saved on this phone. Pending sync.' };
         }

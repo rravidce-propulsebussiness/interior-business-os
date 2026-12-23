@@ -518,3 +518,15 @@ The previous packaged expiry failure was reproduced with a clock replacement
 on page restoration. After the repair all 24 local Node cases passed with
 zero skips. A synthetic input check covered both directories, unrelated
 modules and POST exclusion. Packaged device persistence remains unverified.
+
+## Existing cutlist submissions – 23 December 2026
+
+A second Save while an existing project request is pending retains the
+original request and writes a separate editable draft. The version conflict
+screen shows read-only phone and synced panel summaries when both are
+available. It neither merges changes nor resubmits automatically. Initial
+project creation and incomplete unit controls are separate workflows.
+
+A standalone Node exercise with a stub validator checked simultaneous saves,
+reopening, stale versions and uncertain submissions. This is not a schema,
+device storage or provider delivery test.
