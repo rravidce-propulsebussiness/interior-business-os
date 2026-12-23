@@ -58,11 +58,17 @@ class WorkspaceRecordsTest {
 
     @Test fun settingsOnlyAllowsBundledDetailRoutesWithTheIndexedBridge() {
         fun uri(tab:String)=android.net.Uri.parse("https://example.org/dashboard/settings?tab=$tab")
-        for(tab in listOf("documents","team","preferences")){
+        for(tab in listOf(
+            "documents","team","preferences","company","branding","invoice","payments",
+            "branding#brand-identity","branding#quotation-template-settings","payments#company-payment-stages"
+        )){
             assertEquals("settings",ModuleRuntime.module(uri(tab),true))
             assertNull(ModuleRuntime.module(uri(tab)))
         }
-        for(tab in listOf("company","team&tab=preferences","team#reset","documents&status=ok"))
+        for(tab in listOf(
+            "unknown","company&tab=company","company#brand-identity","payments#brand-identity",
+            "branding#company-payment-stages","team&tab=preferences","team#reset","documents&status=ok"
+        ))
             assertNull(ModuleRuntime.module(uri(tab),true))
     }
 
