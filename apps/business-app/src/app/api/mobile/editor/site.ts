@@ -122,6 +122,9 @@ const command = z
     target: z.record(z.string(), z.unknown()),
   })
   .strict();
+const materialPermission = z
+  .object({ user_id: z.uuid(), allowed: z.enum(['true', 'false']) })
+  .strict();
 const item = z.object({
   stageId: z.uuid(),
   index: z.number().int().nonnegative(),
@@ -235,10 +238,7 @@ export async function deliverSite(
       case 'order_amount':
         return saveMaterialOrderAmount(projectId, form);
       case 'material_permission':
-        z
-          .object({ user_id: z.uuid(), allowed: z.enum(['true', 'false']) })
-          .strict()
-          .parse(values);
+        materialPermission.parse(values);
         if (Object.keys(target).length)
           return { saved: false, message: invalid.message };
         return saveMaterialOrderPermission(projectId, form);

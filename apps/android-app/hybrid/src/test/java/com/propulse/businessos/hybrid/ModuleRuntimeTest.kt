@@ -292,6 +292,14 @@ class ModuleRuntimeTest {
         assertNull(route("/reports/billing?period=month"))
     }
 
+    @Test fun workflowSettingsUsesOnlyTheKnownRouteAndAnchor() {
+        val root="https://local.test/dashboard/settings?tab=payments"
+        assertEquals("settings",ModuleRuntime.module(Uri.parse(root),true))
+        assertEquals("settings",ModuleRuntime.module(Uri.parse(root+"#company-payment-stages"),true))
+        for(extra in listOf("#other","&tab=team","&edit=1"))
+            assertNull(ModuleRuntime.module(Uri.parse(root+extra),true))
+        assertNull(ModuleRuntime.module(Uri.parse(root)))
+    }
     @Test fun neverSubstituteAnotherView() {
         for (path in listOf("/finance?tab=payments&payment_page=0","/finance?tab=expenses&q=x&q=y","/crm/leads?page=2","/whatsapp?connectionId=1","/execution/cutlist/a/labels","/%73ettings","/projects/id","/settings?tab=team"))
             assertNull(path,route(path))

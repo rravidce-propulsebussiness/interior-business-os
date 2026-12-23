@@ -581,6 +581,12 @@ export function ConstructionPaymentDefaults({
       className="wf-editor us-company-stage-editor"
       aria-label="Project workflow settings"
     >
+      {bundledPreparation && canEdit && (
+        <p role="status">
+          Changes are saved on this phone for review. They are not published to
+          the company workflow yet.
+        </p>
+      )}
       <div className="wf-toolbar" aria-label="Workflow controls">
         <div
           className="wf-industries"

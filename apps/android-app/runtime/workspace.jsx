@@ -851,6 +851,13 @@ function leadSchedule(url) {
     ['followups', 'visits'].includes(url.searchParams.get('activity'))
   );
 }
+function workflowSettingsRoute(url) {
+  return (
+    url.pathname === '/dashboard/settings' &&
+    url.search === '?tab=payments' &&
+    url.hash === '#company-payment-stages'
+  );
+}
 function cutlistDraft(url) {
   if (url.pathname !== '/dashboard/execution/cutlist/new' || url.search)
     return '';
@@ -1469,7 +1476,8 @@ if (bridge && initial.module !== 'whatsapp') {
       (url.hash &&
         !cutlistDraft(url) &&
         !billDraft(url) &&
-        !leadSchedule(url)) ||
+        !leadSchedule(url) &&
+        !workflowSettingsRoute(url)) ||
       !/^\/dashboard(?:\/|$)/.test(url.pathname) ||
       url.pathname.startsWith('/dashboard/whatsapp')
     )
@@ -1800,7 +1808,8 @@ if (bridge && initial.module !== 'whatsapp') {
         (url.hash &&
           !cutlistDraft(url) &&
           !billDraft(url) &&
-          !leadSchedule(url)) ||
+          !leadSchedule(url) &&
+          !workflowSettingsRoute(url)) ||
         !/^\/dashboard(?:\/|$)/.test(url.pathname) ||
         url.pathname.startsWith('/dashboard/whatsapp')
       )

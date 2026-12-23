@@ -287,6 +287,14 @@ const fixtures = {
   settings: [
     '/settings',
     {
+      workflowSettings: {
+        canEdit: false,
+        initial: {},
+        industries: [
+          { key: 'construction', name: 'Construction' },
+          { key: 'interior', name: 'Interior' },
+        ],
+      },
       preferences: {
         currency: 'INR',
         timeZone: 'Asia/Kolkata',
@@ -298,13 +306,16 @@ const fixtures = {
           id: 'business',
           title: 'Business & Company',
           description: 'Company',
-          cards: ['documents', 'team', 'preferences'].map((id) => ({
+          cards: ['documents', 'team', 'preferences', 'payments'].map((id) => ({
             id,
             title: id,
             icon: 'company',
             tone: 'orange',
             description: 'Company',
-            href: '/dashboard/settings?tab=' + id,
+            href:
+              '/dashboard/settings?tab=' +
+              id +
+              (id === 'payments' ? '#company-payment-stages' : ''),
           })),
         },
       ],
@@ -593,6 +604,9 @@ for (const [activity, queue] of [
 }
 for (const tab of ['documents', 'team', 'preferences'])
   data[base + '/settings?tab=' + tab] = data[base + '/settings'];
+data[base + '/settings?tab=payments#company-payment-stages'] =
+  data[base + '/settings'];
+data[base + '/settings?tab=payments'] = data[base + '/settings'];
 const requestFilter = '/marketplace/orders?q=Stone&status=accepted';
 const secondPage = requestFilter + '&page=2';
 const requestDetail =
@@ -1726,6 +1740,22 @@ try {
           await page.goBack();
           await page.waitForURL(base + path);
         }
+        await page
+          .locator('.ush-tile:visible[href$="#company-payment-stages"]')
+          .click();
+        await page.waitForURL(
+          base + '/settings?tab=payments#company-payment-stages',
+        );
+        await page
+          .getByLabel('Project workflow settings', { exact: true })
+          .filter({ visible: true })
+          .waitFor();
+        assert.equal(
+          await page.getByRole('button', { name: 'Add industry' }).count(),
+          0,
+        );
+        await page.goBack();
+        await page.waitForURL(base + path);
         await page.getByPlaceholder('Search settings...').fill('Company');
       }
       if (name === 'leads') {
