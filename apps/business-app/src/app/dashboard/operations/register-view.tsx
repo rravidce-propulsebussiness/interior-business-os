@@ -1,4 +1,4 @@
-import { registerFields } from './register-fields';
+import { registerFields, relatedRecord } from './register-fields';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { text } from '../execution/presentation';
@@ -245,12 +245,24 @@ export function RecordView({
       <Panel title="Details" flush>
         {facts.length ? (
           <dl className="bos-facts">
-            {facts.map((k) => (
-              <div key={k}>
-                <dt>{humanize(k)}</dt>
-                <dd>{text(row[k])}</dd>
-              </div>
-            ))}
+            {facts.map((k) => {
+              const value = text(row[k]);
+              const href = relatedRecord(entity, k, value);
+              return (
+                <div key={k}>
+                  <dt>{humanize(k)}</dt>
+                  <dd>
+                    {href ? (
+                      <Link className="bos-row-title" href={href}>
+                        {value}
+                      </Link>
+                    ) : (
+                      value
+                    )}
+                  </dd>
+                </div>
+              );
+            })}
           </dl>
         ) : (
           <EmptyState icon="file" title="No details recorded yet." />

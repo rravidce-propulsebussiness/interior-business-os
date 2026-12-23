@@ -1554,3 +1554,12 @@ a document reload. The native storage and upgrade emulator job passed.
 The default Vitest list omitted the separate receipt loader and register
 projection tests at this checkpoint. They are explicitly included next.
 These results do not establish physical performance or release signing.
+
+## Related operations records
+
+Shared detail screens link declared UUID references to stock lots, locations,
+transactions, material requests, tasks, work orders, measurements and plans.
+The destination must still pass its own route and access checks. A local Node
+exercise found 13 declared relationships and rejected malformed IDs. The
+packaged test follows a movement to its lot and returns through history.
+These read links do not authorize any stock or cost changes.

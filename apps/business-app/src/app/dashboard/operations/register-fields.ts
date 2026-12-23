@@ -48,3 +48,24 @@ const extra: Record<string, string[]> = {
 export function registerFields(entity: string): string[] {
   return Object.hasOwn(extra, entity) ? extra[entity]! : [];
 }
+
+const related = new Map([
+  ['lot_id', 'inventory_lots'],
+  ['location_id', 'inventory_locations'],
+  ['transaction_id', 'inventory_transactions'],
+  ['request_id', 'material_issue_requests'],
+  ['task_id', 'project_tasks'],
+  ['predecessor_id', 'project_tasks'],
+  ['work_order_id', 'subcontractor_work_orders'],
+  ['measurement_id', 'work_measurements'],
+  ['plan_id', 'execution_plans'],
+]);
+
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+
+export function relatedRecord(entity: string, field: string, id: string) {
+  const target = related.get(field);
+  if (!target || !registerFields(entity).includes(field) || !uuid.test(id))
+    return null;
+  return '/dashboard/operations/' + target + '/' + id;
+}

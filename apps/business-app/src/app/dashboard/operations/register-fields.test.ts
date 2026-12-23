@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { operationsEntitySchema } from '@business-os/core/operations';
 import { sections } from './sections';
-import { registerFields } from './register-fields';
+import { registerFields, relatedRecord } from './register-fields';
 import { collectRegister, visible } from './collect-register';
 
 describe('saved operations registers', () => {
@@ -25,4 +25,17 @@ describe('saved operations registers', () => {
     ]);
     expect(registerFields('constructor')).toEqual([]);
   });
+});
+
+it('links only declared relationships with valid record IDs', () => {
+  const id = '11111111-1111-4111-8111-111111111119';
+  expect(relatedRecord('inventory_movements', 'lot_id', id)).toBe(
+    '/dashboard/operations/inventory_lots/' + id,
+  );
+  expect(relatedRecord('task_dependencies', 'predecessor_id', id)).toBe(
+    '/dashboard/operations/project_tasks/' + id,
+  );
+  expect(relatedRecord('task_dependencies', 'lot_id', id)).toBeNull();
+  expect(relatedRecord('inventory_counts', 'lot_id', '../x')).toBeNull();
+  expect(relatedRecord('inventory_counts', 'constructor', id)).toBeNull();
 });

@@ -55,7 +55,12 @@ const extendedRegisters = [
 const recordId = '11111111-1111-4111-8111-111111111119';
 const registerFixtures = {};
 for (const entity of extendedRegisters) {
-  const row = { id: recordId, title: 'Saved ' + entity, created_at: 'Today' };
+  const row = {
+    id: recordId,
+    title: 'Saved ' + entity,
+    created_at: 'Today',
+    ...(entity === 'inventory_movements' ? { lot_id: recordId } : {}),
+  };
   registerFixtures[entity] = [
     '/operations/' + entity,
     { entity, result: { rows: [row], total: 1, page: 1 } },
@@ -842,6 +847,15 @@ try {
         await page.getByRole('link', { name: 'Saved ' + name }).click();
         await page.waitForURL(base + path + '/' + recordId);
         await page.locator('.bos-facts:visible').getByText('Today').waitFor();
+        if (name === 'inventory_movements') {
+          await page.getByRole('link', { name: recordId }).click();
+          const lot = base + '/operations/inventory_lots/' + recordId;
+          await page.waitForURL(lot);
+          const facts = page.locator('.bos-facts:visible');
+          await facts.getByText('Today').waitFor();
+          await page.goBack();
+          await page.waitForURL(base + path + '/' + recordId);
+        }
         await page.goBack();
         await page.waitForURL(base + path);
       }
