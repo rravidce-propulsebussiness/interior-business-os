@@ -23,6 +23,32 @@ class ModuleRuntimeTest {
         assertFalse(ChatAccess.matches("$org:$user",key))
         assertFalse(ChatAccess.matches("$user:$org",key+"x"))
     }
+    @Test fun billingLinksAndIndependentRegisterGrants(){
+        val id="11111111-1111-4111-8111-111111111111"
+        val page="https://local.test/dashboard/billing/$id"
+        assertEquals("billing-workspaces:$id",ModuleRuntime.module(Uri.parse(page),true))
+        for(extra in listOf("/pdf","/attachment","?edit=1","#other","/"))assertNull(ModuleRuntime.module(Uri.parse(page+extra),true))
+        val index=JSONObject().put(id,"purchase_bill:recorded:2")
+        val header=JSONObject().put("mobileScope","user:org").put("module","finance")
+            .put("version","a".repeat(64)).put("verified",1L).put("billingIndex",index)
+        assertNotNull(BillingWorkspaces.members(header,"user:org",OfflineGrant.DAY))
+        assertNull(BillingWorkspaces.members(header,"user:org",OfflineGrant.DAY+1))
+        assertNull(BillingWorkspaces.members(header,"user:other",1L))
+        val doc=JSONObject().put("id",id).put("kind","purchase_bill").put("status","recorded").put("version",2).put("lines",JSONArray())
+        val props=JSONObject().put("organizationId","org").put("doc",doc)
+        assertTrue(BillingWorkspaces.permits(props,id,"user:org",index))
+        assertFalse(BillingWorkspaces.permits(props,id,"user:other",index))
+        assertFalse(BillingWorkspaces.permits(props,id,"user:org",JSONObject()))
+        doc.put("version",1)
+        assertFalse(BillingWorkspaces.permits(props,id,"user:org",index))
+        val ids=(1..10).map { "00000000-0000-4000-8000-"+it.toString().padStart(12,'0') }
+        val all=JSONObject()
+        for(key in ids)all.put(key,"sales_invoice:issued:1")
+        val batch=BillingWorkspaces.pending(all,"")
+        assertEquals(5,batch.size)
+        assertEquals(ids.toSet(),(batch+BillingWorkspaces.pending(all,batch.last())).toSet())
+    }
+
     @Test fun cutlistHandoffsRequireOneTypedSource() {
         val root="/execution/cutlist"
         val id="11111111-1111-4111-8111-111111111111"

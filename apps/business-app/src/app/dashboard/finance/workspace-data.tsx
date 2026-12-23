@@ -235,6 +235,8 @@ export async function loadFinanceOverview({
     nav,
     notificationsEnabled: grants.has('notification.view'),
     orgId,
+    userId: ctx.userId,
+    billingRows: all,
     params,
     canRecord: grants.has('payment.record'),
     props: {

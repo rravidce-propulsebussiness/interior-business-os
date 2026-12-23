@@ -7,6 +7,9 @@ import { DomainError } from '@business-os/shared';
 import { GET, POST } from '../app/api/mobile/modules/route';
 const mock = vi.hoisted(() => ({
   nav: vi.fn(),
+  bill: vi.fn(),
+  requirePermission: vi.fn(),
+  finance: vi.fn(),
   reference: vi.fn(),
   lead: vi.fn(),
   auth: vi.fn(),
@@ -24,7 +27,10 @@ const mock = vi.hoisted(() => ({
 vi.mock('@business-os/auth/server', () => ({
   activeOrganization: mock.auth,
   serverServices: async () => ({
-    authorization: { requireOrganizationMembership: mock.fresh },
+    authorization: {
+      requireOrganizationMembership: mock.fresh,
+      requirePermission: mock.requirePermission,
+    },
     client: {
       auth: { getUser: async () => ({ data: { user: { id: 'user' } } }) },
       from: () => ({
@@ -74,7 +80,7 @@ vi.mock('../app/dashboard/settings/sections', () => ({
   settingsSections: vi.fn(),
 }));
 vi.mock('../app/dashboard/finance/workspace-data', () => ({
-  loadFinanceOverview: vi.fn(),
+  loadFinanceOverview: mock.finance,
 }));
 vi.mock('../app/dashboard/reports/workspace-data', () => ({
   loadReportOverview: vi.fn(),
@@ -90,6 +96,15 @@ vi.mock('../app/dashboard/pricing/construction/workspace-data', () => ({
 }));
 vi.mock('../app/dashboard/execution/boq/pricing/workspace-data', () => ({
   loadRateCard: mock.reference,
+}));
+vi.mock('@business-os/database/gst', () => ({
+  createGstRepository: () => ({
+    document: mock.bill,
+    profile: async () => null,
+  }),
+}));
+vi.mock('@business-os/database/gst-templates', () => ({
+  createGstTemplatesRepository: () => ({ documentLayout: async () => null }),
 }));
 function request(
   name: string,
@@ -118,6 +133,97 @@ describe('APK module data', () => {
       shell: {},
       props: { rows: [], asOf: 'today' },
       s: { secret: 'internal' },
+    });
+  });
+  it('checks billing role, exact document, organization and active membership', async () => {
+    const id = '11111111-1111-4111-8111-111111111111',
+      name = 'billing-workspaces:' + id;
+    const doc = {
+      id,
+      kind: 'sales_invoice',
+      version: 3,
+      status: 'issued',
+      isOwner: true,
+      lines: [{ description: 'Test', private: 'secret' }],
+      snapshot: {
+        issuer: { name: 'Business', private: 'secret' },
+        private: 'secret',
+      },
+    };
+    mock.nav.mockReturnValue([{ href: '/dashboard/finance' }]);
+    expect((await request(name + '&module=finance')).status).toBe(400);
+    expect((await request(name, 'user:other')).status).toBe(403);
+    mock.requirePermission.mockRejectedValueOnce(new DomainError('FORBIDDEN'));
+    expect((await request(name)).status).toBe(403);
+    expect(mock.bill).not.toHaveBeenCalled();
+    mock.bill.mockResolvedValue(doc);
+    const body = await (await request(name)).json();
+    expect(mock.requirePermission).toHaveBeenCalledWith('org', 'invoice.view');
+    expect(mock.bill).toHaveBeenCalledWith('org', id);
+    expect(body.options.props.doc).toMatchObject({
+      id,
+      status: 'issued',
+      lines: [{ description: 'Test' }],
+    });
+    expect(JSON.stringify(body)).not.toContain('secret');
+    for (const change of [
+      { isOwner: false },
+      { id: 'different' },
+      { status: 'recorded' },
+      { version: -1 },
+    ]) {
+      mock.bill.mockResolvedValueOnce({ ...doc, ...change });
+      expect((await request(name)).status).toBe(403);
+    }
+    mock.fresh.mockResolvedValueOnce({
+      userId: 'user',
+      organizationId: 'org',
+      roles: [{ id: 'removed' }],
+    });
+    expect((await request(name)).status).toBe(403);
+  });
+  it('indexes only company GST rows and keeps legacy finance payloads unchanged', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    mock.nav.mockReturnValue([{ href: '/dashboard/finance' }]);
+    const row = {
+      id,
+      organizationId: 'org',
+      kind: 'purchase_bill',
+      version: 2,
+      status: 'recorded',
+    };
+    mock.finance.mockResolvedValue({
+      orgId: 'org',
+      userId: 'user',
+      props: { tab: 'invoices' },
+      billingRows: [
+        row,
+        {
+          ...row,
+          id: '22222222-2222-4222-8222-222222222222',
+          organizationId: 'other',
+        },
+      ],
+    });
+    const body = JSON.stringify({ versions: [] });
+    const res = await POST(
+      new Request('https://local.test/api/mobile/modules?module=finance', {
+        method: 'POST',
+        body,
+        headers: {
+          origin: 'https://local.test',
+          'X-Workspace-Scope': 'user:org',
+          'Content-Length': String(body.length),
+        },
+      }),
+    );
+    const result = await res.json();
+    expect(result.options.props.billingIndex).toEqual({
+      [id]: 'purchase_bill:recorded:2',
+    });
+    expect(result.offlineSeconds).toBe(86400);
+    expect((await (await request('finance')).json()).options.props).toEqual({
+      tab: 'invoices',
     });
   });
   it('requires both CRM and project grants and an exact cutlist owner', async () => {

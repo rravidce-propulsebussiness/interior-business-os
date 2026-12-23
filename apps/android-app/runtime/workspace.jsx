@@ -49,6 +49,7 @@ import { savedGstWindow } from '@dash/finance/gst-window';
 import { filingCsv } from '@dash/billing/gst-reports/filing-csv';
 import { FinanceOverview } from '@dash/finance/overview';
 import { savedReportFilters } from '@dash/reports/report-filters';
+import { BillingDocumentView } from '@dash/billing/document-view';
 import { DocumentEditor } from '@dash/billing/document-editor';
 import { PremiumSalesInvoice } from '@dash/billing/premium-sales-invoice';
 import { hasPhone } from '@dash/phone-editor';
@@ -127,6 +128,48 @@ function Screen({
   path,
   url,
 }) {
+  if (name.startsWith('billing-workspaces:')) {
+    const { doc, layout, profile } = p;
+    if (
+      !doc ||
+      name !== 'billing-workspaces:' + doc.id ||
+      path !== '/dashboard/billing/' + doc.id
+    )
+      return <p role="alert">Billing document unavailable.</p>;
+    const sale = doc.kind === 'sales_invoice';
+    const finalized = doc.status === (sale ? 'issued' : 'recorded');
+    return (
+      <section data-local-bill={doc.id}>
+        <BillingDocumentView
+          doc={doc}
+          profile={profile}
+          layout={layout}
+          back={sale ? '/dashboard/finance' : '/dashboard/finance?tab=expenses'}
+          actions={
+            finalized ? (
+              <button
+                type="button"
+                className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold"
+                disabled={!window.BusinessSyncSettings}
+                onClick={() => {
+                  if (active === url && location.href === url && guardActive())
+                    window.BusinessSyncSettings.postMessage(
+                      'billing-print:' + pages.get(url).version,
+                    );
+                }}
+              >
+                Print or save PDF
+              </button>
+            ) : (
+              <p role="status">
+                Draft changes and final approval require an online connection.
+              </p>
+            )
+          }
+        />
+      </section>
+    );
+  }
   if (name.startsWith('project-workspaces:')) {
     const view = path.split('/')[4] || 'milestones';
     return (

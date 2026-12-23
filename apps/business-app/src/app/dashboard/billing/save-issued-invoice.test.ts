@@ -36,7 +36,7 @@ describe('one invoice save, project client request, real PDF', () => {
   });
   it('keeps invoice versus payment distinct', () => {
     expect(pdf).toContain('does not certify receipt of money');
-    expect(detail).toContain(
+    expect(get('./document-view.tsx')).toContain(
       'Issued · Payment requested (not proof of payment)',
     );
     expect(migration).not.toContain('INSERT INTO public.payments');

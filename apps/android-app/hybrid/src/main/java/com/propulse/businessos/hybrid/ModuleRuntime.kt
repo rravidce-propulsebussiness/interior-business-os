@@ -29,6 +29,7 @@ internal object ModuleRuntime {
     fun module(uri:Uri,indexed:Boolean=false):String? {
         if(indexed && DirectoryQuery.accepts(uri))return "leads"
         if(QuotationDirectory.accepts(uri))return "quotations"
+        BillingWorkspaces.module(uri)?.let { return it }
         ProjectWorkspaces.module(uri)?.let { return it }
         LeadWorkspaces.module(uri)?.let { return it }
         QuotationWorkspaces.module(uri)?.let { return it }
@@ -358,7 +359,7 @@ internal object ModuleRuntime {
                     OperationWorkspaces.id(name)!=null -> "operationAccess"
                     else -> ""
                 }
-                val accessChanged=shorter || (name=="reports" && version.isNotEmpty() && version!=next) || accessKey.isNotEmpty() && prior.optJSONObject(accessKey)!=null &&
+                val accessChanged=shorter || ((name=="reports" || BillingWorkspaces.id(name)!=null) && version.isNotEmpty() && version!=next) || accessKey.isNotEmpty() && prior.optJSONObject(accessKey)!=null &&
                     prior.optJSONObject(accessKey).toString()!=response.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access")?.toString()
                 fun revokeIfChanged() {
                     val lostProject=name=="cutlist" && version.isNotEmpty() && runCatching {
@@ -417,6 +418,7 @@ internal object ModuleRuntime {
         val requested=priority?.let { module(it,true) }
         val parent=when {
             requested==null -> null
+            BillingWorkspaces.id(requested)!=null -> "finance"
             ProjectWorkspaces.id(requested)!=null -> "projects"
             LeadWorkspaces.id(requested)!=null -> "leads"
             QuotationWorkspaces.id(requested)!=null -> "quotations"
@@ -425,6 +427,7 @@ internal object ModuleRuntime {
         }
         if(parent!=null && parent in allowed && current()) {
             fun member(name:String)=runCatching {
+                BillingWorkspaces.id(name)?.let { return@runCatching BillingWorkspaces.header(c,base,owner)?.optJSONObject("billingIndex")?.has(it)==true }
                 ProjectWorkspaces.id(name)?.let { return@runCatching ProjectWorkspaces.member(c,base,owner,it) }
                 LeadWorkspaces.id(name)?.let { return@runCatching LeadWorkspaces.member(c,base,owner,it) }
                 QuotationWorkspaces.id(name)?.let { return@runCatching QuotationWorkspaces.member(c,base,owner,it) }
@@ -449,6 +452,26 @@ internal object ModuleRuntime {
             if(name in OperationWorkspaces.entities && current())runCatching {
                 operationRows[name]=reconcileOperations(c,base,owner,::current,name)
             }
+        }
+        if("finance" in allowed && current())runCatching {
+            val index=BillingWorkspaces.header(c,base,owner)?.getJSONObject("billingIndex")?:return@runCatching
+            val key="$base:billing-sync"
+            val cursor=LocalWork.read(c,key)
+            val previous=cursor.optJSONObject("index")?:JSONObject()
+            for(id in previous.keys().asSequence()) {
+                if(!current())return
+                val name=BillingWorkspaces.PREFIX+id
+                if(BillingWorkspaces.id(name)!=null && previous.optString(id)!=index.optString(id)){
+                    try { if(!index.has(id))LocalWork.forget(c,"$base:module:$name") }
+                    finally { OfflineGrant.invalidated?.invoke(name) }
+                }
+            }
+            for(id in BillingWorkspaces.pending(index,cursor.optString("after"))) {
+                if(!current())return
+                refreshOne(BillingWorkspaces.PREFIX+id)
+                cursor.put("after",id)
+            }
+            if(current())LocalWork.save(c,key,cursor.put("index",index))
         }
         if("projects" in allowed && current())runCatching {
             val projects=projectRows?:return@runCatching
@@ -701,8 +724,9 @@ internal object ModuleRuntime {
         LeadWorkspaces.id(name)?.let {
             if(!LeadWorkspaces.member(c,base,ChatFiles.scope(c),it))return null
         }
+        val billingId=BillingWorkspaces.id(name)
         val reportId=if(name=="reports" && uri.encodedPath?.startsWith("/dashboard/reports/snapshots/")==true)uri.lastPathSegment else null
-        if(reportId==null && name!="whatsapp" && !(name=="boq" && uri.getQueryParameter("open")!=null) && hash.matches(cachedVersion)){
+        if(billingId==null && reportId==null && name!="whatsapp" && !(name=="boq" && uri.getQueryParameter("open")!=null) && hash.matches(cachedVersion)){
             val header=LocalWork.header(c,"$base:module:$name")
             val verified=header.optLong("verified")
             val lease=header.optLong("leaseMs",OfflineGrant.DAY)
@@ -727,6 +751,13 @@ internal object ModuleRuntime {
             data.optString("mobileScope")!=ChatFiles.scope(c) || base!=QuotationRuntime.key(c)) return null
         val options = data.optJSONObject("options") ?: return null
         if (options.optString("module")!=name) return null
+        var parentExpiry=Long.MAX_VALUE
+        if(billingId!=null){
+            val owner=ChatFiles.scope(c)
+            val parent=BillingWorkspaces.header(c,base,owner)?:return null
+            if(!BillingWorkspaces.permits(options.getJSONObject("props"),billingId,owner,parent.getJSONObject("billingIndex")))return null
+            parentExpiry=parent.getLong("verified")+parent.optLong("leaseMs",OfflineGrant.DAY)
+        }
         if(ProjectWorkspaces.id(name)!=null) {
             val project=ProjectWorkspaces.select(options.getJSONObject("props"),uri) ?: return null
             if(project.getJSONObject("data").optString("org")!=ChatFiles.scope(c).substringAfter(':'))return null
@@ -808,7 +839,7 @@ internal object ModuleRuntime {
                 options.put("viewState",state)
         }
         return options.put("version",data.getString("version")).put("verified",data.getLong("verified"))
-            .put("expires",data.getLong("verified")+data.optLong("leaseMs",OfflineGrant.DAY))
+            .put("expires",minOf(parentExpiry,data.getLong("verified")+data.optLong("leaseMs",OfflineGrant.DAY)))
     }
 
     fun serve(c:Context,uri:Uri,main:Boolean):WebResourceResponse? {
@@ -829,13 +860,13 @@ internal object ModuleRuntime {
         val requested=module(uri,true) ?: return null
         val saved=runCatching { read(c,uri,base) }.getOrNull()
         if(saved==null) {
-            if(ProjectWorkspaces.id(requested)==null && LeadWorkspaces.id(requested)==null && QuotationWorkspaces.id(requested)==null && OperationWorkspaces.id(requested)==null && requested!="quotations")return null
+            if(BillingWorkspaces.id(requested)==null && ProjectWorkspaces.id(requested)==null && LeadWorkspaces.id(requested)==null && QuotationWorkspaces.id(requested)==null && OperationWorkspaces.id(requested)==null && requested!="quotations")return null
             // A supported project route without a current grant must not fall
             // through to an older saved HTML page or reveal financial content.
             val quotation=requested=="quotations" || QuotationWorkspaces.id(requested)!=null
             val operation=OperationWorkspaces.forModule(requested)
-            val title=when { operation!=null -> if(operation.entity==OperationWorkspaces.TASKS)"Task" else "Milestone";LeadWorkspaces.id(requested)!=null -> "Lead";quotation -> "Quotation";else -> "Project" }
-            val directory=when { operation!=null -> "operations/${operation.entity}";LeadWorkspaces.id(requested)!=null -> "crm/leads";quotation -> "quotations";else -> "projects" }
+            val title=when { BillingWorkspaces.id(requested)!=null -> "Billing document";operation!=null -> if(operation.entity==OperationWorkspaces.TASKS)"Task" else "Milestone";LeadWorkspaces.id(requested)!=null -> "Lead";quotation -> "Quotation";else -> "Project" }
+            val directory=when { BillingWorkspaces.id(requested)!=null -> "finance";operation!=null -> "operations/${operation.entity}";LeadWorkspaces.id(requested)!=null -> "crm/leads";quotation -> "quotations";else -> "projects" }
             return QuotationRuntime.response("text/html","""<!doctype html><html><head><meta charset="utf-8">
                 <meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
                 <main><h1>$title access needs verification</h1><p>Reconnect and sync this workspace. Saved drafts remain on this device.</p>

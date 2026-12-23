@@ -29,6 +29,7 @@ import { loadFinanceOverview } from '../../../dashboard/finance/workspace-data';
 import { loadReportOverview } from '../../../dashboard/reports/workspace-data';
 
 const routes = {
+  'billing-workspaces': '/dashboard/finance',
   'lead-workspaces': '/dashboard/crm/leads',
   'project-workspaces': '/dashboard/projects',
   'quotation-workspaces': '/dashboard/quotations',
@@ -114,6 +115,10 @@ async function load(
   if (!validSameOrigin(request)) return deny(403);
   const q = new URL(request.url).searchParams;
   const requested = q.get('module') ?? '';
+  const billing =
+    /^billing-workspaces:([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/.exec(
+      requested,
+    );
   const project =
     /^project-workspaces:([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.exec(
       requested,
@@ -131,17 +136,27 @@ async function load(
       requested,
     );
   const name = (
-    project
-      ? 'project-workspaces'
-      : lead
-        ? 'lead-workspaces'
-        : quotation
-          ? 'quotation-workspaces'
-          : operation
-            ? 'operation-workspaces'
-            : requested
+    billing
+      ? 'billing-workspaces'
+      : project
+        ? 'project-workspaces'
+        : lead
+          ? 'lead-workspaces'
+          : quotation
+            ? 'quotation-workspaces'
+            : operation
+              ? 'operation-workspaces'
+              : requested
   ) as keyof typeof routes;
   if (!Object.hasOwn(routes, name)) return deny(400);
+  if (
+    name === 'billing-workspaces' &&
+    (!billing ||
+      q.getAll('module').length !== 1 ||
+      q.getAll('version').length > 1 ||
+      Array.from(q.keys()).some((key) => key !== 'module' && key !== 'version'))
+  )
+    return deny(400);
   if (name === 'project-workspaces' && !project) return deny(400);
   if (name === 'lead-workspaces' && !lead) return deny(400);
   if (name === 'quotation-workspaces' && !quotation) return deny(400);
@@ -308,6 +323,32 @@ async function load(
       );
     };
     switch (name) {
+      case 'billing-workspaces': {
+        const id = billing![1]!;
+        await authorization.requirePermission(organizationId, 'invoice.view');
+        const { createGstRepository } =
+          await import('@business-os/database/gst');
+        const { createGstTemplatesRepository } =
+          await import('@business-os/database/gst-templates');
+        const { billingDocument } =
+          await import('../../../dashboard/billing/mobile-document');
+        const gst = createGstRepository(client);
+        const doc = billingDocument(await gst.document(organizationId, id), id);
+        if (!doc) return deny(403);
+        const [profile, appearance] = await Promise.all([
+          gst.profile(organizationId),
+          createGstTemplatesRepository(client).documentLayout(
+            organizationId,
+            id,
+          ),
+        ]);
+        return await serialize({
+          doc,
+          profile,
+          layout: appearance?.config,
+          organizationId,
+        });
+      }
       case 'operation-workspaces': {
         const { loadOperationWorkspace } =
           await import('../../../dashboard/operations/mobile-operation-workspace');
@@ -505,6 +546,7 @@ async function load(
         if (
           !data.props ||
           data.orgId !== organizationId ||
+          data.userId !== userId ||
           data.props.tab !== tab
         )
           return deny(403);
@@ -537,6 +579,15 @@ async function load(
             gstInvalid,
           });
         }
+        const register =
+          tab === 'invoices' && inventory
+            ? {
+                ...data.props,
+                billingIndex: (
+                  await import('../../../dashboard/billing/mobile-document')
+                ).billingIndex(data.billingRows, organizationId),
+              }
+            : data.props;
         if (data.props.canCreate && has('invoice.create')) {
           await authorization.requirePermission(
             organizationId,
@@ -577,7 +628,7 @@ async function load(
             const { stateCode, legalName, address, gstin } = profile;
             const { layout, blankRows } = standard.config;
             return await serialize({
-              ...data.props,
+              ...register,
               billEditor: {
                 profile: { stateCode, legalName, address, gstin },
                 standard: {
@@ -590,7 +641,7 @@ async function load(
             });
           }
         }
-        return await serialize(data.props);
+        return await serialize(register);
       }
       case 'reports': {
         const data = await loadReportOverview(requestData);

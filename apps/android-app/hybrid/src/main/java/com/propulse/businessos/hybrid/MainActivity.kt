@@ -249,7 +249,10 @@ class MainActivity : ComponentActivity() {
                             val printer=getSystemService(android.print.PrintManager::class.java)
                             printer.print("Business OS",web.createPrintDocumentAdapter("Business OS"),null)
                         }
-                        else -> message.data?.takeIf { it.startsWith("{") }?.let { draftPrint.show(it,ChatFiles.scope(this)) }
+                        else -> message.data?.let { raw ->
+                            if(raw.startsWith("billing-print:"))printSavedBill(page,raw.removePrefix("billing-print:"))
+                            else if(raw.startsWith("{"))draftPrint.show(raw,ChatFiles.scope(this))
+                        }
                     }
                 }
             }
@@ -1169,7 +1172,7 @@ class MainActivity : ComponentActivity() {
                 val page=Uri.parse(web.url.orEmpty())
                 val current=if(studioLease!=null)QuotationRuntime.PATH else ModuleRuntime.module(page,true)
                 if((moduleLease!=null || studioLease!=null) && trusted(page) && dashboard(page) &&
-                    (denied==null || denied==current || denied=="projects" && current?.startsWith(ProjectWorkspaces.PREFIX)==true ||
+                    (denied==null || denied==current || denied=="finance" && current?.startsWith(BillingWorkspaces.PREFIX)==true || denied=="projects" && current?.startsWith(ProjectWorkspaces.PREFIX)==true ||
                         denied=="leads" && current?.startsWith(LeadWorkspaces.PREFIX)==true ||
                         denied=="quotations" && current?.startsWith(QuotationWorkspaces.PREFIX)==true ||
                         current!=null && OperationWorkspaces.forModule(current)?.entity==denied)){
@@ -1200,6 +1203,11 @@ class MainActivity : ComponentActivity() {
                 }
                 val data=when {
                     studio -> LocalWork.read(app,lease)
+                    BillingWorkspaces.id(name)!=null -> {
+                        val document=ModuleRuntime.read(app,page,lease)?:return@runCatching false
+                        resumedVersion=document.getString("version")
+                        return@runCatching true
+                    }
                     name=="whatsapp" -> return@runCatching ModuleRuntime.read(app,page,lease)!=null
                     else -> LocalWork.header(app,"$lease:module:$name")
                 }
@@ -1267,6 +1275,34 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    private fun printSavedBill(page:Uri,version:String) {
+        val base=moduleLease ?: return
+        val epoch=editorDocumentEpoch
+        if(BillingWorkspaces.module(page)==null || !version.matches(Regex("[a-f0-9]{64}")))return
+        val app=applicationContext
+        LocalWork.io.execute {
+            val validUntil=runCatching {
+                val value=requireNotNull(ModuleRuntime.read(app,page,base))
+                require(value.getString("version")==version)
+                val doc=value.getJSONObject("props").getJSONObject("doc")
+                require(doc.getString("status") in setOf("issued","recorded"))
+                value.getLong("expires")
+            }.getOrDefault(0L)
+            runOnUiThread {
+                if(isDestroyed || !foreground || web.url!=page.toString() || editorDocumentEpoch!=epoch ||
+                    moduleLease!=base || QuotationRuntime.key(app)!=base)return@runOnUiThread
+                if(validUntil<=System.currentTimeMillis()) {
+                    grantListener(BillingWorkspaces.module(page))
+                    return@runOnUiThread
+                }
+                runCatching {
+                    printPage=web.url
+                    getSystemService(android.print.PrintManager::class.java).print("Business OS",web.createPrintDocumentAdapter("Business OS"),null)
+                }.onFailure { Toast.makeText(this,"Printing unavailable.",Toast.LENGTH_SHORT).show() }
+            }
+        }
+    }
+
     private var printPage:String?=null
     override fun onResume() {
         super.onResume()

@@ -351,18 +351,19 @@ const fixtures = {
   ],
 };
 const financeRows = ['Oak', 'Cedar'].map((partyName, index) => ({
-  id: 'bill-' + index,
+  id: '10000000-0000-4000-8000-00000000003' + index,
   partyName,
   number: 'REF-' + index,
   date: '2024-01-01',
   total: 150,
   status: 'issued',
   detail: 'Issued',
-  href: '/dashboard/billing/' + index,
+  href: '/dashboard/billing/10000000-0000-4000-8000-00000000003' + index,
 }));
 fixtures.finance[1].invoiceRows = financeRows;
 fixtures.expenses[1].expenseRows = financeRows.map((row) => ({
   ...row,
+  id: row.id.replace('003', '004'),
   status: 'recorded',
 }));
 const base = 'https://local.test/dashboard';
@@ -392,6 +393,40 @@ const data = Object.fromEntries(
     },
   ]),
 );
+for (const sale of [true, false]) {
+  const row = (
+    sale ? fixtures.finance[1].invoiceRows : fixtures.expenses[1].expenseRows
+  )[0];
+  const doc = {
+    ...row,
+    kind: sale ? 'sales_invoice' : 'purchase_bill',
+    documentType: 'tax_invoice',
+    version: 1,
+    lines: [
+      {
+        description: 'Oak cupboards',
+        hsnSac: '9403',
+        quantity: 1,
+        unitPrice: 150,
+        unit: 'unit',
+        gstRate: 0,
+        total: 150,
+        taxable: 150,
+      },
+    ],
+    subtotal: 150,
+    taxable: 150,
+    discount: 0,
+    cgst: 0,
+    sgst: 0,
+    igst: 0,
+  };
+  data[base + '/billing/' + row.id] = {
+    ...data[base + '/finance'],
+    module: 'billing-workspaces:' + row.id,
+    props: { doc, profile: { legalName: 'Test Co' } },
+  };
+}
 const customerId = '10000000-0000-4000-8000-000000000009';
 const filteredProjects = {
   ...data[base + '/projects'],
@@ -700,6 +735,44 @@ try {
         const rows = page.locator('.fw-page:visible .fw-mobile-row');
         assert.equal(await rows.count(), 1);
         assert.match(await rows.first().innerText(), /Oak/);
+        await page.evaluate(() => {
+          window.BusinessSyncSettings = {
+            postMessage: (message) => {
+              window.printCommand = message;
+            },
+          };
+        });
+        await rows.first().click();
+        const sheet = page.locator('[data-local-bill]:visible');
+        await sheet
+          .getByText('Oak cupboards', { exact: false })
+          .first()
+          .waitFor();
+        await sheet
+          .getByText(
+            name === 'finance' ? /Payment requested/ : /RECEIVED SUPPLIER BILL/,
+          )
+          .first()
+          .waitFor();
+        assert.equal(await sheet.locator('form').count(), 0);
+        await sheet.getByRole('button', { name: 'Print or save PDF' }).click();
+        assert.equal(
+          await page.evaluate(() => window.printCommand),
+          'billing-print:' + 'f'.repeat(64),
+        );
+        await page.emulateMedia({ media: 'print' });
+        await sheet
+          .getByText('Oak cupboards', { exact: false })
+          .first()
+          .waitFor();
+        await page.emulateMedia({ media: 'screen' });
+        await page.evaluate(() => {
+          delete window.BusinessSyncSettings;
+          delete window.printCommand;
+        });
+        await page.goBack();
+        await page.waitForURL(selected);
+        assert.equal(await form.locator('input[name=q]').inputValue(), 'oak');
         await page.locator('.fw-period:visible select').selectOption('month');
         await page.locator('.fw-period:visible button').click();
         await page.waitForURL(selected.replace('period=all', 'period=month'));

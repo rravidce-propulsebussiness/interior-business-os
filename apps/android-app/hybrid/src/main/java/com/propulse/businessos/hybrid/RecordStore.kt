@@ -91,6 +91,8 @@ internal object RecordStore {
         val header=JSONObject()
         for (key in listOf("mobileScope","version","verified","leaseMs")) header.put(key,data.opt(key))
         header.put("module",data.optJSONObject("options")?.opt("module"))
+        if(header.optString("module")=="finance")
+            header.put("billingIndex",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("billingIndex"))
         if(ProjectWorkspaces.id(header.optString("module"))!=null) {
             header.put("projectAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
             val sourcePath=listOf("options","props","scheduleSources")
