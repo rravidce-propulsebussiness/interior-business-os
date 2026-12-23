@@ -629,3 +629,11 @@ Salary amounts require payment viewing access. The snapshot covers staff,
 attendance for the sync month and proof status without document downloads.
 Profile changes, attendance entry, verification and salary recording stay
 online. A packaged synthetic check covers search and restricted salary UI.
+
+## Attendance preparation
+
+The shared attendance form can save local drafts on refreshed employee
+snapshots. Reopen a dated draft to edit it. The editor checks the employee,
+date and saved revision before replacing a draft. A current roster grant is
+required. Generic submission and background posting are blocked. Recording
+authoritative attendance still requires the connected employee service.

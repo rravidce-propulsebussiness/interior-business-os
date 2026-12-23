@@ -152,6 +152,10 @@ internal object RecordStore {
                     header.put("directoryIds",JSONArray(ids))
             }
         }
+        if(header.optString("module")=="employees") {
+            val ids=data.optJSONObject("options")?.optJSONObject("props")?.optJSONArray("employeeIds")
+            if(ids!=null)header.put("employeeIds",ids)
+        }
         if(header.optString("module")=="payments") {
             val contracts=data.optJSONObject("options")?.optJSONObject("props")
                 ?.optJSONObject("ledger")?.optJSONArray("draftContractIds")

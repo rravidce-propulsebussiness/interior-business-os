@@ -483,6 +483,7 @@ async function load(
         }));
         return await serialize({
           employees,
+          employeeIds: employees.map((employee) => employee.id),
           attendance,
           payrollMonth,
           canViewSalary,

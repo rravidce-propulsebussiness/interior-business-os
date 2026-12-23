@@ -850,6 +850,25 @@ try {
           },
         );
       }
+      if (name === 'employees') {
+        await page.evaluate(() => {
+          window.attendanceRows = [];
+          window.BusinessEditorStore = {
+            postMessage(raw) {
+              const request = JSON.parse(raw);
+              if (request.rows) window.attendanceRows = request.rows;
+              const data = JSON.stringify({
+                id: request.id,
+                ok: true,
+                version: 1,
+                generation: 'fixture',
+                rows: window.attendanceRows,
+              });
+              queueMicrotask(() => this.onmessage({ data }));
+            },
+          };
+        });
+      }
       if (path)
         await page.evaluate((url) => {
           const a = document.createElement('a');
@@ -1227,6 +1246,23 @@ try {
         await page.getByText('Restricted', { exact: true }).first().waitFor();
         const add = page.getByRole('button', { name: /Add Employee/ });
         assert.equal(await add.first().isDisabled(), true);
+        await page.getByRole('button', { name: 'Attendance' }).click();
+        const form = page.locator('.emp-attendance-form:visible');
+        await form.locator('textarea').fill('Site A');
+        await form
+          .getByRole('button', { name: 'Save attendance draft' })
+          .click();
+        await page.getByText(/Open Attendance draft/).waitFor();
+        await form.locator('textarea').fill('');
+        await page.getByText(/Open Attendance draft/).click();
+        assert.equal(await form.locator('textarea').inputValue(), 'Site A');
+        const rows = await page.evaluate(() => window.attendanceRows);
+        assert.equal(rows.length, 1);
+        assert.equal(rows[0].state, 'draft');
+        assert.equal(rows[0].input.employeeId, 'staff');
+        await page.evaluate(() => {
+          delete window.BusinessEditorStore;
+        });
       }
       if (name === 'marketplace') {
         assert.equal(

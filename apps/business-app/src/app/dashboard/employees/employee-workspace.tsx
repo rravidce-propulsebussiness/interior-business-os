@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -21,6 +22,8 @@ import type {
   EmployeeAttendance,
   EmployeeDocument,
 } from './service';
+import { attendanceSession } from './attendance-drafts';
+import type { PhoneRow } from '../phone-editor';
 import './employees.css';
 
 type Tab = 'overview' | 'documents' | 'payroll' | 'attendance';
@@ -149,6 +152,27 @@ export function EmployeeWorkspace({
   const [attendanceStatus, setAttendanceStatus] =
     useState<EmployeeAttendance['status']>('present');
   const [attendanceNote, setAttendanceNote] = useState('');
+  const [drafts, setDrafts] = useState<PhoneRow[]>([]);
+  const [token, setToken] = useState('');
+  const session = useMemo(
+    () => (savedView ? attendanceSession(selectedId) : null),
+    [savedView, selectedId],
+  );
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    void session.read().then(
+      (rows) => {
+        if (active) setDrafts(rows);
+      },
+      () => {
+        if (active) setError('Unable to read saved attendance.');
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [session]);
   const [savingProof, setSavingProof] = useState(false);
   const person =
     employees.find((x) => x.id === selectedId) ?? employees[0] ?? null;
@@ -223,6 +247,14 @@ export function EmployeeWorkspace({
     Math.min(page, totalPages) * size,
   );
   const choose = (id: string) => {
+    if (pending) return;
+    if (id !== selectedId) {
+      setToken('');
+      setDrafts([]);
+      setAttendanceNote('');
+      setAttendanceStatus('present');
+      setAttendanceDate(today());
+    }
     setSelectedId(id);
     setTab('overview');
     setNotice('');
@@ -285,14 +317,26 @@ export function EmployeeWorkspace({
   };
   const markAttendance = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!person) return;
+    if (!person || (session && person.id !== selectedId)) return;
     startTransition(async () => {
-      const result = await recordEmployeeAttendance({
+      const values = {
         employeeId: person.id,
         date: attendanceDate,
         status: attendanceStatus,
         notes: attendanceNote,
-      });
+      };
+      if (session) {
+        try {
+          const saved = await session.save(values, token);
+          setToken(saved.token);
+          setDrafts(saved.rows);
+          flash('Draft saved on phone. Attendance has not been posted.');
+        } catch {
+          flash('Check storage and reopen any draft for this date.', false);
+        }
+        return;
+      }
+      const result = await recordEmployeeAttendance(values);
       flash(result.message, result.ok);
       if (result.ok) router.refresh();
     });
@@ -392,7 +436,7 @@ export function EmployeeWorkspace({
             <h1>Employees</h1>
             <p>
               {savedView
-                ? 'Saved staff and attendance. Changes and proof review require the connected workspace.'
+                ? 'Attendance drafts stay on this phone. Posting and proof review require the connected workspace.'
                 : 'Manage staff, site teams, payroll and identity records.'}
             </p>
           </div>
@@ -1094,9 +1138,25 @@ export function EmployeeWorkspace({
                       Showing {payrollMonth}. Save one status per employee and
                       day.
                     </p>
+                    {savedView &&
+                      drafts.map((row) => (
+                        <button
+                          key={row.key}
+                          className="emp-outline"
+                          disabled={pending}
+                          onClick={() => {
+                            setAttendanceDate(String(row.input.date));
+                            setAttendanceNote(String(row.input.notes));
+                            setAttendanceStatus(
+                              row.input.status as EmployeeAttendance['status'],
+                            );
+                            setToken(String(row.input.token));
+                          }}
+                        >
+                          Open {row.label}
+                        </button>
+                      ))}
                     <form
-                      hidden={savedView}
-                      inert={savedView}
                       onSubmit={markAttendance}
                       className="emp-attendance-form"
                     >
@@ -1107,7 +1167,10 @@ export function EmployeeWorkspace({
                           required
                           max={today()}
                           value={attendanceDate}
-                          onChange={(e) => setAttendanceDate(e.target.value)}
+                          onChange={(e) => {
+                            setToken('');
+                            setAttendanceDate(e.target.value);
+                          }}
                         />
                       </label>
                       <label>
@@ -1136,7 +1199,9 @@ export function EmployeeWorkspace({
                         />
                       </label>
                       <button className="emp-primary" disabled={pending}>
-                        Save attendance
+                        {savedView
+                          ? 'Save attendance draft'
+                          : 'Save attendance'}
                       </button>
                     </form>
                     <div className="emp-attendance-history">

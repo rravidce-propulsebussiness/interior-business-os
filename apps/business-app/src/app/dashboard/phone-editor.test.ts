@@ -1,3 +1,4 @@
+import { attendanceSession } from './employees/attendance-drafts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { phoneSite } from './phone-site';
 import {
@@ -1450,6 +1451,30 @@ describe('encrypted Android editor queue', () => {
     expect((body.get('file') as File).size).toBe(bytes.length);
     expect((await phoneRows())[0]?.state).toBe('done');
     expect((await phoneRows())[0]?.file).toBeUndefined();
+  });
+  it('isolates attendance drafts and rejects stale or duplicate writes', async () => {
+    const d = device();
+    const session = attendanceSession('one');
+    const values = {
+      employeeId: 'one',
+      date: '2026-12-20',
+      status: 'present' as const,
+      notes: 'Site A',
+    };
+    const first = await session.save(values, '');
+    const reopened = attendanceSession('one');
+    expect(await reopened.read()).toHaveLength(1);
+    expect(await attendanceSession('two').read()).toEqual([]);
+    await expect(reopened.save(values, '')).rejects.toThrow();
+    await reopened.save({ ...values, notes: 'Updated' }, first.token);
+    await expect(session.save(values, first.token)).rejects.toThrow();
+    d.online();
+    await expect(submitDraft(first.rows[0]!.key)).rejects.toThrow('attendance');
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+    expect(await reopened.read()).toMatchObject([
+      { state: 'draft', input: { notes: 'Updated' } },
+    ]);
   });
   it('keeps receipt preparation out of the generic submit queue', async () => {
     const d = device();

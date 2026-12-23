@@ -32,6 +32,19 @@ class EditorAccessTest {
     private fun row(key:String,kind:String,input:JSONObject=JSONObject())=JSONObject()
         .put("key",key).put("kind",kind).put("state","pending").put("input",input)
 
+    @Test fun attendanceDraftRequiresEmployeeMembershipAndCurrentAccess() {
+        val draft=row("local","record",JSONObject().put("section","attendance").put("employeeId",lead))
+            .put("state","draft")
+        val roster=grant("employees")
+        val grants=mapOf("employees" to roster)
+        assertFalse(policy(grants=grants).allows(draft))
+        roster.put("employeeIds",JSONArray().put(lead))
+        assertTrue(policy(grants=grants).allows(draft))
+        assertFalse(policy(start+OfflineGrant.DAY,grants).allows(draft))
+        assertFalse(policy(grants=grants,bundled=false).allows(draft))
+        assertFalse(policy(grants=grants).allows(draft.put("state","pending")))
+    }
+
     @Test fun receiptDraftRequiresCurrentContractAndCannotBecomePending() {
         val receipt=row("draft","finance",JSONObject().put("action","receipt_draft").put("contract_id",lead))
             .put("state","draft")

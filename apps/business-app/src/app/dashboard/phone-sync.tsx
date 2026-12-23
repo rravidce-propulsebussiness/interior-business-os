@@ -90,6 +90,8 @@ export function PhoneSync({
             );
           case 'lead':
             return path.startsWith('/dashboard/crm/leads');
+          case 'attendance':
+            return path === '/dashboard/employees';
           case 'proof':
             return path === '/dashboard/finance';
           default:
@@ -784,6 +786,7 @@ function WorkReview({ row }: { row: PhoneRow }) {
       )}
       {row.state === 'draft' &&
         !receipt &&
+        row.input.section !== 'attendance' &&
         !isProjectSchedule(row) &&
         !isProjectGate(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&

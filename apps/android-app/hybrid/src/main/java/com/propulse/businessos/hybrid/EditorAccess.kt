@@ -156,6 +156,13 @@ internal object EditorAccess {
                     "operations" -> (!bundled || input.optJSONObject("values")?.optString("action") !in setOf(OperationWorkspaces.ACTION,OperationWorkspaces.NOTE,OperationWorkspaces.TASK_PROGRESS,"save_project_milestones")) &&
                         permitted("operations","/dashboard/operations")
                     "branding" -> permitted("settings","/dashboard/settings")
+                    "attendance" -> {
+                        val id=input.optString("employeeId")
+                        if(!bundled || row.optString("state")!="draft" || !grant("employees") ||
+                            !NativeCallUiPolicy.validConnection(id))return false
+                        val ids=module("employees").optJSONArray("employeeIds")?:return false
+                        (0 until ids.length()).any { ids.optString(it)==id }
+                    }
                     "proof" -> permitted("payments","/dashboard/finance")
                     // Catalog forms still use hosted pages. Their independent
                     // workspace grant cannot extend any bundled module grant.
