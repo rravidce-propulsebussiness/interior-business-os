@@ -820,6 +820,9 @@ try {
           const sheet = page.locator('.bos-page:visible');
           if (id === reportId) {
             await sheet.getByText('Test client', { exact: true }).waitFor();
+            await page.emulateMedia({ media: 'print' });
+            await sheet.getByText('Test client', { exact: true }).waitFor();
+            await page.emulateMedia({ media: 'screen' });
             await sheet.getByRole('button', { name: 'Download CSV' }).click();
             await sheet
               .getByRole('button', { name: 'Print or save PDF' })

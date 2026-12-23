@@ -434,3 +434,5 @@ Five focused Vitest tests passed locally. Physical-device file picker, print lay
 The shared project editor now has a separate board print mode. It reuses the calculated placements and shows the project, board dimensions, actual trim allowance and saw kerf. Verify pagination, diagram legibility and Android print service behavior on physical devices before release. The packaged browser test uses two synthetic pieces with screen and print media.
 
 Commit 6d4b0e4 passed the packaged browser checks for report detail, CSV, print dispatch, missing data and Back navigation. The emulator storage and upgrade job also passed. Neither job verifies a physical printer or the system file picker.
+
+The first board preview run on 0f0abc0 timed out when print media hid the diagram page. The manual BOQ stylesheet applied its visibility rule to the entire workspace. The rule now requires a manual BOQ editor. Browser coverage also checks saved report text in print media.
