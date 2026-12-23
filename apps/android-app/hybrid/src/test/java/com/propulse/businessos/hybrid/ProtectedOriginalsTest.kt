@@ -34,6 +34,7 @@ internal object OriginalFixture {
         is ProtectedOriginals.Settings -> CompanySettingsDrafts.claim(case.data,case.queue,operation,SettingsFixture.claim,SettingsFixture.grant()).let {case.copy(data=it.data,queue=it.queue)}
         is ProtectedOriginals.Material -> ProjectMaterialTransitionDrafts.claim(case.data,case.queue,operation,MaterialFixture.claim,MaterialFixture.grant()).let {case.copy(data=it.data,queue=it.queue)}
         is ProtectedOriginals.Procurement -> ProjectProcurementDrafts.claim(case.data,case.queue,operation,ProcurementFixture.claim,ProcurementFixture.grant(ProjectProcurementSources.target(case.target))).let {case.copy(data=it.data,queue=it.queue)}
+        is ProtectedOriginals.Request,is ProtectedOriginals.LegacyRequest -> error("Request fixtures are covered by OperationRequestOriginalsTest")
     }
     fun stamps(case:Case):Map<String,String> {
         val base="${EditorRecovery.store(owner,activeMenu)}:quotation-options:module:"
@@ -42,6 +43,7 @@ internal object OriginalFixture {
             is ProtectedOriginals.Settings -> result[base+"settings"]="e".repeat(64)
             is ProtectedOriginals.Material -> {result[base+"projects"]="e".repeat(64);result[base+ProjectWorkspaces.PREFIX+ref.projectId]="f".repeat(64)}
             is ProtectedOriginals.Procurement -> {result[base+"projects"]="e".repeat(64);result[base+ProjectWorkspaces.PREFIX+ref.projectId]="f".repeat(64)}
+            is ProtectedOriginals.Request,is ProtectedOriginals.LegacyRequest -> error("Request fixtures are covered by OperationRequestOriginalsTest")
         }
         return result
     }

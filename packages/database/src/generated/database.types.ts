@@ -13369,6 +13369,32 @@ export interface Database {
         Args: { p_organization_id: string; p_page?: number; p_status?: string };
         Returns: Json;
       };
+      operation_request_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_request_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      operation_request_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       operations_balances: {
         Args: {
           p_organization_id: string;

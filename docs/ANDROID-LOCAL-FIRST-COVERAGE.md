@@ -1,5 +1,20 @@
 # Android local-first coverage and release evidence
 
+## Retained material issue requests
+
+Dedicated create/submit/approve/reject/cancel forms now preserve raw preparations,
+exact source/choice versions, total approved quantities, immutable receipts,
+explicit recovery and separate typed/legacy protected evidence. Current scoped
+read authority does not depend on the project chooser or broader screens.
+The combined local unit run passed 5,685 tests with 32 configured skips; native
+pure regressions passed 395 cases. Three new Android SQLite cases compiled only.
+See [detailed request evidence and limits](ANDROID-LOCAL-FIRST-REQUESTS.md).
+
+The prior recovery commit `176367b` passed all seven workflows, including 5,477
+Foundation unit/integration tests, 42 browser scenarios, eight recovery scenarios,
+native tests/build/lint, unsigned packaging and isolated emulator upgrades.
+Production signing was skipped. This evidence does not cover later request code.
+
 ## Protected original reader continuation
 
 Earlier indexed Settings, material and procurement originals can be inspected
@@ -170,6 +185,7 @@ establish final issuance, financial posting, delivery or approval.
 | Task site notes                                         | P    | P      | –    | G      | –      | –      | –     | –         | P           | P       | P    |
 | Task progress                                           | P    | –      | P    | G      | –      | –      | –     | –         | P           | P       | P    |
 | Project tasks and handovers                             | P    | G      | G    | G      | –      | –      | –     | –         | P           | –       | –    |
+| Material issue requests                                 | P    | P      | P    | G      | –      | –      | –     | –         | P           | P       | P    |
 | Quality checks                                          | P    | P      | P    | G      | –      | –      | P     | –         | P           | P       | P    |
 | Field work, activities and checks                       | P    | P      | P    | G      | –      | –      | P     | –         | P           | P       | P    |
 | Daily progress                                          | P    | P      | P    | G      | –      | –      | –     | –         | P           | P       | P    |
@@ -225,6 +241,7 @@ the inspected implementation, not physical-device validation.
 | Task site notes                                         | `/operations/project_tasks`, `/:id`, `/operations/command/site_note?id=…`                                         | Shared task-note form, raw text drafts, fixed explicit queue and confirmed archive/restart passed the complete Phase 8 checkpoint, including scoped SQL and packaged online/offline scenarios                                                                                                      | Task creation, dependency changes, daily site reports, media and quality approvals remain separate operations.                                                                                                             |
 | Task progress                                           | `/operations/project_tasks/:id`, `/operations/command/task_progress?id=…`; shared compact task editor             | Raw status/percentage/reason drafts, fixed queue, predecessor completion gate and same-task note interlocks passed the complete Phase 9 checkpoint, including SQL and packaged online/offline scenarios                                                                                            | Creation, dependency editing, daily reports, quality checks and broader execution lifecycle remain separate.                                                                                                               |
 | Project tasks and handovers                             | `/operations/project_tasks`, `/operations/handover_records`, details                                              | Authorized registers/details                                                                                                                                                                                                                                                                       | Command forms, dependent updates, closure and approval flows are not supplied by the register reader.                                                                                                                      |
+| Material issue requests                                 | `/operations/material_issue_requests`, dedicated command routes and project chooser                               | Independent raw creations, complete total-quantity approval, retained submit/reject/cancel, canonical receipts, explicit review/history, proven-unsent cancellation and typed/legacy protected evidence.                                                                                           | Cumulative CI, Android storage and device gates remain. Contexts above 250 sources/choices or 100 items remain held; stock issue/reversal and other operations are separate.                                               |
 | Quality checks                                          | `/projects/:id/checks`, shared on-site QC controls; `/operations/project_inspections` remains a separate register | Exact-source raw findings, explicit on-site confirmation, existing or retained uploaded photographs, immutable queue/receipt, saved-source discovery and proven unsent cancellation. Packaged QC recovery passes online and offline; see the current checkpoint in ANDROID-LOCAL-FIRST.md.         | Native cumulative CI and physical evidence recovery remain required. Independent inspection-register creation, editing and final certification remain separate canonical operations.                                       |
 | Field work, activities and checks                       | Shared milestone work cards and field checklist controls                                                          | Exact-kind/stage/index raw drafts, immutable commands and receipts, source review, upload recovery and unsent cancellation. Actual packaged controls pass online/offline with unfinished measurements and action-specific photo gates.                                                             | Cumulative CI, Android storage execution and physical-device validation remain required. These commands do not perform QC or certification.                                                                                |
 | Daily progress                                          | `/projects/:id/execution`; shared original eight-field report form                                                | Independent raw drafts, explicit multiple offline submissions, source-generation review, exact per-entry receipts, saved history and proven unsent cancellation. The actual packaged form passes online and offline, including an older receipt while a third draft remains open.                  | Exact-source cumulative CI and physical recovery remain required. Report capture does not perform manager approval or change authoritative construction progress; work-photo upload remains a separate action.             |

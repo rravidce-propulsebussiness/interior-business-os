@@ -93,6 +93,9 @@ export async function deliverRecord(
     try {
       const command = parseOperationCreation(input);
       const { action, input: fields } = command.values;
+      // Original generic requests have no stable receipt identity. Never replay
+      // them through the replacement retained request protocol.
+      if (action === 'request_create') return invalid;
       const definition = operationDefinitions[action]!;
       const s = await operationsServices(definition.permission);
       if (s.context.organizationId !== org) return invalid;
@@ -145,6 +148,16 @@ export async function deliverRecord(
   let result: { message: string; id?: string };
   switch (input.section) {
     case 'operations':
+      if (
+        [
+          'request_create',
+          'request_submit',
+          'request_approve',
+          'request_reject',
+          'request_cancel',
+        ].includes(String(data.action))
+      )
+        return invalid;
       result = await operationCommand(data);
       break;
     case 'branding':

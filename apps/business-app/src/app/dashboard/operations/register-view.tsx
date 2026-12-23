@@ -2,6 +2,8 @@ import { registerFields, relatedRecord } from './register-fields';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { text } from '../execution/presentation';
+import { OperationRequestTransitions } from './operation-request-workspace';
+import type { OperationRequestWorkspaceProps } from './operation-request-model';
 import {
   EmptyState,
   PageHeader,
@@ -169,11 +171,13 @@ export function RecordView({
   row,
   actions,
   children,
+  requestWorkspace,
 }: {
   entity: string;
   row: Row;
   actions?: ReactNode;
   children?: ReactNode;
+  requestWorkspace?: OperationRequestWorkspaceProps | null | undefined;
 }) {
   const fields = [
     ...registerFields(entity),
@@ -242,6 +246,12 @@ export function RecordView({
         }
       />
       {actions}
+      {entity === 'material_issue_requests' && (
+        <OperationRequestTransitions
+          requestWorkspace={requestWorkspace}
+          requestId={text(row.id)}
+        />
+      )}
       <Panel title="Details" flush>
         {facts.length ? (
           <dl className="bos-facts">

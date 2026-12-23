@@ -36,6 +36,8 @@ const envelope = z.object({
     'crm',
     'project',
     'operation',
+    'operation-request',
+    'operation-request-receipt',
     'project-schedule',
     'project-schedule-receipt',
     'project-gate',
@@ -282,6 +284,28 @@ export async function POST(request: Request) {
         input,
         submissionId,
         kind === 'project-stage-lifecycle-receipt',
+      ),
+    );
+  }
+  if (kind === 'operation-request' || kind === 'operation-request-receipt') {
+    if (
+      !submissionId ||
+      file ||
+      ![
+        'request_create',
+        'request_submit',
+        'request_approve',
+        'request_reject',
+        'request_cancel',
+      ].includes(String(input.operation))
+    )
+      return reply({ ok: false }, 400);
+    const { deliverOperationRequest } = await import('./operation-request');
+    return reply(
+      await deliverOperationRequest(
+        input,
+        submissionId,
+        kind === 'operation-request-receipt',
       ),
     );
   }

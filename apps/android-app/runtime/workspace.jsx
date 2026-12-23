@@ -4,6 +4,18 @@ import { ReceiptDrafts } from '@dash/finance/receipt-drafts';
 import { ExecutionView } from '@dash/operations/execution-view';
 import { ClosureView } from '@dash/operations/closure/closure-view';
 import { OperationCommandView } from '@dash/operations/command-view';
+import { OperationRequestWorkspace } from '@dash/operations/operation-request-workspace';
+import { OperationRequestProjectChooser } from '@dash/operations/operation-request-project-chooser';
+import {
+  operationRequestIndex,
+  selectOperationRequest,
+  sameOperationRequestTarget,
+} from '@dash/operations/operation-request-model';
+import { operationRequestTargetSchema } from '@dash/operations/operation-request-schema';
+import {
+  sameOperationRequestAuthority,
+  operationRequestReviewUrl,
+} from '@dash/operations/operation-request-review';
 import { ProjectWorkspaceView } from '@dash/projects/project-workspace-view';
 import {
   projectScheduleIndex,
@@ -203,6 +215,15 @@ function LocalQuotationDirectory({ data, draft }) {
   }
   return <QuotationDirectory {...projected} filterDraft={draft} />;
 }
+function operationRequestContext(entry) {
+  if (!entry?.props) return null;
+  if (entry.props.requestWorkspace !== undefined)
+    return operationRequestIndex(entry.props.requestWorkspace);
+  const context = { ...entry.props };
+  delete context.action;
+  delete context.requestId;
+  return operationRequestIndex(context);
+}
 function Screen({
   data: { module: name, props: p, verified, viewState, shell },
   path,
@@ -322,6 +343,45 @@ function Screen({
     );
   }
   if (name.startsWith('lead-workspaces:')) return <LeadDetailView {...p} />;
+  if (name === 'operation-request-project-chooser') {
+    const route = new URL(url);
+    if (
+      route.pathname !== '/dashboard/operations/command/request_create' ||
+      route.search ||
+      route.hash ||
+      p.local !== true
+    )
+      return (
+        <p role="alert">Choose a project from the current saved directory.</p>
+      );
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationRequestProjectChooser {...p} />
+      </main>
+    );
+  }
+  if (name.startsWith('operation-request-workspaces:')) {
+    const context = operationRequestContext({ props: p });
+    if (
+      !context ||
+      name !== 'operation-request-workspaces:' + context.projectId ||
+      !operationRequestReviewUrl(url, p.action, context.projectId, p.requestId)
+    )
+      return (
+        <p role="alert">
+          Refresh the saved material requests for this project.
+        </p>
+      );
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationRequestWorkspace
+          {...context}
+          action={p.action}
+          requestId={p.requestId}
+        />
+      </main>
+    );
+  }
   if (
     name.startsWith('operation-workspaces:milestone_progress:') ||
     name.startsWith('operation-workspaces:site_note:') ||
@@ -383,6 +443,7 @@ function Screen({
             initial={p.creation.initial}
             choices={p.creation.choices}
             project={p.creation.projectId}
+            requestWorkspace={p.requestWorkspace}
             phoneCreation
           />
         </main>
@@ -1250,6 +1311,42 @@ if (bridge && initial.module !== 'whatsapp') {
     // This fallback grants inspection only; native flags govern another write.
     return retainedRead ? { target, retained: true } : null;
   }
+  function requestSelection(entry, request, retainedRead = false) {
+    const index = operationRequestContext(entry);
+    if (
+      !index ||
+      !index.access.view ||
+      !index.access.complete ||
+      index.projectId !== request.projectId ||
+      index.organizationId !== request.organizationId ||
+      !operationRequestTargetSchema.safeParse(request.target).success ||
+      request.target.requestId !== request.requestId ||
+      !operationRequestReviewUrl(
+        active,
+        request.operation,
+        request.projectId,
+        request.requestId,
+      ) ||
+      (entry.module === 'material_issue_requests'
+        ? entry.props?.row?.id !== request.requestId ||
+          entry.props?.row?.project_id !== request.projectId
+        : entry.module !==
+            'operation-request-workspaces:' + request.projectId ||
+          entry.props.action !== request.operation ||
+          entry.props.requestId !== request.requestId)
+    )
+      return null;
+    const selected = selectOperationRequest(
+      index,
+      request.operation,
+      request.requestId,
+    );
+    if (selected)
+      return sameOperationRequestTarget(selected.source.target, request.target)
+        ? selected
+        : null;
+    return retainedRead ? { target: request.target, retained: true } : null;
+  }
   function stageQcSelection(entry, projectId, target, retainedRead = false) {
     if (
       !target ||
@@ -1621,6 +1718,32 @@ if (bridge && initial.module !== 'whatsapp') {
       });
     },
   );
+  window.addEventListener('business-operation-request-review', (event) => {
+    const request = event.detail;
+    const entry = pages.get(active);
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      typeof request.complete !== 'function' ||
+      !requestSelection(entry, request, true)
+    )
+      return;
+    event.preventDefault();
+    navigate(active, false, false, false, undefined, {
+      kind: 'operation-request',
+      operation: request.operation,
+      projectId: request.projectId,
+      requestId: request.requestId,
+      organizationId: request.organizationId,
+      target: structuredClone(request.target),
+      moduleVersion: entry.version,
+      module: entry.module,
+      complete: request.complete,
+    });
+  });
   window.addEventListener('business-project-procurement-review', (event) => {
     const request = event.detail;
     const entry = pages.get(active);
@@ -1809,6 +1932,19 @@ if (bridge && initial.module !== 'whatsapp') {
     const resumed = waiting.resume;
     const reviewed = waiting.review;
     const settingsReview = reviewed?.kind === 'company-settings';
+    const requestReview = reviewed?.kind === 'operation-request';
+    if (
+      requestReview &&
+      !options.unchanged &&
+      (!sameOperationRequestAuthority(
+        cached,
+        options,
+        reviewed.operation,
+        reviewed.requestId,
+      ) ||
+        options.module !== reviewed.module)
+    )
+      return waiting.fallback(true);
     if (
       settingsReview &&
       !options.unchanged &&
@@ -1866,15 +2002,19 @@ if (bridge && initial.module !== 'whatsapp') {
       (settingsReview
         ? options.module !== 'settings' ||
           options.props?.organizationId !== reviewed.organizationId
-        : projectReview
-          ? options.module !== 'project-workspaces:' + reviewedProjectId ||
-            options.props?.id !== reviewedProjectId ||
-            options.props?.data?.project?.id !== reviewedProjectId ||
-            options.props?.data?.org !== reviewed.organizationId
-          : options.module !==
-              'operation-workspaces:' + reviewed.action + ':' + reviewed.id ||
-            options.props?.action !== reviewed.action ||
-            options.props?.sourceId !== reviewed.id)
+        : requestReview
+          ? operationRequestContext(options)?.organizationId !==
+              reviewed.organizationId ||
+            operationRequestContext(options)?.projectId !== reviewed.projectId
+          : projectReview
+            ? options.module !== 'project-workspaces:' + reviewedProjectId ||
+              options.props?.id !== reviewedProjectId ||
+              options.props?.data?.project?.id !== reviewedProjectId ||
+              options.props?.data?.org !== reviewed.organizationId
+            : options.module !==
+                'operation-workspaces:' + reviewed.action + ':' + reviewed.id ||
+              options.props?.action !== reviewed.action ||
+              options.props?.sourceId !== reviewed.id)
     )
       return waiting.fallback(true);
     if (
@@ -1908,6 +2048,63 @@ if (bridge && initial.module !== 'whatsapp') {
         phoneCategoryState: options.leadCategoryState ?? undefined,
       };
     if (reviewed) {
+      if (requestReview) {
+        const original = operationRequestContext(cached);
+        const current = operationRequestContext(next);
+        const changed = next.version !== reviewed.moduleVersion;
+        const selected = requestSelection(next, reviewed, true);
+        const creation =
+          reviewed.requestId === null ? current.creation : original.creation;
+        const sources =
+          reviewed.requestId === null
+            ? original.sources
+            : [
+                ...original.sources.filter(
+                  (source) => source.target.requestId !== reviewed.requestId,
+                ),
+                ...current.sources.filter(
+                  (source) => source.target.requestId === reviewed.requestId,
+                ),
+              ].sort((a, b) =>
+                a.target.requestId.localeCompare(b.target.requestId),
+              );
+        const projectedContext = {
+          ...original,
+          access: {
+            ...current.access,
+            submit: Boolean(
+              creation?.actions.length ||
+              sources.some((source) => source.actions.length),
+            ),
+          },
+          creation,
+          sources,
+          choices: current.choices,
+          reason: current.reason,
+        };
+        const projected = {
+          ...cached,
+          version: next.version,
+          verified: next.verified,
+          expires: next.expires,
+          props:
+            cached.props.requestWorkspace !== undefined
+              ? { ...cached.props, requestWorkspace: projectedContext }
+              : { ...cached.props, ...projectedContext },
+          retainedProjectBody:
+            cached.retainedProjectBody === true || !options.unchanged,
+        };
+        render(url, projected, { review: true, remount: false });
+        reviewed.complete(
+          !changed && Boolean(selected),
+          changed
+            ? 'The request source changed. Review the current source again.'
+            : !selected
+              ? 'Current request access could not be confirmed. Original values remain saved.'
+              : undefined,
+        );
+        return;
+      }
       if (settingsReview) {
         const changed = next.version !== reviewed.moduleVersion;
         const selected = companySettingsSelection(

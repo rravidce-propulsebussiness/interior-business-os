@@ -13,6 +13,7 @@ import {
   operationSourceEntity,
 } from '@business-os/core/operations-command';
 import { Panel, PremiumIcon } from '../../../premium-page';
+import { loadOperationRequestContext } from '../../operation-request-data';
 export default async function OperationDetail({
   params,
 }: {
@@ -25,9 +26,21 @@ export default async function OperationDetail({
     result = await s.operations.search(parsed.data, { id }),
     row = result.rows[0];
   if (!row) notFound();
+  const requestWorkspace =
+    entity === 'material_issue_requests' && text(row.project_id)
+      ? {
+          organizationId: s.context.organizationId,
+          projectId: text(row.project_id),
+          ...(await loadOperationRequestContext(
+            s.context.organizationId,
+            text(row.project_id),
+          )),
+        }
+      : undefined;
   const actionLinks = Object.entries(operationDefinitions).filter(
     ([action, d]) =>
       operationSourceEntity(action) === entity &&
+      entity !== 'material_issue_requests' &&
       (d.group === 'save' || d.fields.some((f) => f.key === 'id')) &&
       s.allowed(d.permission),
   );
@@ -47,6 +60,7 @@ export default async function OperationDetail({
     <RecordView
       entity={entity}
       row={row}
+      requestWorkspace={requestWorkspace}
       actions={
         (documentKind ||
           actionLinks.length > 0 ||

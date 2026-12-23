@@ -100,6 +100,17 @@ import {
   ProjectProcurementCancellationHistory,
 } from './projects/project-procurement-cancellation-review';
 import { ProtectedOriginalSaved } from './protected-original-reader';
+import {
+  OperationRequestSavedCommands,
+  OperationRequestRetainedRow,
+  LegacyOperationRequestRetainedRow,
+  isOperationRequestRow,
+  isLegacyOperationRequestRow,
+} from './operations/operation-request-saved';
+import {
+  OperationRequestCancellationControl,
+  OperationRequestCancellationHistory,
+} from './operations/operation-request-cancellation-review';
 
 export function PhoneSync({
   quotationPath = '/dashboard/quotations/new',
@@ -141,6 +152,9 @@ export function PhoneSync({
   const [settingsCancellationAvailable, setSettingsCancellationAvailable] =
     useState(false);
   const [protectedOriginalsAvailable, setProtectedOriginalsAvailable] =
+    useState(false);
+  const [requestSavedAvailable, setRequestSavedAvailable] = useState(false);
+  const [requestCancellationAvailable, setRequestCancellationAvailable] =
     useState(false);
   const [reviewEpoch, setReviewEpoch] = useState(0);
   useEffect(() => {
@@ -216,6 +230,14 @@ export function PhoneSync({
               store.protectedOriginals === 1 &&
                 store.protectedOriginalsAvailable === true,
             );
+            setRequestSavedAvailable(
+              store.operationRequestDrafts === 1 &&
+                store.operationRequestSavedAvailable === true,
+            );
+            setRequestCancellationAvailable(
+              store.operationRequestCancellations === 1 &&
+                store.operationRequestCancellationAvailable === true,
+            );
             setReviewEpoch((before) => before + 1);
           }
         })
@@ -239,6 +261,8 @@ export function PhoneSync({
             setSettingsSavedAvailable(false);
             setSettingsCancellationAvailable(false);
             setProtectedOriginalsAvailable(false);
+            setRequestSavedAvailable(false);
+            setRequestCancellationAvailable(false);
             setReviewEpoch((before) => before + 1);
           }
         });
@@ -265,8 +289,13 @@ export function PhoneSync({
     };
   }, [path]);
   const rows = items.filter((r) => {
-    if (r.state === 'done') return false;
+    if (r.state === 'done' && !isLegacyOperationRequestRow(r)) return false;
     if (path === '/dashboard' || path === '/dashboard/settings') return true;
+    if (isOperationRequestRow(r) || isLegacyOperationRequestRow(r))
+      return (
+        path.startsWith('/dashboard/operations') ||
+        path.startsWith('/dashboard/projects/' + r.input.projectId)
+      );
     switch (r.kind) {
       case 'record':
         switch (r.input.section) {
@@ -365,8 +394,14 @@ export function PhoneSync({
   const showSettingsSaved = settingsSavedAvailable && settingsPath;
   const showSettingsCancellations =
     settingsCancellationAvailable && settingsPath;
-  const showProtectedOriginals = protectedOriginalsAvailable && marketplacePath;
+  const requestPath =
+    marketplacePath || path.startsWith('/dashboard/operations');
+  const showRequestSaved = requestSavedAvailable && requestPath;
+  const showRequestCancellations = requestCancellationAvailable && requestPath;
+  const showProtectedOriginals = protectedOriginalsAvailable && requestPath;
   if (
+    !showRequestSaved &&
+    !showRequestCancellations &&
     !showProtectedOriginals &&
     !showSettingsSaved &&
     !showSettingsCancellations &&
@@ -407,6 +442,14 @@ export function PhoneSync({
       {showProtectedOriginals && (
         <ProtectedOriginalSaved
           key={'protected-originals:' + path + ':' + reviewEpoch}
+        />
+      )}
+      {showRequestSaved && (
+        <OperationRequestSavedCommands key={'request-saved:' + path} />
+      )}
+      {showRequestCancellations && (
+        <OperationRequestCancellationHistory
+          key={'request-cancelled:' + path}
         />
       )}
       {showSettingsSaved && (
@@ -494,10 +537,14 @@ export function PhoneSync({
               <strong>{row.label}</strong> ·{' '}
               {row.state === 'draft'
                 ? 'On this phone'
-                : row.state === 'sending'
-                  ? 'Waiting for confirmation'
-                  : row.error || 'Pending sync'}
+                : row.state === 'done'
+                  ? 'Stored legacy status: done'
+                  : row.state === 'sending'
+                    ? 'Waiting for confirmation'
+                    : row.error || 'Pending sync'}
               {row.recovery &&
+                !isOperationRequestRow(row) &&
+                !isLegacyOperationRequestRow(row) &&
                 !isProjectStageField(row) &&
                 !isProjectMaterialTransition(row) &&
                 !isProjectProcurement(row) &&
@@ -596,6 +643,15 @@ export function PhoneSync({
                     <ProjectProcurementCancellationControl row={row} />
                   )}
                 </>
+              )}
+              {isOperationRequestRow(row) && (
+                <>
+                  <OperationRequestRetainedRow row={row} />
+                  <OperationRequestCancellationControl row={row} />
+                </>
+              )}
+              {isLegacyOperationRequestRow(row) && (
+                <LegacyOperationRequestRetainedRow row={row} />
               )}
               {isProjectMaterialTransition(row) &&
                 (row.input.operation === 'material_transition' ? (
@@ -1229,6 +1285,8 @@ export function WorkReview({ row }: { row: PhoneRow }) {
         !isProjectProcurement(row) &&
         !isProjectDailyReport(row) &&
         !isCompanySettings(row) &&
+        !isOperationRequestRow(row) &&
+        !isLegacyOperationRequestRow(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') &&
         (bundled ? (
@@ -1274,6 +1332,8 @@ export function WorkReview({ row }: { row: PhoneRow }) {
         !isProjectProcurement(row) &&
         !isProjectDailyReport(row) &&
         !isCompanySettings(row) &&
+        !isOperationRequestRow(row) &&
+        !isLegacyOperationRequestRow(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') && (
           <button

@@ -30,6 +30,22 @@ import {
   projectProcurementCommand,
   projectProcurementReceiptMatches,
 } from './projects/project-procurement-model';
+import {
+  operationRequestActionSchema,
+  operationRequestCommand,
+} from './operations/operation-request-model';
+import {
+  operationRequestOriginalSchema,
+  operationRequestTargetSchema,
+  operationRequestCreateFormSchema,
+  operationRequestApproveFormSchema,
+  operationRequestReasonFormSchema,
+  operationRequestSubmitFormSchema,
+  operationRequestReceiptSchema,
+  operationRequestReceiptMatches,
+} from './operations/operation-request-schema';
+import { operationRequestTargetBelongs } from './operations/operation-request-native';
+import { operationRequestLink } from './operations/operation-request-review';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const text = z.string().max(2000).refine(companySettingsValidText);
@@ -39,6 +55,23 @@ export const protectedOriginalCursorSchema = z
   .max(200)
   .refine(companySettingsValidText);
 export const protectedOriginalRefSchema = z.discriminatedUnion('family', [
+  z
+    .object({
+      family: z.literal('legacy_request_creation'),
+      sourceMenu: hash,
+      projectId: z.uuid(),
+      key: z.uuid(),
+    })
+    .strict(),
+  z
+    .object({
+      family: z.literal('operation_request'),
+      sourceMenu: hash,
+      operation: operationRequestActionSchema,
+      projectId: z.uuid(),
+      recordId: z.uuid(),
+    })
+    .strict(),
   z
     .object({
       family: z.literal('company_settings'),
@@ -80,16 +113,22 @@ const status = z.enum([
   'history',
 ]);
 const target = z.union([
+  operationRequestTargetSchema,
   companySettingsTargetSchema,
   projectMaterialTransitionTargetSchema,
   projectProcurementTargetSchema,
 ]);
 const values = z.union([
+  operationRequestCreateFormSchema,
+  operationRequestApproveFormSchema,
+  operationRequestReasonFormSchema,
+  operationRequestSubmitFormSchema,
   companySettingsFormSchema,
   projectMaterialTransitionFormSchema,
   projectProcurementFormSchema,
 ]);
 const receipt = z.union([
+  operationRequestReceiptSchema,
   companySettingsReceiptSchema,
   projectMaterialTransitionReceiptSchema,
   projectProcurementReceiptSchema,
@@ -101,6 +140,26 @@ const record = z
     submissionId: z.uuid().nullable(),
     receipt: receipt.nullable(),
     attachments: companySettingsAttachmentsSchema.nullable(),
+  })
+  .strict();
+const legacyInput = z
+  .object({
+    section: z.literal('operation_create'),
+    projectId: z.uuid(),
+    values: z
+      .object({
+        action: z.literal('request_create'),
+        input: z.record(z.string(), z.json()),
+      })
+      .strict(),
+  })
+  .strict();
+const legacyAcknowledgment = z
+  .object({
+    kind: z.literal('stored_legacy_evidence'),
+    remoteId: z.uuid().nullable(),
+    acknowledgedVersion: z.number().int().nonnegative().nullable(),
+    receipt: z.record(z.string(), z.json()).nullable(),
   })
   .strict();
 const viewSchema = record
@@ -117,6 +176,10 @@ const viewSchema = record
     hasHistory: z.boolean(),
     message: text,
     receiptRequested: z.literal(true).optional(),
+    canRestore: z.literal(false).optional(),
+    canRequeue: z.literal(false).optional(),
+    legacyInput: legacyInput.optional(),
+    legacyAcknowledgment: legacyAcknowledgment.nullable().optional(),
   })
   .strict();
 export type ProtectedOriginalView = z.infer<typeof viewSchema>;
@@ -193,9 +256,35 @@ function exact(a: unknown, b: unknown): boolean {
 /** Validate the captured source and original command, never today's write policy. */
 function validOriginal(
   ref: ProtectedOriginalRef,
-  item: z.infer<typeof record>,
+  item: z.infer<typeof record> &
+    Partial<
+      Pick<
+        ProtectedOriginalView,
+        'canRestore' | 'canRequeue' | 'legacyInput' | 'legacyAcknowledgment'
+      >
+    >,
   state: ProtectedOriginalView['status'] | 'cancelled',
 ): boolean {
+  if (ref.family === 'legacy_request_creation')
+    return (
+      ['pending', 'sending', 'review', 'done'].includes(state) &&
+      item.target === null &&
+      item.values === null &&
+      item.submissionId === ref.key &&
+      item.receipt === null &&
+      item.attachments === null &&
+      item.canRestore === false &&
+      item.canRequeue === false &&
+      item.legacyInput?.projectId === ref.projectId &&
+      item.legacyAcknowledgment !== undefined
+    );
+  if (
+    item.canRestore !== undefined ||
+    item.canRequeue !== undefined ||
+    item.legacyInput !== undefined ||
+    item.legacyAcknowledgment !== undefined
+  )
+    return false;
   if (
     ref.family === 'company_settings'
       ? item.attachments === null
@@ -273,6 +362,39 @@ function validOriginal(
     }
     return true;
   }
+  if (ref.family === 'operation_request') {
+    const original = operationRequestOriginalSchema.safeParse({
+      operation: ref.operation,
+      projectId: ref.projectId,
+      target: item.target,
+      values: item.values,
+    });
+    if (
+      !original.success ||
+      !operationRequestTargetBelongs(ref, original.data.target) ||
+      (state !== 'draft' && !item.submissionId)
+    )
+      return false;
+    const command = operationRequestCommand(
+      ref.operation,
+      ref.projectId,
+      original.data.target,
+      original.data.values,
+    );
+    if (item.submissionId && !command) return false;
+    return (
+      !item.receipt ||
+      Boolean(
+        command &&
+        item.submissionId &&
+        operationRequestReceiptMatches(
+          item.receipt,
+          command,
+          item.submissionId,
+        ),
+      )
+    );
+  }
   if (!projectProcurementTargetBelongs(ref, item.target)) return false;
   try {
     const v = parseProjectProcurementForm(ref.operation, item.values),
@@ -304,7 +426,11 @@ export function decodeProtectedOriginalPage(
     new Set(p.data.saved.items.map((item) => protectedOriginalRefKey(item.ref)))
       .size !== p.data.saved.items.length ||
     p.data.saved.items.some(
-      (item) => item.status === 'history' && !item.hasHistory,
+      (item) =>
+        (item.status === 'history' && !item.hasHistory) ||
+        (item.ref.family === 'legacy_request_creation' &&
+          (item.hasHistory ||
+            !['pending', 'sending', 'review', 'done'].includes(item.status))),
     )
   )
     throw Error(protectedOriginalUnavailable);
@@ -321,6 +447,8 @@ export function decodeProtectedOriginalView(
     protectedOriginalRefKey(p.data.ref) !== protectedOriginalRefKey(ref) ||
     !validOriginal(ref, p.data, p.data.status) ||
     (p.data.status === 'history' && !p.data.hasHistory) ||
+    (p.data.ref.family === 'legacy_request_creation' &&
+      (p.data.hasHistory || p.data.canCheckReceipt || receiptRequest)) ||
     (p.data.canCheckReceipt &&
       (!['sending', 'review'].includes(p.data.status) ||
         !p.data.submissionId)) ||
@@ -341,6 +469,9 @@ export function decodeProtectedOriginalHistory(
     protectedOriginalRefKey(p.data.ref) !== protectedOriginalRefKey(ref) ||
     new Set(p.data.history.items.map((item) => item.id)).size !==
       p.data.history.items.length ||
+    (ref.family === 'legacy_request_creation' &&
+      (p.data.history.items.length !== 0 ||
+        p.data.history.nextCursor !== null)) ||
     p.data.history.items.some((item) => !validOriginal(ref, item, item.status))
   )
     throw Error(protectedOriginalUnavailable);
@@ -356,10 +487,18 @@ export function sameProtectedOriginal(
       protectedOriginalRefKey(after.ref) &&
     exact(before.target, after.target) &&
     exact(before.values, after.values) &&
+    exact(before.legacyInput ?? null, after.legacyInput ?? null) &&
+    (!before.legacyAcknowledgment ||
+      exact(before.legacyAcknowledgment, after.legacyAcknowledgment)) &&
     before.submissionId === after.submissionId &&
     exact(before.attachments, after.attachments) &&
     (before.status !== 'done' ||
-      (after.status === 'done' && exact(before.receipt, after.receipt))) &&
+      (after.status === 'done' &&
+        exact(before.receipt, after.receipt) &&
+        exact(
+          before.legacyAcknowledgment ?? null,
+          after.legacyAcknowledgment ?? null,
+        ))) &&
     (before.status !== 'history' || after.status === 'history') &&
     (before.status !== 'draft' || after.status === 'draft') &&
     (!['sending', 'review'].includes(before.status) ||
@@ -371,6 +510,14 @@ export function protectedOriginalCurrentLink(
   ref: ProtectedOriginalRef,
 ): string {
   const r = protectedOriginalRefSchema.parse(ref);
+  if (r.family === 'legacy_request_creation')
+    return operationRequestLink('request_create', r.projectId, null);
+  if (r.family === 'operation_request')
+    return operationRequestLink(
+      r.operation,
+      r.projectId,
+      r.operation === 'request_create' ? null : r.recordId,
+    );
   if (r.family === 'company_settings') {
     const section = companySettingsSectionForKey(r.key);
     if (!section) throw Error(protectedOriginalUnavailable);

@@ -25,6 +25,7 @@ class ProtectedOriginalsHistoryTest {
             is ProtectedOriginals.Settings -> CompanySettingsSources.target(slot.getJSONObject("target")).let {meta.put("version",it.version).put("context",it.context).put("title",it.title)}
             is ProtectedOriginals.Material -> ProjectMaterialTransitionSources.target(slot.getJSONObject("target")).let {meta.put("version",it.version).put("context",it.context).put("item",it.item)}
             is ProtectedOriginals.Procurement -> ProjectProcurementSources.target(slot.getJSONObject("target")).let {meta.put("version",it.version).put("context",it.context).put("item",it.item)}
+            is ProtectedOriginals.Request,is ProtectedOriginals.LegacyRequest -> error("Request fixtures are covered by OperationRequestOriginalsTest")
         }
         val data=copy(case.data).put("archives",JSONObject().put(id,meta));data.remove("slot")
         return Archive(id,data,meta,result)
@@ -66,6 +67,7 @@ class ProtectedOriginalsHistoryTest {
                     val next=ProjectProcurementCancellation.cancel(case.data,case.queue,f.operation,token,ProcurementFixture.request,stamps)
                     Archive(next.archiveId,next.data,next.data.getJSONObject("archives").getJSONObject(next.archiveId),next.archive)
                 }
+                is ProtectedOriginals.Request,is ProtectedOriginals.LegacyRequest -> error("Request fixtures are covered by OperationRequestOriginalsTest")
             }
             val shown=ProtectedOriginals.history(case.ref,result.data,result.id,result.meta,result.value)
             assertEquals("cancelled",shown.getString("status"));assertEquals(f.operation,shown.getString("submissionId"));assertTrue(shown.isNull("receipt"))

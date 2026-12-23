@@ -15,6 +15,11 @@ import {
 import { useOperationDraft } from './use-operation-draft';
 import { OperationDraftControls } from './operation-draft-controls';
 import { parseOperationCreation } from './operation-create';
+import {
+  operationRequestActionSchema,
+  type OperationRequestWorkspaceProps,
+} from './operation-request-model';
+import { OperationRequestEntry } from './operation-request-workspace';
 type Choices = Record<string, { id: string; label: string }[]>;
 type Value = Record<string, unknown>;
 function Reference({
@@ -295,7 +300,34 @@ function payload(fields: OperationField[], value: Value): Value {
   }
   return result;
 }
-export function OperationForm({
+export function OperationForm(props: {
+  action: string;
+  initial?: Value;
+  phoneCreation?: boolean;
+  choices?: Choices;
+  project?: string | undefined;
+  access?: OperationCommandAccess | undefined;
+  requestWorkspace?: OperationRequestWorkspaceProps | null | undefined;
+}) {
+  if (operationRequestActionSchema.safeParse(props.action).success)
+    return (
+      <OperationRequestEntry
+        action={props.action}
+        projectId={
+          props.project ??
+          (typeof props.initial?.project_id === 'string'
+            ? props.initial.project_id
+            : undefined)
+        }
+        requestId={
+          typeof props.initial?.id === 'string' ? props.initial.id : null
+        }
+        requestWorkspace={props.requestWorkspace}
+      />
+    );
+  return <LegacyOperationForm {...props} />;
+}
+function LegacyOperationForm({
   action,
   initial = {},
   choices = {},

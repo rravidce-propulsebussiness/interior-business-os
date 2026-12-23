@@ -128,7 +128,27 @@ export function ProtectedOriginalPanel({
           <code>{view.ref.sourceMenu}</code>
         </p>
       </details>
-      <OriginalContents item={view} />
+      {view.ref.family === 'legacy_request_creation' ? (
+        <>
+          <h5>Original legacy request input</h5>
+          <RawValues value={view.legacyInput ?? null} />
+          <p>
+            Original saved submission: <code>{view.submissionId}</code>
+          </p>
+          <p>
+            This legacy record preserves its stored status and input. Its stored
+            evidence does not establish a canonical request receipt.
+          </p>
+          {view.legacyAcknowledgment && (
+            <details>
+              <summary>Stored legacy evidence</summary>
+              <RawValues value={view.legacyAcknowledgment} />
+            </details>
+          )}
+        </>
+      ) : (
+        <OriginalContents item={view} />
+      )}
       <button type="button" disabled={busy} onClick={read}>
         Read original status
       </button>

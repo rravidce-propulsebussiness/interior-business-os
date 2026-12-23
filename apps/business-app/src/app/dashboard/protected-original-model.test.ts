@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { companySettingsFormSchemas } from './settings/company-settings-schema';
 import {
   decodeProtectedOriginalHistory,
   decodeProtectedOriginalPage,
@@ -269,7 +270,10 @@ describe('protected original identity and immutable evidence', () => {
     expect(
       sameProtectedOriginal(review, {
         ...done,
-        values: { ...done.values!, tradeName: 'changed' },
+        values: {
+          ...companySettingsFormSchemas.company.parse(done.values),
+          tradeName: 'changed',
+        },
       }),
     ).toBe(false);
   });

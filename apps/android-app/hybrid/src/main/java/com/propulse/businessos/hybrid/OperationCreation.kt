@@ -75,8 +75,9 @@ internal object OperationCreation {
     private fun digest(row:JSONObject)=EditorRecovery.fingerprint(JSONObject()
         .put("key",row.getString("key")).put("input",input(row)))
     private fun approved(row:JSONObject)=valid(row) && row.optString(marker)==digest(row)
-    fun ready(row:JSONObject)=row.optString("state")=="pending" && approved(row)
-    fun dispatchable(row:JSONObject,claim:String)=row.optString("state")=="sending" &&
+    fun original(row:JSONObject)=approved(row)
+    fun ready(row:JSONObject)=valid(row) && action(row)!="request_create" && row.optString("state")=="pending" && approved(row)
+    fun dispatchable(row:JSONObject,claim:String)=valid(row) && action(row)!="request_create" && row.optString("state")=="sending" &&
         NativeCallUiPolicy.validConnection(claim) && row.optString("claim")==claim && approved(row)
     fun acknowledged(row:JSONObject,result:JSONObject)=valid(row) && result.opt("ok")==true &&
         result.optString("action")==action(row) && result.optString("entity")==entity(row) &&
@@ -97,6 +98,10 @@ internal object OperationCreation {
         }
         for(row in proposed.values){
             val before=old[row.getString("key")]
+            if(OperationRequestCommands.legacy(row)) {
+                require(before!=null && EditorRecovery.fingerprint(before)==EditorRecovery.fingerprint(row)) {"Material requests use their retained preparation. The legacy original remains read-only."}
+                continue
+            }
             if(marked(row)){
                 require(before!=null && marked(before)) {"Use the original saved creation."}
                 continue

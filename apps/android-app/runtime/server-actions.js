@@ -53,6 +53,8 @@ export {
   unavailable as removeManualBoq,
   unavailable as runCrmCommand,
   unavailable as operationCommand,
+  unavailable as submitOperationRequest,
+  unavailable as lookupOperationRequest,
   unavailable as siteCommand,
   unavailable as saveTaskProgress,
   unavailable as saveCustomBrandQuote,

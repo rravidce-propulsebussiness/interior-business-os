@@ -187,6 +187,13 @@ export type PhoneRow = {
   floors?: number;
   reviewedProcurement?: string;
   operationCreation?: string;
+  operationRequest?: {
+    format: 1;
+    sourceId: string;
+    recordId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
   projectSchedule?: {
     format: 1;
     sourceId: string;
@@ -303,6 +310,10 @@ type Store = {
   projectProcurementCancellations?: number;
   projectProcurementSavedAvailable?: boolean;
   projectProcurementCancellationAvailable?: boolean;
+  operationRequestDrafts?: number;
+  operationRequestCancellations?: number;
+  operationRequestSavedAvailable?: boolean;
+  operationRequestCancellationAvailable?: boolean;
   protectedOriginals?: number;
   protectedOriginalsAvailable?: boolean;
   companySettingsDrafts?: number;
@@ -394,6 +405,8 @@ type Store = {
   projectMaterialTransitionCancellation?: unknown;
   projectProcurementDraft?: unknown;
   projectProcurementCancellation?: unknown;
+  operationRequestDraft?: unknown;
+  operationRequestCancellation?: unknown;
   protectedOriginal?: unknown;
   companySettingsDraft?: unknown;
   companySettingsAttachment?: unknown;
@@ -472,6 +485,8 @@ type Exchange = (
     | { projectMaterialTransitionCancellation: Input }
     | { projectProcurementDraft: Input }
     | { projectProcurementCancellation: Input }
+    | { operationRequestDraft: Input }
+    | { operationRequestCancellation: Input }
     | { protectedOriginal: Input }
     | { companySettingsDraft: Input }
     | { companySettingsAttachment: Input }
@@ -1035,6 +1050,71 @@ export function openProjectProcurementChannel() {
 }
 export function openProjectProcurementCancellationChannel() {
   return openProjectProcurementNativeChannel('cancellation');
+}
+
+function openOperationRequestNativeChannel(mode: 'draft' | 'cancellation'): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  let pinnedGeneration: string | undefined;
+  const capability = (state: Store) =>
+    mode === 'draft'
+      ? state.operationRequestDrafts
+      : state.operationRequestCancellations;
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error('The account changed. Reopen the saved material request.');
+  };
+  return {
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        if (
+          capability(state) !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to use saved material requests. Earlier requests remain saved.',
+          );
+        if (pinnedGeneration && state.generation !== pinnedGeneration)
+          throw Error(
+            'The workspace changed. Reopen the saved material request.',
+          );
+        pinnedGeneration = state.generation;
+        const reply = await send(
+          mode === 'draft'
+            ? { operationRequestDraft: pinned }
+            : { operationRequestCancellation: pinned },
+        );
+        current();
+        if (reply.generation !== pinnedGeneration || capability(reply) !== 1)
+          throw Error(
+            'The workspace changed. Reopen the saved material request.',
+          );
+        return mode === 'draft'
+          ? reply.operationRequestDraft
+          : reply.operationRequestCancellation;
+      });
+    },
+  };
+}
+/** Native storage owns request identity, original drafts and one-shot delivery.
+ * These channels never send a command over HTTP or replay an uncertain one. */
+export function openOperationRequestChannel() {
+  return openOperationRequestNativeChannel('draft');
+}
+export function openOperationRequestCancellationChannel() {
+  return openOperationRequestNativeChannel('cancellation');
 }
 
 /** Older protected originals stay in their original native storage. This
@@ -2700,12 +2780,32 @@ export function access(
   return transact(async (send) => {
     const store = await send();
     if (update) {
+      const requests = new Map(
+        store.rows
+          .filter(isOperationRequest)
+          .map((row) => [row.key, JSON.stringify(row)]),
+      );
       const settings = new Map(
         store.rows
           .filter(isCompanySettings)
           .map((row) => [row.key, JSON.stringify(row)]),
       );
       update(store.rows, store);
+      if (
+        store.rows.filter(isOperationRequest).length !== requests.size ||
+        store.rows.some(
+          (row) =>
+            (requests.has(row.key) || isOperationRequest(row)) &&
+            requests.get(row.key) !== JSON.stringify(row),
+        ) ||
+        [...requests.keys()].some(
+          (key) => !store.rows.some((row) => row.key === key),
+        ) ||
+        (file && requests.has(file.key))
+      )
+        throw Error(
+          'Material requests remain in their dedicated review. Original inputs cannot use generic editing or cleanup.',
+        );
       if (
         store.rows.filter(isCompanySettings).length !== settings.size ||
         store.rows.some(
@@ -3073,6 +3173,30 @@ export function isProjectProcurement(row: PhoneRow): boolean {
       ].includes(String(row.input.operation)))
   );
 }
+export function isOperationRequest(row: PhoneRow): boolean {
+  if (row.operationRequest !== undefined) return true;
+  const command =
+    row.kind === 'operation' || row.kind === 'site'
+      ? row.input
+      : row.kind === 'record' &&
+          ['operations', 'operation_create'].includes(String(row.input.section))
+        ? row.input.values
+        : undefined;
+  return Boolean(
+    command &&
+    typeof command === 'object' &&
+    !Array.isArray(command) &&
+    [
+      'request_create',
+      'request_submit',
+      'request_approve',
+      'request_reject',
+      'request_cancel',
+    ].includes(
+      String((command as Input).operation ?? (command as Input).action),
+    ),
+  );
+}
 export function isLegacyCompanySettings(row: PhoneRow): boolean {
   return (
     row.kind === 'workflow' ||
@@ -3090,6 +3214,10 @@ export function isCompanySettings(row: PhoneRow): boolean {
 export async function removeReviewed(key: string) {
   if (running) throw Error('Wait for the current sync to finish.');
   await access((rows) => {
+    if (rows.some((row) => row.key === key && isOperationRequest(row)))
+      throw Error(
+        'The original material request remains retained. Review its receipt or proven-unsent cancellation.',
+      );
     if (rows.some((row) => row.key === key && isProjectProcurement(row)))
       throw Error(
         'The original procurement command remains retained. Review its exact receipt or proven-unsent cancellation.',
@@ -3193,6 +3321,7 @@ export async function syncEditors() {
           !isProjectStageField(row) &&
           !isProjectMaterialTransition(row) &&
           !isProjectProcurement(row) &&
+          !isOperationRequest(row) &&
           !isProjectDailyReport(row) &&
           !isCompanySettings(row) &&
           // The native dispatcher owns new cutlist creation. A renderer cannot
@@ -3365,7 +3494,10 @@ export async function syncEditors() {
         const parents = new Set(rows.map(localCutlistParent).filter(Boolean));
         const done = rows.filter(
           (r) =>
-            r.state === 'done' && !parents.has(r.key) && !isCompanySettings(r),
+            r.state === 'done' &&
+            !parents.has(r.key) &&
+            !isCompanySettings(r) &&
+            !isOperationRequest(r),
         );
         for (const expired of done.slice(0, -10))
           rows.splice(rows.indexOf(expired), 1);
@@ -3491,6 +3623,10 @@ async function deliverAttachment(account: string, row: PhoneRow, file: File) {
 }
 
 export async function saveWork(row: PhoneRow, file?: File) {
+  if (isOperationRequest(row))
+    throw Error(
+      'Use the saved material request form and its exact current source. Earlier requests remain held.',
+    );
   if (isProjectProcurement(row))
     throw Error(
       'Use the retained procurement editor and its exact current authority. Earlier permission and cash records remain held.',
@@ -3582,6 +3718,10 @@ export async function submitDraft(key: string, reviewed?: string) {
     if (bundled && store.syncConnected !== true)
       throw Error('Turn on Sync and connect to submit.');
     const retained = rows.find((row) => row.key === key);
+    if (retained && isOperationRequest(retained))
+      throw Error(
+        'Review the saved material request and its original receipt in Operations.',
+      );
     if (retained?.input.localPreparation === true)
       throw Error('This workflow is saved on the phone for review only.');
     if (retained && isProjectProcurement(retained))

@@ -88,6 +88,8 @@ internal object LocalWork {
         WorkspaceDb.open(c).projectSchedule(id,file(c,id),sourceId,body,::decrypt)
     fun companySettings(c:Context,id:String,sourceId:String,body:Boolean=false)=
         WorkspaceDb.open(c).companySettings(id,file(c,id),sourceId,body,::decrypt)
+    fun operationRequest(c:Context,id:String,sourceId:String?,body:Boolean=false)=
+        WorkspaceDb.open(c).operationRequest(id,file(c,id),sourceId,body,::decrypt)
     fun editorTransaction(c:Context,expected:Map<String,String>,values:Map<String,JSONObject>,current:()->Boolean)=
         WorkspaceDb.open(c).editorTransaction(expected,values,{file(c,it)},current,::encrypt)
 

@@ -2,6 +2,21 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Retained material issue request continuation
+
+Create, submit, approve, reject and cancel now have independent raw preparations,
+complete total-quantity approval, canonical immutable receipts, explicit source
+review, saved history and native proven-unsent cancellation. Typed protected
+originals and provable legacy creation evidence remain distinct. Current request
+read authority is independent of the limited project chooser and broader screens.
+See [retained request behavior, evidence and limits](ANDROID-LOCAL-FIRST-REQUESTS.md).
+
+The prior protected-original checkpoint `176367b` passed all seven required CI
+workflows: 5,477 Foundation unit/integration tests, 42 browser scenarios, eight
+recovery scenarios, native tests/build/lint, unsigned packaging and isolated
+emulator storage/upgrade. Production signing was skipped. Later request changes
+require their own complete cumulative run and physical-device/signer gates.
+
 ## Protected originals across workspace changes
 
 The same-owner recovery reader now discovers earlier indexed Settings, material

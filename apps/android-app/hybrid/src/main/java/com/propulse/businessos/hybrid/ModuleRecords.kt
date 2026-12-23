@@ -96,6 +96,9 @@ internal object ModuleRecords {
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","lifecycleSources") -> runCatching {
                                         ProjectStageLifecycleSources.metadata(it)
                                     }.isSuccess
+                                    module==OperationRequestWorkspaces.DIRECTORY && fullPath==listOf("options","props","projects") -> runCatching {OperationRequestWorkspaces.projectInventory(JSONArray().put(it))}.isSuccess
+                                    OperationRequestWorkspaces.id(module)!=null && fullPath==listOf("options","props","sources") -> runCatching {OperationRequestSources.metadata(it,true)}.isSuccess
+                                    OperationRequestWorkspaces.id(module)!=null && fullPath.size==4 && fullPath.take(3)==listOf("options","props","choices") && fullPath.last() in setOf("stores","sites","materials") -> runCatching {OperationRequestSources.choiceInventory(fullPath.last(),JSONArray().put(it))}.isSuccess
                                     module=="settings" && fullPath==listOf("options","props","companySettingsSources") -> runCatching {CompanySettingsSources.metadata(it,true)}.isSuccess
                                     module=="settings" && fullPath==listOf("options","props","companySettingsTemplates") -> runCatching {CompanySettingsSources.template(it,true)}.isSuccess
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","stageQcSources") -> runCatching {

@@ -31,6 +31,7 @@ internal object EditorStore {
                 request.has("companySettingsDraft") || request.has("companySettingsAttachment") || request.has("companySettingsCancellation") ||
                 request.has("projectMaterialTransitionDraft") || request.has("projectMaterialTransitionCancellation") ||
                 request.has("projectProcurementDraft") || request.has("projectProcurementCancellation") ||
+                request.has("operationRequestDraft") || request.has("operationRequestCancellation") ||
                 request.has("projectDailyReportDraft") || request.has("projectDailyReportCancellation") ||
                 request.has("projectStageFieldDraft") || request.has("projectStageFieldAttachment") || request.has("projectStageFieldCancellation") ||
                 request.has("projectGateCommand") || request.optJSONObject("projectGateDraft")?.optString("action") in setOf("save","submit","startAnother","writeNext") ||
@@ -39,6 +40,8 @@ internal object EditorStore {
                 request.has("conditionsCommand") || request.has("quotationCommand") || request.optJSONObject("quotationDraft")?.optString("action") in setOf("save","submit","start") ||
                 request.optJSONObject("recovery")?.optString("action") in setOf("restore","release","contact_restore"))
                 require(request.optString("generation")==generation) { "Workspace changed. Reopen before saving." }
+            for(envelope in listOf("operationRequestDraft","operationRequestCancellation"))if(request.has(envelope))
+                require(request.keys().asSequence().toSet()==setOf("id","owner","generation",envelope))
             if(request.has("protectedOriginal"))require(request.keys().asSequence().toSet()==setOf("id","owner","generation","protectedOriginal"))
             if(request.optJSONObject("projectScheduleCommand")?.optString("action") in setOf("prepareReceipt","reconcile"))
                 require(PhoneSync.enabled(c,scope)) { "Turn on Sync to check the original planning receipt. Saved dates and notes remain on this phone." }
@@ -57,6 +60,8 @@ internal object EditorStore {
                 .put("companySettingsDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("companySettingsAttachments",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("companySettingsCancellations",if(ModuleRuntime.enabled(c))1 else 0)
+                .put("operationRequestDrafts",if(ModuleRuntime.enabled(c))1 else 0)
+                .put("operationRequestCancellations",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("projectProcurementDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("projectProcurementCancellations",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("projectMaterialTransitionDrafts",if(ModuleRuntime.enabled(c))1 else 0)
@@ -73,6 +78,7 @@ internal object EditorStore {
                 request.optJSONObject("companySettingsAttachment")?.optString("action") in setOf("begin","part","seal","prepare","clear") ||
                 request.optJSONObject("projectMaterialTransitionDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.optJSONObject("projectProcurementDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
+                request.optJSONObject("operationRequestDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.optJSONObject("projectDailyReportDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.optJSONObject("projectStageFieldDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.optJSONObject("projectStageFieldAttachment")?.optString("action") in setOf("begin","part","seal") ||
@@ -87,6 +93,8 @@ internal object EditorStore {
                 .put("projectStageQcCancellationAvailable",ProjectStageQcCancellation.available(stored))
                 .put("companySettingsSavedAvailable",CompanySettingsDrafts.available(stored))
                 .put("companySettingsCancellationAvailable",CompanySettingsCancellation.available(stored))
+                .put("operationRequestSavedAvailable",OperationRequestDrafts.available(stored))
+                .put("operationRequestCancellationAvailable",OperationRequestCancellation.available(stored))
                 .put("projectProcurementSavedAvailable",ProjectProcurementDrafts.available(stored))
                 .put("projectProcurementCancellationAvailable",ProjectProcurementCancellation.available(stored))
                 .put("projectMaterialTransitionSavedAvailable",ProjectMaterialTransitionDrafts.available(stored))
@@ -128,6 +136,13 @@ internal object EditorStore {
             }else if(request.has("companySettingsDraft")) {
                 result.put("companySettingsDraft",CompanySettingsDrafts.handle(c,scope,menu,page,request.getJSONObject("companySettingsDraft")))
                 if(request.getJSONObject("companySettingsDraft").optString("action") in setOf("save","submit","start","startFresh"))result.put("companySettingsSavedAvailable",true)
+            }else if(request.has("operationRequestCancellation")) {
+                val reply=OperationRequestCancellation.handle(c,scope,menu,page,request.getJSONObject("operationRequestCancellation"))
+                result.put("operationRequestCancellation",reply)
+                if(reply.optString("status")=="cancelled")result.put("operationRequestCancellationAvailable",true)
+            }else if(request.has("operationRequestDraft")) {
+                result.put("operationRequestDraft",OperationRequestDrafts.handle(c,scope,menu,page,request.getJSONObject("operationRequestDraft")))
+                if(request.getJSONObject("operationRequestDraft").optString("action") in setOf("save","submit","start","startFresh"))result.put("operationRequestSavedAvailable",true)
             }else if(request.has("projectProcurementCancellation")) {
                 val reply=ProjectProcurementCancellation.handle(c,scope,menu,page,request.getJSONObject("projectProcurementCancellation"))
                 result.put("projectProcurementCancellation",reply)

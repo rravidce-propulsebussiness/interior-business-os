@@ -99,6 +99,17 @@ internal object RecordStore {
             header.put("billingIndex",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("billingIndex"))
         if(header.optString("module")=="operations")
             header.put("creationAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("creationAccess"))
+        if(header.optString("module")==OperationRequestWorkspaces.DIRECTORY) {
+            val props=data.optJSONObject("options")?.optJSONObject("props")
+            header.put("requestProjectOrganizationId",props?.opt("organizationId")).put("requestProjectAccess",props?.optJSONObject("access"))
+            val groups=envelope.optJSONArray("groups")?:JSONArray()
+            val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+                val path=it.getJSONArray("path");(0 until path.length()).map(path::getString)==listOf("options","props","projects")
+            }
+            val rows=if(group!=null)group.optJSONArray("directory") else props?.optJSONArray("projects")
+            if(rows!=null)runCatching {require(group==null || group.getJSONArray("order").length()==rows.length());OperationRequestWorkspaces.projectInventory(rows)}
+                .getOrNull()?.let {header.put("requestProjectMembers",it)}
+        }
         if(header.optString("module")=="settings") {
             val props=data.optJSONObject("options")?.optJSONObject("props")
             header.put("workflowEdit",props?.optJSONObject("workflowSettings")?.opt("canEdit")==true)
@@ -115,6 +126,27 @@ internal object RecordStore {
                     if(field=="companySettingsSources")CompanySettingsSources.inventory(rows,indexed!=null) else CompanySettingsSources.templates(rows,indexed!=null)
                 }.getOrNull()?.let {header.put(member,it)}
             }
+        }
+        if(OperationRequestWorkspaces.id(header.optString("module"))!=null) {
+            val props=data.optJSONObject("options")?.optJSONObject("props")
+            header.put("operationRequestAccess",props?.optJSONObject("access")).put("operationRequestOrganizationId",props?.opt("organizationId"))
+                .put("operationRequestProjectId",props?.opt("projectId")).put("operationRequestCreation",props?.opt("creation")?:JSONObject.NULL)
+                .put("operationRequestReason",props?.opt("reason")?:JSONObject.NULL)
+            val groups=envelope.optJSONArray("groups")?:JSONArray()
+            fun indexed(path:List<String>,inline:JSONArray?,source:Boolean=false):JSONArray? {
+                val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+                    val keys=it.getJSONArray("path");(0 until keys.length()).map(keys::getString)==path
+                }
+                val rows=if(group!=null)group.optJSONArray("directory") else inline
+                return rows?.let {runCatching {
+                    require(group==null || group.getJSONArray("order").length()==it.length())
+                    if(source)OperationRequestSources.inventory(it,group!=null) else OperationRequestSources.choiceInventory(path.last(),it)
+                }.getOrNull()}
+            }
+            indexed(listOf("options","props","sources"),props?.optJSONArray("sources"),true)?.let {header.put("operationRequestMembers",it)}
+            val choices=JSONObject()
+            for(kind in listOf("stores","sites","materials"))indexed(listOf("options","props","choices",kind),props?.optJSONObject("choices")?.optJSONArray(kind))?.let {choices.put(kind,it)}
+            header.put("operationRequestChoices",choices)
         }
         if(ProjectWorkspaces.id(header.optString("module"))!=null) {
             header.put("projectAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
@@ -269,6 +301,24 @@ internal object RecordStore {
         else {val order=group.getJSONArray("order");require(order.length()==members.length());JSONObject(String(load(order.getString(selected)),Charsets.UTF_8))}
         require(EditorRecovery.fingerprint(CompanySettingsSources.metadata(source))==EditorRecovery.fingerprint(members.getJSONObject(selected)))
         return header.put("companySettingsSource",source)
+    }
+
+    /** Open at most one authenticated request body; authority inventories are
+     * already in the encrypted manifest and never require all request rows. */
+    fun operationRequest(envelope:JSONObject,requestId:String?,body:Boolean,load:(String)->ByteArray):JSONObject {
+        val header=moduleHeader(envelope,false,load);require(OperationRequestWorkspaces.id(header.optString("module"))!=null)
+        if(requestId==null || !body)return header
+        require(OperationRequestSources.uuid(requestId))
+        val members=header.optJSONArray("operationRequestMembers")?:return header
+        val selected=(0 until members.length()).singleOrNull {members.getJSONObject(it).getJSONObject("target").optString("requestId")==requestId}?:return header
+        val data=data(envelope);val groups=envelope.optJSONArray("groups")?:JSONArray()
+        val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+            val path=it.getJSONArray("path");path.length()==3 && path.getString(0)=="options" && path.getString(1)=="props" && path.getString(2)=="sources"
+        }
+        val source=if(group==null)data.getJSONObject("options").getJSONObject("props").getJSONArray("sources").getJSONObject(selected)
+        else {val order=group.getJSONArray("order");require(order.length()==members.length());JSONObject(String(load(order.getString(selected)),Charsets.UTF_8))}
+        require(EditorRecovery.fingerprint(OperationRequestSources.metadata(source))==EditorRecovery.fingerprint(members.getJSONObject(selected)))
+        return header.put("operationRequestSource",source)
     }
 
     // A stable message ID anchors each older page even if new messages arrive.
