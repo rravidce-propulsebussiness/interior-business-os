@@ -39,15 +39,16 @@ internal object ReplyPump {
                 val item=(0 until rows.length()).map{rows.getJSONObject(it)}.find{it.optString("id")==id}
                 if(item==null || item.optBoolean("check") || !current() ||
                     item.optString("scope") != owner || item.optString("line") != line ||
-                    item.optString("to") != to || item.optString("body") != msg.getString("body"))false else {
+                    item.optString("to") != to || item.optString("body") != msg.getString("body") ||
+                    item.optString("replyToId") != msg.optString("replyToId"))false else {
                     item.put("check",true)
                     LocalWork.store(c,rows)
+                    if(!expired)inFlight=id
                     !expired
                 }
             }
             if(!ready){blocked.add(key);notifyChat?.invoke();continue}
-            inFlight=id
-            notifyChat?.invoke()
+            runCatching { notifyChat?.invoke() }
             val sent=runCatching { check(current() && ChatAccess.allowed(c,owner,line)); NativeCallApi(c,line).reply(to,msg.getString("body"),scope,msg.optString("replyToId")) }
             val safeRetry=sent.exceptionOrNull() is java.net.UnknownHostException || sent.exceptionOrNull() is java.net.ConnectException
             try{
@@ -55,9 +56,11 @@ internal object ReplyPump {
                     val rows=LocalWork.queue(c)
                     val idx=(0 until rows.length()).find{rows.getJSONObject(it).optString("id")==id}
                     if(idx!=null){
-                        if(sent.getOrNull()==true)rows.remove(idx)
-                        else if(safeRetry)rows.getJSONObject(idx).remove("check")
-                        LocalWork.store(c,rows)
+                        if(sent.getOrNull()==true)LocalWork.acknowledgeReply(c,rows,idx,msg)
+                        else if(safeRetry){
+                            rows.getJSONObject(idx).remove("check")
+                            LocalWork.store(c,rows)
+                        }
                     }
                 }
             }finally{inFlight="";notifyChat?.invoke()}

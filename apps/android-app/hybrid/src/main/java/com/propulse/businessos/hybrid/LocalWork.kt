@@ -138,20 +138,25 @@ internal object LocalWork {
     }
     fun queue(c: Context) = read(c,"queue").optJSONArray("rows") ?: JSONArray()
     fun store(c: Context,rows: JSONArray) = save(c,"queue",JSONObject().put("rows",rows))
+    fun acknowledgeReply(c:Context,rows:JSONArray,index:Int,sent:JSONObject) =
+        WorkspaceDb.open(c).acknowledgeReply(rows,index,sent,::encrypt)
+
     fun add(c: Context,scope: String,line: String,to: String,body: String,localId:String=java.util.UUID.randomUUID().toString(),replyToId:String=""): String {
         val rows=queue(c)
         require(scope.length==73 && localId.matches(Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")))
         require(PhoneOutbox.validParent(replyToId))
-        val existing=(0 until rows.length()).map{rows.getJSONObject(it)}.find{it.optString("id")==localId}
+        val existing=(0 until rows.length()).map{rows.getJSONObject(it)}.find{it.optString("id").equals(localId,ignoreCase=true)}
         if(existing!=null) {
             require(existing.optString("scope")==scope && existing.optString("line")==line &&
                 existing.optString("to")==to && existing.optString("body")==body && existing.optString("replyToId")==replyToId)
-            return localId
+            return existing.getString("id")
         }
-        require(rows.length()<100)
         val id=localId
-        rows.put(JSONObject().put("scope",scope).put("line",line).put("to",to)
-            .put("body",body).put("replyToId",replyToId).put("created",System.currentTimeMillis()).put("id",id))
+        val reply=JSONObject().put("scope",scope).put("line",line).put("to",to)
+            .put("body",body).put("replyToId",replyToId).put("created",System.currentTimeMillis()).put("id",id)
+        if(WorkspaceDb.open(c).acceptedReply(reply,::decrypt))return localId
+        require(rows.length()<100)
+        rows.put(reply)
         store(c,rows)
         schedule(c)
         ReplyPump.kick(c)

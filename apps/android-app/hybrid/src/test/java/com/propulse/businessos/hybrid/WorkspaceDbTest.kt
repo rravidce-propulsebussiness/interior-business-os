@@ -2,6 +2,8 @@ package com.propulse.businessos.hybrid
 
 import android.app.Application
 import android.util.AtomicFile
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -77,6 +79,54 @@ class WorkspaceDbTest {
             }
             assertArrayEquals(byteArrayOf(2),db.read("edits",legacy){ it })
             assertArrayEquals(byteArrayOf(1),legacy.readFully())
+        }
+    }
+
+    @Test fun acceptedReplyRetiresOnlyTheSentRowAndSurvivesRestart() {
+        val path=File(app.noBackupFilesDir,"reply.sqlite")
+        val old=AtomicFile(File(app.noBackupFilesDir,"old-queue"))
+        val sent=JSONObject().put("id","a1").put("scope","tenant-a").put("line","line-a")
+            .put("to","919999999999").put("body","Synthetic text").put("check",true)
+        fun changed(key:String,value:String)=JSONObject(sent.toString()).put(key,value)
+        val waiting=changed("id","a2").put("check",false)
+        val rows=JSONArray().put(sent).put(waiting)
+        val codec:(String,ByteArray)->ByteArray={ _,bytes -> bytes }
+        fun pending(db:WorkspaceDb)=db.readJson("queue",old,0,Int.MAX_VALUE,codec).getJSONArray("rows")
+        WorkspaceDb(app,path).use { db ->
+            db.saveJson("queue",old,JSONObject().put("rows",rows),codec)
+            assertFalse(db.acceptedReply(sent,codec))
+            assertThrows(IllegalArgumentException::class.java) {
+                db.acknowledgeReply(rows,0,changed("replyToId","other"),codec)
+            }
+            // Abort the receipt insertion after the queue has been rewritten.
+            val token=LocalWork.digest(PhoneOutbox.receiptKey(sent))
+            db.writableDatabase.execSQL("""CREATE TRIGGER reject_receipt BEFORE INSERT ON documents
+                WHEN NEW.token='$token' BEGIN SELECT RAISE(ABORT,'full'); END""")
+            assertThrows(android.database.sqlite.SQLiteException::class.java) {
+                db.acknowledgeReply(rows,0,sent,codec)
+            }
+            assertFalse(db.acceptedReply(sent,codec))
+            assertEquals(2,pending(db).length())
+            assertTrue(pending(db).getJSONObject(0).getBoolean("check"))
+            db.writableDatabase.execSQL("DROP TRIGGER reject_receipt")
+            db.acknowledgeReply(rows,0,sent,codec)
+            db.clear(false)
+        }
+        WorkspaceDb(app,path).use { db ->
+            assertEquals(1,pending(db).length())
+            assertEquals("a2",pending(db).getJSONObject(0).getString("id"))
+            assertTrue(db.acceptedReply(sent,codec))
+            assertTrue(db.acceptedReply(changed("id","A1"),codec))
+            assertFalse(db.acceptedReply(waiting,codec))
+            assertFalse(db.acceptedReply(changed("scope","tenant-b"),codec))
+            for(field in listOf("body","line","to","replyToId")) {
+                assertThrows(IllegalArgumentException::class.java) {
+                    db.acceptedReply(changed(field,"changed"),codec)
+                }
+            }
+            assertThrows(SecurityException::class.java) {
+                db.acceptedReply(sent) { _,_ -> throw SecurityException("Authentication failed") }
+            }
         }
     }
 }

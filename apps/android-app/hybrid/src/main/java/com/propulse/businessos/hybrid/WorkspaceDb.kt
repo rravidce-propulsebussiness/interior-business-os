@@ -30,7 +30,7 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         RecordStore.create(db)
     }
 
-    private fun bucket(id: String) = if (id == "queue") 1 else 0
+    private fun bucket(id: String) = if (id == "queue" || id.startsWith("reply-receipt:")) 1 else 0
 
     private fun load(db: SQLiteDatabase, id: String): ByteArray? {
         db.rawQuery("SELECT part,payload FROM documents WHERE bucket=? AND token=? ORDER BY part",
@@ -188,6 +188,41 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
     @Synchronized fun forget(id: String, legacy: AtomicFile) {
         legacy.delete()
         replace(id, null)
+    }
+
+    // Reuse the queue bucket and indexed document key. No schema downgrade
+    // or full receipt scan is needed when reopening the outbox.
+    @Synchronized fun acceptedReply(row:JSONObject,open:(String,ByteArray)->ByteArray):Boolean {
+        val key=PhoneOutbox.receiptKey(row)
+        val bytes=load(readableDatabase,key) ?: return false
+        require(open(key,bytes).contentEquals(PhoneOutbox.fingerprint(row))) { "Reply operation changed" }
+        return true
+    }
+
+    // Called only on queueIO with the latest queue after a positive server response.
+    // A failure rolls back both the queue removal and the receipt. The persisted
+    // check marker then requires review instead of allowing an automatic resend.
+    @Synchronized fun acknowledgeReply(rows:org.json.JSONArray,index:Int,sent:JSONObject,
+                                        seal:(String,ByteArray)->ByteArray) {
+        val entry=rows.getJSONObject(index)
+        val key=PhoneOutbox.receiptKey(entry)
+        require(entry.optBoolean("check") && key==PhoneOutbox.receiptKey(sent) &&
+            PhoneOutbox.fingerprint(entry).contentEquals(PhoneOutbox.fingerprint(sent)))
+        val receipt=seal(key,PhoneOutbox.fingerprint(entry))
+        require(receipt.isNotEmpty())
+        val remaining=org.json.JSONArray()
+        for(i in 0 until rows.length())if(i!=index)remaining.put(rows.getJSONObject(i))
+        val (envelope,records)=RecordStore.split("queue",JSONObject().put("rows",remaining))
+        replace("queue",seal("queue",envelope.toString().toByteArray())) { db ->
+            RecordStore.replace(db,bucket("queue"),"queue",records,seal)
+            db.compileStatement("INSERT INTO documents(bucket,token,part,payload) VALUES (?,?,0,?)").use {
+                it.bindLong(1,bucket(key).toLong())
+                it.bindString(2,LocalWork.digest(key))
+                it.bindBlob(3,receipt)
+                it.execute()
+            }
+            check(receipt.contentEquals(load(db,key)))
+        }
     }
 
     @Synchronized fun saveJson(id: String, legacy: AtomicFile, value: JSONObject,

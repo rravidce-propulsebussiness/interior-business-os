@@ -684,3 +684,11 @@ The first package handoff run exposed an obsolete assertion for a standalone tab
 The external viewer still receives a temporary decrypted FileProvider copy. The five-minute expiry is supplemented by an orphan sweep on main activity creation, cleanup on failed handoff, and invalidation on sign-out, scope change or line removal. The live set is process-local. The sweep touches only files inside the private chat-view cache. A killed process cannot execute timers while stopped, so orphan cleanup occurs on the next main activity launch. Removing a file cannot retract bytes already read by an external application.
 
 The package library and studio scenarios passed [packaged browser and emulator checks](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51323094476) at `52b012e`, before the source assertion repair. The separate web and Foundation runs on that commit failed the tab-state assertion.
+
+## WhatsApp reply operation receipts
+
+After a positive send response, native SQLite removes the checked row and stores its encrypted payload fingerprint in the same transaction. The indexed receipt key binds the user and company scope to the client operation ID. Replaying that operation with the same line, recipient, body and quoted parent cannot enqueue a second message. Reusing it with different content fails. A new identifier permits intentional repeated text.
+
+Receipts use the existing queue bucket, survive ordinary cache cleanup and remain on the installation. No plaintext message history is added to the receipt. Receipt storage grows with accepted operations. Existing queued rows remain readable. There is no backfill for earlier sends. An interrupted response or failed local commit leaves the checked row for review. A successful send is not evidence of delivery or reading. This protection does not deduplicate independently created operation IDs across devices.
+
+The SQLite regression covers reopen, cross-scope isolation, payload mismatches, failed authentication and a forced receipt insertion failure after the queue rewrite.
