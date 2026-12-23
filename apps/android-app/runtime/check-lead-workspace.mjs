@@ -190,7 +190,7 @@ export async function checkLeadWorkspace({ context, offline, dir, shell }) {
     .getByRole('button', { name: 'Save customer details', exact: true })
     .click();
   await edit
-    .getByText('Saved on this phone. Sync will start when connected.', {
+    .getByText('Saved on this phone. Pending sync.', {
       exact: true,
     })
     .waitFor();
