@@ -73,6 +73,25 @@ class ReviewedProcurementTest {
         }
     }
 
+    @Test fun stricterMarkedAccessIsRequiredBeforeAdmissionAndDispatch() {
+        val original=draft()
+        val approved=pending(original)
+        assertThrows(IllegalArgumentException::class.java) {
+            ReviewedProcurement.admit(rows(original),rows(approved),true){candidate->
+                assertTrue(ReviewedProcurement.marked(candidate))
+                false
+            }
+        }
+        assertFalse(ReviewedProcurement.marked(approved))
+        ReviewedProcurement.admit(rows(original),rows(approved),true,ReviewedProcurement::marked)
+        val claim="44444444-4444-4444-8444-444444444444"
+        approved.put("state","sending").put("claim",claim)
+        assertTrue(ReviewedProcurement.dispatchable(approved,claim))
+        assertFalse(ReviewedProcurement.dispatchable(approved,key))
+        approved.getJSONObject("input").getJSONObject("values").put("order_amount","900")
+        assertFalse(ReviewedProcurement.dispatchable(approved,claim))
+    }
+
     @Test fun positiveAcknowledgmentKeepsOriginalReviewedInput() {
         val original=draft("material_permission")
         val approved=pending(original)

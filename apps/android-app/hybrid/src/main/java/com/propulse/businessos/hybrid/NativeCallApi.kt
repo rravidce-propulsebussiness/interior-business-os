@@ -184,6 +184,15 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         require(current()) {"Field work uses its retained form and original receipt controls. Earlier commands remain saved."}
         return request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner,upload=file,currentGuard=::current)
     }
+    fun reviewedProcurement(owner:String,row:JSONObject,claim:String,eligible:()->Boolean):JSONObject {
+        require(ReviewedProcurement.dispatchable(row,claim))
+        val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)
+        fun current()=source.owner==owner && source.current(app) && ModuleRuntime.enabled(app) &&
+            PhoneSync.enabled(app,owner) && eligible()
+        require(current()) {"Workspace or Sync changed. The original procurement draft remains saved."}
+        val envelope=JSONObject().put("owner",owner).put("kind","site").put("input",row.getJSONObject("input"))
+        return request(endpoint,envelope,90000,owner,currentGuard=::current)
+    }
     fun projectSchedule(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false):JSONObject {
         require(NativeCallUiPolicy.validConnection(submissionId) && ProjectScheduleCommands.valid(input))
         return request("$origin/api/mobile/editor",ProjectScheduleCommands.envelope(owner,input,submissionId,receiptOnly),if(receiptOnly)15000 else 90000,owner)

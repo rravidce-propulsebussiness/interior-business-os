@@ -43,8 +43,12 @@ internal object ReviewedProcurement {
     private fun digest(row:JSONObject)=EditorRecovery.fingerprint(JSONObject()
         .put("key",row.getString("key")).put("input",row.getJSONObject("input")))
 
-    fun ready(row:JSONObject)=row.optString("state")=="pending" &&
+    private fun approved(row:JSONObject)=
         !row.has("recovery") && valid(row) && row.optString(marker)==digest(row)
+
+    fun ready(row:JSONObject)=row.optString("state")=="pending" && approved(row)
+    fun dispatchable(row:JSONObject,claim:String)=row.optString("state")=="sending" &&
+        NativeCallUiPolicy.validConnection(claim) && row.optString("claim")==claim && approved(row)
 
     /** A renderer cannot create a native approval marker, alter an approved
      * payload, remove a pending claim or rearm an uncertain submission. */
@@ -76,10 +80,14 @@ internal object ReviewedProcurement {
             require(before!=null && before.optString("state")=="draft" &&
                 valid(row) && !row.has("recovery") && !before.has("recovery") &&
                 EditorRecovery.fingerprint(JSONObject(before.toString()).put("state","pending"))==
-                    EditorRecovery.fingerprint(row) && connected(row)) {
+                    EditorRecovery.fingerprint(row)) {
                 "Review the exact saved procurement draft with Sync connected."
             }
-            row.put(marker,digest(row))
+            // Evaluate the stricter marked-row grant, not the generic site
+            // directory permission, before persisting a native approval.
+            val approved=JSONObject(row.toString()).put(marker,digest(row))
+            require(connected(approved)) {"Current project access and Sync are required."}
+            row.put(marker,approved.getString(marker))
         }
     }
 }

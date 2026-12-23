@@ -499,7 +499,16 @@ internal object DocumentSync {
                         current() && eligible(c,owner,menu,row)
                     }.get())
                 val result=if(send)runCatching {
-                    api.uploadDocument(owner,row.getString("kind"),row.getJSONObject("input"),SiteUpload.from(c,key,row))
+                    if(ReviewedProcurement.marked(row))api.reviewedProcurement(owner,row,token) {
+                        active() && !visible && current() && PhoneSync.enabled(c,owner) && LocalWork.io.submit<Boolean> {
+                            val rows=LocalWork.read(c,key).optJSONArray("rows")?:JSONArray()
+                            val retained=(0 until rows.length()).map {rows.getJSONObject(it)}
+                                .singleOrNull {it.optString("key")==row.getString("key")}
+                            current() && retained!=null && ReviewedProcurement.dispatchable(retained,token) &&
+                                EditorRecovery.fingerprint(retained)==EditorRecovery.fingerprint(row) &&
+                                eligible(c,owner,menu,retained)
+                        }.get()
+                    } else api.uploadDocument(owner,row.getString("kind"),row.getJSONObject("input"),SiteUpload.from(c,key,row))
                 }.getOrDefault(JSONObject()) else null
                 if(!mutate { rows->
                     val entry=(0 until rows.length()).map { rows.getJSONObject(it) }
@@ -517,6 +526,7 @@ internal object DocumentSync {
                 if(result.opt("ok")==true) {
                     changed=true
                     if(row.optString("kind")=="sft")ModuleRuntime.quotationChanged(c,owner,menu,row.getJSONObject("input").getString("id"))
+                    if(ReviewedProcurement.marked(row))ModuleRuntime.projectScheduleChanged(c,owner,menu,row.getJSONObject("input").getString("projectId"))
                 } else return true
             }
             return true
