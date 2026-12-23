@@ -2,6 +2,20 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Procurement review — 23 December 2026
+
+The review screen binds submission to the displayed key, kind, label and
+input. The local transaction rejects duplicate keys and changed values before
+moving an order amount or permission draft to pending. Existing native
+connectivity, capability and server authorization checks still apply.
+
+An isolated Node harness exercised both operations with disconnected storage,
+missing review, duplicate keys, changed input and an unchanged submission.
+All ten cases passed using a simulated store. This does not prove physical
+delivery or a canonical server receipt. The release selector and gate suites
+passed 19 Node tests and two synthetic Python packaging tests. Nine local
+lease and quotation routing tests also passed.
+
 ## Offline form acknowledgments — 23 December 2026
 
 The shared patch and command helpers now block online fallback when the

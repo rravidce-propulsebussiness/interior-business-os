@@ -5,6 +5,7 @@ import {
   stageRecord,
   saveWork,
   submitDraft,
+  draftReview,
   readAttachment,
   storeCutlist,
   phoneRows,
@@ -1578,7 +1579,15 @@ describe('encrypted Android editor queue', () => {
     await expect(submitDraft(key)).rejects.toThrow('dedicated review form');
     expect(await phoneRows()).toMatchObject([{ state: 'draft' }]);
     d.bundled(true);
-    await submitDraft(key);
+    const current = (await phoneRows())[0]!;
+    const changed = structuredClone(current);
+    changed.input.values = { material_id: 'material', order_amount: '750.00' };
+    await expect(submitDraft(key)).rejects.toThrow('review before submitting');
+    await expect(submitDraft(key, draftReview(changed))).rejects.toThrow(
+      'review before submitting',
+    );
+    expect(await phoneRows()).toMatchObject([{ state: 'draft' }]);
+    await submitDraft(key, draftReview(current));
     expect(await phoneRows()).toMatchObject([{ state: 'pending' }]);
     expect(d.post).not.toHaveBeenCalled();
   });

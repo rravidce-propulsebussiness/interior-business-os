@@ -3208,7 +3208,11 @@ export async function stageRecord(
       : 'Could not save on this phone.';
   }
 }
-export async function submitDraft(key: string) {
+export function draftReview(row: PhoneRow) {
+  return JSON.stringify([row.key, row.kind, row.label, row.input]);
+}
+
+export async function submitDraft(key: string, reviewed?: string) {
   const bundled = (window as Device).businessBundledWorkspace === true;
   // Bundled screens intentionally keep using local writers, even online.
   // Check the native owner's real Sync and network state, not that UI flag.
@@ -3277,6 +3281,14 @@ export async function submitDraft(key: string) {
     )
       throw Error(
         'This phone copy requires its dedicated review form. It remains saved.',
+      );
+    if (
+      (bundled || reviewed !== undefined) &&
+      (rows.filter((item) => item.key === key).length !== 1 ||
+        draftReview(row) !== reviewed)
+    )
+      throw Error(
+        'The saved draft changed. Reopen it and review before submitting.',
       );
     row.state = 'pending';
   });

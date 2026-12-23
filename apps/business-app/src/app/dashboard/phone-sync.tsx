@@ -15,6 +15,7 @@ import {
   type RecoveryItem,
   syncEditors,
   submitDraft,
+  draftReview,
   readAttachment,
   removeReviewed,
   localCutlistParent,
@@ -1058,7 +1059,7 @@ function WorkReview({ row }: { row: PhoneRow }) {
                     ' to your company now? Check the live record first to avoid duplicates.',
                 )
               )
-                void run(() => submitDraft(row.key));
+                void run(() => submitDraft(row.key, draftReview(row)));
             }}
           >
             Submit online
