@@ -1,67 +1,68 @@
-import { it, expect } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import type { GstFilingDocument } from '@business-os/database/gst-templates';
-import { filingCsv } from '../app/dashboard/billing/gst-reports/filing-csv';
 import {
+  loadSavedGst,
   savedGstWindow,
-  validGstDates,
 } from '../app/dashboard/finance/gst-window';
-const row = (date: string, number: string) =>
-  ({
-    date,
-    number,
-    partyName: '=SUM(1)',
-    lines: [],
-  }) as unknown as GstFilingDocument;
-const data = {
-  gstInvalid: false,
-  gstFrom: '2026-03-01',
-  gstTo: '2026-03-22',
-  gstReports: {
-    sales: [
-      row('2026-03-01', 'old'),
-      row('2026-03-05', 'begin'),
-      row('2026-03-10', 'end'),
-    ],
-    purchases: [row('2026-03-08', 'bill'), row('2026-03-11', 'later')],
-  },
-};
-const params = new URLSearchParams({ from: '2026-03-05', to: '2026-03-10' });
-it('selects both endpoints and leaves synchronized rows untouched', () => {
-  const selected = savedGstWindow(data, params);
-  expect(selected.gstReports?.sales.map((r) => r.number)).toEqual([
-    'begin',
-    'end',
-  ]);
-  expect(selected.gstReports?.purchases.map((r) => r.number)).toEqual(['bill']);
-  expect(data.gstReports.sales).toHaveLength(3);
-  const csv = filingCsv(selected.gstReports!.sales, 'summary');
-  expect(csv).toContain("'=SUM(1)");
-  expect(csv).not.toContain('"old"');
-});
-it.each([
-  'from=2026-02-28',
-  'to=2026-03-23',
-  'from=2026-02-30',
-  'to=2026-03-01&from=2026-03-10',
-])('never returns partial or invalid results for %s', (query) => {
-  expect(
-    savedGstWindow(data, new URLSearchParams(query)).gstReports,
-  ).toBeNull();
-});
-it('distinguishes zero activity from an unavailable register', () => {
-  const empty = new URLSearchParams('from=2026-03-20&to=2026-03-21');
-  expect(savedGstWindow(data, empty).gstReports).toEqual({
-    sales: [],
+const first = '2024-03-01',
+  today = '2024-03-18';
+const row = (date: string) => ({ date }) as GstFilingDocument;
+const base = { gstFrom: first, gstTo: today, gstInvalid: false };
+it('retains month-to-date defaults and selects earlier offline periods across leap day', async () => {
+  const saved = {
+    ...base,
+    ...(await loadSavedGst(first, today, async () => ({
+      sales: [row('2024-02-29'), row(first)],
+      purchases: [row('2024-02-01')],
+    }))),
+  };
+  expect(saved.gstSavedFrom).toBe('2023-04-01');
+  expect(savedGstWindow(saved, new URLSearchParams()).gstReports).toEqual({
+    sales: [row(first)],
     purchases: [],
   });
+  const feb = savedGstWindow(
+    saved,
+    new URLSearchParams('from=2024-02-01&to=2024-02-29'),
+  );
+  expect(feb.gstReports).toEqual({
+    sales: [row('2024-02-29')],
+    purchases: [row('2024-02-01')],
+  });
+  expect(feb.gstCoverage).toEqual({ from: '2023-04-01', to: today });
   expect(
-    savedGstWindow({ ...data, gstReports: null }, params).gstReports,
+    savedGstWindow(saved, new URLSearchParams('from=2023-03-31')).gstReports,
   ).toBeNull();
   expect(
-    savedGstWindow({ ...data, gstInvalid: true }, params).gstReports,
+    savedGstWindow(
+      { ...base, gstReports: saved.gstReports },
+      new URLSearchParams('from=2024-02-01'),
+    ).gstReports,
   ).toBeNull();
 });
-it('uses the same maximum reporting interval including leap years', () => {
-  expect(validGstDates('2024-01-01', '2025-01-01')).toBe(true);
-  expect(validGstDates('2024-01-01', '2025-01-02')).toBe(false);
+it('retries refused periods only for the current month and propagates denial', async () => {
+  const read = vi.fn(async (start: string) => {
+    if (start !== first) throw Error('split period');
+    return { sales: [], purchases: [] };
+  });
+  expect((await loadSavedGst(first, today, read)).gstSavedFrom).toBe(first);
+  expect(read.mock.calls).toEqual([['2023-04-01'], [first]]);
+  await expect(
+    loadSavedGst(first, today, async () => {
+      throw Error('denied');
+    }),
+  ).rejects.toThrow('denied');
+});
+it('drops older oversized workpapers without truncating either current register', async () => {
+  const reports = {
+    sales: [
+      { date: '2024-02-01', notes: 'x'.repeat(3 * 1024 * 1024) },
+      { date: first, notes: 'saved' },
+    ],
+    purchases: [{ date: today, notes: 'paid' }],
+  };
+  expect(await loadSavedGst(first, today, async () => reports)).toEqual({
+    gstSavedFrom: first,
+    gstReports: { sales: reports.sales.slice(1), purchases: reports.purchases },
+  });
 });

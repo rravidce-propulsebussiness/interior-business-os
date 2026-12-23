@@ -1,5 +1,5 @@
 import 'server-only';
-import { validGstDates } from './gst-window';
+import { validGstDates, loadSavedGst } from './gst-window';
 import { filterFinanceRegister } from './register';
 import Link from 'next/link';
 import { activeOrganization, pageServices } from '@business-os/auth/server';
@@ -44,8 +44,10 @@ function indianToday() {
   };
 }
 export async function loadFinanceOverview({
+  saveGstHistory = false,
   searchParams,
 }: {
+  saveGstHistory?: boolean;
   searchParams: Promise<{
     tab?: string;
     period?: string;
@@ -158,24 +160,22 @@ export async function loadFinanceOverview({
   const gstFrom = params.from ?? india.first;
   const gstTo = params.to ?? india.today;
   const gstInvalid = !validGstDates(gstFrom, gstTo);
-  const gstReports =
-    tab === 'gst' && !gstInvalid
-      ? await Promise.all([
-          createGstTemplatesRepository(client).filingRows(
-            orgId,
-            gstFrom,
-            gstTo,
-            'sales_invoice',
-          ),
-          createGstTemplatesRepository(client).filingRows(
-            orgId,
-            gstFrom,
-            gstTo,
-            'purchase_bill',
-          ),
-        ])
-          .then(([sales, purchases]) => ({ sales, purchases }))
-          .catch(() => null)
+  const readGst = async (start: string) => {
+    const repository = createGstTemplatesRepository(client);
+    const [sales, purchases] = await Promise.all([
+      repository.filingRows(orgId, start, gstTo, 'sales_invoice'),
+      repository.filingRows(orgId, start, gstTo, 'purchase_bill'),
+    ]);
+    return { sales, purchases };
+  };
+  const savedGst =
+    tab === 'gst' && !gstInvalid && saveGstHistory
+      ? await loadSavedGst(gstFrom, gstTo, readGst).catch(() => null)
+      : null;
+  const gstReports = saveGstHistory
+    ? (savedGst?.gstReports ?? null)
+    : tab === 'gst' && !gstInvalid
+      ? await readGst(gstFrom).catch(() => null)
       : null;
   const nav: OwnerNavItem[] = [
     { label: 'Dashboard', href: '/dashboard', icon: 'dashboard' },
@@ -247,6 +247,7 @@ export async function loadFinanceOverview({
       headlineAction,
       tab,
       ...register,
+      ...(savedGst ? { gstSavedFrom: savedGst.gstSavedFrom } : {}),
       gstFrom,
       gstTo,
       gstInvalid,

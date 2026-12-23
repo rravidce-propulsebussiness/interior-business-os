@@ -18,6 +18,27 @@ import org.robolectric.annotation.Config
 class WorkspaceRecordsTest {
     private val app get()=RuntimeEnvironment.getApplication()
 
+    @Test fun savedGstDecryptsOnlySelectedDatesAndDoesNotServePartialPeriods() {
+        val rows=JSONArray(listOf("2024-02-01","2024-02-29","2024-03-01").map { JSONObject().put("date",it) })
+        val props=JSONObject().put("gstFrom","2024-03-01").put("gstTo","2024-03-18").put("gstSavedFrom","2024-02-01")
+            .put("gstReports",JSONObject().put("sales",rows).put("purchases",rows))
+        val data=JSONObject().put("options",JSONObject().put("module","gst").put("props",props))
+        fun read(filter:String,count:Int){
+            val (sealed,records)=RecordStore.split("editor:scope:menu:module:gst",data)
+            val uri=android.net.Uri.parse("https://example.org/dashboard/finance?tab=gst$filter")
+            assertEquals("gst",ModuleRuntime.module(uri,true))
+            var loaded=0
+            val result=RecordStore.join(sealed,0,Int.MAX_VALUE,{loaded++;records.getValue(it)},DirectoryQuery("gst",uri))
+                .getJSONObject("options").getJSONObject("props").getJSONObject("gstReports")
+            assertEquals(count*2,loaded)
+            assertEquals(count,result.getJSONArray("sales").length())
+            assertEquals(count,result.getJSONArray("purchases").length())
+        }
+        read("",1)
+        read("&from=2024-02-01&to=2024-02-29",2)
+        read("&from=2024-01-31&to=2024-03-18",0)
+    }
+
     @Test fun leadCalendarAndActivityPagesUseCompanyDaysAndOnlyOpenSelectedRecords() {
         val now=java.time.Instant.parse("2026-11-30T19:00:00Z") // December 1 in India
         val base="https://example.org/dashboard/crm/leads?"

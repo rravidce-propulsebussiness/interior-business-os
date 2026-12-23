@@ -547,6 +547,10 @@ async function load(
       case 'expenses': {
         const tab = name === 'finance' ? 'invoices' : name;
         const data = await loadFinanceOverview({
+          ...(tab === 'gst' &&
+          request.headers.get('X-Device-GST-History') === '1'
+            ? { saveGstHistory: true }
+            : {}),
           searchParams: Promise.resolve({ tab }),
         });
         if (
@@ -580,6 +584,9 @@ async function load(
             bottomNav,
             period,
             gstReports,
+            ...(data.props.gstSavedFrom
+              ? { gstSavedFrom: data.props.gstSavedFrom }
+              : {}),
             gstFrom,
             gstTo,
             gstInvalid,

@@ -475,3 +475,9 @@ Android requests pending follow-ups and scheduled or rescheduled visits during L
 The shared activity list reads up to 25 selected records per page. The schedule uses a maximum 24-hour authorization window within the directory grant. A later read asks for a sync without erasing the directory or drafts. Company dates determine today, upcoming visits and calendar presets. Overdue uses the current instant. Date filters compare UTC creation dates. Reopening a timed view recalculates the selection. Completing or cancelling appointments still requires the website.
 
 Tests cover the India midnight boundary, date ranges, due times, meetings in the visits queue, paging, missing or duplicate records and browser back navigation. Physical handset timings and signed upgrades remain release gates.
+
+## Saved GST register history
+
+Updated Android clients request the current Indian calendar month through today and up to eleven preceding months through the existing authorized filing RPC. The shared Finance view still opens month-to-date. It shows the actual saved date range and refuses to export partial ranges. The encrypted index selects only the requested dates from sales and purchases.
+
+If the longer request fails or exceeds 5,000 documents in either register, sync tries the current month. If the combined JSON exceeds 3 MiB, only the complete current month is retained from that result. The threshold limits optional history, not the current month. A failed current-month request cannot renew the grant. Legacy registers keep their original coverage. Workpapers remain drafts and filing or reconciliation requires the server.

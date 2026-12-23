@@ -200,7 +200,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
     fun module(owner:String,name:String,version:String,inventory:JSONObject?=null):JSONObject {
         val format=if(name=="quotations")"&format=quotation-directory-v1" else ""
         return request("$origin/api/mobile/modules?module=$name&version=$version$format",inventory,
-            if(name in ModuleRuntime.registers || name in setOf("leads","sites","payments","operations","quotations") ||
+            if(name in ModuleRuntime.registers || name in setOf("gst","leads","sites","payments","operations","quotations") ||
                 LeadWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null || QuotationWorkspaces.id(name)!=null || OperationWorkspaces.id(name)!=null)60000 else 20000,owner)
     }
 
@@ -250,6 +250,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
                 if (scope.isNullOrBlank() || scope != bound) throw Failure(403,"Workspace changed.")
                 connection.setRequestProperty("X-Workspace-Scope",scope)
                 if (uri.path == "/api/mobile/modules") connection.setRequestProperty("X-Device-Directory","1")
+                if (uri.path == "/api/mobile/modules" && uri.getQueryParameter("module")=="gst") connection.setRequestProperty("X-Device-GST-History","1")
                 if (uri.path == "/api/mobile/modules" && uri.getQueryParameter("module")=="leads") connection.setRequestProperty("X-Device-Activities","1")
                 if (uri.path == "/api/mobile/editor") connection.setRequestProperty("X-Business-Editor","1")
             }

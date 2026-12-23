@@ -47,6 +47,8 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
             if(ProjectWorkspaces.id(module)!=null && path==listOf("options","props","scheduleSources"))
                 return runCatching {ProjectScheduleSources.inventory(rows)}.getOrNull()
             val keys=when {
+                module=="gst" && path.size==4 && path.take(3)==listOf("options","props","gstReports") &&
+                    path.last() in setOf("sales","purchases")->listOf("date")
                 module=="leads" && path==listOf("options","props","scheduled")->listOf("date","kind","meeting")
                 module=="leads" && path==listOf("options","props","rows") ->
                     fields.values+search+listOf("id","createdAt","updatedAt","nextFollowUpAt","budgetMax","budgetMin")
@@ -96,7 +98,14 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
                 uri.getQueryParameter("until")?.let { LocalDate.parse(it) }
         }
     }
+    private var gstStart=""
+    private var gstEnd=""
     fun prepare(props:JSONObject?) {
+        if(name=="gst" && props!=null){
+            gstStart=uri.getQueryParameter("from")?:props.getString("gstFrom")
+            gstEnd=uri.getQueryParameter("to")?:props.getString("gstTo")
+            if(gstStart<props.optString("gstSavedFrom",props.getString("gstFrom")) || gstEnd>props.getString("gstTo"))gstEnd=""
+        }
         if(name=="leads")zone=runCatching { ZoneId.of(props?.optString("timeZone").orEmpty()) }.getOrDefault(zone)
         sharingAvailable=props?.optBoolean("sharingAvailable")==true
     }
@@ -114,6 +123,8 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
                 return all.drop((page-1)*25).take(25)
             }
         }
+        if(name=="gst" && path.last() in setOf("sales","purchases"))
+            return all.filter { index.getJSONObject(it).getString("date") in gstStart..gstEnd }
         if(name=="leads" && path.last()=="scheduled"){
             val activity=param("activity")
             if(activity.isEmpty())return emptyList()

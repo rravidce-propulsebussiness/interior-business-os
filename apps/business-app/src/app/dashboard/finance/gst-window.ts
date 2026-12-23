@@ -16,7 +16,58 @@ export function validGstDates(from: string, to: string) {
   );
 }
 
+// Keep the month-to-date default even when the sealed register covers prior months.
+export async function loadSavedGst<T extends { date: string }>(
+  first: string,
+  today: string,
+  read: (start: string) => Promise<{ sales: T[]; purchases: T[] }>,
+) {
+  if (
+    !validGstDates(first, today) ||
+    !first.endsWith('-01') ||
+    first.slice(0, 7) !== today.slice(0, 7)
+  )
+    throw Error('Invalid current GST month');
+  const start = new Date(first);
+  start.setUTCMonth(start.getUTCMonth() - 11);
+  const earliest = start.toISOString().slice(0, 10);
+  function checked(result: { sales: T[]; purchases: T[] }, from: string) {
+    for (const rows of [result.sales, result.purchases]) {
+      if (
+        !Array.isArray(rows) ||
+        rows.length > 5000 ||
+        rows.some((r) => !validIso(r.date) || r.date < from || r.date > today)
+      )
+        throw Error('Incomplete GST register');
+    }
+    return result;
+  }
+  try {
+    const reports = checked(await read(earliest), earliest);
+    if (
+      new TextEncoder().encode(JSON.stringify(reports)).length <=
+      3 * 1024 * 1024
+    )
+      return { gstSavedFrom: earliest, gstReports: reports };
+    const current = (row: T) => row.date >= first;
+    return {
+      gstSavedFrom: first,
+      gstReports: {
+        sales: reports.sales.filter(current),
+        purchases: reports.purchases.filter(current),
+      },
+    };
+  } catch {
+    // The RPC can refuse an oversized period. Never label a shorter result as complete history.
+    return {
+      gstSavedFrom: first,
+      gstReports: checked(await read(first), first),
+    };
+  }
+}
+
 type SavedGst = {
+  gstSavedFrom?: string;
   gstFrom: string;
   gstTo: string;
   gstInvalid: boolean;
@@ -26,14 +77,15 @@ type SavedGst = {
   } | null;
 };
 export function savedGstWindow(saved: SavedGst, params: URLSearchParams) {
+  const start = saved.gstSavedFrom ?? saved.gstFrom;
   const gstFrom = params.get('from') ?? saved.gstFrom;
   const gstTo = params.get('to') ?? saved.gstTo;
   const gstInvalid = !validGstDates(gstFrom, gstTo);
   const available =
     !saved.gstInvalid &&
-    validGstDates(saved.gstFrom, saved.gstTo) &&
+    validGstDates(start, saved.gstTo) &&
     saved.gstReports &&
-    gstFrom >= saved.gstFrom &&
+    gstFrom >= start &&
     gstTo <= saved.gstTo &&
     !gstInvalid;
   const within = (row: GstFilingDocument) =>
@@ -50,10 +102,8 @@ export function savedGstWindow(saved: SavedGst, params: URLSearchParams) {
           }
         : null,
     gstCoverage:
-      validGstDates(saved.gstFrom, saved.gstTo) &&
-      saved.gstReports &&
-      !saved.gstInvalid
-        ? { from: saved.gstFrom, to: saved.gstTo }
+      validGstDates(start, saved.gstTo) && saved.gstReports && !saved.gstInvalid
+        ? { from: start, to: saved.gstTo }
         : undefined,
   };
 }
