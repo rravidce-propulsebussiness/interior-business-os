@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { serverServices } from '@business-os/auth/server';
 import { employeeRepository } from '../../../dashboard/employees/service';
-import { recordEmployeeAttendance } from '../../../dashboard/employees/actions';
+import { revalidatePath } from 'next/cache';
 
 const fields = z.object({
   employeeId: z.uuid(),
@@ -27,20 +27,16 @@ export async function deliverAttendance(input: unknown, owner: string) {
   const staff = await repo.list(org);
   if (!staff.some((person) => person.id === employeeId))
     return { ok: false, message: 'Employee unavailable.' };
-  const month = await repo.attendance(org, date.slice(0, 7));
-  const prior = month.find(
-    (r) => r.employeeId === employeeId && r.date === date,
-  );
-  if (prior) {
-    if (prior.status === status && prior.notes === notes)
-      return { ok: true, id: token };
-    return { ok: false, message: 'Attendance already differs. Review online.' };
-  }
-  const result = await recordEmployeeAttendance({
+  const accepted = await repo.recordAttendance(
+    org,
     employeeId,
     date,
     status,
     notes,
-  });
-  return result.ok ? { ok: true, id: token } : result;
+    false,
+  );
+  if (!accepted)
+    return { ok: false, message: 'Attendance already differs. Review online.' };
+  revalidatePath('/dashboard/employees');
+  return { ok: true, id: token };
 }

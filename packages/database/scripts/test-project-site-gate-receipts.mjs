@@ -251,6 +251,29 @@ if (!process.argv.includes('--concurrency')) {
     passed(
       'concurrent changed gate payload cannot replace the original receipt',
     );
+
+    const staff = run(
+      auth(
+        `select public.company_employee_save('${org}', '{"name":"Test Worker","role":"Supervisor","department":"Site Team","salaryType":"monthly","status":"active","city":"Hyderabad","phone":"","email":"","address":"","workLocation":"","dateOfBirth":"","joiningDate":"","emergencyName":"","emergencyPhone":""}'::jsonb)`,
+      ),
+    );
+    assert.match(staff, /^[0-9a-f-]{36}$/i);
+    const mark = (status, replace = false) =>
+      `select public.company_employee_attendance_commit('${org}','${staff}',current_date,'${status}','Test shift',${replace})`;
+    const writer = session(mark('present', true), database + '_web', true);
+    await writer.ready();
+    const phone = session(mark('absent'), database + '_phone');
+    await waiting(database + '_phone');
+    writer.finish('commit');
+    const saved = await writer.done;
+    const conflict = await phone.done;
+    assert.equal(saved.code, 0, saved.error);
+    assert.equal(conflict.code, 0, conflict.error);
+    assert.equal(conflict.output, 'f');
+    assert.equal(run(auth(mark('present'))), 't');
+    assert.equal(run(auth(mark('absent', true))), 't');
+    assert.equal(run(auth(mark('present'))), 'f');
+    passed('attendance conflict, identical replay and website correction');
   } finally {
     for (const state of children) state.child.kill();
     assert.match(database, /^gate_receipts_[a-f0-9]{32}$/);

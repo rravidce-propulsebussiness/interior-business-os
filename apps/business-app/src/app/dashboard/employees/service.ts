@@ -87,8 +87,10 @@ export function employeeRepository(client: Client) {
       date: string,
       status: string,
       notes: string,
+      replace = true,
     ) =>
-      call<void>('company_employee_attendance_save', {
+      call<boolean>('company_employee_attendance_commit', {
+        p_replace: replace,
         p_org: org,
         p_employee: employee,
         p_date: date,

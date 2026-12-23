@@ -12416,6 +12416,17 @@ export interface Database {
         Args: { p_status?: string; p_page?: number };
         Returns: Json;
       };
+      company_employee_attendance_commit: {
+        Args: {
+          p_org: string;
+          p_employee: string;
+          p_date: string;
+          p_status: string;
+          p_notes: string;
+          p_replace: boolean;
+        };
+        Returns: boolean;
+      };
       company_employee_attendance_list: {
         Args: { p_org: string; p_month: string };
         Returns: Json;

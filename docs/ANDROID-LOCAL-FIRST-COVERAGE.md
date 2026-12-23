@@ -1590,3 +1590,12 @@ are acknowledged, differing entries require review. A lost response stays
 unconfirmed. The preflight and the existing attendance RPC are separate
 operations. Concurrent writers still need database-level conflict tests.
 No production attendance entries were submitted during development.
+
+## Concurrent attendance writes
+
+Deploy the attendance commit migration before the app server. Both current
+website and mobile writers take the same transaction lock per organization,
+employee and day. A matching mobile replay succeeds without another save.
+A different existing entry goes to review. An explicit website correction
+can replace the previous entry. Older clients calling the legacy database
+function directly do not participate in this lock.
