@@ -1519,3 +1519,17 @@ current Payments grant and a contract in the synchronized recording scope.
 Neither an offline save nor reconnect posts a receipt. Confirm current dues,
 allocations and payment evidence online before recording the transaction.
 Legacy snapshots need a refresh to enable the form. Physical tests remain open.
+
+## Operations register parity – 23 December 2026
+
+The Android list and detail routes now cover the 26 entities in the shared
+operations schema. Added stock lots, stock counts, inventory movements,
+material issue items, plan revisions, task dependencies, execution events,
+lot costs, subcontractor order costs and work measurement costs. Authorized
+cost registers project only their own additional cost fields. Raw snapshots
+are excluded. The existing membership and per-entity permission checks apply.
+This covers saved register reads and pagination. Stock adjustments, cost
+edits, approvals and unsynced records still need separate action support.
+
+A local Node check compared all 26 entity names and verified the lot cost and
+snapshot exclusions. Browser and native test cases are included for CI.

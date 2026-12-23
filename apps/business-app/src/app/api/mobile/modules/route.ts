@@ -41,6 +41,18 @@ const routes = {
   work_packages: '/dashboard/operations/work_packages',
   project_milestones: '/dashboard/operations/project_milestones',
   project_tasks: '/dashboard/operations/project_tasks',
+  inventory_lots: '/dashboard/operations/inventory_lots',
+  inventory_lot_costs: '/dashboard/operations/inventory_lot_costs',
+  inventory_movements: '/dashboard/operations/inventory_movements',
+  inventory_counts: '/dashboard/operations/inventory_counts',
+  material_issue_request_items:
+    '/dashboard/operations/material_issue_request_items',
+  task_dependencies: '/dashboard/operations/task_dependencies',
+  subcontractor_work_order_costs:
+    '/dashboard/operations/subcontractor_work_order_costs',
+  work_measurement_costs: '/dashboard/operations/work_measurement_costs',
+  project_execution_events: '/dashboard/operations/project_execution_events',
+  execution_plan_revisions: '/dashboard/operations/execution_plan_revisions',
   inventory_locations: '/dashboard/operations/inventory_locations',
   material_issue_requests: '/dashboard/operations/material_issue_requests',
   inventory_transactions: '/dashboard/operations/inventory_transactions',
@@ -402,6 +414,16 @@ async function load(
       case 'work_packages':
       case 'project_milestones':
       case 'project_tasks':
+      case 'inventory_lots':
+      case 'inventory_lot_costs':
+      case 'inventory_movements':
+      case 'inventory_counts':
+      case 'material_issue_request_items':
+      case 'task_dependencies':
+      case 'subcontractor_work_order_costs':
+      case 'work_measurement_costs':
+      case 'project_execution_events':
+      case 'execution_plan_revisions':
       case 'inventory_locations':
       case 'material_issue_requests':
       case 'inventory_transactions':

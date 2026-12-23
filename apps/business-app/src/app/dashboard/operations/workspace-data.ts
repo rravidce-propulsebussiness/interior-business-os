@@ -1,7 +1,8 @@
 import type { Section } from './sections';
 import { operationsPermissions } from '@business-os/core/operations';
 import { operationsServices } from './service';
-import { collectRegister } from './collect-register';
+import { collectRegister, visible } from './collect-register';
+import { registerFields } from './register-fields';
 import { canUseOperations } from './access';
 
 export async function loadRegister(
@@ -15,8 +16,9 @@ export async function loadRegister(
     s.context.organizationId !== organizationId
   )
     return null;
-  const records = await collectRegister((page) =>
-    s.operations.search(entity, {}, page),
+  const records = await collectRegister(
+    (page) => s.operations.search(entity, {}, page),
+    new Set([...visible, ...registerFields(entity)]),
   );
   const fresh =
     await s.authorization.requireOrganizationMembership(organizationId);

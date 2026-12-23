@@ -235,7 +235,15 @@ class ModuleRuntimeTest {
             .getJSONObject("detail").getString("id"))
         detail.put("selected",org.json.JSONObject().put("id",other))
         assertNull(ModuleRuntime.executionPage(props,Uri.parse("$base?project=$id")))
-        assertEquals(16,ModuleRuntime.registers.size)
+        assertEquals(26,ModuleRuntime.registers.size)
+        val added=setOf("inventory_lots","inventory_lot_costs","inventory_movements","inventory_counts","material_issue_request_items","task_dependencies","subcontractor_work_order_costs","work_measurement_costs","project_execution_events","execution_plan_revisions")
+        assertTrue(ModuleRuntime.registers.containsAll(added))
+        for(entity in added) {
+            val filter=Uri.parse("https://example.org/dashboard/operations/$entity?project=$id")
+            if(entity in setOf("inventory_lots","inventory_lot_costs","inventory_counts"))
+                assertNull(ModuleRuntime.projectFilter(entity,filter))
+            else assertEquals(id,ModuleRuntime.projectFilter(entity,filter))
+        }
         for(entity in ModuleRuntime.registers) {
             assertEquals(entity,route("/operations/$entity?page=21"))
             assertEquals(entity,route("/operations/$entity/$id"))

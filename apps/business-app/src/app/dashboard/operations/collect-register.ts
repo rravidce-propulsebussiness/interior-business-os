@@ -1,6 +1,6 @@
 import { completePages } from '../../../lib/mobile-pages';
 type Row = Record<string, unknown>;
-const visible = new Set([
+export const visible = new Set([
   'id',
   'project_id',
   'title',

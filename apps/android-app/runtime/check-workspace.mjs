@@ -380,6 +380,26 @@ fixtures.expenses[1].expenseRows = financeRows.map((row) => ({
   status: 'recorded',
 }));
 const base = 'https://local.test/dashboard';
+const extendedRegisters = [
+  'inventory_lots',
+  'inventory_lot_costs',
+  'inventory_movements',
+  'inventory_counts',
+  'material_issue_request_items',
+  'task_dependencies',
+  'subcontractor_work_order_costs',
+  'work_measurement_costs',
+  'project_execution_events',
+  'execution_plan_revisions',
+];
+const recordId = '11111111-1111-4111-8111-111111111119';
+for (const entity of extendedRegisters) {
+  const row = { id: recordId, title: 'Saved ' + entity, created_at: 'Today' };
+  fixtures[entity] = [
+    '/operations/' + entity,
+    { entity, result: { rows: [row], total: 1, page: 1 } },
+  ];
+}
 const navigation = Object.entries(fixtures).map(([label, [path]]) => ({
   label,
   href: '/dashboard' + path,
@@ -527,6 +547,13 @@ for (const suffix of [
 for (const from of ['2026-12-10', '2026-11-01']) {
   data[base + '/finance?tab=gst&from=' + from + '&to=2026-12-22'] =
     data[base + '/finance?tab=gst'];
+}
+for (const entity of extendedRegisters) {
+  const url = base + '/operations/' + entity;
+  data[url + '/' + recordId] = {
+    ...data[url],
+    props: { entity, row: data[url].props.result.rows[0] },
+  };
 }
 const receiptUrl = base + '/finance?tab=payments&contract_id=' + customerId;
 const receipts = data[base + '/finance?tab=payments'];
@@ -808,6 +835,13 @@ try {
           await page.locator('.ops-dashboard a[href*="/command/"]').count(),
           0,
         );
+      }
+      if (extendedRegisters.includes(name)) {
+        await page.getByRole('link', { name: 'Saved ' + name }).click();
+        await page.waitForURL(base + path + '/' + recordId);
+        await page.locator('.bos-facts:visible').getByText('Today').waitFor();
+        await page.goBack();
+        await page.waitForURL(base + path);
       }
       if (name === 'project_snags')
         await page.getByText('Tile alignment', { exact: true }).waitFor();

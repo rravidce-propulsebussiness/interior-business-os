@@ -7,7 +7,9 @@ import org.json.JSONObject
 
 /** Bundled on validation builds and explicitly selected upgrade builds. Pages are shared React components, never cached HTML. */
 internal object ModuleRuntime {
-    val registers = setOf("project_execution_members","execution_plans","work_packages","project_milestones","project_tasks","inventory_locations","material_issue_requests","inventory_transactions","vendor_execution_profiles","subcontractor_work_orders","work_measurements","inspection_templates","project_inspections","project_snags","handover_templates","handover_records")
+    val registers = setOf(
+        "inventory_lots","inventory_lot_costs","inventory_movements","inventory_counts","material_issue_request_items","task_dependencies","subcontractor_work_order_costs","work_measurement_costs","project_execution_events","execution_plan_revisions",
+        "project_execution_members","execution_plans","work_packages","project_milestones","project_tasks","inventory_locations","material_issue_requests","inventory_transactions","vendor_execution_profiles","subcontractor_work_orders","work_measurements","inspection_templates","project_inspections","project_snags","handover_templates","handover_records")
     private val routes = registers.associateBy { "/dashboard/operations/$it" } + mapOf(
         "/dashboard/operations" to "operations",
         "/dashboard/execution/boq/pricing" to "ratecard",
@@ -173,7 +175,7 @@ internal object ModuleRuntime {
         return routes[path]
     }
 
-    fun projectFilter(entity:String,uri:Uri)=if(entity in setOf("inventory_locations","vendor_execution_profiles","inspection_templates","handover_templates"))null else uri.getQueryParameter("project")
+    fun projectFilter(entity:String,uri:Uri)=if(entity in setOf("inventory_lots","inventory_lot_costs","inventory_counts","inventory_locations","vendor_execution_profiles","inspection_templates","handover_templates"))null else uri.getQueryParameter("project")
 
     fun executionPage(props:JSONObject,uri:Uri):JSONObject? {
         val project=uri.getQueryParameter("project").orEmpty()

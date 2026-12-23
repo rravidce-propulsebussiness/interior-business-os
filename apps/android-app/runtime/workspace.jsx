@@ -268,6 +268,16 @@ function Screen({
     case 'work_packages':
     case 'project_milestones':
     case 'project_tasks':
+    case 'inventory_lots':
+    case 'inventory_lot_costs':
+    case 'inventory_movements':
+    case 'inventory_counts':
+    case 'material_issue_request_items':
+    case 'task_dependencies':
+    case 'subcontractor_work_order_costs':
+    case 'work_measurement_costs':
+    case 'project_execution_events':
+    case 'execution_plan_revisions':
     case 'inventory_locations':
     case 'material_issue_requests':
     case 'inventory_transactions':

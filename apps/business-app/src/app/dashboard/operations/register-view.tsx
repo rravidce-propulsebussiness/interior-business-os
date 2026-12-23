@@ -1,3 +1,4 @@
+import { registerFields } from './register-fields';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { text } from '../execution/presentation';
@@ -13,6 +14,11 @@ import {
 } from '../premium-page';
 
 type Row = Record<string, unknown>;
+function recordLabel(entity: string, row: Row) {
+  if (!registerFields(entity).length) return 'Record';
+  return humanize(entity) + ' · ' + text(row.id).slice(0, 8);
+}
+
 export function RegisterView({
   entity,
   project,
@@ -27,6 +33,9 @@ export function RegisterView({
   children?: ReactNode;
 }) {
   const columns = [
+    ...registerFields(entity).filter(
+      (key) => !key.endsWith('_id') && key !== 'label' && key !== 'note',
+    ),
     'status',
     'completion_percentage',
     'quantity',
@@ -103,8 +112,9 @@ export function RegisterView({
                             row.title ||
                             row.number ||
                             row.plan_number ||
-                            row.request_number,
-                        ) || 'Record'}
+                            row.request_number ||
+                            row.label,
+                        ) || recordLabel(entity, row)}
                       </Link>
                     </td>
                     {columns.map((k) => (
@@ -166,6 +176,7 @@ export function RecordView({
   children?: ReactNode;
 }) {
   const fields = [
+    ...registerFields(entity),
     'status',
     'description',
     'kind',
@@ -191,8 +202,9 @@ export function RecordView({
         row.name ||
         row.number ||
         row.plan_number ||
-        row.request_number,
-    ) || 'Execution record';
+        row.request_number ||
+        row.label,
+    ) || recordLabel(entity, row);
   const facts = fields.filter((k) => text(row[k]));
   return (
     <section className="bos-stack">
