@@ -704,3 +704,9 @@ The existing Won lead control already stages a project link for a quotation-link
 After refreshing command permissions, an authorized phone can request a new draft from a saved issued revision. The source stays protected. The native queue accepts the revision ID, quotation ID and exact version, checks the saved revision grant and allows one pending request per source. The existing worker marks uncertain sends for review before the POST. Sync OFF leaves the request on the phone.
 
 The mobile API checks both quotation view and creation grants, the current company, the issued status, source version and the quotation's current revision. It submits only the clone operation to the same repository as the website. The new revision must be saved by the server and refreshed into the directory before editing. This does not issue a quotation, create a contract or record a payment. Superseded revisions still require the website.
+
+## Chat attachment download recovery
+
+Downloads retain encrypted, scope- and message-specific prefixes at approximately 1, 4, 8 and 12 MiB when space permits. A transport error also saves a newer incomplete prefix. The format remains compatible with earlier range downloads. A partial response must match the original digest, offset and declared range. A full response starts over. Android verifies the complete file against the required server SHA-256 header, retains the digest with encrypted metadata, and removes the partial after saving data and metadata. The existing 16 MiB limit remains. A damaged encrypted file can be redownloaded on open when a cloud copy was recorded, subject to current line access and Sync consent. Recovery cannot revoke an external viewer's existing copy.
+
+These changes apply to incoming chat downloads. They do not establish resumable uploads, cross-message media deduplication or handset memory performance.

@@ -11,7 +11,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 internal object ChatFiles {
-    data class Download(val bytes:ByteArray,val type:String,val backed:Boolean)
+    data class Download(val bytes:ByteArray,val type:String,val backed:Boolean,val hash:String)
     val worker=Executors.newSingleThreadExecutor()
     private val main=Handler(Looper.getMainLooper())
     private val previews=ChatPreviews()
@@ -74,15 +74,23 @@ internal object ChatFiles {
                 require(ChatAccess.allowed(c,owner,line))
                 var meta=LocalWork.read(c,key)
                 if(!open && (meta.optBoolean("removed")||meta.optBoolean("backed")))return@runCatching null
-                var bytes=if(open)LocalWork.bytes(c,"data:$key")else null
+                var bytes=if(open && meta.has("mime") && !meta.optBoolean("removed")) {
+                    try { LocalWork.bytes(c,"data:$key") }
+                    catch(error:javax.crypto.AEADBadTagException) {
+                        if(!meta.optBoolean("backed"))throw error
+                        null
+                    }
+                } else null
                 if(bytes==null){
                     if(!open && meta.has("mime"))return@runCatching null
                     if(!open && c.noBackupFilesDir.usableSpace<256L*1024*1024)return@runCatching null
                     val file=NativeCallApi(c,line).download(owner,id)
                     require(ChatAccess.allowed(c,owner,line))
+                    require(!meta.has("sha256") || meta.getString("sha256")==file.hash)
                     LocalWork.saveBytes(c,"data:$key",file.bytes)
-                    meta=JSONObject().put("mime",file.type).put("backed",file.backed)
+                    meta=JSONObject().put("mime",file.type).put("backed",file.backed).put("sha256",file.hash)
                     LocalWork.save(c,key,meta)
+                    LocalWork.forget(c,"partial:$key")
                     bytes=file.bytes
                 }
                 if(!open)return@runCatching null

@@ -69,9 +69,8 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         PhoneSync.requireEnabled(app)
         val key="partial:"+ChatFiles.key(scope,connectionId,id)
         val prefix=LocalWork.bytes(app,key)
-        val saved=prefix?.takeIf { it.size in 65..(16*1024*1024+64) }
-        val prior=saved?.let { String(it,0,64,Charsets.US_ASCII) }
-        val offset=if(saved!=null) saved.size-64 else 0
+        val prior=AttachmentTransfer.validator(prefix)
+        val offset=if(prior!=null)requireNotNull(prefix).size-64 else 0
         val http=URL(url.toString()).openConnection() as HttpURLConnection
         try {
             http.instanceFollowRedirects=false
@@ -92,40 +91,14 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
             val type=http.contentType?.substringBefore(';')?:"application/octet-stream"
             require(type!="text/html" && type!="application/json")
             val hash=http.getHeaderField("X-Content-SHA256")
-            require(hash==null || hash.matches(Regex("[0-9a-f]{64}")))
-            val out=java.io.ByteArrayOutputStream()
-            val length=http.contentLengthLong
-            if(status==206) {
-                require(prior!=null && hash==prior && length in 1L..(16L*1024*1024-offset))
-                val total=offset+length
-                require(http.getHeaderField("Content-Range")=="bytes $offset-${total-1}/$total")
-                out.write(requireNotNull(saved),64,offset)
+            val bytes=http.inputStream.use { stream ->
+                AttachmentTransfer.receive(stream,status,http.contentLengthLong,http.getHeaderField("Content-Range"),
+                    hash,prefix,::current,{ partial ->
+                        if(app.noBackupFilesDir.usableSpace>64L*1024*1024 && current())
+                            LocalWork.saveBytes(app,key,partial)
+                    },{LocalWork.forget(app,key)})
             }
-            val start=out.size()
-            try {
-                http.inputStream.use { input ->
-                    val buf=ByteArray(32768)
-                    while(true){
-                        val n=input.read(buf)
-                        if(n<0)break
-                        require(out.size()+n<=16*1024*1024)
-                        out.write(buf,0,n)
-                    }
-                }
-                if(length>=0 && length!= (out.size()-start).toLong()) throw java.io.EOFException()
-            } catch(e:java.io.IOException) {
-                if(hash!=null && out.size()>start && current() && app.noBackupFilesDir.usableSpace>64L*1024*1024)
-                    LocalWork.saveBytes(app,key,hash.toByteArray(Charsets.US_ASCII)+out.toByteArray())
-                throw e
-            }
-            val bytes=out.toByteArray()
-            require(bytes.isNotEmpty() && current())
-            if(hash!=null && java.security.MessageDigest.getInstance("SHA-256").digest(bytes).updateHex()!=hash) {
-                LocalWork.forget(app,key)
-                error("Attachment verification failed")
-            }
-            LocalWork.forget(app,key)
-            return ChatFiles.Download(bytes,type,http.getHeaderField("X-Cloud-Copy")=="yes")
+            return ChatFiles.Download(bytes,type,http.getHeaderField("X-Cloud-Copy")=="yes",requireNotNull(hash))
         }finally{http.disconnect()}
     }
 

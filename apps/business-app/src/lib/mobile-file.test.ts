@@ -20,6 +20,11 @@ it('resumes a verified attachment and restarts if cloud contents changed', async
   );
   const partial = await get('bytes=1-', tag);
   expect(partial.status).toBe(206);
+  for (const response of [original, partial]) {
+    expect(response.headers.get('x-content-sha256')).toBe(tag.slice(1, -1));
+    expect(response.headers.get('x-cloud-copy')).toBe('yes');
+  }
+  expect(partial.headers.get('content-length')).toBe('2');
   expect(partial.headers.get('content-range')).toBe('bytes 1-2/3');
   expect(partial.headers.get('cache-control')).toContain('no-store');
   expect(await partial.text()).toBe('bc');
