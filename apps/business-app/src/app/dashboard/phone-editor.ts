@@ -209,6 +209,12 @@ export type PhoneRow = {
     epoch: string;
     receiptVersion?: 1;
   };
+  projectStageQc?: {
+    format: 1;
+    sourceId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
   recovery?: {
     handle: string;
     state: string;
@@ -245,6 +251,11 @@ type Store = {
   projectMarketplaceRequestCancellations?: number;
   projectMarketplaceRequestCancellationAvailable?: boolean;
   projectMarketplaceRequestSavedAvailable?: boolean;
+  projectStageQcDrafts?: number;
+  projectStageQcAttachments?: number;
+  projectStageQcCancellations?: number;
+  projectStageQcSavedAvailable?: boolean;
+  projectStageQcCancellationAvailable?: boolean;
   localCutlistDrafts?: number;
   localCutlistDraft?: {
     promoted?: boolean;
@@ -315,6 +326,9 @@ type Store = {
   projectStageLifecycleCancellation?: unknown;
   projectMarketplaceRequestDraft?: unknown;
   projectMarketplaceRequestCancellation?: unknown;
+  projectStageQcDraft?: unknown;
+  projectStageQcAttachment?: unknown;
+  projectStageQcCancellation?: unknown;
   recoveryAvailable?: boolean;
   recovery?: {
     items?: RecoveryItem[];
@@ -376,6 +390,9 @@ type Exchange = (
     | { projectStageLifecycleCancellation: Input }
     | { projectMarketplaceRequestDraft: Input }
     | { projectMarketplaceRequestCancellation: Input }
+    | { projectStageQcDraft: Input }
+    | { projectStageQcAttachment: Input }
+    | { projectStageQcCancellation: Input }
     | { localCutlistDraft: Input; version: number },
 ) => Promise<Store & { data?: string; written?: boolean }>;
 function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
@@ -571,6 +588,72 @@ export function openProjectMarketplaceRequestChannel() {
 }
 export function openProjectMarketplaceRequestCancellationChannel() {
   return openProjectMarketplaceRequestNativeChannel('cancellation');
+}
+
+function openProjectStageQcNativeChannel(
+  mode: 'draft' | 'attachment' | 'cancellation',
+): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error(
+        'The account changed. Reopen the retained QC finding and photograph.',
+      );
+  };
+  return {
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        const capability =
+          mode === 'draft'
+            ? state.projectStageQcDrafts
+            : mode === 'attachment'
+              ? state.projectStageQcAttachments
+              : state.projectStageQcCancellations;
+        if (
+          capability !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to use retained on-site QC. Existing findings and photographs remain saved.',
+          );
+        const reply = await send(
+          mode === 'draft'
+            ? { projectStageQcDraft: pinned }
+            : mode === 'attachment'
+              ? { projectStageQcAttachment: pinned }
+              : { projectStageQcCancellation: pinned },
+        );
+        current();
+        return mode === 'draft'
+          ? reply.projectStageQcDraft
+          : mode === 'attachment'
+            ? reply.projectStageQcAttachment
+            : reply.projectStageQcCancellation;
+      });
+    },
+  };
+}
+export function openProjectStageQcChannel() {
+  return openProjectStageQcNativeChannel('draft');
+}
+export function openProjectStageQcAttachmentChannel() {
+  return openProjectStageQcNativeChannel('attachment');
+}
+export function openProjectStageQcCancellationChannel() {
+  return openProjectStageQcNativeChannel('cancellation');
 }
 async function writeContact(
   send: Exchange,
@@ -2494,6 +2577,12 @@ export function isProjectMarketplaceRequest(row: PhoneRow): boolean {
     (row.kind === 'site' && row.input.operation === 'marketplace_request')
   );
 }
+export function isProjectStageQc(row: PhoneRow): boolean {
+  return (
+    row.projectStageQc !== undefined ||
+    (row.kind === 'site' && row.input.operation === 'stage_qc')
+  );
+}
 
 export async function removeReviewed(key: string) {
   if (running) throw Error('Wait for the current sync to finish.');
@@ -2515,6 +2604,10 @@ export async function removeReviewed(key: string) {
     if (rows.some((row) => row.key === key && isProjectMarketplaceRequest(row)))
       throw Error(
         'The original supplier request remains saved. Use its native receipt or proven-unsent cancellation review.',
+      );
+    if (rows.some((row) => row.key === key && isProjectStageQc(row)))
+      throw Error(
+        'The original QC finding remains saved. Use its dedicated receipt or proven-unsent cancellation review.',
       );
     const retained = rows.find(
       (row) =>
@@ -2561,6 +2654,7 @@ export async function syncEditors() {
           row.state === 'pending' &&
           !isProjectStageLifecycle(row) &&
           !isProjectMarketplaceRequest(row) &&
+          !isProjectStageQc(row) &&
           // The native dispatcher owns new cutlist creation. A renderer cannot
           // attest to its receipt or safely replay its non-idempotent request.
           !(
@@ -2856,6 +2950,10 @@ async function deliverAttachment(account: string, row: PhoneRow, file: File) {
 }
 
 export async function saveWork(row: PhoneRow, file?: File) {
+  if (isProjectStageQc(row))
+    throw Error(
+      'Use the retained QC finding and its isolated inspection photograph.',
+    );
   if (isProjectMarketplaceRequest(row))
     throw Error('Use the retained supplier request in the project.');
   if (isProjectStageLifecycle(row))
@@ -2910,6 +3008,10 @@ export async function submitDraft(key: string) {
   if (phoneOffline()) throw Error('Turn on Sync and connect to submit.');
   await access((rows) => {
     const retained = rows.find((row) => row.key === key);
+    if (retained && isProjectStageQc(retained))
+      throw Error(
+        'Review the retained QC finding and original evidence in the project.',
+      );
     if (retained && isProjectMarketplaceRequest(retained))
       throw Error(
         'Review the retained supplier request and its original offer in the project.',

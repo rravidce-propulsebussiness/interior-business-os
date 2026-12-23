@@ -10,6 +10,11 @@ const mock = vi.hoisted(() => ({
   r2Hash: vi.fn(),
   r2Put: vi.fn(),
   r2Delete: vi.fn(),
+  verifyQcEvidence: vi.fn(),
+}));
+vi.mock('./[id]/site/qc-evidence', () => ({
+  verifyProjectStageQcEvidence: mock.verifyQcEvidence,
+  createProjectStageQcUploadVerifier: vi.fn(),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: mock.revalidate }));
 vi.mock('@business-os/auth/server', () => ({
@@ -93,6 +98,7 @@ beforeEach(() => {
   mock.r2Hash.mockReturnValue('a'.repeat(64));
   mock.r2Put.mockResolvedValue(undefined);
   mock.r2Delete.mockResolvedValue(undefined);
+  mock.verifyQcEvidence.mockResolvedValue(undefined);
   mock.rpc.mockImplementation(async (name, args) => response(name, args));
 });
 
@@ -110,6 +116,13 @@ describe('committed project evidence', () => {
         qcForm(decision),
       );
       expect(result.saved).toBe(true);
+      expect(mock.verifyQcEvidence).toHaveBeenCalledExactlyOnceWith(
+        { rpc: mock.rpc },
+        organizationId,
+        projectId,
+        reviewId,
+        photoId,
+      );
       expect(callsTo('project_site_media_put_r2')).toHaveLength(1);
       expect(callsTo('construction_stage_qc_item_command')).toEqual([
         [
@@ -210,6 +223,21 @@ describe('committed project evidence', () => {
     ).toMatchObject({ saved: false });
     expect(mock.rpc).not.toHaveBeenCalled();
     expect(mock.r2Put).not.toHaveBeenCalled();
+  });
+
+  it('retains newly uploaded evidence when exact R2 byte verification is uncertain before the canonical QC call', async () => {
+    mock.verifyQcEvidence.mockRejectedValueOnce(
+      Error('Original photograph retrieval uncertain'),
+    );
+    expect(
+      await recordOnsiteStageQcItem(projectId, stageId, 0, qcForm()),
+    ).toMatchObject({
+      saved: false,
+      message: 'Original photograph retrieval uncertain',
+    });
+    expect(callsTo('construction_stage_qc_item_command')).toHaveLength(0);
+    expect(callsTo('project_site_media_discard')).toHaveLength(0);
+    expect(mock.r2Delete).not.toHaveBeenCalled();
   });
 });
 

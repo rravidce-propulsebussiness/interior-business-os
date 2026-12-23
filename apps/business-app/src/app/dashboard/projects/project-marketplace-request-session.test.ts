@@ -325,12 +325,10 @@ describe('retained supplier request native session', () => {
     { target: { ...target, quantity: '12.346' } },
   ])('rejects an unrelated or repriced acknowledgment %#', async (patch) => {
     const initial = doneView();
-    const exchange = vi
-      .fn()
-      .mockResolvedValue({
-        ...initial,
-        receipt: { ...initial.receipt, ...patch },
-      });
+    const exchange = vi.fn().mockResolvedValue({
+      ...initial,
+      receipt: { ...initial.receipt, ...patch },
+    });
     await expect(
       openProjectMarketplaceRequestSession(projectId, target.materialId, {
         exchange,
@@ -426,24 +424,22 @@ describe('retained supplier request native session', () => {
   });
 
   it('rejects an unrelated archive or malformed pagination without adopting history as a current source', async () => {
-    const exchange = vi
-      .fn()
-      .mockResolvedValue({
-        supported: true,
-        projectId,
-        materialId: target.materialId,
-        history: {
-          items: [
-            {
-              id: 'b'.repeat(64),
-              status: 'done',
-              target: { ...target, materialId: other },
-              values: { offer },
-            },
-          ],
-          next: null,
-        },
-      });
+    const exchange = vi.fn().mockResolvedValue({
+      supported: true,
+      projectId,
+      materialId: target.materialId,
+      history: {
+        items: [
+          {
+            id: 'b'.repeat(64),
+            status: 'done',
+            target: { ...target, materialId: other },
+            values: { offer },
+          },
+        ],
+        next: null,
+      },
+    });
     await expect(
       readProjectMarketplaceRequestHistory(projectId, target.materialId, '', {
         exchange,

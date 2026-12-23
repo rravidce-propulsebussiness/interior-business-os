@@ -12607,6 +12607,21 @@ export interface Database {
         };
         Returns: Json;
       };
+      construction_stage_qc_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+          p_upload?: Json;
+        };
+        Returns: Json;
+      };
+      construction_stage_qc_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
       construction_stage_qc_item_command: {
         Args: {
           p_org: string;
@@ -12622,6 +12637,54 @@ export interface Database {
       };
       construction_stage_qc_item_read: {
         Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      construction_stage_qc_photo_context: {
+        Args: { p_org: string; p_project: string; p_media: string };
+        Returns: Json;
+      };
+      construction_stage_qc_photo_verified: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_actor: string;
+          p_media: string;
+          p_generation: string;
+          p_version: number;
+          p_descriptor: Json;
+        };
+        Returns: Json;
+      };
+      construction_stage_qc_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      construction_stage_qc_upload_prepare: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+          p_storage: string;
+        };
+        Returns: Json;
+      };
+      construction_stage_qc_upload_verified: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_actor: string;
+          p_submission: string;
+          p_upload: string;
+          p_descriptor: Json;
+        };
         Returns: Json;
       };
       construction_stage_record_command: {

@@ -4,6 +4,11 @@ import { projectWorkspace } from './project-v2-data';
 import { loadProjectClientAccess } from './project-client-access-data';
 import { loadProjectGateContext } from './project-gate-data';
 import {
+  coherentProjectStageQcPhotos,
+  coherentProjectStageQcSources,
+  loadProjectStageQcContext,
+} from './project-stage-qc-data';
+import {
   coherentProjectMarketplaceRequestOffers,
   coherentProjectMarketplaceRequestSources,
   loadProjectMarketplaceRequestContext,
@@ -33,12 +38,13 @@ export async function loadProjectWorkspace(
     );
   };
   if (!(await current())) return null;
-  const [before, gateBefore, lifecycleBefore, marketplaceBefore] =
+  const [before, gateBefore, lifecycleBefore, marketplaceBefore, qcBefore] =
     await Promise.all([
       loadProjectScheduleContext(organizationId, projectId),
       loadProjectGateContext(organizationId, projectId),
       loadProjectStageLifecycleContext(organizationId, projectId),
       loadProjectMarketplaceRequestContext(organizationId, projectId),
+      loadProjectStageQcContext(organizationId, projectId),
     ]);
   const data = await projectWorkspace(projectId, false, { readOnly: true });
   if (data.org !== organizationId || data.project.id !== projectId) return null;
@@ -47,11 +53,12 @@ export async function loadProjectWorkspace(
     customerId: data.project.customerId,
     organizationId,
   });
-  const [schedule, gate, lifecycle, marketplace] = await Promise.all([
+  const [schedule, gate, lifecycle, marketplace, qc] = await Promise.all([
     loadProjectScheduleContext(organizationId, projectId),
     loadProjectGateContext(organizationId, projectId),
     loadProjectStageLifecycleContext(organizationId, projectId),
     loadProjectMarketplaceRequestContext(organizationId, projectId),
+    loadProjectStageQcContext(organizationId, projectId),
   ]);
   if (JSON.stringify(before) !== JSON.stringify(schedule))
     throw new Error(
@@ -68,6 +75,10 @@ export async function loadProjectWorkspace(
   if (JSON.stringify(marketplaceBefore) !== JSON.stringify(marketplace))
     throw new Error(
       'Project supplier sources, offers or permissions changed during the read. Retry the project refresh.',
+    );
+  if (JSON.stringify(qcBefore) !== JSON.stringify(qc))
+    throw new Error(
+      'Project QC sources, photo evidence or permissions changed during the read. Retry the project refresh.',
     );
   if (!(await current())) return null;
   const itemPlans = coherentProjectSchedulePlans(
@@ -89,6 +100,11 @@ export async function loadProjectWorkspace(
     data.marketplaceOffers,
     marketplace,
   );
+  const stageQcSources = coherentProjectStageQcSources(data, qc);
+  const stageQcPhotos = coherentProjectStageQcPhotos(
+    data.site?.media ?? [],
+    qc,
+  );
   return {
     access: {
       projectId,
@@ -103,12 +119,16 @@ export async function loadProjectWorkspace(
       gate: gate.access,
       lifecycle: lifecycle.access,
       marketplaceRequest: marketplace.access,
+      stageQc: qc.access,
     },
     scheduleSources: schedule.sources,
     lifecycleSources,
     marketplaceRequestSources,
     marketplaceRequestOffers,
     marketplaceRequestReason: marketplace.reason,
+    stageQcSources,
+    stageQcPhotos,
+    stageQcReason: qc.reason,
     details: [{ id: projectId, data: { ...data, itemPlans }, clientAccess }],
   };
 }

@@ -61,4 +61,48 @@ class SiteUploadTest {
         assertEquals(1,count)
         assertTrue(runCatching { SiteUpload(meta){ByteArray(1)}.write(data,ByteArrayOutputStream()){true} }.isFailure)
     }
+    @Test fun multipartFilenameMatchesSharedJavascriptUtf16ReplacementExactly() {
+        assertEquals("before__after.jpg",SiteUpload.sanitizeFilename("dir\\before\uD83D\uDE00after.jpg"))
+        assertEquals("__.png",SiteUpload.sanitizeFilename("other/保留.png"))
+        assertEquals("attachment",SiteUpload.sanitizeFilename("dir/   "))
+        assertEquals("a".repeat(146)+".jpg",SiteUpload.sanitizeFilename("../"+"a".repeat(200)+".jpg"))
+        assertEquals("final.jpg",SiteUpload.sanitizeFilename("mixed\\path/last\\final.jpg"))
+    }
+    @Test fun nativeMultipartRechecksSourcePermissionAndSessionAfterEachLocalChunkRead() {
+        val meta=JSONObject().put("size",3).put("name","guarded.jpg").put("type","image/jpeg")
+        val data=JSONObject().put("kind","site").put("title","Retained photograph")
+        for(revoked in listOf("permission","session")) {
+            var source=true;var session=true;var reads=0;var guardChecks=0
+            val upload=SiteUpload(meta){reads++;if(revoked=="permission")source=false else session=false;byteArrayOf(1,2,3)}
+            val output=ByteArrayOutputStream()
+            assertThrows(Exception::class.java) {
+                NativeCallApi.writeUpload(upload,data,output,{session}) {guardChecks++;if(!source)throw NativeCallApi.Failure(409,"QC grant changed")}
+            }
+            assertEquals(1,reads);assertEquals(3,guardChecks)
+            assertTrue(output.toString("UTF-8").endsWith("Content-Type: image/jpeg\r\n\r\n"))
+            assertFalse(output.toByteArray().takeLast(3).toByteArray().contentEquals(byteArrayOf(1,2,3)))
+        }
+        var reads=0
+        assertThrows(NativeCallApi.Failure::class.java) {
+            NativeCallApi.writeUpload(SiteUpload(meta){reads++;byteArrayOf(1,2,3)},data,ByteArrayOutputStream(),{true}) {throw NativeCallApi.Failure(409,"Source removed")}
+        }
+        assertEquals(0,reads)
+    }
+    @Test fun dedicatedQcMultipartRequiresExactUploadDescriptorAndNeverAcceptsAReceiptOrExistingPhoto() {
+        val target=JSONObject().put("stageId",one).put("stageTitle","Concrete foundation").put("index",0).put("title","Check reinforcement")
+            .put("fieldCheckId",two).put("fieldStatus","passed").put("fieldActor",JSONObject.NULL).put("context",one+":"+"a".repeat(32)).put("version",1).put("status","in_progress")
+        val photo=JSONObject().put("kind","upload").put("filename","proof__.jpg").put("mime","image/jpeg").put("byteSize",3).put("sha256","b".repeat(64))
+        val input=JSONObject().put("operation","stage_qc").put("projectId",two).put("target",target)
+            .put("values",JSONObject().put("decision","passed").put("notes","Checked on site").put("onsite",true).put("photo",photo))
+        val data=JSONObject().put("kind","project-stage-qc").put("input",input);var reads=0
+        val upload=SiteUpload(JSONObject().put("name","proof\uD83D\uDE00.jpg").put("type","image/jpeg").put("size",3)){reads++;byteArrayOf(1,2,3)}
+        val output=ByteArrayOutputStream();upload.write(data,output){true};assertEquals(1,reads);assertEquals(upload.length(data),output.size())
+        assertTrue(output.toString("UTF-8").contains("filename=\"proof__.jpg\""))
+        for(field in listOf("filename","mime","byteSize")) {
+            val changed=JSONObject(data.toString());changed.getJSONObject("input").getJSONObject("values").getJSONObject("photo").put(field,if(field=="byteSize")4 else "mismatch")
+            assertThrows(Exception::class.java) {upload.write(changed,ByteArrayOutputStream()){true}}
+        }
+        assertThrows(Exception::class.java) {upload.write(JSONObject(data.toString()).put("kind","project-stage-qc-receipt"),ByteArrayOutputStream()){true}}
+        assertEquals(1,reads)
+    }
 }

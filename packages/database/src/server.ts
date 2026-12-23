@@ -84,3 +84,25 @@ export function createOwnerProvisioningDatabase() {
     },
   });
 }
+
+/** Server-only byte verification for project QC. Callers must first establish
+ * current user/project media access and verify the exact retained bytes; the
+ * narrow SQL RPCs record proof without impersonating an authenticated user. */
+export function createProjectQcVerificationDatabase() {
+  const env = parsePublicEnvironment(process.env);
+  const secret =
+    process.env.SUPABASE_SECRET_KEY?.trim() ||
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!secret)
+    throw new Error(
+      'Verified inspection photo storage is not configured on the server.',
+    );
+  return createClient<Database>(env.NEXT_PUBLIC_SUPABASE_URL, secret, {
+    global: { fetch: boundedFetch },
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+}

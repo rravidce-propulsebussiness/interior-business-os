@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ProjectScheduleData from '../app/dashboard/projects/project-schedule-data';
 import type * as ProjectStageLifecycleData from '../app/dashboard/projects/project-stage-lifecycle-data';
 import type * as ProjectMarketplaceData from '../app/dashboard/projects/project-marketplace-request-data';
+import type * as ProjectQcData from '../app/dashboard/projects/project-stage-qc-data';
 const mock = vi.hoisted(() => ({
   context: vi.fn(),
   workspace: vi.fn(),
@@ -10,6 +11,7 @@ const mock = vi.hoisted(() => ({
   gate: vi.fn(),
   lifecycle: vi.fn(),
   marketplace: vi.fn(),
+  qc: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@business-os/auth/server', () => ({
@@ -47,6 +49,13 @@ vi.mock(
   }),
 );
 import { loadProjectWorkspace } from '../app/dashboard/projects/mobile-project-workspace';
+vi.mock(
+  '../app/dashboard/projects/project-stage-qc-data',
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof ProjectQcData>()),
+    loadProjectStageQcContext: mock.qc,
+  }),
+);
 const id = '11111111-1111-4111-8111-111111111111';
 describe('authorized per-project background workspace', () => {
   beforeEach(() => {
@@ -79,6 +88,17 @@ describe('authorized per-project background workspace', () => {
       offers: [],
       reason: 'Current supplier terms are unavailable.',
     });
+    mock.qc.mockResolvedValue({
+      access: {
+        schemaVersion: 1,
+        complete: false,
+        submit: false,
+        upload: false,
+      },
+      sources: [],
+      photos: [],
+      reason: 'Current inspection sources are unavailable.',
+    });
   });
   it('requests one read-only project and keeps its route grants separate from its records', async () => {
     const value = await loadProjectWorkspace('user', 'org', id);
@@ -100,6 +120,12 @@ describe('authorized per-project background workspace', () => {
       gate: { schemaVersion: 1, complete: true, submit: false },
       lifecycle: { schemaVersion: 1, complete: false, submit: false },
       marketplaceRequest: { schemaVersion: 1, complete: false, submit: false },
+      stageQc: {
+        schemaVersion: 1,
+        complete: false,
+        submit: false,
+        upload: false,
+      },
     });
     expect(value?.scheduleSources).toEqual([]);
     expect(value?.lifecycleSources).toEqual([]);
@@ -108,6 +134,15 @@ describe('authorized per-project background workspace', () => {
     expect(value?.marketplaceRequestReason).toBe(
       'Current supplier terms are unavailable.',
     );
+    expect(value?.stageQcSources).toEqual([]);
+    expect(value?.stageQcPhotos).toEqual([]);
+    expect(value?.stageQcReason).toBe(
+      'Current inspection sources are unavailable.',
+    );
+    expect(mock.qc.mock.calls).toEqual([
+      ['org', id],
+      ['org', id],
+    ]);
     expect(mock.marketplace.mock.calls).toEqual([
       ['org', id],
       ['org', id],
@@ -387,6 +422,172 @@ describe('authorized per-project background workspace', () => {
       'Supplier sources unavailable',
     );
     expect(mock.workspace).not.toHaveBeenCalled();
+  });
+
+  it('does not load a project with an unreadable QC evidence projection', async () => {
+    mock.qc.mockRejectedValue(new Error('QC evidence unavailable'));
+    await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+      'QC evidence unavailable',
+    );
+    expect(mock.workspace).not.toHaveBeenCalled();
+  });
+
+  function qcFixture() {
+    const stageId = '33333333-3333-4333-8333-333333333333';
+    const source = {
+      stageId,
+      stageTitle: 'Foundation',
+      index: 0,
+      title: 'Verify founding depth',
+      fieldCheckId: '44444444-4444-4444-8444-444444444444',
+      fieldStatus: 'passed',
+      fieldActor: '55555555-5555-4555-8555-555555555555',
+      context: stageId + ':' + 'a'.repeat(32),
+      version: 2,
+      status: 'ready_for_qc',
+      decisions: ['passed', 'failed'],
+      blockers: [],
+    };
+    const photo = {
+      mediaId: '66666666-6666-4666-8666-666666666666',
+      generation: stageId,
+      version: 1,
+      filename: 'foundation.png',
+      mime: 'image/png',
+      byteSize: 4,
+      sha256: 'b'.repeat(64),
+    };
+    const context = {
+      access: { schemaVersion: 1, complete: true, submit: true, upload: true },
+      sources: [source],
+      photos: [photo],
+      reason: null,
+    };
+    const data = {
+      org: 'org',
+      project: { id, customerId: 'customer' },
+      permissions: { payments: false },
+      stages: [
+        {
+          id: stageId,
+          title: source.stageTitle,
+          activities: [],
+          inspectionTopics: [source.title],
+        },
+      ],
+      stageExecution: [{ stageId, status: source.status }],
+      itemPlans: [],
+      marketplaceOffers: [],
+      stageQc: {
+        canReview: true,
+        isOwner: false,
+        inspectorAssigned: true,
+        records: [],
+      },
+      site: {
+        materials: [],
+        checks: [
+          {
+            id: source.fieldCheckId,
+            title: source.title,
+            status: source.fieldStatus,
+            checked_by: source.fieldActor,
+          },
+        ],
+        media: [
+          { id: photo.mediaId, filename: photo.filename, mime: photo.mime },
+        ],
+      },
+    };
+    mock.qc.mockResolvedValue(context);
+    mock.schedule.mockResolvedValue({
+      access: { schemaVersion: 1, complete: false, submit: false },
+      sources: [],
+    });
+    mock.workspace.mockResolvedValue(data);
+    return { source, photo, context, data };
+  }
+
+  it('keeps the exact QC source and photo metadata independent of the rich displayed body', async () => {
+    const { source, photo } = qcFixture();
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.access.stageQc).toEqual({
+      schemaVersion: 1,
+      complete: true,
+      submit: true,
+      upload: true,
+    });
+    expect(value?.stageQcSources).toEqual([source]);
+    expect(value?.stageQcPhotos).toEqual([photo]);
+    expect(value?.stageQcReason).toBeNull();
+    expect(value?.details[0]).not.toHaveProperty('stageQcSources');
+    expect(value?.details[0]).not.toHaveProperty('stageQcPhotos');
+  });
+
+  it.each([
+    'source',
+    'photo',
+    'photoGeneration',
+    'decision',
+    'submit',
+    'upload',
+  ] as const)(
+    'rejects a changed QC %s projection during the project read',
+    async (change) => {
+      const { context } = qcFixture();
+      const after = structuredClone(context);
+      if (change === 'source') after.sources[0]!.version++;
+      if (change === 'photo') after.photos[0]!.sha256 = 'c'.repeat(64);
+      if (change === 'photoGeneration') after.photos[0]!.generation = id;
+      if (change === 'decision') after.sources[0]!.decisions = ['failed'];
+      if (change === 'submit') after.access.submit = false;
+      if (change === 'upload') after.access.upload = false;
+      mock.qc
+        .mockReset()
+        .mockResolvedValueOnce(context)
+        .mockResolvedValueOnce(after);
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'Project QC sources, photo evidence or permissions changed',
+      );
+    },
+  );
+
+  it.each([
+    'stage',
+    'title',
+    'state',
+    'fieldStatus',
+    'fieldActor',
+    'photo',
+    'filename',
+    'mime',
+    'reviewer',
+  ] as const)(
+    'does not grant QC against a different rich %s value',
+    async (change) => {
+      const { data } = qcFixture();
+      if (change === 'stage') data.stages = [];
+      if (change === 'title')
+        data.stages[0]!.inspectionTopics[0] = 'A different inspection';
+      if (change === 'state') data.stageExecution[0]!.status = 'certified';
+      if (change === 'fieldStatus') data.site.checks[0]!.status = 'failed';
+      if (change === 'fieldActor') data.site.checks[0]!.checked_by = id;
+      if (change === 'photo') data.site.media = [];
+      if (change === 'filename') data.site.media[0]!.filename = 'other.png';
+      if (change === 'mime') data.site.media[0]!.mime = 'image/jpeg';
+      if (change === 'reviewer') data.stageQc.canReview = false;
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'Current on-site QC sources and photo identities could not be confirmed',
+      );
+    },
+  );
+
+  it('does not fabricate an absent rich check when the authorized source lies outside the finite display window', async () => {
+    const { data, source } = qcFixture();
+    data.site.checks = [];
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.stageQcSources).toEqual([source]);
+    expect(value?.details[0]?.data.site?.checks).toEqual([]);
   });
 
   function marketplaceFixture() {

@@ -14,6 +14,7 @@ import {
   sameProjectGateAuthority,
   sameProjectStageLifecycleAuthority,
   sameProjectMarketplaceRequestAuthority,
+  sameProjectStageQcAuthority,
 } from '@dash/projects/project-schedule-review';
 import {
   projectStageLifecycleIndex,
@@ -26,6 +27,12 @@ import {
   sameProjectMarketplaceRequestTarget,
 } from '@dash/projects/project-marketplace-request-model';
 import { projectMarketplaceRequestTargetSchema } from '@dash/projects/project-marketplace-request-schema';
+import {
+  projectStageQcIndex,
+  selectProjectStageQc,
+  sameProjectStageQcTarget,
+} from '@dash/projects/project-stage-qc-model';
+import { projectStageQcTargetSchema } from '@dash/projects/project-stage-qc-schema';
 import { projectGateSelection } from '@dash/projects/project-gate-draft-model';
 import { ProjectClientAccessView } from '@dash/projects/project-client-access-view';
 import Link from 'next/link';
@@ -233,6 +240,10 @@ function Screen({
         marketplaceRequestSources={p.marketplaceRequestSources}
         marketplaceRequestOffers={p.marketplaceRequestOffers}
         marketplaceRequestReason={p.marketplaceRequestReason}
+        stageQcAccess={p.stageQcAccess}
+        stageQcSources={p.stageQcSources}
+        stageQcPhotos={p.stageQcPhotos}
+        stageQcReason={p.stageQcReason}
         clientAccess={<ProjectClientAccessView data={p.clientAccess} />}
       />
     );
@@ -1021,6 +1032,39 @@ if (bridge && initial.module !== 'whatsapp') {
       ? { target, retained: true }
       : null;
   }
+  function stageQcSelection(entry, projectId, target, retainedRead = false) {
+    if (
+      !target ||
+      entry?.module !== 'project-workspaces:' + projectId ||
+      entry.props?.id !== projectId ||
+      entry.props?.data?.project?.id !== projectId
+    )
+      return null;
+    const index = projectStageQcIndex({
+      projectId,
+      organizationId: entry.props.data.org,
+      access: entry.props.stageQcAccess,
+      sources: entry.props.stageQcSources,
+      photos: entry.props.stageQcPhotos,
+      reason: entry.props.stageQcReason,
+    });
+    const selected = selectProjectStageQc(
+      index,
+      projectId,
+      target.stageId,
+      target.index,
+    );
+    if (selected)
+      return sameProjectStageQcTarget(selected.target, target)
+        ? selected
+        : null;
+    // A completed or removed check can leave the current QC inventory. Reading
+    // its retained finding remains subject to current native project access;
+    // no stale source or photograph can establish new submission authority.
+    return retainedRead && projectStageQcTargetSchema.safeParse(target).success
+      ? { target, retained: true }
+      : null;
+  }
   function navigate(
     url,
     pop,
@@ -1226,6 +1270,33 @@ if (bridge && initial.module !== 'whatsapp') {
       });
     },
   );
+  window.addEventListener('business-project-stage-qc-review', (event) => {
+    const request = event.detail;
+    const entry = pages.get(active);
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      entry?.props?.data?.org !== request.organizationId ||
+      typeof request.complete !== 'function' ||
+      entry?.module !== 'project-workspaces:' + request.projectId ||
+      entry.props?.id !== request.projectId ||
+      entry.props?.data?.project?.id !== request.projectId ||
+      !projectStageQcTargetSchema.safeParse(request.target).success
+    )
+      return;
+    event.preventDefault();
+    navigate(active, false, false, false, undefined, {
+      kind: 'project-stage-qc',
+      projectId: request.projectId,
+      organizationId: request.organizationId,
+      target: { ...request.target },
+      moduleVersion: entry.version,
+      complete: request.complete,
+    });
+  });
   window.addEventListener('business-route', (event) => {
     const url = new URL(event.detail.url, location.href);
     const target = studioTarget(url, location.origin);
@@ -1276,6 +1347,7 @@ if (bridge && initial.module !== 'whatsapp') {
         'project-gate',
         'project-stage-lifecycle',
         'project-marketplace-request',
+        'project-stage-qc',
       ].includes(reviewed.kind);
     const reviewedProjectId = projectReview
       ? reviewed.kind === 'project-schedule'
@@ -1291,7 +1363,9 @@ if (bridge && initial.module !== 'whatsapp') {
           ? sameProjectStageLifecycleAuthority(cached, options)
           : reviewed.kind === 'project-marketplace-request'
             ? sameProjectMarketplaceRequestAuthority(cached, options)
-            : sameProjectScheduleAuthority(cached, options))
+            : reviewed.kind === 'project-stage-qc'
+              ? sameProjectStageQcAuthority(cached, options)
+              : sameProjectScheduleAuthority(cached, options))
     )
       return waiting.fallback(true);
     if (
@@ -1345,6 +1419,7 @@ if (bridge && initial.module !== 'whatsapp') {
       const lifecycle = reviewed.kind === 'project-stage-lifecycle';
       const marketplaceRequest =
         reviewed.kind === 'project-marketplace-request';
+      const stageQc = reviewed.kind === 'project-stage-qc';
       const selected = schedule
         ? scheduleSelection(next, reviewed.target)
         : gate
@@ -1358,9 +1433,16 @@ if (bridge && initial.module !== 'whatsapp') {
                   reviewed.target,
                   true,
                 )
-              : true;
+              : stageQc
+                ? stageQcSelection(
+                    next,
+                    reviewed.projectId,
+                    reviewed.target,
+                    true,
+                  )
+                : true;
       const projected =
-        schedule || gate || lifecycle || marketplaceRequest
+        schedule || gate || lifecycle || marketplaceRequest || stageQc
           ? {
               ...cached,
               version: next.version,
@@ -1386,10 +1468,17 @@ if (bridge && initial.module !== 'whatsapp') {
                           marketplaceRequestReason:
                             next.props.marketplaceRequestReason,
                         }
-                      : {
-                          scheduleAccess: next.props.scheduleAccess,
-                          scheduleSources: next.props.scheduleSources,
-                        }),
+                      : stageQc
+                        ? {
+                            stageQcAccess: next.props.stageQcAccess,
+                            stageQcSources: next.props.stageQcSources,
+                            stageQcPhotos: next.props.stageQcPhotos,
+                            stageQcReason: next.props.stageQcReason,
+                          }
+                        : {
+                            scheduleAccess: next.props.scheduleAccess,
+                            scheduleSources: next.props.scheduleSources,
+                          }),
               },
               // The rich body deliberately stays mounted, including removed items
               // with an unconfirmed tail. Normal navigation/resume must fetch it fully.
@@ -1400,7 +1489,12 @@ if (bridge && initial.module !== 'whatsapp') {
       render(url, projected, {
         review: true,
         remount:
-          !schedule && !gate && !lifecycle && !marketplaceRequest && !changed,
+          !schedule &&
+          !gate &&
+          !lifecycle &&
+          !marketplaceRequest &&
+          !stageQc &&
+          !changed,
       });
       reviewed.complete(
         !changed && Boolean(selected),
@@ -1413,7 +1507,9 @@ if (bridge && initial.module !== 'whatsapp') {
                 ? 'Current stage access could not be confirmed. Your saved command remains held.'
                 : marketplaceRequest
                   ? 'Current supplier terms could not be confirmed. Your saved request remains held.'
-                  : 'Current planning access could not be confirmed. Your saved dates remain held.'
+                  : stageQc
+                    ? 'Current inspection access or evidence could not be confirmed. Your saved finding remains held.'
+                    : 'Current planning access could not be confirmed. Your saved dates remain held.'
             : undefined,
       );
       return;

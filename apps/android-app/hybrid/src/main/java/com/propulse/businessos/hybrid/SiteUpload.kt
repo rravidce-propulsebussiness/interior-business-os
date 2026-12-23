@@ -12,14 +12,19 @@ internal class SiteUpload(private val file:JSONObject, private val part:(Int)->B
     val type="multipart/form-data; boundary=$boundary"
     private val size=file.getInt("size")
     private val mime=file.optString("type").takeIf { it.matches(Regex("[a-zA-Z0-9.+-]{1,50}/[a-zA-Z0-9.+-]{1,90}")) } ?: "application/octet-stream"
-    private val filename=file.getString("name").substringAfterLast('/').substringAfterLast('\\')
-        .replace(Regex("[^A-Za-z0-9_. -]"),"_").takeLast(150).ifBlank { "attachment" }
+    private val filename=sanitizeFilename(file.getString("name"))
     private val end="\r\n--$boundary--\r\n".toByteArray()
 
     init { require(size in 1..8*1024*1024) }
 
     private fun start(data:JSONObject):ByteArray {
-        require(data.getString("kind")=="site" && data.toString().length<=256000)
+        val kind=data.getString("kind")
+        require(kind in setOf("site","project-stage-qc") && data.toString().length<=256000)
+        if(kind=="project-stage-qc") {
+            val input=data.getJSONObject("input");require(ProjectStageQcCommands.valid(input))
+            val photo=input.getJSONObject("values").getJSONObject("photo")
+            require(photo.getString("kind")=="upload" && photo.getString("filename")==filename && photo.getString("mime")==mime && photo.getInt("byteSize")==size)
+        }
         return ("--$boundary\r\nContent-Disposition: form-data; name=\"envelope\"\r\n\r\n$data\r\n"+
             "--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"$filename\"\r\n"+
             "Content-Type: $mime\r\n\r\n").toByteArray()
@@ -36,6 +41,7 @@ internal class SiteUpload(private val file:JSONObject, private val part:(Int)->B
             check(current())
             val bytes=part(i++)
             require(bytes.size==minOf(EditorFiles.CHUNK,remaining))
+            check(current())
             stream.write(bytes)
             remaining-=bytes.size
         }
@@ -44,6 +50,14 @@ internal class SiteUpload(private val file:JSONObject, private val part:(Int)->B
     }
 
     companion object {
+        /** JavaScript's non-Unicode character class replaces UTF-16 units.
+         * Iterate Char here so a supplementary character has the same exact
+         * multipart name as the retained shared upload descriptor. */
+        fun sanitizeFilename(value:String):String {
+            val base=value.substringAfterLast('/').substringAfterLast('\\')
+            val safe=buildString {for(c in base)append(if(c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c in "_. -")c else '_')}
+            return safe.takeLast(150).ifBlank {"attachment"}
+        }
         fun from(c:Context,key:String,row:JSONObject):SiteUpload? {
             val file=row.optJSONObject("file")?:return null
             require(row.getString("kind")=="site")

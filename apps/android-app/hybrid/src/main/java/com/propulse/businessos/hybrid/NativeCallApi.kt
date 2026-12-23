@@ -16,6 +16,14 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
 
     class Failure(val status: Int, message: String, val apiResponse: Boolean = false) : Exception(message)
 
+    companion object {
+        /** The exact request guard also applies while reading local chunks.
+         * A still-signed-in session alone cannot keep a revoked upload alive. */
+        internal fun writeUpload(upload:SiteUpload,data:JSONObject,stream:java.io.OutputStream,sessionCurrent:()->Boolean,guarded:()->Unit) {
+            upload.write(data,stream) {guarded();sessionCurrent()}
+        }
+    }
+
     fun get(action: String, vararg params: Pair<String, String>): JSONObject {
         val target = Uri.parse(endpoint).buildUpon()
             .appendQueryParameter("connectionId", connectionId)
@@ -194,6 +202,14 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         return request(endpoint,ProjectMarketplaceRequestCommands.envelope(owner,input,submissionId,receiptOnly),
             if(receiptOnly)15000 else 90000,owner,currentGuard=::current)
     }
+    fun projectStageQc(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,file:SiteUpload?=null,eligible:()->Boolean={true}):JSONObject {
+        val envelope=ProjectStageQcCommands.envelope(owner,input,submissionId,receiptOnly)
+        require(if(receiptOnly)file==null else (input.getJSONObject("values").getJSONObject("photo").getString("kind")=="upload")== (file!=null))
+        val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)
+        fun current()=source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
+        require(current()) {"Workspace or Sync changed. The original QC finding and photograph remain retained."}
+        return request(endpoint,envelope,if(receiptOnly)15000 else 90000,owner,upload=file,currentGuard=::current)
+    }
     fun module(owner:String,name:String,version:String,inventory:JSONObject?=null):JSONObject {
         val format=if(name=="quotations")"&format=quotation-directory-v1" else ""
         return request("$origin/api/mobile/modules?module=$name&version=$version$format",inventory,
@@ -267,9 +283,9 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
                 else {
                     require(target=="$origin/api/mobile/editor" && scope==bound && bound.isNotEmpty())
                     connection.outputStream.use { stream ->
-                        upload.write(data,stream) {
+                        writeUpload(upload,data,stream,{
                             cookies.getCookie(endpoint)==session && ChatFiles.scope(app)==bound && PhoneSync.enabled(app,bound)
-                        }
+                        },::guarded)
                     }
                 }
             }

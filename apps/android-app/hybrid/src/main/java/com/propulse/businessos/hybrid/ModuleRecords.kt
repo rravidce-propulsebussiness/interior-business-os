@@ -96,6 +96,12 @@ internal object ModuleRecords {
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","lifecycleSources") -> runCatching {
                                         ProjectStageLifecycleSources.metadata(it)
                                     }.isSuccess
+                                    ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","stageQcSources") -> runCatching {
+                                        ProjectStageQcSources.metadata(it)
+                                    }.isSuccess
+                                    ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","stageQcPhotos") -> runCatching {
+                                        ProjectStageQcSources.photo(it)
+                                    }.isSuccess
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","marketplaceRequestSources") -> runCatching {
                                         ProjectMarketplaceRequestSources.metadata(it)
                                     }.isSuccess

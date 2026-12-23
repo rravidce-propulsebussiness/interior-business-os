@@ -122,7 +122,7 @@ describe('progressable quotation-linked milestones', () => {
     );
     expectSource(timeline).toContain("? 'Project handed over'");
     expectSource(onsiteQcAction).toContain(
-      'if (uploadedPhoto && (!commandAttempted || commandRejected)) await discardProjectSiteMedia(projectId, uploadedPhoto);',
+      'if (uploadedPhoto && !evidenceVerificationUncertain && (!commandAttempted || commandRejected)) await discardProjectSiteMedia(projectId, uploadedPhoto);',
     );
     expectSource(onsiteQcAction).toContain(
       'commandRejected = evidenceStatementWasRejected(error);',

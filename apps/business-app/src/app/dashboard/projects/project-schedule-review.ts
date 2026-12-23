@@ -74,7 +74,8 @@ type IndependentAccess =
   | 'gateAccess'
   | 'scheduleAccess'
   | 'lifecycleAccess'
-  | 'marketplaceRequestAccess';
+  | 'marketplaceRequestAccess'
+  | 'stageQcAccess';
 
 function sameProjectAuthority(
   current: unknown,
@@ -97,8 +98,12 @@ function sameIndependentAccess(
   next: unknown,
   field: IndependentAccess,
 ) {
+  const grant =
+    field === 'stageQcAccess'
+      ? projectGateAccessSchema.extend({ upload: z.boolean() })
+      : projectGateAccessSchema;
   const schema = z.object({
-    props: z.object({ [field]: projectGateAccessSchema.nullable().optional() }),
+    props: z.object({ [field]: grant.nullable().optional() }),
   });
   const before = schema.safeParse(current);
   const after = schema.safeParse(next);
@@ -119,6 +124,7 @@ export function sameProjectScheduleAuthority(
     'gateAccess',
     'lifecycleAccess',
     'marketplaceRequestAccess',
+    'stageQcAccess',
   ]);
 }
 
@@ -132,6 +138,7 @@ export function sameProjectGateAuthority(
     'scheduleAccess',
     'lifecycleAccess',
     'marketplaceRequestAccess',
+    'stageQcAccess',
   ]);
 }
 
@@ -145,6 +152,7 @@ export function sameProjectStageLifecycleAuthority(
     'gateAccess',
     'scheduleAccess',
     'marketplaceRequestAccess',
+    'stageQcAccess',
   ]);
 }
 
@@ -158,5 +166,20 @@ export function sameProjectMarketplaceRequestAuthority(
     'gateAccess',
     'scheduleAccess',
     'lifecycleAccess',
+    'stageQcAccess',
+  ]);
+}
+
+/** QC can update its finding/evidence projection while every neighboring form
+ * retains the same complete project authority and independent capability. */
+export function sameProjectStageQcAuthority(
+  current: unknown,
+  next: unknown,
+): boolean {
+  return sameProjectAuthority(current, next, [
+    'gateAccess',
+    'scheduleAccess',
+    'lifecycleAccess',
+    'marketplaceRequestAccess',
   ]);
 }

@@ -95,6 +95,7 @@ internal object EditorAccess {
             val kind=row.optString("kind")
             if(kind !in kinds)return false
             val input=row.optJSONObject("input")?:return false
+            if(ProjectStageQcCommands.qc(row) && !ProjectStageQcCommands.marked(row))return false
             if(ProjectStageLifecycleCommands.lifecycle(row) && !ProjectStageLifecycleCommands.marked(row))return false
             if(ProjectMarketplaceRequestCommands.marketplace(row) && !ProjectMarketplaceRequestCommands.marked(row))return false
             if(CutlistLocalDrafts.marked(row))return bundled && CutlistLocalDrafts.valid(row) && cutlistCapability("cutlistCreate")
@@ -133,7 +134,10 @@ internal object EditorAccess {
                 "site" -> if(bundled) {
                     val project=input.optString("projectId")
                     NativeCallUiPolicy.validConnection(project) && projectMember(project) &&
-                        if(ProjectMarketplaceRequestCommands.marked(row)) {
+                        if(ProjectStageQcCommands.marked(row)) {
+                            ProjectStageQcCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
+                                ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
+                        } else if(ProjectMarketplaceRequestCommands.marked(row)) {
                             ProjectMarketplaceRequestCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
                                 ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
                         } else if(ProjectStageLifecycleCommands.marked(row)) {
