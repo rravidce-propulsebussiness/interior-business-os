@@ -1,6 +1,9 @@
 import type { CompanyConstructionStage } from '@business-os/core/company-construction-defaults';
 import type { PhoneRow } from '../phone-editor';
-import { retainedWorkflowSource } from './workflow-source';
+import {
+  currentWorkflowSource,
+  retainedWorkflowSource,
+} from './workflow-source';
 
 /** The full retained input participates in local compare-and-set. Old copies
  * without a revision field cannot accidentally overwrite a newer phone draft. */
@@ -43,4 +46,27 @@ export function saveWorkflowPreparation(
   retained.input = input;
   if (!original) list.push(retained);
   return { revision: workflowDraftRevision(retained), sourceVersion };
+}
+
+/** Stable controller for storage revisions and live permission changes. */
+export function createWorkflowDraftSession(
+  editable: boolean,
+  sources: Record<string, string> | undefined,
+) {
+  const revisions = new Map<string, string>();
+  return {
+    updateAccess(
+      allowed: boolean,
+      versions: Record<string, string> | undefined,
+    ) {
+      editable = allowed;
+      sources = versions;
+    },
+    mayEdit: () => editable,
+    source: (industry: string) => currentWorkflowSource(sources, industry),
+    revision: (industry: string) => revisions.get(industry),
+    retain: (industry: string, revision: string) => {
+      revisions.set(industry, revision);
+    },
+  };
 }
