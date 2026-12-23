@@ -1,7 +1,9 @@
 export function remaining(entry, now) {
   const issued = entry?.verified;
-  const expires = entry?.expires ?? issued + 86400000;
+  const expires =
+    entry?.expires === undefined ? issued + 86400000 : entry.expires;
   if (
+    !Number.isSafeInteger(now) ||
     !Number.isSafeInteger(issued) ||
     !Number.isSafeInteger(expires) ||
     issued <= 0 ||
@@ -12,22 +14,31 @@ export function remaining(entry, now) {
   return Math.max(0, expires - now);
 }
 
-export function watchAccess(current, lock) {
+export function watchAccess(current, lock, options = {}) {
+  const { page = document, host = window, wall = Date.now } = options;
+  const ticks = options.ticks ?? (() => performance.now());
+  // Wall time includes sleep. Monotonic elapsed time bounds clock corrections
+  // while the runtime stays mounted, including across workspace navigation.
+  let previous = ticks();
+  let effective = wall();
   let timer;
   let locked = false;
   function revoke() {
     if (locked) return;
     locked = true;
     clearTimeout(timer);
-    document.removeEventListener('visibilitychange', check);
-    window.removeEventListener('pageshow', check);
-    window.removeEventListener('business-access-revoked', revoke);
+    page.removeEventListener('visibilitychange', check);
+    host.removeEventListener('pageshow', check);
+    host.removeEventListener('business-access-revoked', revoke);
     lock();
   }
   function check() {
     if (locked) return false;
     clearTimeout(timer);
-    const delay = remaining(current(), Date.now());
+    const tick = ticks();
+    effective = Math.max(wall(), effective + (tick - previous));
+    previous = tick;
+    const delay = remaining(current(), Math.floor(effective));
     if (!delay) {
       revoke();
       return false;
@@ -35,9 +46,9 @@ export function watchAccess(current, lock) {
     timer = setTimeout(check, Math.min(60000, delay));
     return true;
   }
-  window.addEventListener('business-access-revoked', revoke);
-  document.addEventListener('visibilitychange', check);
-  window.addEventListener('pageshow', check);
+  host.addEventListener('business-access-revoked', revoke);
+  page.addEventListener('visibilitychange', check);
+  host.addEventListener('pageshow', check);
   return check;
 }
 

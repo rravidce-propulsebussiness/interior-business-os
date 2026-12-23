@@ -495,3 +495,12 @@ API 34 emulator job [158308837520](https://github.com/rravidce-propulsebussiness
 The PDF authorization check uses the encrypted quotation revision inventory. The root quotation ID cannot substitute for an authorized draft or issued revision. Removal or expiry in a complete directory takes precedence over stale shared pages. Older page-shaped directories remain readable. The shared PDF helper's timestamp-only query resolves to the same saved quotation. Agreement, arbitrary query and token URLs remain excluded. This supports reopening previously cached PDFs within the existing size limit. New PDF rendering and annexure assembly still require the server.
 
 The extracted Settings view passed the packaged browser job [158312888829](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51251839489/job/158312888829) after separating the decorative arrow from the link label. Both source checks now include the shared view, with all nine focused Settings cases passing locally.
+
+## Mounted workspace authorization – 23 December 2026
+
+The shared lease watcher uses elapsed monotonic time alongside wall time
+so moving the device clock backwards cannot extend the mounted session.
+An omitted expiry keeps the legacy 24-hour limit. Explicit null expiry
+fails closed. This guard is in memory only and cannot detect clock changes
+across process restarts. It does not delete queued work or renew permissions.
+The lease and offline Node suites passed locally (23 passed, zero skipped).

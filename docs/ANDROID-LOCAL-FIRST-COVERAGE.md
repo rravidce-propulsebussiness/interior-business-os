@@ -1437,3 +1437,11 @@ company changes, extended offline sessions, low-storage/process-death recovery,
 provider-confirmed messaging, native calls/notifications and physical performance.
 No uninstallation or clearing of application data is an acceptable migration or
 recovery step. No signed production APK or deployment is claimed by this audit.
+
+## Mounted workspace authorization – 23 December 2026
+
+At `e7c5e26` all seven PR workflows succeeded before this change. On the
+modified sources, `node --test tests/*.mjs` in apps/android-app ran 23 tests
+(23 passed, zero skipped), including three lease cases and 20 offline cases.
+Simulated checks cover 24 hours, 48 hours, seven days and clock rollback on
+page restoration. No new route, physical-device or release coverage is implied.
