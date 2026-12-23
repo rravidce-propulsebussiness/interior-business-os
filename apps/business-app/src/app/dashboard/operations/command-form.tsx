@@ -333,7 +333,8 @@ export function OperationForm({
     restore: (form) => setValue((current) => ({ ...current, ...form })),
   });
   const localBlocked =
-    creationSaved || (draft.local && (!draft.ready || draft.blocked || pending));
+    creationSaved ||
+    (draft.local && (!draft.ready || draft.blocked || pending));
   const permissionBlocked =
     codec !== null && access?.permissions.submit === false;
   return (

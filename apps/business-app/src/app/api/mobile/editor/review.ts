@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { revalidatePath } from 'next/cache';
 import { saveCrm } from '../../../dashboard/crm/actions';
 import { saveCommercial } from '../../../dashboard/commercial/actions';
 import { saveCatalog } from '../../../dashboard/catalog/actions';
@@ -69,17 +70,23 @@ export async function deliverRecord(
         )
           return invalid;
       }
-      const result = await operationCommand(command.values);
+      // Use the same authenticated company service as the project check.
+      // A second active-organization lookup could target a switched company.
+      const result = await s.operations.command(command.values);
       const id = z.uuid().safeParse(result.id);
-      if (!id.success || result.entity !== definition.entity)
-        return { ok: false, message: result.message || invalid.message };
+      if (!id.success || result.entity !== definition.entity) return invalid;
+      try {
+        revalidatePath('/dashboard', 'layout');
+      } catch {
+        // The exact committed record remains acknowledged.
+      }
       return {
         ok: true,
         id: id.data,
         entity: definition.entity,
         projectId: command.projectId,
         action,
-        message: result.message,
+        message: 'Saved.',
       };
     } catch {
       return invalid;
