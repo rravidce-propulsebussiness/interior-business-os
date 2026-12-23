@@ -76,9 +76,10 @@ internal object EditorRecovery {
             val value=LocalWork.editorSnapshot(c,store(owner,sources[m])).value
             val rows=list(value.optJSONArray("rows"))
             require(rows.size<=250)
+            val retained=CutlistLocalDrafts.protectedKeys(JSONArray(rows))
             while(r<rows.size && result.length()<25) {
                 val row=rows[r++]
-                if(eligible(row) && allowed(c,owner,menu,row))result.put(summary(sources[m],row)
+                if(row.optString("key") !in retained && eligible(row) && allowed(c,owner,menu,row))result.put(summary(sources[m],row)
                     .put("conflict",row.optJSONObject("recovery")?.optBoolean("conflict")==true || !allowed(c,owner,menu,row,true)))
             }
             if(r>=rows.size){m++;r=0}
@@ -94,6 +95,7 @@ internal object EditorRecovery {
         val rows=list(snapshot.value.optJSONArray("rows"))
         require(rows.size<=250)
         val row=rows.single {it.optString("key")==request.getString("key")}
+        require(row.getString("key") !in CutlistLocalDrafts.protectedKeys(JSONArray(rows))) {"This project creation and its panel draft must remain together in their original workspace."}
         require(eligible(row) && fingerprint(row)==request.getString("fingerprint") && allowed(c,owner,menu,row))
         row.optJSONObject("recovery")?.let { hold ->
             val book=ledger(owner,LocalWork.read(c,ledgerKey(owner))).getJSONObject("entries").getJSONObject(hold.getString("handle"))
@@ -126,6 +128,8 @@ internal object EditorRecovery {
         require(sourceRows.size<=250 && targetRows.size<=250 && sourceRows.map {it.getString("key")}.distinct().size==sourceRows.size &&
             targetRows.map {it.getString("key")}.distinct().size==targetRows.size)
         require(sourceRows.any {fingerprint(it)==fingerprint(row)})
+        require(row.getString("key") !in CutlistLocalDrafts.protectedKeys(JSONArray(sourceRows)) &&
+            row.getString("key") !in CutlistLocalDrafts.protectedKeys(JSONArray(targetRows))) {"This project creation and its panel draft must remain together in their original workspace."}
         val same=targetRows.find {it.optString("key")==row.getString("key")}
         if(same!=null)require(!row.has("file") && !same.has("file") && !row.has("claim") && !same.has("claim") &&
             row.optString("state") in setOf("draft","pending") && same.optString("state")==row.optString("state") && intent(same)==intent(row)) {

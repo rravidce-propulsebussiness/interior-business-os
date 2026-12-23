@@ -47,6 +47,7 @@ import {
   type StageFlowStep,
   type StageItemGuide,
 } from '@business-os/core/quotation-stage-requirements';
+import { canPrepareProjectAdvance } from './project-advance-recovery-policy';
 export type { ProjectEntry } from './project-v2-types';
 
 export type SiteRow = Record<string, unknown> & { id: string };
@@ -302,6 +303,7 @@ export type WorkspaceData = {
     manage: boolean;
     finance: boolean;
     contractManage: boolean;
+    prepareAdvance?: boolean;
     payments: boolean;
     purchases: boolean;
     purchaseManage: boolean;
@@ -340,6 +342,8 @@ export type WorkspaceData = {
     percent: number;
     stageCodes: string[];
     autoRequest?: boolean;
+    /** True only for stage links saved in the frozen quotation, not name inference. */
+    immutableBinding?: boolean;
   }[];
   linkableQuotations: LinkableQuotation[];
   quoteMilestoneTimeline?: QuotedTimelineMilestone[];
@@ -384,6 +388,7 @@ export type WorkspaceData = {
     canAuthorizeException: boolean;
     revisionId: string | null;
     clearanceType: string | null;
+    currentScope?: boolean;
     version: number | null;
   } | null;
   preflight: {
@@ -394,6 +399,7 @@ export type WorkspaceData = {
     signedReady: boolean;
   } | null;
   advance: {
+    contractId?: string | null;
     invoiceId: string | null;
     invoiceNumber: string | null;
     invoiceStatus: string | null;
@@ -723,6 +729,7 @@ export async function projectWorkspace(
     manage: has('project.manage', 'projects'),
     finance: has('contract.view', 'billing'),
     contractManage: has('contract.manage', 'billing'),
+    prepareAdvance: canPrepareProjectAdvance(has),
     payments: has('payment.view'),
     purchases: has('purchase.view'),
     purchaseManage: has('purchase.manage'),
@@ -1070,6 +1077,7 @@ export async function projectWorkspace(
             : null,
         received: Number(advanceRaw.received) || 0,
         scheduleActive: advanceRaw.schedule_active === true,
+        contractId: stringValue(advanceRaw.contract_id) || null,
       };
   // An issued quote remains attached to its original sales-prospect project.
   // The converted Won lead supplies the secure, non-destructive association.
@@ -1427,6 +1435,7 @@ export async function projectWorkspace(
     name: row.name,
     percent: row.percent,
     stageCodes: bindings?.[index] ?? inferredLinks?.[index] ?? [],
+    immutableBinding: Boolean(bindings?.[index]?.length),
     // Explicit quote links are requested on certification of all their stages;
     // inferred groups only when one stage's certification covers the group.
     autoRequest: bindings
@@ -1674,6 +1683,7 @@ export async function projectWorkspace(
             advanceWaived: agreement.advance_waived === true,
             canAuthorizeException: agreement.can_authorize_exception === true,
             clearanceType: stringValue(agreement.clearance_type) || null,
+            currentScope: agreement.current_scope === true,
             revisionId:
               contract.data?.find((c) => c.id === agreement.contract_id)
                 ?.revision_id ?? null,
@@ -1912,6 +1922,7 @@ async function assignedProjectWorkspace(id: string): Promise<WorkspaceData> {
       manage: site.canManage,
       finance: false,
       contractManage: false,
+      prepareAdvance: false,
       payments: false,
       purchases: canPurchase,
       purchaseManage: canPurchase,

@@ -5,9 +5,17 @@ This branch is a development build. Keep the published Original and Stable chann
 ## Continuation on 23 December 2026
 
 The inspected baseline is `99b568c500d34ea081258e7e0a7150779f82e80e` on
-PR #748. All seven required workflows passed on that baseline. The changes in
-this section require their own cumulative CI run; earlier green artifacts do
-not verify a later source tree. Production remains blocked by the uncompleted
+PR #748. The first continuation checkpoint,
+`d66c40f70762eca531ae9f1b0ab706c6f5d8c19f`, passed all seven required workflows.
+Its [Foundation run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51342333271)
+passed 2,772 tests in 288 files with isolated PostgreSQL, followed by 42 browser
+passes (93 configured skips) and eight recovery passes. Its
+[Android hybrid run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51342333197)
+passed packaged online/offline scenarios and all six isolated emulator upgrade
+stages. Its [APK run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51342333251)
+passed native JVM checks, assembly, lint and unsigned channel verification.
+Later changes below require their own cumulative CI; earlier green artifacts
+do not verify a later source tree. Production remains blocked by the unfinished
 module and device gates below.
 
 - **Lead classification:** the shared Service category control can queue an
@@ -40,10 +48,58 @@ The baseline local Vitest run passed 2,624 tests in 242 files; 21 integration
 checks in 19 files were skipped without a local PostgreSQL test service. The
 baseline Business App TypeScript check passed. The focused lead command/action
 run passed 41 tests across three files. Native JVM, emulator and packaged browser
-results for these changes must come from cumulative CI: this workspace has no
-Android SDK/device, and the pinned Chromium download is blocked by the network
-service. No handset performance, live provider calls, signed customer upgrade or
+results come from the cumulative CI above: this workspace has no Android
+SDK/device, and the pinned Chromium download is blocked by the network service.
+No handset performance, live provider calls, signed customer upgrade or
 production deployment is claimed.
+
+### Further workflow and recovery fixes
+
+The next continuation retains the same React/Kotlin architecture and canonical
+server writers. Its changes require their own cumulative validation:
+
+- A newly queued cutlist creation is immutable. Later panels and unfinished unit
+  controls belong to a separate encrypted draft bound to that exact original
+  request. The draft is committed before the editor enables its controls. Native
+  admission and ordinary history cleanup preserve both rows; an older client
+  cannot silently drop the child or rearm a sending or uncertain creation.
+  Continuing in the synchronized project is an explicit operation, requiring its
+  actual receipt, current project/version, matching original document, current
+  edit rights and no competing draft. Promotion preserves the same draft and raw
+  controls and does not submit a server mutation. Cross-menu recovery cannot split
+  the paired source; those copies remain retained for review.
+- The project timeline renders the saved quotation execution order, including
+  intermediate quality checks, with original work/check indices. Early QC still
+  requires the matching passed check and an authorized reviewer or owner. Legacy
+  unordered stages retain their final-stage QC gate. Stage-wide material requests
+  with a null activity index no longer appear as requests for work item zero.
+- Authorized project managers can reach the existing legacy stage-payment link
+  control and signed-agreement upload from the shared project workspace. Existing
+  immutable quotation links, contracts, recorded signatures and server financial
+  rules remain authoritative. Rendering these controls creates no payment,
+  agreement or other server record. These UI repairs do not supply missing native
+  adapters for authoritative project actions.
+- A signed agreement whose advance proforma was not created has an explicit retry
+  through the existing writer. It requires current signed scope, the matching
+  contract and quotation revision, the verified owner, project management and all
+  invoice create/manage/issue grants. It retains the quoted percentage and does
+  not create a receipt or mark an advance paid.
+- Media caching, WhatsApp attachment checkpoints and billing range downloads pin
+  the initiating session, owner and menu through responses and queued cache writes.
+  An old response cannot invalidate a newer session's partial download merely
+  because it returned a range error or failed validation. These checks retain
+  the existing encrypted media formats and Sync consent requirements.
+- The ordinary Vitest configuration includes all business-app test files, replacing
+  the filename allow-list that omitted existing module suites. Historical source
+  assertions are updated for the current shared components without removing SQL,
+  authorization, payment, confirmation or isolation checks. Newly exposed workflow
+  defects above receive behavioral or rendered-component regression cases.
+- The Android upgrade rehearsal additionally creates an encrypted draft, forces a
+  failed retirement transaction, then leaves an authenticated legacy backup after
+  a successful retirement. Codes 39 and the hosted recovery code 40 must retain
+  the committed absence and a separate pending draft, and reject the older editor
+  generation. The workflow requires this evidence marker at every verification
+  stage. This remains a synthetic isolated-package rehearsal with a debug signer.
 
 ## Running the validation build
 

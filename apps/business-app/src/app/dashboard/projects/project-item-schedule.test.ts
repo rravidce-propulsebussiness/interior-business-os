@@ -43,19 +43,21 @@ describe('Existing project stage item dates, no second execution system', () => 
     expect(view).toContain('schedule={planFor(stage.id,');
     expect(view).toContain('kind="material"');
     expect(view).toContain('!!plannedMaterials.length');
-    expect(view).toContain('orderedFlow.length === 0');
+    expect(view).toContain('sequence.length > 0');
+    expect(view).toContain('projectStageExecutionFlow({');
     expect(view).toContain('pv2-legacy-material-planning');
     expect(view).toContain('Plan material delivery dates');
-    expect(compact(view)).toContain('kind="material"index={i}title={material}');
+    expect(compact(view)).toContain(
+      'kind="material"index={index}title={material}',
+    );
     expect(view).toContain('Procurement, delivery updates');
     expect(view).toContain('kind="qc"');
     expect(view).toContain("step.kind === 'test'");
-    expect(view).toContain("planFor(stage.id, 'test', check.index)");
+    expect(view).toContain("planFor(stage.id, 'test', index)");
     expect(view).toContain('kind="test"');
     expect(view).toContain("planFor(stage.id, 'qc', index)");
-    expect(view).toContain("planFor(stage.id, 'material', i)");
-    expect(view).toContain("const kind = 'check'");
-    expect(view).toContain('scheduleKind={kind}');
+    expect(view).toContain("planFor(stage.id, 'material', index)");
+    expect(view).toContain('scheduleKind="check"');
     expect(compact(read('./project-stage-checklist-item.tsx'))).toContain(
       'kind={scheduleKind??kind}',
     );

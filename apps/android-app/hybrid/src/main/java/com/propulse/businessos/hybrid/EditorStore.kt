@@ -25,7 +25,7 @@ internal object EditorStore {
             }
             val key="editor:$scope:$menu"
             val generation=EditorRecovery.generation(key)
-            if(request.has("rows") || request.has("contactDraft") || request.has("part") ||
+            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("localCutlistDraft") ||
                 request.has("projectGateCommand") || request.optJSONObject("projectGateDraft")?.optString("action") in setOf("save","submit","startAnother","writeNext") ||
                 request.has("projectScheduleCommand") || request.optJSONObject("projectScheduleDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.has("operationCommand") || request.optJSONObject("operationDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
@@ -36,16 +36,32 @@ internal object EditorStore {
                 require(PhoneSync.enabled(c,scope)) { "Turn on Sync to check the original planning receipt. Saved dates and notes remain on this phone." }
             if(request.has("projectGateCommand"))require(PhoneSync.enabled(c,scope)) {"Turn on Sync to submit or check the original gate entry. Its text remains on this phone."}
             val policy=access()
-            result.put("generation",generation)
-            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("quotationDraft") || request.has("operationDraft") || request.has("projectScheduleDraft") || request.has("projectGateDraft") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
+            result.put("generation",generation).put("localCutlistDrafts",if(ModuleRuntime.enabled(c))1 else 0)
+            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("localCutlistDraft") || request.has("quotationDraft") || request.has("operationDraft") || request.has("projectScheduleDraft") || request.has("projectGateDraft") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
                 EditorLineage.capture(c,scope,setOf(menu))
             val snapshot=LocalWork.editorSnapshot(c,key)
             val stored=snapshot.value
             val prior=stored.optJSONArray("rows")?:JSONArray()
             val version=stored.optLong("version",0)
-            fun rowAllowed(row:JSONObject,p:EditorAccess.Policy)=p.allows(row) &&
+            fun rowAllowed(row:JSONObject,p:EditorAccess.Policy)=p.allows(row) && CutlistLocalDrafts.readable(row,prior) &&
                 (!row.has("recovery") || RecoveryAccess.allowed(c,scope,menu,row))
-            if(request.has("projectGateDraft")) {
+            if(request.has("localCutlistDraft")) {
+                require(ModuleRuntime.enabled(c) && request.keys().asSequence().toSet()==setOf("id","owner","generation","version","localCutlistDraft") &&
+                    request.getLong("version")==version) {"This saved project draft changed. Reopen it before continuing."}
+                val command=request.getJSONObject("localCutlistDraft")
+                val plan=CutlistLocalDrafts.promote(prior,command,access()::allows) {remote,revision,creation->
+                    CutlistLocalDrafts.currentProject(c,scope,menu,remote,revision,creation)
+                }
+                val original=(0 until prior.length()).map {prior.getJSONObject(it)}.single {it.optString("key")==command.getString("key")}
+                val creation=original.getJSONObject("input").getJSONObject("creation")
+                stored.put("version",version+1).put("rows",plan.rows)
+                require(stored.toString().length<=6*1024*1024 && LocalWork.editorTransaction(c,mapOf(key to snapshot.stamp),mapOf(key to stored)) {
+                    val active=access()
+                    active.allows(original) && active.allows(plan.row) && CutlistLocalDrafts.currentProject(c,scope,menu,
+                        command.getString("remote"),command.getLong("version"),creation)
+                }) {"The saved project changed before this draft could be opened. Its original copy is retained."}
+                result.put("version",version+1).put("localCutlistDraft",plan.reply)
+            }else if(request.has("projectGateDraft")) {
                 result.put("projectGateDraft",ProjectGateDrafts.handle(c,scope,menu,page,request.getJSONObject("projectGateDraft")))
             }else if(request.has("projectGateCommand")) {
                 val command=request.getJSONObject("projectGateCommand");val operation=command.getString("key");require(NativeCallUiPolicy.validConnection(operation))
@@ -158,11 +174,15 @@ internal object EditorStore {
                 val historicalContact=stored.optBoolean("contactRecovered")
                 EditorFiles.validate(c,key,rows)
                 QuotationEdits.validateChanges(c,scope,menu,prior,rows)
-                ProjectGateCommands.merge(prior,rows,access()::allows,ModuleRuntime.enabled(c))
+                fun mergeRows()=CutlistLocalDrafts.merge(prior,rows,access()::allows,ModuleRuntime.enabled(c)) {source,receipt->
+                    CutlistLocalDrafts.currentProject(c,scope,menu,receipt.getString("remote"),receipt.getJSONObject("input").getLong("version"),
+                        source.getJSONObject("input"),false)
+                }
+                mergeRows()
                 ContactDrafts.consume(stored,rows,fromContact)
                 // Recheck after attachment validation and immediately before
                 // the transaction. A revoked or newly expired row stays saved.
-                val next=ProjectGateCommands.merge(prior,rows,access()::allows,ModuleRuntime.enabled(c))
+                val next=mergeRows()
                 require(next.toString().length<=6*1024*1024)
                 stored.put("version",version+1).put("rows",next)
                 QuotationEdits.validateChanges(c,scope,menu,prior,rows)

@@ -31,16 +31,18 @@ internal object SavedMedia {
         val version=u.getQueryParameter("version")?.let { ":v$it" }.orEmpty()
         return "media:$scope:$menu:$path$version"
     }
-    fun remember(c:Context,u:Uri,k:String,mime:String,bytes:ByteArray){
-        if(k!=key(c,u) || bytes.size !in 1..MAX)return
+    fun remember(c:Context,u:Uri,k:String,mime:String,bytes:ByteArray,
+                 source:WorkspaceDownload=WorkspaceDownload.capture(c,u.toString()),
+                 store:(String,ByteArray)->Unit={key,value->LocalWork.saveBytes(c,key,value);LocalWork.trimMedia(c)}){
+        fun current()=source.url==u.toString() && source.current(c) && PhoneSync.enabled(c,source.owner) && k==key(c,u)
+        if(!current() || bytes.size !in 1..MAX)return
         if(mime=="application/pdf"){
             if(!WorkspaceDownload.pdfComplete(bytes))return
         }else if(mime !in images)return
         val packed=(mime+"\n").toByteArray()+bytes
         LocalWork.io.execute {
-            if(k==key(c,u))runCatching {
-                LocalWork.saveBytes(c,k,packed)
-                LocalWork.trimMedia(c)
+            if(current())runCatching {
+                store(k,packed)
             }
         }
     }
@@ -67,8 +69,9 @@ internal object SavedMedia {
         if(!pending.add(k))return
         workers.execute {
             try{
+                val source=WorkspaceDownload.capture(c,u.toString())
                 val saved=download(c,u,k,agent,scope)?:return@execute
-                if(PhoneSync.enabled(c,scope) && k==key(c,u))remember(c,u,k,saved.first,saved.second)
+                remember(c,u,k,saved.first,saved.second,source)
             }catch(_:Exception){}finally{pending.remove(k)}
         }
     }

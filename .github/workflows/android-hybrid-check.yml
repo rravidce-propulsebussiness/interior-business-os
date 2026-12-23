@@ -122,4 +122,7 @@ jobs:
             adb shell am instrument -w -r -e expectedCode "$code" -e fixture "$fixture" -e phase "$phase" com.propulse.businessos.validation.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/instrument-$code.log"
             grep -F 'OK (2 tests)' "$RUNNER_TEMP/instrument-$code.log"
             grep -F "business_os_legacy=Checked code $code" "$RUNNER_TEMP/instrument-$code.log"
+            if (( code >= 38 )); then
+              grep -F "business_os_retirement=Retired draft stayed absent and pending draft survived code $code" "$RUNNER_TEMP/instrument-$code.log"
+            fi
           done

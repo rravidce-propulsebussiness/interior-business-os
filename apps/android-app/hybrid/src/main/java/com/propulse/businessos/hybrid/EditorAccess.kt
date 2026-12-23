@@ -95,6 +95,7 @@ internal object EditorAccess {
             val kind=row.optString("kind")
             if(kind !in kinds)return false
             val input=row.optJSONObject("input")?:return false
+            if(CutlistLocalDrafts.marked(row))return bundled && CutlistLocalDrafts.valid(row) && cutlistCapability("cutlistCreate")
             return when(kind) {
                 "quote" -> contact()
                 "sft" -> if(bundled) {

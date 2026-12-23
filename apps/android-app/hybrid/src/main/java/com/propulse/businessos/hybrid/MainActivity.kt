@@ -1913,7 +1913,7 @@ class MainActivity : ComponentActivity() {
                 }
                 check(current())
                 if(mediaKey!=null && saved!=null)runCatching {
-                    SavedMedia.remember(applicationContext,uri,mediaKey,mime,saved)
+                    SavedMedia.remember(applicationContext,uri,mediaKey,mime,saved,source)
                 }
                 }
                 true

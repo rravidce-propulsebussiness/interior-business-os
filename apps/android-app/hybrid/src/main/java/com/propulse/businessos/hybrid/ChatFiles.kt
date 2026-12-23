@@ -11,7 +11,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 internal object ChatFiles {
-    data class Download(val bytes:ByteArray,val type:String,val backed:Boolean,val hash:String)
+    data class Download(val bytes:ByteArray,val type:String,val backed:Boolean,val hash:String,val identity:WorkspaceDownload)
     val worker=Executors.newSingleThreadExecutor()
     private val main=Handler(Looper.getMainLooper())
     private val previews=ChatPreviews()
@@ -85,9 +85,10 @@ internal object ChatFiles {
                     if(!open && meta.has("mime"))return@runCatching null
                     if(!open && c.noBackupFilesDir.usableSpace<256L*1024*1024)return@runCatching null
                     val file=NativeCallApi(c,line).download(owner,id)
-                    require(ChatAccess.allowed(c,owner,line))
+                    require(file.identity.current(c) && PhoneSync.enabled(c,owner) && ChatAccess.allowed(c,owner,line))
                     require(!meta.has("sha256") || meta.getString("sha256")==file.hash)
                     LocalWork.saveBytes(c,"data:$key",file.bytes)
+                    require(file.identity.current(c) && PhoneSync.enabled(c,owner) && ChatAccess.allowed(c,owner,line))
                     meta=JSONObject().put("mime",file.type).put("backed",file.backed).put("sha256",file.hash)
                     LocalWork.save(c,key,meta)
                     LocalWork.forget(c,"partial:$key")

@@ -22,6 +22,7 @@ import { ProjectQuotationLinker } from './project-quotation-linker';
 import { ProjectFlow } from './project-flow-view';
 import { flowRole } from './project-flow';
 import { ProjectRemovalControl } from './project-removal-control';
+import { ProjectAgreementUpload } from './project-agreement-upload';
 import { displayProjectCode, displayReference } from './project-display';
 import { projectTimelineStages } from './project-visible-stages';
 import { ProjectScheduleDraftProvider } from './project-schedule-draft-context';
@@ -379,8 +380,12 @@ function Documents({ d }: { d: WorkspaceData }) {
   const canSeeCommercial = d.permissions.quotation || d.permissions.finance;
   const photos = d.site?.media ?? [],
     agreement = photos.filter((r) => stringValue(r.category) === 'agreement');
-  const signedRecorded = d.agreement?.clearanceType === 'signed_copy_recorded';
-  const ownerQuoteChoice = d.agreement?.clearanceType === 'owner_exception';
+  const signedRecorded =
+    d.agreement?.clearanceType === 'signed_copy_recorded' &&
+    d.agreement.currentScope !== false;
+  const ownerQuoteChoice =
+    d.agreement?.clearanceType === 'owner_exception' &&
+    d.agreement.currentScope !== false;
   const plans = photos.filter((r) =>
     ['plan', 'design'].includes(stringValue(r.category)),
   );
@@ -566,6 +571,7 @@ function Documents({ d }: { d: WorkspaceData }) {
                     is needed.
                   </p>
                 )}
+                <ProjectAgreementUpload data={d} />
                 {agreement.length > 0 && (
                   <div className="pv2-file-list" aria-label="Agreement PDFs">
                     {agreement.map((row) => (

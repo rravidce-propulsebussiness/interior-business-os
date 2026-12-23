@@ -11,6 +11,7 @@ import {
 } from './project-v2-forms';
 import { DesignDecisionForm } from './project-flow-controls';
 import { areRequiredDesignPlansApproved } from './project-design-stage-status';
+import { ProjectAdvanceRecovery } from './project-advance-recovery';
 
 const PLAN_TITLES: Record<string, string> = {
   architectural_plan: 'Architectural floor plan',
@@ -28,7 +29,9 @@ export function ProjectDesignPaymentAndAgreement({
   const agreement = data.agreement;
   const revisionId = agreement?.revisionId ?? data.quotations[0]?.revisionId;
   const hasOwnerAccess = data.site?.canManage === true;
-  const ownerApprovalRecorded = agreement?.clearanceType === 'owner_exception';
+  const ownerApprovalRecorded =
+    agreement?.clearanceType === 'owner_exception' &&
+    agreement.currentScope !== false;
   const activationNeeded =
     ownerApprovalRecorded && agreement?.status === 'pending';
   // An active contract still needs the design advance, unless the owner
@@ -156,6 +159,7 @@ export function ProjectDesignPaymentAndAgreement({
           </a>
         )}
       </div>
+      <ProjectAdvanceRecovery data={data} />
     </section>
   );
 }

@@ -226,6 +226,14 @@ type Store = {
   rows: PhoneRow[];
   version: number;
   generation?: string;
+  localCutlistDrafts?: number;
+  localCutlistDraft?: {
+    promoted?: boolean;
+    remote?: string;
+    version?: number;
+    key?: string;
+    editToken?: string;
+  };
   contactToken?: string;
   contactRecovery?: ContactInspection;
   quotationDraft?: QuotationDraftView & {
@@ -340,7 +348,8 @@ type Exchange = (
     | { projectScheduleDraft: Input }
     | { projectScheduleCommand: Input }
     | { projectGateDraft: Input }
-    | { projectGateCommand: Input },
+    | { projectGateCommand: Input }
+    | { localCutlistDraft: Input; version: number },
 ) => Promise<Store & { data?: string; written?: boolean }>;
 function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
   const account = owner();
@@ -2309,6 +2318,16 @@ export async function storeBoq(input: Input) {
 export async function removeReviewed(key: string) {
   if (running) throw Error('Wait for the current sync to finish.');
   await access((rows) => {
+    if (
+      rows.some(
+        (row) =>
+          localCutlistParent(row) === key ||
+          (row.key === key && localCutlistParent(row)),
+      )
+    )
+      throw Error(
+        'This cutlist remains saved with its original creation. Open its local editor to review it.',
+      );
     const retained = rows.find(
       (row) =>
         row.key === key &&
@@ -2347,10 +2366,18 @@ export async function syncEditors() {
   try {
     if (account) await checkProjectReceipts(account);
     while (account && account === owner() && !phoneOffline()) {
-      const list = await access();
+      const state = await phoneState();
+      const list = state.rows;
       const item = list.find(
         (row) =>
           row.state === 'pending' &&
+          // The native dispatcher owns new cutlist creation. A renderer cannot
+          // attest to its receipt or safely replay its non-idempotent request.
+          !(
+            state.localCutlistDrafts === 1 &&
+            row.kind === 'cutlist' &&
+            typeof row.input.id !== 'string'
+          ) &&
           !deferredGateEntries.has(row.key) &&
           !row.recovery &&
           !(
@@ -2422,7 +2449,13 @@ export async function syncEditors() {
         if (phoneOffline()) {
           await access((rows) => {
             const saved = rows.find((x) => x.key === row.key);
-            if (saved?.state === 'sending') saved.state = 'pending';
+            if (saved?.state === 'sending') {
+              if (row.kind === 'cutlist' && typeof row.input.id !== 'string') {
+                saved.state = 'review';
+                saved.error =
+                  'Creation remains held after Sync was turned off. Check the saved project before continuing.';
+              } else saved.state = 'pending';
+            }
           });
           break;
         }
@@ -2505,7 +2538,10 @@ export async function syncEditors() {
             id: remote,
             version: result.version ?? Number(row.input.version ?? 0) + 1,
           };
-        const done = rows.filter((r) => r.state === 'done');
+        const parents = new Set(rows.map(localCutlistParent).filter(Boolean));
+        const done = rows.filter(
+          (r) => r.state === 'done' && !parents.has(r.key),
+        );
         for (const expired of done.slice(0, -10))
           rows.splice(rows.indexOf(expired), 1);
       });
@@ -2717,6 +2753,78 @@ export async function submitDraft(key: string) {
 export function cutlistWriter() {
   return phoneDraftWriter();
 }
+
+export function localCutlistParent(row: PhoneRow): string | null {
+  const parent = row.input.localCutlistParent;
+  return row.kind === 'cutlist' && typeof parent === 'string' ? parent : null;
+}
+const localCutlistUnavailable =
+  'Update the Android app before editing this new phone cutlist. Its saved creation is retained.';
+function requireLocalCutlists(store: Store) {
+  if (store.localCutlistDrafts !== 1 || !store.generation)
+    throw Error(localCutlistUnavailable);
+}
+export function readLocalCutlists() {
+  return transact(async (send) => {
+    const store = await send();
+    requireLocalCutlists(store);
+    return store.rows;
+  });
+}
+export function localCutlistWriter() {
+  const account = owner();
+  return (update: (rows: PhoneRow[]) => void) => {
+    if (!account || owner() !== account || !hasPhone())
+      throw Error(unavailable);
+    return transact(async (send) => {
+      const store = await send();
+      requireLocalCutlists(store);
+      update(store.rows);
+      await send({ version: store.version, rows: store.rows });
+      window.dispatchEvent(new Event('phone-editor-updated'));
+      return store.rows;
+    });
+  };
+}
+export function promoteLocalCutlist(input: {
+  key: string;
+  parent: string;
+  editToken: string;
+  remote: string;
+  version: number;
+}) {
+  return transact(async (send) => {
+    const store = await send();
+    requireLocalCutlists(store);
+    const result = await send({
+      version: store.version,
+      localCutlistDraft: { action: 'promote', ...input },
+    });
+    const moved = result.localCutlistDraft;
+    if (
+      moved?.promoted !== true ||
+      moved.key !== input.key ||
+      moved.remote !== input.remote ||
+      moved.version !== input.version ||
+      typeof moved.editToken !== 'string' ||
+      !gateUuid.test(moved.editToken) ||
+      moved.editToken === input.editToken
+    )
+      throw Error(
+        'Cutlist handoff unconfirmed. Reopen the phone copy before continuing.',
+      );
+    window.dispatchEvent(new Event('phone-editor-updated'));
+    return { remote: moved.remote };
+  });
+}
+export function localCutlistPromoter() {
+  const account = owner();
+  return (input: Parameters<typeof promoteLocalCutlist>[0]) => {
+    if (!account || owner() !== account || !hasPhone())
+      throw Error(unavailable);
+    return promoteLocalCutlist(input);
+  };
+}
 export function phoneDraftWriter() {
   const account = owner();
   return (update: (rows: PhoneRow[]) => void) => {
@@ -2732,6 +2840,16 @@ export async function storeCutlist(
 ) {
   await access((rows) => {
     const old = rows.find((x) => x.key === key);
+    if (
+      rows.some(
+        (row) =>
+          localCutlistParent(row) === key ||
+          (row.key === key && localCutlistParent(row)),
+      )
+    )
+      throw Error(
+        'Open this cutlist’s local editor. The original creation and later draft must stay separate.',
+      );
     if (old) {
       writable(old);
       if (old.kind !== 'cutlist') throw Error('Document conflict.');

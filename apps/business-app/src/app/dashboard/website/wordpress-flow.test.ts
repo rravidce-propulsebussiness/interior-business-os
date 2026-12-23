@@ -10,14 +10,16 @@ const source = (path: string) =>
 describe('website templates and click-to-edit workflow', () => {
   it('uses a gallery rather than compiling the full website for landing', () => {
     const route = source('./page.tsx');
-    const gallery = source('./website-gallery.tsx');
-    expect(route).toContain('<WebsiteGallery');
+    const gallery = source('./website-premium.tsx');
+    expect(route).toContain('<WebsitePremium');
     expect(route).not.toContain('website_metrics_read');
     expect(route).not.toContain('previewWebsite(');
-    expect(gallery).toContain('YOUR DEFAULT WEBSITE');
-    expect(gallery).toContain('Default template');
-    expect(gallery).toContain('Edit website');
-    expect(gallery).toContain('starter:construction');
+    expect(gallery).toContain('Your Websites');
+    expect(gallery).toContain('Create New Website');
+    expect(gallery).toContain('visibleTemplates.map');
+    expect(gallery).toContain('starter:premium-construction');
+    expect(gallery).toContain('createWebsite(');
+    expect(gallery).not.toContain('compileWebsite(');
   });
 
   it('keeps a real layout editor and file conversion separate from published data', () => {
@@ -25,11 +27,11 @@ describe('website templates and click-to-edit workflow', () => {
     const convert = source('./convert-code-action.ts');
     expect(visual).toContain('Convert to code copy');
     expect(visual).toContain('Files');
-    expect(convert).toContain("visibility:'draft' as const");
+    expect(convert).toMatch(/visibility:\s*'draft' as const/);
     expect(convert).toContain('...site.document.pages');
     expect(convert).toContain("s.website.save(id, version, 'code'");
     expect(convert).toContain("s.website.save(id, nextVersion, 'pages'");
-    expect(convert).toContain('original visual page');
+    expect(convert).toContain('Original visual page is unchanged.');
   });
 
   it('offers click-to-edit only in the sandboxed editor preview', () => {

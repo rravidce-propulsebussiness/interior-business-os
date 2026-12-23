@@ -44,7 +44,9 @@ internal object AttachmentTransfer {
         var checkpoint=start
         fun persist() {
             if(out.size()<=checkpoint || out.size()>=total || !current())return
-            save(out.snapshot(hash))
+            val partial=out.snapshot(hash)
+            if(!current())return
+            save(partial)
             checkpoint=out.size()
         }
         val thresholds=intArrayOf(MIB,4*MIB,8*MIB,12*MIB)
@@ -74,9 +76,10 @@ internal object AttachmentTransfer {
         val bytes=out.completed()
         require(bytes.isNotEmpty() && current())
         if(LocalWork.digest(bytes)!=hash) {
-            discard()
+            if(current())discard()
             error("Attachment verification failed")
         }
+        require(current())
         return bytes
     }
 }

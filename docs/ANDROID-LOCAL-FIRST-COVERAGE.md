@@ -1,16 +1,17 @@
 # Android local-first coverage and release evidence
 
 Review date: 23 December 2026. The inspected remote baseline is PR #748 at
-`99b568c500d34ea081258e7e0a7150779f82e80e`. All seven required workflows
-passed on that commit, including native JVM/build/lint, packaged online/offline
-scenarios, isolated emulator upgrades, PostgreSQL/RLS and application checks.
-Foundation reported 261 test files and 2,645 tests, followed by 42 browser passes
-with 93 configured skips and eight recovery passes. Configured skips are not
-executed coverage. These results supersede the older checkpoint summaries below.
+`99b568c500d34ea081258e7e0a7150779f82e80e`. The first continuation checkpoint
+`d66c40f70762eca531ae9f1b0ab706c6f5d8c19f` passed all seven required workflows,
+including native JVM/build/lint, packaged online/offline scenarios, isolated
+emulator upgrades, PostgreSQL/RLS and application checks. Foundation reported
+288 test files and 2,772 tests, followed by 42 browser passes with 93 configured
+skips and eight recovery passes. Configured skips are not executed coverage.
+These results supersede the older checkpoint summaries below.
 
 The new continuation changes are described in
 [ANDROID-LOCAL-FIRST.md](ANDROID-LOCAL-FIRST.md#continuation-on-23-december-2026).
-They require a separate cumulative CI result. The branch remains a development
+Further changes require a separate cumulative CI result. The branch remains a development
 candidate. Debug/unsigned artifacts and isolated validation-package upgrades do
 not prove a production-signed customer upgrade or physical-device readiness.
 

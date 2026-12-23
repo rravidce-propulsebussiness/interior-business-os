@@ -4,37 +4,38 @@ const read = (file: string) =>
   readFileSync(new URL(file, import.meta.url), 'utf8');
 
 describe('One work item owns its progress and material workflow', () => {
-  const screen = read('./project-workspace-view.tsx');
-  const activity = read('./project-stage-checklist-item.tsx');
+  const screen = read('./project-milestone-timeline.tsx');
+  const activity = read('./project-work-item-card.tsx');
+  const request = read('./project-material-request-sheet.tsx');
   const forms = read('./project-v2-forms.tsx');
   const actions = read('./[id]/site/stage-checklist-actions.ts');
-  it('places order and delivery actions alongside a real work item without duplicating them', () => {
+  it('keeps material requests attached to their real work item and existing procurement records', () => {
     expect(screen).toContain(
-      'const workMaterials=stageMaterials.filter(m=>stringValue(m.activity_index)===String(i))',
+      'materialStage.get(material.id) === item.stage.id',
     );
-    expect(screen).toContain('activityIndex={i}');
-    expect(screen).toContain('materialPanel={materialPanel}');
-    expect(screen).toContain('<StageMaterialRows d={d} rows={workMaterials}/>');
-    expect(screen).toContain('Earlier stage material requests');
-    expect(screen).not.toContain('Materials to plan & request (');
-    expect(screen).not.toContain('pv2-command-stage-actions');
-    expect(activity).toContain('Materials & orders');
-    expect(activity).toContain('setMaterialsOpen(open=>!open)');
-    expect(activity).toContain('hidden={!materialsOpen}');
-    expect(activity).toContain('target.open=true');
-    expect(activity).toContain('individual.open=true');
-    expect(screen).toContain('Materials required for this work');
     expect(screen).toContain(
-      'suggestedActivityMaterials(work,suggestedMaterials)',
+      'stringValue(material.activity_index) === String(item.index)',
     );
+    expect(screen).toContain('<WorkItemCard');
+    expect(activity).toContain('<MaterialRequestSheet');
+    expect(activity).toContain('stageId={item.stageId}');
+    expect(activity).toContain('index={item.index}');
+    expect(activity).toContain('canRequest');
+    expect(activity).toContain('item.openMaterials');
+    expect(request).toContain(
+      'requestWorkItemMaterials({ projectId, stageId, index }, form)',
+    );
+    expect(request).not.toContain('createPurchaseOrder');
+    expect(request).not.toContain('recordPayment');
   });
   it('keeps one canonical inspection checklist and one QC review for each stage', () => {
-    expect(screen).toContain('Site checks & company QC');
-    expect(screen).toContain('pv2-stage-checks-');
-    expect(screen).toContain('<BulkStageChecks');
+    expect(screen).toContain('<StageChecklistItem');
+    expect(screen).toContain('kind="check"');
+    expect(screen).toContain('index={index}');
     expect(screen).toContain('<StageOnsiteQcReview');
-    expect(activity).toContain('checksHref');
-    expect(screen).toContain('Evidence & reports to collect');
+    expect(screen).toContain('topicIndices={indices}');
+    expect(screen).toContain('stageStatus={stageStatus}');
+    expect(screen).not.toContain('<BulkStageChecks');
   });
   it('does not create orders when requesting project materials', () => {
     expect(forms).toContain('Request materials for');
@@ -60,7 +61,7 @@ describe('One work item owns its progress and material workflow', () => {
 });
 
 describe('Quotation-defined ordered site execution reuses existing records', () => {
-  const screen = read('./project-workspace-view.tsx');
+  const screen = read('./project-milestone-timeline.tsx');
   const quotationEditor = read('../quotations/stage-execution-flow-editor.tsx');
   const qc = read('./project-onsite-qc-review.tsx');
   const importer = read(
@@ -74,18 +75,15 @@ describe('Quotation-defined ordered site execution reuses existing records', () 
   );
 
   it('renders work, test, check, and QC in quote order, with one canonical work item and site check', () => {
-    expect(quotationEditor).toContain("kind==='qc'");
-    expect(quotationEditor).toContain("kind==='work'");
-    expect(quotationEditor).toContain('Use an existing selected item');
-    expect(quotationEditor).toContain('Move selected item here');
-    expect(screen).toContain('orderedFlow.map((step,position)=>');
-    expect(screen).toContain('renderWorkItem(work,step.index)');
-    expect(screen).toContain('renderCheckItem(title,step.index)');
-    expect(screen).toContain('topicIndices={[step.index]} earlyQc');
-    expect(screen).toContain(
-      'orderedFlow.length===0&&<details className="pv2-single-checks"',
-    );
-    expect(screen).toContain('checksHref');
+    expect(quotationEditor).toMatch(/kind\s*===\s*'qc'/);
+    expect(quotationEditor).toMatch(/kind\s*===\s*'work'/);
+    expect(quotationEditor).toContain('Use selected item or create new');
+    expect(quotationEditor).toContain('Move item here');
+    expect(screen).toContain('projectStageExecutionFlow({');
+    expect(screen).toContain('sequence.map((step) =>');
+    expect(screen).toContain('renderCheck(step.index)');
+    expect(screen).toContain('renderQc([step.index], step.earlyQc)');
+    expect(screen).toContain('earlyQc={earlyQc}');
     expect(qc).toContain('topicIndices');
     expect(qc).toContain('stageStatus');
   });
@@ -111,29 +109,36 @@ describe('Quotation-defined ordered site execution reuses existing records', () 
 describe('quotation work sequence exposes real payment, edit and delete controls', () => {
   const editor = read('../quotations/stage-execution-flow-editor.tsx');
   const schedule = read('../quotations/payment-schedule-editor.tsx');
-  const handoff = read('./project-workspace-view.tsx');
+  const program = read('../quotations/construction-program-editor.tsx');
+  const handoff = read('./project-milestone-timeline.tsx');
   const migration = read(
     '../../../../../../packages/database/supabase/migrations/20261023133000_payment_stage_flow_references.sql',
   );
   it('links existing agreed milestone and never records a receipt from a sequence step', () => {
     expect(editor).toContain('<option value="payment">Payment</option>');
     expect(editor).toContain('Linked payment milestone');
-    expect(editor).toContain('payments.find(row=>row.index===step.index)');
+    expect(editor).toMatch(
+      /payments\.find\(\(row\)\s*=>\s*row\.index\s*===\s*step\.index\)/,
+    );
     expect(editor).not.toContain('recordPayment(');
-    expect(schedule).toContain('payment.stageCodes.includes(code)');
-    expect(schedule).toContain('remapStageFlowPayments');
-    expect(handoff).toContain("step.kind==='payment'");
+    expect(schedule).toContain('<ConstructionProgramEditor');
+    expect(program).toContain('stageCodes: paymentStageCodes(');
+    expect(program).toContain('paymentAllocations(');
+    expect(handoff).toContain('return renderPayment(step.index)');
     expect(handoff).toContain('View payment status in Finance');
     expect(migration).toContain("''payment'' then true");
   });
   it('supports in-place label edits and protected deletes without deleting finance rows', () => {
     expect(editor).toContain('✎ Edit');
     expect(editor).toContain('Save changes');
-    expect(editor).toContain('deleteStageExecutionStep(value,position,code)');
+    expect(editor).toMatch(
+      /deleteStageExecutionStep\(value,\s*position,\s*code\)/,
+    );
     expect(editor).toContain('Mandatory structural check');
     expect(editor).toContain(
       'The quotation payment schedule will stay unchanged.',
     );
-    expect(schedule).toContain('removeMilestone(index)');
+    expect(schedule).toContain('aria-label="Remove milestone"');
+    expect(schedule).toContain('all.filter((_, i) => i !== index)');
   });
 });

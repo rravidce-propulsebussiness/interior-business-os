@@ -99,7 +99,78 @@ class DeviceStorageTest {
         if(phase=="recovery")assertFalse(ModuleRuntime.enabled(context))
         else assertTrue(ModuleRuntime.enabled(context))
         verifyConversationUpgrade(token,phase=="seed" || phase=="self")
+        verifyRetiredDraftUpgrade(token,phase)
         verifyBillUpgrade(token,phase)
+    }
+
+    // A committed retirement must remain retired even when an interrupted
+    // filesystem cleanup leaves an authenticated older AtomicFile backup.
+    // Keep this fixture separate from active editor jobs and customer data.
+    private fun verifyRetiredDraftUpgrade(token:String,phase:String) {
+        val root=File(context.noBackupFilesDir,"retirement-${UUID.fromString(token)}")
+        val seed=phase=="seed" || phase=="self"
+        if(seed)check(root.mkdirs())
+        val path=File(root,"retirement.sqlite")
+        val legacy=AtomicFile(File(root,"retired-v1"))
+        val kept=AtomicFile(File(root,"pending-v1"))
+        val owner="$token:11111111-1111-4111-8111-111111111111"
+        val id="editor:$owner:retired"
+        val pending="editor:$owner:pending"
+        val old=JSONObject().put("rows",JSONArray().put(JSONObject()
+            .put("key",token).put("kind","crm").put("state","draft")))
+        val retained=JSONObject().put("rows",JSONArray().put(JSONObject()
+            .put("key",token).put("kind","crm").put("state","pending")))
+        val before=File(root,"before-stamp")
+        val retired=File(root,"retired-stamp")
+        val backup=File(legacy.baseFile.path+".bak")
+        if(seed) {
+            WorkspaceDb(context,path).use { db ->
+                db.saveJson(id,legacy,old,::seal)
+                db.saveJson(pending,kept,retained,::seal)
+                before.writeText(db.editorSnapshot(id,legacy,::open).stamp)
+                assertEquals("draft",db.readJson(id,legacy,0,10,::open)
+                    .getJSONArray("rows").getJSONObject(0).getString("state"))
+            }
+            if(phase=="seed")return
+        }
+        val installed=androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName,0))
+        if(phase=="self" || installed==38L) {
+            val stale=seal(id,old.toString().toByteArray())
+            backup.writeBytes(stale)
+            WorkspaceDb(context,path).use { db ->
+                val key=LocalWork.digest(id)
+                db.writableDatabase.execSQL("""CREATE TRIGGER reject_retirement BEFORE INSERT ON documents
+                    WHEN NEW.token='$key' AND NEW.part=-1 BEGIN SELECT RAISE(ABORT,'synthetic write failure'); END""")
+                assertTrue(runCatching { db.forget(id,legacy) }.exceptionOrNull() is android.database.sqlite.SQLiteException)
+                assertArrayEquals(stale,backup.readBytes())
+                assertEquals(before.readText(),db.editorSnapshot(id,legacy,::open).stamp)
+                db.writableDatabase.execSQL("DROP TRIGGER reject_retirement")
+                db.forget(id,legacy)
+                assertFalse(LocalWork.hasFile(legacy))
+                retired.writeText(db.editorSnapshot(id,legacy,::open).stamp)
+                assertNotEquals(before.readText(),retired.readText())
+            }
+            // Simulate process death after the database commit and before
+            // filesystem cleanup. Later APKs must not import this backup.
+            backup.writeBytes(stale)
+        }
+        assertTrue(backup.isFile)
+        WorkspaceDb(context,path).use { db ->
+            val forbidden:(String,ByteArray)->ByteArray={ _,_ -> error("Retired draft was decrypted") }
+            assertNull(db.read(id,legacy){error("Retired draft was decrypted")})
+            assertEquals(0,db.readJson(id,legacy,0,10,forbidden).length())
+            assertEquals(retired.readText(),db.editorSnapshot(id,legacy,forbidden).stamp)
+            assertFalse(db.editorTransaction(mapOf(id to before.readText()),mapOf(id to old),
+                {legacy},{true},::seal))
+            assertEquals(retired.readText(),db.editorSnapshot(id,legacy,forbidden).stamp)
+            val active=db.readJson(pending,kept,0,10,::open).getJSONArray("rows").getJSONObject(0)
+            assertEquals(token,active.getString("key"))
+            assertEquals("pending",active.getString("state"))
+        }
+        assertTrue(backup.isFile)
+        InstrumentationRegistry.getInstrumentation().sendStatus(2,android.os.Bundle().apply {
+            putString("business_os_retirement","Retired draft stayed absent and pending draft survived code $installed")
+        })
     }
 
     // These are synthetic historical formats, never production package identities.

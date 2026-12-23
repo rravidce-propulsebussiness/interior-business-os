@@ -67,6 +67,12 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         val url=Uri.parse("$origin/api/mobile/attachment").buildUpon()
             .appendQueryParameter("connectionId",connectionId).appendQueryParameter("messageId",id)
         PhoneSync.requireEnabled(app)
+        val identity=WorkspaceDownload.capture(app,url.toString())
+        val cookies=CookieManager.getInstance()
+        val session=cookies.getCookie(endpoint)?:throw Failure(401,"Sign in")
+        fun current()=scope==identity.owner && identity.current(app) && cookies.getCookie(endpoint)==session &&
+            PhoneSync.enabled(app,scope) && ChatAccess.allowed(app,scope,connectionId)
+        require(current())
         val key="partial:"+ChatFiles.key(scope,connectionId,id)
         val prefix=LocalWork.bytes(app,key)
         val prior=AttachmentTransfer.validator(prefix)
@@ -81,11 +87,12 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
                 http.setRequestProperty("Range","bytes=$offset-")
                 http.setRequestProperty("If-Range","\"$prior\"")
             }
-            fun current()=PhoneSync.enabled(app,scope) && ChatAccess.allowed(app,scope,connectionId)
             require(current())
-            http.setRequestProperty("Cookie",CookieManager.getInstance().getCookie(endpoint)?:throw Failure(401,"Sign in"))
+            http.setRequestProperty("Cookie",session)
             http.setRequestProperty("X-Workspace-Scope",scope)
+            require(current())
             val status=http.responseCode
+            require(current())
             if(status==416) LocalWork.forget(app,key)
             if(status!=200 && status!=206)throw Failure(status,"File unavailable")
             val type=http.contentType?.substringBefore(';')?:"application/octet-stream"
@@ -96,9 +103,10 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
                     hash,prefix,::current,{ partial ->
                         if(app.noBackupFilesDir.usableSpace>64L*1024*1024 && current())
                             LocalWork.saveBytes(app,key,partial)
-                    },{LocalWork.forget(app,key)})
+                    },{if(current())LocalWork.forget(app,key)})
             }
-            return ChatFiles.Download(bytes,type,http.getHeaderField("X-Cloud-Copy")=="yes",requireNotNull(hash))
+            require(current())
+            return ChatFiles.Download(bytes,type,http.getHeaderField("X-Cloud-Copy")=="yes",requireNotNull(hash),identity)
         }finally{http.disconnect()}
     }
 

@@ -18,6 +18,7 @@ import {
   readAttachment,
   phoneOffline,
   removeReviewed,
+  localCutlistParent,
   isQuotationCommand,
   isOperationDraftAction,
   isProjectSchedule,
@@ -257,6 +258,17 @@ export function PhoneSync({
                   · Open cutlist
                 </a>
               )}
+              {localCutlistParent(row) && (
+                <a
+                  href={
+                    '/dashboard/execution/cutlist/new#local-' +
+                    localCutlistParent(row)
+                  }
+                >
+                  {' '}
+                  · Resume new project draft
+                </a>
+              )}
               {[
                 'site',
                 'project',
@@ -391,7 +403,10 @@ export function PhoneSync({
                     </pre>
                     {!row.recovery &&
                       !isQuotationCommand(row.kind) &&
-                      row.kind !== 'operation' && (
+                      row.kind !== 'operation' &&
+                      !items.some(
+                        (item) => localCutlistParent(item) === row.key,
+                      ) && (
                         <button
                           type="button"
                           onClick={() => {

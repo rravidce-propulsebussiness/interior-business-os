@@ -79,21 +79,33 @@ describe('Project weighted work completion', () => {
 describe('Permanent project deletion safeguards', () => {
   const file = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
   const action = file('./project-removal-actions.ts');
-  const button = file('./project-removal-button.tsx');
-  const page = file('./page.tsx');
+  const button = file('./project-removal-control.tsx');
+  const workspace = file('./project-workspace-view.tsx');
   const sql = file(
     '../../../../../../packages/database/supabase/migrations/20261017001000_project_permanent_delete.sql',
   );
 
   it('does not archive or soft delete when permanently deleting', () => {
-    expect(action).toContain("rpc('project_remove_from_workspace'");
+    expect(action).toMatch(/rpc\(\s*'project_remove_from_workspace'/);
     expect(action).not.toContain("status: 'inactive'");
     expect(action).not.toContain('setProjectArchived');
-    expect(button).toContain('Delete Project');
-    expect(button).toContain("confirmation!=='DELETE'");
-    expect(button).toContain('Delete Project');
-    expect(page).toContain("has('organization.manage')");
-    expect(page).toContain('version={project.version}');
+    expect(button).toContain('Permanently remove project');
+    expect(button).toContain(
+      "typedConfirmation.trim() !== 'DELETE' || pending",
+    );
+    expect(button).toContain(
+      "disabled={pending || typedConfirmation.trim() !== 'DELETE'}",
+    );
+    expect(action).toContain(
+      "commercialServices('project.manage', 'projects')",
+    );
+    expect(action).toContain("permission: 'organization.manage'");
+    expect(action).toContain("confirmation !== 'DELETE'");
+    expect(action).toContain('p_version: version');
+    expect(workspace).toContain('<ProjectRemovalControl');
+    expect(workspace).toContain(
+      'version={Number(data.projectRaw.version) || 1}',
+    );
   });
 
   it('checks every project FK and blocks financial records and quotations', () => {
@@ -124,8 +136,8 @@ describe('Remove project only, keep quotation history', () => {
     '../../../../../../packages/database/supabase/migrations/20261017001200_project_remove_keep_quotations.sql',
   );
   const action = file('./project-removal-actions.ts');
-  const button = file('./project-removal-button.tsx');
-  const projects = file('./page.tsx');
+  const button = file('./project-removal-control.tsx');
+  const projects = file('./workspace-data.ts');
 
   it('removes a project from the workspace without deleting linked quotations', () => {
     expect(sql).toContain('v_quote_count=0');
@@ -155,21 +167,25 @@ describe('Remove project only, keep quotation history', () => {
     expect(sql).toContain('FROM pg_catalog.pg_class t');
     expect(sql).toContain('IF v_has_children THEN');
     expect(sql).toContain("RETURN 'removed_quotes_preserved'");
-    expect(action).toContain("data==='permanently_deleted'");
+    expect(action).toMatch(/data\s*===\s*'permanently_deleted'/);
     expect(action).toContain(
       'Project removed from Projects. Linked quotation history was preserved.',
     );
-    expect(button).toContain('will remain unchanged');
-    expect(button).toContain('Invoices, contracts or site work');
+    expect(button).toMatch(
+      /Linked quotation history is preserved when\s+possible/,
+    );
+    expect(button).toMatch(
+      /Project work, site evidence, QC, curing and other protected\s+records can prevent removal/,
+    );
   });
 });
 describe('Removed quotation reference does not resurrect a delivery project', () => {
   const file = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
   const migration = file(
-    '../../../../../../packages/database/supabase/migrations/20261017001300_keep_removed_projects_out_of_crm.sql',
+    '../../../../../../packages/database/supabase/migrations/20261017001400_keep_removed_projects_out_of_crm.sql',
   );
-  const leadPage = file('../crm/leads/page.tsx');
-  const leadDetail = file('../crm/leads/[id]/page.tsx');
+  const leadPage = file('../crm/leads/workspace-data.ts');
+  const leadDetail = file('../crm/leads/lead-detail-data.ts');
   const leadAction = file('../crm/leads/lead-project-actions.ts');
 
   it('marks a hidden quotation-only reference and excludes it from CRM project reuse', () => {
@@ -185,9 +201,12 @@ describe('Removed quotation reference does not resurrect a delivery project', ()
   });
 
   it('shows Create Project rather than Open Project for a removed quote project', () => {
-    expect(leadPage).toContain("eq('removed_from_workspace',false)");
-    expect(leadDetail).toContain("eq('removed_from_workspace',false)");
-    expect(leadAction).toContain("eq('removed_from_workspace',false)");
+    expect(leadPage).toContain("eq('removed_from_workspace', false)");
+    expect(leadDetail).toContain("eq('removed_from_workspace', false)");
+    // Reuse is selected transactionally by crm_convert, whose migration above
+    // rejects hidden quotation-only project references.
+    expect(leadAction).toContain('await convertLead({');
+    expect(leadAction).toContain('project_id: null');
     expect(leadAction).toContain('project_name: projectName');
   });
 });

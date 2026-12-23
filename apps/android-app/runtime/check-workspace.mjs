@@ -15,6 +15,7 @@ import { checkMilestoneWorkspace } from './check-milestone-workspace.mjs';
 import { checkSiteNoteWorkspace } from './check-site-note-workspace.mjs';
 import { checkTaskProgressWorkspace } from './check-task-progress-workspace.mjs';
 import { checkCutlistSettings } from './check-cutlist-settings.mjs';
+import { checkCutlistLocal } from './check-cutlist-local.mjs';
 const dir = new URL(
   '../hybrid/build/generated/runtime/studio/',
   import.meta.url,
@@ -1486,6 +1487,7 @@ try {
               const data = JSON.stringify({
                 ok: true,
                 generation: 'fixture',
+                localCutlistDrafts: 1,
                 version: 1,
                 id: request.id,
                 rows,
@@ -1877,6 +1879,13 @@ try {
     });
     await checkPhoneRecovery({ context, offline, dir, entries: data });
     await checkCutlistSettings({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+      defaults: DEFAULT_CUTLIST_OPTIONS,
+    });
+    await checkCutlistLocal({
       context,
       offline,
       dir,

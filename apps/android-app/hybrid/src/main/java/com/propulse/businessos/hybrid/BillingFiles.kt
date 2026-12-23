@@ -59,6 +59,7 @@ internal class BillingFiles(private val activity:ComponentActivity,private val s
                         require(destination==null && PhoneSync.enabled(app))
                         val file=fetch(ticket,doc)
                         authorized(ticket)
+                        require(ticket.identity.current(app) && PhoneSync.enabled(app,ticket.identity.owner))
                         LocalWork.saveBytes(app,ticket.key,(file.mime+"\n").toByteArray()+file.bytes)
                         LocalWork.forget(app,ticket.key+":partial")
                         LocalWork.trimMedia(app)
@@ -94,13 +95,17 @@ internal class BillingFiles(private val activity:ComponentActivity,private val s
     }
     private fun fetch(ticket:Ticket,doc:JSONObject):FileBody {
         val address=ticket.identity.url+"/"+requireNotNull(suffix(doc))
+        val cookies=CookieManager.getInstance()
+        val session=requireNotNull(cookies.getCookie(address))
+        fun current()=PhoneSync.enabled(app,ticket.identity.owner) && ticket.identity.current(app) && cookies.getCookie(address)==session
+        require(current())
         val connection=URL(address).openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects=false
             connection.useCaches=false
             connection.connectTimeout=15000
             connection.readTimeout=30000
-            connection.setRequestProperty("Cookie",requireNotNull(CookieManager.getInstance().getCookie(address)))
+            connection.setRequestProperty("Cookie",session)
             connection.setRequestProperty("Accept-Encoding","identity")
             connection.setRequestProperty("X-Workspace-Scope",ticket.identity.owner)
             connection.setRequestProperty("X-Billing-Version",doc.optString("version"))
@@ -110,7 +115,9 @@ internal class BillingFiles(private val activity:ComponentActivity,private val s
                 connection.setRequestProperty("Range","bytes=${requireNotNull(prefix).size-64}-")
                 connection.setRequestProperty("If-Range","\"$prior\"")
             }
+            require(current())
             val status=connection.responseCode
+            require(current())
             if(status==416)LocalWork.forget(app,part)
             require(status==200 || status==206)
             val mime=connection.contentType.orEmpty().substringBefore(';').trim().lowercase()
@@ -120,18 +127,19 @@ internal class BillingFiles(private val activity:ComponentActivity,private val s
                     BillingTransfer.read(input,status,connection.getHeaderField("Content-Range"),
                         requireNotNull(connection.getHeaderField("X-Billing-SHA256")),
                         connection.getHeaderFieldInt("X-Billing-Length",-1),connection.contentLengthLong,prefix,
-                        { PhoneSync.enabled(app) && ticket.identity==WorkspaceDownload.capture(app,ticket.identity.url) }) { packed ->
-                            if(app.noBackupFilesDir.usableSpace>64L*1024*1024)runCatching {
+                        ::current) { packed ->
+                            if(current() && app.noBackupFilesDir.usableSpace>64L*1024*1024)runCatching {
                                 LocalWork.saveBytes(app,part,packed)
                                 LocalWork.trimMedia(app)
                             }
                         }
                 }
             } catch(e:IllegalArgumentException) {
-                LocalWork.forget(app,part)
+                if(current())LocalWork.forget(app,part)
                 throw e
             }
             if(mime=="application/pdf")require(WorkspaceDownload.pdfComplete(bytes))
+            require(current())
             return FileBody(mime,bytes)
         }finally{connection.disconnect()}
     }

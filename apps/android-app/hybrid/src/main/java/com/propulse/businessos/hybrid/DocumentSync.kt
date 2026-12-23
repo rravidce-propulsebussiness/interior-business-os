@@ -17,6 +17,7 @@ internal object DocumentSync {
     private val automatic=setOf("gate_add","upload","survey","schedule","curing","plan","drawing","materials")
     fun ready(row:JSONObject):Boolean {
         if(row.has("recovery"))return false
+        if(CutlistLocalDrafts.marked(row))return false
         if(row.optString("state")!="pending")return false
         if(ProjectGateCommands.marked(row))return ProjectGateDrafts.ready(row)
         if(ProjectScheduleCommands.marked(row))return ProjectScheduleDrafts.ready(row)
@@ -292,7 +293,8 @@ internal object DocumentSync {
                         entry.remove("claim")
                         entry.put("state","pending")
                     } else resolve(entry,result)
-                    val done=(0 until rows.length()).filter{ rows.getJSONObject(it).optString("state")=="done" }
+                    val retained=CutlistLocalDrafts.protectedKeys(rows)
+                    val done=(0 until rows.length()).filter{ rows.getJSONObject(it).optString("state")=="done" && rows.getJSONObject(it).optString("key") !in retained }
                     for(i in done.dropLast(10).asReversed())rows.remove(i)
                     true
                 })return false

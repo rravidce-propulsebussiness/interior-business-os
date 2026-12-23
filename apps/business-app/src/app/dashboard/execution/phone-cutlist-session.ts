@@ -11,9 +11,61 @@ import {
   type CutlistBuildOptions,
   type UnitFinish,
 } from './interior-cutlist';
+import type { WardrobeEntry } from './wardrobe-cutlist';
 
 const dimension = z.number().finite().min(0).max(100000);
 const laminate = z.string().max(2000).optional();
+const unitFinish = z.object({
+  innerLaminate: laminate,
+  outerLaminate: laminate,
+  shutterLaminateIn: laminate,
+  shutterLaminateOut: laminate,
+  edgeBandThickness: dimension.optional(),
+  shutterEdgeBandThickness: dimension.optional(),
+}) as z.ZodType<UnitFinish>;
+const wardrobeEntry = z.object({
+  width: dimension,
+  height: dimension,
+  depth: dimension,
+  quantity: dimension,
+  shape: z.enum(['straight', 'corner']),
+  cornerLeftWidth: dimension,
+  cornerRightWidth: dimension,
+  cornerReturnDepth: dimension,
+  cornerPostWidth: dimension,
+  opening: z.enum(['hinged', 'sliding']),
+  doorType: z.enum(['Laminate', 'Glass', 'PU']),
+  doors: dimension,
+  glassThickness: dimension,
+  shelves: z
+    .array(
+      z.object({
+        kind: z.enum(['loose', 'fixed']),
+        bay: z.enum(['Full span', 'Left', 'Right', 'Centre']),
+        height: dimension,
+        width: dimension,
+        depth: dimension,
+      }),
+    )
+    .max(5000),
+  drawerType: z.enum(['none', 'full', 'half']),
+  drawers: dimension,
+  drawerHeight: dimension,
+  skirting: z.enum(['none', 'front', 'one-side', 'both-sides']),
+  skirtingSide: z.enum(['Left', 'Right']),
+  skirtingHeight: dimension,
+  skirtingLength: dimension,
+  fillers: z
+    .array(
+      z.object({
+        position: z.enum(['Left', 'Right', 'Top', 'Centre']),
+        height: dimension,
+        width: dimension,
+        quantity: dimension,
+      }),
+    )
+    .max(5000),
+}) satisfies z.ZodType<WardrobeEntry>;
 const controls = z.object({
   itemKey: z.string().transform((value) => {
     if (!value) return '' as const;
@@ -25,21 +77,31 @@ const controls = z.object({
   height: dimension,
   depth: dimension,
   cabinetCount: dimension,
-  unitFinish: z.object({
-    innerLaminate: laminate,
-    outerLaminate: laminate,
-    shutterLaminateIn: laminate,
-    shutterLaminateOut: laminate,
-    edgeBandThickness: dimension.optional(),
-    shutterEdgeBandThickness: dimension.optional(),
-  }) as z.ZodType<UnitFinish>,
+  unitFinish,
   unitDraft: z.array(interiorPanelSchema).max(5000),
   selectedDraftId: z.string().max(2000),
   draftSource: z.string().max(500000),
   unitPickerOpen: z.boolean(),
   singlePanelOpen: z.boolean(),
+  wardrobe: z
+    .object({
+      entry: wardrobeEntry,
+      finish: unitFinish,
+      shelfType: z.enum(['none', 'loose', 'fixed']),
+    })
+    .optional(),
+  singlePanel: z
+    .object({
+      name: z.string().max(160),
+      length: z.string().max(40),
+      width: z.string().max(40),
+      quantity: z.string().max(40),
+    })
+    .optional(),
 });
 export type UnitControls = z.infer<typeof controls>;
+export type WardrobeControls = NonNullable<UnitControls['wardrobe']>;
+export { controls as cutlistUnitControlsSchema };
 
 type Write = (update: (rows: PhoneRow[]) => void) => Promise<PhoneRow[]>;
 const conflict = 'This cutlist changed. Reopen it to check saved changes.';

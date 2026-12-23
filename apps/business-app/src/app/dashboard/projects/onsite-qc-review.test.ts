@@ -20,11 +20,10 @@ describe('On-site company QC inspection', () => {
     expect(quality).toContain("kind=''quality'' and private.site_owner(p_org)");
     expect(quality).toContain('Non-owner cannot certify their own stage');
     expect(ui).toContain('Company owner QC');
-    expect(ui).toContain(
-      'Owner QC is enabled without assigning another employee',
-    );
+    expect(ui).toContain('!inspectorAssigned && !isOwner && canManage');
+    expect(ui).toContain('isOwner={isOwner}');
     expect(ui).toContain('isOwner');
-    expect(data).toContain('isOwner:input.is_owner===true');
+    expect(data).toMatch(/isOwner:\s*input\.is_owner\s*===\s*true/);
   });
   it('records per-item pass/fail and physical site-visit evidence', () => {
     const action = read('./[id]/site/onsite-qc-actions.ts');
@@ -33,9 +32,9 @@ describe('On-site company QC inspection', () => {
     expect(ui).toContain('Fail — corrective work required');
     expect(ui).toContain('I personally visited the project site');
     expect(ui).toContain('Inspection history');
-    expect(action).toContain('p_visited:true');
-    expect(action).toContain("if(form.get('onsite')!=='yes')");
-    expect(action).toContain('if(!photoId)throw new Error');
+    expect(action).toMatch(/p_visited:\s*true/);
+    expect(action).toMatch(/if\s*\(form\.get\('onsite'\)\s*!==\s*'yes'\)/);
+    expect(action).toMatch(/if\s*\(!photoId\)\s*throw new Error/);
   });
   it('keeps an append-only QC record and reopens only the failed site item', () => {
     const migration = read(
@@ -68,7 +67,7 @@ describe('On-site company QC inspection', () => {
     expect(role).toContain("'quality_inspector'");
     expect(overview).toContain("'construction_stage_qc_item_read'");
     expect(overview).toContain('inspectorAssigned:');
-    expect(read('./project-workspace-view.tsx')).toContain(
+    expect(read('./project-milestone-timeline.tsx')).toContain(
       '<StageOnsiteQcReview',
     );
   });

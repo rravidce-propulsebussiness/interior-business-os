@@ -8,6 +8,7 @@ import java.io.OutputStream
 /** Keep the picker bound to the identity that requested the download.
  * Only digests and opaque IDs are held while the external picker is open. */
 internal data class WorkspaceDownload(val url:String,val session:String,val owner:String,val menu:String) {
+    fun current(c:Context)=this==capture(c,url)
     companion object {
         const val CACHE_LIMIT=8*1024*1024
         fun capture(c:Context,url:String)=WorkspaceDownload(url,LocalWork.session(c),ChatFiles.scope(c),

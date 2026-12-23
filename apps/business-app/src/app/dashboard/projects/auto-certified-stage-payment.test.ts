@@ -5,7 +5,7 @@ const root = (path: string) =>
 const migration = root(
   '../../../../../../packages/database/supabase/migrations/20261021000500_certified_stage_payment_requests.sql',
 );
-const project = root('./project-workspace-view.tsx');
+const project = root('./project-milestone-timeline.tsx');
 const linker = root('./project-stage-payment-linker.tsx');
 const client = root('../../client/client-dashboard.tsx');
 const loader = root('../../client/projects/[id]/page.tsx');
@@ -51,7 +51,9 @@ describe('Auto stage payment requests from certified signed quotation', () => {
   });
   it('legacy contract mappings are attached inline with manager access', () => {
     expect(linker).toContain('linkConstructionStageRecord(');
-    expect(linker).toContain("'payment',selected.id,selected.contract_id");
+    expect(linker).toMatch(
+      /'payment',\s*selected\.id,\s*selected\.contract_id/,
+    );
     expect(project).toContain('<ProjectStagePaymentLinker');
     expect(migration).toContain(
       'AFTER INSERT ON private.construction_stage_record_links',
@@ -59,7 +61,7 @@ describe('Auto stage payment requests from certified signed quotation', () => {
     expect(migration).toContain("record_kind='payment'");
   });
   it('shows same request in Finance and restricted client project with PDF', () => {
-    expect(finance).toContain("s.finance.search('payment_requests'");
+    expect(finance).toMatch(/s\.finance\.search\(\s*'payment_requests'/);
     expect(client).toContain('Certified milestone payment request');
     expect(loader).toContain("rpc('client_portal_stage_payment_requests'");
     expect(migration).toContain(

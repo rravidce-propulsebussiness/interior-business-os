@@ -32,6 +32,7 @@ internal object BillingTransfer {
                 val packed=ByteArray(64+position)
                 hash.toByteArray(Charsets.US_ASCII).copyInto(packed)
                 body.copyInto(packed,64,0,position)
+                if(!current())return
                 save(packed)
                 saved=position
             }
@@ -50,6 +51,7 @@ internal object BillingTransfer {
             throw e
         }
         require(current() && LocalWork.digest(body)==hash)
+        require(current())
         return body
     }
 }

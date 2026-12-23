@@ -10,6 +10,7 @@ import {
 } from '../app/dashboard/execution/phone-cutlist-session';
 import { DEFAULT_CUTLIST_OPTIONS } from '../app/dashboard/execution/interior-cutlist';
 import type { PhoneRow } from '../app/dashboard/phone-editor';
+import { wardrobeDefaults } from '../app/dashboard/execution/wardrobe-cutlist';
 
 const id = '11111111-1111-4111-8111-111111111111';
 const document = {
@@ -153,6 +154,29 @@ it('restores unit controls without submitting unfinished panels', async () => {
     draftSource: 'previous',
     unitPickerOpen: false,
     singlePanelOpen: false,
+    wardrobe: {
+      entry: {
+        ...wardrobeDefaults(CUTLIST_ITEMS[0]!, DEFAULT_CUTLIST_OPTIONS),
+        width: 1480,
+        shelves: [
+          {
+            kind: 'fixed' as const,
+            bay: 'Left' as const,
+            height: 450,
+            width: 0,
+            depth: 0,
+          },
+        ],
+      },
+      finish: { outerLaminate: 'Oak laminate' },
+      shelfType: 'fixed' as const,
+    },
+    singlePanel: {
+      name: 'Partial custom panel',
+      length: '',
+      width: '500',
+      quantity: '',
+    },
   };
   await session.save(document, editor);
   expect(db.open().initialControls).toEqual(editor);

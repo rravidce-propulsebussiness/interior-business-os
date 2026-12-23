@@ -14,34 +14,35 @@ const view = read('../../projects/project-workspace-view.tsx');
 
 describe('Clients workspace retired without removing customer data or client app access', () => {
   it('removes the duplicate Clients sidebar and redirects old bookmarks', () => {
-    expect(navigation).not.toContain("label:'Clients'");
+    expect(navigation).not.toMatch(/label:\s*'Clients'/);
     expect(index).toContain("redirect('/dashboard/projects')");
-    expect(profile).toContain(
-      "redirect('/dashboard/projects?customer='+encodeURIComponent(id))",
-    );
-    expect(activity).toContain(
-      "redirect('/dashboard/projects?customer='+encodeURIComponent(id))",
-    );
+    for (const route of [profile, activity])
+      expect(route).toMatch(
+        /redirect\(\s*'\/dashboard\/projects\?customer='\s*\+\s*encodeURIComponent\(id\),?\s*\)/,
+      );
   });
   it('starts project setup from a quote for an existing customer', () => {
-    expect(projects).toContain(
-      '<NewProjectForCustomer customers={customers} quotesByCustomer={quotesByCustomer}',
+    expect(projects).toMatch(
+      /<NewProjectForCustomer\s+customers=\{customers\}\s+quotesByCustomer=\{quotesByCustomer\}/,
     );
-    expect(form).toContain('Select an existing customer');
+    expect(form).toContain('Select a customer');
+    expect(form).toContain('Existing customer');
     expect(form).toContain('Create quotation');
     expect(form).toContain('Continue {quote.number}');
     expect(form).not.toContain('createExistingClientProject');
     expect(projects).not.toContain('/dashboard/customers/');
   });
-  it('keeps client app sharing inside the same project Team workspace', () => {
-    expect(view).toContain("cur(p.id,'team')+'#client-portal-access'");
-    expect(view).toContain(
-      '<ProjectClientAccess projectId={d.project.id} customerId={d.project.customerId}/>',
-    );
+  it('keeps client app sharing inline and locked to the active project', () => {
+    expect(view).toMatch(/<summary[^>]*>\s*Share with client\s*<\/summary>/);
+    expect(view).toContain('clientAccess={clientAccess}');
+    expect(view).toContain('{clientAccess}</div>');
     expect(access).not.toContain('client_portal_grantable_projects');
-    expect(access).toContain(".eq('status','active')");
-    expect(access).toContain('lockedProject/>');
+    expect(access).toContain(".eq('status', 'active')");
+    expect(access).toContain('lockedProject: true');
     expect(access).toContain('client_portal_access_list');
-    expect(access).toContain(".eq('id',projectId)");
+    expect(access).toContain(".eq('id', projectId)");
+    expect(access).toContain(".eq('organization_id', context.organizationId)");
+    expect(access).toContain(".eq('customer_id', customerId)");
+    expect(access).toContain(".eq('removed_from_workspace', false)");
   });
 });

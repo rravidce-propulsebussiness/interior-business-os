@@ -22,7 +22,7 @@ internal object RecoveryAccess {
                 quotationMember:(String,String)->Boolean={_,_->false}):Boolean=runCatching {
         // The protected append also owns an independent source/history.
         // Moving only its queue row cannot migrate that source safely.
-        if(ProjectGateCommands.marked(row))return false
+        if(ProjectGateCommands.marked(row) || CutlistLocalDrafts.marked(row))return false
         val input=row.getJSONObject("input")
         fun valid(data:JSONObject,name:String):Boolean {
             val duration=data.optLong("leaseMs",OfflineGrant.DAY)

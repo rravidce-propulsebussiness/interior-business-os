@@ -193,6 +193,17 @@ export function InteriorCutlistWorkspace({
   const [singlePanelOpen, setSinglePanelOpen] = useState(
     initialControls?.singlePanelOpen ?? false,
   );
+  const [singlePanel, setSinglePanel] = useState(
+    initialControls?.singlePanel ?? {
+      name: '',
+      length: '',
+      width: '',
+      quantity: '',
+    },
+  );
+  const [wardrobe, setWardrobe] = useState<UnitControls['wardrobe']>(
+    initialControls?.wardrobe,
+  );
   const [width, setWidth] = useState(initialControls?.width ?? 1200);
   const [height, setHeight] = useState(initialControls?.height ?? 2100);
   const [depth, setDepth] = useState(initialControls?.depth ?? 600);
@@ -320,6 +331,45 @@ export function InteriorCutlistWorkspace({
   }, [storageKey, initialDraft, projectChoices]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
+  const editor = useMemo<UnitControls | undefined>(
+    () =>
+      itemKey ||
+      unitDraft.length ||
+      unitPickerOpen ||
+      singlePanelOpen ||
+      Object.values(singlePanel).some(Boolean)
+        ? {
+            itemKey,
+            width,
+            height,
+            depth,
+            cabinetCount,
+            unitFinish,
+            unitDraft,
+            selectedDraftId,
+            draftSource,
+            unitPickerOpen,
+            singlePanelOpen,
+            ...(wardrobe ? { wardrobe } : {}),
+            singlePanel,
+          }
+        : undefined,
+    [
+      itemKey,
+      width,
+      height,
+      depth,
+      cabinetCount,
+      unitFinish,
+      unitDraft,
+      selectedDraftId,
+      draftSource,
+      unitPickerOpen,
+      singlePanelOpen,
+      singlePanel,
+      wardrobe,
+    ],
+  );
   const previousDraft = useRef<string | null>(null);
   useEffect(() => {
     if (!draftLoaded || (!storageKey && !phoneDraft)) return;
@@ -337,22 +387,6 @@ export function InteriorCutlistWorkspace({
       allowRotation,
     };
     if (phoneDraft) {
-      const editor =
-        itemKey || unitDraft.length || unitPickerOpen || singlePanelOpen
-          ? {
-              itemKey,
-              width,
-              height,
-              depth,
-              cabinetCount,
-              unitFinish,
-              unitDraft,
-              selectedDraftId,
-              draftSource,
-              unitPickerOpen,
-              singlePanelOpen,
-            }
-          : undefined;
       const serialized = JSON.stringify([document, editor]);
       const previous = previousDraft.current;
       previousDraft.current = serialized;
@@ -376,17 +410,7 @@ export function InteriorCutlistWorkspace({
     }
   }, [
     phoneDraft,
-    itemKey,
-    width,
-    height,
-    depth,
-    cabinetCount,
-    unitFinish,
-    unitDraft,
-    selectedDraftId,
-    draftSource,
-    unitPickerOpen,
-    singlePanelOpen,
+    editor,
     storageKey,
     boardKey,
     allowRotation,
@@ -432,7 +456,11 @@ export function InteriorCutlistWorkspace({
     setSaving(true);
     setSaveMessage('');
     try {
-      const result = await onSave(currentDraft());
+      const document = currentDraft();
+      // An explicit save also retries the current unfinished controls after a
+      // storage failure. Do not submit panels while the visible unit is unsaved.
+      if (phoneDraft) await phoneDraft(document, editor);
+      const result = await onSave(document);
       setSaveMessage(result.message);
       if (result.ok && storageKey) {
         try {
@@ -462,6 +490,7 @@ export function InteriorCutlistWorkspace({
     setSelectedDraftId('');
     setCabinetCount(1);
     setUnitFinish({});
+    setWardrobe(undefined);
     const next = CUTLIST_ITEMS.find((entry) => entry.key === key)!;
     setItemKey(key);
     setWidth(next.defaults.width);
@@ -515,6 +544,7 @@ export function InteriorCutlistWorkspace({
     setSelectedDraftId('');
     setItemKey('');
     setUnitFinish({});
+    setWardrobe(undefined);
     setUnitPickerOpen(false);
     setSinglePanelOpen(false);
   };
@@ -543,6 +573,7 @@ export function InteriorCutlistWorkspace({
     );
     setPanels((current) => [...current, { ...panel, panel: name }]);
     setSinglePanelOpen(false);
+    setSinglePanel({ name: '', length: '', width: '', quantity: '' });
   };
   const updatePanel = (
     id: string,
@@ -795,6 +826,16 @@ export function InteriorCutlistWorkspace({
             </div>
           )}
         </div>
+        {linkedCutlist && localProject && phoneDraft && onSave && (
+          <button
+            className="erp-button"
+            type="button"
+            disabled={!canCreate || saving || !draftLoaded}
+            onClick={() => void saveProject()}
+          >
+            Save phone draft
+          </button>
+        )}
         {!linkedCutlist && (
           <div className="interior-cutlist-actions">
             <button
@@ -996,19 +1037,67 @@ export function InteriorCutlistWorkspace({
                   <div className="unit-grid unit-panel-fields">
                     <label className="unit-field">
                       Name
-                      <input autoFocus name="name" required maxLength={160} />
+                      <input
+                        autoFocus
+                        name="name"
+                        required
+                        maxLength={160}
+                        value={singlePanel.name}
+                        onChange={(event) =>
+                          setSinglePanel((current) => ({
+                            ...current,
+                            name: event.target.value,
+                          }))
+                        }
+                      />
                     </label>
                     <label className="unit-field">
                       Length (mm)
-                      <input name="length" type="number" required min="1" />
+                      <input
+                        name="length"
+                        type="number"
+                        required
+                        min="1"
+                        value={singlePanel.length}
+                        onChange={(event) =>
+                          setSinglePanel((current) => ({
+                            ...current,
+                            length: event.target.value,
+                          }))
+                        }
+                      />
                     </label>
                     <label className="unit-field">
                       Width (mm)
-                      <input name="width" type="number" required min="1" />
+                      <input
+                        name="width"
+                        type="number"
+                        required
+                        min="1"
+                        value={singlePanel.width}
+                        onChange={(event) =>
+                          setSinglePanel((current) => ({
+                            ...current,
+                            width: event.target.value,
+                          }))
+                        }
+                      />
                     </label>
                     <label className="unit-field">
                       Qty
-                      <input name="quantity" type="number" required min="1" />
+                      <input
+                        name="quantity"
+                        type="number"
+                        required
+                        min="1"
+                        value={singlePanel.quantity}
+                        onChange={(event) =>
+                          setSinglePanel((current) => ({
+                            ...current,
+                            quantity: event.target.value,
+                          }))
+                        }
+                      />
                     </label>
                   </div>
                   <div className="unit-panel-actions">
@@ -1049,6 +1138,8 @@ export function InteriorCutlistWorkspace({
                     options={generationOptions}
                     canCreate={canCreate}
                     hasDraft={unitDraft.length > 0}
+                    initialDraft={wardrobe}
+                    onDraft={setWardrobe}
                     onChange={() => setDraftSource('')}
                     onGenerate={setGeneratedPanels}
                   />
