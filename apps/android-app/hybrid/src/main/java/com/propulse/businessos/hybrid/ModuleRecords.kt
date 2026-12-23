@@ -99,6 +99,12 @@ internal object ModuleRecords {
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","stageQcSources") -> runCatching {
                                         ProjectStageQcSources.metadata(it)
                                     }.isSuccess
+                                    ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","stageFieldSources") -> runCatching {
+                                        ProjectStageFieldSources.metadata(it)
+                                    }.isSuccess
+                                    ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","stageFieldPhotos") -> runCatching {
+                                        ProjectStageFieldSources.photo(it)
+                                    }.isSuccess
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","stageQcPhotos") -> runCatching {
                                         ProjectStageQcSources.photo(it)
                                     }.isSuccess

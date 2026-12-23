@@ -4,6 +4,11 @@ import { projectWorkspace } from './project-v2-data';
 import { loadProjectClientAccess } from './project-client-access-data';
 import { loadProjectGateContext } from './project-gate-data';
 import {
+  coherentProjectStageFieldPhotos,
+  coherentProjectStageFieldSources,
+  loadProjectStageFieldContext,
+} from './project-stage-field-data';
+import {
   coherentProjectDailyReportContext,
   loadProjectDailyReportContext,
 } from './project-daily-report-data';
@@ -49,6 +54,7 @@ export async function loadProjectWorkspace(
     marketplaceBefore,
     qcBefore,
     dailyBefore,
+    fieldBefore,
   ] = await Promise.all([
     loadProjectScheduleContext(organizationId, projectId),
     loadProjectGateContext(organizationId, projectId),
@@ -56,24 +62,28 @@ export async function loadProjectWorkspace(
     loadProjectMarketplaceRequestContext(organizationId, projectId),
     loadProjectStageQcContext(organizationId, projectId),
     loadProjectDailyReportContext(organizationId, projectId),
+    loadProjectStageFieldContext(organizationId, projectId),
   ]);
-  const data = await projectWorkspace(projectId, false, { readOnly: true });
+  const data = await projectWorkspace(projectId, false, {
+    readOnly: true,
+    requireComplete: true,
+  });
   if (data.org !== organizationId || data.project.id !== projectId) return null;
   const clientAccess = await loadProjectClientAccess({
     projectId,
     customerId: data.project.customerId,
     organizationId,
   });
-  const [schedule, gate, lifecycle, marketplace, qc, daily] = await Promise.all(
-    [
+  const [schedule, gate, lifecycle, marketplace, qc, daily, field] =
+    await Promise.all([
       loadProjectScheduleContext(organizationId, projectId),
       loadProjectGateContext(organizationId, projectId),
       loadProjectStageLifecycleContext(organizationId, projectId),
       loadProjectMarketplaceRequestContext(organizationId, projectId),
       loadProjectStageQcContext(organizationId, projectId),
       loadProjectDailyReportContext(organizationId, projectId),
-    ],
-  );
+      loadProjectStageFieldContext(organizationId, projectId),
+    ]);
   if (JSON.stringify(before) !== JSON.stringify(schedule))
     throw new Error(
       'Project planning sources changed during the read. Retry the project refresh.',
@@ -100,6 +110,15 @@ export async function loadProjectWorkspace(
     );
   if (!(await current())) return null;
   const dailyReport = coherentProjectDailyReportContext(data, daily);
+  if (JSON.stringify(fieldBefore) !== JSON.stringify(field))
+    throw new Error(
+      'Project field sources, actions or photo evidence changed during the read. Retry the project refresh.',
+    );
+  const stageFieldSources = coherentProjectStageFieldSources(data, field);
+  const stageFieldPhotos = coherentProjectStageFieldPhotos(
+    data.site?.media ?? [],
+    field,
+  );
   const title = data.project.name;
   const titleCharacters = typeof title === 'string' ? Array.from(title) : [];
   const dailyReportProjectTitle =
@@ -151,6 +170,7 @@ export async function loadProjectWorkspace(
       marketplaceRequest: marketplace.access,
       stageQc: qc.access,
       dailyReport: dailyReport.access,
+      stageField: field.access,
     },
     scheduleSources: schedule.sources,
     lifecycleSources,
@@ -164,6 +184,9 @@ export async function loadProjectWorkspace(
     dailyReportPolicy: dailyReport.policy,
     dailyReportReason: dailyReport.reason,
     dailyReportProjectTitle,
+    stageFieldSources,
+    stageFieldPhotos,
+    stageFieldReason: field.reason,
     details: [{ id: projectId, data: { ...data, itemPlans }, clientAccess }],
   };
 }

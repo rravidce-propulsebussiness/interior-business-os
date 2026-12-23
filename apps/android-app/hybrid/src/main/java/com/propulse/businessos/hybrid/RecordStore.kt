@@ -90,6 +90,7 @@ internal object RecordStore {
         val data=data(envelope)
         val header=JSONObject()
         for (key in listOf("mobileScope","version","verified","leaseMs")) header.put(key,data.opt(key))
+        ModuleFeed.checkpoint(data)?.let {header.put("checkpoint",it)}
         header.put("module",data.optJSONObject("options")?.opt("module"))
         if(header.optString("module")=="finance")
             header.put("billingIndex",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("billingIndex"))
@@ -117,7 +118,7 @@ internal object RecordStore {
                 ProjectStageLifecycleSources.inventory(lifecycle)
             }.getOrNull()?.let {header.put("lifecycleMembers",it)}
             for((field,member) in listOf("marketplaceRequestSources" to "marketplaceRequestMembers","marketplaceRequestOffers" to "marketplaceRequestOffers",
-                "stageQcSources" to "stageQcMembers","stageQcPhotos" to "stageQcPhotos")) {
+                "stageQcSources" to "stageQcMembers","stageQcPhotos" to "stageQcPhotos","stageFieldSources" to "stageFieldMembers","stageFieldPhotos" to "stageFieldPhotos")) {
                 val path=listOf("options","props",field)
                 val indexed=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
                     val keys=it.getJSONArray("path");(0 until keys.length()).map(keys::getString)==path
@@ -129,6 +130,7 @@ internal object RecordStore {
                         "marketplaceRequestSources" -> ProjectMarketplaceRequestSources.inventory(rows)
                         "marketplaceRequestOffers" -> ProjectMarketplaceRequestSources.offerInventory(rows)
                         "stageQcSources" -> ProjectStageQcSources.inventory(rows)
+                        "stageFieldSources" -> ProjectStageFieldSources.inventory(rows)
                         else -> ProjectStageQcSources.photoInventory(rows)
                     }
                 }.getOrNull()?.let {header.put(member,it)}

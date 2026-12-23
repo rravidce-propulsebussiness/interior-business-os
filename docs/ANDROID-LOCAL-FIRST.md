@@ -95,6 +95,16 @@ repair removes those bindings without changing assertions. The complete
 Foundation test/build/browser sequence did not run at that head. Daily reports
 and this repair require their own cumulative result.
 
+The Daily checkpoint `f5d746c1705b738ea1b7cbded9757f03daa7d73c` passed six
+of seven workflows. [Foundation](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51367243678)
+passed 4,298 tests in 362 files, 42 browser tests with 93 configured skips,
+eight recovery cases and database/type/build gates. Hybrid passed packaged and
+emulator checks. [APK CI](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51367243929)
+stopped on one Daily JSON object-key-order assertion (633/634 native tests passed).
+Its repair preserves exact raw strings and array order while comparing object
+structure. Later packaging/signing steps were skipped. The repair and Field/feed
+batch require their own cumulative run.
+
 The current reachable action gaps are tracked in
 [ANDROID-LOCAL-FIRST-BLOCKERS.md](ANDROID-LOCAL-FIRST-BLOCKERS.md). A retained
 directory or a truthful unsupported-action message does not complete an editor.
@@ -371,6 +381,59 @@ existing QC, supplier, stage/index and cancellation cases. Four new Android
 SQLite/generation tests compile and still require execution in cumulative CI.
 Physical-device behavior, production signing and exact-source CI results remain
 required for this checkpoint.
+
+### Retained field work, activities and checks
+
+The shared timeline now retains each original work/activity/check identity,
+including nine raw form fields, unfinished measurements and selected evidence.
+Kinds remain distinct at the same stage/index. Immutable UUID commands use the
+canonical work/checklist writers with their existing role, order and certification
+guards. Exact original receipts recover lost replies without replay. Changed
+sources require review; explicit restart preserves original history before using
+current source values. Partial photo imports retain their identity and bytes.
+Only actions that consume a photo require its completed upload. Legacy bundled
+work/checklist drafts remain visible and held without silent conversion.
+
+Actual packaged controls passed online and offline through unfinished measurement
+recovery, raw whitespace/leading-zero values, A-to-B-to-A pending edits, full
+storage, lost save/queue replies, receipt lookup after source disappearance,
+acknowledged restart and same-file interrupted photo recovery. Queuing fabricated
+no canonical progress and issued no browser HTTP mutation. The dedicated
+API/loader/review run passed 216 tests in five files; Field and neighboring suites
+passed 281 tests in fourteen files. Counts overlap and must not be added. Database
+verification passed 44 transactional assertions and eleven real-session races.
+Business type generation, TypeScript and owned-source lint passed before capture.
+New Field and feed Android storage tests compile but require cumulative CI
+execution. Device recovery, final-source gates and production signing remain open.
+
+### Persistent project change feed and complete projections
+
+Project refresh now has a bounded database journal with explicit source generations
+and commit-ordered revisions. Deferred collectors lock affected heads in stable
+order and assign revisions with canonical writes, including deletes. A late
+transaction cannot disappear behind an earlier sequence high-water mark. Direct
+project, tenant and global dependencies invalidate the projection. Generations,
+expired journal windows and incompatible checkpoints require complete snapshots.
+
+Opaque checkpoints bind actor, company, exact project/module, projection generation,
+committed source, authority and content version. Unchanged refreshes recheck current
+membership/project access, identity, company and navigation context. Relevant time
+boundaries invalidate the projection, including curing, midnight, Daily report
+windows and expiring access. Missing signing configuration falls back to complete
+authorized reads without invented checkpoints. Strict reads reject failures,
+malformed results and incomplete/truncated inventories; tasks are fully paginated
+with exact counts. Audited permission denials have explicit panel explanations.
+A changed-only probe cannot advance a checkpoint. Complete projections require a
+second source/authority check before a checkpoint is issued.
+
+Native SQLite application commits checkpoints, records and authority atomically.
+Compare-and-swap also binds the prior lease/checkpoint, so stale refreshes,
+renewals and denials cannot overwrite or retire newer projections. Unchanged
+renewal reads only the header; full resets reuse no old inventory. Failed sealing
+or revoked access rolls back the transaction. Retirement persists a tombstone
+before legacy cleanup. New transactional Android tests still require exact-source
+CI. Other module feeds and the complete normalized domain database and mutation
+journal remain production blockers; the present store has encrypted indexed bodies.
 
 ### Committed QC evidence and download destinations
 

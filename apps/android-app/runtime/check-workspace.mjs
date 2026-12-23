@@ -21,6 +21,7 @@ import { checkStageLifecycle } from './check-stage-lifecycle.mjs';
 import { checkProjectMarketplace } from './check-project-marketplace.mjs';
 import { checkProjectStageQc } from './check-project-stage-qc.mjs';
 import { checkProjectDailyReport } from './check-project-daily-report.mjs';
+import { checkProjectStageField } from './check-project-stage-field.mjs';
 const dir = new URL(
   '../hybrid/build/generated/runtime/studio/',
   import.meta.url,
@@ -1876,6 +1877,12 @@ try {
       shell: data[base].shell,
     });
     await checkProjectStageQc({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkProjectStageField({
       context,
       offline,
       dir,

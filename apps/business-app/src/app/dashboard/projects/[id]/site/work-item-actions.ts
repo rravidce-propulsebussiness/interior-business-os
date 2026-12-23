@@ -4,6 +4,8 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
 import { uploadProjectSiteMedia } from './actions';
+import { verifyProjectStageQcEvidence } from './qc-evidence';
+import { parseProjectStageFieldContext } from '../../project-stage-field-data';
 
 type Result = { saved: boolean; message: string };
 const uuid = z.uuid();
@@ -78,11 +80,15 @@ const material = z
 
 async function context(projectId: string) {
   const services = await serverServices();
-  await services.authorization.requireAuthenticatedUser();
+  const actor = await services.authorization.requireAuthenticatedUser();
   const org = await activeOrganization();
   if (!org) throw new Error('Select an active company');
   uuid.parse(projectId);
-  return { client: services.client, org: org.organizationId };
+  return {
+    client: services.client,
+    org: org.organizationId,
+    actorId: actor.id,
+  };
 }
 function refresh(id: string) {
   for (const route of [
@@ -205,7 +211,42 @@ export async function updateWorkItem(
       payload.title = String(form.get('title') ?? '').trim();
       payload.reason = String(form.get('reason') ?? '').trim();
     }
-    const { client, org } = await context(parsed.projectId);
+    const { client, org, actorId } = await context(parsed.projectId);
+    if (action === 'complete') {
+      let mediaId =
+        typeof payload.photo_id === 'string' ? payload.photo_id : null;
+      let expected;
+      if (!mediaId) {
+        const current = await client.rpc('project_stage_field_context', {
+          p_org: org,
+          p_project: parsed.projectId,
+        });
+        if (current.error) throw new Error(current.error.message);
+        const source = parseProjectStageFieldContext(
+          current.data,
+          org,
+          parsed.projectId,
+        ).sources.find(
+          (row) =>
+            row.stageId === parsed.stageId &&
+            row.kind === 'work' &&
+            row.index === parsed.index,
+        );
+        if (!source)
+          throw new Error('The current work item could not be confirmed.');
+        expected = source.photo ?? undefined;
+        mediaId = source.photo?.mediaId ?? null;
+      }
+      if (mediaId)
+        await verifyProjectStageQcEvidence(
+          client,
+          org,
+          parsed.projectId,
+          actorId,
+          mediaId,
+          expected,
+        );
+    }
     const { error } = await client.rpc(
       'project_work_item_command' as never,
       {
@@ -218,7 +259,11 @@ export async function updateWorkItem(
       } as never,
     );
     if (error) throw new Error(error.message);
-    refresh(parsed.projectId);
+    try {
+      refresh(parsed.projectId);
+    } catch {
+      /* The canonical work and evidence already committed. */
+    }
     return { saved: true, message: done[action] };
   } catch (error) {
     return {

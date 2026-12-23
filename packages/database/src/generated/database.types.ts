@@ -13321,6 +13321,10 @@ export interface Database {
         };
         Returns: Json;
       };
+      mobile_project_workspace_feed_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
       notification_preferences_save: {
         Args: {
           p_organization_id: string;
@@ -14032,6 +14036,53 @@ export interface Database {
       };
       project_stage_checklist_read: {
         Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_stage_field_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+          p_upload?: Json;
+        };
+        Returns: Json;
+      };
+      project_stage_field_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_stage_field_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_stage_field_upload_prepare: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+          p_storage: string;
+        };
+        Returns: Json;
+      };
+      project_stage_field_upload_verified: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_actor: string;
+          p_submission: string;
+          p_upload: string;
+          p_descriptor: Json;
+        };
         Returns: Json;
       };
       project_stage_guidance_read: {

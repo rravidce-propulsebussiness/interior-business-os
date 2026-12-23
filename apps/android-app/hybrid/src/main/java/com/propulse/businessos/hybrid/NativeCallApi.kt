@@ -178,8 +178,12 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
 
     fun leadAlerts(owner:String,since:Long) =
         request("$origin/api/mobile/lead-alerts?since=$since",null,4000,owner)
-    fun uploadDocument(owner:String,kind:String,input:JSONObject,file:SiteUpload?=null) =
-        request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner,upload=file)
+    fun uploadDocument(owner:String,kind:String,input:JSONObject,file:SiteUpload?=null):JSONObject {
+        val row=JSONObject().put("kind",kind).put("input",input)
+        fun current()=ProjectStageFieldCommands.genericAllowed(row,ModuleRuntime.enabled(app))
+        require(current()) {"Field work uses its retained form and original receipt controls. Earlier commands remain saved."}
+        return request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner,upload=file,currentGuard=::current)
+    }
     fun projectSchedule(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false):JSONObject {
         require(NativeCallUiPolicy.validConnection(submissionId) && ProjectScheduleCommands.valid(input))
         return request("$origin/api/mobile/editor",ProjectScheduleCommands.envelope(owner,input,submissionId,receiptOnly),if(receiptOnly)15000 else 90000,owner)
@@ -208,6 +212,16 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)
         fun current()=source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
         require(current()) {"Workspace or Sync changed. The original QC finding and photograph remain retained."}
+        return request(endpoint,envelope,if(receiptOnly)15000 else 90000,owner,upload=file,currentGuard=::current)
+    }
+    fun projectStageField(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,file:SiteUpload?=null,eligible:()->Boolean={true}):JSONObject {
+        val envelope=ProjectStageFieldCommands.envelope(owner,input,submissionId,receiptOnly)
+        val uses=ProjectStageFieldCommands.usesPhoto(ProjectStageFieldCommands.target(input),input.getJSONObject("values").getString("action"))
+        val selected=input.getJSONObject("values").optJSONObject("photo")
+        require(if(receiptOnly)file==null else (uses && selected?.optString("kind")=="upload")== (file!=null))
+        val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)
+        fun current()=source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
+        require(current()) {"Workspace or Sync changed. The original field form and retained evidence remain saved."}
         return request(endpoint,envelope,if(receiptOnly)15000 else 90000,owner,upload=file,currentGuard=::current)
     }
     fun projectDailyReport(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,eligible:()->Boolean={true}):JSONObject {

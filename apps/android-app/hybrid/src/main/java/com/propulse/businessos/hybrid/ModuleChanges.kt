@@ -51,34 +51,42 @@ internal object ModuleChanges {
         val groups=next.optJSONArray("batches") ?: return next
         val old=prior.optJSONArray("batches") ?: JSONArray()
         val changes=next.getJSONObject("changes")
-        val known=mutableListOf<Pair<String,JSONObject>>()
+        data class Known(val version:String,val row:JSONObject,val path:List<String>)
+        val known=mutableListOf<Known>()
+        val oldPaths=mutableSetOf<List<String>>()
         if (old.length()>0) {
             require(prior.getString("mobileScope")==next.getString("mobileScope"))
             require(prior.getJSONObject("options").getString("module")==next.getJSONObject("options").getString("module"))
         }
         for (i in 0 until old.length()) {
             val group=old.getJSONObject(i)
+            val sourcePath=group.getJSONArray("path").let {path->(0 until path.length()).map(path::getString)}
+            require(oldPaths.add(sourcePath))
             val source=rows(prior,group)
             val order=group.getJSONArray("order")
             require(order.length()==source.length())
             for (j in 0 until order.length()) {
                 if (known.size>=12000) break
-                known.add(order.getString(j) to source.getJSONObject(j))
+                known.add(Known(order.getString(j),source.getJSONObject(j),sourcePath))
             }
         }
         val discarded=known.indices.toMutableSet()
+        val paths=mutableSetOf<List<String>>()
         for (i in 0 until groups.length()) {
             val batch=groups.getJSONObject(i)
+            val path=batch.getJSONArray("path").let {value->(0 until value.length()).map(value::getString)}
+            require(paths.add(path))
             val output=rows(next,batch)
             require(output.length()==0)
             val order=batch.getJSONArray("order")
             for (j in 0 until order.length()) {
                 when(val entry=order.get(j)) {
                     is Int -> {
+                        require(entry in known.indices && known[entry].path==path) {"Workspace revision belongs to another record collection"}
                         discarded.remove(entry)
-                        val (version,row)=known[entry]
-                        order.put(j,version)
-                        output.put(row)
+                        val saved=known[entry]
+                        order.put(j,saved.version)
+                        output.put(saved.row)
                     }
                     is String -> {
                         require(revision.matches(entry))

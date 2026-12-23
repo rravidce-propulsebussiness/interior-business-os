@@ -1,0 +1,135 @@
+import {
+  qcBytes,
+  qcOrg,
+  qcOther,
+  qcPhoto,
+  qcProject,
+  qcSubmission,
+  qcTarget,
+  qcUpload,
+} from '../../../lib/mobile-project-qc-fixtures';
+import { newProjectStageFieldForm } from './project-stage-field-schema';
+import type {
+  ProjectStageFieldTarget,
+  ProjectStageFieldForm,
+  ProjectStageFieldSource,
+  ProjectStageFieldReceipt,
+} from './project-stage-field-types';
+import type { ProjectStageFieldView } from './project-stage-field-model';
+export {
+  qcBytes as bytes,
+  qcOrg as organizationId,
+  qcOther as other,
+  qcPhoto as photo,
+  qcProject as projectId,
+  qcSubmission as submissionId,
+  qcUpload as upload,
+};
+export const target: ProjectStageFieldTarget = {
+  stageId: qcTarget.stageId,
+  stageTitle: qcTarget.stageTitle,
+  kind: 'work',
+  index: 0,
+  title: 'Measure and complete footing',
+  context: qcTarget.context,
+  version: 7,
+  stageStatus: 'in_progress',
+  status: 'in_progress',
+  recordId: null,
+  actorId: qcOther,
+  assigneeId: null,
+  photo: null,
+};
+export const form = (): ProjectStageFieldForm => ({
+  ...newProjectStageFieldForm(),
+  action: 'pause',
+  note: '  Original work note  ',
+  measurements: [
+    {
+      label: ' raw label ',
+      value: ' invalid decimal ',
+      unit: ' unfinished unit ',
+    },
+  ],
+  userId: ' unfinished engineer ',
+  crew: ' exact crew ',
+  reason: ' short ',
+  changeOrderId: ' incomplete ',
+  title: ' Original optional title ',
+});
+export const source = (): ProjectStageFieldSource => ({
+  ...structuredClone(target),
+  actions: ['pause', 'measure', 'complete', 'assign', 'reopen', 'add_optional'],
+  blockers: [],
+  currentValues: {
+    ...newProjectStageFieldForm(),
+    crew: 'Current source crew',
+    measurements: [{ label: 'Depth', value: '', unit: 'mm' }],
+  },
+});
+export const provider = () => ({
+  projectId: qcProject,
+  organizationId: qcOrg,
+  access: {
+    schemaVersion: 1 as const,
+    complete: true,
+    submit: true,
+    upload: true,
+  },
+  sources: [source()],
+  photos: [structuredClone(qcPhoto)],
+  reason: null,
+});
+export const nativeView = (): ProjectStageFieldView => ({
+  supported: true,
+  projectId: qcProject,
+  stageId: target.stageId,
+  kind: target.kind,
+  index: target.index,
+  target: structuredClone(target),
+  currentTarget: structuredClone(target),
+  token: 'a'.repeat(64),
+  values: form(),
+  currentValues: source().currentValues,
+  actions: source().actions,
+  photos: [structuredClone(qcPhoto)],
+  status: 'draft',
+  conflict: false,
+  message: '',
+  canSave: true,
+  canUpload: true,
+  canSubmit: true,
+  canStartCurrent: false,
+  canStartFresh: false,
+  submissionId: null,
+  receipt: null,
+  attachment: null,
+});
+export const receipt = (): ProjectStageFieldReceipt => ({
+  ok: true,
+  operation: 'stage_field',
+  projectId: qcProject,
+  stageId: target.stageId,
+  kind: target.kind,
+  index: target.index,
+  submissionId: qcSubmission,
+  target: structuredClone(target),
+  values: form() as ProjectStageFieldReceipt['values'],
+  recordId: null,
+  resultIndex: target.index,
+  status: 'on_hold',
+  photoId: null,
+});
+export const doneView = (): ProjectStageFieldView => ({
+  ...nativeView(),
+  status: 'done',
+  currentTarget: null,
+  actions: [],
+  photos: [],
+  canSave: false,
+  canUpload: false,
+  canSubmit: false,
+  conflict: true,
+  submissionId: qcSubmission,
+  receipt: receipt(),
+});

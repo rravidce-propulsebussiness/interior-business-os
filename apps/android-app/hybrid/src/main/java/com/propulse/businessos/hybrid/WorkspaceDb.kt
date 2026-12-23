@@ -283,9 +283,7 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         val raw=read(id,legacy){open(id,it)}?:return null
         val envelope=JSONObject(String(raw,Charsets.UTF_8))
         val actual=RecordStore.moduleHeader(envelope,false){error("Unexpected row read")}
-        for(key in listOf("version","mobileScope","module","verified")) {
-            if(actual.opt(key)!=expected.opt(key))return false
-        }
+        if(!ModuleFeed.same(expected,actual))return false
         val parent=LocalWork.digest(id)
         val plan=ModuleRecords.apply(id,envelope,next) { revision ->
             readableDatabase.rawQuery("SELECT payload FROM item_versions WHERE family=? AND parent=? AND revision=?",
@@ -308,16 +306,55 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
     // Renew only the authenticated envelope. Never replace the indexed rows
     // with a partial projection, even when another refresh wins the race.
     @Synchronized fun renew(id:String,legacy:AtomicFile,expected:JSONObject,issued:Long,duration:Long,
-                            open:(String,ByteArray)->ByteArray,seal:(String,ByteArray)->ByteArray) {
+                            open:(String,ByteArray)->ByteArray,seal:(String,ByteArray)->ByteArray,
+                            response:JSONObject?=null,current:()->Boolean={true}):Boolean {
         require(id.startsWith("editor:") && id.contains(":module:"))
-        val raw=read(id,legacy){open(id,it)} ?: return
+        if(!current())return false
+        val raw=read(id,legacy){open(id,it)} ?: return false
         val envelope=JSONObject(String(raw,Charsets.UTF_8))
         val actual=RecordStore.moduleHeader(envelope,false){error("Unexpected row read")}
-        for(key in listOf("version","mobileScope","module","verified")) {
-            if(actual.get(key)!=expected.get(key))return
+        if(!ModuleFeed.same(expected,actual))return false
+        val data=RecordStore.data(envelope).put("verified",issued).put("leaseMs",duration)
+        if(response!=null)ModuleFeed.acceptCheckpoint(data,response)
+        val sealed=seal(id,envelope.toString().toByteArray())
+        if(!current())return false
+        replace(id,sealed) { check(current()) {"Workspace access changed"} /* Retain all indexed rows. */ }
+        return true
+    }
+
+    /** Bootstrap, explicit reset and legacy inline fallback use the same CAS
+     * boundary as record deltas; the checkpoint never commits independently. */
+    @Synchronized fun saveModule(id:String,legacy:AtomicFile,expected:JSONObject,value:JSONObject,issued:Long,duration:Long,current:()->Boolean,
+                                 open:(String,ByteArray)->ByteArray,seal:(String,ByteArray)->ByteArray):Boolean {
+        require(id.startsWith("editor:") && id.contains(":module:"))
+        if(!current())return false
+        val actual=header(id,legacy,false,open)
+        if(!ModuleFeed.same(expected,actual))return false
+        val next=JSONObject(value.toString()).put("verified",issued).put("leaseMs",duration)
+        val (envelope,rows)=RecordStore.split(id,next)
+        val sealed=seal(id,envelope.toString().toByteArray())
+        if(!current())return false
+        replace(id,sealed) {db->
+            check(current()) {"Workspace access changed"}
+            RecordStore.replace(db,bucket(id),id,rows,seal)
+            check(current()) {"Workspace access changed"}
         }
-        RecordStore.data(envelope).put("verified",issued).put("leaseMs",duration)
-        replace(id,seal(id,envelope.toString().toByteArray())) { /* Retain all row versions. */ }
+        return true
+    }
+
+    /** Only the exact previously stored projection may be retired by a late
+     * feed response. The SQLite tombstone precedes legacy-file removal. */
+    @Synchronized fun retireModule(id:String,legacy:AtomicFile,expected:JSONObject,current:()->Boolean,
+                                   open:(String,ByteArray)->ByteArray):Boolean {
+        require(id.startsWith("editor:") && id.contains(":module:"))
+        if(!current() || !ModuleFeed.same(expected,header(id,legacy,false,open)))return false
+        replace(id,null) {db->
+            check(current()) {"Workspace access changed"}
+            db.delete("item_versions","family=? AND parent=?",arrayOf(bucket(id).toString(),LocalWork.digest(id)))
+            check(current()) {"Workspace access changed"}
+        }
+        legacy.delete()
+        return true
     }
 
     @Synchronized fun history(id:String,legacy:AtomicFile,before:String?,number:String?,

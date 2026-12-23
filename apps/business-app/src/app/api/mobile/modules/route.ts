@@ -10,6 +10,13 @@ import {
   loadQuotations,
 } from '../../../dashboard/quotations/workspace-data';
 import { createHash } from 'node:crypto';
+import {
+  beginProjectWorkspaceFeed,
+  finishProjectWorkspaceFeed,
+  projectWorkspaceCheckpointSchema,
+  projectWorkspaceFeedLeaseSeconds,
+  type ProjectWorkspaceFeedStart,
+} from '../../../../lib/mobile-project-changefeed';
 import { DomainError } from '@business-os/shared';
 import { canAccess } from '@business-os/auth';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
@@ -97,11 +104,24 @@ export async function POST(request: Request) {
   if (!Number.isInteger(length) || length < 1 || length > 900000)
     return Response.json({}, { status: 413, headers });
   const body = await request.json().catch(() => null);
+  if (
+    body?.checkpoint !== undefined &&
+    !projectWorkspaceCheckpointSchema.safeParse(body.checkpoint).success
+  )
+    return Response.json({}, { status: 400, headers });
+  const checkpoint = body?.checkpoint as string | undefined;
   if (body?.probe === true) {
     const version = new URL(request.url).searchParams.get('version') ?? '';
     if (!/^[0-9a-f]{64}$/.test(version))
       return Response.json({}, { status: 400, headers });
-    return load(request, [], true, body.blockSize === 64);
+    return load(
+      request,
+      [],
+      true,
+      body.blockSize === 64,
+      undefined,
+      checkpoint,
+    );
   }
   if (Array.isArray(body?.blocks)) {
     if (
@@ -110,14 +130,21 @@ export async function POST(request: Request) {
       body.blocks.length > 188
     )
       return Response.json({}, { status: 400, headers });
-    return load(request, [], false, false, {
-      target: body.target,
-      blocks: body.blocks,
-    });
+    return load(
+      request,
+      [],
+      false,
+      false,
+      {
+        target: body.target,
+        blocks: body.blocks,
+      },
+      checkpoint,
+    );
   }
   const inventory = recordInventory(body?.versions);
   if (!inventory) return Response.json({}, { status: 400, headers });
-  return load(request, inventory);
+  return load(request, inventory, false, false, undefined, checkpoint);
 }
 async function load(
   request: Request,
@@ -125,6 +152,7 @@ async function load(
   probe = false,
   summarize = false,
   compact?: { target: string; blocks: unknown[] },
+  checkpoint?: string,
 ) {
   const deny = (status: number) => Response.json({}, { status, headers });
   if (!validSameOrigin(request)) return deny(403);
@@ -173,6 +201,19 @@ async function load(
   )
     return deny(400);
   if (name === 'project-workspaces' && !project) return deny(400);
+  if (checkpoint !== undefined && !project) return deny(400);
+  if (
+    project &&
+    (q.getAll('module').length !== 1 ||
+      q.getAll('version').length > 1 ||
+      Array.from(q.keys()).some(
+        (key) => key !== 'module' && key !== 'version',
+      ) ||
+      (q.has('version') &&
+        q.get('version') !== '' &&
+        !/^[0-9a-f]{64}$/.test(q.get('version')!)))
+  )
+    return deny(400);
   if (name === 'lead-workspaces' && !lead) return deny(400);
   if (name === 'quotation-workspaces' && !quotation) return deny(400);
   if (name === 'operation-workspaces' && !operation) return deny(400);
@@ -266,12 +307,88 @@ async function load(
         entitlements: [...(value.entitlements ?? [])].sort(),
       });
     const before = grantVersion(context);
+    let projectFeed: ProjectWorkspaceFeedStart | null = null;
+    // activeOrganization's industry fallback is deliberately permissive for
+    // hosted navigation. A durable project checkpoint requires complete fresh
+    // identity, industry and navigation evidence instead of that fallback.
+    const projectAuthority = async (
+      fresh: NonNullable<Awaited<ReturnType<typeof activeOrganization>>>,
+    ) => {
+      const [links, freshCompany, authenticated] = await Promise.all([
+        client
+          .from('organization_industries')
+          .select('industry_id', { count: 'exact' })
+          .eq('organization_id', organizationId),
+        client
+          .from('organizations')
+          .select('name')
+          .eq('id', organizationId)
+          .single(),
+        client.auth.getUser(),
+      ]);
+      if (
+        links.error ||
+        !links.data ||
+        links.count !== links.data.length ||
+        freshCompany.error ||
+        !freshCompany.data ||
+        authenticated.error
+      )
+        throw new Error(
+          'Current project navigation could not be completely read.',
+        );
+      if (
+        authenticated.data.user?.id !== userId ||
+        fresh.userId !== userId ||
+        fresh.organizationId !== organizationId
+      )
+        throw new DomainError('FORBIDDEN');
+      const ids = links.data.map((link) => link.industry_id);
+      if (new Set(ids).size !== ids.length)
+        throw new Error('Project industry scope is incomplete.');
+      const industries = ids.length
+        ? await client
+            .from('industries')
+            .select('key', { count: 'exact' })
+            .in('id', ids)
+            .eq('status', 'active')
+        : { data: [], error: null, count: 0 };
+      if (
+        industries.error ||
+        !industries.data ||
+        industries.count !== industries.data.length
+      )
+        throw new Error('Current project industry scope could not be read.');
+      const keys = industries.data.map((industry) => industry.key).sort();
+      const value = JSON.stringify({
+        grant: grantVersion(fresh),
+        industries: keys,
+        company: freshCompany.data.name,
+        email: authenticated.data.user.email ?? '',
+        navigation: ownerWorkspaceNavigation({ ...fresh, industryKeys: keys }),
+        currentHref,
+      });
+      const original = JSON.stringify({
+        grant: before,
+        industries: [...(context.industryKeys ?? [])].sort(),
+        company: company.name,
+        email: user.email ?? '',
+        navigation,
+        currentHref,
+      });
+      if (value !== original)
+        throw new Error(
+          'Project identity or navigation changed during the read. Retry the refresh.',
+        );
+      return value;
+    };
     const serialize = async (props: object, specific: object = {}) => {
       // activeOrganization is request-cached. A separate authorization read
       // prevents a long history/project load from renewing an obsolete grant.
       const fresh =
         await authorization.requireOrganizationMembership(organizationId);
       if (grantVersion(fresh) !== before) return deny(403);
+      const authority = projectFeed ? await projectAuthority(fresh) : null;
       const shell = {
         companyName: company.name,
         accountLabel: user.email?.split('@')[0] || 'Account',
@@ -288,51 +405,68 @@ async function load(
       const version = createHash('sha256')
         .update(JSON.stringify({ mobileScope, options }))
         .digest('hex');
-      if (compact && compact.target !== version) return deny(409);
+      const feedReset =
+        projectFeed !== null && (projectFeed.reset || !checkpoint);
+      if (compact && !feedReset && compact.target !== version) return deny(409);
       const changed = q.get('version') !== version;
       const versions =
         changed && (summarize || compact)
           ? currentVersions(mobileScope, requested, options)
           : [];
       const prior =
-        compact && changed
+        !feedReset && compact && changed
           ? expandInventory(compact.blocks, versions)
           : inventory;
-      if (compact && prior === null) return deny(409);
+      if (compact && !feedReset && prior === null) return deny(409);
+      const changedProbe = probe && changed && !feedReset;
+      const nextCheckpoint =
+        projectFeed && !changedProbe
+          ? await finishProjectWorkspaceFeed(projectFeed, {
+              client,
+              version,
+              authority: authority!,
+              complete: true,
+            })
+          : null;
       return Response.json(
         {
           mobileScope,
           version,
-          ...(inventory
-            ? {
-                offlineSeconds: [
-                  'dashboard',
-                  'projects',
-                  'boq',
-                  'cutlist',
-                  'quotations',
-                  'leads',
-                  'packages',
-                  'rates',
-                  'ratecard',
-                  'marketplace',
-                ].includes(name)
-                  ? 604800
-                  : 86400,
-              }
-            : {}),
-          ...(q.get('version') === version
-            ? {}
-            : probe
+          ...(nextCheckpoint ? { checkpoint: nextCheckpoint } : {}),
+          ...(projectFeed && !changedProbe
+            ? { offlineSeconds: projectWorkspaceFeedLeaseSeconds(projectFeed) }
+            : inventory && !projectFeed
               ? {
-                  changed: true,
-                  ...(summarize && versions.length >= 128
-                    ? { blocks: blockDigests(versions) }
-                    : {}),
+                  offlineSeconds: [
+                    'dashboard',
+                    'projects',
+                    'boq',
+                    'cutlist',
+                    'quotations',
+                    'leads',
+                    'packages',
+                    'rates',
+                    'ratecard',
+                    'marketplace',
+                  ].includes(name)
+                    ? 604800
+                    : 86400,
                 }
-              : prior
-                ? recordChanges(mobileScope, requested, options, prior)
-                : { options }),
+              : {}),
+          ...(feedReset
+            ? { feedReset: true, options }
+            : q.get('version') === version
+              ? {}
+              : probe
+                ? {
+                    changed: true,
+                    ...(summarize && versions.length >= 128
+                      ? { blocks: blockDigests(versions) }
+                      : {}),
+                  }
+                : prior
+                  ? recordChanges(mobileScope, requested, options, prior)
+                  : { options }),
         },
         { headers },
       );
@@ -396,12 +530,50 @@ async function load(
         return props ? await serialize(props) : deny(403);
       }
       case 'project-workspaces': {
+        const projectId = project![1]!;
+        if (projectId !== projectId.toLowerCase()) return deny(400);
+        const authority = await projectAuthority(context);
+        projectFeed = await beginProjectWorkspaceFeed({
+          client,
+          actorId: userId,
+          organizationId,
+          projectId,
+          module: requested,
+          version: q.get('version') ?? '',
+          checkpoint,
+          authority,
+        });
+        if (projectFeed.state === 'retired')
+          return Response.json(
+            { mobileScope, module: requested, retired: true },
+            { headers },
+          );
+        if (projectFeed.state === 'unchanged') {
+          const fresh =
+            await authorization.requireOrganizationMembership(organizationId);
+          if (grantVersion(fresh) !== before) return deny(403);
+          const nextCheckpoint = await finishProjectWorkspaceFeed(projectFeed, {
+            client,
+            version: q.get('version')!,
+            authority: await projectAuthority(fresh),
+            complete: true,
+          });
+          return Response.json(
+            {
+              mobileScope,
+              version: q.get('version')!,
+              offlineSeconds: projectWorkspaceFeedLeaseSeconds(projectFeed),
+              ...(nextCheckpoint ? { checkpoint: nextCheckpoint } : {}),
+            },
+            { headers },
+          );
+        }
         const { loadProjectWorkspace } =
           await import('../../../dashboard/projects/mobile-project-workspace');
         const props = await loadProjectWorkspace(
           userId,
           organizationId,
-          project![1]!,
+          projectId,
         );
         return props ? await serialize(props) : deny(403);
       }

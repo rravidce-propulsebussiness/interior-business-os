@@ -27,6 +27,7 @@ import {
   isProjectStageLifecycle,
   isProjectMarketplaceRequest,
   isProjectStageQc,
+  isProjectStageField,
   isProjectDailyReport,
   canCheckProjectGateReceipt,
   type PhoneRow,
@@ -51,6 +52,14 @@ import {
   ProjectStageQcRetainedRow,
   ProjectStageQcSavedFindings,
 } from './projects/project-stage-qc-saved';
+import {
+  ProjectStageFieldCancellationControl,
+  ProjectStageFieldCancellationHistory,
+} from './projects/project-stage-field-cancellation-review';
+import {
+  ProjectStageFieldRetainedRow,
+  ProjectStageFieldSavedFindings,
+} from './projects/project-stage-field-saved';
 import {
   ProjectDailyReportCancellationControl,
   ProjectDailyReportCancellationHistory,
@@ -78,6 +87,9 @@ export function PhoneSync({
     useState(false);
   const [qcSavedAvailable, setQcSavedAvailable] = useState(false);
   const [qcCancellationAvailable, setQcCancellationAvailable] = useState(false);
+  const [fieldSavedAvailable, setFieldSavedAvailable] = useState(false);
+  const [fieldCancellationAvailable, setFieldCancellationAvailable] =
+    useState(false);
   const [dailyReportSavedAvailable, setDailyReportSavedAvailable] =
     useState(false);
   const [
@@ -114,6 +126,14 @@ export function PhoneSync({
               store.projectStageQcCancellations === 1 &&
                 store.projectStageQcCancellationAvailable === true,
             );
+            setFieldSavedAvailable(
+              store.projectStageFieldDrafts === 1 &&
+                store.projectStageFieldSavedAvailable === true,
+            );
+            setFieldCancellationAvailable(
+              store.projectStageFieldCancellations === 1 &&
+                store.projectStageFieldCancellationAvailable === true,
+            );
             setDailyReportSavedAvailable(
               store.projectDailyReportDrafts === 1 &&
                 store.projectDailyReportSavedAvailable === true,
@@ -133,6 +153,8 @@ export function PhoneSync({
             setMarketplaceCancellationAvailable(false);
             setMarketplaceSavedAvailable(false);
             setQcSavedAvailable(false);
+            setFieldSavedAvailable(false);
+            setFieldCancellationAvailable(false);
             setQcCancellationAvailable(false);
             setDailyReportSavedAvailable(false);
             setDailyReportCancellationAvailable(false);
@@ -246,6 +268,8 @@ export function PhoneSync({
     marketplaceCancellationAvailable && marketplacePath;
   const showMarketplaceSaved = marketplaceSavedAvailable && marketplacePath;
   const showQcSaved = qcSavedAvailable && marketplacePath;
+  const showFieldSaved = fieldSavedAvailable && marketplacePath;
+  const showFieldCancellations = fieldCancellationAvailable && marketplacePath;
   const showQcCancellations = qcCancellationAvailable && marketplacePath;
   const showDailyReportSaved = dailyReportSavedAvailable && marketplacePath;
   const showDailyReportCancellations =
@@ -257,6 +281,8 @@ export function PhoneSync({
     !showMarketplaceCancellationHistory &&
     !showMarketplaceSaved &&
     !showQcSaved &&
+    !showFieldSaved &&
+    !showFieldCancellations &&
     !showQcCancellations &&
     !showDailyReportSaved &&
     !showDailyReportCancellations
@@ -282,6 +308,16 @@ export function PhoneSync({
       {showStageCancellationHistory && (
         <ProjectStageCancellationHistory
           key={'stage-cancellations:' + path + ':' + reviewEpoch}
+        />
+      )}
+      {showFieldSaved && (
+        <ProjectStageFieldSavedFindings
+          key={'field-saved:' + path + ':' + reviewEpoch}
+        />
+      )}
+      {showFieldCancellations && (
+        <ProjectStageFieldCancellationHistory
+          key={'field-cancellations:' + path + ':' + reviewEpoch}
         />
       )}
       {showQcSaved && (
@@ -327,7 +363,9 @@ export function PhoneSync({
                 : row.state === 'sending'
                   ? 'Waiting for confirmation'
                   : row.error || 'Pending sync'}
-              {row.recovery && <RecoveredReview row={row} />}
+              {row.recovery && !isProjectStageField(row) && (
+                <RecoveredReview row={row} />
+              )}
               {canCheckProjectScheduleReceipt(row) && (
                 <span>
                   {' '}
@@ -382,6 +420,20 @@ export function PhoneSync({
               {isProjectStageLifecycle(row) && (
                 <ProjectStageCancellationControl row={row} />
               )}
+              {isProjectStageField(row) &&
+                (row.input.operation === 'stage_field' ? (
+                  <>
+                    <ProjectStageFieldRetainedRow row={row} />
+                    <ProjectStageFieldCancellationControl row={row} />
+                  </>
+                ) : (
+                  <p>
+                    Earlier field save — delivery unverified. Its original text
+                    and evidence remain available below. Review the canonical
+                    project before any new work; this copy cannot be resent or
+                    dismissed.
+                  </p>
+                ))}
               {isProjectStageQc(row) && (
                 <>
                   <ProjectStageQcRetainedRow row={row} />
@@ -978,6 +1030,7 @@ function WorkReview({ row }: { row: PhoneRow }) {
         !isProjectStageLifecycle(row) &&
         !isProjectMarketplaceRequest(row) &&
         !isProjectStageQc(row) &&
+        !isProjectStageField(row) &&
         !isProjectDailyReport(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') && (
@@ -1016,6 +1069,7 @@ function WorkReview({ row }: { row: PhoneRow }) {
         !isProjectStageLifecycle(row) &&
         !isProjectMarketplaceRequest(row) &&
         !isProjectStageQc(row) &&
+        !isProjectStageField(row) &&
         !isProjectDailyReport(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') && (

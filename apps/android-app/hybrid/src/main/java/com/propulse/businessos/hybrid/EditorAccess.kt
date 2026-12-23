@@ -95,6 +95,15 @@ internal object EditorAccess {
             val kind=row.optString("kind")
             if(kind !in kinds)return false
             val input=row.optJSONObject("input")?:return false
+            if(ProjectStageFieldCommands.field(row) && !ProjectStageFieldCommands.marked(row))return false
+            if(bundled && ProjectStageFieldCommands.legacy(row)) {
+                // This read capability exposes the exact retained legacy form.
+                // Admission, mutation, recovery and dispatch have independent
+                // guards; read access never fabricates a receipt or a retry.
+                val project=input.optString("projectId")
+                return NativeCallUiPolicy.validConnection(project) && projectMember(project) && grant(ProjectWorkspaces.PREFIX+project) &&
+                    ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
+            }
             if(ProjectDailyReportCommands.report(row) && !ProjectDailyReportCommands.marked(row) || bundled && ProjectDailyReportCommands.legacy(row))return false
             if(ProjectStageQcCommands.qc(row) && !ProjectStageQcCommands.marked(row))return false
             if(ProjectStageLifecycleCommands.lifecycle(row) && !ProjectStageLifecycleCommands.marked(row))return false
@@ -135,7 +144,10 @@ internal object EditorAccess {
                 "site" -> if(bundled) {
                     val project=input.optString("projectId")
                     NativeCallUiPolicy.validConnection(project) && projectMember(project) &&
-                        if(ProjectDailyReportCommands.marked(row)) {
+                        if(ProjectStageFieldCommands.marked(row)) {
+                            ProjectStageFieldCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
+                                ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
+                        } else if(ProjectDailyReportCommands.marked(row)) {
                             ProjectDailyReportCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
                                 ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
                         } else if(ProjectStageQcCommands.marked(row)) {

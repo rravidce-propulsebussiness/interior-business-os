@@ -92,8 +92,13 @@ internal object LocalWork {
     fun applyModule(c:Context,id:String,expected:JSONObject,next:JSONObject,issued:Long,duration:Long,current:()->Boolean) =
         WorkspaceDb.open(c).applyModule(id,file(c,id),expected,next,issued,duration,current,::decrypt,::encrypt)
 
-    fun renew(c:Context,id:String,expected:JSONObject,issued:Long,duration:Long) =
-        WorkspaceDb.open(c).renew(id,file(c,id),expected,issued,duration,::decrypt,::encrypt)
+    fun renew(c:Context,id:String,expected:JSONObject,issued:Long,duration:Long,response:JSONObject?=null,current:()->Boolean={true}) =
+        WorkspaceDb.open(c).renew(id,file(c,id),expected,issued,duration,::decrypt,::encrypt,response,current)
+
+    fun saveModule(c:Context,id:String,expected:JSONObject,value:JSONObject,issued:Long,duration:Long,current:()->Boolean) =
+        WorkspaceDb.open(c).saveModule(id,file(c,id),expected,value,issued,duration,current,::decrypt,::encrypt)
+    fun retireModule(c:Context,id:String,expected:JSONObject,current:()->Boolean) =
+        WorkspaceDb.open(c).retireModule(id,file(c,id),expected,current,::decrypt)
 
     fun history(c:Context,id:String,before:String?,number:String?) =
         WorkspaceDb.open(c).history(id,file(c,id),before,number,::decrypt)

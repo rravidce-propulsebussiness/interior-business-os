@@ -1,5 +1,7 @@
 'use client';
 import { phoneSite } from '../phone-site';
+import { usesPhoneDraft } from '../phone-draft-mode';
+import { ProjectStageFieldEditor } from './project-stage-field-editor';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { updateWorkItem } from './[id]/site/work-item-actions';
@@ -57,6 +59,7 @@ export function WorkItemCard({
   scheduledToday?: boolean;
 }) {
   const router = useRouter();
+  const local = usesPhoneDraft();
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
     null,
@@ -201,8 +204,19 @@ export function WorkItemCard({
         <p className="pf-wait">Stage submitted for QC</p>
       )}
 
+      {local && (
+        <ProjectStageFieldEditor
+          key={projectId + ':' + item.stageId + ':work:' + item.index}
+          projectId={projectId}
+          stageId={item.stageId}
+          kind="work"
+          index={item.index}
+          engineers={engineers}
+          prompts={item.prompts}
+        />
+      )}
       <div className="pf-actions">
-        {canWork && stageActive && item.status === 'pending' && (
+        {!local && canWork && stageActive && item.status === 'pending' && (
           <button
             type="button"
             className="pf-btn pf-btn-primary"
@@ -212,7 +226,7 @@ export function WorkItemCard({
             ▶ Start work
           </button>
         )}
-        {canWork && stageActive && item.status === 'in_progress' && (
+        {!local && canWork && stageActive && item.status === 'in_progress' && (
           <>
             <button
               type="button"
@@ -242,7 +256,7 @@ export function WorkItemCard({
             </button>
           </>
         )}
-        {canWork && stageActive && item.status === 'on_hold' && (
+        {!local && canWork && stageActive && item.status === 'on_hold' && (
           <button
             type="button"
             className="pf-btn pf-btn-primary"
@@ -263,7 +277,7 @@ export function WorkItemCard({
             {item.openMaterials ? ' · ' + item.openMaterials + ' open' : ''}
           </button>
         )}
-        {canOwn && (
+        {!local && canOwn && (
           <button
             type="button"
             className="pf-btn pf-btn-ghost"
@@ -275,7 +289,7 @@ export function WorkItemCard({
         )}
       </div>
 
-      {panel === 'complete' && (
+      {!local && panel === 'complete' && (
         <form className="pf-panel" onSubmit={submitForm('complete')}>
           <h4>Finish this work</h4>
           {(rows.length > 0 || extra.length > 0) && (
@@ -308,7 +322,7 @@ export function WorkItemCard({
         </form>
       )}
 
-      {panel === 'measure' && (
+      {!local && panel === 'measure' && (
         <form className="pf-panel" onSubmit={submitForm('measure')}>
           <h4>Measurements and checks</h4>
           {measureFields}
@@ -335,7 +349,7 @@ export function WorkItemCard({
         </div>
       )}
 
-      {panel === 'owner' && (
+      {!local && panel === 'owner' && (
         <div className="pf-panel pf-owner">
           <form
             onSubmit={(event) => {

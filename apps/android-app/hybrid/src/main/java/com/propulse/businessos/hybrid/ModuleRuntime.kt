@@ -329,8 +329,9 @@ internal object ModuleRuntime {
         if (!enabled(c) || !active()) return
         val owner = ChatFiles.scope(c)
         val base = QuotationRuntime.key(c) ?: return
+        val session=LocalWork.session(c)
         var authenticationDenied=false
-        fun current() = !authenticationDenied && active() && owner == ChatFiles.scope(c) && base == QuotationRuntime.key(c) && PhoneSync.enabled(c,owner)
+        fun current() = !authenticationDenied && active() && owner == ChatFiles.scope(c) && base == QuotationRuntime.key(c) && session==LocalWork.session(c) && PhoneSync.enabled(c,owner)
         val snapshot = LocalWork.read(c,"snapshot")
         if (snapshot.optString("scope") != owner) return
         val allowed=available(snapshot.getJSONArray("menu"))
@@ -349,8 +350,10 @@ internal object ModuleRuntime {
                 runCatching { QuotationRefresh.acknowledge(c,owner,base,name,hint) }
                 runCatching {OperationRefresh.acknowledge(c,owner,base,name,operationHint)}
             }
+            var observed:JSONObject?=null
             try {
                 val prior = LocalWork.header(c,key)
+                observed=prior
                 val now = System.currentTimeMillis()
                 if (!force && hint==null && operationHint==null && now-prior.optLong("verified") in 0L..120000L) return
                 attempted.add(name)
@@ -361,19 +364,22 @@ internal object ModuleRuntime {
                 // revision list. Older POST endpoints reject this body with 400.
                 val response = try {
                     val probe=if(version.isEmpty())null else try {
-                        api.module(owner,name,version,JSONObject().put("probe",true).put("blockSize",64))
+                        api.module(owner,name,version,ModuleFeed.request(JSONObject().put("probe",true).put("blockSize",64),prior,owner,name,version))
                     }catch(failure:NativeCallApi.Failure){
                         if(failure.status!=400)throw failure
                         null
                     }
                     if(!current())return
-                    if(probe!=null && probe.getString("version")==version)probe
+                    if(probe?.opt("changed")==true)require(!probe.has("checkpoint")) {"A changed-only probe cannot advance the checkpoint"}
+                    if(probe!=null && (ModuleFeed.retired(probe,prior,owner,name) ||
+                        probe.has("feedReset") && probe.optJSONObject("options")!=null || probe.getString("version")==version))probe
                     else {
                         val header=if(version.isEmpty()) JSONObject() else LocalWork.header(c,key,true)
-                        if(version.isNotEmpty() && header.optString("version")!=version)return
+                        if(version.isNotEmpty() && !ModuleFeed.same(prior,header))return
                         if(!current())return
-                        val full=ModuleChanges.inventory(header)
-                        val compact=ModuleChanges.compact(full,probe)
+                        val full=ModuleFeed.request(ModuleChanges.inventory(header),prior,owner,name,version)
+                        val blocks=ModuleChanges.compact(full,probe)
+                        val compact=if(blocks===full)full else ModuleFeed.request(blocks,prior,owner,name,version)
                         try { api.module(owner,name,version,compact) }
                         catch(e:NativeCallApi.Failure){
                             if(compact===full || e.status !in setOf(400,409) || !current())throw e
@@ -385,6 +391,14 @@ internal object ModuleRuntime {
                     api.module(owner,name,version)
                 }
                 if (!current()) return
+                if(ModuleFeed.retired(response,prior,owner,name)) {
+                    if(LocalWork.retireModule(c,key,prior,::current)) {
+                        acknowledged()
+                        OfflineGrant.invalidated?.invoke(name)
+                    }
+                    return
+                }
+                ModuleFeed.validate(response,owner,name,version)
                 val next = response.getString("version")
                 require(hash.matches(next) && response.getString("mobileScope")==owner)
                 val lease = OfflineGrant.duration(name,response.optLong("offlineSeconds",-1))
@@ -409,11 +423,11 @@ internal object ModuleRuntime {
                     }.getOrDefault(true)
                     if(accessChanged || lostProject)OfflineGrant.invalidated?.invoke(name)
                 }
-                if(version==next) {
+                if(ModuleFeed.unchanged(response,version)) {
                     if(current()) {
-                        LocalWork.renew(c,key,prior,now,lease)
+                        val renewed=LocalWork.renew(c,key,prior,now,lease,response,::current)
                         val confirmed=LocalWork.header(c,key)
-                        if(confirmed.optString("version")==next && confirmed.optLong("verified")>=now) {
+                        if(renewed && confirmed.optString("version")==next && confirmed.optLong("verified")>=now) {
                             if(shorter)OfflineGrant.invalidated?.invoke(name)
                             acknowledged()
                         }
@@ -434,14 +448,17 @@ internal object ModuleRuntime {
                 if(version.isNotEmpty() && previous.optString("version")!=version)return
                 val value = ModuleChanges.apply(previous,response)
                 require(value.getString("mobileScope")==owner && value.getJSONObject("options").getString("module")==name)
-                if (current()) {
-                    LocalWork.save(c,key,value.put("verified",now).put("leaseMs",lease))
+                if (current() && LocalWork.saveModule(c,key,prior,value,now,lease,::current)) {
                     acknowledged()
                     revokeIfChanged()
                 }
             } catch (e:NativeCallApi.Failure) {
                 if (e.apiResponse && e.status in listOf(401,403,404) && current()){
-                    try { LocalWork.forget(c,key) } finally { OfflineGrant.invalidated?.invoke(name) }
+                    // A late denied request cannot erase a newer authorized
+                    // projection installed while that request was in flight.
+                    val expected=observed
+                    val retired=expected!=null && runCatching {LocalWork.retireModule(c,key,expected,::current)}.getOrDefault(false)
+                    if(retired || e.status==401)OfflineGrant.invalidated?.invoke(name)
                 }
                 if (e.status==401) { authenticationDenied=true; return }
             } catch (_:Exception) { /* Keep the last verified snapshot until its lease expires. */ }

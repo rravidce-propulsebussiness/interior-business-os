@@ -76,7 +76,8 @@ type IndependentAccess =
   | 'lifecycleAccess'
   | 'marketplaceRequestAccess'
   | 'stageQcAccess'
-  | 'dailyReportAccess';
+  | 'dailyReportAccess'
+  | 'stageFieldAccess';
 
 function sameProjectAuthority(
   current: unknown,
@@ -100,7 +101,7 @@ function sameIndependentAccess(
   field: IndependentAccess,
 ) {
   const grant =
-    field === 'stageQcAccess'
+    field === 'stageQcAccess' || field === 'stageFieldAccess'
       ? projectGateAccessSchema.extend({ upload: z.boolean() })
       : projectGateAccessSchema;
   const schema = z.object({
@@ -122,6 +123,7 @@ export function sameProjectScheduleAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'stageFieldAccess',
     'dailyReportAccess',
     'gateAccess',
     'lifecycleAccess',
@@ -137,6 +139,7 @@ export function sameProjectGateAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'stageFieldAccess',
     'dailyReportAccess',
     'scheduleAccess',
     'lifecycleAccess',
@@ -152,6 +155,7 @@ export function sameProjectStageLifecycleAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'stageFieldAccess',
     'dailyReportAccess',
     'gateAccess',
     'scheduleAccess',
@@ -167,6 +171,7 @@ export function sameProjectMarketplaceRequestAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'stageFieldAccess',
     'dailyReportAccess',
     'gateAccess',
     'scheduleAccess',
@@ -182,6 +187,7 @@ export function sameProjectStageQcAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'stageFieldAccess',
     'dailyReportAccess',
     'gateAccess',
     'scheduleAccess',
@@ -197,6 +203,23 @@ export function sameProjectDailyReportAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'stageFieldAccess',
+    'gateAccess',
+    'scheduleAccess',
+    'lifecycleAccess',
+    'marketplaceRequestAccess',
+    'stageQcAccess',
+  ]);
+}
+
+/** Field-item review retains neighboring editors only under their unchanged
+ * complete grants, including the separate QC upload permission. */
+export function sameProjectStageFieldAuthority(
+  current: unknown,
+  next: unknown,
+): boolean {
+  return sameProjectAuthority(current, next, [
+    'dailyReportAccess',
     'gateAccess',
     'scheduleAccess',
     'lifecycleAccess',

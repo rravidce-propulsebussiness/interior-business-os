@@ -3,6 +3,7 @@ vi.mock('../app/dashboard/quotations/workspace-data', () => ({
   loadQuotationDirectory: mock.quotationDirectory,
 }));
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as ProjectFeed from './mobile-project-changefeed';
 import { DomainError } from '@business-os/shared';
 import { GET, POST } from '../app/api/mobile/modules/route';
 const mock = vi.hoisted(() => ({
@@ -25,6 +26,20 @@ const mock = vi.hoisted(() => ({
   quotationDirectory: vi.fn(),
   quotationDetail: vi.fn(),
   operationDetail: vi.fn(),
+  feedBegin: vi.fn(),
+  feedFinish: vi.fn(),
+  feedLease: vi.fn(),
+  industryLinks: vi.fn(),
+  industries: vi.fn(),
+  company: vi.fn(),
+  user: vi.fn(),
+}));
+vi.mock('server-only', () => ({}));
+vi.mock('./mobile-project-changefeed', async (importOriginal) => ({
+  ...(await importOriginal<typeof ProjectFeed>()),
+  beginProjectWorkspaceFeed: mock.feedBegin,
+  finishProjectWorkspaceFeed: mock.feedFinish,
+  projectWorkspaceFeedLeaseSeconds: mock.feedLease,
 }));
 vi.mock('@business-os/auth/server', () => ({
   activeOrganization: mock.auth,
@@ -38,12 +53,21 @@ vi.mock('@business-os/auth/server', () => ({
       requirePermission: mock.requirePermission,
     },
     client: {
-      auth: { getUser: async () => ({ data: { user: { id: 'user' } } }) },
-      from: () => ({
-        select: () => ({
-          eq: () => ({ single: async () => ({ data: { name: 'Company' } }) }),
-        }),
-      }),
+      auth: { getUser: mock.user },
+      from: (table: string) =>
+        table === 'organization_industries'
+          ? {
+              select: () => ({ eq: mock.industryLinks }),
+            }
+          : table === 'industries'
+            ? {
+                select: () => ({ in: () => ({ eq: mock.industries }) }),
+              }
+            : {
+                select: () => ({
+                  eq: () => ({ single: mock.company }),
+                }),
+              },
     },
   }),
 }));
@@ -125,6 +149,21 @@ function request(
 }
 beforeEach(() => {
   mock.fresh.mockReset().mockImplementation(async () => mock.auth());
+  mock.user
+    .mockReset()
+    .mockResolvedValue({ data: { user: { id: 'user' } }, error: null });
+  mock.company
+    .mockReset()
+    .mockResolvedValue({ data: { name: 'Company' }, error: null });
+  mock.industryLinks
+    .mockReset()
+    .mockResolvedValue({ data: [], count: 0, error: null });
+  mock.industries
+    .mockReset()
+    .mockResolvedValue({ data: [], count: 0, error: null });
+  mock.feedBegin.mockReset().mockResolvedValue({ state: 'load', reset: false });
+  mock.feedFinish.mockReset().mockResolvedValue(null);
+  mock.feedLease.mockReset().mockReturnValue(86400);
 });
 describe('APK module data', () => {
   beforeEach(() => {
@@ -967,4 +1006,305 @@ it('requires the probed revision and current permission before using compact blo
   expect((await post(compact, first.version)).status).toBe(409);
   mock.nav.mockReturnValue([]);
   expect((await post(compact, first.version)).status).toBe(403);
+});
+
+describe('durable project feed transport', () => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const name = 'project-workspaces:' + id;
+  const token = 'eyJ0IjoxfQ.' + 'a'.repeat(43);
+  const nextToken = 'eyJ0IjoyfQ.' + 'b'.repeat(43);
+  const version = 'c'.repeat(64);
+  const post = (payload: object, previous = version, suffix = '') => {
+    const body = JSON.stringify(payload);
+    return POST(
+      new Request(
+        'https://local.test/api/mobile/modules?module=' +
+          name +
+          '&version=' +
+          previous +
+          suffix,
+        {
+          method: 'POST',
+          body,
+          headers: {
+            origin: 'https://local.test',
+            'X-Workspace-Scope': 'user:org',
+            'Content-Length': String(Buffer.byteLength(body)),
+          },
+        },
+      ),
+    );
+  };
+  beforeEach(() => {
+    mock.auth.mockReset().mockResolvedValue({
+      userId: 'user',
+      organizationId: 'org',
+      industryKeys: [],
+    });
+    mock.nav.mockReset().mockReturnValue([{ href: '/dashboard/projects' }]);
+    mock.project.mockReset().mockResolvedValue({
+      access: { projectId: id, organizationId: 'org', payments: false },
+      details: [
+        { id, data: { project: { id }, raw: 'Original project record' } },
+      ],
+    });
+    mock.feedFinish.mockResolvedValue(nextToken);
+  });
+  it('bootstraps from a complete projection without reusing claimed old records', async () => {
+    const result = await (await post({ versions: [version] }, '')).json();
+    expect(result.feedReset).toBe(true);
+    expect(result.checkpoint).toBe(nextToken);
+    expect(result.options.props.details[0].data.raw).toBe(
+      'Original project record',
+    );
+    expect(result).not.toHaveProperty('batches');
+    expect(result).not.toHaveProperty('changes');
+    expect(mock.project).toHaveBeenCalledExactlyOnceWith('user', 'org', id);
+    expect(mock.feedBegin).toHaveBeenCalledOnce();
+    expect(mock.feedFinish).toHaveBeenCalledWith(
+      expect.objectContaining({ state: 'load' }),
+      expect.objectContaining({ version: result.version, complete: true }),
+    );
+    const authority = JSON.parse(mock.feedBegin.mock.calls[0]![0].authority);
+    expect(authority).toMatchObject({
+      company: 'Company',
+      email: '',
+      industries: [],
+      currentHref: '/dashboard/projects',
+    });
+    expect(JSON.parse(authority.grant)).toMatchObject({
+      user: 'user',
+      organization: 'org',
+    });
+  });
+  it('rechecks authority while avoiding the rich loader for a proven unchanged checkpoint', async () => {
+    mock.feedBegin.mockResolvedValue({
+      state: 'unchanged',
+      reset: false,
+      checkpoint: token,
+    });
+    mock.feedLease.mockReturnValue(90);
+    const response = await post({
+      probe: true,
+      blockSize: 64,
+      checkpoint: token,
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      mobileScope: 'user:org',
+      version,
+      checkpoint: nextToken,
+      offlineSeconds: 90,
+    });
+    expect(mock.project).not.toHaveBeenCalled();
+    expect(mock.fresh).toHaveBeenCalledExactlyOnceWith('org');
+    expect(mock.feedFinish).toHaveBeenCalledOnce();
+    expect(mock.industryLinks).toHaveBeenCalledTimes(2);
+  });
+  it('never advances a checkpoint or renews an offline grant from a changed-only probe', async () => {
+    const result = await (
+      await post({ probe: true, blockSize: 64, checkpoint: token })
+    ).json();
+    expect(result.changed).toBe(true);
+    expect(result.version).not.toBe(version);
+    for (const field of [
+      'checkpoint',
+      'offlineSeconds',
+      'options',
+      'feedReset',
+    ])
+      expect(result).not.toHaveProperty(field);
+    expect(mock.project).toHaveBeenCalledOnce();
+    expect(mock.feedFinish).not.toHaveBeenCalled();
+  });
+  it('includes a new checkpoint only after complete record changes and fresh authority', async () => {
+    const result = await (
+      await post({ versions: [], checkpoint: token })
+    ).json();
+    expect(result.checkpoint).toBe(nextToken);
+    expect(result.batches.length).toBeGreaterThan(0);
+    expect(result.options.module).toBe(name);
+    expect(result.offlineSeconds).toBe(86400);
+    expect(result).not.toHaveProperty('feedReset');
+    expect(mock.feedFinish).toHaveBeenCalledOnce();
+  });
+  it('answers a reset probe with a full snapshot and ignores obsolete compact references', async () => {
+    mock.feedBegin.mockResolvedValue({ state: 'load', reset: true });
+    for (const input of [
+      { probe: true, blockSize: 64, checkpoint: token },
+      { target: version, blocks: [version], checkpoint: token },
+    ]) {
+      const result = await (await post(input)).json();
+      expect(result.feedReset).toBe(true);
+      expect(result.checkpoint).toBe(nextToken);
+      expect(result.options.props.details).toHaveLength(1);
+      for (const field of ['changed', 'batches', 'changes', 'removed'])
+        expect(result).not.toHaveProperty(field);
+    }
+  });
+  it('still sends full source and authority when a reset has the same content version', async () => {
+    const first = await (await post({ versions: [] })).json();
+    mock.feedBegin.mockResolvedValue({ state: 'load', reset: true });
+    const result = await (
+      await post({ probe: true, checkpoint: token }, first.version)
+    ).json();
+    expect(result.version).toBe(first.version);
+    expect(result.feedReset).toBe(true);
+    expect(result.options).toEqual(first.options);
+  });
+  it('returns only the verified project retirement without a lease, checkpoint or invented empty records', async () => {
+    mock.feedBegin.mockResolvedValue({ state: 'retired', reset: true });
+    expect(
+      await (await post({ probe: true, checkpoint: token })).json(),
+    ).toEqual({ mobileScope: 'user:org', module: name, retired: true });
+    expect(mock.project).not.toHaveBeenCalled();
+    expect(mock.feedFinish).not.toHaveBeenCalled();
+  });
+  it.each([null, '', true, 42, 'bad', 'a'.repeat(4097), token + '.suffix'])(
+    'rejects an invalid optional checkpoint before the project reader: %j',
+    async (checkpoint) => {
+      expect((await post({ versions: [], checkpoint })).status).toBe(400);
+      expect(mock.feedBegin).not.toHaveBeenCalled();
+      expect(mock.project).not.toHaveBeenCalled();
+    },
+  );
+  it.each([
+    '&module=' + name,
+    '&version=' + version,
+    '&project=' + id,
+    '&unknown=true',
+  ])('refuses ambiguous project query identity %s', async (suffix) => {
+    expect(
+      (await post({ versions: [], checkpoint: token }, version, suffix)).status,
+    ).toBe(400);
+    expect(mock.feedBegin).not.toHaveBeenCalled();
+  });
+  it('does not accept a project checkpoint in another module', async () => {
+    const body = JSON.stringify({ versions: [], checkpoint: token });
+    const response = await POST(
+      new Request('https://local.test/api/mobile/modules?module=projects', {
+        method: 'POST',
+        body,
+        headers: {
+          origin: 'https://local.test',
+          'X-Workspace-Scope': 'user:org',
+          'Content-Length': String(body.length),
+        },
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(mock.feedBegin).not.toHaveBeenCalled();
+  });
+  it('refuses a fresh membership/grant change before checkpoint finalization', async () => {
+    mock.fresh.mockResolvedValue({
+      userId: 'user',
+      organizationId: 'org',
+      roles: [{ id: 'new-role', name: 'changed', branchId: null }],
+    });
+    const response = await post({ versions: [], checkpoint: token });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({});
+    expect(mock.feedFinish).not.toHaveBeenCalled();
+  });
+  it.each([
+    { data: [], count: 1, error: null },
+    { data: [], count: null, error: null },
+    { data: null, count: null, error: { code: 'timeout' } },
+    { data: [{ industry_id: id }, { industry_id: id }], count: 2, error: null },
+  ])(
+    'does not turn incomplete industry data into an unchanged grant: %j',
+    async (result) => {
+      mock.industryLinks.mockResolvedValue(result);
+      expect((await post({ probe: true, checkpoint: token })).status).toBe(503);
+      expect(mock.feedBegin).not.toHaveBeenCalled();
+      expect(mock.feedFinish).not.toHaveBeenCalled();
+    },
+  );
+  it('holds an industry change during the read instead of preserving the older menu', async () => {
+    mock.auth.mockResolvedValue({
+      userId: 'user',
+      organizationId: 'org',
+      industryKeys: ['construction'],
+    });
+    mock.industryLinks.mockResolvedValue({
+      data: [{ industry_id: id }],
+      count: 1,
+      error: null,
+    });
+    mock.industries
+      .mockResolvedValueOnce({
+        data: [{ key: 'construction' }],
+        count: 1,
+        error: null,
+      })
+      .mockResolvedValue({
+        data: [{ key: 'interior' }],
+        count: 1,
+        error: null,
+      });
+    expect((await post({ versions: [], checkpoint: token })).status).toBe(503);
+    expect(mock.feedFinish).not.toHaveBeenCalled();
+  });
+  it.each(['company', 'email'] as const)(
+    'holds a changed %s identity rather than checkpointing its older shell',
+    async (field) => {
+      if (field === 'company')
+        mock.company
+          .mockResolvedValueOnce({ data: { name: 'Company' }, error: null })
+          .mockResolvedValueOnce({ data: { name: 'Company' }, error: null })
+          .mockResolvedValue({ data: { name: 'Changed' }, error: null });
+      else
+        mock.user
+          .mockResolvedValueOnce({
+            data: { user: { id: 'user' } },
+            error: null,
+          })
+          .mockResolvedValueOnce({
+            data: { user: { id: 'user' } },
+            error: null,
+          })
+          .mockResolvedValue({
+            data: { user: { id: 'user', email: 'changed@example.test' } },
+            error: null,
+          });
+      expect((await post({ versions: [], checkpoint: token })).status).toBe(
+        503,
+      );
+      expect(mock.feedFinish).not.toHaveBeenCalled();
+    },
+  );
+  it.each(['reader', 'finish'] as const)(
+    'does not publish a partial projection after %s failure',
+    async (phase) => {
+      if (phase === 'reader')
+        mock.project.mockRejectedValue(new Error('Incomplete project rows'));
+      else
+        mock.feedFinish.mockRejectedValue(
+          new Error('Committed revision changed'),
+        );
+      const response = await post({ versions: [], checkpoint: token });
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({});
+      if (phase === 'reader') expect(mock.feedFinish).not.toHaveBeenCalled();
+    },
+  );
+  it('keeps missing-credential full fallback explicit and does not invent a token', async () => {
+    mock.feedFinish.mockResolvedValue(null);
+    const result = await (await post({ versions: [] })).json();
+    expect(result.feedReset).toBe(true);
+    expect(result.options.props.details).toHaveLength(1);
+    expect(result).not.toHaveProperty('checkpoint');
+  });
+  it('preserves an immediate authority expiry instead of defaulting it to a full day', async () => {
+    mock.feedBegin.mockResolvedValue({
+      state: 'unchanged',
+      reset: false,
+      checkpoint: token,
+    });
+    mock.feedLease.mockReturnValue(0);
+    expect(
+      (await (await post({ probe: true, checkpoint: token })).json())
+        .offlineSeconds,
+    ).toBe(0);
+  });
 });

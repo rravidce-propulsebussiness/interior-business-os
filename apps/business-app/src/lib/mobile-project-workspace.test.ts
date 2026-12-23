@@ -4,6 +4,12 @@ import type * as ProjectStageLifecycleData from '../app/dashboard/projects/proje
 import type * as ProjectMarketplaceData from '../app/dashboard/projects/project-marketplace-request-data';
 import type * as ProjectQcData from '../app/dashboard/projects/project-stage-qc-data';
 import type * as ProjectDailyReportData from '../app/dashboard/projects/project-daily-report-data';
+import type * as ProjectFieldData from '../app/dashboard/projects/project-stage-field-data';
+import { newProjectStageFieldForm } from '../app/dashboard/projects/project-stage-field-schema';
+import type {
+  ProjectStageFieldSource,
+  ProjectStageFieldPhoto,
+} from '../app/dashboard/projects/project-stage-field-types';
 const mock = vi.hoisted(() => ({
   context: vi.fn(),
   workspace: vi.fn(),
@@ -14,6 +20,7 @@ const mock = vi.hoisted(() => ({
   marketplace: vi.fn(),
   qc: vi.fn(),
   daily: vi.fn(),
+  field: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@business-os/auth/server', () => ({
@@ -66,6 +73,13 @@ vi.mock(
   }),
 );
 const id = '11111111-1111-4111-8111-111111111111';
+vi.mock(
+  '../app/dashboard/projects/project-stage-field-data',
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof ProjectFieldData>()),
+    loadProjectStageFieldContext: mock.field,
+  }),
+);
 describe('authorized per-project background workspace', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -103,6 +117,17 @@ describe('authorized per-project background workspace', () => {
       policy: null,
       reason: 'Current report source is unavailable.',
     });
+    mock.field.mockResolvedValue({
+      access: {
+        schemaVersion: 1,
+        complete: false,
+        submit: false,
+        upload: false,
+      },
+      sources: [],
+      photos: [],
+      reason: 'Current field sources are unavailable.',
+    });
     mock.qc.mockResolvedValue({
       access: {
         schemaVersion: 1,
@@ -119,6 +144,7 @@ describe('authorized per-project background workspace', () => {
     const value = await loadProjectWorkspace('user', 'org', id);
     expect(mock.workspace).toHaveBeenCalledExactlyOnceWith(id, false, {
       readOnly: true,
+      requireComplete: true,
     });
     expect(mock.access).toHaveBeenCalledExactlyOnceWith({
       projectId: id,
@@ -855,4 +881,247 @@ describe('authorized per-project background workspace', () => {
       );
     },
   );
+  function fieldFixture() {
+    const stageId = '33333333-3333-4333-8333-333333333333';
+    const source: ProjectStageFieldSource = {
+      stageId,
+      stageTitle: 'Foundation work',
+      kind: 'work',
+      index: 0,
+      title: 'Excavate foundation trenches',
+      context: stageId + ':' + 'a'.repeat(32),
+      version: 7,
+      stageStatus: 'in_progress',
+      status: 'in_progress',
+      recordId: null,
+      actorId: null,
+      assigneeId: null,
+      photo: null,
+      actions: ['pause', 'measure', 'complete'],
+      blockers: [],
+      currentValues: newProjectStageFieldForm(),
+    };
+    const photo: ProjectStageFieldPhoto = {
+      mediaId: '44444444-4444-4444-8444-444444444444',
+      generation: '55555555-5555-4555-8555-555555555555',
+      version: 2,
+      filename: 'exact-field-photo.png',
+      mime: 'image/png',
+      byteSize: 50,
+      sha256: 'b'.repeat(64),
+    };
+    const context: ProjectFieldData.ProjectStageFieldContext = {
+      access: { schemaVersion: 1, complete: true, submit: true, upload: true },
+      sources: [
+        source,
+        {
+          ...structuredClone(source),
+          kind: 'activity',
+          actions: ['done', 'reopen'],
+        },
+        {
+          ...structuredClone(source),
+          kind: 'check',
+          title: 'Check founding depth',
+          status: 'pending',
+          actions: ['done', 'failed', 'reopen'],
+        },
+      ],
+      photos: [photo],
+      reason: null,
+    };
+    const data = {
+      org: 'org',
+      project: { id, customerId: 'customer' },
+      permissions: { payments: false },
+      stages: [
+        {
+          id: stageId,
+          title: source.stageTitle,
+          activities: [source.title],
+          inspectionTopics: ['Check founding depth'],
+        },
+      ],
+      stageExecution: [{ stageId, status: source.stageStatus }],
+      stageProgress: {
+        work: [
+          {
+            stage_id: stageId,
+            index: 0,
+            status: source.status,
+            photo_id: null as string | null,
+            assignee_id: null as string | null,
+          },
+        ],
+        checks: [] as Record<string, unknown>[],
+        qualityStages: [],
+      },
+      flow: {
+        optional: [] as { stageId: string; index: number; title: string }[],
+      },
+      itemPlans: [],
+      marketplaceOffers: [],
+      site: {
+        role: 'site_engineer',
+        canManage: false,
+        stage: 'execution',
+        reports: [],
+        materials: [],
+        checks: [] as Record<string, unknown>[],
+        media: [
+          { id: photo.mediaId, filename: photo.filename, mime: photo.mime },
+        ],
+      },
+    };
+    mock.schedule.mockResolvedValue({
+      access: { schemaVersion: 1, complete: false, submit: false },
+      sources: [],
+    });
+    mock.field.mockResolvedValue(context);
+    mock.workspace.mockResolvedValue(data);
+    return { context, data, source, photo };
+  }
+  it('transfers independent work, activity and check identities without fabricating canonical field progress', async () => {
+    const { context, data } = fieldFixture();
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.access.stageField).toEqual(context.access);
+    expect(value?.stageFieldSources).toEqual(context.sources);
+    expect(value?.stageFieldPhotos).toEqual(context.photos);
+    expect(value?.stageFieldReason).toBeNull();
+    expect(value?.details[0]?.data.stageProgress).toEqual(data.stageProgress);
+    expect(value?.details[0]).not.toHaveProperty('stageFieldSources');
+    expect(value?.details[0]).not.toHaveProperty('stageFieldPhotos');
+    expect(mock.field.mock.calls).toEqual([
+      ['org', id],
+      ['org', id],
+    ]);
+  });
+  it.each([
+    'revision',
+    'generation',
+    'action',
+    'defaults',
+    'photo',
+    'photoGeneration',
+    'submit',
+    'upload',
+    'completeness',
+  ] as const)(
+    'holds a field projection when its %s changes during rich loading',
+    async (change) => {
+      const { context } = fieldFixture();
+      const after = structuredClone(context);
+      if (change === 'revision') after.sources[0]!.version++;
+      if (change === 'generation')
+        after.sources[0]!.context = id + ':' + 'c'.repeat(32);
+      if (change === 'action') after.sources[0]!.actions = ['pause'];
+      if (change === 'defaults')
+        after.sources[0]!.currentValues.crew = 'Different crew';
+      if (change === 'photo') after.photos[0]!.sha256 = 'c'.repeat(64);
+      if (change === 'photoGeneration') after.photos[0]!.generation = id;
+      if (change === 'submit') after.access.submit = false;
+      if (change === 'upload') after.access.upload = false;
+      if (change === 'completeness') after.access.complete = false;
+      mock.field
+        .mockReset()
+        .mockResolvedValueOnce(context)
+        .mockResolvedValueOnce(after);
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'Project field sources, actions or photo evidence changed',
+      );
+    },
+  );
+  it.each([
+    'stage',
+    'title',
+    'stageStatus',
+    'status',
+    'assignee',
+    'photo',
+    'filename',
+    'mime',
+    'role',
+    'duplicateWork',
+    'newActivity',
+    'newCheck',
+    'optional',
+    'missingActivitySource',
+    'missingCheckSource',
+  ] as const)(
+    'rejects field authority against an inconsistent rich %s record',
+    async (change) => {
+      const { context, data } = fieldFixture();
+      if (change === 'stage') data.stages = [];
+      if (change === 'title') data.stages[0]!.activities[0] = 'Different work';
+      if (change === 'stageStatus')
+        data.stageExecution[0]!.status = 'certified';
+      if (change === 'status') data.stageProgress.work[0]!.status = 'completed';
+      if (change === 'assignee') data.stageProgress.work[0]!.assignee_id = id;
+      if (change === 'photo') data.site.media = [];
+      if (change === 'filename') data.site.media[0]!.filename = 'different.png';
+      if (change === 'mime') data.site.media[0]!.mime = 'image/jpeg';
+      if (change === 'role') data.site.role = 'watchman';
+      if (change === 'duplicateWork')
+        data.stageProgress.work.push({ ...data.stageProgress.work[0]! });
+      if (change === 'newActivity')
+        data.stages[0]!.activities.push('New unsourced work');
+      if (change === 'newCheck')
+        data.stages[0]!.inspectionTopics.push('New unsourced check');
+      if (change === 'optional')
+        data.flow.optional.push({
+          stageId: data.stages[0]!.id,
+          index: 1000,
+          title: 'New optional work',
+        });
+      if (change === 'missingActivitySource')
+        context.sources = context.sources.filter((s) => s.kind !== 'activity');
+      if (change === 'missingCheckSource')
+        context.sources = context.sources.filter((s) => s.kind !== 'check');
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'Current field work, check identities and evidence could not be confirmed',
+      );
+    },
+  );
+  it('keeps exact source-bound older photo evidence outside the finite gallery without inventing a displayed media row', async () => {
+    const { context, data, photo } = fieldFixture();
+    for (const source of context.sources.filter((s) => s.kind !== 'check'))
+      source.photo = photo;
+    data.stageProgress.work[0]!.photo_id = photo.mediaId;
+    data.site.media = [];
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.stageFieldPhotos).toEqual([photo]);
+    expect(value?.details[0]?.data.site?.media).toEqual([]);
+  });
+  it('retains exact older check identity outside finite display windows and rejects any independently contradictory row', async () => {
+    const { context, data } = fieldFixture();
+    const check = context.sources.find((s) => s.kind === 'check')!;
+    check.recordId = '77777777-7777-4777-8777-777777777777';
+    check.status = 'passed';
+    check.actorId = id;
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.stageFieldSources.find((s) => s.kind === 'check')).toEqual(
+      check,
+    );
+    expect(value?.details[0]?.data.site?.checks).toEqual([]);
+    data.site.checks.push({
+      id: check.recordId,
+      title: check.title,
+      status: 'failed',
+      checked_by: id,
+      photo_id: null,
+    });
+    await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+      'Current field work, check identities and evidence could not be confirmed',
+    );
+  });
+  it('never replaces a field projection when its second authority read fails', async () => {
+    const { context } = fieldFixture();
+    mock.field
+      .mockReset()
+      .mockResolvedValueOnce(context)
+      .mockRejectedValueOnce(new Error('Field read failed'));
+    await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+      'Field read failed',
+    );
+  });
 });

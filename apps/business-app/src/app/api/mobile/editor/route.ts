@@ -46,6 +46,8 @@ const envelope = z.object({
     'project-marketplace-request-receipt',
     'project-stage-qc',
     'project-stage-qc-receipt',
+    'project-stage-field',
+    'project-stage-field-receipt',
     'project-site-report',
     'project-site-report-receipt',
   ]),
@@ -172,6 +174,26 @@ export async function POST(request: Request) {
         input,
         submissionId,
         kind === 'project-site-report-receipt',
+      ),
+    );
+  }
+  if (
+    kind === 'project-stage-field' ||
+    kind === 'project-stage-field-receipt'
+  ) {
+    if (
+      !submissionId ||
+      input.operation !== 'stage_field' ||
+      (file && kind === 'project-stage-field-receipt')
+    )
+      return reply({ ok: false }, 400);
+    const { deliverProjectField } = await import('./project-field');
+    return reply(
+      await deliverProjectField(
+        input,
+        submissionId,
+        file,
+        kind === 'project-stage-field-receipt',
       ),
     );
   }

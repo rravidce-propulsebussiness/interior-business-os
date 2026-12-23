@@ -15,6 +15,7 @@ import {
   sameProjectStageLifecycleAuthority,
   sameProjectMarketplaceRequestAuthority,
   sameProjectStageQcAuthority,
+  sameProjectStageFieldAuthority,
   sameProjectDailyReportAuthority,
 } from '@dash/projects/project-schedule-review';
 import {
@@ -34,6 +35,12 @@ import {
   sameProjectStageQcTarget,
 } from '@dash/projects/project-stage-qc-model';
 import { projectStageQcTargetSchema } from '@dash/projects/project-stage-qc-schema';
+import {
+  projectStageFieldIndex,
+  selectProjectStageField,
+  sameProjectStageFieldTarget,
+} from '@dash/projects/project-stage-field-model';
+import { projectStageFieldTargetSchema } from '@dash/projects/project-stage-field-schema';
 import {
   projectDailyReportIndex,
   selectProjectDailyReport,
@@ -247,6 +254,10 @@ function Screen({
         marketplaceRequestSources={p.marketplaceRequestSources}
         marketplaceRequestOffers={p.marketplaceRequestOffers}
         marketplaceRequestReason={p.marketplaceRequestReason}
+        stageFieldAccess={p.stageFieldAccess}
+        stageFieldSources={p.stageFieldSources}
+        stageFieldPhotos={p.stageFieldPhotos}
+        stageFieldReason={p.stageFieldReason}
         stageQcAccess={p.stageQcAccess}
         stageQcSources={p.stageQcSources}
         stageQcPhotos={p.stageQcPhotos}
@@ -1077,6 +1088,41 @@ if (bridge && initial.module !== 'whatsapp') {
       ? { target, retained: true }
       : null;
   }
+  function stageFieldSelection(entry, projectId, target, retainedRead = false) {
+    if (
+      !target ||
+      entry?.module !== 'project-workspaces:' + projectId ||
+      entry.props?.id !== projectId ||
+      entry.props?.data?.project?.id !== projectId
+    )
+      return null;
+    const index = projectStageFieldIndex({
+      projectId,
+      organizationId: entry.props.data.org,
+      access: entry.props.stageFieldAccess,
+      sources: entry.props.stageFieldSources,
+      photos: entry.props.stageFieldPhotos,
+      reason: entry.props.stageFieldReason,
+    });
+    const selected = selectProjectStageField(
+      index,
+      projectId,
+      target.stageId,
+      target.kind,
+      target.index,
+    );
+    if (selected)
+      return sameProjectStageFieldTarget(selected.target, target)
+        ? selected
+        : null;
+    // A removed field item can leave the current source inventory. Reading
+    // its retained original remains subject to current native project access;
+    // no stale source or photograph can establish new submission authority.
+    return retainedRead &&
+      projectStageFieldTargetSchema.safeParse(target).success
+      ? { target, retained: true }
+      : null;
+  }
   function dailyReportSelection(
     entry,
     projectId,
@@ -1343,6 +1389,33 @@ if (bridge && initial.module !== 'whatsapp') {
       complete: request.complete,
     });
   });
+  window.addEventListener('business-project-stage-field-review', (event) => {
+    const request = event.detail;
+    const entry = pages.get(active);
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      entry?.props?.data?.org !== request.organizationId ||
+      typeof request.complete !== 'function' ||
+      entry?.module !== 'project-workspaces:' + request.projectId ||
+      entry.props?.id !== request.projectId ||
+      entry.props?.data?.project?.id !== request.projectId ||
+      !projectStageFieldTargetSchema.safeParse(request.target).success
+    )
+      return;
+    event.preventDefault();
+    navigate(active, false, false, false, undefined, {
+      kind: 'project-stage-field',
+      projectId: request.projectId,
+      organizationId: request.organizationId,
+      target: { ...request.target },
+      moduleVersion: entry.version,
+      complete: request.complete,
+    });
+  });
   window.addEventListener('business-project-daily-report-review', (event) => {
     const request = event.detail;
     const entry = pages.get(active);
@@ -1421,6 +1494,7 @@ if (bridge && initial.module !== 'whatsapp') {
         'project-stage-lifecycle',
         'project-marketplace-request',
         'project-stage-qc',
+        'project-stage-field',
         'project-site-report',
       ].includes(reviewed.kind);
     const reviewedProjectId = projectReview
@@ -1437,11 +1511,13 @@ if (bridge && initial.module !== 'whatsapp') {
           ? sameProjectStageLifecycleAuthority(cached, options)
           : reviewed.kind === 'project-marketplace-request'
             ? sameProjectMarketplaceRequestAuthority(cached, options)
-            : reviewed.kind === 'project-stage-qc'
-              ? sameProjectStageQcAuthority(cached, options)
-              : reviewed.kind === 'project-site-report'
-                ? sameProjectDailyReportAuthority(cached, options)
-                : sameProjectScheduleAuthority(cached, options))
+            : reviewed.kind === 'project-stage-field'
+              ? sameProjectStageFieldAuthority(cached, options)
+              : reviewed.kind === 'project-stage-qc'
+                ? sameProjectStageQcAuthority(cached, options)
+                : reviewed.kind === 'project-site-report'
+                  ? sameProjectDailyReportAuthority(cached, options)
+                  : sameProjectScheduleAuthority(cached, options))
     )
       return waiting.fallback(true);
     if (
@@ -1495,6 +1571,7 @@ if (bridge && initial.module !== 'whatsapp') {
       const lifecycle = reviewed.kind === 'project-stage-lifecycle';
       const marketplaceRequest =
         reviewed.kind === 'project-marketplace-request';
+      const stageField = reviewed.kind === 'project-stage-field';
       const stageQc = reviewed.kind === 'project-stage-qc';
       const dailyReport = reviewed.kind === 'project-site-report';
       const selected = schedule
@@ -1510,27 +1587,35 @@ if (bridge && initial.module !== 'whatsapp') {
                   reviewed.target,
                   true,
                 )
-              : stageQc
-                ? stageQcSelection(
+              : stageField
+                ? stageFieldSelection(
                     next,
                     reviewed.projectId,
                     reviewed.target,
                     true,
                   )
-                : dailyReport
-                  ? dailyReportSelection(
+                : stageQc
+                  ? stageQcSelection(
                       next,
                       reviewed.projectId,
                       reviewed.target,
                       true,
                     )
-                  : true;
+                  : dailyReport
+                    ? dailyReportSelection(
+                        next,
+                        reviewed.projectId,
+                        reviewed.target,
+                        true,
+                      )
+                    : true;
       const projected =
         schedule ||
         gate ||
         lifecycle ||
         marketplaceRequest ||
         stageQc ||
+        stageField ||
         dailyReport
           ? {
               ...cached,
@@ -1557,26 +1642,33 @@ if (bridge && initial.module !== 'whatsapp') {
                           marketplaceRequestReason:
                             next.props.marketplaceRequestReason,
                         }
-                      : stageQc
+                      : stageField
                         ? {
-                            stageQcAccess: next.props.stageQcAccess,
-                            stageQcSources: next.props.stageQcSources,
-                            stageQcPhotos: next.props.stageQcPhotos,
-                            stageQcReason: next.props.stageQcReason,
+                            stageFieldAccess: next.props.stageFieldAccess,
+                            stageFieldSources: next.props.stageFieldSources,
+                            stageFieldPhotos: next.props.stageFieldPhotos,
+                            stageFieldReason: next.props.stageFieldReason,
                           }
-                        : dailyReport
+                        : stageQc
                           ? {
-                              dailyReportAccess: next.props.dailyReportAccess,
-                              dailyReportTarget: next.props.dailyReportTarget,
-                              dailyReportPolicy: next.props.dailyReportPolicy,
-                              dailyReportReason: next.props.dailyReportReason,
-                              dailyReportProjectTitle:
-                                next.props.dailyReportProjectTitle,
+                              stageQcAccess: next.props.stageQcAccess,
+                              stageQcSources: next.props.stageQcSources,
+                              stageQcPhotos: next.props.stageQcPhotos,
+                              stageQcReason: next.props.stageQcReason,
                             }
-                          : {
-                              scheduleAccess: next.props.scheduleAccess,
-                              scheduleSources: next.props.scheduleSources,
-                            }),
+                          : dailyReport
+                            ? {
+                                dailyReportAccess: next.props.dailyReportAccess,
+                                dailyReportTarget: next.props.dailyReportTarget,
+                                dailyReportPolicy: next.props.dailyReportPolicy,
+                                dailyReportReason: next.props.dailyReportReason,
+                                dailyReportProjectTitle:
+                                  next.props.dailyReportProjectTitle,
+                              }
+                            : {
+                                scheduleAccess: next.props.scheduleAccess,
+                                scheduleSources: next.props.scheduleSources,
+                              }),
               },
               // The rich body deliberately stays mounted, including removed items
               // with an unconfirmed tail. Normal navigation/resume must fetch it fully.
@@ -1592,6 +1684,7 @@ if (bridge && initial.module !== 'whatsapp') {
           !lifecycle &&
           !marketplaceRequest &&
           !stageQc &&
+          !stageField &&
           !dailyReport &&
           !changed,
       });
@@ -1606,11 +1699,13 @@ if (bridge && initial.module !== 'whatsapp') {
                 ? 'Current stage access could not be confirmed. Your saved command remains held.'
                 : marketplaceRequest
                   ? 'Current supplier terms could not be confirmed. Your saved request remains held.'
-                  : stageQc
-                    ? 'Current inspection access or evidence could not be confirmed. Your saved finding remains held.'
-                    : dailyReport
-                      ? 'Current daily report access could not be confirmed. Your saved observations remain held.'
-                      : 'Current planning access could not be confirmed. Your saved dates remain held.'
+                  : stageField
+                    ? 'Current work or field-check access could not be confirmed. Your saved values and evidence remain held.'
+                    : stageQc
+                      ? 'Current inspection access or evidence could not be confirmed. Your saved finding remains held.'
+                      : dailyReport
+                        ? 'Current daily report access could not be confirmed. Your saved observations remain held.'
+                        : 'Current planning access could not be confirmed. Your saved dates remain held.'
             : undefined,
       );
       return;

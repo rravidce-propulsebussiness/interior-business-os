@@ -22,6 +22,9 @@ import org.robolectric.annotation.Config
 @Config(sdk=[34],application=Application::class)
 class ProjectDailyReportStorageTest {
     private val f=DailyReportFixture
+    // Indexed storage may reinsert object collections in another key order.
+    // Canonical comparison still preserves every raw string and array order.
+    private fun assertJson(expected:JSONObject,actual:JSONObject)=assertEquals(EditorRecovery.fingerprint(expected),EditorRecovery.fingerprint(actual))
     @Test fun rawIndexAndChildMoveCommitAtomicallyAndConcurrentClaimKeepsBothOriginals() {
         val app=RuntimeEnvironment.getApplication();val prefix="daily-entries-"+UUID.randomUUID()
         fun legacy(key:String)=AtomicFile(File(app.noBackupFilesDir,prefix+"-"+LocalWork.digest(key)))
@@ -52,10 +55,10 @@ class ProjectDailyReportStorageTest {
             val claimed=ProjectDailyReportDrafts.claim(pending.data,pending.queue,f.operation,f.claim,f.grant())
             db.saveJson(f.queueKey,legacy(f.queueKey),claimed.queue){_,bytes->bytes}
             assertFalse(db.editorTransaction(before,move,::legacy,{true}){_,bytes->bytes})
-            assertEquals(pending.data.toString(),snap(f.base).value.toString());assertEquals("",snap(child).stamp)
+            assertJson(pending.data,snap(f.base).value);assertEquals("",snap(child).stamp)
             db.saveJson(f.queueKey,legacy(f.queueKey),pending.queue){_,bytes->bytes}
             assertTrue(db.editorTransaction(before,move,::legacy,{true}){_,bytes->bytes})
-            assertEquals(pending.queue.toString(),snap(f.queueKey).value.toString())
+            assertJson(pending.queue,snap(f.queueKey).value)
             assertEquals(child,ProjectDailyReportDrafts.locate(f.owner,f.menu,f.project,f.operation,::snap).storage)
             assertEquals("draft",ProjectDailyReportDrafts.view(f.base,snap(f.base).value,snap(f.indexKey).value,snap(f.queueKey).value,f.grant()).getString("status"))
         }
@@ -75,9 +78,9 @@ class ProjectDailyReportStorageTest {
             db.saveJson(f.base,legacy(f.base),current){_,bytes->bytes};val currentStamp=snap(f.base).stamp;val token=f.token(current)
             val result=ProjectDailyReportDrafts.resolve(source.data,queue.value,f.operation,f.claim,f.receipt(source.data))
             assertTrue(db.editorTransaction(expected,mapOf(source.storage to result.data,f.queueKey to result.queue),::legacy,{true}){_,bytes->bytes})
-            assertEquals(currentStamp,snap(f.base).stamp);assertEquals(current.toString(),snap(f.base).value.toString());assertEquals(token,f.token(snap(f.base).value))
+            assertEquals(currentStamp,snap(f.base).stamp);assertJson(current,snap(f.base).value);assertEquals(token,f.token(snap(f.base).value))
             val retained=ProjectDailyReportDrafts.child(snap(f.base).value,snap(f.indexKey).value,f.operation,snap(child).value)
-            assertEquals("done",retained.getJSONObject("slot").getJSONObject("submission").getString("phase"));assertEquals(f.receipt().toString(),retained.getJSONObject("slot").getJSONObject("submission").getJSONObject("receipt").toString())
+            assertEquals("done",retained.getJSONObject("slot").getJSONObject("submission").getString("phase"));assertJson(f.receipt(),retained.getJSONObject("slot").getJSONObject("submission").getJSONObject("receipt"))
             assertEquals("New observations arrived during original request",snap(f.base).value.getJSONObject("slot").getJSONObject("values").getString("completed_work"))
         }
     }
@@ -104,8 +107,8 @@ class ProjectDailyReportStorageTest {
             }
             var checks=0;assertThrows(IllegalStateException::class.java){db.editorTransaction(stamps,writes,::legacy,{++checks==1}){_,bytes->bytes}}
             assertEquals(stamps,stamps.keys.associateWith {snap(it).stamp});assertTrue(db.editorTransaction(stamps,writes,::legacy,{true}){_,bytes->bytes})
-            assertEquals(currentStamp,snap(f.base).stamp);assertEquals(unrelated.toString(),snap(f.queueKey).value.getJSONArray("rows").getJSONObject(0).toString())
-            assertEquals(plan.reply.toString(),ProjectDailyReportCancellation.terminal(snap(child).value,snap(f.indexKey).value,snap(f.queueKey).value,f.operation,snap(archive).value).toString())
+            assertEquals(currentStamp,snap(f.base).stamp);assertJson(unrelated,snap(f.queueKey).value.getJSONArray("rows").getJSONObject(0))
+            assertJson(plan.reply,ProjectDailyReportCancellation.terminal(snap(child).value,snap(f.indexKey).value,snap(f.queueKey).value,f.operation,snap(archive).value))
         }
     }
     @Test fun allDailyBridgeActionsRejectStaleInstallationGenerationBeforeDecryptingOrEnablingSync() {

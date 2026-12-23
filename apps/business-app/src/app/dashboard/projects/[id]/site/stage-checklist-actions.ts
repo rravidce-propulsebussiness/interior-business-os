@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
 import { uploadProjectSiteMedia } from './actions';
+import { verifyProjectStageQcEvidence } from './qc-evidence';
 import {
   projectMarketplaceRequestCommandSchema,
   projectMarketplaceRequestDatabaseReceiptSchema,
@@ -44,11 +45,15 @@ const checklistSchema = z.object({
 });
 async function context(projectId: string) {
   const services = await serverServices();
-  await services.authorization.requireAuthenticatedUser();
+  const actor = await services.authorization.requireAuthenticatedUser();
   const org = await activeOrganization();
   if (!org) throw new Error('Select an active company');
   uuid.parse(projectId);
-  return { client: services.client, org: org.organizationId };
+  return {
+    client: services.client,
+    org: org.organizationId,
+    actorId: actor.id,
+  };
 }
 const refresh = (id: string) => {
   revalidatePath('/dashboard/projects/' + id);
@@ -210,7 +215,15 @@ export async function saveProjectStageItem(
       throw new Error(
         'Upload or choose an inspection photo before marking this check passed',
       );
-    const { client, org } = await context(parsed.projectId);
+    const { client, org, actorId } = await context(parsed.projectId);
+    if (photoId)
+      await verifyProjectStageQcEvidence(
+        client,
+        org,
+        parsed.projectId,
+        actorId,
+        photoId,
+      );
     const response = await client.rpc(
       'project_stage_checklist_command' as never,
       {
@@ -226,7 +239,11 @@ export async function saveProjectStageItem(
       } as never,
     );
     if (response.error) throw new Error(response.error.message);
-    refresh(parsed.projectId);
+    try {
+      refresh(parsed.projectId);
+    } catch {
+      /* The canonical check and evidence already committed. */
+    }
     return {
       saved: true,
       message:
@@ -302,7 +319,17 @@ export async function passProjectStageChecks(
     }));
     if (items.some((item) => !item.photo_id))
       throw new Error('Choose relevant photo evidence for each selected check');
-    const { client, org } = await context(projectId);
+    const { client, org, actorId } = await context(projectId);
+    for (const mediaId of new Set(items.map((item) => item.photo_id))) {
+      if (mediaId)
+        await verifyProjectStageQcEvidence(
+          client,
+          org,
+          projectId,
+          actorId,
+          mediaId,
+        );
+    }
     const response = await client.rpc(
       'project_stage_checklist_batch_command' as never,
       {
@@ -314,8 +341,12 @@ export async function passProjectStageChecks(
       } as never,
     );
     if (response.error) throw new Error(response.error.message);
-    refresh(projectId);
-    revalidatePath('/dashboard/projects/' + projectId + '/execution');
+    try {
+      refresh(projectId);
+      revalidatePath('/dashboard/projects/' + projectId + '/execution');
+    } catch {
+      /* Accepted canonical checks retain their evidence. */
+    }
     return {
       saved: true,
       message: finish

@@ -215,6 +215,12 @@ export type PhoneRow = {
     epoch: string;
     receiptVersion?: 1;
   };
+  projectStageField?: {
+    format: 1;
+    sourceId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
   projectDailyReport?: {
     format: 1;
     sourceId: string;
@@ -262,6 +268,11 @@ type Store = {
   projectStageQcCancellations?: number;
   projectStageQcSavedAvailable?: boolean;
   projectStageQcCancellationAvailable?: boolean;
+  projectStageFieldDrafts?: number;
+  projectStageFieldAttachments?: number;
+  projectStageFieldCancellations?: number;
+  projectStageFieldSavedAvailable?: boolean;
+  projectStageFieldCancellationAvailable?: boolean;
   projectDailyReportDrafts?: number;
   projectDailyReportCancellations?: number;
   projectDailyReportSavedAvailable?: boolean;
@@ -337,8 +348,11 @@ type Store = {
   projectMarketplaceRequestDraft?: unknown;
   projectMarketplaceRequestCancellation?: unknown;
   projectStageQcDraft?: unknown;
+  projectStageFieldDraft?: unknown;
   projectStageQcAttachment?: unknown;
+  projectStageFieldAttachment?: unknown;
   projectStageQcCancellation?: unknown;
+  projectStageFieldCancellation?: unknown;
   projectDailyReportDraft?: unknown;
   projectDailyReportCancellation?: unknown;
   recoveryAvailable?: boolean;
@@ -403,8 +417,11 @@ type Exchange = (
     | { projectMarketplaceRequestDraft: Input }
     | { projectMarketplaceRequestCancellation: Input }
     | { projectStageQcDraft: Input }
+    | { projectStageFieldDraft: Input }
     | { projectStageQcAttachment: Input }
+    | { projectStageFieldAttachment: Input }
     | { projectStageQcCancellation: Input }
+    | { projectStageFieldCancellation: Input }
     | { projectDailyReportDraft: Input }
     | { projectDailyReportCancellation: Input }
     | { localCutlistDraft: Input; version: number },
@@ -668,6 +685,71 @@ export function openProjectStageQcAttachmentChannel() {
 }
 export function openProjectStageQcCancellationChannel() {
   return openProjectStageQcNativeChannel('cancellation');
+}
+function openProjectStageFieldNativeChannel(
+  mode: 'draft' | 'attachment' | 'cancellation',
+): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error(
+        'The account changed. Reopen the retained field work and photograph.',
+      );
+  };
+  return {
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        const capability =
+          mode === 'draft'
+            ? state.projectStageFieldDrafts
+            : mode === 'attachment'
+              ? state.projectStageFieldAttachments
+              : state.projectStageFieldCancellations;
+        if (
+          capability !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to use retained field work. Existing work commands and photographs remain saved.',
+          );
+        const reply = await send(
+          mode === 'draft'
+            ? { projectStageFieldDraft: pinned }
+            : mode === 'attachment'
+              ? { projectStageFieldAttachment: pinned }
+              : { projectStageFieldCancellation: pinned },
+        );
+        current();
+        return mode === 'draft'
+          ? reply.projectStageFieldDraft
+          : mode === 'attachment'
+            ? reply.projectStageFieldAttachment
+            : reply.projectStageFieldCancellation;
+      });
+    },
+  };
+}
+export function openProjectStageFieldChannel() {
+  return openProjectStageFieldNativeChannel('draft');
+}
+export function openProjectStageFieldAttachmentChannel() {
+  return openProjectStageFieldNativeChannel('attachment');
+}
+export function openProjectStageFieldCancellationChannel() {
+  return openProjectStageFieldNativeChannel('cancellation');
 }
 function openProjectDailyReportNativeChannel(mode: 'draft' | 'cancellation'): {
   exchange: (request: Record<string, unknown>) => Promise<unknown>;
@@ -2651,6 +2733,15 @@ export function isProjectStageQc(row: PhoneRow): boolean {
     (row.kind === 'site' && row.input.operation === 'stage_qc')
   );
 }
+export function isProjectStageField(row: PhoneRow): boolean {
+  return (
+    row.projectStageField !== undefined ||
+    (row.kind === 'site' &&
+      ['stage_field', 'work', 'checklist'].includes(
+        String(row.input.operation),
+      ))
+  );
+}
 export function isProjectDailyReport(row: PhoneRow): boolean {
   return (
     row.projectDailyReport !== undefined ||
@@ -2679,6 +2770,10 @@ export async function removeReviewed(key: string) {
     if (rows.some((row) => row.key === key && isProjectMarketplaceRequest(row)))
       throw Error(
         'The original supplier request remains saved. Use its native receipt or proven-unsent cancellation review.',
+      );
+    if (rows.some((row) => row.key === key && isProjectStageField(row)))
+      throw Error(
+        'The original field work remains retained. Review its exact source, receipt or proven-unsent cancellation.',
       );
     if (rows.some((row) => row.key === key && isProjectStageQc(row)))
       throw Error(
@@ -2734,6 +2829,7 @@ export async function syncEditors() {
           !isProjectStageLifecycle(row) &&
           !isProjectMarketplaceRequest(row) &&
           !isProjectStageQc(row) &&
+          !isProjectStageField(row) &&
           !isProjectDailyReport(row) &&
           // The native dispatcher owns new cutlist creation. A renderer cannot
           // attest to its receipt or safely replay its non-idempotent request.
@@ -3030,6 +3126,10 @@ async function deliverAttachment(account: string, row: PhoneRow, file: File) {
 }
 
 export async function saveWork(row: PhoneRow, file?: File) {
+  if (isProjectStageField(row))
+    throw Error(
+      'Use the retained field work and its exact work or checklist source.',
+    );
   if (isProjectDailyReport(row))
     throw Error('Use the retained daily report and its original eight fields.');
   if (isProjectStageQc(row))
@@ -3093,6 +3193,10 @@ export async function submitDraft(key: string) {
     if (retained && isProjectDailyReport(retained))
       throw Error(
         'Review the retained daily report and its original receipt in the project.',
+      );
+    if (retained && isProjectStageField(retained))
+      throw Error(
+        'Review the retained field command and its original evidence in the project.',
       );
     if (retained && isProjectStageQc(retained))
       throw Error(
