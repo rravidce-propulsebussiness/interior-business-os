@@ -14,6 +14,12 @@ internal object ChatFiles {
     data class Download(val bytes:ByteArray,val type:String,val backed:Boolean)
     val worker=Executors.newSingleThreadExecutor()
     private val main=Handler(Looper.getMainLooper())
+    private val previews=ChatPreviews()
+    fun sweepPreviews(c:Context,revoke:Boolean=false) {
+        val app=c.applicationContext
+        if(revoke)previews.revoke()
+        LocalWork.io.execute { previews.sweep(app.cacheDir) }
+    }
     private val pending=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     fun scope(c:Context):String {
         val prefs=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE)
@@ -29,7 +35,10 @@ internal object ChatFiles {
         val switched=previous!=null && previous!=owner
         if(switched)next.remove("menu").remove("chat_grants").remove("chat_verified")
         next.apply()
-        if(switched)OfflineGrant.invalidated?.invoke(null)
+        if(switched){
+            sweepPreviews(c,true)
+            OfflineGrant.invalidated?.invoke(null)
+        }
     }
     fun key(scope:String,line:String,id:String)="attachment:$scope:$line:$id"
     fun label(c:Context,key:String):String {
@@ -60,6 +69,7 @@ internal object ChatFiles {
         val key=key(owner,line,id)
         if(!open && !pending.add(key))return
         worker.execute {
+            var preview:File?=null
             val result=runCatching {
                 require(ChatAccess.allowed(c,owner,line))
                 var meta=LocalWork.read(c,key)
@@ -79,17 +89,21 @@ internal object ChatFiles {
                 require(ChatAccess.allowed(c,owner,line))
                 val type=meta.getString("mime")
                 val ext=MimeTypeMap.getSingleton().getExtensionFromMimeType(type)?.takeIf{it.matches(Regex("[a-zA-Z0-9]{1,10}"))} ?: "bin"
-                val dir=File(c.cacheDir,"chat-view").apply{mkdirs()}
                 val base=name.substringBeforeLast('.').replace(Regex("[^a-zA-Z0-9 _-]"),"_").take(55).ifBlank{"Document"}
-                val temp=File.createTempFile("OS-$base-","."+ext,dir)
-                temp.writeBytes(bytes)
-                val uri=FileProvider.getUriForFile(c,c.packageName+".chatfiles",temp)
-                main.postDelayed({temp.delete()},300000)
-                Intent(Intent.ACTION_VIEW).setDataAndType(uri,type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val temp=previews.reserve(c.cacheDir,base,ext)
+                preview=temp
+                previews.prepare(temp,bytes,{ChatAccess.allowed(c,owner,line)}) {
+                    val uri=FileProvider.getUriForFile(c,c.packageName+".chatfiles",it)
+                    check(main.postDelayed({previews.release(temp)},300000))
+                    Intent(Intent.ACTION_VIEW).setDataAndType(uri,type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
             }
             if(!open)pending.remove(key)
             main.post{
-                if(open && !ChatAccess.allowed(c,owner,line))done(Result.failure(SecurityException("Conversation access changed")))
+                if(open && !ChatAccess.allowed(c,owner,line)){
+                    preview?.let { previews.release(it) }
+                    done(Result.failure(SecurityException("Conversation access changed")))
+                }
                 else done(result)
             }
         }

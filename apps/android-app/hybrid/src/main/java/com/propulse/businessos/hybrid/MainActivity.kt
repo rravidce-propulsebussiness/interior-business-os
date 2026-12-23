@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ChatFiles.sweepPreviews(applicationContext)
         origin = Uri.parse(getString(R.string.business_os_origin))
         web = WebView(this)
         web.setBackgroundColor(Color.rgb(250, 250, 249))

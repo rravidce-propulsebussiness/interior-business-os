@@ -18,7 +18,10 @@ internal object ChatAccess {
         val retired=identity(c).getStringSet("chat_grants",emptySet()).orEmpty()-grants
         identity(c).edit().putStringSet("chat_grants",grants)
             .putLong("chat_verified",System.currentTimeMillis()).apply()
-        if(retired.isNotEmpty())OfflineGrant.invalidated?.invoke("whatsapp")
+        if(retired.isNotEmpty()){
+            ChatFiles.sweepPreviews(c,true)
+            OfflineGrant.invalidated?.invoke("whatsapp")
+        }
     }
 
     fun allowed(c:Context,scope:String,line:String):Boolean {
