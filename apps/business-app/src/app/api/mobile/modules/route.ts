@@ -518,7 +518,13 @@ async function load(
       case 'leads': {
         const { props, shell } = await loadLeads(
           request.headers.get('X-Device-Directory') === '1'
-            ? { ...requestData, mobileScope }
+            ? {
+                ...requestData,
+                mobileScope,
+                ...(request.headers.get('X-Device-Activities') === '1'
+                  ? { includeActivities: true }
+                  : {}),
+              }
             : requestData,
         );
         return await serialize({ ...props, asOf: undefined }, shell);

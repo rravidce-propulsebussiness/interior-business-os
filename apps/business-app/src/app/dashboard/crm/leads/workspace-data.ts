@@ -1,3 +1,4 @@
+import { mobileLeadActivities } from './activity-items';
 import 'server-only';
 import { completePages, orderedBatches } from '../../../../lib/mobile-pages';
 
@@ -89,7 +90,9 @@ async function metric(run: Promise<unknown>): Promise<number | null> {
 export async function loadLeads({
   searchParams,
   mobileScope,
+  includeActivities,
 }: {
+  includeActivities?: boolean;
   mobileScope?: string;
   searchParams: Promise<Params>;
 }) {
@@ -292,6 +295,21 @@ export async function loadLeads({
       latestUpdateSubject: label(r.latest_activity_subject),
     };
   });
+
+  const scheduled =
+    mobileScope && includeActivities
+      ? await mobileLeadActivities(
+          rows.map((row) => ({
+            id: row.id,
+            name: row.name,
+            lead_number: row.number,
+            phone: row.phone,
+            phone_normalized: row.phoneNormalized,
+          })),
+          async (entity, status, page) =>
+            resultSchema.parse(await s.crm.search(entity, { status }, page)),
+        ).catch(() => null)
+      : undefined;
 
   if (rows.length && s.allowed('quotation.view', 'quotation')) {
     const pages = Array.from({ length: Math.ceil(rows.length / 25) }, (_, i) =>
@@ -575,6 +593,7 @@ export async function loadLeads({
     s,
     props: {
       ...(mobileScope ? { directoryComplete: true } : {}),
+      ...(scheduled !== undefined ? { scheduled } : {}),
       rows: rows,
       propulseConnection: propulseConnection,
       initialTool:

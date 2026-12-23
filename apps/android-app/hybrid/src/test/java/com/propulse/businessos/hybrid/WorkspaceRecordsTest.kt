@@ -18,6 +18,52 @@ import org.robolectric.annotation.Config
 class WorkspaceRecordsTest {
     private val app get()=RuntimeEnvironment.getApplication()
 
+    @Test fun leadCalendarAndActivityPagesUseCompanyDaysAndOnlyOpenSelectedRecords() {
+        val now=java.time.Instant.parse("2026-11-30T19:00:00Z") // December 1 in India
+        val base="https://example.org/dashboard/crm/leads?"
+        val rows=JSONArray(listOf("2026-11-01","2026-11-29","2026-11-30","2026-12-01").mapIndexed { i,date ->
+            JSONObject().put("id","lead$i").put("createdAt",date+"T12:00:00Z")
+                .put("nextFollowUpAt",if(i==1)now.toString() else now.plusSeconds(1).toString())
+        })
+        val scheduled=JSONArray((1..29).map { i->
+            JSONObject().put("id","activity$i").put("kind",if(i==29)"visit" else "followup")
+                .put("meeting",i==28).put("date",when(i){
+                    1 -> "2026-11-30T18:29:59Z"
+                    in 2..27 -> "2026-11-30T18:30:00Z"
+                    else -> "2026-12-01T18:30:00Z"
+                })
+        })
+        fun read(filter:String,expected:Int):JSONObject {
+            val uri=android.net.Uri.parse(base+filter)
+            assertEquals("leads",ModuleRuntime.module(uri,true))
+            val props=JSONObject().put("directoryComplete",true).put("rows",rows)
+                .put("timeZone","Asia/Kolkata").put("scheduled",scheduled)
+            val value=JSONObject().put("options",JSONObject().put("module","leads").put("props",props))
+            val (sealed,records)=RecordStore.split("editor:scope:menu:module:leads",value)
+            val query=DirectoryQuery("leads",uri,now)
+            var loaded=0
+            val result=RecordStore.join(sealed,0,Int.MAX_VALUE,{loaded++;records.getValue(it)},query)
+                .getJSONObject("options").getJSONObject("props")
+            assertTrue(query.leads(result))
+            assertEquals(expected,loaded)
+            return result
+        }
+        assertFalse(read("range=last_month",3).has("scheduled"))
+        assertEquals(1,read("range=last_week",1).getInt("count"))
+        assertEquals(1,read("range=this_month",1).getInt("count"))
+        assertEquals(1,read("from=2026-11-29&until=2026-11-29&due=true",1).getInt("count"))
+        val first=read("activity=followups&queue=today#lead-activities",25)
+        assertEquals(26,first.getInt("activityTotal"))
+        assertTrue(first.getString("activityNext").endsWith("page=2#lead-activities"))
+        assertEquals(0,first.getJSONArray("rows").length())
+        assertEquals("activity27",read("activity=followups&queue=today&page=2",1).getJSONArray("scheduled").getJSONObject(0).getString("id"))
+        assertEquals(27,read("activity=followups&queue=overdue",25).getInt("activityTotal"))
+        assertEquals(2,read("activity=visits&queue=upcoming",2).getInt("activityTotal"))
+        for(filter in listOf("queue=today","activity=visits&q=test","activity=other","activity=visits#other",
+            "until=2026-02-29","from=2026-01-02&until=2026-01-01","due=true&due=true"))
+            assertNull(ModuleRuntime.module(android.net.Uri.parse(base+filter),true))
+    }
+
     @Test fun indexedDirectoryDecryptsOnlyMatchedPageAndRejectsLegacyPartialReads() {
         val id="editor:scope:menu:module:leads"
         val props=JSONObject().put("directoryComplete",true).put("rows",JSONArray((1..1100).map {

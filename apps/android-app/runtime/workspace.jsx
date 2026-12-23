@@ -32,6 +32,7 @@ import { OwnerShell } from '@dash/owner-shell';
 import { PhoneSync } from '@dash/phone-sync';
 import { CompanyNavigationProvider } from '@dash/company-navigation-provider';
 import { CommandCentre } from '@dash/command-centre';
+import { LeadActivityQueue } from '@dash/crm/leads/lead-activity-queue';
 import { LeadsWorkspace } from '@dash/crm/leads/workspace';
 import { LeadDetailView } from '@dash/crm/leads/lead-detail-view';
 import { PendingLeads } from '@dash/crm/leads/pending-leads';
@@ -346,7 +347,30 @@ function Screen({
           <LeadsWorkspace
             {...p}
             asOf={new Date(verified).toISOString()}
-            activityPanel={null}
+            activityPanel={
+              p.params.activity ? (
+                Array.isArray(p.scheduled) ? (
+                  <>
+                    <p role="status">
+                      Saved schedule. Complete or cancel activities on the
+                      website.
+                    </p>
+                    <LeadActivityQueue
+                      items={p.scheduled}
+                      total={p.activityTotal}
+                      nextHref={p.activityNext}
+                      canManageFollowups={false}
+                      canManageVisits={false}
+                    />
+                  </>
+                ) : (
+                  <p role="status">
+                    Schedule unavailable. Sync Leads to check for current
+                    activities.
+                  </p>
+                )
+              ) : null
+            }
           />
         </>
       );
@@ -651,6 +675,13 @@ function billDraft(url) {
     )?.[1] ?? ''
   );
 }
+function leadSchedule(url) {
+  return (
+    url.pathname === '/dashboard/crm/leads' &&
+    url.hash === '#lead-activities' &&
+    ['followups', 'visits'].includes(url.searchParams.get('activity'))
+  );
+}
 function cutlistDraft(url) {
   if (url.pathname !== '/dashboard/execution/cutlist/new' || url.search)
     return '';
@@ -731,7 +762,10 @@ function render(url, data, { review = false, remount = false } = {}) {
       </CompanyNavigationProvider>,
     ),
   );
-  window.scrollTo(0, scroll.get(active) ?? data.viewState?.y ?? 0);
+  const position = scroll.get(active) ?? data.viewState?.y;
+  if (position == null && leadSchedule(new URL(active)))
+    document.querySelector('#lead-activities:not([hidden])')?.scrollIntoView();
+  else window.scrollTo(0, position ?? 0);
 }
 render(active, initial);
 if (initial.persistViews && initial.module !== 'whatsapp') {
@@ -932,7 +966,10 @@ if (bridge && initial.module !== 'whatsapp') {
     const url = new URL(event.detail.url, location.href);
     if (
       url.origin !== location.origin ||
-      (url.hash && !cutlistDraft(url) && !billDraft(url)) ||
+      (url.hash &&
+        !cutlistDraft(url) &&
+        !billDraft(url) &&
+        !leadSchedule(url)) ||
       !/^\/dashboard(?:\/|$)/.test(url.pathname) ||
       url.pathname.startsWith('/dashboard/whatsapp')
     )
@@ -1135,7 +1172,10 @@ if (bridge && initial.module !== 'whatsapp') {
       }
       if (
         url.origin !== location.origin ||
-        (url.hash && !cutlistDraft(url) && !billDraft(url)) ||
+        (url.hash &&
+          !cutlistDraft(url) &&
+          !billDraft(url) &&
+          !leadSchedule(url)) ||
         !/^\/dashboard(?:\/|$)/.test(url.pathname) ||
         url.pathname.startsWith('/dashboard/whatsapp')
       )

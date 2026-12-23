@@ -89,6 +89,7 @@ export {
   unavailable as saveBoqRates,
   unavailable as saveManualBoq,
   unavailable as scheduleLeadActivity,
+  unavailable as completeLeadActivity,
   unavailable as scheduleLeadFollowUp,
   unavailable as syncPropulseLeads,
 };

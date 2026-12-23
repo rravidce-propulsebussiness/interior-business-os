@@ -250,6 +250,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
                 if (scope.isNullOrBlank() || scope != bound) throw Failure(403,"Workspace changed.")
                 connection.setRequestProperty("X-Workspace-Scope",scope)
                 if (uri.path == "/api/mobile/modules") connection.setRequestProperty("X-Device-Directory","1")
+                if (uri.path == "/api/mobile/modules" && uri.getQueryParameter("module")=="leads") connection.setRequestProperty("X-Device-Activities","1")
                 if (uri.path == "/api/mobile/editor") connection.setRequestProperty("X-Business-Editor","1")
             }
             if (data != null) {

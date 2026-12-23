@@ -27,7 +27,7 @@ internal object ModuleRuntime {
     private val hash = Regex("[a-f0-9]{64}")
     fun enabled(c:Context) = c.resources.getBoolean(R.bool.business_os_local_first)
     fun module(uri:Uri,indexed:Boolean=false):String? {
-        if(indexed && DirectoryQuery.accepts(uri))return "leads"
+        if(indexed && uri.encodedPath=="/dashboard/crm/leads")return if(DirectoryQuery.accepts(uri))"leads" else null
         if(QuotationDirectory.accepts(uri))return "quotations"
         BillingWorkspaces.module(uri)?.let { return it }
         ProjectWorkspaces.module(uri)?.let { return it }
@@ -726,7 +726,8 @@ internal object ModuleRuntime {
         }
         val billingId=BillingWorkspaces.id(name)
         val reportId=if(name=="reports" && uri.encodedPath?.startsWith("/dashboard/reports/snapshots/")==true)uri.lastPathSegment else null
-        if(billingId==null && reportId==null && name!="whatsapp" && !(name=="boq" && uri.getQueryParameter("open")!=null) && hash.matches(cachedVersion)){
+        val timedLeads=name=="leads" && uri.queryParameterNames.any { it in setOf("activity","due","range") }
+        if(!timedLeads && billingId==null && reportId==null && name!="whatsapp" && !(name=="boq" && uri.getQueryParameter("open")!=null) && hash.matches(cachedVersion)){
             val header=LocalWork.header(c,"$base:module:$name")
             val verified=header.optLong("verified")
             val lease=header.optLong("leaseMs",OfflineGrant.DAY)
@@ -752,6 +753,11 @@ internal object ModuleRuntime {
         val options = data.optJSONObject("options") ?: return null
         if (options.optString("module")!=name) return null
         var parentExpiry=Long.MAX_VALUE
+        if(name=="leads" && uri.getQueryParameter("activity")!=null){
+            val expiry=data.getLong("verified")+OfflineGrant.DAY
+            if(System.currentTimeMillis()>=expiry)options.getJSONObject("props").remove("scheduled")
+            else parentExpiry=expiry
+        }
         if(billingId!=null){
             val owner=ChatFiles.scope(c)
             val parent=BillingWorkspaces.header(c,base,owner)?:return null

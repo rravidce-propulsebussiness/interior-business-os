@@ -467,3 +467,11 @@ The local mobile API suite passed 29 tests including document identity, organiza
 The first user-requested download requires Sync, an authenticated same-origin request and a current document grant. The API checks owner and revision before returning the original bytes and their SHA-256 digest. Android checks the digest, length, file type and PDF structure before saving. It accepts invoice PDFs and recorded supplier PDFs, JPEG, PNG or WebP up to 8 MiB each. Reopening the same saved version uses encrypted app storage and requires a current local grant. The Android picker writes a separate user-selected copy after a second scope and revision check.
 
 This cache shares the existing 64 MiB media budget. Eviction requires a fresh authorized download. Unsynchronized originals remain in the editor queue. The phone checkpoints interrupted downloads in encrypted media storage when space permits. It sends Range and If-Range on retry. A changed digest restarts the download, and a mismatched partial response fails closed. Three focused API helper tests passed locally. A real picker, interrupted connectivity and authorized file transfers still need device testing.
+
+## Lead schedules and date filters
+
+Android requests pending follow-ups and scheduled or rescheduled visits during Leads sync. The server uses the authenticated CRM searches and joins only leads in the authorized directory. Missing, invalid, changing or oversized schedules show an unavailable status. Older clients omit the request header. A directory refresh can still succeed without a schedule.
+
+The shared activity list reads up to 25 selected records per page. The schedule uses a maximum 24-hour authorization window within the directory grant. A later read asks for a sync without erasing the directory or drafts. Company dates determine today, upcoming visits and calendar presets. Overdue uses the current instant. Date filters compare UTC creation dates. Reopening a timed view recalculates the selection. Completing or cancelling appointments still requires the website.
+
+Tests cover the India midnight boundary, date ranges, due times, meetings in the visits queue, paging, missing or duplicate records and browser back navigation. Physical handset timings and signed upgrades remain release gates.

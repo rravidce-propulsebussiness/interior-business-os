@@ -1,20 +1,34 @@
 package com.propulse.businessos.hybrid
 
 import android.net.Uri
+import java.time.*
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** Indexes are sealed inside the existing authenticated document, never SQL columns. */
-internal class DirectoryQuery(private val name:String,private val uri:Uri) {
+internal class DirectoryQuery(private val name:String,private val uri:Uri,private val now:Instant=Instant.now()) {
     companion object {
         private val fields=mapOf("stage_id" to "stageId","priority" to "priority","lifecycle" to "lifecycle",
             "branch_id" to "branchId","source_id" to "sourceId")
         private val search=listOf("name","companyName","location","number","email","phone","phoneNormalized")
         fun accepts(uri:Uri):Boolean {
             if(uri.encodedPath!="/dashboard/crm/leads")return false
+            val keys=uri.queryParameterNames
+            if("activity" in keys) {
+                if(keys.any { it !in setOf("activity","queue","page") } ||
+                    uri.encodedFragment?.let { it!="lead-activities" }==true)return false
+            } else if("queue" in keys || uri.encodedFragment!=null)return false
+            val from=uri.getQueryParameter("from")
+            val until=uri.getQueryParameter("until")
+            if(from!=null && until!=null && from>until)return false
             return uri.queryParameterNames.all { key ->
                 val value=uri.getQueryParameter(key).orEmpty()
                 uri.getQueryParameters(key).size==1 && when(key){
+                    "activity" -> value in setOf("visits","followups")
+                    "queue" -> value in setOf("today","overdue","upcoming")
+                    "due" -> value=="true"
+                    "range" -> value in setOf("last_week","last_month","this_month","custom")
+                    "from","until" -> value.length==10 && runCatching { LocalDate.parse(value).year>0 }.getOrDefault(false)
                     "view" -> value in listOf("board","list")
                     "page" -> (value.toIntOrNull()?:0) in 1..200
                     "q" -> value.length<=120 && value.none { it.isISOControl() }
@@ -33,6 +47,7 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
             if(ProjectWorkspaces.id(module)!=null && path==listOf("options","props","scheduleSources"))
                 return runCatching {ProjectScheduleSources.inventory(rows)}.getOrNull()
             val keys=when {
+                module=="leads" && path==listOf("options","props","scheduled")->listOf("date","kind","meeting")
                 module=="leads" && path==listOf("options","props","rows") ->
                     fields.values+search+listOf("id","createdAt","updatedAt","nextFollowUpAt","budgetMax","budgetMin")
                 module=="sites" && path==listOf("options","props","projects")->listOf("id")
@@ -66,7 +81,23 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
     private val page=uri.getQueryParameter(if(name=="payments")"payment_page" else "page")?.toIntOrNull()?:1
     private fun param(key:String)=uri.getQueryParameter(key).orEmpty()
 
+    private var zone=ZoneId.of("Asia/Kolkata")
+    private var activityTotal:Int?=null
+    private fun instant(text:String)=runCatching { OffsetDateTime.parse(text).toInstant() }.getOrNull()
+    private fun bounds():Pair<LocalDate?,LocalDate?> {
+        val today=now.atZone(zone).toLocalDate()
+        val month=today.withDayOfMonth(1)
+        val monday=today.with(DayOfWeek.MONDAY)
+        return when(param("range")){
+            "last_week" -> monday.minusWeeks(1) to monday.minusDays(1)
+            "last_month" -> month.minusMonths(1) to month.minusDays(1)
+            "this_month" -> month to today
+            else -> uri.getQueryParameter("from")?.let { LocalDate.parse(it) } to
+                uri.getQueryParameter("until")?.let { LocalDate.parse(it) }
+        }
+    }
     fun prepare(props:JSONObject?) {
+        if(name=="leads")zone=runCatching { ZoneId.of(props?.optString("timeZone").orEmpty()) }.getOrDefault(zone)
         sharingAvailable=props?.optBoolean("sharingAvailable")==true
     }
 
@@ -83,6 +114,27 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
                 return all.drop((page-1)*25).take(25)
             }
         }
+        if(name=="leads" && path.last()=="scheduled"){
+            val activity=param("activity")
+            if(activity.isEmpty())return emptyList()
+            val today=now.atZone(zone).toLocalDate()
+            val queue=param("queue")
+            val matches=all.filter { i->
+                val row=index.getJSONObject(i)
+                val date=instant(row.optString("date"))?:return@filter false
+                val kind=row.optString("kind")
+                (if(activity=="visits")kind=="visit" || row.optBoolean("meeting") else kind=="followup") &&
+                    when(queue){
+                        "overdue" -> date<now
+                        "today" -> date.atZone(zone).toLocalDate()==today
+                        "upcoming" -> date.atZone(zone).toLocalDate()>today
+                        else -> true
+                    }
+            }
+            activityTotal=matches.size
+            return matches.drop((page-1)*25).take(25)
+        }
+        if(name=="leads" && param("activity").isNotEmpty())return emptyList()
         if(name=="leads")LeadWorkspaces.module(uri)?.let(LeadWorkspaces::id)?.let { lead ->
             // Earlier lead indexes did not include IDs. Keep their authenticated
             // full-reader fallback until the manifest has been rewritten.
@@ -112,10 +164,19 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
                 }
             }
             "leads" -> {
+                val (from,until)=bounds()
+                val due=param("due")=="true"
                 val query=param("q").trim()
                 val exact=fields.filterKeys { param(it).isNotEmpty() }.map { (k,v)->v to param(k) }
                 val list=all.filter { i->
                     val row=index.getJSONObject(i)
+                    if(due && instant(row.optString("nextFollowUpAt"))?.let { it<=now }!=true)return@filter false
+                    if(from!=null || until!=null){
+                        val raw=row.optString("createdAt")
+                        val date=instant(raw)?.atZone(ZoneOffset.UTC)?.toLocalDate()
+                            ?:runCatching { LocalDate.parse(raw) }.getOrNull()?:return@filter false
+                        if((from!=null && date<from) || (until!=null && date>until))return@filter false
+                    }
                     exact.all { row.optString(it.first)==it.second } &&
                         (query.isEmpty() || search.any { row.optString(it).contains(query,true) })
                 }
@@ -139,6 +200,24 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
     fun projectedTotal()=total
 
     fun leads(props:JSONObject):Boolean {
+        if(param("activity").isNotEmpty() && props.optBoolean("directoryComplete")){
+            props.put("rows",JSONArray()).put("page",page)
+                .put("params",JSONObject(uri.queryParameterNames.associateWith { param(it) }))
+            val raw=props.optJSONArray("scheduled")?:return true
+            if(activityTotal==null){
+                prepare(props)
+                val path=listOf("options","props","scheduled")
+                val positions=select(path,requireNotNull(index(name,path,raw)))
+                props.put("scheduled",JSONArray(positions.map { raw.getJSONObject(it) }))
+            }
+            val count=requireNotNull(activityTotal)
+            val next=Uri.parse("/dashboard/crm/leads").buildUpon().appendQueryParameter("activity",param("activity"))
+            if(param("queue").isNotEmpty())next.appendQueryParameter("queue",param("queue"))
+            props.put("activityTotal",count).put("activityNext",if(page*25<count)
+                next.appendQueryParameter("page",(page+1).toString()).fragment("lead-activities").build().toString() else JSONObject.NULL)
+            return true
+        }
+        props.remove("scheduled")
         if(!props.optBoolean("directoryComplete")) {
             if(uri.queryParameterNames.any { it!="view" })return false
             if(param("view").isNotEmpty()) props.getJSONObject("params").put("view",param("view"))
@@ -146,6 +225,7 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
         }
         var rows=props.getJSONArray("rows")
         if(total==null) {
+            prepare(props)
             val raw=rows
             val positions=select(listOf("rows"),requireNotNull(index("leads",listOf("options","props","rows"),raw)))
             rows=JSONArray(positions.map { raw.getJSONObject(it) })

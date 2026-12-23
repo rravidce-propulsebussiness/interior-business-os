@@ -427,6 +427,43 @@ for (const sale of [true, false]) {
     props: { doc, profile: { legalName: 'Test Co' } },
   };
 }
+for (const [activity, queue] of [
+  ['followups', 'today'],
+  ['visits', 'upcoming'],
+]) {
+  const leads = data[base + '/crm/leads'];
+  data[
+    base +
+      '/crm/leads?activity=' +
+      activity +
+      '&queue=' +
+      queue +
+      '#lead-activities'
+  ] = {
+    ...leads,
+    props: {
+      ...leads.props,
+      params: { activity, queue },
+      activityTotal: 1,
+      activityNext: null,
+      scheduled: [
+        {
+          id: 'synthetic',
+          leadId: 'saved',
+          leadNumber: 'L1',
+          name: 'Saved Lead',
+          phone: '',
+          kind: activity === 'visits' ? 'visit' : 'followup',
+          date: '2026-12-23T05:00:00Z',
+          label: 'Appointment',
+          status: 'pending',
+          notes: 'Saved ' + activity,
+          version: 1,
+        },
+      ],
+    },
+  };
+}
 const customerId = '10000000-0000-4000-8000-000000000009';
 const filteredProjects = {
   ...data[base + '/projects'],
@@ -1241,6 +1278,25 @@ try {
         );
         await page.goForward();
         await page.waitForURL(base + path);
+        for (const activity of ['followups', 'visits']) {
+          await page
+            .locator(
+              '.crm-activity-filters:visible a[href*="activity=' +
+                activity +
+                '&queue="]',
+            )
+            .first()
+            .click();
+          const item = page.locator('.crm-activity-item:visible');
+          await item.waitFor();
+          assert.equal(
+            await item.locator('.crm-activity-notes').innerText(),
+            'Saved ' + activity,
+          );
+          assert.equal(await item.locator('button').count(), 0);
+          await page.goBack();
+          await page.waitForURL(base + path);
+        }
       }
       assert.deepEqual(errors, [], name + JSON.stringify(errors));
       assert.ok(
