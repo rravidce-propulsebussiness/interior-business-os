@@ -1,6 +1,6 @@
 import type { SalaryRow } from './salary-service';
 
-export const salaryMonth = () => new Date().toISOString().slice(0, 7);
+export { indiaMonth as salaryMonth } from '../employees/india-month';
 
 export type SalarySummary = Pick<
   SalaryRow,
@@ -24,10 +24,14 @@ export function salarySnapshot(rows: SalaryRow[], selected: string) {
       if (
         row.salaryMonth !== selected + '-01' ||
         !row.id ||
+        typeof row.employeeName !== 'string' ||
         seen.has(row.id) ||
         !['paid', 'pending'].includes(row.status) ||
         ![row.gross, row.deductions, row.net].every(
-          (value) => value !== null && Number.isFinite(Number(value)),
+          (value) =>
+            (typeof value === 'number' ||
+              (typeof value === 'string' && String(value).trim() !== '')) &&
+            Number.isFinite(Number(value)),
         )
       )
         throw new Error('Invalid salary ledger');

@@ -16,7 +16,7 @@ import {
 import { projectGateSelection } from '@dash/projects/project-gate-draft-model';
 import { ProjectClientAccessView } from '@dash/projects/project-client-access-view';
 import Link from 'next/link';
-import { remaining, showLock, watchAccess } from './lease.mjs';
+import { evictionKeys, remaining, showLock, watchAccess } from './lease.mjs';
 import { RegisterView, RecordView } from '@dash/operations/register-view';
 import { OrdersView } from '@dash/marketplace/orders/orders-view';
 import { RatesView } from '@dash/pricing/construction/rates-view';
@@ -547,7 +547,15 @@ function Screen({
                   Saved ledger · Other months and payment actions require the
                   online workspace.
                 </p>
-                <SalaryView selected={p.ledger.selected} rows={p.ledger.rows} />
+                <SalaryView
+                  selected={p.ledger.selected}
+                  rows={p.ledger.rows}
+                  initial={{
+                    search: viewState?.search ?? '',
+                    filter: viewState?.filter ?? 'all',
+                  }}
+                  remember={(value) => remember(url, value)}
+                />
               </>
             ) : (
               <p role="alert">Salary access requires payment permissions.</p>
@@ -829,16 +837,16 @@ function render(url, data, { review = false, remount = false } = {}) {
   // Explicit review changes only the active form. Hidden entries must still
   // pass the existing native read and lease checks before later navigation.
   if (!review) {
-    for (const [key, old] of pages) {
-      if (
-        (old.module === data.module && old.version !== data.version) ||
-        pages.size > (navigator.deviceMemory >= 6 ? 8 : 5) ||
-        !remaining(old, Date.now())
-      ) {
-        pages.delete(key);
-        scroll.delete(key);
-        instances.delete(key);
-      }
+    const evicted = evictionKeys(
+      pages,
+      data,
+      navigator.deviceMemory,
+      Date.now(),
+    );
+    for (const key of evicted) {
+      pages.delete(key);
+      scroll.delete(key);
+      instances.delete(key);
     }
   }
   if (!guardActive()) return;

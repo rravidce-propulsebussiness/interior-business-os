@@ -968,6 +968,19 @@ try {
         await page.getByText('Tile alignment', { exact: true }).waitFor();
       if (name === 'salaries') {
         const panel = page.locator('.fw-page:visible');
+        const search = panel.getByLabel('Search salaries by employee');
+        const status = panel.getByLabel('Salary status');
+        await search.fill(' PAYROLL b ');
+        const names = panel.locator(
+          '.fw-order:visible span:first-child strong',
+        );
+        assert.deepEqual(await names.allTextContents(), ['Test payroll B']);
+        await status.selectOption('paid');
+        await panel.getByText(/Showing 0 of 2/).waitFor();
+        await search.clear();
+        assert.deepEqual(await names.allTextContents(), ['Test payroll A']);
+        await panel.getByRole('button', { name: 'Reset', exact: true }).click();
+        assert.equal(await names.count(), 2);
         await panel.getByText('Test payroll A', { exact: true }).waitFor();
         await panel
           .getByText('Paid · bank transfer', { exact: true })

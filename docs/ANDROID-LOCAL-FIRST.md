@@ -721,3 +721,13 @@ The Android background document worker can deliver a pending project link when S
 ## Finance salary ledger
 
 The Salaries tab uses the same ledger rows, month default and totals as the website. The mobile loader checks the current account, company, Finance access and payment viewing rights before returning the display fields. Payment references, notes and payment timestamps are omitted. The native route accepts the saved month only. The ledger labels the saved month and warns at the database limit of 1,000 entries. Other months, salary entry and payment confirmation still require the online workspace. This ledger is separate from employee attendance and site labour.
+
+## Workspace retention and payroll filters
+
+On 23 December 2026 the Android job at c13dde1 failed because one register test still rejected the supported Salaries route. The replacement checks the saved ledger route and rejects contracts, payment paging and payment actions on that tab. The separate permission and month tests still apply.
+
+The workspace now removes expired and superseded views before applying the five- or eight-view limit. This avoids dropping unrelated forms when stale entries appear late in the cache. Eviction still unmounts forms. Only explicitly saved drafts survive process loss.
+
+Finance and Employees now use the same India payroll month boundary. The shared ledger filters loaded entries by employee and payment status while retaining the month totals. Android stores the bounded search and allowed status with scoped, versioned view state. Other months, recording and payment confirmation still require the online service.
+
+Local checks passed 26 Android Node tests and four salary snapshot tests, including year rollover and invalid amounts. The new packaged filter scenario requires CI verification. Physical upgrades, offline recovery on handsets, production signing and release remain outstanding.

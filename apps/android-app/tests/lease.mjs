@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { remaining, watchAccess } from '../runtime/lease.mjs';
+import { evictionKeys, remaining, watchAccess } from '../runtime/lease.mjs';
 
 test('offline grants never slide or extend legacy authorizations', () => {
   const day = 86400000;
@@ -66,4 +66,25 @@ test('restoring a page checks the current system clock after sleep', (t) => {
   events.dispatchEvent(new Event('pageshow'));
   assert.equal(locks, 1);
   assert.equal(check(), false);
+});
+
+test('expired and superseded views do not evict unrelated forms', () => {
+  const current = { module: 'projects', version: 'new', verified: 10 };
+  const pages = new Map();
+  for (const name of ['leads', 'settings', 'orders', 'finance'])
+    pages.set(name, { module: name, verified: 10 });
+  pages.set('expired', { verified: 10, expires: 20 });
+  pages.set('old', { ...current, version: 'old' });
+  pages.set('active', current);
+  assert.deepEqual(evictionKeys(pages, current, undefined, 20), [
+    'expired',
+    'old',
+  ]);
+});
+
+test('view limits evict the least recently used authorized entries', () => {
+  const pages = new Map();
+  for (let i = 0; i < 9; i++) pages.set(i, { module: i, verified: 10 });
+  assert.deepEqual(evictionKeys(pages, pages.get(8), 4, 20), [0, 1, 2, 3]);
+  assert.deepEqual(evictionKeys(pages, pages.get(8), 6, 20), [0]);
 });

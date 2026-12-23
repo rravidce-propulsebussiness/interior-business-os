@@ -696,7 +696,10 @@ internal object ModuleRuntime {
         val key=positionKey(uri)
         val state=JSONObject().put("y",request.optInt("y").coerceIn(0,10000000))
             .put("saved",System.currentTimeMillis()).put("version",version)
-        if(name in setOf("settings","projects"))state.put("search",request.optString("search").take(160))
+        if(name=="salaries")state.put("filter",request.optString("filter").takeIf {
+            it in setOf("all","paid","pending")
+        } ?: "all")
+        if(name in setOf("settings","projects","salaries"))state.put("search",request.optString("search").take(160))
         if(name=="projects")state.put("filter",request.optString("filter").takeIf {
             it in setOf("all","ongoing","completed","on_hold","other")
         } ?: "all")

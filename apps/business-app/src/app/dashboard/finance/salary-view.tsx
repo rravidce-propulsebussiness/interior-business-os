@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { SalaryList } from './salary-list';
 import type { SalarySummary } from './salary-snapshot';
 
 const money = (v: number) =>
@@ -14,7 +15,11 @@ export function SalaryView({
   monthPicker,
   recordForm,
   paymentForm,
+  initial,
+  remember,
 }: {
+  initial?: { search: string; filter: string };
+  remember?: (value: { search: string; filter: string }) => void;
   rows: SalarySummary[];
   selected: string;
   monthPicker?: ReactNode;
@@ -33,7 +38,7 @@ export function SalaryView({
       {rows.length >= 1000 && (
         <p role="status">
           The ledger returned its 1,000-entry limit. Totals cover only the
-          displayed entries.
+          loaded entries.
         </p>
       )}
       <div className="fw-metrics">
@@ -78,7 +83,16 @@ export function SalaryView({
           {monthPicker ?? <small>Saved month · {selected}</small>}
         </div>
         {recordForm}
-        <div className="fw-order-list">
+        <SalaryList
+          key={selected}
+          initial={initial}
+          remember={remember}
+          rows={rows.map(({ id, employeeName, status }) => ({
+            id,
+            employeeName,
+            status,
+          }))}
+        >
           {rows.map((row) => (
             <div className="fw-order" key={row.id}>
               <span>
@@ -102,7 +116,7 @@ export function SalaryView({
               </span>
             </div>
           ))}
-        </div>
+        </SalaryList>
         {!rows.length && (
           <p className="fw-muted">
             No salary entries for this month.

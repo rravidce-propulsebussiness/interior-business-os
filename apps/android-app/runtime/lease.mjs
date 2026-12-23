@@ -61,3 +61,20 @@ export function showLock(root) {
   retry.onclick = () => location.reload();
   root.appendChild(retry);
 }
+
+// Drop obsolete snapshots before spending the memory budget on valid views.
+// Map insertion order is least recently used first, with the active view last.
+export function evictionKeys(pages, current, memory, now) {
+  const obsolete = [];
+  const valid = [];
+  for (const [key, entry] of pages) {
+    if (
+      (entry.module === current.module && entry.version !== current.version) ||
+      !remaining(entry, now)
+    )
+      obsolete.push(key);
+    else valid.push(key);
+  }
+  const limit = memory >= 6 ? 8 : 5;
+  return obsolete.concat(valid.slice(0, Math.max(0, valid.length - limit)));
+}
