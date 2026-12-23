@@ -14,6 +14,7 @@ const labels = {
   checks: 'Stage inspection',
   delivery: 'Material delivery',
   order_amount: 'Order amount',
+  material_permission: 'Material ordering permission',
   cash: 'Direct supplier payment',
   agreement: 'Signed agreement',
   prepare: 'Agreement preparation',

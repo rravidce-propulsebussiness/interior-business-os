@@ -16,11 +16,16 @@ internal object DocumentSync {
     private val receiptWake=StageReceiptWake {work->Edits.network.execute(work)}
     private val supported=setOf("boq","cutlist","defaults","quote","sft","crm")
     private val policyKinds=setOf("record","cutlist","defaults")
+    private fun needsPolicy(row:JSONObject)=row.optString("kind") in policyKinds || ReviewedProcurement.marked(row)
+    private fun eligible(c:Context,owner:String,menu:String,row:JSONObject):Boolean =
+        (!ReviewedProcurement.marked(row) || ModuleRuntime.enabled(c)) &&
+            (!needsPolicy(row) || PhoneSync.enabled(c,owner) && EditorAccess.policy(c,owner,menu).allows(row))
     private val automatic=setOf("gate_add","upload","survey","schedule","curing","plan","drawing","materials")
     fun ready(row:JSONObject):Boolean {
         if(row.has("recovery"))return false
         if(CutlistLocalDrafts.marked(row))return false
         if(row.optString("state")!="pending")return false
+        if(ReviewedProcurement.marked(row))return ReviewedProcurement.ready(row)
         if(ProjectStageFieldCommands.marked(row))return ProjectStageFieldDrafts.ready(row)
         if(ProjectDailyReportCommands.marked(row))return ProjectDailyReportDrafts.ready(row)
         if(ProjectStageQcCommands.marked(row))return ProjectStageQcDrafts.ready(row)
@@ -170,7 +175,7 @@ internal object DocumentSync {
         if(kind=="quote" && row.optJSONObject("estimate")!=null){
             row.put("kind","sft").put("state","pending").put("input",
                 JSONObject().put("id",remote).put("version",1).put("input",row.remove("estimate")))
-        }else if(kind=="project" || kind=="record" && input.optString("section")=="attendance"){
+        }else if(kind=="project" || ReviewedProcurement.marked(row) || kind=="record" && input.optString("section")=="attendance"){
             row.put("state","done")
         }else{
             row.remove("file")
@@ -276,8 +281,7 @@ internal object DocumentSync {
                     val independent=runCatching {ProjectDailyReportDrafts.independent(c,owner,menu,rows)}.getOrDefault(emptySet())
                     val row=nextIndependent(rows,excluded,independentReport={it.optString("key") in independent},canWrite={ candidate ->
                         ProjectStageFieldCommands.legacyAllowed(candidate,ModuleRuntime.enabled(c)) &&
-                            (candidate.optString("kind") !in policyKinds ||
-                                PhoneSync.enabled(c,owner) && EditorAccess.policy(c,owner,menu).allows(candidate))
+                            eligible(c,owner,menu,candidate)
                     }) { link ->
                         if(!PhoneSync.enabled(c,owner) || !ModuleRuntime.enabled(c))false else {
                             val policy=EditorAccess.policy(c,owner,menu)
@@ -324,7 +328,7 @@ internal object DocumentSync {
                         gate=row.getString("key")
                         return@mutate false
                     }
-                    if(row.optString("kind") in policyKinds && !EditorAccess.policy(c,owner,menu).allows(row))
+                    if(!eligible(c,owner,menu,row))
                         return@mutate false
                     if(!ProjectStageFieldCommands.legacyAllowed(row,ModuleRuntime.enabled(c)))return@mutate false
                     claim=row.put("state","sending").put("claim",token)
@@ -491,8 +495,8 @@ internal object DocumentSync {
                 if(!claimed)return false
                 val row=checkNotNull(claim)
                 val send=active() && current() && PhoneSync.enabled(c,owner) && SavedWebsite.connected(c) &&
-                    (row.optString("kind") !in policyKinds || LocalWork.io.submit<Boolean> {
-                        current() && PhoneSync.enabled(c,owner) && EditorAccess.policy(c,owner,menu).allows(row)
+                    (!needsPolicy(row) || LocalWork.io.submit<Boolean> {
+                        current() && eligible(c,owner,menu,row)
                     }.get())
                 val result=if(send)runCatching {
                     api.uploadDocument(owner,row.getString("kind"),row.getJSONObject("input"),SiteUpload.from(c,key,row))

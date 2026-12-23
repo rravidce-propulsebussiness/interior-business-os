@@ -256,6 +256,9 @@ internal object EditorStore {
                 // Recheck after attachment validation and immediately before
                 // the transaction. A revoked or newly expired row stays saved.
                 val next=mergeRows()
+                ReviewedProcurement.admit(prior,next,ModuleRuntime.enabled(c)) { row ->
+                    PhoneSync.enabled(c,scope) && SavedWebsite.internet(c) && access().allows(row)
+                }
                 require(next.toString().length<=6*1024*1024)
                 stored.put("version",version+1).put("rows",next)
                 QuotationEdits.validateChanges(c,scope,menu,prior,rows)
@@ -278,7 +281,9 @@ internal object EditorStore {
                 result.put("version",version+1)
             }else{
                 val active=access()
-                result.put("version",version).put("rows",EditorAccess.visible(prior) {rowAllowed(it,active)})
+                result.put("reviewedProcurement",if(ModuleRuntime.enabled(c))1 else 0)
+                    .put("syncConnected",PhoneSync.enabled(c,scope) && SavedWebsite.internet(c))
+                    .put("version",version).put("rows",EditorAccess.visible(prior) {rowAllowed(it,active)})
                     .put("recoveryAvailable",ContactRecovery.available(c,scope,menu))
             }
             require(current())

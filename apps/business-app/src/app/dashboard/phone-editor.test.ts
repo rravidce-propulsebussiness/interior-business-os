@@ -42,6 +42,8 @@ function device(lostPartReplies = 0) {
   const blocks = new Map<string, string>();
   let version = 0;
   let disconnected = true;
+  let nativeConnected: boolean | undefined;
+  let procurementCapability: number | undefined;
   let generation: string | undefined = 'generation-one';
   let changeOnWrite = false;
   let contact: ContactDraft | null = null;
@@ -87,6 +89,8 @@ function device(lostPartReplies = 0) {
             ok: true,
             id: input.id,
             generation,
+            syncConnected: nativeConnected,
+            reviewedProcurement: procurementCapability,
             rows,
             version,
             ...result,
@@ -293,6 +297,11 @@ function device(lostPartReplies = 0) {
     },
     legacy: () => {
       generation = undefined;
+    },
+    bundled: (connected?: boolean, capability = 1) => {
+      Object.assign(window, { businessBundledWorkspace: true });
+      nativeConnected = connected;
+      procurementCapability = capability;
     },
     online: () => {
       disconnected = false;
@@ -1533,6 +1542,52 @@ describe('encrypted Android editor queue', () => {
       { state: 'draft', input: { notes: 'Updated' } },
     ]);
   });
+  it('submits reviewed bundled drafts only with native connectivity', async () => {
+    const d = device();
+    const form = new FormData();
+    form.set('material_id', 'material');
+    form.set('order_amount', '500.25');
+    await phoneSite('order_amount', 'siteA', form);
+    const key = (await phoneRows())[0]!.key;
+    for (const connected of [undefined, false]) {
+      d.bundled(connected);
+      await expect(submitDraft(key)).rejects.toThrow('Turn on Sync');
+      expect(await phoneRows()).toMatchObject([{ state: 'draft' }]);
+    }
+    d.bundled(true, 0);
+    await expect(submitDraft(key)).rejects.toThrow('dedicated review form');
+    expect(await phoneRows()).toMatchObject([{ state: 'draft' }]);
+    d.bundled(true);
+    await submitDraft(key);
+    expect(await phoneRows()).toMatchObject([{ state: 'pending' }]);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+
+  it('retains ordering permission changes for explicit online review', async () => {
+    const d = device();
+    d.bundled(true);
+    const form = new FormData();
+    form.set('user_id', '22222222-2222-4222-8222-222222222222');
+    form.set('allowed', 'false');
+    const result = await phoneSite('material_permission', 'siteA', form);
+    expect(result).toMatchObject({ saved: false, onPhone: true });
+    expect(await phoneRows()).toMatchObject([
+      {
+        kind: 'site',
+        state: 'draft',
+        input: {
+          operation: 'material_permission',
+          projectId: 'siteA',
+          values: {
+            user_id: '22222222-2222-4222-8222-222222222222',
+            allowed: 'false',
+          },
+        },
+      },
+    ]);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+
   it('keeps receipt preparation out of the generic submit queue', async () => {
     const d = device();
     await saveWork({

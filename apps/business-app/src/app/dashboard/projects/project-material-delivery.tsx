@@ -22,7 +22,8 @@ export function MaterialOrderingAccess({
   const router = useRouter();
   const [state, submit, pending] = useActionState(
     async (_p: Result, form: FormData) => {
-      const r = await saveMaterialOrderPermission(projectId, form);
+      const r = await (phoneSite('material_permission', projectId, form) ??
+        saveMaterialOrderPermission(projectId, form));
       if (r.saved) router.refresh();
       return r;
     },

@@ -34,6 +34,7 @@ import {
 import {
   saveMaterialDelivery,
   saveMaterialOrderAmount,
+  saveMaterialOrderPermission,
 } from '../../../dashboard/projects/[id]/site/material-delivery-actions';
 import {
   deactivateConstructionRole,
@@ -89,6 +90,7 @@ const fields = {
     'delivery_window',
   ],
   order_amount: ['material_id', 'order_amount'],
+  material_permission: ['user_id', 'allowed'],
   cash: ['material_id', 'supplier', 'amount', 'paid_date', 'reference', 'note'],
   agreement: ['media_id', 'note'],
   prepare: [],
@@ -232,6 +234,14 @@ export async function deliverSite(
         return saveMaterialDelivery(projectId, form);
       case 'order_amount':
         return saveMaterialOrderAmount(projectId, form);
+      case 'material_permission':
+        z
+          .object({ user_id: z.uuid(), allowed: z.enum(['true', 'false']) })
+          .strict()
+          .parse(values);
+        if (Object.keys(target).length)
+          return { saved: false, message: invalid.message };
+        return saveMaterialOrderPermission(projectId, form);
       case 'cash':
         return recordHomeownerDirectSupplierCashPayment(projectId, form);
       case 'remove_role':

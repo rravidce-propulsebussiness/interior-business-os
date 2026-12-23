@@ -16,7 +16,6 @@ import {
   syncEditors,
   submitDraft,
   readAttachment,
-  phoneOffline,
   removeReviewed,
   localCutlistParent,
   isQuotationCommand,
@@ -1039,10 +1038,6 @@ function WorkReview({ row }: { row: PhoneRow }) {
             className="erp-button"
             disabled={busy}
             onClick={() => {
-              if (phoneOffline()) {
-                setNotice('Turn on Sync and connect before submitting.');
-                return;
-              }
               if (
                 window.confirm(
                   'Submit ' +

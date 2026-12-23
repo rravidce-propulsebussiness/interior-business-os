@@ -185,6 +185,7 @@ export type PhoneRow = {
   estimate?: Input;
   pricingDraft?: Input;
   floors?: number;
+  reviewedProcurement?: string;
   projectSchedule?: {
     format: 1;
     sourceId: string;
@@ -253,6 +254,8 @@ type QuotationCommandReply = {
   revisionId?: string;
 };
 type Store = {
+  syncConnected?: boolean;
+  reviewedProcurement?: number;
   rows: PhoneRow[];
   version: number;
   generation?: string;
@@ -374,6 +377,7 @@ type Bridge = {
 };
 type Device = Window & {
   businessEditorBusy?: boolean;
+  businessBundledWorkspace?: boolean;
   BusinessEditorStore?: Bridge;
   businessPhoneOffline?: () => boolean;
 };
@@ -2413,14 +2417,14 @@ export async function recoverContact(
 }
 const chunk = 192 * 1024;
 export function access(
-  update?: (rows: PhoneRow[]) => void,
+  update?: (rows: PhoneRow[], store: Store) => void,
   file?: { key: string; blob: File },
   contact?: { token: () => string; written: (token: string) => void },
 ): Promise<PhoneRow[]> {
   return transact(async (send) => {
     const store = await send();
     if (update) {
-      update(store.rows);
+      update(store.rows, store);
       if (file) {
         const { key, blob } = file;
         const storeOwner = owner();
@@ -2826,6 +2830,7 @@ export async function syncEditors() {
       const item = list.find(
         (row) =>
           row.state === 'pending' &&
+          !row.reviewedProcurement &&
           !isProjectStageLifecycle(row) &&
           !isProjectMarketplaceRequest(row) &&
           !isProjectStageQc(row) &&
@@ -3187,8 +3192,14 @@ export async function stageRecord(
   }
 }
 export async function submitDraft(key: string) {
-  if (phoneOffline()) throw Error('Turn on Sync and connect to submit.');
-  await access((rows) => {
+  const bundled = (window as Device).businessBundledWorkspace === true;
+  // Bundled screens intentionally keep using local writers, even online.
+  // Check the native owner's real Sync and network state, not that UI flag.
+  if (!bundled && phoneOffline())
+    throw Error('Turn on Sync and connect to submit.');
+  await access((rows, store) => {
+    if (bundled && store.syncConnected !== true)
+      throw Error('Turn on Sync and connect to submit.');
     const retained = rows.find((row) => row.key === key);
     if (retained && isProjectDailyReport(retained))
       throw Error(
@@ -3237,9 +3248,22 @@ export async function submitDraft(key: string) {
       (row.kind === 'site' && row.input.operation === 'schedule')
     )
       throw Error('Review the current phone copy in its planning editor.');
+    if (
+      bundled &&
+      (store.reviewedProcurement !== 1 ||
+        row.kind !== 'site' ||
+        !['order_amount', 'material_permission'].includes(
+          String(row.input.operation),
+        ))
+    )
+      throw Error(
+        'This phone copy requires its dedicated review form. It remains saved.',
+      );
     row.state = 'pending';
   });
-  await syncEditors();
+  // The native storage commit schedules the worker. Do not send through a
+  // hosted endpoint from the packaged UI or run competing delivery loops.
+  if (!bundled) await syncEditors();
 }
 
 export function cutlistWriter() {

@@ -4,6 +4,7 @@ const mock = vi.hoisted(() => ({
   schedule: vi.fn(),
   lookup: vi.fn(),
   other: vi.fn(),
+  permission: vi.fn(),
 }));
 vi.mock('../app/dashboard/projects/[id]/site/stage-schedule-actions', () => ({
   saveProjectItemSchedule: mock.schedule,
@@ -46,6 +47,7 @@ vi.mock(
   () => ({
     saveMaterialDelivery: mock.other,
     saveMaterialOrderAmount: mock.other,
+    saveMaterialOrderPermission: mock.permission,
   }),
 );
 vi.mock('../app/dashboard/projects/[id]/site/construction-actions', () => ({
@@ -90,6 +92,10 @@ beforeEach(() => {
     version: 8,
   });
   mock.other.mockResolvedValue({ saved: true, message: 'Other action saved.' });
+  mock.permission.mockResolvedValue({
+    saved: true,
+    message: 'Permission saved.',
+  });
 });
 
 it('passes the original UUID only to the protected commit adapter', async () => {
@@ -336,4 +342,44 @@ it('keeps the existing generic site acknowledgement for other site actions', asy
   });
   expect(mock.schedule).not.toHaveBeenCalled();
   expect(mock.other).toHaveBeenCalledTimes(1);
+});
+
+it('routes an explicitly reviewed permission change to its canonical writer', async () => {
+  const permission = {
+    operation: 'material_permission',
+    projectId,
+    values: { user_id: stageId, allowed: 'false' },
+    target: {},
+  };
+  expect(await deliverSite(permission, null)).toEqual({
+    ok: true,
+    message: 'Permission saved.',
+  });
+  expect(mock.permission).toHaveBeenCalledTimes(1);
+  const [project, form] = mock.permission.mock.calls[0]!;
+  expect(project).toBe(projectId);
+  expect([...form.entries()]).toEqual(Object.entries(permission.values));
+  expect(mock.other).not.toHaveBeenCalled();
+});
+
+it('rejects invalid permission envelopes without a database writer', async () => {
+  const permission = {
+    operation: 'material_permission',
+    projectId,
+    values: { user_id: stageId, allowed: 'true' },
+    target: {},
+  };
+  for (const invalid of [
+    { ...permission, values: { user_id: stageId, allowed: 'yes' } },
+    { ...permission, values: { user_id: 'wrong', allowed: 'true' } },
+    { ...permission, values: { user_id: stageId } },
+    { ...permission, target: { projectId: stageId } },
+  ]) {
+    expect(await deliverSite(invalid, null)).toMatchObject({ ok: false });
+  }
+  expect(
+    await deliverSite(permission, null, { submissionId, receiptOnly: true }),
+  ).toMatchObject({ ok: false });
+  expect(mock.permission).not.toHaveBeenCalled();
+  expect(mock.other).not.toHaveBeenCalled();
 });
