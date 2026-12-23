@@ -126,3 +126,6 @@ export async function signOut() {
   }
   window.alert('Sign out was not confirmed. Reconnect and try again.');
 }
+
+export const submitOperationHandover = unavailable;
+export const lookupOperationHandover = unavailable;

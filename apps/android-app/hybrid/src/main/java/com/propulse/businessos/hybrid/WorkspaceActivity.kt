@@ -34,6 +34,7 @@ class WorkspaceActivity : ComponentActivity() {
     }
     private var session=""
     private var dialog: AlertDialog?=null
+    private var handoverInspection:OperationHandoverLegacyEdits.Inspection?=null
     private val accent=Color.rgb(136,53,43)
     private val ink=Color.rgb(44,30,30)
     private fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
@@ -123,6 +124,7 @@ class WorkspaceActivity : ComponentActivity() {
     }
     override fun onPause(){
         resumed=false
+        if(handoverInspection!=null){handoverInspection=null;dialog?.dismiss()}
         Edits.listener=null
         connectivity.unregisterNetworkCallback(onConnected)
         ticket++
@@ -378,6 +380,7 @@ class WorkspaceActivity : ComponentActivity() {
         val scope=data.getString("scope")
         val pending=pendingFor(original)
         val edit=pending?.getJSONObject("body")?:original
+        if(OperationHandoverCommands.legacyEdit(edit.optString("kind"))){inspectLegacyHandover(edit);return}
         val module=edit.getString("section")
         val draft=edit.getString("kind")=="draft"
         val fields=edit.getJSONObject("fields")
@@ -504,8 +507,44 @@ class WorkspaceActivity : ComponentActivity() {
                 .setNegativeButton("Keep",null).setPositiveButton("Discard"){_,_->commit(true)}.show()
         }
     }
+    private fun inspectLegacyHandover(edit:JSONObject){
+        val owner=data.optString("scope");val key=owner+":"+Edits.key(edit)
+        LocalWork.io.execute {
+            val result=runCatching {OperationHandoverLegacyEdits.inspect(applicationContext,owner,key)}
+            runOnUiThread {
+                if(!resumed || isDestroyed || ChatFiles.scope(this)!=owner)return@runOnUiThread
+                val proof=result.getOrNull()?:return@runOnUiThread toast("Original handover retained. Its current project access must be verified before inspection.")
+                if(LocalWork.session(this)!=proof.session || System.currentTimeMillis()>=proof.expires || getSharedPreferences("mobile_identity",MODE_PRIVATE).getString("menu",null)!=proof.menu)return@runOnUiThread
+                handoverInspection=proof
+                val original=proof.original
+                dialog=AlertDialog.Builder(this).setTitle("Earlier handover · read-only")
+                    .setMessage("Stored legacy evidence · outcome unconfirmed. This copy cannot be submitted, removed or converted to a new receipt.\n\n"+
+                        "Project: "+proof.project+"\nKind: "+original.kind+"\nSaved identity: "+original.id+"\nOriginal token: "+original.token+
+                        "\nStored status: "+original.raw.optString("error","No legacy acknowledgement stored")+"\n\nOriginal payload:\n"+original.payload)
+                    .setNegativeButton("Close",null).show().also {view->view.setOnDismissListener {if(handoverInspection===proof)handoverInspection=null}}
+                guardLegacyHandover(proof)
+            }
+        }
+    }
+    private fun guardLegacyHandover(proof:OperationHandoverLegacyEdits.Inspection){
+        list.postDelayed({
+            if(resumed && handoverInspection===proof)LocalWork.io.execute {
+                val allowed=OperationHandoverLegacyEdits.current(applicationContext,proof)
+                runOnUiThread {
+                    if(handoverInspection===proof) {
+                        if(!resumed || !allowed){handoverInspection=null;dialog?.dismiss()}
+                        else guardLegacyHandover(proof)
+                    }
+                }
+            }
+        },1000)
+    }
     private fun pendingCard(item:JSONObject){
         val edit=item.getJSONObject("body")
+        if(OperationHandoverCommands.legacyEdit(edit.optString("kind"))) {
+            card("Earlier handover save · held","Open the original after current project access is verified"){inspectLegacyHandover(edit)}
+            return
+        }
         val fields=edit.getJSONObject("fields")
         val kind=edit.optString("kind")
         if(kind.startsWith("cmd_")){

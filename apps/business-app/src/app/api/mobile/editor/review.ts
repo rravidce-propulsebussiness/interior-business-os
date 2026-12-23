@@ -5,11 +5,6 @@ import { saveCommercial } from '../../../dashboard/commercial/actions';
 import { saveCatalog } from '../../../dashboard/catalog/actions';
 import { operationCommand } from '../../../dashboard/operations/actions';
 import { parseOperationCreation } from '../../../dashboard/operations/operation-create';
-import {
-  handoverMatches,
-  handoverSource,
-  parseHandoverCommand,
-} from '../../../dashboard/operations/handover-command';
 import { operationDefinitions } from '@business-os/core/operations-command';
 import { operationsServices } from '../../../dashboard/operations/service';
 import { reviewClientPaymentProof } from '../../../dashboard/finance/payment-proof-actions';
@@ -47,55 +42,17 @@ export async function deliverRecord(
   input: Record<string, unknown>,
   org: string,
 ) {
-  if (input.section === 'operation_handover') {
-    try {
-      const command = parseHandoverCommand(input);
-      const { action, input: fields } = command.values;
-      const s = await operationsServices(
-        operationDefinitions[action]!.permission,
-      );
-      if (s.context.organizationId !== org || !s.allowed('handover.view'))
-        return invalid;
-      const result = await s.operations.search('handover_records', {
-        id: fields.id,
-        project_id: command.projectId,
-      });
-      if (result.rows.length !== 1 || result.total !== 1) return invalid;
-      const retained = handoverSource(result.rows[0], org, command.projectId, {
-        save: s.allowed('handover.create'),
-        approve: s.allowed('handover.approve'),
-      });
-      if (!retained || !handoverMatches(command, retained)) return invalid;
-      // This existing transaction locks and verifies the expected version,
-      // current permissions, checklist and all final readiness gates.
-      const saved = await s.operations.command(command.values);
-      if (saved.id !== fields.id || saved.entity !== 'handover_records')
-        return invalid;
-      try {
-        revalidatePath('/dashboard', 'layout');
-      } catch {
-        // A cache failure cannot erase the accepted transaction.
-      }
-      return {
-        ok: true,
-        id: fields.id,
-        entity: saved.entity,
-        projectId: command.projectId,
-        action,
-        version: fields.version + 1,
-        message: action === 'handover_approve' ? 'Approved.' : 'Saved.',
-      };
-    } catch {
-      return invalid;
-    }
-  }
+  // Earlier handover envelopes carry no durable original receipt identity.
+  // Their saved evidence remains held for explicit protected-original review.
+  if (input.section === 'operation_handover') return invalid;
   if (input.section === 'operation_create') {
     try {
       const command = parseOperationCreation(input);
-      const { action, input: fields } = command.values;
-      // Original generic requests have no stable receipt identity. Never replay
-      // them through the replacement retained request protocol.
-      if (action === 'request_create') return invalid;
+      const { action } = command.values;
+      // Original generic commands have no stable receipt identity. Never replay
+      // them through the replacement retained request or handover protocols.
+      if (action === 'request_create' || action === 'handover_create')
+        return invalid;
       const definition = operationDefinitions[action]!;
       const s = await operationsServices(definition.permission);
       if (s.context.organizationId !== org) return invalid;
@@ -107,19 +64,6 @@ export async function deliverRecord(
         .maybeSingle();
       if (project.error || project.data?.id !== command.projectId)
         return invalid;
-      if (action === 'handover_create') {
-        if (typeof fields.plan_id !== 'string') return invalid;
-        const plans = await s.operations.search('execution_plans', {
-          id: fields.plan_id,
-          project_id: command.projectId,
-        });
-        if (
-          plans.rows.length !== 1 ||
-          plans.rows[0]?.id !== fields.plan_id ||
-          plans.rows[0]?.project_id !== command.projectId
-        )
-          return invalid;
-      }
       // Use the same authenticated company service as the project check.
       // A second active-organization lookup could target a switched company.
       const result = await s.operations.command(command.values);
@@ -155,6 +99,9 @@ export async function deliverRecord(
           'request_approve',
           'request_reject',
           'request_cancel',
+          'handover_create',
+          'handover_save',
+          'handover_approve',
         ].includes(String(data.action))
       )
         return invalid;

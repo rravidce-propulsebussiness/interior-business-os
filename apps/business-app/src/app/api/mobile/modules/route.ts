@@ -47,6 +47,8 @@ const routes = {
   'operation-request-workspaces':
     '/dashboard/operations/material_issue_requests',
   'operation-request-projects': '/dashboard/operations/material_issue_requests',
+  'operation-handover-workspaces': '/dashboard/operations/handover_records',
+  'operation-handover-projects': '/dashboard/operations/handover_records',
   operations: '/dashboard/operations',
   project_execution_members: '/dashboard/operations/project_execution_members',
   execution_plans: '/dashboard/operations/execution_plans',
@@ -187,6 +189,10 @@ async function load(
     /^operation-request-workspaces:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
       requested,
     );
+  const operationHandover =
+    /^operation-handover-workspaces:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
+      requested,
+    );
   const name = (
     billing
       ? 'billing-workspaces'
@@ -200,7 +206,9 @@ async function load(
               ? 'operation-workspaces'
               : operationRequest
                 ? 'operation-request-workspaces'
-                : requested
+                : operationHandover
+                  ? 'operation-handover-workspaces'
+                  : requested
   ) as keyof typeof routes;
   if (!Object.hasOwn(routes, name)) return deny(400);
   if (
@@ -244,6 +252,20 @@ async function load(
     return deny(400);
   if (
     (operationRequest || name === 'operation-request-projects') &&
+    (q.getAll('module').length !== 1 ||
+      q.getAll('version').length > 1 ||
+      Array.from(q.keys()).some(
+        (key) => key !== 'module' && key !== 'version',
+      ) ||
+      (q.has('version') &&
+        q.get('version') !== '' &&
+        !/^[a-f0-9]{64}$/.test(q.get('version')!)))
+  )
+    return deny(400);
+  if (name === 'operation-handover-workspaces' && !operationHandover)
+    return deny(400);
+  if (
+    (operationHandover || name === 'operation-handover-projects') &&
     (q.getAll('module').length !== 1 ||
       q.getAll('version').length > 1 ||
       Array.from(q.keys()).some(
@@ -298,7 +320,9 @@ async function load(
                 (child) => child.href === '/dashboard/operations',
               ))) ||
           ((operationRequest !== null ||
-            name === 'operation-request-projects') &&
+            name === 'operation-request-projects' ||
+            operationHandover !== null ||
+            name === 'operation-handover-projects') &&
             item.href === '/dashboard/operations') ||
           item.href === currentHref ||
           item.children?.some((child) => child.href === currentHref),
@@ -563,6 +587,25 @@ async function load(
         const { loadOperationRequestProjects } =
           await import('../../../dashboard/operations/mobile-operation-request-workspace');
         const props = await loadOperationRequestProjects(
+          userId,
+          organizationId,
+        );
+        return props ? await serialize(props) : deny(403);
+      }
+      case 'operation-handover-workspaces': {
+        const { loadOperationHandoverWorkspace } =
+          await import('../../../dashboard/operations/mobile-operation-handover-workspace');
+        const props = await loadOperationHandoverWorkspace(
+          userId,
+          organizationId,
+          operationHandover![1]!,
+        );
+        return props ? await serialize(props) : deny(403);
+      }
+      case 'operation-handover-projects': {
+        const { loadOperationHandoverProjects } =
+          await import('../../../dashboard/operations/mobile-operation-handover-workspace');
+        const props = await loadOperationHandoverProjects(
           userId,
           organizationId,
         );

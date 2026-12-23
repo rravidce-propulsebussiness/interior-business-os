@@ -3,6 +3,8 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { text } from '../execution/presentation';
 import { OperationRequestTransitions } from './operation-request-workspace';
+import { OperationHandoverTransitions } from './operation-handover-workspace';
+import type { OperationHandoverWorkspaceProps } from './operation-handover-model';
 import type { OperationRequestWorkspaceProps } from './operation-request-model';
 import {
   EmptyState,
@@ -172,12 +174,14 @@ export function RecordView({
   actions,
   children,
   requestWorkspace,
+  handoverWorkspace,
 }: {
   entity: string;
   row: Row;
   actions?: ReactNode;
   children?: ReactNode;
   requestWorkspace?: OperationRequestWorkspaceProps | null | undefined;
+  handoverWorkspace?: OperationHandoverWorkspaceProps | null | undefined;
 }) {
   const fields = [
     ...registerFields(entity),
@@ -250,6 +254,12 @@ export function RecordView({
         <OperationRequestTransitions
           requestWorkspace={requestWorkspace}
           requestId={text(row.id)}
+        />
+      )}
+      {entity === 'handover_records' && (
+        <OperationHandoverTransitions
+          handoverWorkspace={handoverWorkspace}
+          handoverId={text(row.id)}
         />
       )}
       <Panel title="Details" flush>

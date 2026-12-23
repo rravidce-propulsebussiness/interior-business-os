@@ -119,3 +119,13 @@ long histories, performance and retained-data upgrades from released application
 remain release gates. The existing production signer, application IDs and
 certificate continuity must be verified before producing the production APK.
 Debug and unsigned artifacts do not satisfy that gate.
+
+## Exact-source CI
+
+Published material request commit `d7f4900` passed all seven required workflows.
+Foundation passed 5,717 tests across 437 files, 42 browser scenarios and eight
+recovery scenarios; its dependency audit passed. Native unit tests, full Android
+builds and lint, unsigned packages and isolated emulator storage/upgrade checks
+passed on the same commit. Production signing and signed release verification
+were skipped. Physical-device and permanent-signer retained-data upgrade gates
+remain required; this CI result does not cover later handover changes.

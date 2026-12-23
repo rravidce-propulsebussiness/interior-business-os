@@ -30,6 +30,8 @@ const mock = vi.hoisted(() => ({
   operationDetail: vi.fn(),
   operationRequestDetail: vi.fn(),
   operationRequestProjects: vi.fn(),
+  operationHandoverDetail: vi.fn(),
+  operationHandoverProjects: vi.fn(),
   feedBegin: vi.fn(),
   feedFinish: vi.fn(),
   feedLease: vi.fn(),
@@ -110,6 +112,13 @@ vi.mock(
   () => ({
     loadOperationRequestWorkspace: mock.operationRequestDetail,
     loadOperationRequestProjects: mock.operationRequestProjects,
+  }),
+);
+vi.mock(
+  '../app/dashboard/operations/mobile-operation-handover-workspace',
+  () => ({
+    loadOperationHandoverWorkspace: mock.operationHandoverDetail,
+    loadOperationHandoverProjects: mock.operationHandoverProjects,
   }),
 );
 vi.mock('../app/dashboard/execution/boq/workspace-data', () => ({
@@ -606,6 +615,166 @@ describe('APK module data', () => {
     const first = await (await request(name)).json();
     const readOnly = { ...props, access: { ...props.access, submit: false } };
     mock.operationRequestDetail.mockResolvedValue(readOnly);
+    const second = await (
+      await request(name + '&version=' + first.version)
+    ).json();
+    expect(second.version).not.toBe(first.version);
+    expect(second.options.props.access.submit).toBe(false);
+    mock.fresh.mockResolvedValueOnce({
+      userId: 'user',
+      organizationId: 'org',
+      roles: [{ id: 'new-role' }],
+    });
+    expect((await request(name + '&version=' + second.version)).status).toBe(
+      403,
+    );
+  });
+  it('loads the exact project handover inventory through its independently scoped module', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const name = 'operation-handover-workspaces:' + id;
+    mock.nav.mockReturnValue([
+      { href: '/dashboard/operations/handover_records' },
+    ]);
+    const props = {
+      organizationId: 'org',
+      projectId: id,
+      access: { schemaVersion: 1, complete: true, view: true, submit: false },
+      creation: null,
+      sources: [
+        {
+          target: { requestId: id, version: 4 },
+          actions: [],
+          reason: '  Original reason\n',
+        },
+      ],
+      choices: { stores: [], sites: [], materials: [] },
+      reason: null,
+    };
+    mock.operationHandoverDetail.mockResolvedValue(props);
+    const response = await request(name);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect((await response.json()).options).toMatchObject({
+      module: name,
+      props,
+      shell: { currentHref: '/dashboard/operations/handover_records' },
+    });
+    expect(mock.operationHandoverDetail).toHaveBeenCalledExactlyOnceWith(
+      'user',
+      'org',
+      id,
+    );
+    expect(mock.operationDetail).not.toHaveBeenCalled();
+    mock.operationHandoverDetail.mockResolvedValue(null);
+    expect((await request(name)).status).toBe(403);
+  });
+  it.each(['/dashboard/operations/handover_records', '/dashboard/operations'])(
+    'exposes only the independently checked handover project chooser under %s navigation',
+    async (href) => {
+      mock.nav.mockReturnValue([{ href }]);
+      const props = {
+        organizationId: 'org',
+        access: { schemaVersion: 1, complete: true, view: true },
+        projects: [
+          { id: '11111111-1111-4111-8111-111111111111', label: 'Site' },
+        ],
+      };
+      mock.operationHandoverProjects.mockResolvedValue(props);
+      const result = await request('operation-handover-projects');
+      expect(result.status).toBe(200);
+      expect((await result.json()).options.props).toEqual(props);
+      expect(mock.operationHandoverProjects).toHaveBeenCalledExactlyOnceWith(
+        'user',
+        'org',
+      );
+      expect((await request('projects')).status).toBe(403);
+      expect(mock.operationHandoverDetail).not.toHaveBeenCalled();
+      mock.operationHandoverProjects.mockResolvedValue(null);
+      expect((await request('operation-handover-projects')).status).toBe(403);
+    },
+  );
+  it('rejects ambiguous directory queries and revoked chooser navigation before listing projects', async () => {
+    mock.nav.mockReturnValue([
+      { href: '/dashboard/operations/handover_records' },
+    ]);
+    for (const suffix of [
+      '&module=operation-handover-projects',
+      '&version=bad',
+      '&version=&version=',
+      '&project=anything',
+      '&format=quotation-directory-v1',
+    ])
+      expect(
+        (await request('operation-handover-projects' + suffix)).status,
+      ).toBe(400);
+    mock.nav.mockReturnValue([{ href: '/dashboard/operations/project_tasks' }]);
+    expect((await request('operation-handover-projects')).status).toBe(403);
+    expect(mock.operationHandoverProjects).not.toHaveBeenCalled();
+  });
+  it('rejects ambiguous handover-module aliases and foreign scope before loading a source', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const name = 'operation-handover-workspaces:' + id;
+    mock.nav.mockReturnValue([
+      { href: '/dashboard/operations/handover_records' },
+    ]);
+    for (const invalid of [
+      'operation-handover-workspaces',
+      'operation-handover-workspaces:AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA',
+      name + ':request_approve',
+      name + '&module=' + name,
+      name + '&project=' + id,
+      name + '&version=one',
+      name + '&version=&version=',
+      name + '&action=handover_create',
+    ])
+      expect((await request(invalid)).status).toBe(400);
+    expect((await request(name, 'user:other')).status).toBe(403);
+    expect(
+      (await request(name, 'user:org', 'https://foreign.test')).status,
+    ).toBe(403);
+    mock.nav.mockReturnValue([{ href: '/dashboard/operations/project_tasks' }]);
+    expect((await request(name)).status).toBe(403);
+    expect(mock.operationHandoverDetail).not.toHaveBeenCalled();
+  });
+  it('allows an Operations parent to reach only its independently authorized handover source without exposing Projects', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const name = 'operation-handover-workspaces:' + id;
+    mock.nav.mockReturnValue([{ href: '/dashboard/operations' }]);
+    mock.operationHandoverDetail.mockResolvedValue({
+      organizationId: 'org',
+      projectId: id,
+      access: { schemaVersion: 1, complete: true, view: true, submit: false },
+      creation: null,
+      sources: [],
+      choices: { stores: [], sites: [], materials: [] },
+      reason: null,
+    });
+    expect((await request(name)).status).toBe(200);
+    expect(mock.operationHandoverDetail).toHaveBeenCalledExactlyOnceWith(
+      'user',
+      'org',
+      id,
+    );
+    expect((await request('projects')).status).toBe(403);
+    mock.operationHandoverDetail.mockResolvedValue(null);
+    expect((await request(name)).status).toBe(403);
+  });
+  it('renews handover read access only after a fresh membership check and changes the version with action authority', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const name = 'operation-handover-workspaces:' + id;
+    mock.nav.mockReturnValue([
+      { href: '/dashboard/operations/handover_records' },
+    ]);
+    const props = {
+      organizationId: 'org',
+      projectId: id,
+      access: { schemaVersion: 1, complete: true, view: true, submit: true },
+      sources: [],
+    };
+    mock.operationHandoverDetail.mockResolvedValue(props);
+    const first = await (await request(name)).json();
+    const readOnly = { ...props, access: { ...props.access, submit: false } };
+    mock.operationHandoverDetail.mockResolvedValue(readOnly);
     const second = await (
       await request(name + '&version=' + first.version)
     ).json();

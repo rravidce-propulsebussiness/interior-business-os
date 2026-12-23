@@ -180,12 +180,12 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         request("$origin/api/mobile/lead-alerts?since=$since",null,4000,owner)
     fun uploadDocument(owner:String,kind:String,input:JSONObject,file:SiteUpload?=null):JSONObject {
         val row=JSONObject().put("kind",kind).put("input",input)
-        fun current()=OperationRequestCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectProcurementCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && CompanySettingsCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectStageFieldCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectMaterialTransitionCommands.genericAllowed(row,ModuleRuntime.enabled(app))
+        fun current()=OperationHandoverCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && OperationRequestCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectProcurementCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && CompanySettingsCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectStageFieldCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectMaterialTransitionCommands.genericAllowed(row,ModuleRuntime.enabled(app))
         require(current()) {"Field work uses its retained form and original receipt controls. Earlier commands remain saved."}
         return request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner,upload=file,currentGuard=::current)
     }
     fun operationCreation(owner:String,row:JSONObject,claim:String,eligible:()->Boolean):JSONObject {
-        require(OperationCreation.dispatchable(row,claim) && OperationRequestCommands.genericAllowed(row,true))
+        require(OperationCreation.dispatchable(row,claim) && OperationHandoverCommands.genericAllowed(row,true) && OperationRequestCommands.genericAllowed(row,true))
         val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)
         fun current()=source.owner==owner && source.current(app) && ModuleRuntime.enabled(app) &&
             PhoneSync.enabled(app,owner) && eligible()
@@ -229,6 +229,13 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         fun current()=ModuleRuntime.enabled(app) && source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
         require(current()) {"Workspace or Sync changed. The exact original request inputs remain saved."}
         return request(endpoint,OperationRequestCommands.envelope(owner,input,submissionId,receiptOnly),
+            if(receiptOnly)15000 else 90000,owner,currentGuard=::current)
+    }
+    fun operationHandover(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,eligible:()->Boolean={true}):JSONObject {
+        val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)
+        fun current()=ModuleRuntime.enabled(app) && source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
+        require(current()) {"Workspace or Sync changed. The exact original handover inputs remain saved."}
+        return request(endpoint,OperationHandoverCommands.envelope(owner,input,submissionId,receiptOnly),
             if(receiptOnly)15000 else 90000,owner,currentGuard=::current)
     }
     fun projectProcurement(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,eligible:()->Boolean={true}):JSONObject {
@@ -290,8 +297,8 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
     fun workspace() = request("$origin/api/mobile/workspace", null, 10000)
     fun editScope() = request("$origin/api/mobile/sync",null,8000).getString("scope")
     fun uploadEdit(edit: JSONObject):Boolean {
-        fun current()=!ModuleRuntime.enabled(app) || edit.optString("kind")!="organization_quotation_settings"
-        require(current()) {"Earlier settings edits remain held. Use the retained settings review controls."}
+        fun current()=!OperationHandoverCommands.legacyEdit(edit.optString("kind")) && (!ModuleRuntime.enabled(app) || edit.optString("kind")!="organization_quotation_settings")
+        require(current()) {"Earlier settings and handover edits remain held. Use their retained original review controls."}
         return request("$origin/api/mobile/sync",edit,14000,edit.getString("scope"),currentGuard=::current).optBoolean("saved")
     }
 

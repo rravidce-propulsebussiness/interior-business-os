@@ -64,6 +64,9 @@ export function mobileCommands(context: Context, labels: Set<string>) {
       allowed.cmd_request_materials = site;
     }
     for (const action of offlineOperations) {
+      // Handover originals now require their dedicated immutable receipt path.
+      // Older generic command payloads stay retained for explicit review.
+      if (action === 'handover_save') continue;
       const definition = operationDefinitions[action];
       if (definition && canUseOperations(context, definition.permission))
         allowed['cmd_op_' + action] = site;
@@ -87,6 +90,7 @@ export async function deliverMobileCommand(
   if (kind.startsWith('cmd_op_')) {
     const action = offlineOperations.find((op) => 'cmd_op_' + op === kind);
     if (!action || !('action' in data) || data.action !== action) return false;
+    if (action === 'handover_save') return false;
     if (!('input' in data) || !data.input || typeof data.input !== 'object')
       return false;
     if ('id' in data.input && !('version' in data.input)) return false;

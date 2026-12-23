@@ -14,6 +14,7 @@ import {
 } from '@business-os/core/operations-command';
 import { Panel, PremiumIcon } from '../../../premium-page';
 import { loadOperationRequestContext } from '../../operation-request-data';
+import { loadOperationHandoverContext } from '../../operation-handover-data';
 export default async function OperationDetail({
   params,
 }: {
@@ -26,6 +27,17 @@ export default async function OperationDetail({
     result = await s.operations.search(parsed.data, { id }),
     row = result.rows[0];
   if (!row) notFound();
+  const handoverWorkspace =
+    entity === 'handover_records' && text(row.project_id)
+      ? {
+          organizationId: s.context.organizationId,
+          projectId: text(row.project_id),
+          ...(await loadOperationHandoverContext(
+            s.context.organizationId,
+            text(row.project_id),
+          )),
+        }
+      : undefined;
   const requestWorkspace =
     entity === 'material_issue_requests' && text(row.project_id)
       ? {
@@ -41,6 +53,7 @@ export default async function OperationDetail({
     ([action, d]) =>
       operationSourceEntity(action) === entity &&
       entity !== 'material_issue_requests' &&
+      entity !== 'handover_records' &&
       (d.group === 'save' || d.fields.some((f) => f.key === 'id')) &&
       s.allowed(d.permission),
   );
@@ -61,6 +74,7 @@ export default async function OperationDetail({
       entity={entity}
       row={row}
       requestWorkspace={requestWorkspace}
+      handoverWorkspace={handoverWorkspace}
       actions={
         (documentKind ||
           actionLinks.length > 0 ||

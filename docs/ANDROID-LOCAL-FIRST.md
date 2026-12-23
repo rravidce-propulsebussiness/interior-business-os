@@ -2,6 +2,15 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Retained physical handover continuation
+
+Handover create/save/approve now retain plan-specific preparation, frozen
+checklists, blank-date behavior, exact canonical handover/plan receipts and
+explicit recovery. Scoped project read authority is independent of the limited
+project chooser. Typed and provable older originals remain distinct, with
+unknown global legacy provenance held. See the
+[handover behavior, evidence and limits](ANDROID-LOCAL-FIRST-HANDOVERS.md).
+
 ## Retained material issue request continuation
 
 Create, submit, approve, reject and cancel now have independent raw preparations,
@@ -11,11 +20,12 @@ originals and provable legacy creation evidence remain distinct. Current request
 read authority is independent of the limited project chooser and broader screens.
 See [retained request behavior, evidence and limits](ANDROID-LOCAL-FIRST-REQUESTS.md).
 
-The prior protected-original checkpoint `176367b` passed all seven required CI
-workflows: 5,477 Foundation unit/integration tests, 42 browser scenarios, eight
-recovery scenarios, native tests/build/lint, unsigned packaging and isolated
-emulator storage/upgrade. Production signing was skipped. Later request changes
-require their own complete cumulative run and physical-device/signer gates.
+Material request commit `d7f4900` passed all seven required CI workflows:
+5,717 Foundation unit/integration tests across 437 files, 42 browser scenarios,
+eight recovery scenarios, native tests/build/lint, unsigned packaging and
+isolated emulator storage/upgrade. The dependency audit also passed. Production
+signing and signed release verification were skipped. The later handover source
+requires its own cumulative CI run and physical-device/signer gates.
 
 ## Protected originals across workspace changes
 

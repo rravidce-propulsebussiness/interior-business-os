@@ -8,7 +8,7 @@ import java.util.UUID
  * They never renew a lease and an older fetch cannot clear a newer hint. */
 internal object OperationRefresh {
     private fun known(name:String)=name in OperationWorkspaces.entities+OperationCreation.entities+setOf("operations","projects","leads","settings") ||
-        OperationRequestWorkspaces.id(name)!=null || OperationWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null || LeadWorkspaces.id(name)!=null
+        OperationHandoverWorkspaces.id(name)!=null || OperationRequestWorkspaces.id(name)!=null || OperationWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null || LeadWorkspaces.id(name)!=null
     private fun checked(value:JSONObject):JSONObject {
         require(value.length()<=30006)
         for(name in value.keys())require(known(name) && NativeCallUiPolicy.validConnection(value.getString(name)))
@@ -33,6 +33,12 @@ internal object OperationRefresh {
         for(name in listOf("projects","operations","material_issue_requests",OperationRequestWorkspaces.PREFIX+project))next.put(name,token)
         return checked(next)
     }
+    fun recordHandover(value:JSONObject,project:String,token:String):JSONObject {
+        require(OperationHandoverSources.uuid(project) && OperationHandoverSources.uuid(token))
+        val next=JSONObject(checked(value).toString())
+        for(name in listOf("projects","operations","handover_records",OperationHandoverWorkspaces.PREFIX+project))next.put(name,token)
+        return checked(next)
+    }
     fun recordLead(value:JSONObject,id:String,token:String):JSONObject {
         require(NativeCallUiPolicy.validConnection(id) && NativeCallUiPolicy.validConnection(token))
         val next=JSONObject(checked(value).toString())
@@ -46,6 +52,7 @@ internal object OperationRefresh {
     fun targets(value:JSONObject,action:String=OperationWorkspaces.ACTION)=checked(value).keys().asSequence()
         .filter {OperationWorkspaces.forModule(it)?.action==action}.mapNotNull(OperationWorkspaces::id).toList()
     fun projects(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(ProjectWorkspaces::id).toList()
+    fun handovers(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationHandoverWorkspaces::id).toList()
     fun requests(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationRequestWorkspaces::id).toList()
     fun leads(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(LeadWorkspaces::id).toList()
     fun complete(value:JSONObject,module:String,expected:String):JSONObject {
@@ -81,6 +88,11 @@ internal object OperationRefresh {
     @Synchronized fun changedRequest(c:Context,owner:String,base:String,project:String) {
         if(!current(c,owner,base))return
         val next=recordRequest(LocalWork.read(c,key(base)),project,UUID.randomUUID().toString())
+        if(current(c,owner,base))LocalWork.save(c,key(base),next)
+    }
+    @Synchronized fun changedHandover(c:Context,owner:String,base:String,project:String) {
+        if(!current(c,owner,base))return
+        val next=recordHandover(LocalWork.read(c,key(base)),project,UUID.randomUUID().toString())
         if(current(c,owner,base))LocalWork.save(c,key(base),next)
     }
     @Synchronized fun changedLead(c:Context,owner:String,base:String,id:String) {

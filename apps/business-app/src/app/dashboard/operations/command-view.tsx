@@ -7,6 +7,7 @@ import { TaskProgressForm } from './task-progress-form';
 import { OperationsHeader } from './view-header';
 import type { OperationCommandAccess } from './operation-draft-codecs';
 import type { OperationRequestWorkspaceProps } from './operation-request-model';
+import type { OperationHandoverWorkspaceProps } from './operation-handover-model';
 
 /** The website and packaged workspace render the same command content. */
 export function OperationCommandView({
@@ -17,6 +18,7 @@ export function OperationCommandView({
   access,
   phoneCreation = false,
   requestWorkspace,
+  handoverWorkspace,
 }: {
   action: string;
   phoneCreation?: boolean;
@@ -25,6 +27,7 @@ export function OperationCommandView({
   project?: string | undefined;
   access?: OperationCommandAccess | undefined;
   requestWorkspace?: OperationRequestWorkspaceProps | null | undefined;
+  handoverWorkspace?: OperationHandoverWorkspaceProps | null | undefined;
 }) {
   const definition = operationDefinitions[action];
   if (!definition || (access && access.permissions?.view !== true))
@@ -105,6 +108,7 @@ export function OperationCommandView({
           access={access}
           phoneCreation={phoneCreation}
           requestWorkspace={requestWorkspace}
+          handoverWorkspace={handoverWorkspace}
         />
       )}
     </section>

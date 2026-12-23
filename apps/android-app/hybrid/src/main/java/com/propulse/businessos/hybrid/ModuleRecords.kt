@@ -96,6 +96,9 @@ internal object ModuleRecords {
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","lifecycleSources") -> runCatching {
                                         ProjectStageLifecycleSources.metadata(it)
                                     }.isSuccess
+                                    module==OperationHandoverWorkspaces.DIRECTORY && fullPath==listOf("options","props","projects") -> runCatching {OperationHandoverWorkspaces.projectInventory(JSONArray().put(it))}.isSuccess
+                                    OperationHandoverWorkspaces.id(module)!=null && fullPath==listOf("options","props","templates") -> runCatching {OperationHandoverSources.templateMetadata(it,true)}.isSuccess
+                                    OperationHandoverWorkspaces.id(module)!=null && fullPath in listOf(listOf("options","props","creations"),listOf("options","props","sources")) -> runCatching {OperationHandoverSources.metadata(it,true)}.isSuccess
                                     module==OperationRequestWorkspaces.DIRECTORY && fullPath==listOf("options","props","projects") -> runCatching {OperationRequestWorkspaces.projectInventory(JSONArray().put(it))}.isSuccess
                                     OperationRequestWorkspaces.id(module)!=null && fullPath==listOf("options","props","sources") -> runCatching {OperationRequestSources.metadata(it,true)}.isSuccess
                                     OperationRequestWorkspaces.id(module)!=null && fullPath.size==4 && fullPath.take(3)==listOf("options","props","choices") && fullPath.last() in setOf("stores","sites","materials") -> runCatching {OperationRequestSources.choiceInventory(fullPath.last(),JSONArray().put(it))}.isSuccess

@@ -1,8 +1,9 @@
 # Remaining local-first production blockers
 
-Reviewed on 23 December 2026 against PR #748 at remote parent `176367b` and the
+Reviewed on 23 December 2026 against PR #748 at remote parent `d7f4900` and the
 retained Settings/material, ordering-authority/direct-cash, protected-original
-reader and retained material-request checkpoints. This is an action inventory, not a release approval. Existing
+reader, retained material-request and physical handover checkpoints. This is an
+action inventory, not a release approval. Existing
 website rules and canonical writers remain authoritative. Synthetic fixture and
 isolated package tests do not prove a signed upgrade on a customer's phone.
 
@@ -38,11 +39,17 @@ access. Large contexts above 250 sources/choices or 100 items remain held.
 The [request evidence and limits](ANDROID-LOCAL-FIRST-REQUESTS.md) distinguish
 local tests, compiled-only Android cases and remaining cumulative/device gates.
 
+Handover create/save/approve now retain the selected plan, original frozen
+checklist and raw review/date text. Exact approval receipts bind both the handover
+and plan effects. Typed and provable legacy records have separate protected
+readers; unprovable global legacy provenance stays held. See the
+[handover evidence and limits](ANDROID-LOCAL-FIRST-HANDOVERS.md).
+
 ## Reachable workflow gaps
 
 | Priority | Workflow                                           | Confirmed gap                                                                                                                                                                                                         | Required completion                                                                                                                                                                       |
 | -------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 3        | Execution plans and handover                       | Work-package/task creation, inspections, stock/dependency changes and closure/handover forms remain outside the implemented retained milestone-progress, task-progress and site-note adapters.                        | Complete preparation, exact source binding, validation, approval boundaries, evidence and recovery for each reachable action.                                                             |
+| 3        | Execution plans and remaining operation actions    | Plan create/revise/refresh/approve/status, work-package/task creation, inspections, stock/dependency changes and other closure actions remain outside the completed retained command families.                        | Complete preparation, exact source binding, validation, approval boundaries, evidence and recovery for each reachable action.                                                             |
 | 4        | Organization, team and permission settings         | Six ordinary Settings editors now have retained canonical command paths. Team membership, role/permission administration and other settings/publication actions remain outside those editors.                         | Finish the remaining reachable administrators and preserve current company, role and explicit publication boundaries.                                                                     |
 | 5        | Project agreement, team and legacy payment linking | Signed/exception/advance/role/waiver generic preparation does not provide a complete bundled command path. Payment linking and client assignment still include direct unavailable adapters.                           | Preserve preparation and attachments, expose current authority and exact outcomes, and keep financial/approval decisions on the canonical server writers.                                 |
 | 6        | Curing and generic material-request preparation    | Existing automatic curing, planning and material adapters do dispatch. However, raw preparation before Submit is React-only and uncertain legacy requests lack the new exact original-receipt/cancellation lifecycle. | Retain raw values before queueing, preserve independent photo/import work, prevent duplicate request identity after lost replies and provide explicit recovery for old uncertain entries. |
@@ -67,7 +74,7 @@ validation remain required. Other module feeds and the complete normalized domai
 database and mutation journal are still production blockers.
 
 The current-generation reader now exposes indexed earlier Settings, material
-transition, procurement and typed request originals under independent current read authority,
+transition, procurement, typed request and handover originals under independent current read authority,
 with exact receipt lookup and paged history. It does not reconstruct unindexed
 legacy provenance or cover every other retained family. More than 64 earlier
 menu generations or incomplete evidence holds the cross-generation write

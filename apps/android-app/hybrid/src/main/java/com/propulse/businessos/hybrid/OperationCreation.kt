@@ -76,8 +76,8 @@ internal object OperationCreation {
         .put("key",row.getString("key")).put("input",input(row)))
     private fun approved(row:JSONObject)=valid(row) && row.optString(marker)==digest(row)
     fun original(row:JSONObject)=approved(row)
-    fun ready(row:JSONObject)=valid(row) && action(row)!="request_create" && row.optString("state")=="pending" && approved(row)
-    fun dispatchable(row:JSONObject,claim:String)=valid(row) && action(row)!="request_create" && row.optString("state")=="sending" &&
+    fun ready(row:JSONObject)=valid(row) && action(row) !in setOf("request_create","handover_create") && row.optString("state")=="pending" && approved(row)
+    fun dispatchable(row:JSONObject,claim:String)=valid(row) && action(row) !in setOf("request_create","handover_create") && row.optString("state")=="sending" &&
         NativeCallUiPolicy.validConnection(claim) && row.optString("claim")==claim && approved(row)
     fun acknowledged(row:JSONObject,result:JSONObject)=valid(row) && result.opt("ok")==true &&
         result.optString("action")==action(row) && result.optString("entity")==entity(row) &&
@@ -98,8 +98,8 @@ internal object OperationCreation {
         }
         for(row in proposed.values){
             val before=old[row.getString("key")]
-            if(OperationRequestCommands.legacy(row)) {
-                require(before!=null && EditorRecovery.fingerprint(before)==EditorRecovery.fingerprint(row)) {"Material requests use their retained preparation. The legacy original remains read-only."}
+            if(OperationRequestCommands.legacy(row) || OperationHandoverCommands.legacy(row)) {
+                require(before!=null && EditorRecovery.fingerprint(before)==EditorRecovery.fingerprint(row)) {"Requests and handovers use their retained preparation. The legacy original remains read-only."}
                 continue
             }
             if(marked(row)){

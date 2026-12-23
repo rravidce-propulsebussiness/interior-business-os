@@ -38,6 +38,8 @@ const envelope = z.object({
     'operation',
     'operation-request',
     'operation-request-receipt',
+    'operation-handover',
+    'operation-handover-receipt',
     'project-schedule',
     'project-schedule-receipt',
     'project-gate',
@@ -306,6 +308,24 @@ export async function POST(request: Request) {
         input,
         submissionId,
         kind === 'operation-request-receipt',
+      ),
+    );
+  }
+  if (kind === 'operation-handover' || kind === 'operation-handover-receipt') {
+    if (
+      !submissionId ||
+      file ||
+      !['handover_create', 'handover_save', 'handover_approve'].includes(
+        String(input.operation),
+      )
+    )
+      return reply({ ok: false }, 400);
+    const { deliverOperationHandover } = await import('./operation-handover');
+    return reply(
+      await deliverOperationHandover(
+        input,
+        submissionId,
+        kind === 'operation-handover-receipt',
       ),
     );
   }

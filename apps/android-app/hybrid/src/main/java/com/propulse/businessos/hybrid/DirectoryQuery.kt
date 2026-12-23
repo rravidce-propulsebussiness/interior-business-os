@@ -42,6 +42,11 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
         }
 
         fun index(module:String,path:List<String>,rows:JSONArray):JSONArray? {
+            if(module==OperationHandoverWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return runCatching {OperationHandoverWorkspaces.projectInventory(rows)}.getOrNull()
+            if(OperationHandoverWorkspaces.id(module)!=null) {
+                if(path==listOf("options","props","creations") || path==listOf("options","props","sources"))return runCatching {OperationHandoverSources.inventory(rows,path.last()=="creations")}.getOrNull()
+                if(path==listOf("options","props","templates"))return runCatching {OperationHandoverSources.templateInventory(rows)}.getOrNull()
+            }
             if(module==OperationRequestWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return runCatching {OperationRequestWorkspaces.projectInventory(rows)}.getOrNull()
             if(OperationRequestWorkspaces.id(module)!=null) {
                 if(path==listOf("options","props","sources"))return runCatching {OperationRequestSources.inventory(rows)}.getOrNull()
@@ -157,6 +162,8 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
         fun eq(field:String,value:String)=all.filter { index.getJSONObject(it).optString(field)==value }
         if(name==OperationRequestWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return all
         OperationRequestWorkspaces.id(name)?.let {return all}
+        if(name==OperationHandoverWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return all
+        OperationHandoverWorkspaces.id(name)?.let {return all}
         ProjectWorkspaces.id(name)?.let { return if(path.last() in setOf("materialOrderPermissionMembers","materialCashSources","materialTransitionSources","scheduleSources","lifecycleSources","marketplaceRequestSources","marketplaceRequestOffers","stageQcSources","stageQcPhotos","stageFieldSources","stageFieldPhotos"))all else eq("id",it) }
         QuotationWorkspaces.id(name)?.let { return eq("id",it) }
         OperationWorkspaces.id(name)?.let { return eq("id",it) }

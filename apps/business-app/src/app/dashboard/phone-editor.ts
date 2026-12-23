@@ -194,6 +194,13 @@ export type PhoneRow = {
     epoch: string;
     receiptVersion?: 1;
   };
+  operationHandover?: {
+    format: 1;
+    sourceId: string;
+    recordId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
   projectSchedule?: {
     format: 1;
     sourceId: string;
@@ -314,6 +321,10 @@ type Store = {
   operationRequestCancellations?: number;
   operationRequestSavedAvailable?: boolean;
   operationRequestCancellationAvailable?: boolean;
+  operationHandoverDrafts?: number;
+  operationHandoverCancellations?: number;
+  operationHandoverSavedAvailable?: boolean;
+  operationHandoverCancellationAvailable?: boolean;
   protectedOriginals?: number;
   protectedOriginalsAvailable?: boolean;
   companySettingsDrafts?: number;
@@ -407,6 +418,8 @@ type Store = {
   projectProcurementCancellation?: unknown;
   operationRequestDraft?: unknown;
   operationRequestCancellation?: unknown;
+  operationHandoverDraft?: unknown;
+  operationHandoverCancellation?: unknown;
   protectedOriginal?: unknown;
   companySettingsDraft?: unknown;
   companySettingsAttachment?: unknown;
@@ -487,6 +500,8 @@ type Exchange = (
     | { projectProcurementCancellation: Input }
     | { operationRequestDraft: Input }
     | { operationRequestCancellation: Input }
+    | { operationHandoverDraft: Input }
+    | { operationHandoverCancellation: Input }
     | { protectedOriginal: Input }
     | { companySettingsDraft: Input }
     | { companySettingsAttachment: Input }
@@ -1115,6 +1130,67 @@ export function openOperationRequestChannel() {
 }
 export function openOperationRequestCancellationChannel() {
   return openOperationRequestNativeChannel('cancellation');
+}
+
+function openOperationHandoverNativeChannel(mode: 'draft' | 'cancellation'): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  let pinnedGeneration: string | undefined;
+  const capability = (state: Store) =>
+    mode === 'draft'
+      ? state.operationHandoverDrafts
+      : state.operationHandoverCancellations;
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error('The account changed. Reopen the saved handover.');
+  };
+  return {
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        if (
+          capability(state) !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to use saved handovers. Earlier handovers remain saved.',
+          );
+        if (pinnedGeneration && state.generation !== pinnedGeneration)
+          throw Error('The workspace changed. Reopen the saved handover.');
+        pinnedGeneration = state.generation;
+        const reply = await send(
+          mode === 'draft'
+            ? { operationHandoverDraft: pinned }
+            : { operationHandoverCancellation: pinned },
+        );
+        current();
+        if (reply.generation !== pinnedGeneration || capability(reply) !== 1)
+          throw Error('The workspace changed. Reopen the saved handover.');
+        return mode === 'draft'
+          ? reply.operationHandoverDraft
+          : reply.operationHandoverCancellation;
+      });
+    },
+  };
+}
+/** Native storage owns handover identity, original drafts and one-shot delivery.
+ * These channels never send a command over HTTP or replay an uncertain one. */
+export function openOperationHandoverChannel() {
+  return openOperationHandoverNativeChannel('draft');
+}
+export function openOperationHandoverCancellationChannel() {
+  return openOperationHandoverNativeChannel('cancellation');
 }
 
 /** Older protected originals stay in their original native storage. This
@@ -2785,6 +2861,11 @@ export function access(
           .filter(isOperationRequest)
           .map((row) => [row.key, JSON.stringify(row)]),
       );
+      const handovers = new Map(
+        store.rows
+          .filter(isOperationHandover)
+          .map((row) => [row.key, JSON.stringify(row)]),
+      );
       const settings = new Map(
         store.rows
           .filter(isCompanySettings)
@@ -2805,6 +2886,21 @@ export function access(
       )
         throw Error(
           'Material requests remain in their dedicated review. Original inputs cannot use generic editing or cleanup.',
+        );
+      if (
+        store.rows.filter(isOperationHandover).length !== handovers.size ||
+        store.rows.some(
+          (row) =>
+            (handovers.has(row.key) || isOperationHandover(row)) &&
+            handovers.get(row.key) !== JSON.stringify(row),
+        ) ||
+        [...handovers.keys()].some(
+          (key) => !store.rows.some((row) => row.key === key),
+        ) ||
+        (file && handovers.has(file.key))
+      )
+        throw Error(
+          'Handovers remain in their dedicated review. Original inputs cannot use generic editing or cleanup.',
         );
       if (
         store.rows.filter(isCompanySettings).length !== settings.size ||
@@ -3197,6 +3293,28 @@ export function isOperationRequest(row: PhoneRow): boolean {
     ),
   );
 }
+export function isOperationHandover(row: PhoneRow): boolean {
+  if (row.operationHandover !== undefined) return true;
+  if (row.kind === 'record' && row.input.section === 'operation_handover')
+    return true;
+  const command =
+    row.kind === 'operation' || row.kind === 'site'
+      ? row.input
+      : row.kind === 'record' &&
+          ['operations', 'operation_create', 'operation_handover'].includes(
+            String(row.input.section),
+          )
+        ? row.input.values
+        : undefined;
+  return Boolean(
+    command &&
+    typeof command === 'object' &&
+    !Array.isArray(command) &&
+    ['handover_create', 'handover_save', 'handover_approve'].includes(
+      String((command as Input).operation ?? (command as Input).action),
+    ),
+  );
+}
 export function isLegacyCompanySettings(row: PhoneRow): boolean {
   return (
     row.kind === 'workflow' ||
@@ -3217,6 +3335,10 @@ export async function removeReviewed(key: string) {
     if (rows.some((row) => row.key === key && isOperationRequest(row)))
       throw Error(
         'The original material request remains retained. Review its receipt or proven-unsent cancellation.',
+      );
+    if (rows.some((row) => row.key === key && isOperationHandover(row)))
+      throw Error(
+        'The original handover remains retained. Review its receipt or proven-unsent cancellation.',
       );
     if (rows.some((row) => row.key === key && isProjectProcurement(row)))
       throw Error(
@@ -3322,6 +3444,7 @@ export async function syncEditors() {
           !isProjectMaterialTransition(row) &&
           !isProjectProcurement(row) &&
           !isOperationRequest(row) &&
+          !isOperationHandover(row) &&
           !isProjectDailyReport(row) &&
           !isCompanySettings(row) &&
           // The native dispatcher owns new cutlist creation. A renderer cannot
@@ -3497,7 +3620,8 @@ export async function syncEditors() {
             r.state === 'done' &&
             !parents.has(r.key) &&
             !isCompanySettings(r) &&
-            !isOperationRequest(r),
+            !isOperationRequest(r) &&
+            !isOperationHandover(r),
         );
         for (const expired of done.slice(0, -10))
           rows.splice(rows.indexOf(expired), 1);
@@ -3627,6 +3751,10 @@ export async function saveWork(row: PhoneRow, file?: File) {
     throw Error(
       'Use the saved material request form and its exact current source. Earlier requests remain held.',
     );
+  if (isOperationHandover(row))
+    throw Error(
+      'Use the saved handover form and its exact current source. Earlier handovers remain held.',
+    );
   if (isProjectProcurement(row))
     throw Error(
       'Use the retained procurement editor and its exact current authority. Earlier permission and cash records remain held.',
@@ -3721,6 +3849,10 @@ export async function submitDraft(key: string, reviewed?: string) {
     if (retained && isOperationRequest(retained))
       throw Error(
         'Review the saved material request and its original receipt in Operations.',
+      );
+    if (retained && isOperationHandover(retained))
+      throw Error(
+        'Review the saved handover and its original receipt in Operations.',
       );
     if (retained?.input.localPreparation === true)
       throw Error('This workflow is saved on the phone for review only.');

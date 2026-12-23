@@ -55,8 +55,10 @@ internal object EditorAccess {
             val lead=LeadWorkspaces.id(name)
             val revision=QuotationWorkspaces.id(name)
             val operation=OperationWorkspaces.id(name)
+            val handoverProject=OperationHandoverWorkspaces.id(name)
             val requestProject=OperationRequestWorkspaces.id(name)
             data.optString("module")==name && valid(data,name) &&
+                (!name.startsWith(OperationHandoverWorkspaces.PREFIX) || handoverProject!=null && OperationHandoverSources.readable(data,owner,handoverProject,now)) &&
                 (!name.startsWith(OperationRequestWorkspaces.PREFIX) || requestProject!=null && OperationRequestSources.readable(data,owner,requestProject,now)) &&
                 (!name.startsWith(ProjectWorkspaces.PREFIX) || project!=null && projectMember(project)) &&
                 (!name.startsWith(LeadWorkspaces.PREFIX) || lead!=null && leadMember(lead) &&
@@ -101,6 +103,11 @@ internal object EditorAccess {
                 val project=input.optString("projectId")
                 return bundled && OperationRequestSources.uuid(project) && grant(OperationRequestWorkspaces.PREFIX+project) &&
                     (!OperationRequestCommands.marked(row) || OperationRequestCommands.valid(input) && runCatching {OperationRequestCommands.target(row)}.isSuccess)
+            }
+            if(OperationHandoverCommands.marked(row) || OperationHandoverCommands.handover(row) || bundled && OperationHandoverCommands.legacy(row)) {
+                val project=input.optString("projectId")
+                return bundled && OperationHandoverSources.uuid(project) && grant(OperationHandoverWorkspaces.PREFIX+project) &&
+                    (!OperationHandoverCommands.marked(row) || OperationHandoverCommands.original(input) && runCatching {OperationHandoverCommands.target(row)}.isSuccess)
             }
             if(CompanySettingsCommands.marked(row))return bundled && CompanySettingsCommands.settings(row) && CompanySettingsCommands.valid(input) &&
                 grant("settings") && CompanySettingsSources.readable(module("settings"),owner,input.optString("organizationId"),CompanySettingsCommands.target(input).id,now)
@@ -243,10 +250,11 @@ internal object EditorAccess {
         fun route(uri:Uri):Boolean {
             if(uri.encodedPath==QuotationRuntime.PATH)return contact()
             val name=ModuleRuntime.module(uri,true)
+            if(bundled && name==OperationHandoverWorkspaces.CHOOSER)return OperationHandoverWorkspaces.directoryReadable(module(OperationHandoverWorkspaces.DIRECTORY),owner,now)
             if(bundled && name==OperationRequestWorkspaces.CHOOSER)return OperationRequestWorkspaces.directoryReadable(module(OperationRequestWorkspaces.DIRECTORY),owner,now)
             if(bundled && name!=null)return grant(name) && (OperationWorkspaces.id(name)==null || OperationWorkspaces.permits(module(name),uri,owner))
             val path=uri.encodedPath.orEmpty()
-            if(bundled && (OperationWorkspaces.routeFamily(uri) || OperationRequestWorkspaces.routeFamily(uri)))return false
+            if(bundled && (OperationWorkspaces.routeFamily(uri) || OperationRequestWorkspaces.routeFamily(uri) || OperationHandoverWorkspaces.routeFamily(uri)))return false
             if(!path.startsWith("/dashboard/") && path!="/dashboard")return false
             if(path=="/dashboard")return if(bundled)grant("dashboard") else hosted(path)
             val roots=listOf("/dashboard/catalog","/dashboard/settings","/dashboard/finance",

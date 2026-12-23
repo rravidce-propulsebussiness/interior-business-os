@@ -11,8 +11,14 @@ internal object RecordStore {
     private const val MARK = "business-records-v2"
     private const val MAX_ROW = 256 * 1024
 
-    fun rowLimit(id:String,path:List<String>)=if(id.startsWith("editor:") && id.substringAfterLast(":module:")=="settings" &&
-        path==listOf("options","props","companySettingsSources"))CompanySettingsSources.ROW_BYTES else MAX_ROW
+    fun rowLimit(id:String,path:List<String>):Int {
+        if(id.startsWith("editor:")) {
+            val module=id.substringAfterLast(":module:")
+            if(module=="settings" && path==listOf("options","props","companySettingsSources"))return CompanySettingsSources.ROW_BYTES
+            if(OperationHandoverWorkspaces.id(module)!=null && path.size==3 && path.take(2)==listOf("options","props") && path.last() in setOf("creations","sources","templates"))return OperationHandoverSources.ROW_BYTES
+        }
+        return MAX_ROW
+    }
 
     fun create(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE item_versions(
@@ -110,6 +116,17 @@ internal object RecordStore {
             if(rows!=null)runCatching {require(group==null || group.getJSONArray("order").length()==rows.length());OperationRequestWorkspaces.projectInventory(rows)}
                 .getOrNull()?.let {header.put("requestProjectMembers",it)}
         }
+        if(header.optString("module")==OperationHandoverWorkspaces.DIRECTORY) {
+            val props=data.optJSONObject("options")?.optJSONObject("props")
+            header.put("handoverProjectOrganizationId",props?.opt("organizationId")).put("handoverProjectAccess",props?.optJSONObject("access"))
+            val groups=envelope.optJSONArray("groups")?:JSONArray()
+            val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+                val path=it.getJSONArray("path");(0 until path.length()).map(path::getString)==listOf("options","props","projects")
+            }
+            val rows=if(group!=null)group.optJSONArray("directory") else props?.optJSONArray("projects")
+            if(rows!=null)runCatching {require(group==null || group.getJSONArray("order").length()==rows.length());OperationHandoverWorkspaces.projectInventory(rows)}
+                .getOrNull()?.let {header.put("handoverProjectMembers",it)}
+        }
         if(header.optString("module")=="settings") {
             val props=data.optJSONObject("options")?.optJSONObject("props")
             header.put("workflowEdit",props?.optJSONObject("workflowSettings")?.opt("canEdit")==true)
@@ -125,6 +142,24 @@ internal object RecordStore {
                     require(indexed==null || indexed.getJSONArray("order").length()==rows.length())
                     if(field=="companySettingsSources")CompanySettingsSources.inventory(rows,indexed!=null) else CompanySettingsSources.templates(rows,indexed!=null)
                 }.getOrNull()?.let {header.put(member,it)}
+            }
+        }
+        if(OperationHandoverWorkspaces.id(header.optString("module"))!=null) {
+            val props=data.optJSONObject("options")?.optJSONObject("props")
+            header.put("operationHandoverAccess",props?.optJSONObject("access")).put("operationHandoverOrganizationId",props?.opt("organizationId"))
+                .put("operationHandoverProjectId",props?.opt("projectId")).put("operationHandoverReadiness",props?.opt("readiness")?:JSONObject.NULL)
+                .put("operationHandoverReason",props?.opt("reason")?:JSONObject.NULL)
+            val groups=envelope.optJSONArray("groups")?:JSONArray()
+            for((field,member) in listOf("creations" to "operationHandoverCreations","sources" to "operationHandoverMembers","templates" to "operationHandoverTemplates")) {
+                val path=listOf("options","props",field)
+                val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+                    val keys=it.getJSONArray("path");(0 until keys.length()).map(keys::getString)==path
+                }
+                val rows=if(group!=null)group.optJSONArray("directory") else props?.optJSONArray(field)
+                rows?.let {runCatching {
+                    require(group==null || group.getJSONArray("order").length()==it.length())
+                    if(field=="templates")OperationHandoverSources.templateInventory(it,group!=null) else OperationHandoverSources.inventory(it,field=="creations",group!=null)
+                }.getOrNull()?.let {header.put(member,it)}}
             }
         }
         if(OperationRequestWorkspaces.id(header.optString("module"))!=null) {
@@ -319,6 +354,39 @@ internal object RecordStore {
         else {val order=group.getJSONArray("order");require(order.length()==members.length());JSONObject(String(load(order.getString(selected)),Charsets.UTF_8))}
         require(EditorRecovery.fingerprint(OperationRequestSources.metadata(source))==EditorRecovery.fingerprint(members.getJSONObject(selected)))
         return header.put("operationRequestSource",source)
+    }
+
+    /** Open one frozen source. Only creation also reads complete template bodies. */
+    fun operationHandover(envelope:JSONObject,sourceId:String?,body:Boolean,load:(String)->ByteArray):JSONObject {
+        val header=moduleHeader(envelope,false,load);require(OperationHandoverWorkspaces.id(header.optString("module"))!=null)
+        if(sourceId==null || !body)return header
+        val (operation,record)=OperationHandoverSources.locator(sourceId)
+        val creation=operation==OperationHandoverSources.CREATE;val member=if(creation)"operationHandoverCreations" else "operationHandoverMembers"
+        val field=if(creation)"creations" else "sources";val identity=if(creation)"planId" else "handoverId"
+        val members=header.optJSONArray(member)?:return header
+        val selected=(0 until members.length()).singleOrNull {members.getJSONObject(it).getJSONObject("target").optString(identity)==record}?:return header
+        val data=data(envelope);val groups=envelope.optJSONArray("groups")?:JSONArray()
+        fun bodyAt(field:String,index:Int,count:Int):JSONObject {
+            val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+                val path=it.getJSONArray("path");path.length()==3 && path.getString(0)=="options" && path.getString(1)=="props" && path.getString(2)==field
+            }
+            if(group==null)return data.getJSONObject("options").getJSONObject("props").getJSONArray(field).getJSONObject(index)
+            val order=group.getJSONArray("order");require(order.length()==count)
+            return JSONObject(String(load(order.getString(index)),Charsets.UTF_8))
+        }
+        val source=bodyAt(field,selected,members.length())
+        require(EditorRecovery.fingerprint(OperationHandoverSources.metadata(source))==EditorRecovery.fingerprint(members.getJSONObject(selected)))
+        header.put("operationHandoverSource",source)
+        if(creation) {
+            val templates=header.getJSONArray("operationHandoverTemplates");val bodies=JSONArray()
+            for(index in 0 until templates.length()) {
+                val template=bodyAt("templates",index,templates.length())
+                require(EditorRecovery.fingerprint(OperationHandoverSources.templateMetadata(template))==EditorRecovery.fingerprint(templates.getJSONObject(index)))
+                bodies.put(template)
+            }
+            header.put("operationHandoverTemplateBodies",bodies)
+        }
+        return header
     }
 
     // A stable message ID anchors each older page even if new messages arrive.

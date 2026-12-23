@@ -16,6 +16,18 @@ import {
   sameOperationRequestAuthority,
   operationRequestReviewUrl,
 } from '@dash/operations/operation-request-review';
+import { OperationHandoverWorkspace } from '@dash/operations/operation-handover-workspace';
+import { OperationHandoverProjectChooser } from '@dash/operations/operation-handover-project-chooser';
+import {
+  operationHandoverIndex,
+  selectOperationHandover,
+  sameOperationHandoverTarget,
+} from '@dash/operations/operation-handover-model';
+import { operationHandoverTargetSchema } from '@dash/operations/operation-handover-schema';
+import {
+  sameOperationHandoverAuthority,
+  operationHandoverReviewUrl,
+} from '@dash/operations/operation-handover-review';
 import { ProjectWorkspaceView } from '@dash/projects/project-workspace-view';
 import {
   projectScheduleIndex,
@@ -224,6 +236,15 @@ function operationRequestContext(entry) {
   delete context.requestId;
   return operationRequestIndex(context);
 }
+function operationHandoverContext(entry) {
+  if (!entry?.props) return null;
+  if (entry.props.handoverWorkspace !== undefined)
+    return operationHandoverIndex(entry.props.handoverWorkspace);
+  const context = { ...entry.props };
+  delete context.action;
+  delete context.recordId;
+  return operationHandoverIndex(context);
+}
 function Screen({
   data: { module: name, props: p, verified, viewState, shell },
   path,
@@ -382,6 +403,57 @@ function Screen({
       </main>
     );
   }
+  if (name === 'operation-handover-project-chooser') {
+    const route = new URL(url);
+    if (
+      route.pathname !== '/dashboard/operations/command/handover_create' ||
+      route.search ||
+      route.hash ||
+      p.local !== true
+    )
+      return (
+        <p role="alert">Choose a project from the current saved directory.</p>
+      );
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationHandoverProjectChooser {...p} />
+      </main>
+    );
+  }
+  if (name.startsWith('operation-handover-workspaces:')) {
+    const context = operationHandoverContext({ props: p });
+    const route = new URL(url);
+    const planPicker =
+      p.action === 'handover_create' &&
+      p.recordId === null &&
+      route.pathname === '/dashboard/operations/command/handover_create' &&
+      !route.hash &&
+      [...route.searchParams.keys()].length === 1 &&
+      route.searchParams.getAll('project').length === 1 &&
+      route.searchParams.get('project') === context?.projectId;
+
+    if (
+      !context ||
+      name !== 'operation-handover-workspaces:' + context.projectId ||
+      (!planPicker &&
+        !operationHandoverReviewUrl(
+          url,
+          p.action,
+          context.projectId,
+          p.recordId,
+        ))
+    )
+      return <p role="alert">Refresh the saved handovers for this project.</p>;
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationHandoverWorkspace
+          {...context}
+          action={p.action}
+          recordId={p.recordId}
+        />
+      </main>
+    );
+  }
   if (
     name.startsWith('operation-workspaces:milestone_progress:') ||
     name.startsWith('operation-workspaces:site_note:') ||
@@ -444,6 +516,7 @@ function Screen({
             choices={p.creation.choices}
             project={p.creation.projectId}
             requestWorkspace={p.requestWorkspace}
+            handoverWorkspace={p.handoverWorkspace}
             phoneCreation
           />
         </main>
@@ -1347,6 +1420,45 @@ if (bridge && initial.module !== 'whatsapp') {
         : null;
     return retainedRead ? { target: request.target, retained: true } : null;
   }
+  function handoverSelection(entry, request, retainedRead = false) {
+    const index = operationHandoverContext(entry);
+    if (
+      !index ||
+      !index.access.view ||
+      !index.access.complete ||
+      index.projectId !== request.projectId ||
+      index.organizationId !== request.organizationId ||
+      !operationHandoverTargetSchema.safeParse(request.target).success ||
+      (request.operation === 'handover_create'
+        ? request.target.handoverId !== null ||
+          request.target.planId !== request.recordId
+        : request.target.handoverId !== request.recordId) ||
+      !operationHandoverReviewUrl(
+        active,
+        request.operation,
+        request.projectId,
+        request.recordId,
+      ) ||
+      (entry.module === 'handover_records'
+        ? entry.props?.row?.id !== request.recordId ||
+          entry.props?.row?.project_id !== request.projectId
+        : entry.module !==
+            'operation-handover-workspaces:' + request.projectId ||
+          entry.props.action !== request.operation ||
+          entry.props.recordId !== request.recordId)
+    )
+      return null;
+    const selected = selectOperationHandover(
+      index,
+      request.operation,
+      request.recordId,
+    );
+    if (selected)
+      return sameOperationHandoverTarget(selected.source.target, request.target)
+        ? selected
+        : null;
+    return retainedRead ? { target: request.target, retained: true } : null;
+  }
   function stageQcSelection(entry, projectId, target, retainedRead = false) {
     if (
       !target ||
@@ -1744,6 +1856,32 @@ if (bridge && initial.module !== 'whatsapp') {
       complete: request.complete,
     });
   });
+  window.addEventListener('business-operation-handover-review', (event) => {
+    const request = event.detail;
+    const entry = pages.get(active);
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      typeof request.complete !== 'function' ||
+      !handoverSelection(entry, request, true)
+    )
+      return;
+    event.preventDefault();
+    navigate(active, false, false, false, undefined, {
+      kind: 'operation-handover',
+      operation: request.operation,
+      projectId: request.projectId,
+      recordId: request.recordId,
+      organizationId: request.organizationId,
+      target: structuredClone(request.target),
+      moduleVersion: entry.version,
+      module: entry.module,
+      complete: request.complete,
+    });
+  });
   window.addEventListener('business-project-procurement-review', (event) => {
     const request = event.detail;
     const entry = pages.get(active);
@@ -1933,6 +2071,7 @@ if (bridge && initial.module !== 'whatsapp') {
     const reviewed = waiting.review;
     const settingsReview = reviewed?.kind === 'company-settings';
     const requestReview = reviewed?.kind === 'operation-request';
+    const handoverReview = reviewed?.kind === 'operation-handover';
     if (
       requestReview &&
       !options.unchanged &&
@@ -1941,6 +2080,18 @@ if (bridge && initial.module !== 'whatsapp') {
         options,
         reviewed.operation,
         reviewed.requestId,
+      ) ||
+        options.module !== reviewed.module)
+    )
+      return waiting.fallback(true);
+    if (
+      handoverReview &&
+      !options.unchanged &&
+      (!sameOperationHandoverAuthority(
+        cached,
+        options,
+        reviewed.operation,
+        reviewed.recordId,
       ) ||
         options.module !== reviewed.module)
     )
@@ -2006,15 +2157,23 @@ if (bridge && initial.module !== 'whatsapp') {
           ? operationRequestContext(options)?.organizationId !==
               reviewed.organizationId ||
             operationRequestContext(options)?.projectId !== reviewed.projectId
-          : projectReview
-            ? options.module !== 'project-workspaces:' + reviewedProjectId ||
-              options.props?.id !== reviewedProjectId ||
-              options.props?.data?.project?.id !== reviewedProjectId ||
-              options.props?.data?.org !== reviewed.organizationId
-            : options.module !==
-                'operation-workspaces:' + reviewed.action + ':' + reviewed.id ||
-              options.props?.action !== reviewed.action ||
-              options.props?.sourceId !== reviewed.id)
+          : handoverReview
+            ? operationHandoverContext(options)?.organizationId !==
+                reviewed.organizationId ||
+              operationHandoverContext(options)?.projectId !==
+                reviewed.projectId
+            : projectReview
+              ? options.module !== 'project-workspaces:' + reviewedProjectId ||
+                options.props?.id !== reviewedProjectId ||
+                options.props?.data?.project?.id !== reviewedProjectId ||
+                options.props?.data?.org !== reviewed.organizationId
+              : options.module !==
+                  'operation-workspaces:' +
+                    reviewed.action +
+                    ':' +
+                    reviewed.id ||
+                options.props?.action !== reviewed.action ||
+                options.props?.sourceId !== reviewed.id)
     )
       return waiting.fallback(true);
     if (
@@ -2101,6 +2260,71 @@ if (bridge && initial.module !== 'whatsapp') {
             ? 'The request source changed. Review the current source again.'
             : !selected
               ? 'Current request access could not be confirmed. Original values remain saved.'
+              : undefined,
+        );
+        return;
+      }
+      if (handoverReview) {
+        const original = operationHandoverContext(cached);
+        const current = operationHandoverContext(next);
+        const changed = next.version !== reviewed.moduleVersion;
+        const selected = handoverSelection(next, reviewed, true);
+        const creating = reviewed.operation === 'handover_create';
+        const creations = creating
+          ? [
+              ...original.creations.filter(
+                (source) => source.target.planId !== reviewed.recordId,
+              ),
+              ...current.creations.filter(
+                (source) => source.target.planId === reviewed.recordId,
+              ),
+            ].sort((a, b) => a.target.planId.localeCompare(b.target.planId))
+          : original.creations;
+        const sources = creating
+          ? original.sources
+          : [
+              ...original.sources.filter(
+                (source) => source.target.handoverId !== reviewed.recordId,
+              ),
+              ...current.sources.filter(
+                (source) => source.target.handoverId === reviewed.recordId,
+              ),
+            ].sort((a, b) =>
+              a.target.handoverId.localeCompare(b.target.handoverId),
+            );
+        const projectedContext = {
+          ...original,
+          access: {
+            ...current.access,
+            submit: [...creations, ...sources].some(
+              (source) => source.actions.length > 0,
+            ),
+          },
+          creations,
+          sources,
+          templates: current.templates,
+          readiness: current.readiness,
+          reason: current.reason,
+        };
+        const projected = {
+          ...cached,
+          version: next.version,
+          verified: next.verified,
+          expires: next.expires,
+          props:
+            cached.props.handoverWorkspace !== undefined
+              ? { ...cached.props, handoverWorkspace: projectedContext }
+              : { ...cached.props, ...projectedContext },
+          retainedProjectBody:
+            cached.retainedProjectBody === true || !options.unchanged,
+        };
+        render(url, projected, { review: true, remount: false });
+        reviewed.complete(
+          !changed && Boolean(selected),
+          changed
+            ? 'The handover source changed. Review the current source again.'
+            : !selected
+              ? 'Current handover access could not be confirmed. Original values remain saved.'
               : undefined,
         );
         return;

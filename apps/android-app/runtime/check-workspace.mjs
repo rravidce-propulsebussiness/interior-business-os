@@ -24,6 +24,7 @@ import { checkCompanySettings } from './check-company-settings.mjs';
 import { checkProjectProcurement } from './check-project-procurement.mjs';
 import { checkProtectedOriginals } from './check-protected-originals.mjs';
 import { checkOperationRequest } from './check-operation-request.mjs';
+import { checkOperationHandover } from './check-operation-handover.mjs';
 import { checkProjectStageQc } from './check-project-stage-qc.mjs';
 import { checkProjectDailyReport } from './check-project-daily-report.mjs';
 import { checkProjectStageField } from './check-project-stage-field.mjs';
@@ -1912,6 +1913,12 @@ try {
       shell: data[base].shell,
     });
     await checkOperationRequest({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkOperationHandover({
       context,
       offline,
       dir,

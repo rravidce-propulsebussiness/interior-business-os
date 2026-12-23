@@ -38,6 +38,13 @@ internal object ProtectedOriginals {
     data class LegacyRequest(override val sourceMenu:String,val projectId:String,val key:String):Reference {
         override fun json()=JSONObject().put("family","legacy_request_creation").put("sourceMenu",sourceMenu).put("projectId",projectId).put("key",key)
     }
+    data class Handover(override val sourceMenu:String,val operation:String,val projectId:String,val recordId:String):Reference {
+        override fun json()=JSONObject().put("family","operation_handover").put("sourceMenu",sourceMenu).put("operation",operation).put("projectId",projectId).put("recordId",recordId)
+        val sourceKey get()=OperationHandoverSources.sourceId(operation,recordId)
+    }
+    data class LegacyHandover(override val sourceMenu:String,val projectId:String,val key:String,val creation:Boolean):Reference {
+        override fun json()=JSONObject().put("family",if(creation)"legacy_handover_creation" else "legacy_handover_record").put("sourceMenu",sourceMenu).put("projectId",projectId).put("key",key)
+    }
     fun reference(value:JSONObject):Reference {
         val menu=value.getString("sourceMenu");require(hash.matches(menu))
         return when(value.getString("family")) {
@@ -63,6 +70,15 @@ internal object ProtectedOriginals {
                 require(fields(value)==setOf("family","sourceMenu","projectId","key") && OperationRequestSources.uuid(value.optString("projectId")) && OperationRequestSources.uuid(value.optString("key")))
                 LegacyRequest(menu,value.getString("projectId"),value.getString("key"))
             }
+            "operation_handover" -> {
+                require(fields(value)==setOf("family","sourceMenu","operation","projectId","recordId"))
+                val result=Handover(menu,value.getString("operation"),value.getString("projectId"),value.getString("recordId"))
+                require(OperationHandoverSources.uuid(result.projectId) && OperationHandoverSources.validLocator(result.projectId,result.sourceKey));result
+            }
+            "legacy_handover_creation","legacy_handover_record" -> {
+                require(fields(value)==setOf("family","sourceMenu","projectId","key") && OperationHandoverSources.uuid(value.optString("projectId")) && OperationHandoverSources.uuid(value.optString("key")))
+                LegacyHandover(menu,value.getString("projectId"),value.getString("key"),value.getString("family")=="legacy_handover_creation")
+            }
             else -> error("Unknown protected original family")
         }
     }
@@ -73,7 +89,9 @@ internal object ProtectedOriginals {
             is Material -> ProjectMaterialTransitionDrafts.key(owner,ref.sourceMenu,ref.projectId,ref.materialId)
             is Procurement -> ProjectProcurementDrafts.key(owner,ref.sourceMenu,ref.projectId,ref.sourceKey)
             is Request -> OperationRequestDrafts.key(owner,ref.sourceMenu,ref.projectId,ref.sourceKey)
+            is Handover -> OperationHandoverDrafts.key(owner,ref.sourceMenu,ref.projectId,ref.sourceKey)
             is LegacyRequest -> EditorRecovery.store(owner,ref.sourceMenu)
+            is LegacyHandover -> EditorRecovery.store(owner,ref.sourceMenu)
         }
     }
     fun menus(owner:String,value:JSONObject):List<String> {
@@ -99,6 +117,11 @@ internal object ProtectedOriginals {
             val (operation,record)=OperationRequestSources.locator(it.getString("sourceKey"));result.add(Request(menu,operation,it.getString("projectId"),record))
         }
         result.addAll(OperationRequestLegacyOriginals.references(menu,queue))
+        val handovers=OperationHandoverDrafts.sourceIndex(queue)
+        for(id in handovers.keys().asSequence().sorted())handovers.getJSONObject(id).let {
+            val (operation,record)=OperationHandoverSources.locator(it.getString("sourceKey"));result.add(Handover(menu,operation,it.getString("projectId"),record))
+        }
+        result.addAll(OperationHandoverLegacyOriginals.references(menu,queue))
         require(result.distinct().size==result.size);return result
     }
     fun document(owner:String,ref:Reference,value:JSONObject):JSONObject {
@@ -108,7 +131,9 @@ internal object ProtectedOriginals {
             is Material -> ProjectMaterialTransitionDrafts.document(owner,ref.sourceMenu,ref.projectId,ref.materialId,value)
             is Procurement -> ProjectProcurementDrafts.document(owner,ref.sourceMenu,ref.projectId,ref.sourceKey,value)
             is Request -> OperationRequestDrafts.document(owner,ref.sourceMenu,ref.projectId,ref.sourceKey,value)
+            is Handover -> OperationHandoverDrafts.document(owner,ref.sourceMenu,ref.projectId,ref.sourceKey,value)
             is LegacyRequest -> copy(value).also {require(it.optString("owner")==owner && it.optString("menu")==ref.sourceMenu)}
+            is LegacyHandover -> copy(value).also {require(it.optString("owner")==owner && it.optString("menu")==ref.sourceMenu)}
         }
     }
     fun inspect(ref:Reference,data:JSONObject,queue:JSONObject):JSONObject {
@@ -118,7 +143,9 @@ internal object ProtectedOriginals {
             is Material -> ProjectMaterialTransitionDrafts.inspectOriginal(data,queue)
             is Procurement -> ProjectProcurementDrafts.inspectOriginal(data,queue)
             is Request -> OperationRequestDrafts.inspectOriginal(data,queue)
+            is Handover -> OperationHandoverDrafts.inspectOriginal(data,queue)
             is LegacyRequest -> OperationRequestLegacyOriginals.inspect(ref,queue)
+            is LegacyHandover -> OperationHandoverLegacyOriginals.inspect(ref,queue)
         }
     }
     private fun slot(ref:Reference,data:JSONObject):JSONObject?=when(ref) {
@@ -126,7 +153,9 @@ internal object ProtectedOriginals {
         is Material -> ProjectMaterialTransitionDrafts.originalSlot(data)
         is Procurement -> ProjectProcurementDrafts.originalSlot(data)
         is Request -> OperationRequestDrafts.originalSlot(data)
+        is Handover -> OperationHandoverDrafts.originalSlot(data)
         is LegacyRequest -> null
+        is LegacyHandover -> null
     }
     fun history(ref:Reference,data:JSONObject,id:String,meta:JSONObject,archive:JSONObject):JSONObject {
         document(data.getString("owner"),ref,data)
@@ -135,7 +164,9 @@ internal object ProtectedOriginals {
             is Material -> ProjectMaterialTransitionDrafts.originalHistory(data,id,meta,archive)
             is Procurement -> ProjectProcurementDrafts.originalHistory(data,id,meta,archive)
             is Request -> OperationRequestDrafts.originalHistory(data,id,meta,archive)
+            is Handover -> OperationHandoverDrafts.originalHistory(data,id,meta,archive)
             is LegacyRequest -> error("Legacy request evidence has no typed receipt or archive")
+            is LegacyHandover -> error("Legacy handover evidence has no typed receipt or archive")
         }
     }
     private fun archived(ref:Reference,data:JSONObject,id:String,meta:JSONObject,archive:JSONObject):JSONObject=when(ref) {
@@ -143,7 +174,9 @@ internal object ProtectedOriginals {
         is Material -> ProjectMaterialTransitionDrafts.archived(data,id,meta,archive)
         is Procurement -> ProjectProcurementDrafts.archived(data,id,meta,archive)
         is Request -> OperationRequestDrafts.archived(data,id,meta,archive)
+        is Handover -> OperationHandoverDrafts.archived(data,id,meta,archive)
         is LegacyRequest -> error("Legacy request evidence has no typed receipt or archive")
+        is LegacyHandover -> error("Legacy handover evidence has no typed receipt or archive")
     }
     fun prepareReceipt(ref:Reference,data:JSONObject,queue:JSONObject,operation:String,stamps:Map<String,String>,activeMenu:String):JSONObject {
         require(ref.sourceMenu!=activeMenu);document(data.getString("owner"),ref,data)
@@ -152,7 +185,9 @@ internal object ProtectedOriginals {
             is Material -> ProjectMaterialTransitionDrafts.prepareReceipt(data,queue,operation,stamps,activeMenu)
             is Procurement -> ProjectProcurementDrafts.prepareReceipt(data,queue,operation,stamps,activeMenu)
             is Request -> OperationRequestDrafts.prepareReceipt(data,queue,operation,stamps,activeMenu)
+            is Handover -> OperationHandoverDrafts.prepareReceipt(data,queue,operation,stamps,activeMenu)
             is LegacyRequest -> error("Legacy request evidence has no typed receipt or archive")
+            is LegacyHandover -> error("Legacy handover evidence has no typed receipt or archive")
         }
     }
     data class Acknowledgement(val data:JSONObject,val queue:JSONObject,val acknowledged:Boolean)
@@ -163,7 +198,9 @@ internal object ProtectedOriginals {
             is Material -> ProjectMaterialTransitionDrafts.reconcile(data,queue,operation,proof,result,stamps,activeMenu).let {Acknowledgement(it.data,it.queue,it.acknowledged)}
             is Procurement -> ProjectProcurementDrafts.reconcile(data,queue,operation,proof,result,stamps,activeMenu).let {Acknowledgement(it.data,it.queue,it.acknowledged)}
             is Request -> OperationRequestDrafts.reconcile(data,queue,operation,proof,result,stamps,activeMenu).let {Acknowledgement(it.data,it.queue,it.acknowledged)}
+            is Handover -> OperationHandoverDrafts.reconcile(data,queue,operation,proof,result,stamps,activeMenu).let {Acknowledgement(it.data,it.queue,it.acknowledged)}
             is LegacyRequest -> error("Legacy request evidence has no typed receipt or archive")
+            is LegacyHandover -> error("Legacy handover evidence has no typed receipt or archive")
         }
     }
 
@@ -216,7 +253,14 @@ internal object ProtectedOriginals {
                         val checked=OperationRequestDrafts.queueEvidence(owner,menu,queue.value,selected,null,input,load)
                         expected.putAll(checked.expected);checked.evidence
                     }
+                    is Handover -> {
+                        val selected=OperationHandoverSources.target(target)
+                        require(selected.projectId==ref.projectId && selected.id==ref.sourceKey)
+                        val checked=OperationHandoverDrafts.queueEvidence(owner,menu,queue.value,selected,null,input,load)
+                        expected.putAll(checked.expected);checked.evidence
+                    }
                     is LegacyRequest -> error("Legacy request evidence never authorizes a submission")
+                    is LegacyHandover -> error("Legacy handover evidence never authorizes a submission")
                 }
                 // Older generic commands are held by the ordinary editor, but
                 // their unresolved outcome must not disappear at a menu change.
@@ -233,7 +277,9 @@ internal object ProtectedOriginals {
                             (input?.optString("projectId").isNullOrBlank() || input?.optString("projectId")==ref.projectId)
                         is Request -> OperationRequestCommands.legacy(row) &&
                             (input?.optString("projectId").isNullOrBlank() || input?.optString("projectId")==ref.projectId)
+                        is Handover -> false // Its typed scan applies the exact plan/record legacy interlocks.
                         is LegacyRequest -> false
+                        is LegacyHandover -> false
                     }
                 }
                 found=found.merge(evidence).merge(Evidence(pending=legacyPending))
@@ -255,6 +301,7 @@ internal object ProtectedOriginals {
     fun evidence(c:Context,owner:String,menu:String,target:ProjectMaterialTransitionSources.Target)=evidence(c,owner,menu,Material(menu,target.projectId,target.id),target.json())
     fun evidence(c:Context,owner:String,menu:String,target:ProjectProcurementSources.Target)=evidence(c,owner,menu,Procurement(menu,target.operation,target.projectId,target.recordId),target.json())
     fun evidence(c:Context,owner:String,menu:String,target:OperationRequestSources.Target,input:JSONObject?=null)=evidence(c,owner,menu,Request(menu,target.operation,target.projectId,target.recordId),target.json(),input)
+    fun evidence(c:Context,owner:String,menu:String,target:OperationHandoverSources.Target,input:JSONObject?=null)=evidence(c,owner,menu,Handover(menu,target.operation,target.projectId,target.recordId),target.json(),input)
     fun held(view:JSONObject,evidence:Evidence,version:Long):JSONObject {
         if(evidence.allows(version))return view
         return view.put("canSubmit",false).put("canStartCurrent",false).put("canStartFresh",false)
@@ -272,7 +319,9 @@ internal object ProtectedOriginals {
         is Material -> ProjectScheduleSources.readProject(c,owner,menu,ref.projectId).expected
         is Procurement -> ProjectScheduleSources.readProject(c,owner,menu,ref.projectId).expected
         is Request -> OperationRequestSources.readProject(c,owner,menu,ref.projectId).expected
+        is Handover -> OperationHandoverSources.readProject(c,owner,menu,ref.projectId).expected
         is LegacyRequest -> OperationRequestSources.readProject(c,owner,menu,ref.projectId).expected
+        is LegacyHandover -> OperationHandoverSources.readProject(c,owner,menu,ref.projectId).expected
     }
     private fun current(c:Context,read:Read):Boolean=runCatching {
         ModuleRuntime.enabled(c) && EditorRecovery.current(c,read.owner,read.activeMenu) && LocalWork.session(c)==read.session &&
@@ -291,6 +340,11 @@ internal object ProtectedOriginals {
             val shown=OperationRequestLegacyOriginals.inspect(ref,queue.value)
             return Read(owner,activeMenu,session,ref,data,queue.value,shown,mapOf(historyKey(owner) to lineage.stamp,queueKey to queue.stamp)+access,access).also {require(current(c,it))}
         }
+        if(ref is LegacyHandover) {
+            val data=JSONObject().put("owner",owner).put("menu",ref.sourceMenu)
+            val shown=OperationHandoverLegacyOriginals.inspect(ref,queue.value)
+            return Read(owner,activeMenu,session,ref,data,queue.value,shown,mapOf(historyKey(owner) to lineage.stamp,queueKey to queue.stamp)+access,access).also {require(current(c,it))}
+        }
         val source=storage(owner,ref);val before=observe(c,source);val data=document(owner,ref,before.value)
         val shown=inspect(ref,data,queue.value);val files=attachments(c,owner,ref,slot(ref,data))
         shown.put("attachments",if(ref is Settings)files.descriptors else JSONObject.NULL)
@@ -307,7 +361,7 @@ internal object ProtectedOriginals {
         .put("supported",true).put("ref",read.ref.json()).put("token",token(read.owner,read.activeMenu,read.session,read.ref,read.shown,read.expected))
         .put("readOnly",true).put("canSave",false).put("canSubmit",false).put("canCancel",false)
         .put("canCheckReceipt",read.shown.getBoolean("canCheckReceipt") && PhoneSync.enabled(c,read.owner))
-        .put("message",if(read.ref is LegacyRequest)"This is the exact earlier request input and stored legacy evidence. It has no verified typed receipt and cannot be restored, replayed, cancelled, or checked here." else when(read.shown.getString("status")) {
+        .put("message",if(read.ref is LegacyRequest || read.ref is LegacyHandover)"This is the exact earlier input and stored legacy evidence. It has no verified typed receipt and cannot be restored, replayed, cancelled, or checked here." else when(read.shown.getString("status")) {
             "history" -> "This original source has saved history. Its earlier inputs remain in their original workspace."
             "done" -> "The exact original receipt is retained. Opening the current source does not repeat this command."
             "pending" -> "This earlier queued original remains held. It is not copied or dispatched from the current workspace."
@@ -336,7 +390,7 @@ internal object ProtectedOriginals {
                 val ref=refs[i++];val item=runCatching {
                     val original=read(c,owner,menu,ref);val target=original.shown.optJSONObject("target")
                     val title=target?.optString(if(ref is Settings)"title" else "item").orEmpty().ifBlank {
-                        when(ref) {is Settings->ref.key;is Material->"Material original";is Procurement->if(ref.operation==ProjectProcurementSources.PERMISSION)"Ordering authority original" else "Supplier cash original";is Request->if(ref.operation==OperationRequestSources.CREATE)"New material request original" else "Material request original";is LegacyRequest->"Legacy material request original"}
+                        when(ref) {is Settings->ref.key;is Material->"Material original";is Procurement->if(ref.operation==ProjectProcurementSources.PERMISSION)"Ordering authority original" else "Supplier cash original";is Request->if(ref.operation==OperationRequestSources.CREATE)"New material request original" else "Material request original";is LegacyRequest->"Legacy material request original";is Handover->"Handover original";is LegacyHandover->"Legacy handover original"}
                     }
                     require(current(c,original));retained.add(original)
                     JSONObject().put("ref",ref.json()).put("title",title).put("status",original.shown.getString("status")).put("hasHistory",original.shown.getBoolean("hasHistory"))
@@ -378,8 +432,10 @@ internal object ProtectedOriginals {
     private val wake=StageReceiptWake {work->Edits.network.execute(work)}
     private fun immutable(read:Read):String {
         val value=requireNotNull(slot(read.ref,read.data));val submitted=value.getJSONObject("submission")
-        return EditorRecovery.fingerprint(JSONObject().put("target",value.getJSONObject("target")).put("values",value.getJSONObject("values"))
-            .put("epoch",value.getString("epoch")).put("submission",submitted.getString("key")))
+        val identity=JSONObject().put("target",value.getJSONObject("target")).put("values",value.getJSONObject("values"))
+            .put("epoch",value.getString("epoch")).put("submission",submitted.getString("key"))
+        if(read.ref is Handover)identity.put("source",value.getJSONObject("source")).put("templates",value.getJSONArray("templates"))
+        return EditorRecovery.fingerprint(identity)
     }
     private fun wakeReceipt(c:Context,original:Read) {
         val app=c.applicationContext;val owner=original.owner;val menu=original.activeMenu;val ref=original.ref
@@ -399,7 +455,9 @@ internal object ProtectedOriginals {
                     is Material -> api.projectMaterialTransition(owner,input,operation,true,::eligible)
                     is Procurement -> api.projectProcurement(owner,input,operation,true,::eligible)
                     is Request -> api.operationRequest(owner,input,operation,true,::eligible)
+                    is Handover -> api.operationHandover(owner,input,operation,true,::eligible)
                     is LegacyRequest -> error("Legacy request evidence has no typed receipt lookup")
+                    is LegacyHandover -> error("Legacy handover evidence has no typed receipt lookup")
                 }
                 LocalWork.io.submit<Unit> {
                     require(connected() && current(app,context))

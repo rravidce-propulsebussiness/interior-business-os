@@ -111,6 +111,17 @@ import {
   OperationRequestCancellationControl,
   OperationRequestCancellationHistory,
 } from './operations/operation-request-cancellation-review';
+import {
+  OperationHandoverSavedCommands,
+  OperationHandoverRetainedRow,
+  LegacyOperationHandoverRetainedRow,
+  isOperationHandoverRow,
+  isLegacyOperationHandoverRow,
+} from './operations/operation-handover-saved';
+import {
+  OperationHandoverCancellationControl,
+  OperationHandoverCancellationHistory,
+} from './operations/operation-handover-cancellation-review';
 
 export function PhoneSync({
   quotationPath = '/dashboard/quotations/new',
@@ -155,6 +166,9 @@ export function PhoneSync({
     useState(false);
   const [requestSavedAvailable, setRequestSavedAvailable] = useState(false);
   const [requestCancellationAvailable, setRequestCancellationAvailable] =
+    useState(false);
+  const [handoverSavedAvailable, setHandoverSavedAvailable] = useState(false);
+  const [handoverCancellationAvailable, setHandoverCancellationAvailable] =
     useState(false);
   const [reviewEpoch, setReviewEpoch] = useState(0);
   useEffect(() => {
@@ -238,6 +252,14 @@ export function PhoneSync({
               store.operationRequestCancellations === 1 &&
                 store.operationRequestCancellationAvailable === true,
             );
+            setHandoverSavedAvailable(
+              store.operationHandoverDrafts === 1 &&
+                store.operationHandoverSavedAvailable === true,
+            );
+            setHandoverCancellationAvailable(
+              store.operationHandoverCancellations === 1 &&
+                store.operationHandoverCancellationAvailable === true,
+            );
             setReviewEpoch((before) => before + 1);
           }
         })
@@ -263,6 +285,8 @@ export function PhoneSync({
             setProtectedOriginalsAvailable(false);
             setRequestSavedAvailable(false);
             setRequestCancellationAvailable(false);
+            setHandoverSavedAvailable(false);
+            setHandoverCancellationAvailable(false);
             setReviewEpoch((before) => before + 1);
           }
         });
@@ -289,9 +313,19 @@ export function PhoneSync({
     };
   }, [path]);
   const rows = items.filter((r) => {
-    if (r.state === 'done' && !isLegacyOperationRequestRow(r)) return false;
+    if (
+      r.state === 'done' &&
+      !isLegacyOperationRequestRow(r) &&
+      !isLegacyOperationHandoverRow(r)
+    )
+      return false;
     if (path === '/dashboard' || path === '/dashboard/settings') return true;
-    if (isOperationRequestRow(r) || isLegacyOperationRequestRow(r))
+    if (
+      isOperationRequestRow(r) ||
+      isLegacyOperationRequestRow(r) ||
+      isOperationHandoverRow(r) ||
+      isLegacyOperationHandoverRow(r)
+    )
       return (
         path.startsWith('/dashboard/operations') ||
         path.startsWith('/dashboard/projects/' + r.input.projectId)
@@ -399,7 +433,12 @@ export function PhoneSync({
   const showRequestSaved = requestSavedAvailable && requestPath;
   const showRequestCancellations = requestCancellationAvailable && requestPath;
   const showProtectedOriginals = protectedOriginalsAvailable && requestPath;
+  const showHandoverSaved = handoverSavedAvailable && requestPath;
+  const showHandoverCancellations =
+    handoverCancellationAvailable && requestPath;
   if (
+    !showHandoverSaved &&
+    !showHandoverCancellations &&
     !showRequestSaved &&
     !showRequestCancellations &&
     !showProtectedOriginals &&
@@ -442,6 +481,14 @@ export function PhoneSync({
       {showProtectedOriginals && (
         <ProtectedOriginalSaved
           key={'protected-originals:' + path + ':' + reviewEpoch}
+        />
+      )}
+      {showHandoverSaved && (
+        <OperationHandoverSavedCommands key={'handover-saved:' + path} />
+      )}
+      {showHandoverCancellations && (
+        <OperationHandoverCancellationHistory
+          key={'handover-cancelled:' + path}
         />
       )}
       {showRequestSaved && (
@@ -545,6 +592,8 @@ export function PhoneSync({
               {row.recovery &&
                 !isOperationRequestRow(row) &&
                 !isLegacyOperationRequestRow(row) &&
+                !isOperationHandoverRow(row) &&
+                !isLegacyOperationHandoverRow(row) &&
                 !isProjectStageField(row) &&
                 !isProjectMaterialTransition(row) &&
                 !isProjectProcurement(row) &&
@@ -643,6 +692,15 @@ export function PhoneSync({
                     <ProjectProcurementCancellationControl row={row} />
                   )}
                 </>
+              )}
+              {isOperationHandoverRow(row) && (
+                <>
+                  <OperationHandoverRetainedRow row={row} />
+                  <OperationHandoverCancellationControl row={row} />
+                </>
+              )}
+              {isLegacyOperationHandoverRow(row) && (
+                <LegacyOperationHandoverRetainedRow row={row} />
               )}
               {isOperationRequestRow(row) && (
                 <>
@@ -1287,6 +1345,8 @@ export function WorkReview({ row }: { row: PhoneRow }) {
         !isCompanySettings(row) &&
         !isOperationRequestRow(row) &&
         !isLegacyOperationRequestRow(row) &&
+        !isOperationHandoverRow(row) &&
+        !isLegacyOperationHandoverRow(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') &&
         (bundled ? (
@@ -1334,6 +1394,8 @@ export function WorkReview({ row }: { row: PhoneRow }) {
         !isCompanySettings(row) &&
         !isOperationRequestRow(row) &&
         !isLegacyOperationRequestRow(row) &&
+        !isOperationHandoverRow(row) &&
+        !isLegacyOperationHandoverRow(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') && (
           <button

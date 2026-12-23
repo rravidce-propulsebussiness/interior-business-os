@@ -48,11 +48,59 @@ function OriginalContents({
 }: {
   item: Pick<
     ProtectedOriginalView,
-    'target' | 'values' | 'attachments' | 'submissionId' | 'receipt'
+    | 'target'
+    | 'values'
+    | 'attachments'
+    | 'submissionId'
+    | 'receipt'
+    | 'source'
+    | 'templates'
   >;
 }) {
   return (
     <>
+      {item.source && (
+        <section aria-label="Original frozen handover checklist">
+          <h5>Original frozen handover source</h5>
+          <p>
+            {item.source.number ?? 'New handover'} · plan{' '}
+            {item.source.planNumber} · original plan version{' '}
+            {item.source.target.planVersion}
+          </p>
+          {item.source.checklist.length > 0 && (
+            <div className="bos-table-wrap">
+              <table className="bos-table">
+                <thead>
+                  <tr>
+                    <th>Original checklist item</th>
+                    <th>Required</th>
+                    <th>Original saved result</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {item.source.checklist.map((check) => (
+                    <tr key={check.key}>
+                      <td>{check.label}</td>
+                      <td>{check.required ? 'Required' : 'Optional'}</td>
+                      <td>{check.result.replaceAll('_', ' ')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <details>
+            <summary>Original readiness and date policy</summary>
+            <RawValues value={item.source} />
+          </details>
+        </section>
+      )}
+      {item.templates && item.templates.length > 0 && (
+        <details>
+          <summary>Original handover template inventory</summary>
+          <RawValues value={{ templates: item.templates }} />
+        </details>
+      )}
       <h5>Original text and choices</h5>
       <RawValues value={item.values} />
       {item.attachments && Object.keys(item.attachments).length > 0 && (
@@ -128,16 +176,29 @@ export function ProtectedOriginalPanel({
           <code>{view.ref.sourceMenu}</code>
         </p>
       </details>
-      {view.ref.family === 'legacy_request_creation' ? (
+      {view.ref.family === 'legacy_request_creation' ||
+      view.ref.family === 'legacy_handover_creation' ||
+      view.ref.family === 'legacy_handover_record' ? (
         <>
-          <h5>Original legacy request input</h5>
+          <h5>
+            {view.ref.family === 'legacy_request_creation'
+              ? 'Original legacy request input'
+              : 'Original legacy handover input'}
+          </h5>
           <RawValues value={view.legacyInput ?? null} />
           <p>
-            Original saved submission: <code>{view.submissionId}</code>
+            {view.ref.family === 'legacy_request_creation'
+              ? 'Original saved submission: '
+              : 'Original saved identity: '}
+            <code>{view.submissionId}</code>
           </p>
           <p>
             This legacy record preserves its stored status and input. Its stored
-            evidence does not establish a canonical request receipt.
+            evidence does not establish a canonical{' '}
+            {view.ref.family === 'legacy_request_creation'
+              ? 'request'
+              : 'handover'}{' '}
+            receipt.
           </p>
           {view.legacyAcknowledgment && (
             <details>
@@ -423,9 +484,8 @@ export function ProtectedOriginalSaved() {
     <details>
       <summary>Protected originals from earlier workspaces</summary>
       <p>
-        Inspect saved settings and material commands from an earlier workspace
-        access snapshot. Original values and evidence stay separate from current
-        forms.
+        Inspect saved originals from an earlier workspace access snapshot.
+        Original values and evidence stay separate from current forms.
       </p>
       <button
         type="button"

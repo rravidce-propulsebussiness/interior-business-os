@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { POST } from '../app/api/mobile/sync/route';
+import { deliverMobileCommand } from './mobile-commands';
 
 const state = vi.hoisted(() => ({
   permitted: vi.fn(),
@@ -194,7 +195,7 @@ it('keeps the draft quotation base version and reports conflicts', async () => {
   expect(state.quote).toHaveBeenCalledTimes(1);
 });
 
-it.each(['inspection_save', 'handover_save', 'milestone_progress'])(
+it.each(['inspection_save', 'milestone_progress'])(
   'permits %s with the original version but never substitutes an approval',
   async (action) => {
     const options = { section: 'Projects' };
@@ -214,6 +215,27 @@ it.each(['inspection_save', 'handover_save', 'milestone_progress'])(
     expect(state.operation).toHaveBeenCalledTimes(1);
   },
 );
+
+it('retains older handover save payloads without advertising or replaying their generic writer', async () => {
+  const payload = {
+    action: 'handover_save',
+    input: {
+      id,
+      version: 9,
+      results: [{ key: 'finish', result: 'pass', note: 'Original' }],
+    },
+  };
+  expect(
+    (await send('cmd_op_handover_save', payload, { section: 'Projects' }))
+      .status,
+  ).toBe(403);
+  expect(
+    await deliverMobileCommand('cmd_op_handover_save', id, {
+      payload: JSON.stringify(payload),
+    }),
+  ).toBe(false);
+  expect(state.operation).not.toHaveBeenCalled();
+});
 
 it('uses project role checks and rejects approvals', async () => {
   const options = { section: 'Projects' };
