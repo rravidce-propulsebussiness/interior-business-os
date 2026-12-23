@@ -35,7 +35,7 @@ class ProjectStageFieldStorageTest {
             assertEquals(3,snap(f.queueKey).value.getJSONObject("projectStageFieldSources").length())
             for((kind,imported) in imports) {
                 val target=f.target(kind=kind);val source=f.storage(target);val photo=ProjectStageFieldFiles.key(f.owner,f.menu,target,f.upload)
-                assertEquals(imported.data.toString(),snap(source).value.toString());assertEquals(kind,snap(photo).value.getString("kind"))
+                assertEquals(EditorRecovery.fingerprint(imported.data),EditorRecovery.fingerprint(snap(source).value));assertEquals(kind,snap(photo).value.getString("kind"))
                 assertArrayEquals(imported.bytes.copyOfRange(0,ProjectStageFieldFiles.CHUNK),ProjectStageFieldFiles.bytes(snap(photo).value,0,snap(ProjectStageFieldFiles.partKey(photo,0)).value))
                 for(other in imports.keys.filter {it!=kind})assertThrows(Exception::class.java){
                     ProjectStageFieldFiles.document(f.owner,f.menu,f.target(kind=other),f.upload,imported.manifest.getString("name"),imported.manifest.getJSONObject("photo"),snap(photo).value)

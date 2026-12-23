@@ -94,7 +94,10 @@ describe('Existing project stage item dates, no second execution system', () => 
     expect(view).not.toContain('pv2-planned-overview-grid');
   });
   it('reads dates for both owner and assigned staff from one source', () => {
-    expect(data.match(/project_stage_item_schedule_read/g)?.length).toBe(2);
+    // Count actual RPC calls; completeness guards also name the same reader.
+    expect(
+      data.match(/\.rpc\(\s*'project_stage_item_schedule_read'/g),
+    ).toHaveLength(2);
     expect(
       compact(data).split(
         'itemPlans:parseStageItemPlans(scheduleResult.error?null:scheduleResult.data,)',
