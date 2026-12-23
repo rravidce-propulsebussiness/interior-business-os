@@ -2,6 +2,53 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Protected originals across workspace changes
+
+The same-owner recovery reader now discovers earlier indexed Settings, material
+transition and procurement originals under the active workspace's current read
+authority. It shows exact raw values, immutable submission identity and status,
+image metadata and paged history. Opening or browsing an original does not queue
+or send it. Explicit receipt review uses the typed read-only server lookup;
+only a matching original outcome atomically updates the old source and queue.
+It never drains unrelated work, creates a replacement command or copies an old
+permission grant into the current workspace. Lost or late replies preserve the
+original; account/access changes close the visible reader.
+
+The renderer channel pins owner, bridge and current generation for its lifetime.
+Native code independently verifies current menu/read grants, owner lineage,
+source and queue snapshots, immutable command identity and receipt proof before
+and after network access. Earlier queued or uncertain originals interlock new
+submissions, dispatch and restarts in the same domain; saving unfinished raw
+preparation remains separate. Old cancellation, image migration and requeueing
+are not authorized by the reader. The sharing drawer requires actual authorized
+sharing data. Generic bundled preparation accurately shows review-only text.
+
+Discovery depends on known owner lineage and native source indexes. Unindexed
+legacy provenance is not reconstructed. The interlock scans at most 64 earlier
+menu generations; excessive, malformed or incomplete evidence holds a new
+submission until the recovery evidence can be confirmed. This covers three typed
+families, not complete unbounded recovery or the planned normalized domain
+journal and remaining feeds.
+
+Local verification passed 5,446 unit tests with 31 configured skips. The native
+harness passed 349 pure functional cases (28 new and 321 prior), compiling 35
+production files and 27 test/fixture files. Three additional Android SQLite
+scenarios compiled but were not executed locally. The complete packaged
+application suite passed online and offline, including the protected reader,
+recovery, Settings, procurement, material, field/QC/Daily, project, quotations,
+operations and WhatsApp scenarios. Full format, lint and TypeScript checks and
+all three production application builds passed. Client-bundle checks covered
+126 browser JavaScript files and 216 shared/provider source files. The complete
+credential scan passed across 8,020 source and build artifact text files.
+Exact-source CI, executed Android storage tests, physical-device validation and
+the existing production-signer upgrade gates still apply.
+
+The cumulative browser run exposed an obsolete generic Submit expectation and
+an asynchronous history assertion that counted before the second page rendered.
+The scenarios now wait for actual visible state and verify no generic mutation,
+exact preserved originals and all five history records. Final cumulative results
+are recorded separately from those earlier failed attempts.
+
 ## Retained ordering authority and direct supplier cash — 23 December 2026
 
 This continuation builds on the retained Settings/material checkpoint

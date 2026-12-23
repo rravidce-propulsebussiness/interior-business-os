@@ -99,6 +99,7 @@ import {
   ProjectProcurementCancellationControl,
   ProjectProcurementCancellationHistory,
 } from './projects/project-procurement-cancellation-review';
+import { ProtectedOriginalSaved } from './protected-original-reader';
 
 export function PhoneSync({
   quotationPath = '/dashboard/quotations/new',
@@ -138,6 +139,8 @@ export function PhoneSync({
   ] = useState(false);
   const [settingsSavedAvailable, setSettingsSavedAvailable] = useState(false);
   const [settingsCancellationAvailable, setSettingsCancellationAvailable] =
+    useState(false);
+  const [protectedOriginalsAvailable, setProtectedOriginalsAvailable] =
     useState(false);
   const [reviewEpoch, setReviewEpoch] = useState(0);
   useEffect(() => {
@@ -209,6 +212,10 @@ export function PhoneSync({
               store.companySettingsCancellations === 1 &&
                 store.companySettingsCancellationAvailable === true,
             );
+            setProtectedOriginalsAvailable(
+              store.protectedOriginals === 1 &&
+                store.protectedOriginalsAvailable === true,
+            );
             setReviewEpoch((before) => before + 1);
           }
         })
@@ -231,6 +238,7 @@ export function PhoneSync({
             setDailyReportCancellationAvailable(false);
             setSettingsSavedAvailable(false);
             setSettingsCancellationAvailable(false);
+            setProtectedOriginalsAvailable(false);
             setReviewEpoch((before) => before + 1);
           }
         });
@@ -357,7 +365,9 @@ export function PhoneSync({
   const showSettingsSaved = settingsSavedAvailable && settingsPath;
   const showSettingsCancellations =
     settingsCancellationAvailable && settingsPath;
+  const showProtectedOriginals = protectedOriginalsAvailable && marketplacePath;
   if (
+    !showProtectedOriginals &&
     !showSettingsSaved &&
     !showSettingsCancellations &&
     !rows.length &&
@@ -393,6 +403,11 @@ export function PhoneSync({
           <EarlierSaves />
           <ContactSaves />
         </div>
+      )}
+      {showProtectedOriginals && (
+        <ProtectedOriginalSaved
+          key={'protected-originals:' + path + ':' + reviewEpoch}
+        />
       )}
       {showSettingsSaved && (
         <CompanySettingsSavedChoices
@@ -1123,9 +1138,13 @@ function Fields({ values }: { values: Record<string, unknown> }) {
     </dl>
   );
 }
-function WorkReview({ row }: { row: PhoneRow }) {
+export function WorkReview({ row }: { row: PhoneRow }) {
   const receipt =
     row.kind === 'finance' && row.input.action === 'receipt_draft';
+  const bundled =
+    typeof window !== 'undefined' &&
+    (window as Window & { businessBundledWorkspace?: boolean })
+      .businessBundledWorkspace === true;
   const [notice, setNotice] = useState('');
   const [image, setImage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1211,7 +1230,13 @@ function WorkReview({ row }: { row: PhoneRow }) {
         !isProjectDailyReport(row) &&
         !isCompanySettings(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
-        !(row.kind === 'site' && row.input.operation === 'schedule') && (
+        !(row.kind === 'site' && row.input.operation === 'schedule') &&
+        (bundled ? (
+          <p>
+            This preparation is saved for review only. Its original values
+            remain on this phone.
+          </p>
+        ) : (
           <button
             type="button"
             className="erp-button"
@@ -1229,7 +1254,7 @@ function WorkReview({ row }: { row: PhoneRow }) {
           >
             Submit online
           </button>
-        )}
+        ))}
       {row.state === 'sending' && (
         <p>
           Delivery not confirmed. Check the online record before making another

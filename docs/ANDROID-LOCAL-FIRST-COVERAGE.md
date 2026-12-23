@@ -1,5 +1,22 @@
 # Android local-first coverage and release evidence
 
+## Protected original reader continuation
+
+Earlier indexed Settings, material and procurement originals can be inspected
+under current independent read authority, including exact raw values, image
+metadata, paged archives and explicit read-only original receipt recovery. The
+reader preserves original storage and never authorizes a generic requeue,
+cancellation or mutation. New submissions interlock with prior unknown work.
+Known-lineage/source-index and 64-generation interlock limits remain production
+recovery work; other protected families are not implied covered.
+
+The combined unit run passed 5,446 tests with 31 configured skips. Native pure
+validation passed 349 cases, with three new Android SQLite cases compiled only.
+The complete packaged application suite passed online and offline. Full format,
+lint, TypeScript, all three production builds and client/artifact credential
+checks passed (8,020 source/artifact text files). Exact-source CI, executed
+Android storage, physical-device and production-signer gates remain required.
+
 ## Current ordering authority and cash continuation
 
 The dedicated Team/Procurement forms now retain ordering permission and direct

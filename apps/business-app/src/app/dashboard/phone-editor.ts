@@ -303,6 +303,8 @@ type Store = {
   projectProcurementCancellations?: number;
   projectProcurementSavedAvailable?: boolean;
   projectProcurementCancellationAvailable?: boolean;
+  protectedOriginals?: number;
+  protectedOriginalsAvailable?: boolean;
   companySettingsDrafts?: number;
   companySettingsAttachments?: number;
   companySettingsCancellations?: number;
@@ -392,6 +394,7 @@ type Store = {
   projectMaterialTransitionCancellation?: unknown;
   projectProcurementDraft?: unknown;
   projectProcurementCancellation?: unknown;
+  protectedOriginal?: unknown;
   companySettingsDraft?: unknown;
   companySettingsAttachment?: unknown;
   companySettingsCancellation?: unknown;
@@ -469,6 +472,7 @@ type Exchange = (
     | { projectMaterialTransitionCancellation: Input }
     | { projectProcurementDraft: Input }
     | { projectProcurementCancellation: Input }
+    | { protectedOriginal: Input }
     | { companySettingsDraft: Input }
     | { companySettingsAttachment: Input }
     | { companySettingsCancellation: Input }
@@ -1031,6 +1035,55 @@ export function openProjectProcurementChannel() {
 }
 export function openProjectProcurementCancellationChannel() {
   return openProjectProcurementNativeChannel('cancellation');
+}
+
+/** Older protected originals stay in their original native storage. This
+ * channel only inspects them or explicitly requests their read-only receipt.
+ * A current-generation change requires a new reader and fresh authorization. */
+export function openProtectedOriginalChannel(): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  let pinnedGeneration: string | undefined;
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error('The account changed. Reopen the original saved work.');
+  };
+  return {
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        if (
+          state.protectedOriginals !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to review older protected work. Its originals remain saved.',
+          );
+        if (pinnedGeneration && state.generation !== pinnedGeneration)
+          throw Error('The workspace changed. Reopen the original saved work.');
+        pinnedGeneration = state.generation;
+        const reply = await send({ protectedOriginal: pinned });
+        current();
+        if (
+          reply.generation !== pinnedGeneration ||
+          reply.protectedOriginals !== 1
+        )
+          throw Error('The workspace changed. Reopen the original saved work.');
+        return reply.protectedOriginal;
+      });
+    },
+  };
 }
 async function writeContact(
   send: Exchange,

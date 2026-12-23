@@ -128,8 +128,8 @@ internal object ProjectProcurementDrafts {
     }
     data class Restart(val data:JSONObject,val archiveId:String,val archive:JSONObject?,val already:Boolean=false)
     fun restart(storage:String,requested:ProjectProcurementSources.Target,data:JSONObject,grant:ProjectProcurementSources.Grant,evidence:ProjectProcurementCommands.Evidence,
-                expected:String,request:String,values:JSONObject,fresh:Boolean):Restart {
-        require(ProjectProcurementSources.uuid(request) && requested==grant.target && grant.writable && !evidence.pending && evidence.acknowledgedVersion<requested.version)
+                expected:String,request:String,values:JSONObject,fresh:Boolean,lineage:ProtectedOriginals.Evidence=ProtectedOriginals.Evidence()):Restart {
+        require(ProjectProcurementSources.uuid(request) && requested==grant.target && grant.writable && !evidence.pending && evidence.acknowledgedVersion<requested.version && lineage.allows(requested.version))
         ProjectProcurementCommands.validateValues(requested.operation,values);val seed=grant.seed()
         require(EditorRecovery.fingerprint(values)==EditorRecovery.fingerprint(seed)) {"A new review starts from the exact current procurement defaults. Earlier raw inputs remain archived."}
         val original=requireNotNull(slot(data));val mode=if(fresh)"fresh" else "acknowledged";val prior=original.optJSONObject("restart")
@@ -158,7 +158,7 @@ internal object ProjectProcurementDrafts {
         require(canStart(before,grant,evidence,fresh) && expected==token(storage,before,grant,evidence))
     }
     data class Submission(val data:JSONObject,val queue:JSONObject,val row:JSONObject,val already:Boolean=false)
-    fun submit(storage:String,requested:ProjectProcurementSources.Target,data:JSONObject,grant:ProjectProcurementSources.Grant,expected:String,operation:String,queue:JSONObject):Submission {
+    fun submit(storage:String,requested:ProjectProcurementSources.Target,data:JSONObject,grant:ProjectProcurementSources.Grant,expected:String,operation:String,queue:JSONObject,lineage:ProtectedOriginals.Evidence=ProtectedOriginals.Evidence()):Submission {
         require(ProjectProcurementSources.uuid(operation) && !ProjectProcurementCancellation.retired(queue,operation))
         val value=requireNotNull(slot(data));require(ProjectProcurementSources.target(value.getJSONObject("target"))==requested)
         val previous=value.optJSONObject("submission");val all=rows(queue.optJSONArray("rows"));require(all.size<=250 && all.map {it.getString("key")}.distinct().size==all.size)
@@ -168,6 +168,7 @@ internal object ProjectProcurementDrafts {
             if(row!=null) {require(row.optString("state")==previous.getString("phase"));original(data,row)}
             return Submission(data,queue,row?:JSONObject(),true)
         }
+        require(lineage.allows(requested.version)) {"An earlier workspace original must be resolved before another submission."}
         val shown=view(storage,data,grant,evidence(data,queue,grant))
         require(expected==shown.getString("token") && shown.getBoolean("canSubmit") && requested==grant.target && all.size<250 && all.none {it.optString("key")==operation})
         val values=value.getJSONObject("values");require(grant.accepts(values))
@@ -196,13 +197,13 @@ internal object ProjectProcurementDrafts {
         return value
     }
     data class Transition(val data:JSONObject,val queue:JSONObject,val row:JSONObject,val claimed:Boolean=false,val acknowledged:Boolean=false)
-    fun claim(data:JSONObject,queue:JSONObject,operation:String,claim:String,grant:ProjectProcurementSources.Grant):Transition {
+    fun claim(data:JSONObject,queue:JSONObject,operation:String,claim:String,grant:ProjectProcurementSources.Grant,lineage:ProtectedOriginals.Evidence=ProtectedOriginals.Evidence()):Transition {
         require(ProjectProcurementSources.uuid(claim) && !ProjectProcurementCancellation.retired(queue,operation))
         val next=copy(data);val saved=copy(queue);val row=rows(saved.optJSONArray("rows")).single {it.optString("key")==operation}
         require(ready(row) && ProjectProcurementCancellation.neverDispatched(data,row))
         val value=original(next,row);val submission=value.getJSONObject("submission");require(submission.getString("phase")=="pending" && !submission.has("receiptVersion") && !submission.has("receipt"))
         val target=ProjectProcurementCommands.target(row.getJSONObject("input"));val evidence=evidence(data,queue,target,operation)
-        val held=!grant.writable || grant.target!=target || !grant.accepts(value.getJSONObject("values")) || evidence.pending || evidence.acknowledgedVersion>=target.version
+        val held=!lineage.allows(target.version) || !grant.writable || grant.target!=target || !grant.accepts(value.getJSONObject("values")) || evidence.pending || evidence.acknowledgedVersion>=target.version
         val phase=if(held)"review" else "sending";row.put("state",phase)
         if(held)row.put("error",UNSENT_REVIEW_MESSAGE) else {
             row.put("claim",claim);row.getJSONObject("projectProcurement").put("receiptVersion",1);submission.put("receiptVersion",1)
@@ -225,25 +226,59 @@ internal object ProjectProcurementDrafts {
         } else row.put("error",result.optString("message").take(240).ifBlank {"Request delivery unconfirmed. Check its original receipt; no second request will be sent."})
         saved.put("version",saved.optLong("version")+1);return Transition(next,saved,row,acknowledged=confirmed)
     }
-    fun prepareReceipt(data:JSONObject,queue:JSONObject,operation:String,stamps:Map<String,String>):JSONObject {
+    fun prepareReceipt(data:JSONObject,queue:JSONObject,operation:String,stamps:Map<String,String>,authorityMenu:String=data.getString("menu")):JSONObject {
         val row=rows(queue.optJSONArray("rows")).single {it.optString("key")==operation};require(receiptReady(row)) {"This request has no recorded attempt. Its exact original remains held for review."}
         val value=original(data,row);require(value.getJSONObject("submission").optString("phase")==row.optString("state"))
         val target=ProjectProcurementCommands.target(row.getJSONObject("input"));val owner=data.getString("owner");val menu=data.getString("menu");document(owner,menu,target,data)
-        val base="editor:$owner:$menu:quotation-options"
-        require(stamps.keys==setOf(key(owner,menu,target),EditorRecovery.store(owner,menu),"$base:module:projects","$base:module:${ProjectWorkspaces.PREFIX}${target.projectId}") && stamps.values.all(hash::matches))
+        require(hash.matches(authorityMenu));val base="editor:$owner:$authorityMenu:quotation-options"
+        val lineage=if(authorityMenu==menu)emptySet<String>() else setOf("editor:$owner:menu-history")
+        require(stamps.keys==setOf(key(owner,menu,target),EditorRecovery.store(owner,menu),"$base:module:projects","$base:module:${ProjectWorkspaces.PREFIX}${target.projectId}")+lineage && stamps.values.all(hash::matches))
         val proof=JSONObject();stamps.forEach {(key,value)->proof.put(key,value)}
-        val ticket=LocalWork.digest("project-procurement-receipt-v1\u0000"+owner+"\u0000"+menu+"\u0000"+operation+"\u0000"+EditorRecovery.fingerprint(value)+"\u0000"+
+        val ticket=LocalWork.digest("project-procurement-receipt-v1\u0000"+owner+"\u0000"+menu+"\u0000"+authorityMenu+"\u0000"+operation+"\u0000"+EditorRecovery.fingerprint(value)+"\u0000"+
             EditorRecovery.fingerprint(row)+"\u0000"+EditorRecovery.fingerprint(proof))
         return JSONObject().put("row",copy(row)).put("receiptProof",ticket)
     }
-    fun reconcile(data:JSONObject,queue:JSONObject,operation:String,proof:String,result:JSONObject,stamps:Map<String,String>):Transition {
-        val prepared=prepareReceipt(data,queue,operation,stamps);require(hash.matches(proof) && proof==prepared.getString("receiptProof"))
+    fun reconcile(data:JSONObject,queue:JSONObject,operation:String,proof:String,result:JSONObject,stamps:Map<String,String>,authorityMenu:String=data.getString("menu")):Transition {
+        val prepared=prepareReceipt(data,queue,operation,stamps,authorityMenu);require(hash.matches(proof) && proof==prepared.getString("receiptProof"))
         val original=prepared.getJSONObject("row")
         if(!ProjectProcurementCommands.receipt(original.getJSONObject("input"),operation,result))return Transition(data,queue,original)
         val next=copy(data);val saved=copy(queue);val row=rows(saved.optJSONArray("rows")).single {it.getString("key")==operation};return finish(next,saved,row,original(next,row),result)
     }
+    /** Original inspection validates the retained slot against its own queue, never a current write grant. */
+    fun inspectOriginal(data:JSONObject,queue:JSONObject):JSONObject {
+        val entries=data.optJSONObject("archives")?:JSONObject().also {require(!data.has("archives"))}
+        require(entries.length()<=128 && entries.keys().asSequence().all(hash::matches))
+        val value=slot(data);val submission=value?.optJSONObject("submission")
+        val phase=submission?.getString("phase")?:if(value==null)"history" else "draft"
+        require(value!=null || entries.length()>0) {"No retained original was found for this source."}
+        var attempted=false
+        if(submission!=null) {
+            val matching=rows(queue.optJSONArray("rows")).filter {it.optString("key")==submission.getString("key")}
+            require(matching.size<=1)
+            val row=matching.singleOrNull()
+            if(row==null)require(phase=="done" && receipt(value!!))
+            else {
+                require(row.optString("state")==phase);original(data,row)
+                if(phase=="done")require(receipt(value!!) && ProjectProcurementCommands.receipt(row.getJSONObject("input"),row.getString("key"),row.getJSONObject("receipt")) &&
+                    EditorRecovery.fingerprint(row.getJSONObject("receipt"))==EditorRecovery.fingerprint(submission.getJSONObject("receipt")))
+                attempted=receiptReady(row)
+            }
+        }
+        return JSONObject().put("status",phase).put("target",value?.let {ProjectProcurementSources.target(value.getJSONObject("target")).publicJson()}?:JSONObject.NULL)
+            .put("values",value?.getJSONObject("values")?.let(::copy)?:JSONObject.NULL)
+            .put("submissionId",submission?.getString("key")?:JSONObject.NULL)
+            .put("receipt",if(phase=="done")copy(submission!!.getJSONObject("receipt")) else JSONObject.NULL)
+            .put("canCheckReceipt",attempted).put("hasHistory",entries.length()>0)
+    }
+    fun originalSlot(data:JSONObject):JSONObject?=slot(data)?.let(::copy)
+    fun originalHistory(data:JSONObject,id:String,meta:JSONObject,archive:JSONObject):JSONObject {
+        val value=archived(data,id,meta,archive);val submitted=value.optJSONObject("submission")
+        return JSONObject().put("id",id).put("status",meta.getString("status")).put("target",ProjectProcurementSources.target(value.getJSONObject("target")).publicJson())
+            .put("values",copy(value.getJSONObject("values"))).put("submissionId",submitted?.getString("key")?:JSONObject.NULL)
+            .put("receipt",if(meta.getString("status")=="done")copy(submitted!!.getJSONObject("receipt")) else JSONObject.NULL)
+    }
     private const val SOURCE_INDEX="projectProcurementSources"
-    private fun sourceIndex(queue:JSONObject):JSONObject {
+    fun sourceIndex(queue:JSONObject):JSONObject {
         if(!queue.has(SOURCE_INDEX))return JSONObject()
         return queue.getJSONObject(SOURCE_INDEX).also {entries->
             require(entries.length()<=1000)
@@ -286,13 +321,16 @@ internal object ProjectProcurementDrafts {
         require(request.keys().asSequence().toSet()==setOf("action","operation","projectId","recordId")+extra)
         val storage=key(owner,menu,project,material);val before=LocalWork.editorSnapshot(c,storage);val data=document(owner,menu,project,material,before.value)
         val queueKey=EditorRecovery.store(owner,menu);val queue=LocalWork.editorSnapshot(c,queueKey)
-        val proof=ProjectProcurementSources.read(c,owner,menu,project,material);val grant=proof.grant
+        val session=LocalWork.session(c);val proof=ProjectProcurementSources.read(c,owner,menu,project,material);val grant=proof.grant
         fun permitted():Boolean {
             val current=ProjectProcurementSources.read(c,owner,menu,project,material)
-            return current.grant==grant && current.expected==proof.expected
+            return EditorRecovery.current(c,owner,menu) && LocalWork.session(c)==session && current.grant==grant && current.expected==proof.expected
         }
         fun stable()=permitted() && LocalWork.editorSnapshot(c,storage).stamp==before.stamp && LocalWork.editorSnapshot(c,queueKey).stamp==queue.stamp
-        fun answer(next:JSONObject,saved:JSONObject=queue.value)=view(storage,next,grant,evidence(next,saved,grant))
+        fun answer(next:JSONObject,saved:JSONObject=queue.value):JSONObject {
+            val shown=view(storage,next,grant,evidence(next,saved,grant))
+            return grant.target?.let {ProtectedOriginals.held(shown,ProtectedOriginals.evidence(c,owner,menu,it).evidence,it.version)}?:shown
+        }
         if(action=="history") {
             val entries=data.optJSONObject("archives")?:JSONObject();require(entries.length()<=128)
             val ids=entries.keys().asSequence().sorted().toList();val raw=if(request.has("cursor"))request.getString("cursor") else "0"
@@ -315,29 +353,31 @@ internal object ProjectProcurementDrafts {
             DocumentSync.wakeReceipt(c,owner,menu,operation,receipt.getJSONObject("row"));return shown.put("receiptRequested",true)
         }
         val requested=ProjectProcurementSources.selected(operation,project,record,request.getJSONObject("target"));require(requested.id==material && permitted())
-        val expected=request.getString("token");val stamps=mapOf(storage to before.stamp,queueKey to queue.stamp)+proof.expected
+        val lineage=if(action in setOf("start","startFresh","submit"))ProtectedOriginals.evidence(c,owner,menu,requested) else null
+        fun mutationCurrent()=permitted() && (lineage?.current(c)!=false)
+        val expected=request.getString("token");val stamps=mapOf(storage to before.stamp,queueKey to queue.stamp)+proof.expected+(lineage?.expected?:emptyMap())
         if(action=="save") {
             val next=save(storage,requested,data,grant,evidence(data,queue.value,grant),expected,request.getJSONObject("values"));val saved=retain(queue.value,project,material)
             space(c,next,saved);val writes=linkedMapOf(storage to next);if(saved!==queue.value)writes[queueKey]=saved
-            require(LocalWork.editorTransaction(c,stamps,writes,::permitted)) {"The source, procurement inputs or queue changed before save. Earlier inputs remain retained."}
+            require(LocalWork.editorTransaction(c,stamps,writes,::mutationCurrent)) {"The source, procurement inputs or queue changed before save. Earlier inputs remain retained."}
             return answer(next,saved)
         }
         if(action=="start" || action=="startFresh") {
             val fresh=action=="startFresh";val evidence=evidence(data,queue.value,grant)
-            val next=restart(storage,requested,data,grant,evidence,expected,request.getString("request"),request.getJSONObject("values"),fresh)
+            val next=restart(storage,requested,data,grant,evidence,expected,request.getString("request"),request.getJSONObject("values"),fresh,requireNotNull(lineage).evidence)
             val archiveKey=archiveKey(storage,next.archiveId);val prior=LocalWork.editorSnapshot(c,archiveKey);val archive=if(prior.value.length()==0)requireNotNull(next.archive) else prior.value
             confirmArchive(storage,next.data,grant,evidence,expected,next.archiveId,archive,fresh)
             val saved=retain(queue.value,project,material);val writes=linkedMapOf(storage to next.data)
             if(prior.value.length()==0)writes[archiveKey]=archive;if(saved!==queue.value)writes[queueKey]=saved
             space(c,next.data,archive,saved)
-            require(LocalWork.editorTransaction(c,stamps+mapOf(archiveKey to prior.stamp),writes,::permitted)) {"The current procurement review changed. Earlier inputs remain archived."}
+            require(LocalWork.editorTransaction(c,stamps+mapOf(archiveKey to prior.stamp),writes,::mutationCurrent)) {"The current procurement review changed. Earlier inputs remain archived."}
             return answer(next.data,saved)
         }
         require(action=="submit")
-        val next=submit(storage,requested,data,grant,expected,request.getString("submission"),queue.value)
+        val next=submit(storage,requested,data,grant,expected,request.getString("submission"),queue.value,requireNotNull(lineage).evidence)
         if(!next.already) {
             val saved=retain(next.queue,project,material);space(c,next.data,saved)
-            require(LocalWork.editorTransaction(c,stamps,mapOf(storage to next.data,queueKey to saved),::permitted)) {"The procurement source or permission changed before the request was queued. The original procurement inputs remain saved."}
+            require(LocalWork.editorTransaction(c,stamps,mapOf(storage to next.data,queueKey to saved),::mutationCurrent)) {"The procurement source or permission changed before the request was queued. The original procurement inputs remain saved."}
             runCatching {Edits.schedule(c)};return answer(next.data,saved)
         }
         require(stable());return answer(next.data,next.queue)
@@ -369,10 +409,10 @@ internal object ProjectProcurementDrafts {
         require(EditorRecovery.current(c,owner,menu) && PhoneSync.enabled(c,owner));val queueKey=EditorRecovery.store(owner,menu);val queue=LocalWork.editorSnapshot(c,queueKey)
         val row=rows(queue.value.optJSONArray("rows")).single {it.optString("key")==operation};require(ready(row));val target=ProjectProcurementCommands.target(row.getJSONObject("input"))
         val storage=key(owner,menu,target);val before=LocalWork.editorSnapshot(c,storage);val data=document(owner,menu,target,before.value)
-        val proof=ProjectProcurementSources.read(c,owner,menu,target.projectId,target.id);val claim=UUID.randomUUID().toString();val next=claim(data,queue.value,operation,claim,proof.grant)
-        require(LocalWork.editorTransaction(c,mapOf(storage to before.stamp,queueKey to queue.stamp)+proof.expected,mapOf(storage to next.data,queueKey to next.queue)) {
+        val proof=ProjectProcurementSources.read(c,owner,menu,target.projectId,target.id);val lineage=ProtectedOriginals.evidence(c,owner,menu,target);val claim=UUID.randomUUID().toString();val next=claim(data,queue.value,operation,claim,proof.grant,lineage.evidence)
+        require(LocalWork.editorTransaction(c,mapOf(storage to before.stamp,queueKey to queue.stamp)+proof.expected+lineage.expected,mapOf(storage to next.data,queueKey to next.queue)) {
             val current=ProjectProcurementSources.read(c,owner,menu,target.projectId,target.id)
-            PhoneSync.enabled(c,owner) && current.grant==proof.grant && current.expected==proof.expected
+            PhoneSync.enabled(c,owner) && lineage.current(c) && current.grant==proof.grant && current.expected==proof.expected
         })
         return if(next.claimed)JSONObject().put("row",next.row).put("claim",claim) else JSONObject().put("held",true)
     }
@@ -389,7 +429,8 @@ internal object ProjectProcurementDrafts {
         val row=rows(queue.optJSONArray("rows")).single {it.optString("key")==operation};require(receiptReady(row) && row.optString("state")=="sending" && row.optString("claim")==claim)
         val target=ProjectProcurementCommands.target(row.getJSONObject("input"));val data=document(owner,menu,target,LocalWork.editorSnapshot(c,key(owner,menu,target)).value)
         val value=original(data,row);val grant=ProjectProcurementSources.read(c,owner,menu,target.projectId,target.id).grant;val evidence=evidence(data,queue,target,operation)
-        grant.writable && grant.target==target && grant.accepts(value.getJSONObject("values")) &&
+        val lineage=ProtectedOriginals.evidence(c,owner,menu,target)
+        lineage.allows(target.version) && lineage.current(c) && grant.writable && grant.target==target && grant.accepts(value.getJSONObject("values")) &&
             !evidence.pending && evidence.acknowledgedVersion<target.version
     }.getOrDefault(false)
     private data class ReceiptContext(val data:JSONObject,val queue:JSONObject,val target:ProjectProcurementSources.Target,

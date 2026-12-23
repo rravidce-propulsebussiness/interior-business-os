@@ -158,9 +158,14 @@ describe('Single agreement, design and site execution workflow', () => {
     expect(ui).toMatch(/Edit project\s*<\/summary>/);
     expect(ui).toMatch(/Share with client\s*<\/summary>/);
     expect(ui).toContain('clientAccess={clientAccess}');
-    expect(entry).toContain('<ProjectClientAccess');
-    expect(entry).toContain('projectId={data.project.id}');
-    expect(entry).toContain('customerId={data.project.customerId}');
+    expect(ui).toContain(
+      'p.customerId && clientAccessAvailable && clientAccess',
+    );
+    expect(entry).toContain('loadProjectClientAccess({');
+    expect(entry).toContain('projectId: data.project.id');
+    expect(entry).toContain('customerId: data.project.customerId');
+    expect(entry).toContain('clientAccessAvailable={clientAccess !== null}');
+    expect(entry).toContain('<ProjectClientAccessView data={clientAccess}');
   });
 
   it('mounts one agreement and one design workflow in their actual timeline sub-stages', () => {

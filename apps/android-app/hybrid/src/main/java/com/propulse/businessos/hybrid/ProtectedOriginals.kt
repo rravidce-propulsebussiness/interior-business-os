@@ -1,0 +1,357 @@
+package com.propulse.businessos.hybrid
+
+import android.content.Context
+import android.net.Uri
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Older menus are storage locators, never grants. Inspection and exact receipt
+ * reads use the active owner's independent read authority. No original command,
+ * epoch, upload or preparation is moved into the active queue. */
+internal object ProtectedOriginals {
+    private val hash=Regex("[a-f0-9]{64}")
+    private val offset=Regex("0|[1-9][0-9]{0,5}")
+    private const val PAGE=4
+    private const val EVIDENCE_MENUS=64
+    private fun copy(value:JSONObject)=JSONObject(value.toString())
+    private fun fields(value:JSONObject)=value.keys().asSequence().toSet()
+    private fun historyKey(owner:String)="editor:$owner:menu-history"
+
+    sealed interface Reference {
+        val sourceMenu:String
+        fun json():JSONObject
+    }
+    data class Settings(override val sourceMenu:String,val organizationId:String,val key:String):Reference {
+        override fun json()=JSONObject().put("family","company_settings").put("sourceMenu",sourceMenu).put("organizationId",organizationId).put("key",key)
+    }
+    data class Material(override val sourceMenu:String,val projectId:String,val materialId:String):Reference {
+        override fun json()=JSONObject().put("family","material_transition").put("sourceMenu",sourceMenu).put("projectId",projectId).put("materialId",materialId)
+    }
+    data class Procurement(override val sourceMenu:String,val operation:String,val projectId:String,val recordId:String):Reference {
+        override fun json()=JSONObject().put("family","project_procurement").put("sourceMenu",sourceMenu).put("operation",operation).put("projectId",projectId).put("recordId",recordId)
+        val sourceKey get()=ProjectProcurementSources.sourceId(operation,recordId)
+    }
+    fun reference(value:JSONObject):Reference {
+        val menu=value.getString("sourceMenu");require(hash.matches(menu))
+        return when(value.getString("family")) {
+            "company_settings" -> {
+                require(fields(value)==setOf("family","sourceMenu","organizationId","key") && CompanySettingsSources.uuid(value.optString("organizationId")) && CompanySettingsSources.section(value.optString("key"))!=null)
+                Settings(menu,value.getString("organizationId"),value.getString("key"))
+            }
+            "material_transition" -> {
+                require(fields(value)==setOf("family","sourceMenu","projectId","materialId") && ProjectMaterialTransitionSources.uuid(value.optString("projectId")) && ProjectMaterialTransitionSources.uuid(value.optString("materialId")))
+                Material(menu,value.getString("projectId"),value.getString("materialId"))
+            }
+            "project_procurement" -> {
+                require(fields(value)==setOf("family","sourceMenu","operation","projectId","recordId"))
+                val result=Procurement(menu,value.getString("operation"),value.getString("projectId"),value.getString("recordId"))
+                require(ProjectProcurementSources.uuid(result.projectId) && ProjectProcurementSources.validLocator(result.projectId,result.sourceKey));result
+            }
+            else -> error("Unknown protected original family")
+        }
+    }
+    fun storage(owner:String,ref:Reference):String {
+        require(reference(ref.json())==ref)
+        return when(ref) {
+            is Settings -> CompanySettingsDrafts.key(owner,ref.sourceMenu,ref.organizationId,ref.key)
+            is Material -> ProjectMaterialTransitionDrafts.key(owner,ref.sourceMenu,ref.projectId,ref.materialId)
+            is Procurement -> ProjectProcurementDrafts.key(owner,ref.sourceMenu,ref.projectId,ref.sourceKey)
+        }
+    }
+    fun menus(owner:String,value:JSONObject):List<String> {
+        require(owner.length==73 && CompanySettingsSources.uuid(owner.substringBefore(':')) && CompanySettingsSources.uuid(owner.substringAfter(':')))
+        if(value.length()==0)return emptyList()
+        require(fields(value)==setOf("format","owner","menus") && value.opt("format")==1 && value.getString("owner")==owner)
+        val raw=value.getJSONArray("menus");require(raw.length()<=10000)
+        val result=(0 until raw.length()).map {raw.getString(it)}
+        require(result.all(hash::matches) && result.distinct().size==result.size);return result.sorted()
+    }
+    fun references(menu:String,queue:JSONObject):List<Reference> {
+        require(hash.matches(menu));val result=mutableListOf<Reference>()
+        val settings=CompanySettingsDrafts.sourceIndex(queue)
+        for(id in settings.keys().asSequence().sorted())settings.getJSONObject(id).let {result.add(Settings(menu,it.getString("organizationId"),it.getString("sourceKey")))}
+        val materials=ProjectMaterialTransitionDrafts.sourceIndex(queue)
+        for(id in materials.keys().asSequence().sorted())materials.getJSONObject(id).let {result.add(Material(menu,it.getString("projectId"),it.getString("materialId")))}
+        val procurement=ProjectProcurementDrafts.sourceIndex(queue)
+        for(id in procurement.keys().asSequence().sorted())procurement.getJSONObject(id).let {
+            val (operation,record)=ProjectProcurementSources.locator(it.getString("sourceKey"));result.add(Procurement(menu,operation,it.getString("projectId"),record))
+        }
+        require(result.distinct().size==result.size);return result
+    }
+    fun document(owner:String,ref:Reference,value:JSONObject):JSONObject {
+        require(value.length()>0);storage(owner,ref)
+        return when(ref) {
+            is Settings -> CompanySettingsDrafts.document(owner,ref.sourceMenu,ref.organizationId,ref.key,value)
+            is Material -> ProjectMaterialTransitionDrafts.document(owner,ref.sourceMenu,ref.projectId,ref.materialId,value)
+            is Procurement -> ProjectProcurementDrafts.document(owner,ref.sourceMenu,ref.projectId,ref.sourceKey,value)
+        }
+    }
+    fun inspect(ref:Reference,data:JSONObject,queue:JSONObject):JSONObject {
+        document(data.getString("owner"),ref,data)
+        return when(ref) {
+            is Settings -> CompanySettingsDrafts.inspectOriginal(data,queue)
+            is Material -> ProjectMaterialTransitionDrafts.inspectOriginal(data,queue)
+            is Procurement -> ProjectProcurementDrafts.inspectOriginal(data,queue)
+        }
+    }
+    private fun slot(ref:Reference,data:JSONObject):JSONObject?=when(ref) {
+        is Settings -> CompanySettingsDrafts.originalSlot(data)
+        is Material -> ProjectMaterialTransitionDrafts.originalSlot(data)
+        is Procurement -> ProjectProcurementDrafts.originalSlot(data)
+    }
+    fun history(ref:Reference,data:JSONObject,id:String,meta:JSONObject,archive:JSONObject):JSONObject {
+        document(data.getString("owner"),ref,data)
+        return when(ref) {
+            is Settings -> CompanySettingsDrafts.originalHistory(data,id,meta,archive)
+            is Material -> ProjectMaterialTransitionDrafts.originalHistory(data,id,meta,archive)
+            is Procurement -> ProjectProcurementDrafts.originalHistory(data,id,meta,archive)
+        }
+    }
+    private fun archived(ref:Reference,data:JSONObject,id:String,meta:JSONObject,archive:JSONObject):JSONObject=when(ref) {
+        is Settings -> CompanySettingsDrafts.archived(data,id,meta,archive)
+        is Material -> ProjectMaterialTransitionDrafts.archived(data,id,meta,archive)
+        is Procurement -> ProjectProcurementDrafts.archived(data,id,meta,archive)
+    }
+    fun prepareReceipt(ref:Reference,data:JSONObject,queue:JSONObject,operation:String,stamps:Map<String,String>,activeMenu:String):JSONObject {
+        require(ref.sourceMenu!=activeMenu);document(data.getString("owner"),ref,data)
+        return when(ref) {
+            is Settings -> CompanySettingsDrafts.prepareReceipt(data,queue,operation,stamps,activeMenu)
+            is Material -> ProjectMaterialTransitionDrafts.prepareReceipt(data,queue,operation,stamps,activeMenu)
+            is Procurement -> ProjectProcurementDrafts.prepareReceipt(data,queue,operation,stamps,activeMenu)
+        }
+    }
+    data class Acknowledgement(val data:JSONObject,val queue:JSONObject,val acknowledged:Boolean)
+    fun reconcile(ref:Reference,data:JSONObject,queue:JSONObject,operation:String,proof:String,result:JSONObject,stamps:Map<String,String>,activeMenu:String):Acknowledgement {
+        require(ref.sourceMenu!=activeMenu);document(data.getString("owner"),ref,data)
+        return when(ref) {
+            is Settings -> CompanySettingsDrafts.reconcile(data,queue,operation,proof,result,stamps,activeMenu).let {Acknowledgement(it.data,it.queue,it.acknowledged)}
+            is Material -> ProjectMaterialTransitionDrafts.reconcile(data,queue,operation,proof,result,stamps,activeMenu).let {Acknowledgement(it.data,it.queue,it.acknowledged)}
+            is Procurement -> ProjectProcurementDrafts.reconcile(data,queue,operation,proof,result,stamps,activeMenu).let {Acknowledgement(it.data,it.queue,it.acknowledged)}
+        }
+    }
+
+    data class Observation(val value:JSONObject,val stamp:String)
+    private fun observe(c:Context,key:String)=LocalWork.editorSnapshot(c,key).let {Observation(it.value,it.stamp)}
+    data class Evidence(val pending:Boolean=false,val acknowledgedVersion:Long=-1) {
+        fun allows(version:Long)=!pending && acknowledgedVersion<version
+        fun merge(other:Evidence)=Evidence(pending || other.pending,maxOf(acknowledgedVersion,other.acknowledgedVersion))
+    }
+    data class EvidenceScan(val evidence:Evidence,val expected:Map<String,String>)
+    /** A bounded incomplete or malformed lineage holds dispatch. It does not block raw preparation. */
+    fun scan(owner:String,activeMenu:String,ref:Reference,target:JSONObject,load:(String)->Observation):EvidenceScan {
+        require(ref.sourceMenu==activeMenu);storage(owner,ref)
+        val expected=linkedMapOf<String,String>();var found=Evidence()
+        return try {
+            val lineage=load(historyKey(owner));expected[historyKey(owner)]=lineage.stamp
+            val known=menus(owner,lineage.value);require(activeMenu in known)
+            val older=known.filter {it!=activeMenu}
+            require(older.size<=EVIDENCE_MENUS)
+            for(menu in older) {
+                val old=reference(copy(ref.json()).put("sourceMenu",menu));val queueKey=EditorRecovery.store(owner,menu)
+                val queue=load(queueKey);expected[queueKey]=queue.stamp
+                val locators=references(menu,queue.value);val sourceKey=storage(owner,old);val source=load(sourceKey);expected[sourceKey]=source.stamp
+                require(old !in locators || source.value.length()>0)
+                val data=if(source.value.length()==0)null else document(owner,old,source.value).also {
+                    require(old in locators);inspect(old,it,queue.value)
+                }
+                val evidence=when(ref) {
+                    is Settings -> {
+                        val selected=CompanySettingsSources.target(target)
+                        require(selected.organizationId==ref.organizationId && selected.id==ref.key)
+                        val e=if(data==null)CompanySettingsCommands.evidence(queue.value,selected) else CompanySettingsDrafts.evidence(data,queue.value,selected,null)
+                        Evidence(e.pending,e.acknowledgedVersion)
+                    }
+                    is Material -> {
+                        val selected=ProjectMaterialTransitionSources.target(target)
+                        require(selected.projectId==ref.projectId && selected.id==ref.materialId)
+                        val e=if(data==null)ProjectMaterialTransitionCommands.evidence(queue.value,selected) else ProjectMaterialTransitionDrafts.evidence(data,queue.value,selected,null)
+                        Evidence(e.pending,e.acknowledgedVersion)
+                    }
+                    is Procurement -> {
+                        val selected=ProjectProcurementSources.target(target)
+                        require(selected.projectId==ref.projectId && selected.id==ref.sourceKey)
+                        val e=if(data==null)ProjectProcurementCommands.evidence(queue.value,selected) else ProjectProcurementDrafts.evidence(data,queue.value,selected,null)
+                        Evidence(e.pending,e.acknowledgedVersion)
+                    }
+                }
+                // Older generic commands are held by the ordinary editor, but
+                // their unresolved outcome must not disappear at a menu change.
+                val rows=queue.value.optJSONArray("rows")?:JSONArray()
+                val legacyPending=(0 until rows.length()).any {index->
+                    val row=rows.getJSONObject(index);val input=row.optJSONObject("input")
+                    row.optString("state") in setOf("pending","sending","review") && when(ref) {
+                        is Settings -> CompanySettingsCommands.legacy(row) &&
+                            (row.optString("kind")=="workflow" && CompanySettingsSources.section(ref.key)=="workflow" ||
+                                row.optString("kind")=="record" && CompanySettingsSources.section(ref.key) in setOf("branding","draft_branding"))
+                        is Material -> ProjectMaterialTransitionCommands.legacy(row) &&
+                            (input?.optString("projectId").isNullOrBlank() || input?.optString("projectId")==ref.projectId)
+                        is Procurement -> ProjectProcurementCommands.legacy(row) &&
+                            (input?.optString("projectId").isNullOrBlank() || input?.optString("projectId")==ref.projectId)
+                    }
+                }
+                found=found.merge(evidence).merge(Evidence(pending=legacyPending))
+            }
+            EvidenceScan(found,expected)
+        } catch(_:Exception) {EvidenceScan(found.merge(Evidence(pending=true)),expected)}
+    }
+    data class EvidenceGuard(val owner:String,val menu:String,val session:String,val evidence:Evidence,val expected:Map<String,String>) {
+        fun current(c:Context)=EditorRecovery.current(c,owner,menu) && LocalWork.session(c)==session &&
+            expected.all {(key,stamp)->LocalWork.editorSnapshot(c,key).stamp==stamp}
+        fun allows(version:Long)=evidence.allows(version)
+    }
+    private fun evidence(c:Context,owner:String,menu:String,ref:Reference,target:JSONObject):EvidenceGuard {
+        require(EditorRecovery.current(c,owner,menu));val session=LocalWork.session(c)
+        val scanned=scan(owner,menu,ref,target) {observe(c,it)}
+        return EvidenceGuard(owner,menu,session,scanned.evidence,scanned.expected).also {require(it.current(c))}
+    }
+    fun evidence(c:Context,owner:String,menu:String,target:CompanySettingsSources.Target)=evidence(c,owner,menu,Settings(menu,target.organizationId,target.id),target.json())
+    fun evidence(c:Context,owner:String,menu:String,target:ProjectMaterialTransitionSources.Target)=evidence(c,owner,menu,Material(menu,target.projectId,target.id),target.json())
+    fun evidence(c:Context,owner:String,menu:String,target:ProjectProcurementSources.Target)=evidence(c,owner,menu,Procurement(menu,target.operation,target.projectId,target.recordId),target.json())
+    fun held(view:JSONObject,evidence:Evidence,version:Long):JSONObject {
+        if(evidence.allows(version))return view
+        return view.put("canSubmit",false).put("canStartCurrent",false).put("canStartFresh",false)
+            .put("message","An earlier workspace has an unresolved or already acknowledged original. Review its exact saved work before another submission.")
+    }
+
+    private data class Read(val owner:String,val activeMenu:String,val session:String,val ref:Reference,val data:JSONObject,val queue:JSONObject,
+                            val shown:JSONObject,val expected:Map<String,String>,val authority:Map<String,String>) {
+        val source get()=storage(owner,ref)
+        val queueKey get()=EditorRecovery.store(owner,ref.sourceMenu)
+        fun receiptStamps()=expected.filterKeys {it==source || it==queueKey || it==historyKey(owner) || it in authority}
+    }
+    private fun authority(c:Context,owner:String,menu:String,ref:Reference):Map<String,String> = when(ref) {
+        is Settings -> CompanySettingsSources.readSection(c,owner,menu,ref.organizationId,ref.key).expected
+        is Material -> ProjectScheduleSources.readProject(c,owner,menu,ref.projectId).expected
+        is Procurement -> ProjectScheduleSources.readProject(c,owner,menu,ref.projectId).expected
+    }
+    private fun current(c:Context,read:Read):Boolean=runCatching {
+        ModuleRuntime.enabled(c) && EditorRecovery.current(c,read.owner,read.activeMenu) && LocalWork.session(c)==read.session &&
+            authority(c,read.owner,read.activeMenu,read.ref)==read.authority &&
+            read.expected.all {(key,stamp)->(if(key in read.authority)LocalWork.moduleSnapshot(c,key) else LocalWork.editorSnapshot(c,key)).stamp==stamp}
+    }.getOrDefault(false)
+    private fun attachments(c:Context,owner:String,ref:Reference,value:JSONObject?):CompanySettingsFiles.Snapshots =
+        if(ref is Settings && value!=null)CompanySettingsFiles.read(c,owner,ref.sourceMenu,value) else CompanySettingsFiles.Snapshots(JSONObject(),emptyMap())
+    private fun read(c:Context,owner:String,activeMenu:String,ref:Reference):Read {
+        require(ModuleRuntime.enabled(c) && EditorRecovery.current(c,owner,activeMenu) && ref.sourceMenu!=activeMenu)
+        val session=LocalWork.session(c);val lineage=observe(c,historyKey(owner));require(ref.sourceMenu in menus(owner,lineage.value))
+        val access=authority(c,owner,activeMenu,ref)
+        val queueKey=EditorRecovery.store(owner,ref.sourceMenu);val queue=observe(c,queueKey);require(ref in references(ref.sourceMenu,queue.value))
+        val source=storage(owner,ref);val before=observe(c,source);val data=document(owner,ref,before.value)
+        val shown=inspect(ref,data,queue.value);val files=attachments(c,owner,ref,slot(ref,data))
+        shown.put("attachments",if(ref is Settings)files.descriptors else JSONObject.NULL)
+        val expected=mapOf(historyKey(owner) to lineage.stamp,queueKey to queue.stamp,source to before.stamp)+access+files.expected
+        return Read(owner,activeMenu,session,ref,data,queue.value,shown,expected,access).also {require(current(c,it))}
+    }
+    fun token(owner:String,activeMenu:String,session:String,ref:Reference,shown:JSONObject,expected:Map<String,String>):String {
+        require(ref.sourceMenu!=activeMenu && hash.matches(activeMenu));storage(owner,ref)
+        val stamps=JSONObject();expected.forEach {(key,value)->stamps.put(key,value)}
+        return LocalWork.digest("protected-original-v1\u0000"+owner+"\u0000"+activeMenu+"\u0000"+session+"\u0000"+
+            EditorRecovery.fingerprint(ref.json())+"\u0000"+EditorRecovery.fingerprint(shown)+"\u0000"+EditorRecovery.fingerprint(stamps))
+    }
+    private fun view(c:Context,read:Read):JSONObject=copy(read.shown)
+        .put("supported",true).put("ref",read.ref.json()).put("token",token(read.owner,read.activeMenu,read.session,read.ref,read.shown,read.expected))
+        .put("readOnly",true).put("canSave",false).put("canSubmit",false).put("canCancel",false)
+        .put("canCheckReceipt",read.shown.getBoolean("canCheckReceipt") && PhoneSync.enabled(c,read.owner))
+        .put("message",when(read.shown.getString("status")) {
+            "history" -> "This original source has saved history. Its earlier inputs remain in their original workspace."
+            "done" -> "The exact original receipt is retained. Opening the current source does not repeat this command."
+            "pending" -> "This earlier queued original remains held. It is not copied or dispatched from the current workspace."
+            "sending","review" -> "The original outcome needs review. Only its exact receipt can be checked here; no command is sent again."
+            else -> "The original raw preparation is read-only here. Open the current source to review a separate current preparation."
+        })
+    fun available(c:Context,owner:String,menu:String)=runCatching {menus(owner,observe(c,historyKey(owner)).value).any {it!=menu}}.getOrDefault(false)
+    private fun cursor(raw:String?,token:String,maximum:Int):Int {
+        if(raw==null)return 0
+        require(raw.length<=200);val parts=raw.split(':');require(parts.size==2 && parts[0]==token && offset.matches(parts[1]))
+        return parts[1].toInt().also {require(it in 0..maximum)}
+    }
+    private fun list(c:Context,owner:String,menu:String,request:JSONObject):JSONObject {
+        require(fields(request)==setOf("action") || fields(request)==setOf("action","cursor"))
+        val session=LocalWork.session(c);val lineage=observe(c,historyKey(owner));val sources=menus(owner,lineage.value).filter {it!=menu}
+        val stamp=LocalWork.digest("protected-original-list-v1\u0000"+owner+"\u0000"+menu+"\u0000"+session+"\u0000"+lineage.stamp)
+        val parts=if(request.has("cursor"))request.getString("cursor").also {require(it.length<=200)}.split(':') else listOf(stamp,"0","0","-")
+        require(parts.size==4 && parts[0]==stamp && offset.matches(parts[1]) && offset.matches(parts[2]) && (parts[3]=="-" || hash.matches(parts[3])))
+        var m=parts[1].toInt();var i=parts[2].toInt();require(m in 0..sources.size && i in 0..3000)
+        val items=JSONArray();val observed=linkedMapOf<String,String>();val retained=mutableListOf<Read>();var visited=0;var candidates=0;var nextStamp="-"
+        while(m<sources.size && visited++<4 && candidates<16 && items.length()<PAGE) {
+            val queueKey=EditorRecovery.store(owner,sources[m]);val queue=observe(c,queueKey);observed[queueKey]=queue.stamp
+            if(i>0)require(parts[3]==queue.stamp || nextStamp==queue.stamp)
+            val refs=runCatching {references(sources[m],queue.value)}.getOrDefault(emptyList());require(i<=refs.size)
+            while(i<refs.size && candidates++<16 && items.length()<PAGE) {
+                val ref=refs[i++];val item=runCatching {
+                    val original=read(c,owner,menu,ref);val target=original.shown.optJSONObject("target")
+                    val title=target?.optString(if(ref is Settings)"title" else "item").orEmpty().ifBlank {
+                        when(ref) {is Settings->ref.key;is Material->"Material original";is Procurement->if(ref.operation==ProjectProcurementSources.PERMISSION)"Ordering authority original" else "Supplier cash original"}
+                    }
+                    require(current(c,original));retained.add(original)
+                    JSONObject().put("ref",ref.json()).put("title",title).put("status",original.shown.getString("status")).put("hasHistory",original.shown.getBoolean("hasHistory"))
+                }.getOrNull()
+                if(item!=null)items.put(item)
+            }
+            if(i==refs.size) {m++;i=0;nextStamp="-"} else nextStamp=queue.stamp
+        }
+        require(EditorRecovery.current(c,owner,menu) && LocalWork.session(c)==session && observe(c,historyKey(owner)).stamp==lineage.stamp &&
+            observed.all {(key,value)->observe(c,key).stamp==value} && retained.all {current(c,it)})
+        return JSONObject().put("supported",true).put("saved",JSONObject().put("items",items).put("nextCursor",if(m<sources.size)"$stamp:$m:$i:$nextStamp" else JSONObject.NULL))
+    }
+    fun handle(c:Context,owner:String,menu:String,page:Uri,request:JSONObject):JSONObject {
+        require(ModuleRuntime.enabled(c) && EditorRecovery.current(c,owner,menu) && (page.encodedPath=="/dashboard" || page.encodedPath?.startsWith("/dashboard/")==true))
+        val action=request.getString("action");if(action=="list")return list(c,owner,menu,request)
+        val extra=when(action) {"read"->emptySet();"history"->if(request.has("cursor"))setOf("cursor") else emptySet();"checkReceipt"->setOf("token");else->error("Unknown protected original action")}
+        require(fields(request)==setOf("action","ref")+extra)
+        val read=read(c,owner,menu,reference(request.getJSONObject("ref")))
+        if(action=="history") {
+            val entries=read.data.optJSONObject("archives")?:JSONObject();require(entries.length()<=128)
+            val ids=entries.keys().asSequence().sorted().toList();val token=token(owner,menu,read.session,read.ref,read.shown,read.expected)
+            var position=cursor(if(request.has("cursor"))request.getString("cursor") else null,token,ids.size);val items=JSONArray();val stamps=linkedMapOf<String,String>()
+            while(position<ids.size && items.length()<PAGE) {
+                val id=ids[position++];require(hash.matches(id));val archiveKey=read.source+":archive:"+id;val archive=observe(c,archiveKey);stamps[archiveKey]=archive.stamp
+                val meta=entries.getJSONObject(id);val value=archived(read.ref,read.data,id,meta,archive.value);val files=attachments(c,owner,read.ref,value);stamps.putAll(files.expected)
+                items.put(history(read.ref,read.data,id,meta,archive.value).put("attachments",if(read.ref is Settings)files.descriptors else JSONObject.NULL))
+            }
+            require(current(c,read) && stamps.all {(key,value)->observe(c,key).stamp==value})
+            return JSONObject().put("supported",true).put("ref",read.ref.json()).put("history",JSONObject().put("items",items).put("nextCursor",if(position<ids.size)"$token:$position" else JSONObject.NULL))
+        }
+        val shown=view(c,read)
+        if(action=="checkReceipt") {
+            require(request.getString("token")==shown.getString("token") && shown.getBoolean("canCheckReceipt") && current(c,read)) {"Review this exact original with Sync enabled before checking its receipt."}
+            wakeReceipt(c,read);shown.put("receiptRequested",true)
+        }
+        require(current(c,read));return shown
+    }
+
+    private val wake=StageReceiptWake {work->Edits.network.execute(work)}
+    private fun immutable(read:Read):String {
+        val value=requireNotNull(slot(read.ref,read.data));val submitted=value.getJSONObject("submission")
+        return EditorRecovery.fingerprint(JSONObject().put("target",value.getJSONObject("target")).put("values",value.getJSONObject("values"))
+            .put("epoch",value.getString("epoch")).put("submission",submitted.getString("key")))
+    }
+    private fun wakeReceipt(c:Context,original:Read) {
+        val app=c.applicationContext;val owner=original.owner;val menu=original.activeMenu;val ref=original.ref
+        val operation=original.shown.getString("submissionId");val identity=immutable(original)
+        fun connected()=ModuleRuntime.enabled(app) && EditorRecovery.current(app,owner,menu) && LocalWork.session(app)==original.session && PhoneSync.enabled(app,owner)
+        wake.request("${original.source}:$operation",::connected) {
+            runCatching {
+                val prepared=LocalWork.io.submit<Pair<Read,JSONObject>> {
+                    require(connected());val current=read(app,owner,menu,ref);require(current.shown.getBoolean("canCheckReceipt") && immutable(current)==identity)
+                    current to prepareReceipt(ref,current.data,current.queue,operation,current.receiptStamps(),menu)
+                }.get()
+                val context=prepared.first;val proof=prepared.second
+                fun eligible()=connected() && LocalWork.io.submit<Boolean> {current(app,context)}.get()
+                require(eligible());val api=NativeCallApi(app,"");val input=proof.getJSONObject("row").getJSONObject("input")
+                val result=when(ref) {
+                    is Settings -> api.companySettings(owner,input,operation,true,::eligible)
+                    is Material -> api.projectMaterialTransition(owner,input,operation,true,::eligible)
+                    is Procurement -> api.projectProcurement(owner,input,operation,true,::eligible)
+                }
+                LocalWork.io.submit<Unit> {
+                    require(connected() && current(app,context))
+                    val next=reconcile(ref,context.data,context.queue,operation,proof.getString("receiptProof"),result,context.receiptStamps(),menu)
+                    if(next.acknowledged)require(LocalWork.editorTransaction(app,context.expected,mapOf(context.source to next.data,context.queueKey to next.queue)) {
+                        connected() && authority(app,owner,menu,ref)==context.authority
+                    }) {"The original changed before its receipt could be recorded. Its saved inputs remain retained."}
+                }.get()
+            }
+        }
+    }
+}

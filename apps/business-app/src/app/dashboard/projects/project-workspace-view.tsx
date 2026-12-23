@@ -240,10 +240,12 @@ function ProjectHeader({
   data,
   active,
   clientAccess,
+  clientAccessAvailable,
 }: {
   data: WorkspaceData;
   active: ProjectPageSlug;
   clientAccess?: ReactNode;
+  clientAccessAvailable: boolean;
 }) {
   const p = data.project;
   // The header reflects the exact physical work/checklist in the project, not
@@ -362,7 +364,7 @@ function ProjectHeader({
             </div>
           </details>
         )}
-        {p.customerId && (
+        {p.customerId && clientAccessAvailable && clientAccess && (
           <details className="pv2-header-drawer">
             <summary className="pv2-button pv2-outline">
               Share with client
@@ -1269,6 +1271,7 @@ export function ProjectWorkspaceView({
   data,
   view,
   clientAccess,
+  clientAccessAvailable = false,
   navigation = [],
   scheduleAccess,
   scheduleSources,
@@ -1308,6 +1311,7 @@ export function ProjectWorkspaceView({
   data: WorkspaceData;
   view: ProjectPageSlug;
   clientAccess?: ReactNode;
+  clientAccessAvailable?: boolean;
   navigation?: MobileNavItem[];
   scheduleAccess?: ProjectScheduleAccess | undefined;
   scheduleSources?: readonly ProjectScheduleSource[] | undefined;
@@ -1422,6 +1426,7 @@ export function ProjectWorkspaceView({
                         data={data}
                         active={view}
                         clientAccess={clientAccess}
+                        clientAccessAvailable={clientAccessAvailable}
                       />
                       <ProjectWorkspaceAccessNotice
                         deniedPanels={data.deniedPanels}

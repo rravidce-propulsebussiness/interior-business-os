@@ -25,7 +25,7 @@ internal object EditorStore {
             }
             val key="editor:$scope:$menu"
             val generation=EditorRecovery.generation(key)
-            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("localCutlistDraft") || request.has("projectStageLifecycleDraft") || request.has("projectStageLifecycleCancellation") ||
+            if(request.has("protectedOriginal") || request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("localCutlistDraft") || request.has("projectStageLifecycleDraft") || request.has("projectStageLifecycleCancellation") ||
                 request.has("projectMarketplaceRequestDraft") || request.has("projectMarketplaceRequestCancellation") ||
                 request.has("projectStageQcDraft") || request.has("projectStageQcAttachment") || request.has("projectStageQcCancellation") ||
                 request.has("companySettingsDraft") || request.has("companySettingsAttachment") || request.has("companySettingsCancellation") ||
@@ -39,11 +39,14 @@ internal object EditorStore {
                 request.has("conditionsCommand") || request.has("quotationCommand") || request.optJSONObject("quotationDraft")?.optString("action") in setOf("save","submit","start") ||
                 request.optJSONObject("recovery")?.optString("action") in setOf("restore","release","contact_restore"))
                 require(request.optString("generation")==generation) { "Workspace changed. Reopen before saving." }
+            if(request.has("protectedOriginal"))require(request.keys().asSequence().toSet()==setOf("id","owner","generation","protectedOriginal"))
             if(request.optJSONObject("projectScheduleCommand")?.optString("action") in setOf("prepareReceipt","reconcile"))
                 require(PhoneSync.enabled(c,scope)) { "Turn on Sync to check the original planning receipt. Saved dates and notes remain on this phone." }
             if(request.has("projectGateCommand"))require(PhoneSync.enabled(c,scope)) {"Turn on Sync to submit or check the original gate entry. Its text remains on this phone."}
             val policy=access()
-            result.put("generation",generation).put("localCutlistDrafts",if(ModuleRuntime.enabled(c))1 else 0)
+            result.put("generation",generation).put("protectedOriginals",if(ModuleRuntime.enabled(c))1 else 0)
+                .put("protectedOriginalsAvailable",ModuleRuntime.enabled(c) && ProtectedOriginals.available(c,scope,menu))
+                .put("localCutlistDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("projectStageLifecycleDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("projectStageLifecycleCancellations",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("projectMarketplaceRequestDrafts",if(ModuleRuntime.enabled(c))1 else 0)
@@ -119,6 +122,9 @@ internal object EditorStore {
             }else if(request.has("companySettingsAttachment")) {
                 result.put("companySettingsAttachment",CompanySettingsFiles.handle(c,scope,menu,page,request.getJSONObject("companySettingsAttachment")))
                 if(request.getJSONObject("companySettingsAttachment").optString("action")=="begin")result.put("companySettingsSavedAvailable",true)
+            }else if(request.has("protectedOriginal")) {
+                require(request.keys().asSequence().toSet()==setOf("id","owner","generation","protectedOriginal"))
+                result.put("protectedOriginal",ProtectedOriginals.handle(c,scope,menu,page,request.getJSONObject("protectedOriginal")))
             }else if(request.has("companySettingsDraft")) {
                 result.put("companySettingsDraft",CompanySettingsDrafts.handle(c,scope,menu,page,request.getJSONObject("companySettingsDraft")))
                 if(request.getJSONObject("companySettingsDraft").optString("action") in setOf("save","submit","start","startFresh"))result.put("companySettingsSavedAvailable",true)

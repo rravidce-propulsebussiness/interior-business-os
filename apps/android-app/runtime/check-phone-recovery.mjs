@@ -347,8 +347,16 @@ export async function checkPhoneRecovery({ context, offline, dir, entries }) {
     .getByRole('button', { name: 'Continue draft', exact: true })
     .click();
   await draft
-    .getByRole('button', { name: 'Submit online', exact: true })
+    .getByText('This preparation is saved for review only.', { exact: false })
     .waitFor();
+  assert.equal(
+    await draft
+      .getByRole('button', { name: 'Submit online', exact: true })
+      .count(),
+    0,
+    'a restored generic draft must not offer the unavailable bundled submit path',
+  );
+  assert.deepEqual(mutations, []);
   const expectedWrites = earlier.map(({ source, key, fingerprint }) => ({
     action: 'restore',
     source,

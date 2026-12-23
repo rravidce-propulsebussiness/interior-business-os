@@ -110,7 +110,7 @@ export function phoneSite(
         onPhone: true,
         message: automatic
           ? 'Saved on phone. Pending sync.'
-          : 'Saved on phone. Review and submit from Projects when online.',
+          : 'Saved on this phone for review. This preparation has not been submitted.',
       };
     } catch (e) {
       return {

@@ -314,6 +314,9 @@ function Screen({
         dailyReportPolicy={p.dailyReportPolicy}
         dailyReportReason={p.dailyReportReason}
         dailyReportProjectTitle={p.dailyReportProjectTitle}
+        clientAccessAvailable={
+          p.clientAccess !== null && p.clientAccess !== undefined
+        }
         clientAccess={<ProjectClientAccessView data={p.clientAccess} />}
       />
     );

@@ -3,7 +3,8 @@ import { canAccess } from '@business-os/auth';
 import { activeOrganization } from '@business-os/auth/server';
 import { OwnerShell } from '../owner-shell';
 import { ownerWorkspaceNavigation } from '../owner-workspace-navigation';
-import { ProjectClientAccess } from './project-client-access';
+import { loadProjectClientAccess } from './project-client-access-data';
+import { ProjectClientAccessView } from './project-client-access-view';
 import { projectWorkspace } from './project-v2-data';
 import {
   ProjectWorkspaceView,
@@ -21,6 +22,11 @@ export async function ProjectV2Page({
   const data = await projectWorkspace(id);
   const organization = await activeOrganization();
   const nav = organization ? ownerWorkspaceNavigation(organization) : [];
+  const clientAccess = await loadProjectClientAccess({
+    projectId: data.project.id,
+    customerId: data.project.customerId,
+    organizationId: data.org,
+  });
   return (
     <OwnerShell
       companyName={data.company}
@@ -44,12 +50,8 @@ export async function ProjectV2Page({
         data={data}
         view={view}
         navigation={nav}
-        clientAccess={
-          <ProjectClientAccess
-            projectId={data.project.id}
-            customerId={data.project.customerId}
-          />
-        }
+        clientAccessAvailable={clientAccess !== null}
+        clientAccess={<ProjectClientAccessView data={clientAccess} />}
       />
     </OwnerShell>
   );
