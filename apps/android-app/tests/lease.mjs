@@ -50,3 +50,20 @@ test('a clock rollback cannot extend a mounted grant or revive a locked view', (
   events.dispatchEvent(new Event('business-access-revoked'));
   assert.equal(locks, 1);
 });
+
+test('restoring a page checks the current system clock after sleep', (t) => {
+  const events = new EventTarget();
+  const verified = Date.now();
+  let locks = 0;
+  const check = watchAccess(
+    () => ({ verified }),
+    () => locks++,
+    { page: events, host: events },
+  );
+  t.after(() => events.dispatchEvent(new Event('business-access-revoked')));
+  assert.equal(check(), true);
+  t.mock.method(Date, 'now', () => verified + 86400001);
+  events.dispatchEvent(new Event('pageshow'));
+  assert.equal(locks, 1);
+  assert.equal(check(), false);
+});

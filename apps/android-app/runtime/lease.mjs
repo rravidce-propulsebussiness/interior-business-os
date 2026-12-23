@@ -15,7 +15,8 @@ export function remaining(entry, now) {
 }
 
 export function watchAccess(current, lock, options = {}) {
-  const { page = document, host = window, wall = Date.now } = options;
+  const { page = document, host = window } = options;
+  const wall = options.wall ?? (() => Date.now());
   const ticks = options.ticks ?? (() => performance.now());
   // Wall time includes sleep. Monotonic elapsed time bounds clock corrections
   // while the runtime stays mounted, including across workspace navigation.
