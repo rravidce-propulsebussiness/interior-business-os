@@ -195,7 +195,8 @@ export async function saveMaterialDelivery(
       };
     return {
       saved: false,
-      message: e instanceof Error ? e.message : 'Cannot save material delivery.',
+      message:
+        e instanceof Error ? e.message : 'Cannot save material delivery.',
     };
   }
 }
