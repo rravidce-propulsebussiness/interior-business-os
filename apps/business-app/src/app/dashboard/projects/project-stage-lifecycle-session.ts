@@ -37,11 +37,11 @@ const historySchema = z
             id: z.string().min(1),
             target: projectStageLifecycleTargetSchema,
             values: projectStageLifecycleFormSchema,
-            status: z.enum(['draft', 'done']),
+            status: z.enum(['draft', 'done', 'cancelled']),
           })
           .strict()
           .refine(
-            (copy) => copy.status !== 'done' || Boolean(copy.values.action),
+            (copy) => copy.status === 'draft' || Boolean(copy.values.action),
           ),
       )
       .max(128),

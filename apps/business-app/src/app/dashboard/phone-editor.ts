@@ -233,6 +233,8 @@ type Store = {
   version: number;
   generation?: string;
   projectStageLifecycleDrafts?: number;
+  projectStageLifecycleCancellations?: number;
+  projectStageLifecycleCancellationAvailable?: boolean;
   localCutlistDrafts?: number;
   localCutlistDraft?: {
     promoted?: boolean;
@@ -300,6 +302,7 @@ type Store = {
     reconciled?: boolean;
   };
   projectStageLifecycleDraft?: unknown;
+  projectStageLifecycleCancellation?: unknown;
   recoveryAvailable?: boolean;
   recovery?: {
     items?: RecoveryItem[];
@@ -358,6 +361,7 @@ type Exchange = (
     | { projectGateDraft: Input }
     | { projectGateCommand: Input }
     | { projectStageLifecycleDraft: Input }
+    | { projectStageLifecycleCancellation: Input }
     | { localCutlistDraft: Input; version: number },
 ) => Promise<Store & { data?: string; written?: boolean }>;
 function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
@@ -452,6 +456,47 @@ export function openProjectStageLifecycleChannel(): {
         const reply = await send({ projectStageLifecycleDraft: pinned });
         current();
         return reply.projectStageLifecycleDraft;
+      });
+    },
+  };
+}
+
+/** Cancellation is a separate, native-proven operation. This channel cannot
+ * send, resolve, remove or rearm a generic queue row. */
+export function openProjectStageLifecycleCancellationChannel(): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error('The account changed. Reopen the retained stage command.');
+  };
+  return {
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        if (
+          state.projectStageLifecycleCancellations !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to review cancellation safely. The original stage command remains retained.',
+          );
+        const reply = await send({
+          projectStageLifecycleCancellation: pinned,
+        });
+        current();
+        return reply.projectStageLifecycleCancellation;
       });
     },
   };

@@ -28,6 +28,10 @@ import {
   canCheckProjectGateReceipt,
   type PhoneRow,
 } from './phone-editor';
+import {
+  ProjectStageCancellationControl,
+  ProjectStageCancellationHistory,
+} from './projects/project-stage-lifecycle-cancellation-review';
 
 export function PhoneSync({
   quotationPath = '/dashboard/quotations/new',
@@ -35,6 +39,10 @@ export function PhoneSync({
   const path = usePathname();
   const [items, setItems] = useState<PhoneRow[]>([]);
   const [recoveryAvailable, setRecoveryAvailable] = useState(false);
+  const [
+    stageCancellationHistoryAvailable,
+    setStageCancellationHistoryAvailable,
+  ] = useState(false);
   const [reviewEpoch, setReviewEpoch] = useState(0);
   useEffect(() => {
     if (!hasPhone()) return;
@@ -45,6 +53,10 @@ export function PhoneSync({
           if (active) {
             setItems(store.rows);
             setRecoveryAvailable(store.recoveryAvailable === true);
+            setStageCancellationHistoryAvailable(
+              store.projectStageLifecycleCancellations === 1 &&
+                store.projectStageLifecycleCancellationAvailable === true,
+            );
             setReviewEpoch((before) => before + 1);
           }
         })
@@ -52,6 +64,7 @@ export function PhoneSync({
           if (active) {
             setItems([]);
             setRecoveryAvailable(false);
+            setStageCancellationHistoryAvailable(false);
             setReviewEpoch((before) => before + 1);
           }
         });
@@ -147,7 +160,14 @@ export function PhoneSync({
         return path === '/dashboard/quotations';
     }
   });
-  if (!rows.length && !recoveryAvailable) return null;
+  const showStageCancellationHistory =
+    stageCancellationHistoryAvailable &&
+    (path === '/dashboard' ||
+      path === '/dashboard/settings' ||
+      path === '/dashboard/projects' ||
+      path.startsWith('/dashboard/projects/'));
+  if (!rows.length && !recoveryAvailable && !showStageCancellationHistory)
+    return null;
   return (
     <aside
       aria-label="Phone saves"
@@ -164,6 +184,11 @@ export function PhoneSync({
           <EarlierSaves />
           <ContactSaves />
         </div>
+      )}
+      {showStageCancellationHistory && (
+        <ProjectStageCancellationHistory
+          key={'stage-cancellations:' + path + ':' + reviewEpoch}
+        />
       )}
       {!!rows.length && (
         <details open={rows.length < 4}>
@@ -231,19 +256,7 @@ export function PhoneSync({
                 </a>
               )}
               {isProjectStageLifecycle(row) && (
-                <span>
-                  {' '}
-                  · Stage unchanged until server confirmation.{' '}
-                  <a
-                    href={
-                      '/dashboard/projects/' +
-                      String(row.input.projectId) +
-                      '/timeline'
-                    }
-                  >
-                    Review retained stage command
-                  </a>
-                </span>
+                <ProjectStageCancellationControl row={row} />
               )}
               {row.kind === 'cutlist' &&
                 row.state === 'draft' &&

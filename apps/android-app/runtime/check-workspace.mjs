@@ -9,6 +9,7 @@ import { checkProjectScheduleReceipts } from './check-project-schedule-receipts.
 import { checkProjectGateWorkspace } from './check-project-gate-workspace.mjs';
 import { checkLeadWorkspace } from './check-lead-workspace.mjs';
 import { checkPhoneRecovery } from './check-phone-recovery.mjs';
+import { checkStageCancellation } from './check-stage-cancellation.mjs';
 import { checkQuotationDirectory } from './check-quotation-directory.mjs';
 import { checkQuotationStudio } from './check-quotation-studio.mjs';
 import { checkMilestoneWorkspace } from './check-milestone-workspace.mjs';
@@ -1885,6 +1886,7 @@ try {
       shell: data[base].shell,
     });
     await checkPhoneRecovery({ context, offline, dir, entries: data });
+    await checkStageCancellation({ context, offline, dir, entries: data });
     await checkCutlistSettings({
       context,
       offline,

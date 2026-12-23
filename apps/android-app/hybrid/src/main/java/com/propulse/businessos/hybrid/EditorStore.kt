@@ -25,7 +25,7 @@ internal object EditorStore {
             }
             val key="editor:$scope:$menu"
             val generation=EditorRecovery.generation(key)
-            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("localCutlistDraft") || request.has("projectStageLifecycleDraft") ||
+            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("localCutlistDraft") || request.has("projectStageLifecycleDraft") || request.has("projectStageLifecycleCancellation") ||
                 request.has("projectGateCommand") || request.optJSONObject("projectGateDraft")?.optString("action") in setOf("save","submit","startAnother","writeNext") ||
                 request.has("projectScheduleCommand") || request.optJSONObject("projectScheduleDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.has("operationCommand") || request.optJSONObject("operationDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
@@ -38,10 +38,12 @@ internal object EditorStore {
             val policy=access()
             result.put("generation",generation).put("localCutlistDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("projectStageLifecycleDrafts",if(ModuleRuntime.enabled(c))1 else 0)
+                .put("projectStageLifecycleCancellations",if(ModuleRuntime.enabled(c))1 else 0)
             if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("localCutlistDraft") || request.has("quotationDraft") || request.has("operationDraft") || request.has("projectScheduleDraft") || request.has("projectGateDraft") || request.has("projectStageLifecycleDraft") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
                 EditorLineage.capture(c,scope,setOf(menu))
             val snapshot=LocalWork.editorSnapshot(c,key)
             val stored=snapshot.value
+            result.put("projectStageLifecycleCancellationAvailable",ProjectStageLifecycleCancellation.available(stored))
             val prior=stored.optJSONArray("rows")?:JSONArray()
             val version=stored.optLong("version",0)
             fun rowAllowed(row:JSONObject,p:EditorAccess.Policy)=p.allows(row) && CutlistLocalDrafts.readable(row,prior) &&
@@ -62,6 +64,10 @@ internal object EditorStore {
                         command.getString("remote"),command.getLong("version"),creation)
                 }) {"The saved project changed before this draft could be opened. Its original copy is retained."}
                 result.put("version",version+1).put("localCutlistDraft",plan.reply)
+            }else if(request.has("projectStageLifecycleCancellation")) {
+                val reply=ProjectStageLifecycleCancellation.handle(c,scope,menu,page,request.getJSONObject("projectStageLifecycleCancellation"))
+                result.put("projectStageLifecycleCancellation",reply)
+                if(reply.optString("status")=="cancelled")result.put("projectStageLifecycleCancellationAvailable",true)
             }else if(request.has("projectStageLifecycleDraft")) {
                 require(ModuleRuntime.enabled(c))
                 result.put("projectStageLifecycleDraft",ProjectStageLifecycleDrafts.handle(c,scope,menu,page,request.getJSONObject("projectStageLifecycleDraft")))

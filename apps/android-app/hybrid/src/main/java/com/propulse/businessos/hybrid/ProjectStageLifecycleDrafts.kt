@@ -10,6 +10,7 @@ import java.util.UUID
 /** Stage choices, immutable claims and retained history use the existing
  * owner-scoped editor transaction. Saving a selection never creates a command. */
 internal object ProjectStageLifecycleDrafts {
+    const val UNSENT_REVIEW_MESSAGE="The stage context or an earlier project save needs review. Original stage choices remain saved."
     private val hash=Regex("[a-f0-9]{64}")
     private val phases=setOf("pending","sending","review","done")
     private fun copy(value:JSONObject)=JSONObject(value.toString())
@@ -107,6 +108,7 @@ internal object ProjectStageLifecycleDrafts {
         when(meta.getString("status")) {
             "draft" -> require(!value.has("submission"))
             "done" -> require(receipt(value))
+            "cancelled" -> ProjectStageLifecycleCancellation.verifyArchive(data,value,archive)
             else -> error("Unknown saved stage history")
         }
         return value
@@ -156,6 +158,7 @@ internal object ProjectStageLifecycleDrafts {
     data class Submission(val data:JSONObject,val queue:JSONObject,val row:JSONObject,val already:Boolean=false)
     fun submit(storage:String,requested:ProjectStageLifecycleSources.Target,data:JSONObject,grant:ProjectStageLifecycleSources.Grant,expected:String,operation:String,queue:JSONObject):Submission {
         require(NativeCallUiPolicy.validConnection(operation))
+        require(!ProjectStageLifecycleCancellation.retired(queue,operation)) {"This submission was cancelled before dispatch. Review the current stage before making a new choice."}
         val value=requireNotNull(slot(data));val previous=value.optJSONObject("submission");val all=rows(queue.optJSONArray("rows"))
         if(previous!=null) {
             require(previous.getString("key")==operation && previous.getString("sourceToken")==expected && previous.getString("fingerprint")==EditorRecovery.fingerprint(value.getJSONObject("values")))
@@ -196,13 +199,14 @@ internal object ProjectStageLifecycleDrafts {
     data class Transition(val data:JSONObject,val queue:JSONObject,val row:JSONObject,val claimed:Boolean=false,val acknowledged:Boolean=false)
     fun claim(data:JSONObject,queue:JSONObject,operation:String,claim:String,grant:ProjectStageLifecycleSources.Grant):Transition {
         require(NativeCallUiPolicy.validConnection(claim))
+        require(!ProjectStageLifecycleCancellation.retired(queue,operation))
         val next=copy(data);val saved=copy(queue);val row=rows(saved.optJSONArray("rows")).single {it.optString("key")==operation}
         require(ready(row));val value=original(next,row);require(value.getJSONObject("submission").getString("phase")=="pending")
         val target=ProjectStageLifecycleCommands.target(row.getJSONObject("input"));val evidence=evidence(data,queue,target,operation)
         val held=!grant.writable || grant.target!=target || value.getJSONObject("values").getString("action") !in grant.actions || evidence.pending || evidence.acknowledgedVersion>target.version
         val phase=if(held)"review" else "sending"
         row.put("state",phase)
-        if(held)row.put("error","The stage context or an earlier project save needs review. Original stage choices remain saved.") else row.put("claim",claim)
+        if(held)row.put("error",UNSENT_REVIEW_MESSAGE) else row.put("claim",claim)
         if(!held) {
             row.getJSONObject("projectStageLifecycle").put("receiptVersion",1)
             value.getJSONObject("submission").put("receiptVersion",1)

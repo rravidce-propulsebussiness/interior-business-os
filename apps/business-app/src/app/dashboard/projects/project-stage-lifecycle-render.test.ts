@@ -238,6 +238,33 @@ describe('Retained stage lifecycle controls', () => {
     expect(props.controls.restart).not.toHaveBeenCalled();
   });
 
+  it('keeps controls disabled while a save awaits its exact acknowledgment', () => {
+    const props = panelProps();
+    props.entry.busy = true;
+    const html = render(props);
+    expect(html).toMatch(/<select[^>]*disabled=""/);
+    expect(html).toMatch(/disabled=""[^>]*>Queue saved stage command/);
+    expect(props.controls.choose).not.toHaveBeenCalled();
+    expect(props.controls.submit).not.toHaveBeenCalled();
+  });
+
+  it('labels a retained cancellation independently of server acknowledgment', () => {
+    const props = panelProps();
+    props.entry.historyLoaded = true;
+    props.entry.copies = [
+      {
+        id: 'cancelled-copy',
+        target: props.selection.target,
+        status: 'cancelled',
+        values: { action: 'pause' },
+      },
+    ];
+    const html = render(props);
+    expect(html).toContain('Cancelled before dispatch');
+    expect(html).not.toContain('Server acknowledged');
+    expect(props.controls.restart).not.toHaveBeenCalled();
+  });
+
   it('keeps earlier actions and states inspectable without submission controls', () => {
     const props = panelProps();
     props.entry.historyLoaded = true;

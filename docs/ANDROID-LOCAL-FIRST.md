@@ -64,6 +64,14 @@ passed native compilation, JVM, lint and unsigned packaging gates. The prior
 `d610822` APK job passed after retrying an HTTP 429 dependency-download failure.
 These artifacts remain development evidence, not production-signed releases.
 
+At `4207beb8243960167620adb17af5e93fc8b934c7`, packaged browser and emulator
+checks passed. Foundation passed 3,191 tests and identified one stale source
+assertion that still required unconditional QC-photo deletion. The assertion
+now requires the explicit uncommitted/rejected guard and rejects unconditional
+cleanup. All 42 focused milestone, QC and evidence-retention tests passed locally
+after the correction. The repair and cancellation changes below still require
+cumulative CI; the earlier run is not recorded as a complete pass.
+
 ### Further workflow and recovery fixes
 
 The next continuation retains the same React/Kotlin architecture and canonical
@@ -157,6 +165,33 @@ explicit blank restart and preservation of a neighboring planning tail. Local
 Chromium and isolated PostgreSQL tooling are now available for these checks;
 Android application/SQLite cases and the cumulative release build still require
 their exact-commit CI gates and physical-device acceptance.
+
+### Explicit cancellation before stage dispatch
+
+Phone saves can inspect an original retained stage command even when its stage
+has been removed or its write grant has changed. A separate native channel
+requires current project read access, the original owner/menu/generation and an
+exact source/queue relationship. Cancellation is offered only when both retained
+records prove the command was never claimed or dispatched. Sending, attempted,
+malformed or uncertain commands remain held for their original server receipt.
+
+The explicit cancellation atomically archives the full original source and queue
+bytes, records a terminal cancellation and removes only the matching active slot
+and queue row. It neither contacts the server nor changes stage status. A lost
+reply retries the same cancellation UUID and proof token; a verified archive can
+answer that retry without cancelling newer work. Later stage acknowledgments do
+not invalidate the earlier archive. An encrypted locator inventory keeps these
+copies discoverable in Phone saves after restart, including deleted stages, and
+every history read rechecks current project access.
+
+Local verification passed 119 focused TypeScript checks, full Business App
+typechecking, targeted lint and formatting, eleven pure native cancellation
+checks and the packaged Phone saves scenario online and offline. The packaged
+scenario covers an attempted-command refusal, a removed-stage unsent command,
+lost cancellation acknowledgment, exact retry and history access after restart.
+The two Android storage/bridge regressions compile locally and still require
+their cumulative Android CI execution. These checks do not establish a signed
+customer upgrade or physical-device recovery.
 
 ### Committed QC evidence and download destinations
 

@@ -640,7 +640,9 @@ export function ProjectStageLifecyclePanel({
               <p>
                 {copy.status === 'done'
                   ? 'Server acknowledged'
-                  : 'Unsent saved copy'}{' '}
+                  : copy.status === 'cancelled'
+                    ? 'Cancelled before dispatch'
+                    : 'Unsent saved copy'}{' '}
                 · Version {copy.target.version}
               </p>
               <p>

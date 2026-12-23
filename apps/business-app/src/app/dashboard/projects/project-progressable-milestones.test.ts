@@ -116,12 +116,18 @@ describe('progressable quotation-linked milestones', () => {
     );
   });
 
-  it('a handed-over project reads as complete, and refused QC drops its new photo', () => {
+  it('a handed-over project reads as complete, and only definitely uncommitted QC drops its new photo', () => {
     expectSource(timeline).toContain(
       "const handedOver = d.site?.stage === 'handover';",
     );
     expectSource(timeline).toContain("? 'Project handed over'");
     expectSource(onsiteQcAction).toContain(
+      'if (uploadedPhoto && (!commandAttempted || commandRejected)) await discardProjectSiteMedia(projectId, uploadedPhoto);',
+    );
+    expectSource(onsiteQcAction).toContain(
+      'commandRejected = evidenceStatementWasRejected(error);',
+    );
+    expectSource(onsiteQcAction).not.toContain(
       'if (uploadedPhoto) await discardProjectSiteMedia(projectId, uploadedPhoto);',
     );
   });

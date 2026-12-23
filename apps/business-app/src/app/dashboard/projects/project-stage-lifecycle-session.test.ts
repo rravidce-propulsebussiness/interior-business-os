@@ -176,6 +176,31 @@ describe('Dedicated native stage lifecycle session', () => {
     expect(channel.current.target.status).toBe('in_progress');
   });
 
+  it('persists the last A to B to A choice even while earlier saves await acknowledgment', async () => {
+    const channel = bridge();
+    const session = await openProjectStageLifecycleSession(
+      projectId,
+      target(),
+      channel,
+    );
+    await session.save({ action: 'pause' });
+    const b = session.save({ action: 'submit_for_qc' });
+    const a = session.save({ action: 'pause' });
+    await Promise.all([b, a]);
+    expect(
+      channel.exchange.mock.calls
+        .filter(([request]) => request.action === 'save')
+        .map(([request]) => request.values),
+    ).toEqual([
+      { action: 'pause' },
+      { action: 'submit_for_qc' },
+      { action: 'pause' },
+    ]);
+    expect(session.view.values).toEqual({ action: 'pause' });
+    expect(channel.current.values).toEqual({ action: 'pause' });
+    expect(channel.exchange.mock.calls.at(-1)?.[0].token).toBe('token-2');
+  });
+
   it('makes repeated queue clicks one native submission and keeps pending immutable', async () => {
     const channel = bridge();
     const session = await openProjectStageLifecycleSession(
@@ -329,6 +354,31 @@ describe('Dedicated native stage lifecycle session', () => {
         ([request]) => request.action === 'submit',
       ),
     ).toBe(false);
+  });
+
+  it('reads cancelled original commands as terminal history without adopting a new draft token', async () => {
+    const channel = bridge();
+    channel.history.push({
+      id: 'cancelled-original',
+      target: target(),
+      values: { action: 'pause' },
+      status: 'cancelled',
+    });
+    const session = await openProjectStageLifecycleSession(
+      projectId,
+      target(),
+      channel,
+    );
+    expect((await session.history()).items[0]).toMatchObject({
+      id: 'cancelled-original',
+      status: 'cancelled',
+      values: { action: 'pause' },
+    });
+    expect(session.view.status).toBe('draft');
+    expect(session.view.token).toBe('token-0');
+    expect(
+      channel.exchange.mock.calls.map(([request]) => request.action),
+    ).toEqual(['read', 'history']);
   });
 
   it.each(['start', 'startFresh'] as const)(
