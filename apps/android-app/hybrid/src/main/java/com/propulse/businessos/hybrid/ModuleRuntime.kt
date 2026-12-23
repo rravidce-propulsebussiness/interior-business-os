@@ -350,6 +350,7 @@ internal object ModuleRuntime {
                 val next = response.getString("version")
                 require(hash.matches(next) && response.getString("mobileScope")==owner)
                 val lease = OfflineGrant.duration(name,response.optLong("offlineSeconds",-1))
+                val shorter=OfflineGrant.shortened(prior.optLong("verified"),prior.optLong("leaseMs",OfflineGrant.DAY),now,lease)
                 val accessKey=when {
                     ProjectWorkspaces.id(name)!=null -> "projectAccess"
                     LeadWorkspaces.id(name)!=null -> "leadAccess"
@@ -357,13 +358,16 @@ internal object ModuleRuntime {
                     OperationWorkspaces.id(name)!=null -> "operationAccess"
                     else -> ""
                 }
-                val accessChanged=accessKey.isNotEmpty() && prior.optJSONObject(accessKey)!=null &&
+                val accessChanged=shorter || (name=="reports" && version.isNotEmpty() && version!=next) || accessKey.isNotEmpty() && prior.optJSONObject(accessKey)!=null &&
                     prior.optJSONObject(accessKey).toString()!=response.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access")?.toString()
                 if(version==next) {
                     if(current()) {
                         LocalWork.renew(c,key,prior,now,lease)
                         val confirmed=LocalWork.header(c,key)
-                        if(confirmed.optString("version")==next && confirmed.optLong("verified")>=now)acknowledged()
+                        if(confirmed.optString("version")==next && confirmed.optLong("verified")>=now) {
+                            if(shorter)OfflineGrant.invalidated?.invoke(name)
+                            acknowledged()
+                        }
                     }
                     return
                 }

@@ -282,6 +282,10 @@ async function load(
                   'cutlist',
                   'quotations',
                   'leads',
+                  'packages',
+                  'rates',
+                  'ratecard',
+                  'marketplace',
                 ].includes(name)
                   ? 604800
                   : 86400,
@@ -389,7 +393,8 @@ async function load(
         const { loadRates } =
           await import('../../../dashboard/pricing/construction/workspace-data');
         const data = await loadRates();
-        if (data.org !== organizationId) return deny(403);
+        if (data.org !== organizationId || data.userId !== userId)
+          return deny(403);
         return await serialize({ rates: data.rates, canManagePrice: false });
       }
       case 'ratecard': {

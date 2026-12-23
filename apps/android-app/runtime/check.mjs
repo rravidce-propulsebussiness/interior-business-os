@@ -26,6 +26,15 @@ try {
     assert.equal(remaining({ verified, expires }, verified), 604800000);
     assert.equal(remaining({ verified, expires: expires + 1 }, verified), 0);
     assert.equal(remaining({ verified, expires }, expires), 0);
+    const day = 86400000;
+    for (const age of [day, 2 * day, 7 * day - 1]) {
+      assert.equal(
+        remaining({ verified, expires }, verified + age),
+        7 * day - age,
+      );
+      assert.equal(remaining({ verified }, verified + age), 0);
+    }
+    assert.equal(remaining({ verified, expires }, verified - 1), 0);
     const options = {
       verified,
       expires,

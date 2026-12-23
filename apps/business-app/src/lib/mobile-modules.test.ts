@@ -7,6 +7,7 @@ import { DomainError } from '@business-os/shared';
 import { GET, POST } from '../app/api/mobile/modules/route';
 const mock = vi.hoisted(() => ({
   nav: vi.fn(),
+  reference: vi.fn(),
   lead: vi.fn(),
   auth: vi.fn(),
   access: vi.fn(),
@@ -76,6 +77,18 @@ vi.mock('../app/dashboard/finance/workspace-data', () => ({
 vi.mock('../app/dashboard/reports/workspace-data', () => ({
   loadReportOverview: vi.fn(),
 }));
+vi.mock('../app/dashboard/marketplace/workspace-data', () => ({
+  loadMarketplace: mock.reference,
+}));
+vi.mock('../app/dashboard/quotations/packages/workspace-data', () => ({
+  loadPackageLibrary: mock.reference,
+}));
+vi.mock('../app/dashboard/pricing/construction/workspace-data', () => ({
+  loadRates: mock.reference,
+}));
+vi.mock('../app/dashboard/execution/boq/pricing/workspace-data', () => ({
+  loadRateCard: mock.reference,
+}));
 function request(
   name: string,
   owner = 'user:org',
@@ -104,6 +117,75 @@ describe('APK module data', () => {
       s: { secret: 'internal' },
     });
   });
+  it.each([
+    ['rates', '/dashboard/pricing/construction', 'canManagePrice'],
+    ['ratecard', '/dashboard/execution/boq/pricing', 'canEdit'],
+    ['marketplace', '/dashboard/marketplace', 'canOrder'],
+    ['packages', '/dashboard/quotations/packages', 'canManage'],
+  ] as const)(
+    'bounds read-only offline access to %s',
+    async (name, href, action) => {
+      mock.nav.mockReturnValue([{ href }]);
+      const row = {
+        userId: 'user',
+        org: 'org',
+        organizationId: 'org',
+        rates: [],
+        [action]: true,
+        props: { [action]: true },
+      };
+      mock.reference.mockResolvedValue(row);
+      const post = (version = '') => {
+        const body = JSON.stringify(
+          version ? { probe: true } : { versions: [] },
+        );
+        return POST(
+          new Request(
+            'https://local.test/api/mobile/modules?module=' +
+              name +
+              '&version=' +
+              version,
+            {
+              method: 'POST',
+              body,
+              headers: {
+                origin: 'https://local.test',
+                'X-Workspace-Scope': 'user:org',
+                'Content-Length': String(body.length),
+              },
+            },
+          ),
+        );
+      };
+      const initial = await (await post()).json();
+      expect(initial.offlineSeconds).toBe(604800);
+      expect(initial.options.props[action]).toBe(false);
+      const renewal = await (await post(initial.version)).json();
+      expect(renewal).toMatchObject({
+        version: initial.version,
+        offlineSeconds: 604800,
+      });
+      expect(renewal.options).toBeUndefined();
+      expect(
+        (await (await request(name)).json()).offlineSeconds,
+      ).toBeUndefined();
+      mock.reference.mockResolvedValue({ ...row, userId: 'other' });
+      expect((await post(initial.version)).status).toBe(403);
+      mock.reference.mockResolvedValue({
+        ...row,
+        org: 'other',
+        organizationId: 'other',
+      });
+      expect((await post(initial.version)).status).toBe(403);
+      mock.reference.mockResolvedValue(row);
+      mock.fresh.mockResolvedValueOnce({
+        userId: 'user',
+        organizationId: 'org',
+        roles: [{ id: 'changed' }],
+      });
+      expect((await post(initial.version)).status).toBe(403);
+    },
+  );
   it('does not run loaders for a foreign company, foreign origin or revoked route', async () => {
     expect((await request('leads', 'user:other')).status).toBe(403);
     expect(

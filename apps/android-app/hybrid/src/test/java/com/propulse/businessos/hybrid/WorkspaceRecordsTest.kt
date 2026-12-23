@@ -85,6 +85,21 @@ class WorkspaceRecordsTest {
             assertFalse(OfflineGrant.valid(issue,seven,issue+elapsed))
         for (name in listOf("whatsapp","settings","finance","expenses","reports","other"))
             assertEquals(day,OfflineGrant.duration(name,604800))
+        for(name in listOf("packages","rates","ratecard","marketplace")){
+            val lease=OfflineGrant.duration(name,Long.MAX_VALUE)
+            assertEquals(7*day,lease)
+            for(elapsed in listOf(day,2*day,7*day-1))assertTrue(OfflineGrant.valid(issue,lease,issue+elapsed))
+            assertFalse(OfflineGrant.valid(issue,lease,issue+7*day))
+            assertEquals(day,OfflineGrant.duration(name,-1))
+            assertEquals(3600000L,OfflineGrant.duration(name,3600))
+            assertEquals(0L,OfflineGrant.duration(name,0))
+        }
+        for(name in listOf("orders","marketplace/orders","rates:other","payments","gst","shared"))
+            assertEquals(day,OfflineGrant.duration(name,604800))
+        assertTrue(OfflineGrant.shortened(issue,seven,issue+day,day))
+        assertTrue(OfflineGrant.shortened(issue,seven,issue+day,0))
+        assertFalse(OfflineGrant.shortened(issue,seven,issue+6*day,day))
+        assertFalse(OfflineGrant.shortened(issue,day,issue+day,seven))
         assertEquals(day,OfflineGrant.duration("projects",-1))
         assertEquals(0L,OfflineGrant.duration("dashboard",0))
     }
