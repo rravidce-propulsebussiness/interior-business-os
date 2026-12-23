@@ -3,6 +3,8 @@ import { POST } from '../app/api/mobile/sync/route';
 
 const state = vi.hoisted(() => ({
   permitted: vi.fn(),
+  read: vi.fn(),
+  commit: vi.fn(),
   lead: vi.fn(),
   site: vi.fn(),
   project: vi.fn(),
@@ -11,6 +13,25 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('@business-os/auth', () => ({ canAccess: state.permitted }));
 vi.mock('@business-os/auth/server', () => ({
+  serverServices: async () => ({
+    client: {
+      from: (table: string) => {
+        const filters: Record<string, string> = {};
+        return {
+          select() {
+            return this;
+          },
+          eq(key: string, value: string) {
+            filters[key] = value;
+            return this;
+          },
+          maybeSingle() {
+            return state.read(table, filters);
+          },
+        };
+      },
+    },
+  }),
   activeOrganization: async () => ({
     organizationId: 'org',
     userId: 'user',
@@ -28,7 +49,9 @@ vi.mock('@/lib/whatsapp-cloud', () => ({
   privateHeaders: { 'Cache-Control': 'no-store' },
   validSameOrigin: () => true,
 }));
-vi.mock('@business-os/database/quotations', () => ({}));
+vi.mock('@business-os/database/quotations', () => ({
+  createQuotationRepository: () => ({ commit: state.commit }),
+}));
 vi.mock('../app/dashboard/crm/leads/quick-add-action', () => ({
   createQuickLead: state.lead,
 }));
@@ -218,3 +241,54 @@ it.each(['visit', 'followup'])(
     expect((await send(cmd, payload)).status).toBe(422);
   },
 );
+
+it('clones only the exact issued revision of the authorized quotation', async () => {
+  const quotationId = '11111111-1111-4111-8111-111111111111';
+  const payload = { quotationId, version: 7 };
+  const run = (input: object = payload) =>
+    send('cmd_clone_quote', input, { section: 'Quotations' });
+  const row = { id, quotation_id: quotationId, version: 7, status: 'issued' };
+  const current = { data: { current_revision_id: id } };
+  for (const denied of ['quotation.create', 'quotation.view']) {
+    state.permitted.mockImplementation(
+      (_, { permission }) => permission !== denied,
+    );
+    expect((await run()).status).toBe(403);
+  }
+  state.permitted.mockReturnValue(true);
+  expect((await run({ ...payload, action: 'issue' })).status).toBe(422);
+  expect(state.read).not.toHaveBeenCalled();
+  for (const change of [
+    { version: 8 },
+    { status: 'draft' },
+    { status: 'cancelled' },
+  ]) {
+    state.read.mockResolvedValueOnce({ data: { ...row, ...change } });
+    expect((await run()).status).toBe(409);
+  }
+  state.read.mockResolvedValueOnce({ data: { ...row, quotation_id: id } });
+  expect((await run()).status).toBe(403);
+  state.read
+    .mockResolvedValueOnce({ data: row })
+    .mockResolvedValueOnce({ data: { current_revision_id: quotationId } });
+  expect((await run()).status).toBe(409);
+  expect(state.commit).not.toHaveBeenCalled();
+  state.read
+    .mockResolvedValueOnce({ data: row })
+    .mockResolvedValueOnce(current);
+  state.commit.mockResolvedValue('22222222-2222-4222-8222-222222222222');
+  expect((await run()).status).toBe(200);
+  expect(state.read).toHaveBeenCalledWith('quotation_revisions', {
+    id,
+    organization_id: 'org',
+  });
+  expect(state.read).toHaveBeenCalledWith('quotations', {
+    id: quotationId,
+    organization_id: 'org',
+  });
+  expect(state.commit).toHaveBeenCalledExactlyOnceWith('org', {
+    action: 'clone',
+    revision_id: id,
+    version: 7,
+  });
+});

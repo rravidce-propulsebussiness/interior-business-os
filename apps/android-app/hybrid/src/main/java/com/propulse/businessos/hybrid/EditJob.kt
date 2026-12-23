@@ -94,7 +94,7 @@ internal object Edits {
                 }catch(_:Exception){
                     if(once)uncertain else { retry=true;continue }
                 }
-                if(problem==null && kind=="cmd_quote") {
+                if(problem==null && kind in setOf("cmd_quote","cmd_clone_quote")) {
                     val menu=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).getString("menu",null)
                     if(!menu.isNullOrBlank())ModuleRuntime.quotationChanged(c,scope,menu,body.getString("id"))
                 }

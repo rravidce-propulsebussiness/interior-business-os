@@ -38,6 +38,17 @@ export function mobileCommands(context: Context, labels: Set<string>) {
     })
   )
     allowed.cmd_quote = 'Quotations';
+  if (
+    labels.has('Quotations') &&
+    ['quotation.view', 'quotation.create'].every((permission) =>
+      canAccess(context, {
+        organizationId: context.organizationId,
+        permission,
+        moduleKey: 'quotation',
+      }),
+    )
+  )
+    allowed.cmd_clone_quote = 'Quotations';
   const site = ['Projects', 'Project Management', 'My Sites'].find((label) =>
     labels.has(label),
   );

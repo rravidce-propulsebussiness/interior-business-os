@@ -16,7 +16,7 @@ export function QuotationStudioView({
   query = {},
   localPreviewOnly = false,
 }: {
-  data: QuotationStudioData;
+  data: QuotationStudioData & { phoneRevisionState?: 'pending' | 'review' };
   query?: QuotationStudioQuery;
   localPreviewOnly?: boolean;
 }) {
@@ -131,6 +131,10 @@ export function QuotationStudioView({
           ['issued', 'superseded'].includes(data.revisionStatus) &&
           data.permissions.create ? (
             <CreateRevisionControl
+              phoneQuotationId={localPreviewOnly ? data.quotationId : undefined}
+              phoneState={
+                localPreviewOnly ? data.phoneRevisionState : undefined
+              }
               revisionId={data.revisionId}
               version={data.revisionVersion}
             />

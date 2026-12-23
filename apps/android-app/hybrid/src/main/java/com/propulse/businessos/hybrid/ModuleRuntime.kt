@@ -817,6 +817,12 @@ internal object ModuleRuntime {
             val studio=QuotationWorkspaces.select(options.getJSONObject("props"),uri)?:return null
             if(studio.optString("organizationId")!=ChatFiles.scope(c).substringAfter(':') ||
                 !QuotationWorkspaces.member(c,base,ChatFiles.scope(c),studio.getString("revisionId"),studio.getString("quotationId")))return null
+            if(studio.optString("revisionStatus")=="issued" && studio.getJSONObject("permissions").opt("create")==true) {
+                val owner=ChatFiles.scope(c)
+                val id=studio.getString("revisionId")
+                val pending=Edits.read(c).optJSONObject("$owner:cmd_clone_quote:$id")
+                if(pending!=null)studio.put("phoneRevisionState",if(pending.has("error"))"review" else "pending")
+            }
             options.put("props",studio)
         }
         if(OperationWorkspaces.id(name)!=null) {

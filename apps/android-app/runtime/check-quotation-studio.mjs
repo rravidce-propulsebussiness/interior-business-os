@@ -341,6 +341,9 @@ export async function checkQuotationStudio({ context, offline, dir, shell }) {
     })
     .waitFor();
   await navigate(page, url(savedIssuedId));
+  await page.evaluate(() => {
+    delete window.businessPhoneEdit;
+  });
   await active
     .getByText(
       'This shared version is protected. Create a new revision before modifying quotation prices.',
@@ -360,6 +363,44 @@ export async function checkQuotationStudio({ context, offline, dir, shell }) {
     .getByRole('alert')
     .getByText('Open the connected workspace for this action.', { exact: true })
     .waitFor();
+  assert.equal(commands.length, 0);
+  await page.evaluate(() => {
+    window.revisionRequests = [];
+    window.businessPhoneEdit = async (change) => {
+      window.revisionRequests.push(change);
+      return { queued: true };
+    };
+  });
+  const revise = active.getByRole('button', {
+    name: 'Edit Quote (New Revision)',
+    exact: true,
+  });
+  await revise.click();
+  await active
+    .getByText(
+      'Revision requested on this phone. After sync, open the new draft from Quotations.',
+      { exact: true },
+    )
+    .waitFor();
+  assert.equal(await revise.isDisabled(), true);
+  const source = entries[url(savedIssuedId)].props;
+  const requests = await page.evaluate(() => window.revisionRequests);
+  assert.deepEqual(requests, [
+    {
+      kind: 'cmd_clone_quote',
+      record: savedIssuedId,
+      version: 0,
+      patch: {
+        payload: JSON.stringify({
+          quotationId: source.quotationId,
+          version: source.revisionVersion,
+        }),
+      },
+    },
+  ]);
+  await page.evaluate(() => {
+    window.businessPhoneEdit = (change) => window.savedStudioCommand(change);
+  });
   await checkQuotationAuthoring({
     open,
     navigate,

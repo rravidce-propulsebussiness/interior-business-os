@@ -138,6 +138,7 @@ export function queueOperation(action: string, input: unknown) {
 }
 
 type Command =
+  | 'clone_quote'
   | 'quote'
   | 'report_add'
   | 'check_add'

@@ -89,6 +89,56 @@ export async function POST(request: Request) {
       const labels = new Set(menu.map((item) => item.label));
       if (version !== 0 || mobileCommands(context, labels)[kind] !== section)
         return reply(403);
+      if (kind === 'cmd_clone_quote') {
+        if (!fields.payload || Object.keys(fields).length !== 1)
+          return reply(400);
+        const source = z
+          .object({
+            version: z.number().int().positive(),
+            quotationId: z.uuid(),
+          })
+          .strict()
+          .safeParse(JSON.parse(fields.payload));
+        if (!source.success) return reply(422);
+        const { client } = await serverServices();
+        const revision = await client
+          .from('quotation_revisions')
+          .select('id,status,version,quotation_id')
+          .eq('organization_id', org)
+          .eq('id', id)
+          .maybeSingle();
+        if (revision.error) return failure(revision.error.code);
+        if (
+          !revision.data ||
+          revision.data.quotation_id !== source.data.quotationId
+        )
+          return reply(403);
+        if (
+          revision.data.version !== source.data.version ||
+          revision.data.status !== 'issued'
+        )
+          return reply(409);
+        const root = await client
+          .from('quotations')
+          .select('current_revision_id')
+          .eq('organization_id', org)
+          .eq('id', source.data.quotationId)
+          .maybeSingle();
+        if (root.error) return failure(root.error.code);
+        if (root.data?.current_revision_id !== id) return reply(409);
+        const command = quotationCommandSchema.parse({
+          action: 'clone',
+          revision_id: id,
+          version: source.data.version,
+        });
+        const created = await createQuotationRepository(client).commit(
+          org,
+          command,
+        );
+        return reply(
+          created !== id && z.uuid().safeParse(created).success ? 200 : 409,
+        );
+      }
       if (kind === 'cmd_quote') {
         if (!fields.payload || Object.keys(fields).length !== 1)
           return reply(400);

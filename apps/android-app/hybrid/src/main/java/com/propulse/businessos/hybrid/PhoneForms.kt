@@ -67,13 +67,24 @@ internal object PhoneForms {
         }
     }
 
+    internal fun validRevision(id:String,input:JSONObject,studio:JSONObject):Boolean {
+        val rights=studio.optJSONObject("permissions")?:return false
+        return input.keys().asSequence().toSet()==setOf("quotationId","version") &&
+            uuid.matches(id) && studio.optString("revisionId")==id &&
+            uuid.matches(input.optString("quotationId")) && input.optString("quotationId")==studio.optString("quotationId") &&
+            input.opt("version") is Int && input.optInt("version")>0 &&
+            input.optInt("version")==studio.optInt("revisionVersion") &&
+            studio.optString("revisionStatus")=="issued" && !studio.has("phoneRevisionState") &&
+            rights.opt("view")==true && rights.opt("create")==true
+    }
+
     private fun command(snapshot:JSONObject,path:String,kind:String,id:String,fields:JSONObject):JSONObject {
         val section=snapshot.getJSONObject("offlineCommands").getString(kind)
         fun under(root:String)=path==root||path.startsWith("$root/")
         val operation=kind.startsWith("cmd_op_") && path=="/dashboard/operations/command/"+kind.removePrefix("cmd_op_")
         require(
             (kind in projects && section in setOf("Projects","My Sites") && under("/dashboard/projects")) ||
-            (kind=="cmd_quote" && section=="Quotations" && path=="/dashboard/quotations/$id/studio") ||
+            (kind in setOf("cmd_quote","cmd_clone_quote") && section=="Quotations" && path=="/dashboard/quotations/$id/studio") ||
             (kind in crm && section=="Leads" && under("/dashboard/crm/leads")) ||
             ((kind in site || operation) && section in setOf("Projects","My Sites","Project Management") &&
                 listOf("operations","projects","project-management","site-projects").any { under("/dashboard/$it") })
@@ -144,10 +155,18 @@ internal object PhoneForms {
             val patch=request.getJSONObject("patch")
             val version=request.getInt("version")
             val all=Edits.read(c)
+            fun revisionAllowed():Boolean {
+                if(!ModuleRuntime.enabled(c))return false
+                val base="editor:$scope:$menu:quotation-options"
+                val options=ModuleRuntime.read(c,page,base)?:return false
+                return options.optString("module")==QuotationWorkspaces.PREFIX+id &&
+                    options.optLong("expires")>System.currentTimeMillis() &&
+                    validRevision(id,JSONObject(patch.getString("payload")),options.getJSONObject("props"))
+            }
             var projectGrant=false
             var leadGrant=false
             var quotationVersion:Long?=null
-            val edit=if(kind in crm || kind in site || kind in projects || kind=="cmd_quote" || kind.startsWith("cmd_op_")){
+            val edit=if(kind in crm || kind in site || kind in projects || kind in setOf("cmd_quote","cmd_clone_quote") || kind.startsWith("cmd_op_")){
                 require(version==0)
                 val next=command(snapshot,path,kind,id,patch)
                 if(kind in results){
@@ -200,6 +219,7 @@ internal object PhoneForms {
             if(leadGrant)require(LeadEdit.read(c,scope,menu,id,version)!=null)
             quotationVersion?.let { require(QuotationEdits.allowed(c,scope,menu,id,it,false)) }
             if(all.has(scope+":"+Edits.key(edit)))return reply.put("reason","pending")
+            if(kind=="cmd_clone_quote")require(revisionAllowed())
             Edits.change(c,scope,edit)
             reply.put("queued",true)
         }.getOrElse { reply }
