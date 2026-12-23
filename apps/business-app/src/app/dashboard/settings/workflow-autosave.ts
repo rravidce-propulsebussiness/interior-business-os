@@ -15,6 +15,7 @@ export function createWorkflowAutosave<T>({
   onStatus,
   onCommitted,
   delayMs = 700,
+  localPreparation = false,
 }: {
   initial: Record<string, T>;
   validate: (rows: T) => string | null;
@@ -25,6 +26,8 @@ export function createWorkflowAutosave<T>({
   onStatus: (industry: string, status: AutosaveStatus) => void;
   onCommitted: (industry: string, rows: T) => void;
   delayMs?: number;
+  /** Persist unfinished local edits without debounce or cloud validation. */
+  localPreparation?: boolean;
 }) {
   const drafts = new Map<string, T>(Object.entries(initial));
   const confirmed = new Map<string, T>(Object.entries(initial));
@@ -56,6 +59,13 @@ export function createWorkflowAutosave<T>({
     onStatus(industry, status);
   };
 
+  const retainedStatus = (rows: T): AutosaveStatus => {
+    const issue = validate(rows);
+    return issue
+      ? { phase: 'error', message: 'Saved on phone. ' + issue }
+      : { phase: 'saved', message: 'Saved on phone' };
+  };
+
   const cancel = (industry: string) => {
     const timer = timers.get(industry);
     if (timer !== undefined) clearTimeout(timer);
@@ -80,26 +90,37 @@ export function createWorkflowAutosave<T>({
     versions.set(industry, (versions.get(industry) ?? 0) + 1);
     cancel(industry);
     if (!changed(industry) && !inflight.has(industry)) {
-      onStatus(industry, { phase: 'saved' });
+      onStatus(
+        industry,
+        localPreparation ? retainedStatus(rows) : { phase: 'saved' },
+      );
       return;
     }
     onStatus(industry, { phase: 'pending' });
-    if (!inflight.has(industry)) schedule(industry, delay);
+    if (!inflight.has(industry)) {
+      if (localPreparation) void flush(industry);
+      else schedule(industry, delay);
+    }
   };
 
   const flush = async (industry: string): Promise<void> => {
     cancel(industry);
-    if (disposed || inflight.has(industry) || !changed(industry)) return;
+    if (
+      (disposed && !localPreparation) ||
+      inflight.has(industry) ||
+      !changed(industry)
+    )
+      return;
     const rows = drafts.get(industry);
     if (rows === undefined) return;
     const issue = validate(rows);
-    if (issue) {
+    if (issue && !localPreparation) {
       onStatus(industry, { phase: 'error', message: issue });
       return;
     }
     const revision = versions.get(industry) ?? 0;
     inflight.add(industry);
-    onStatus(industry, { phase: 'saving' });
+    report(industry, { phase: 'saving' });
     const failed = (message: string) => {
       unconfirmed.set(industry, revision);
       report(
@@ -119,12 +140,14 @@ export function createWorkflowAutosave<T>({
           drafts.set(industry, saved);
           report(
             industry,
-            {
-              phase: 'saved',
-              ...(result.message === 'Saved on phone'
-                ? { message: result.message }
-                : {}),
-            },
+            localPreparation
+              ? retainedStatus(saved)
+              : {
+                  phase: 'saved',
+                  ...(result.message === 'Saved on phone'
+                    ? { message: result.message }
+                    : {}),
+                },
             saved,
           );
         } else {
@@ -139,7 +162,10 @@ export function createWorkflowAutosave<T>({
       inflight.delete(industry);
       // Never send concurrent writes to the same industry.
       const newer = versions.get(industry) !== revision;
-      if (!disposed && newer && changed(industry)) schedule(industry, 0);
+      if (newer && changed(industry)) {
+        if (localPreparation) void flush(industry);
+        else if (!disposed) schedule(industry, 0);
+      }
     }
   };
 
@@ -160,8 +186,10 @@ export function createWorkflowAutosave<T>({
         changed(industry) &&
         !inflight.has(industry) &&
         unconfirmed.get(industry) !== versions.get(industry)
-      )
-        schedule(industry, delayMs);
+      ) {
+        if (localPreparation) void flush(industry);
+        else schedule(industry, delayMs);
+      }
     }
   };
 
@@ -170,12 +198,16 @@ export function createWorkflowAutosave<T>({
     change,
     flush,
     restore: (industry: string, rows: T) => {
-      if (versions.has(industry) || inflight.has(industry) || validate(rows))
+      if (
+        versions.has(industry) ||
+        inflight.has(industry) ||
+        (!localPreparation && validate(rows))
+      )
         return;
       confirmed.set(industry, rows);
       drafts.set(industry, rows);
       onCommitted(industry, rows);
-      onStatus(industry, { phase: 'saved', message: 'Saved on phone' });
+      onStatus(industry, retainedStatus(rows));
     },
     getDraft: (industry: string) => drafts.get(industry),
     hasPending: () =>

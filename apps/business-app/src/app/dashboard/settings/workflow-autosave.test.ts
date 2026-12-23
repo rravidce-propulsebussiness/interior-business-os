@@ -5,7 +5,7 @@ describe('workflow autosave', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  const setup = () => {
+  const setup = (localPreparation = false) => {
     const statuses: string[] = [];
     const commits: { key: string; value: number }[] = [];
     const persist = vi.fn(
@@ -20,6 +20,7 @@ describe('workflow autosave', () => {
     );
     const controller = createWorkflowAutosave({
       initial: { construction: { value: 0 }, interior: { value: 0 } },
+      localPreparation,
       validate: (rows) => (rows.value < 0 ? 'Invalid value' : null),
       persist,
       onStatus: (key, state) => statuses.push(key + ':' + state.phase),
@@ -263,6 +264,49 @@ describe('workflow autosave', () => {
     await controller.flush('construction');
     expect(persist).toHaveBeenLastCalledWith('construction', { value: 0 });
     expect(controller.hasPending()).toBe(false);
+    controller.dispose();
+  });
+
+  it('retains invalid intermediate values locally without a debounce', async () => {
+    const { controller, persist, statuses } = setup(true);
+    controller.change('construction', { value: -1 });
+    expect(persist).toHaveBeenCalledExactlyOnceWith('construction', {
+      value: -1,
+    });
+    controller.dispose();
+    await vi.runAllTimersAsync();
+    expect(controller.hasPending()).toBe(false);
+    controller.activate();
+    expect(statuses.at(-1)).toBe('construction:error');
+    expect(controller.getDraft('construction')).toEqual({ value: -1 });
+    controller.dispose();
+  });
+
+  it('finishes the latest local write after its screen becomes hidden', async () => {
+    const { controller, persist, commits } = setup(true);
+    const pending = deferredSave();
+    persist.mockReturnValueOnce(pending.promise);
+    controller.change('construction', { value: 1 });
+    controller.change('construction', { value: 2 });
+    controller.dispose();
+    pending.resolve({ ok: true, rows: { value: 1 } });
+    await vi.runAllTimersAsync();
+    expect(persist).toHaveBeenCalledTimes(2);
+    expect(persist).toHaveBeenLastCalledWith('construction', { value: 2 });
+    expect(commits).toEqual([]);
+    expect(controller.hasPending()).toBe(false);
+    controller.activate();
+    expect(commits).toEqual([{ key: 'construction', value: 2 }]);
+    controller.dispose();
+  });
+
+  it('restores a structurally valid unfinished local draft without a write', () => {
+    const { controller, persist, statuses } = setup(true);
+    controller.restore('construction', { value: -2 });
+    expect(controller.getDraft('construction')).toEqual({ value: -2 });
+    expect(statuses.at(-1)).toBe('construction:error');
+    expect(controller.hasPending()).toBe(false);
+    expect(persist).not.toHaveBeenCalled();
     controller.dispose();
   });
 });

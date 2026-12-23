@@ -17,6 +17,7 @@ import {
 } from '@business-os/core/company-construction-defaults';
 import { phoneOffline, hasPhone, access, phoneRows } from '../phone-editor';
 import { saveConstructionPaymentDefaults } from './payment-default-actions';
+import { workflowPreparationRows } from './workflow-preparation';
 import {
   scheduledStageItemDays,
   stageWithUpdatedItems,
@@ -45,7 +46,7 @@ export const industryKeyFromName = (name: string) => {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
-  if (!slug) return '';
+  if (!slug || ['constructor', 'prototype'].includes(slug)) return '';
   return (/^[a-z]/.test(slug) ? slug : `industry-${slug}`)
     .slice(0, 60)
     .replace(/-$/, '');
@@ -366,6 +367,7 @@ export function ConstructionPaymentDefaults({
   const [autosave] = useState(() =>
     createWorkflowAutosave<CompanyConstructionStage[]>({
       initial,
+      localPreparation: bundledPreparation,
       validate: (rows) => {
         const parsed = companyConstructionStages.safeParse(rows);
         if (parsed.success) return null;
@@ -385,6 +387,12 @@ export function ConstructionPaymentDefaults({
         form.set('industryKey', industry);
         form.set('rows', JSON.stringify(rows));
         if (bundledPreparation || (hasPhone() && phoneOffline())) {
+          if (
+            bundledPreparation &&
+            (!workflowPreparationRows.safeParse(rows).success ||
+              JSON.stringify(rows).length > 300000)
+          )
+            throw Error('This phone draft exceeds the supported storage limits.');
           await access((list) => {
             const item = list.find(
               (r) =>
@@ -443,7 +451,10 @@ export function ConstructionPaymentDefaults({
               typeof r.input.industry === 'string' &&
               (r.input.localPreparation === true) === bundledPreparation
             ) {
-              const stages = companyConstructionStages.safeParse(r.input.rows);
+              const schema = bundledPreparation
+                ? workflowPreparationRows
+                : companyConstructionStages;
+              const stages = schema.safeParse(r.input.rows);
               if (stages.success) {
                 const key = r.input.industry;
                 autosave.restore(key, stages.data);
@@ -480,13 +491,14 @@ export function ConstructionPaymentDefaults({
     updater: (rows: CompanyConstructionStage[]) => CompanyConstructionStage[],
     immediate = false,
   ) => {
+    if (!canEdit) return;
     const latest = autosave.getDraft(industryKey) ?? defaultStages(industryKey);
     const next = updater(latest);
     autosave.change(industryKey, next, immediate ? 0 : 700);
     setWorkflows((current) => ({ ...current, [industryKey]: next }));
     setClientError('');
   };
-  const switchIndustry = (key: string) => {
+  const switchIndustry = (key: string, create = false) => {
     if (key === industryKey) return;
     // Flush the previous industry immediately; preserve its draft while the
     // request is in flight, instead of resetting it to an older saved value.
@@ -494,7 +506,7 @@ export function ConstructionPaymentDefaults({
     let next = autosave.getDraft(key);
     if (!next) {
       next = defaultStages(key);
-      autosave.change(key, next, 0);
+      if (canEdit && create) autosave.change(key, next, 0);
       setWorkflows((current) => ({ ...current, [key]: next! }));
     }
     setIndustryKey(key);
@@ -624,10 +636,13 @@ export function ConstructionPaymentDefaults({
                   const name = newIndustryName.trim();
                   const key = industryKeyFromName(name);
                   if (!name || !key) return;
-                  if (!knownIndustries.some((item) => item.key === key))
+                  const create = !knownIndustries.some(
+                    (item) => item.key === key,
+                  );
+                  if (create)
                     setKnownIndustries((all) => [...all, { key, name }]);
                   setNewIndustryName('');
-                  switchIndustry(key);
+                  switchIndustry(key, create);
                 }}
               >
                 <Icon name="plus" size={14} />
@@ -649,7 +664,9 @@ export function ConstructionPaymentDefaults({
                 : status.phase === 'saved'
                   ? status.message || 'Saved'
                   : status.phase === 'error'
-                    ? 'Save failed'
+                    ? status.message?.startsWith('Saved on phone.')
+                      ? 'Saved on phone · review'
+                      : 'Save failed'
                     : 'Unsaved'}
             </span>
           )}
