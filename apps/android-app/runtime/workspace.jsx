@@ -52,6 +52,8 @@ import { savedReportFilters } from '@dash/reports/report-filters';
 import { DocumentEditor } from '@dash/billing/document-editor';
 import { PremiumSalesInvoice } from '@dash/billing/premium-sales-invoice';
 import { hasPhone } from '@dash/phone-editor';
+import { SnapshotView } from '@dash/reports/snapshot-view';
+import { snapshotCsv } from '@dash/reports/snapshot-csv';
 import { ReportOverview } from '@dash/reports/overview';
 import { WhatsAppHub } from '@dash/whatsapp/hub';
 import './base.css';
@@ -465,6 +467,66 @@ function Screen({
       return <FinanceOverview {...p} {...register} />;
     }
     case 'reports': {
+      if (path.startsWith('/dashboard/reports/snapshots/')) {
+        const id = path.split('/').pop();
+        const item = p.saved.find((entry) => entry.id === id);
+        const snapshot = item?.snapshot;
+        if (
+          !p.canExport ||
+          !snapshot ||
+          !p.allowedKinds.includes(item.kind) ||
+          snapshot.id !== id ||
+          snapshot.kind !== item.kind ||
+          snapshot.created_at !== item.createdAt
+        )
+          return (
+            <main className="bos-page">
+              <p role="status">
+                This report is unavailable on this phone. Reconnect to check
+                access and download the full report.
+              </p>
+              <Link href="/dashboard/reports">Back to reports</Link>
+            </main>
+          );
+        const exportReport = (format) => {
+          if (active !== url || location.href !== url || !guardActive()) return;
+          if (format === 'print')
+            window.BusinessSyncSettings.postMessage('print');
+          else
+            window.BusinessReportExport.postMessage(
+              JSON.stringify({
+                id,
+                version: pages.get(url).version,
+                csv: snapshotCsv(snapshot.data.rows),
+              }),
+            );
+        };
+        return (
+          <SnapshotView
+            snapshot={snapshot}
+            localActions={
+              <>
+                <button
+                  type="button"
+                  className="bos-btn bos-btn-secondary"
+                  disabled={!window.BusinessSyncSettings}
+                  onClick={() => exportReport('print')}
+                >
+                  Print or save PDF
+                </button>
+                <button
+                  type="button"
+                  className="bos-btn bos-btn-primary"
+                  disabled={!window.BusinessReportExport}
+                  onClick={() => exportReport('csv')}
+                >
+                  Download CSV
+                </button>
+              </>
+            }
+          />
+        );
+      }
       const params = new URL(url).searchParams;
       const filtered = savedReportFilters(p, Object.fromEntries(params));
       if (!filtered)
@@ -474,7 +536,7 @@ function Screen({
             <Link href="/dashboard/reports">Return to reports</Link>
           </p>
         );
-      return <ReportOverview {...p} {...filtered} canExport={false} />;
+      return <ReportOverview {...p} {...filtered} canExport={false} bundled />;
     }
     case 'whatsapp':
       return (

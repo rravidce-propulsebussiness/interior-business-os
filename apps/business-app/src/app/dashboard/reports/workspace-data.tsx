@@ -227,6 +227,7 @@ export async function loadReportOverview({
     'Company member';
 
   return {
+    scope: user.id + ':' + orgId,
     companyName: org.name,
     accountEmail,
     accountLabel,

@@ -59,6 +59,25 @@ internal class CutlistExport(private val activity:ComponentActivity,private val 
         }
     }
 
+    fun report(raw:String) {
+        val page=current() ?: return
+        if(pending!=null || ModuleRuntime.module(page.uri,true)!="reports")return
+        runCatching {
+            require(raw.length<=4_100_000)
+            val message=org.json.JSONObject(raw)
+            val id=message.getString("id")
+            val csv=message.getString("csv")
+            val version=message.getString("version")
+            require(page.uri.encodedPath=="/dashboard/reports/snapshots/$id" && NativeCallUiPolicy.validConnection(id))
+            require(validReport(csv,version))
+            pending=Export(page,csv,version)
+            picker.launch("Business-OS-report-$id.csv")
+        }.onFailure {
+            pending=null
+            notice("Could not export this report. Check the document picker and report size.")
+        }
+    }
+
     private fun save(request:Export,uri:Uri) {
         val app=activity.applicationContext
         scope.launch {
@@ -69,6 +88,11 @@ internal class CutlistExport(private val activity:ComponentActivity,private val 
                 }
                 require(access!=null && request.page==current())
                 if(request.version!=null)require(access.getString("version")==request.version)
+                if(access.optString("module")=="reports"){
+                    val id=requireNotNull(request.page.uri.lastPathSegment)
+                    val registered=ModuleRuntime.reportEntry(access.getJSONObject("props"),id)
+                    require(registered?.optJSONObject("snapshot")!=null)
+                }
                 val expiry=access.getLong("expires")
                 withContext(Dispatchers.IO) {
                     val bytes=request.csv.toByteArray(Charsets.UTF_8)
@@ -85,6 +109,9 @@ internal class CutlistExport(private val activity:ComponentActivity,private val 
     private fun notice(message:String)=Toast.makeText(activity,message,Toast.LENGTH_LONG).show()
 
     companion object {
+        fun validReport(csv:String,version:String)=version.matches(Regex("[0-9a-f]{64}")) &&
+            csv.length in 1..2_000_000 && '\u0000' !in csv &&
+            (csv=="\uFEFF" || csv.startsWith("\uFEFF\"") && csv.endsWith('"') && "\r\n" in csv)
         fun validGst(csv:String,format:String,version:String):Boolean {
             val field=when(format){
                 "summary" -> "Our Business"

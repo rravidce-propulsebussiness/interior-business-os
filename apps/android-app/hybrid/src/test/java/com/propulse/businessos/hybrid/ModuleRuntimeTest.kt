@@ -77,6 +77,26 @@ class ModuleRuntimeTest {
                 "sales_invoice&order=$id","sales_invoice#bill-no","purchase_bill#local-$id"))
             assertNull(route(root+suffix))
     }
+    @Test fun savedReportRequiresCurrentExportAndReportAccess() {
+        val id="11111111-1111-4111-8111-111111111111"
+        val path="/reports/snapshots/$id"
+        assertEquals("reports",route(path))
+        for (bad in listOf("/reports/snapshots/bad","$path?projectId=$id","$path#other","$path/download?format=csv"))
+            assertNull(route(bad))
+        val body=JSONObject().put("id",id).put("kind","crm").put("created_at","today")
+            .put("data",JSONObject().put("rows",JSONArray()))
+        val item=JSONObject().put("id",id).put("kind","crm").put("createdAt","today").put("snapshot",body)
+        val props=JSONObject().put("saved",JSONArray().put(item)).put("allowedKinds",JSONArray().put("crm"))
+        assertNull(ModuleRuntime.reportEntry(props,id))
+        props.put("canExport",true)
+        assertSame(item,ModuleRuntime.reportEntry(props,id))
+        body.put("id","other")
+        assertNull(ModuleRuntime.reportEntry(props,id))
+        item.remove("snapshot")
+        assertSame(item,ModuleRuntime.reportEntry(props,id))
+        props.put("allowedKinds",JSONArray().put("sales"))
+        assertNull(ModuleRuntime.reportEntry(props,id))
+    }
     @Test fun exactLocalRoutes() {
         assertEquals("marketplace",route("/marketplace"))
         assertEquals("marketplace",route("/marketplace?q=birch&industry=11111111-1111-4111-8111-111111111111"))

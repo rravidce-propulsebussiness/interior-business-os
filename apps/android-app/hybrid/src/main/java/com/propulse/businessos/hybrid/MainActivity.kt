@@ -84,7 +84,7 @@ class MainActivity : ComponentActivity() {
         else web.url?.let { url ->
             val uri=Uri.parse(url)
             val lease=moduleLease
-            if(trusted(uri) && ModuleRuntime.module(uri,true) in setOf("cutlist","gst") &&
+            if(trusted(uri) && ModuleRuntime.module(uri,true) in setOf("cutlist","gst","reports") &&
                 lease!=null && lease==QuotationRuntime.key(this)) CutlistExport.Page(uri,lease,editorDocumentEpoch)
             else null
         }
@@ -255,6 +255,9 @@ class MainActivity : ComponentActivity() {
             }
             if(ModuleRuntime.enabled(this)) WebViewCompat.addWebMessageListener(web,"BusinessCutlist",setOf(origin.toString())) { _,message,source,main,_ ->
                 if(main && trusted(source))cutlistExport.request(message.data.orEmpty())
+            }
+            if(ModuleRuntime.enabled(this)) WebViewCompat.addWebMessageListener(web,"BusinessReportExport",setOf(origin.toString())) { _,message,source,main,_ ->
+                if(main && trusted(source))cutlistExport.report(message.data.orEmpty())
             }
             if(ModuleRuntime.enabled(this)) WebViewCompat.addWebMessageListener(web,"BusinessGstExport",setOf(origin.toString())) { _,message,source,main,_ ->
                 if(main && trusted(source))cutlistExport.gst(message.data.orEmpty())

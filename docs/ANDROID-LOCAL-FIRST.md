@@ -420,3 +420,11 @@ The isolated validation instrumentation now writes one 192 KiB editor attachment
 [Android 34 emulator job](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51150084552/job/157967987995) at 134d918 passed both instrumentation tests at all three installs. Codes 38 and 39 each verified 196,673 bytes and the saved bill revision. First-window reads of 40 encrypted rows from a 1,000-message history took 154 ms and 142 ms respectively. These are emulator storage readings, excluding conversation rendering and handset startup.
 
 The separate Chromium job timed out waiting for the first quotation selector. Two independent clock reads could produce a synthetic lease one millisecond over the seven-day maximum. The fixture now uses a single issue time, asserts rejection of that overlong grant and checks exclusive expiry. Runtime expiry rules and browser timeouts are unchanged.
+
+## Recent report snapshots
+
+The bundled Reports view can open saved snapshots from the last successful authorized sync. The server checks the active user and company, export permission, allowed report kinds and snapshot access. The first five history entries are eligible for local detail, limited to 256 KiB per snapshot and 768 KiB total before encryption. Unavailable bodies leave the history listing intact. The existing Reports authorization lifetime still applies.
+
+Android shares the website snapshot view and CSV formatter. The system file picker exports CSV and the Android print dialog can save a PDF. Generating new reports, fetching older or oversized snapshots and obtaining the server PDF still require connectivity. Print output depends on the Android print service.
+
+Five focused Vitest tests passed locally. Physical-device file picker, print layout and offline recovery checks remain outstanding.

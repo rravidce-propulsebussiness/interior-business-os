@@ -586,7 +586,26 @@ async function load(
       }
       case 'reports': {
         const data = await loadReportOverview(requestData);
-        return data.props ? await serialize(data.props) : deny(403);
+        if (!data.props || data.scope !== mobileScope) return deny(403);
+        if (!data.props.canExport || !has('report.export'))
+          return await serialize({
+            ...data.props,
+            canExport: false,
+            saved: [],
+          });
+        await authorization.requirePermission(organizationId, 'report.export');
+        const { createReportingRepository } =
+          await import('@business-os/database/reporting');
+        const { savedReportBodies } =
+          await import('../../../dashboard/reports/saved-reports');
+        const reporting = createReportingRepository(client, organizationId);
+        const saved = await savedReportBodies(
+          data.props.saved,
+          data.props.allowedKinds,
+          data.props.canExport,
+          (id) => reporting.snapshot(id),
+        );
+        return await serialize({ ...data.props, saved });
       }
       case 'settings':
         return has('organization.view')

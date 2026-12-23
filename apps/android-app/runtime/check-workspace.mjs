@@ -465,6 +465,33 @@ for (const [path, kind] of [
   });
   data[base + '/billing/new?kind=' + kind] = entry;
 }
+const reportTime = '2026-12-22T00:00:00Z';
+const reportId = '10000000-0000-4000-8000-000000000021';
+const missingId = '10000000-0000-4000-8000-000000000022';
+const reportData = data[base + '/reports'];
+Object.assign(reportData.props, {
+  canExport: true,
+  allowedKinds: ['crm'],
+  saved: [
+    {
+      id: reportId,
+      kind: 'crm',
+      createdAt: reportTime,
+      snapshot: {
+        id: reportId,
+        kind: 'crm',
+        created_at: reportTime,
+        data: {
+          basis: 'Saved synthetic leads',
+          rows: [{ name: 'Test client', status: 'open' }],
+        },
+      },
+    },
+    { id: missingId, kind: 'crm', createdAt: reportTime },
+  ],
+});
+for (const id of [reportId, missingId])
+  data[base + '/reports/snapshots/' + id] = reportData;
 const boq = data[base + '/execution/boq'];
 const projectId = '10000000-0000-4000-8000-000000000011';
 const otherProject = '10000000-0000-4000-8000-000000000012';
@@ -738,6 +765,51 @@ try {
         await page.waitForURL(base + '/reports?period=custom');
         await page.goBack();
         await page.waitForURL(base + '/reports');
+        await page.evaluate(() => {
+          window.reportActions = [];
+          window.BusinessReportExport = {
+            postMessage: (message) =>
+              window.reportActions.push(JSON.parse(message)),
+          };
+          window.BusinessSyncSettings = {
+            postMessage: (message) => {
+              if (message === 'print') window.reportActions.push(message);
+            },
+          };
+        });
+        for (const id of [reportId, missingId]) {
+          const path = '/dashboard/reports/snapshots/' + id;
+          await page
+            .locator('.rp-recent a[href="' + path + '"]:visible')
+            .first()
+            .click();
+          await page.waitForURL(base + '/reports/snapshots/' + id);
+          const sheet = page.locator('.bos-page:visible');
+          if (id === reportId) {
+            await sheet.getByText('Test client', { exact: true }).waitFor();
+            await sheet.getByRole('button', { name: 'Download CSV' }).click();
+            await sheet
+              .getByRole('button', { name: 'Print or save PDF' })
+              .click();
+            assert.deepEqual(await page.evaluate(() => window.reportActions), [
+              {
+                id,
+                version: 'f'.repeat(64),
+                csv: '\uFEFF"name","status"\r\n"Test client","open"',
+              },
+              'print',
+            ]);
+          } else {
+            await sheet.getByText(/unavailable on this phone/).waitFor();
+            assert.equal(await sheet.getByRole('button').count(), 0);
+          }
+          await page.goBack();
+          await page.waitForURL(base + '/reports');
+        }
+        await page.evaluate(() => {
+          delete window.BusinessReportExport;
+          delete window.BusinessSyncSettings;
+        });
       }
       if (name === 'payments')
         await page.getByText('Test receipt', { exact: true }).waitFor();

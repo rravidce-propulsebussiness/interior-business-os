@@ -239,7 +239,11 @@ export function ReportOverview({
   hasProjects,
   documents,
   saveReport,
-}: Model & { saveReport?: (form: FormData) => Promise<void> }) {
+  bundled = false,
+}: Model & {
+  bundled?: boolean;
+  saveReport?: (form: FormData) => Promise<void>;
+}) {
   return (
     <main
       id="main-content"
@@ -535,24 +539,34 @@ export function ReportOverview({
                           })}
                         </td>
                         <td className="rp-downloads">
-                          <a
-                            href={
-                              '/dashboard/reports/snapshots/' +
-                              item.id +
-                              '/download?format=pdf'
-                            }
-                          >
-                            PDF
-                          </a>
-                          <a
-                            href={
-                              '/dashboard/reports/snapshots/' +
-                              item.id +
-                              '/download?format=csv'
-                            }
-                          >
-                            CSV
-                          </a>
+                          {bundled ? (
+                            <Link
+                              href={'/dashboard/reports/snapshots/' + item.id}
+                            >
+                              Open saved report
+                            </Link>
+                          ) : (
+                            <>
+                              <a
+                                href={
+                                  '/dashboard/reports/snapshots/' +
+                                  item.id +
+                                  '/download?format=pdf'
+                                }
+                              >
+                                PDF
+                              </a>
+                              <a
+                                href={
+                                  '/dashboard/reports/snapshots/' +
+                                  item.id +
+                                  '/download?format=csv'
+                                }
+                              >
+                                CSV
+                              </a>
+                            </>
+                          )}
                         </td>
                         <td>
                           <Link

@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CutlistExportTest {
+    @Test fun reportCsvNeedsBoundedQuotedRowsAndVersion() {
+        val version="a".repeat(64)
+        val csv="\uFEFF\"Amount\"\r\n\"510\""
+        assertTrue(CutlistExport.validReport(csv,version))
+        assertTrue(CutlistExport.validReport("\uFEFF",version))
+        assertFalse(CutlistExport.validReport(csv,"invalid"))
+        assertFalse(CutlistExport.validReport("Amount,510",version))
+        assertFalse(CutlistExport.validReport(csv+"\u0000",version))
+        assertFalse(CutlistExport.validReport(csv.repeat(150000),version))
+    }
     @Test fun acceptsQuotedFactoryDataAndRejectsUnrelatedOrOversizedBridgeMessages(){
         val csv="\"Code\",\"Item\",\"Panel\",\"Rotated\"\r\n\"A\",\"Cabinet\",\"డోర్\",\"No\""
         assertTrue(CutlistExport.valid(csv))

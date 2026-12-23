@@ -79,6 +79,10 @@ internal object ModuleRuntime {
             if(search.length>80 || search.any { it.isISOControl() })return null
             return "marketplace"
         }
+        if(path.startsWith("/dashboard/reports/snapshots/")){
+            val id=path.removePrefix("/dashboard/reports/snapshots/")
+            return if(uri.encodedQuery==null && uri.encodedFragment==null && NativeCallUiPolicy.validConnection(id)) "reports" else null
+        }
         if(path=="/dashboard/reports" && uri.encodedQuery!=null) {
             val names=uri.queryParameterNames
             if(names.any { it !in setOf("period","from","to","projectId") || uri.getQueryParameters(it).size!=1 })return null
@@ -661,6 +665,18 @@ internal object ModuleRuntime {
             scope==ChatFiles.scope(c) && base==QuotationRuntime.key(c)
     }
 
+    internal fun reportEntry(props:JSONObject,id:String):JSONObject? {
+        if (!props.optBoolean("canExport") || !NativeCallUiPolicy.validConnection(id)) return null
+        val kinds=props.optJSONArray("allowedKinds") ?: return null
+        val saved=props.optJSONArray("saved") ?: return null
+        val item=(0 until saved.length()).mapNotNull { saved.optJSONObject(it) }.singleOrNull { it.optString("id")==id } ?: return null
+        val kind=item.optString("kind")
+        if (kind.isBlank() || (0 until kinds.length()).none { kinds.optString(it)==kind }) return null
+        val body=item.optJSONObject("snapshot") ?: return item
+        return item.takeIf { body.optString("id")==id && body.optString("kind")==kind &&
+            body.optString("created_at")==item.optString("createdAt") && body.optJSONObject("data")?.optJSONArray("rows")!=null }
+    }
+
     fun read(c:Context,uri:Uri,base:String,cachedVersion:String=""):JSONObject? {
         val name = module(uri,true) ?: return null
         if (!enabled(c) || base!=QuotationRuntime.key(c)) return null
@@ -670,7 +686,8 @@ internal object ModuleRuntime {
         LeadWorkspaces.id(name)?.let {
             if(!LeadWorkspaces.member(c,base,ChatFiles.scope(c),it))return null
         }
-        if(name!="whatsapp" && !(name=="boq" && uri.getQueryParameter("open")!=null) && hash.matches(cachedVersion)){
+        val reportId=if(name=="reports" && uri.encodedPath?.startsWith("/dashboard/reports/snapshots/")==true)uri.lastPathSegment else null
+        if(reportId==null && name!="whatsapp" && !(name=="boq" && uri.getQueryParameter("open")!=null) && hash.matches(cachedVersion)){
             val header=LocalWork.header(c,"$base:module:$name")
             val verified=header.optLong("verified")
             val lease=header.optLong("leaseMs",OfflineGrant.DAY)
@@ -738,6 +755,7 @@ internal object ModuleRuntime {
             if (requested!=null && (0 until lines.length()).none { lines.getJSONObject(it).optString("id")==requested }) return null
             if ((0 until lines.length()).any { !ChatAccess.allowed(c,data.getString("mobileScope"),lines.getJSONObject(it).getString("id")) }) return null
         }
+        if(reportId!=null && reportEntry(options.getJSONObject("props"),reportId)==null)return null
         if (uri.encodedPath=="/dashboard/billing/new") {
             val props=options.getJSONObject("props")
             if (!props.optBoolean("canCreate") || props.optJSONObject("billEditor")==null) return null
