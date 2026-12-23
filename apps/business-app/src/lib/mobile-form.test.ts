@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { queueOnPhone } from './mobile-form';
+import { queueOnPhone, saveOnPhone } from './mobile-form';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -57,4 +57,49 @@ it('does not claim a saved quotation when its native acknowledgement is missing 
   expect(
     await queueOnPhone('quote', { version: 8, conditions: {} }, 'existing'),
   ).toBe('Check pending changes before submitting again.');
+});
+
+const saveLead = () =>
+  saveOnPhone(
+    'leads',
+    { id: 'record', version: 3 },
+    { name: true },
+    { name: 'Test' },
+  );
+
+it('keeps online actions available but blocks offline fallback without storage', async () => {
+  vi.stubGlobal('window', { businessPhoneOffline: () => false });
+  expect(saveLead()).toBeNull();
+  expect(queueOnPhone('request_materials', {})).toBeNull();
+  vi.stubGlobal('window', { businessPhoneOffline: () => true });
+  expect(await saveLead()).toContain('storage unavailable');
+  expect(await queueOnPhone('request_materials', {})).toContain(
+    'storage unavailable',
+  );
+});
+
+it('treats missing, rejected and malformed bridge replies as unconfirmed', async () => {
+  for (const reply of [
+    () => null,
+    () => {
+      throw Error('bridge');
+    },
+    async () => {
+      throw Error('timeout');
+    },
+    async () => ({ queued: 'false' }),
+  ]) {
+    const queue = vi.fn(() => reply());
+    const confirmed = vi.fn();
+    vi.stubGlobal('window', {
+      businessPhoneOffline: () => true,
+      businessPhoneEdit: queue,
+    });
+    expect(await saveLead()).toContain('unconfirmed');
+    expect(
+      await queueOnPhone('request_materials', {}, 'request', confirmed),
+    ).toContain('Check pending');
+    expect(confirmed).not.toHaveBeenCalled();
+    expect(queue).toHaveBeenCalledTimes(2);
+  }
 });

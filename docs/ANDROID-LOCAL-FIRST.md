@@ -2,6 +2,19 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Offline form acknowledgments — 23 December 2026
+
+The shared patch and command helpers now block online fallback when the
+runtime reports offline mode but the bridge is missing. Null, thrown,
+rejected and malformed replies leave the save unconfirmed. A confirmed local
+patch no longer promises automatic synchronization while Sync is off.
+
+A local Node smoke check exercised both helpers for online mode, absent
+storage, four uncertain outcomes and successful queueing. These checks do
+not prove native receipt recovery after process death. See the
+[action matrix](ANDROID-LOCAL-FIRST-COVERAGE.md#action-coverage-at-b6370a00)
+for the separate module gaps.
+
 ## Workflow draft recovery — 23 December 2026
 
 At `deaa585c`, six workflows passed. [Foundation](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51400656895)

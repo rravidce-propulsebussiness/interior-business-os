@@ -79,6 +79,68 @@ presence protects against claiming a local success, but does not implement the
 action. Shared components can also contain links to editors, exports and command
 forms outside the native allow-list.
 
+## Action coverage at b6370a00
+
+This is a conservative inventory of implemented paths, based on the route
+inventory below and the workflow draft changes. **P** means a path exists
+for at least one operation. **G** indicates a known gap or external dependency.
+**–** means no separate evidence or no applicable operation. No cell certifies
+device behavior or release readiness.
+
+Create and Edit include local preparation. Recover means a retained draft,
+queue or download can be reopened in at least one flow. Permissions covers
+a scoped read or a write check, without implying full revocation coverage.
+Sync includes partial feeds or queued submissions. Only server receipts can
+establish final issuance, financial posting, delivery or approval.
+
+| Module                                                  | View | Create | Edit | Delete | Search | Filter | Files | Calculate | Permissions | Recover | Sync |
+| ------------------------------------------------------- | ---- | ------ | ---- | ------ | ------ | ------ | ----- | --------- | ----------- | ------- | ---- |
+| Dashboard                                               | P    | –      | –    | –      | –      | –      | –     | –         | –           | –       | –    |
+| Leads                                                   | P    | –      | P    | G      | P      | P      | G     | –         | P           | P       | P    |
+| Customers                                               | P    | G      | G    | G      | –      | P      | –     | –         | P           | –       | –    |
+| Quotations                                              | P    | P      | P    | G      | P      | P      | G     | P         | –           | P       | P    |
+| Construction packages                                   | P    | G      | G    | G      | P      | G      | –     | –         | –           | –       | –    |
+| Construction BOQ                                        | P    | P      | P    | G      | –      | –      | G     | P         | –           | P       | P    |
+| RCC and steel                                           | P    | –      | –    | –      | –      | –      | G     | P         | –           | G       | –    |
+| Construction rates                                      | P    | G      | G    | G      | –      | –      | –     | G         | –           | –       | –    |
+| Interior BOQ                                            | P    | –      | –    | G      | –      | –      | –     | –         | P           | G       | –    |
+| Cutlist                                                 | P    | P      | P    | G      | –      | –      | G     | P         | P           | P       | P    |
+| Board layouts and labels                                | P    | –      | –    | –      | –      | –      | –     | P         | –           | G       | –    |
+| Hardware and materials                                  | P    | G      | G    | G      | –      | –      | G     | P         | G           | –       | –    |
+| Projects                                                | P    | P      | P    | G      | P      | P      | G     | –         | P           | P       | P    |
+| Milestones                                              | P    | –      | P    | G      | –      | –      | –     | –         | P           | P       | P    |
+| Project item schedules                                  | P    | –      | P    | G      | –      | –      | –     | –         | P           | P       | P    |
+| Gate and curing register entries                        | P    | P      | –    | G      | –      | –      | –     | –         | P           | P       | P    |
+| Task site notes                                         | P    | P      | –    | G      | –      | –      | –     | –         | P           | P       | P    |
+| Task progress                                           | P    | –      | P    | G      | –      | –      | –     | –         | P           | P       | P    |
+| Project tasks and handovers                             | P    | G      | G    | G      | –      | –      | –     | –         | P           | –       | –    |
+| Quality checks                                          | P    | P      | P    | G      | –      | –      | P     | –         | P           | P       | P    |
+| Field work, activities and checks                       | P    | P      | P    | G      | –      | –      | P     | –         | P           | P       | P    |
+| Daily progress                                          | P    | P      | P    | G      | –      | –      | –     | –         | P           | P       | P    |
+| Site Execution                                          | P    | G      | G    | G      | –      | –      | G     | –         | P           | G       | –    |
+| Finance                                                 | P    | G      | G    | G      | P      | P      | –     | –         | P           | –       | –    |
+| Invoices                                                | P    | P      | P    | G      | P      | P      | G     | –         | P           | P       | P    |
+| Payments                                                | P    | P      | P    | G      | –      | P      | G     | –         | P           | P       | P    |
+| Expenses                                                | P    | P      | P    | G      | P      | P      | G     | –         | P           | P       | P    |
+| GST                                                     | P    | –      | –    | –      | –      | P      | –     | P         | –           | –       | –    |
+| WhatsApp                                                | P    | P      | P    | G      | P      | –      | G     | –         | P           | P       | P    |
+| Contacts                                                | P    | G      | G    | G      | P      | G      | –     | –         | P           | –       | –    |
+| Documents and media                                     | P    | –      | G    | G      | –      | –      | P     | –         | P           | P       | P    |
+| Reports                                                 | P    | –      | –    | –      | –      | P      | –     | –         | P           | –       | –    |
+| Settings                                                | P    | –      | P    | G      | P      | –      | –     | –         | P           | P       | G    |
+| Marketplace                                             | P    | G      | G    | –      | P      | P      | –     | –         | P           | G       | G    |
+| Project supplier requests                               | P    | P      | –    | G      | –      | –      | –     | –         | P           | P       | P    |
+| Purchases                                               | P    | G      | G    | G      | P      | P      | G     | –         | P           | –       | –    |
+| Salary, Team and Employees                              | P    | P      | P    | G      | –      | –      | –     | –         | P           | P       | P    |
+| Procurement, stock, designs, agreements and site labour | P    | –      | –    | G      | –      | –      | G     | –         | P           | –       | G    |
+| Meta ads, automations and Website Studio                | G    | G      | G    | G      | G      | G      | G     | G         | G           | G       | G    |
+
+The Gate drawer covers append-only entries. Separate curing plans and rounds
+still need pre-submit recovery. Settings includes local payment stage edits.
+A recovered workflow does not change company policy. WhatsApp edits include
+composer drafts, not changes to delivered messages. Supplier requests do not
+authorize outside ordering or settlement.
+
 ## Business workflow inventory
 
 Paths below are relative to `/dashboard`. A local read requires a previously
