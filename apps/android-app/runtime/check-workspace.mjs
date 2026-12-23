@@ -40,6 +40,27 @@ const { DEFAULT_CUTLIST_OPTIONS, CUTLIST_ITEMS, createCutlistPanel } =
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
 });
+const extendedRegisters = [
+  'inventory_lots',
+  'inventory_lot_costs',
+  'inventory_movements',
+  'inventory_counts',
+  'material_issue_request_items',
+  'task_dependencies',
+  'subcontractor_work_order_costs',
+  'work_measurement_costs',
+  'project_execution_events',
+  'execution_plan_revisions',
+];
+const recordId = '11111111-1111-4111-8111-111111111119';
+const registerFixtures = {};
+for (const entity of extendedRegisters) {
+  const row = { id: recordId, title: 'Saved ' + entity, created_at: 'Today' };
+  registerFixtures[entity] = [
+    '/operations/' + entity,
+    { entity, result: { rows: [row], total: 1, page: 1 } },
+  ];
+}
 const fixtures = {
   dashboard: [
     '',
@@ -130,6 +151,7 @@ const fixtures = {
       },
     },
   ],
+  ...registerFixtures,
   project_snags: [
     '/operations/project_snags',
     {
@@ -380,26 +402,6 @@ fixtures.expenses[1].expenseRows = financeRows.map((row) => ({
   status: 'recorded',
 }));
 const base = 'https://local.test/dashboard';
-const extendedRegisters = [
-  'inventory_lots',
-  'inventory_lot_costs',
-  'inventory_movements',
-  'inventory_counts',
-  'material_issue_request_items',
-  'task_dependencies',
-  'subcontractor_work_order_costs',
-  'work_measurement_costs',
-  'project_execution_events',
-  'execution_plan_revisions',
-];
-const recordId = '11111111-1111-4111-8111-111111111119';
-for (const entity of extendedRegisters) {
-  const row = { id: recordId, title: 'Saved ' + entity, created_at: 'Today' };
-  fixtures[entity] = [
-    '/operations/' + entity,
-    { entity, result: { rows: [row], total: 1, page: 1 } },
-  ];
-}
 const navigation = Object.entries(fixtures).map(([label, [path]]) => ({
   label,
   href: '/dashboard' + path,

@@ -590,3 +590,13 @@ edits, approvals and unsynced records still need separate action support.
 
 A local Node check compared all 26 entity names and verified the lot cost and
 snapshot exclusions. Browser and native test cases are included for CI.
+
+## Receipt and register checks – 23 December 2026
+
+Both Android hybrid jobs passed at `4ca83f3`, including synthetic receipt draft
+creation and the emulator rehearsal. Nine isolated receipt loader checks
+covered identity mismatches, missing permissions, active methods, field
+minimization and lookup failure. The ten additional register fixtures at
+`4b7ff07` changed the final Back destination. They now run before Reports
+and BOQ, retaining the original history assertion. These checks do not
+establish physical-device delivery, posting or production upgrade success.

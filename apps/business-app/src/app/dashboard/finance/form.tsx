@@ -158,7 +158,7 @@ export function FinanceForm({
                 await saveDraft(values);
                 setMessage('Draft saved on this phone. No payment posted.');
               } catch {
-                setMessage('Draft not saved. Reopen Payments and check access.');
+                setMessage('Draft not saved. Reopen Payments.');
               }
               return;
             }
