@@ -2,6 +2,28 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Field/feed cumulative CI follow-up — 23 December 2026
+
+At `4caccb076b5bae0c1542aca5bd08749b509e0cb3`, six of seven required
+workflows passed, including Android hybrid, APK build/lint and unsigned
+packaging. Production signing was skipped. [Foundation](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51373863899)
+passed database verification, generated types and builds, then stopped when
+the marketplace delivery suite imported the unrelated server-only inspection
+photo verifier (379 test files passed, one failed to load). The audit and
+recovery steps after the failed check were skipped.
+
+Commit `ab494623a882b1161a8ba9cc7692905631b0e5f8` isolates that dependency
+in the marketplace test and asserts that no supplier request invokes it.
+The production server-only guard and canonical receipt assertions remain
+unchanged. The corrected source requires its own complete CI result.
+
+Git ancestry confirms PR #747 head
+`4f36b072ff9715da557d8afd73411c2f4cad7ded` is already included in this
+branch. Handset notification, permission and call validation remain open.
+The [remaining action inventory](ANDROID-LOCAL-FIRST-BLOCKERS.md), physical
+upgrade/performance checks and production signer gates are not cleared by
+these results. Keep PR #748 draft and both production channels unchanged.
+
 ## Continuation on 23 December 2026
 
 The inspected baseline is `99b568c500d34ea081258e7e0a7150779f82e80e` on
