@@ -2353,9 +2353,12 @@ export async function syncEditors() {
           !list.some(
             (other) =>
               (other.state === 'review' || other.state === 'sending') &&
-              ((row.kind === 'site' &&
-                other.kind === 'site' &&
-                other.input.projectId === row.input.projectId) ||
+              ((row.kind === 'project' &&
+                other.kind === 'project' &&
+                other.input.leadId === row.input.leadId) ||
+                (row.kind === 'site' &&
+                  other.kind === 'site' &&
+                  other.input.projectId === row.input.projectId) ||
                 (row.kind === 'media' &&
                   other.kind === 'media' &&
                   other.input.to === row.input.to &&
@@ -2396,6 +2399,7 @@ export async function syncEditors() {
         ok?: boolean;
         id?: string;
         revisionId?: string;
+        projectId?: string;
         version?: number;
         message?: string;
       } = {};
@@ -2450,13 +2454,19 @@ export async function syncEditors() {
         const current = rows.find((r) => r.key === row.key);
         if (!current || current.state !== 'sending') return;
         const remote =
-          row.kind === 'quote'
-            ? result.revisionId
-            : row.kind === 'boq' || row.kind === 'cutlist'
-              ? result.id
-              : row.kind === 'sft'
-                ? String(row.input.id)
-                : row.key;
+          row.kind === 'project'
+            ? result.ok === true &&
+              typeof result.projectId === 'string' &&
+              gateUuid.test(result.projectId)
+              ? result.projectId
+              : undefined
+            : row.kind === 'quote'
+              ? result.revisionId
+              : row.kind === 'boq' || row.kind === 'cutlist'
+                ? result.id
+                : row.kind === 'sft'
+                  ? String(row.input.id)
+                  : row.key;
         if (!result.ok || !remote) {
           current.state = 'review';
           current.error =
@@ -2474,7 +2484,10 @@ export async function syncEditors() {
         }
         current.state = 'done';
         delete current.file;
-        if (row.kind !== 'record' || row.input.section !== 'attendance')
+        if (
+          row.kind !== 'project' &&
+          (row.kind !== 'record' || row.input.section !== 'attendance')
+        )
           current.input = {
             id: remote,
             version: result.version ?? Number(row.input.version ?? 0) + 1,

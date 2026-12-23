@@ -22,6 +22,11 @@ internal object DocumentSync {
         if(row.optString("kind") in QuotationCommands.kinds)return QuotationDrafts.ready(row)
         if(row.optString("kind")=="operation")return OperationDrafts.ready(row)
         val input=row.optJSONObject("input") ?: return false
+        if(row.optString("kind")=="project")return !row.has("file") &&
+            NativeCallUiPolicy.validConnection(row.optString("key")) &&
+            input.keys().asSequence().toSet()==setOf("leadId","version") &&
+            NativeCallUiPolicy.validConnection(input.optString("leadId")) &&
+            input.opt("version") is Int && input.optInt("version")>0
         if(row.optString("kind")=="record")return !row.has("file") &&
             input.optString("section")=="attendance" && NativeCallUiPolicy.validConnection(input.optString("token")) &&
             input.optString("confirmedToken")==input.optString("token")
@@ -31,8 +36,10 @@ internal object DocumentSync {
         if(row.has("file") && op !in setOf("upload","curing","work","drawing"))return false
         return op in automatic || (op=="work" && input.optJSONObject("values")?.optString("action") in setOf("start","pause","resume","measure"))
     }
-    fun next(rows:JSONArray,excluded:Set<String> = emptySet()):JSONObject? {
+    fun next(rows:JSONArray,excluded:Set<String> = emptySet(),canLink:(JSONObject)->Boolean={true}):JSONObject? {
         val list=(0 until rows.length()).map { rows.getJSONObject(it) }
+        val heldLeads=list.filter { it.optString("kind")=="project" && it.optString("state") in setOf("review","sending") }
+            .map { it.optJSONObject("input")?.optString("leadId") }.toMutableSet()
         val blocked=list.filter { it.optString("kind")=="site" && it.optString("state") in setOf("review","sending") }
             .map { it.optJSONObject("input")?.optString("projectId") }.toMutableSet()
         val revisions=list.filter {it.optString("kind") in QuotationCommands.revisionKinds && it.optString("state") in setOf("review","sending")}
@@ -51,7 +58,10 @@ internal object DocumentSync {
                 val project=row.optJSONObject("input")?.optString("projectId")
                 if(!blocked.add(project))continue
             }
-            if(ready(row))return row
+            if(!ready(row))continue
+            if(row.optString("kind")=="project" &&
+                (!heldLeads.add(row.getJSONObject("input").getString("leadId")) || !canLink(row)))continue
+            return row
         }
         return null
     }
@@ -78,6 +88,7 @@ internal object DocumentSync {
         val kind=row.getString("kind")
         val input=row.getJSONObject("input")
         val remote=when(kind){
+            "project" -> result.optString("projectId").takeIf(NativeCallUiPolicy::validConnection).orEmpty()
             "quote" -> result.optString("revisionId")
             "sft" -> input.optString("id")
             "defaults","crm","site" -> row.optString("key")
@@ -94,7 +105,7 @@ internal object DocumentSync {
         if(kind=="quote" && row.optJSONObject("estimate")!=null){
             row.put("kind","sft").put("state","pending").put("input",
                 JSONObject().put("id",remote).put("version",1).put("input",row.remove("estimate")))
-        }else if(kind=="record" && input.optString("section")=="attendance"){
+        }else if(kind=="project" || kind=="record" && input.optString("section")=="attendance"){
             row.put("state","done")
         }else{
             row.remove("file")
@@ -159,7 +170,15 @@ internal object DocumentSync {
                 var schedule:String?=null
                 var gate:String?=null
                 val claimed=mutate { rows->
-                    val row=next(rows,excluded)?:return@mutate false
+                    val row=next(rows,excluded) { link ->
+                        if(!PhoneSync.enabled(c,owner) || !ModuleRuntime.enabled(c))false else {
+                            val policy=EditorAccess.policy(c,owner,menu)
+                            val source=LeadWorkspaces.PREFIX+link.getJSONObject("input").getString("leadId")
+                            policy.allows(link) && policy.grant(source) &&
+                                LocalWork.header(c,"$key:quotation-options:module:$source")
+                                    .optJSONObject("leadAccess")?.optJSONObject("permissions")?.opt("convert")==true
+                        }
+                    }?:return@mutate false
                     if(visible || !active())return@mutate false
                     if(row.optString("kind") in QuotationCommands.kinds) {
                         quotation=row.getString("key")
@@ -253,7 +272,7 @@ internal object DocumentSync {
                 }
                 if(!claimed)return false
                 val row=checkNotNull(claim)
-                val send=active() && current() && SavedWebsite.connected(c)
+                val send=active() && current() && PhoneSync.enabled(c,owner) && SavedWebsite.connected(c)
                 val result=if(send)runCatching {
                     api.uploadDocument(owner,row.getString("kind"),row.getJSONObject("input"),SiteUpload.from(c,key,row))
                 }.getOrDefault(JSONObject()) else null

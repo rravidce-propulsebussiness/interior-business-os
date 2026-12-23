@@ -4810,3 +4810,54 @@ describe('repeated offline gate entry sessions', () => {
     expect(d.requests.some((request) => request.rows)).toBe(false);
   });
 });
+
+describe('Won lead project link acknowledgments', () => {
+  const leadId = '11111111-1111-4111-8111-111111111111';
+  const projectId = '22222222-2222-4222-8222-222222222222';
+  const queue = (version: number) =>
+    saveWork({
+      key: crypto.randomUUID(),
+      kind: 'project',
+      label: 'Synthetic project',
+      state: 'pending',
+      input: { leadId, version },
+    });
+  it('keeps the returned project ID and the source lead after confirmation', async () => {
+    const d = device();
+    await queue(7);
+    d.post.mockResolvedValueOnce(Response.json({ ok: true, projectId }));
+    d.online();
+    await syncEditors();
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    expect((await phoneRows())[0]).toMatchObject({
+      state: 'done',
+      remote: projectId,
+      input: { leadId, version: 7 },
+    });
+  });
+  it.each([
+    { ok: true },
+    { ok: true, projectId: 'invalid' },
+    { ok: 'true', projectId },
+    { ok: false, projectId },
+  ])(
+    'holds unconfirmed links and dependent changes for review %o',
+    async (response) => {
+      const d = device();
+      await queue(7);
+      await queue(8);
+      d.post.mockResolvedValueOnce(Response.json(response));
+      d.online();
+      await syncEditors();
+      await syncEditors();
+      expect(d.post).toHaveBeenCalledTimes(1);
+      const rows = await phoneRows();
+      expect(rows[0]).toMatchObject({
+        state: 'review',
+        input: { leadId, version: 7 },
+      });
+      expect(rows[1]?.state).toBe('pending');
+    },
+  );
+});
