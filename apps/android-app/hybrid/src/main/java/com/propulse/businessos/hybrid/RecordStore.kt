@@ -118,7 +118,7 @@ internal object RecordStore {
         }
         if(ProjectWorkspaces.id(header.optString("module"))!=null) {
             header.put("projectAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
-            for(field in listOf("dailyReportTarget","dailyReportPolicy","dailyReportProjectTitle","materialTransitionPolicy"))header.put(field,data.optJSONObject("options")?.optJSONObject("props")?.opt(field)?:JSONObject.NULL)
+            for(field in listOf("dailyReportTarget","dailyReportPolicy","dailyReportProjectTitle","materialTransitionPolicy","materialOrderPermissionSource","materialCashPolicy"))header.put(field,data.optJSONObject("options")?.optJSONObject("props")?.opt(field)?:JSONObject.NULL)
             val sourcePath=listOf("options","props","scheduleSources")
             val groups=envelope.optJSONArray("groups")?:JSONArray()
             val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
@@ -139,7 +139,7 @@ internal object RecordStore {
                 require(lifecycleGroup==null || lifecycleGroup.getJSONArray("order").length()==lifecycle.length())
                 ProjectStageLifecycleSources.inventory(lifecycle)
             }.getOrNull()?.let {header.put("lifecycleMembers",it)}
-            for((field,member) in listOf("materialTransitionSources" to "materialTransitionMembers","marketplaceRequestSources" to "marketplaceRequestMembers","marketplaceRequestOffers" to "marketplaceRequestOffers",
+            for((field,member) in listOf("materialOrderPermissionMembers" to "materialOrderPermissionMembers","materialCashSources" to "materialCashMembers","materialTransitionSources" to "materialTransitionMembers","marketplaceRequestSources" to "marketplaceRequestMembers","marketplaceRequestOffers" to "marketplaceRequestOffers",
                 "stageQcSources" to "stageQcMembers","stageQcPhotos" to "stageQcPhotos","stageFieldSources" to "stageFieldMembers","stageFieldPhotos" to "stageFieldPhotos")) {
                 val path=listOf("options","props",field)
                 val indexed=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
@@ -149,6 +149,8 @@ internal object RecordStore {
                 if(rows!=null)runCatching {
                     require(indexed==null || indexed.getJSONArray("order").length()==rows.length())
                     when(field) {
+                        "materialOrderPermissionMembers" -> ProjectProcurementSources.memberInventory(rows)
+                        "materialCashSources" -> ProjectProcurementSources.cashInventory(rows)
                         "materialTransitionSources" -> ProjectMaterialTransitionSources.inventory(rows)
                         "marketplaceRequestSources" -> ProjectMarketplaceRequestSources.inventory(rows)
                         "marketplaceRequestOffers" -> ProjectMarketplaceRequestSources.offerInventory(rows)

@@ -1,12 +1,29 @@
 # Android local-first coverage and release evidence
 
+## Current ordering authority and cash continuation
+
+The dedicated Team/Procurement forms now retain ordering permission and direct
+homeowner supplier-cash preparation, immutable canonical receipts and native
+proven-unsent cancellation. The full canonical database chain, 24 transaction
+and concurrency groups, 54 client cases, 38 new native cases and both bundled
+browser modes passed locally. Exact-source CI, Android storage execution and
+physical/production-signer gates remain required. Full format/lint/TypeScript,
+all three production builds, the complete online/offline packaged suite and
+client-bundle/source-artifact credential checks also passed. The combined unit
+run passed 5,383 tests (31 configured skips), followed by 28 focused upstream
+regressions and the exact Settings route regression. The continuation preserves
+upstream source through `f1e9760`. See the detailed continuation
+in [ANDROID-LOCAL-FIRST.md](ANDROID-LOCAL-FIRST.md).
+
 ## Current Settings/material checkpoint
 
-The current inspected remote parent is `e91364043936a172b533ebdda374e708f99b8123`.
-The earlier `deaa585` parent's six successful required workflows and Foundation hook-lint failure are
-recorded in [ANDROID-LOCAL-FIRST.md](ANDROID-LOCAL-FIRST.md#retained-settings-and-material-checkpoint--23-december-2026).
-The new Settings/material/updater changes have focused local SQL, native and
-packaged-browser evidence but require cumulative CI against their own commit.
+The published Settings/material/updater checkpoint is `024249d`. Its calling,
+broadcast, BOQ and business-build workflows passed. The isolated emulator
+storage/upgrade job also passed, including force-stop and offline restart.
+Foundation stopped on closure-view formatting; APK checks stopped on an outdated
+Settings route assertion (794/795 native JVM cases passed); the packaged browser
+job stopped on quotation revision guidance. The procurement continuation includes
+all three corrections and requires its own complete cumulative CI result.
 No signed production APK, physical-device upgrade or deployment is claimed.
 
 ## Earlier checkpoint evidence
@@ -207,7 +224,8 @@ the inspected implementation, not physical-device validation.
 | Settings                                                | `/settings`; shared retained editors                                                                              | Company, branding, billing defaults, invoice templates, workflow defaults and draft branding retain raw preparation, original image bytes, source versions, exact receipts and dedicated saved/cancelled history. The packaged scenario passes online and offline.                                 | Cumulative CI and physical storage recovery remain required. Organization/team/role administration and other settings/publication actions are separate unfinished workflows.                                               |
 | Marketplace                                             | `/marketplace`; `CatalogView`                                                                                     | Saved catalog, local text and industry filtering                                                                                                                                                                                                                                                   | Ordering and seller-dependent validation require connectivity; local order drafts and full catalog workflows are not established.                                                                                          |
 | Project supplier requests                               | Shared project material controls                                                                                  | Exact quoted supplier/material draft, immutable canonical request receipt, explicit refreshed-term restart and proven never-dispatched cancellation. Frozen typecheck and packaged online/offline checks pass at the supplier checkpoint.                                                          | Supplier acceptance, fulfilment, payment and unrelated stock/procurement actions remain separate. Exact-head cumulative CI and physical recovery remain release gates.                                                     |
-| Project material transitions                            | Shared material decision/delivery controls on `/projects/:id/procurement`                                         | Retained seven-field raw drafts, six exact canonical actions, immutable receipts, independent source/date-policy review, saved-command discovery and proven unsent cancellation; packaged online/offline scenarios pass.                                                                           | Cumulative CI/device checks remain required. Ordering delegation, supplier acceptance, direct cash settlement and unrelated stock mutations remain separate.                                                               |
+| Project material transitions                            | Shared material decision/delivery controls on `/projects/:id/procurement`                                         | Retained seven-field raw drafts, six exact canonical actions, immutable receipts, independent source/date-policy review, saved-command discovery and proven unsent cancellation; packaged online/offline scenarios pass.                                                                           | Cumulative CI/device checks remain required. Ordering delegation and direct cash records use the dedicated continuation below. Supplier acceptance and unrelated stock mutations remain separate.                          |
+| Project ordering authority and direct supplier cash     | Shared Team ordering control and Procurement cash form                                                            | Retained exact raw member/cash inputs, current authority/source/date checks, atomic original receipts, explicit source review/history and proven-unsent cancellation. Local canonical SQL races and bundled online/offline scenarios pass.                                                         | Exact-source CI, Android storage and physical-device gates remain. Cash evidence is distinct from company Finance posting; supplier acceptance and unrelated stock operations remain separate.                             |
 | Purchases                                               | `/marketplace/orders`; `OrdersView`                                                                               | Saved buyer request list, search, status, pagination and detail                                                                                                                                                                                                                                    | Purchase creation, edits, files and downstream stock workflows remain hosted.                                                                                                                                              |
 | Salary, Team and Employees                              | `/projects/:id/team`; `/employees`                                                                                | Employee directory, restricted payroll, explicit attendance queue and project-team view                                                                                                                                                                                                            | Salary calculations/approvals and employee/company-team editors remain hosted; project role assignment/removal still needs local action coverage.                                                                          |
 | Procurement, stock, designs, agreements and site labour | `/projects/:id/procurement`, `/designs`, `/documents`, `/payments`, `/labour`; execution/ERP pages                | Shared per-project materials, designs, agreements, authorized payment summaries and labour views; existing hybrid draft subsets                                                                                                                                                                    | Stock mutations, contract activation, assignment, direct payments and complete draft/action dependencies remain incomplete.                                                                                                |

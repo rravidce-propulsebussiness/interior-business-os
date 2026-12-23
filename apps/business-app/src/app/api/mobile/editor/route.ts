@@ -48,6 +48,8 @@ const envelope = z.object({
     'project-stage-qc-receipt',
     'project-material-transition',
     'project-material-transition-receipt',
+    'project-procurement',
+    'project-procurement-receipt',
     'company-settings',
     'company-settings-receipt',
     'project-stage-field',
@@ -207,6 +209,27 @@ export async function POST(request: Request) {
         input,
         submissionId,
         kind === 'project-material-transition-receipt',
+      ),
+    );
+  }
+  if (
+    kind === 'project-procurement' ||
+    kind === 'project-procurement-receipt'
+  ) {
+    if (
+      !submissionId ||
+      file ||
+      !['material_order_permission', 'material_homeowner_cash'].includes(
+        String(input.operation),
+      )
+    )
+      return reply({ ok: false }, 400);
+    const { deliverProjectProcurement } = await import('./project-procurement');
+    return reply(
+      await deliverProjectProcurement(
+        input,
+        submissionId,
+        kind === 'project-procurement-receipt',
       ),
     );
   }

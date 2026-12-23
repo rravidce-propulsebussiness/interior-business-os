@@ -30,6 +30,7 @@ import { financeCommand } from '../finance/actions';
 import { submitProjectDrawing } from './project-design-actions';
 import { ProjectGateFields, ProjectGateForm } from './project-gate-form';
 import type { ProjectGateAccess } from './project-gate-types';
+import { ProjectProcurementEntry } from './project-procurement-entry';
 import { usesPhoneDraft } from '../phone-draft-mode';
 import { ProjectDailyReportEditor } from './project-daily-report-editor';
 import { ProjectDailyReportFields } from './project-daily-report-fields';
@@ -1109,7 +1110,21 @@ export function MaterialUpdateForm({
   );
 }
 /** Records the direct homeowner-to-supplier cash payment on the existing material request. */
-export function DirectSupplierCashPaymentForm({
+export function DirectSupplierCashPaymentForm(props: {
+  id: string;
+  materialId: string;
+}) {
+  return usesPhoneDraft() ? (
+    <ProjectProcurementEntry
+      operation="material_homeowner_cash"
+      projectId={props.id}
+      recordId={props.materialId}
+    />
+  ) : (
+    <WebsiteDirectSupplierCashPaymentForm {...props} />
+  );
+}
+function WebsiteDirectSupplierCashPaymentForm({
   id,
   materialId,
 }: {
@@ -1119,8 +1134,12 @@ export function DirectSupplierCashPaymentForm({
   const router = useRouter();
   const [state, submit, pending] = useActionState(
     async (_prev: Result, form: FormData) => {
-      const result = await (phoneSite('cash', id, form) ??
-        recordHomeownerDirectSupplierCashPayment(id, form));
+      if (usesPhoneDraft())
+        return {
+          saved: false,
+          message: 'Review the current retained supplier cash form.',
+        };
+      const result = await recordHomeownerDirectSupplierCashPayment(id, form);
       if (result.saved) router.refresh();
       return result;
     },

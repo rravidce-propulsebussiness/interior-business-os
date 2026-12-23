@@ -1,7 +1,8 @@
 'use client';
 import { usesPhoneDraft } from '../phone-draft-mode';
 import { phoneSite } from '../phone-site';
-import { useActionState } from 'react';
+import { useActionState, type ComponentProps } from 'react';
+import { ProjectProcurementEntry } from './project-procurement-entry';
 import { useRouter } from 'next/navigation';
 import {
   saveMaterialOrderPermission,
@@ -11,7 +12,20 @@ import {
 
 type Result = { saved: boolean; message: string };
 const initial: Result = { saved: false, message: '' };
-export function MaterialOrderingAccess({
+export function MaterialOrderingAccess(
+  props: ComponentProps<typeof WebsiteMaterialOrderingAccess>,
+) {
+  return usesPhoneDraft() ? (
+    <ProjectProcurementEntry
+      operation="material_order_permission"
+      projectId={props.projectId}
+      recordId={props.projectId}
+    />
+  ) : (
+    <WebsiteMaterialOrderingAccess {...props} />
+  );
+}
+function WebsiteMaterialOrderingAccess({
   projectId,
   users,
   grants,
@@ -23,8 +37,12 @@ export function MaterialOrderingAccess({
   const router = useRouter();
   const [state, submit, pending] = useActionState(
     async (_p: Result, form: FormData) => {
-      const r = await (phoneSite('material_permission', projectId, form) ??
-        saveMaterialOrderPermission(projectId, form));
+      if (usesPhoneDraft())
+        return {
+          saved: false,
+          message: 'Review the current retained ordering permission form.',
+        };
+      const r = await saveMaterialOrderPermission(projectId, form);
       if (r.saved) router.refresh();
       return r;
     },

@@ -3,6 +3,12 @@ import {
   coherentProjectMaterialTransitionSources,
 } from './project-material-transition-data';
 import 'server-only';
+import { loadProjectMaterialOrderPermissionContext } from './project-material-order-permission-data';
+import {
+  loadProjectMaterialCashContext,
+  coherentProjectMaterialCashSources,
+} from './project-material-cash-data';
+import { coherentProjectMaterialOrderingAuthority } from './project-procurement-context-data';
 import { activeOrganization } from '@business-os/auth/server';
 import { projectWorkspace } from './project-v2-data';
 import { loadProjectClientAccess } from './project-client-access-data';
@@ -60,6 +66,8 @@ export async function loadProjectWorkspace(
     dailyBefore,
     fieldBefore,
     materialBefore,
+    orderingBefore,
+    cashBefore,
   ] = await Promise.all([
     loadProjectScheduleContext(organizationId, projectId),
     loadProjectGateContext(organizationId, projectId),
@@ -69,6 +77,8 @@ export async function loadProjectWorkspace(
     loadProjectDailyReportContext(organizationId, projectId),
     loadProjectStageFieldContext(organizationId, projectId),
     loadProjectMaterialTransitionContext(organizationId, projectId),
+    loadProjectMaterialOrderPermissionContext(organizationId, projectId),
+    loadProjectMaterialCashContext(organizationId, projectId),
   ]);
   const data = await projectWorkspace(projectId, false, {
     readOnly: true,
@@ -80,17 +90,29 @@ export async function loadProjectWorkspace(
     customerId: data.project.customerId,
     organizationId,
   });
-  const [schedule, gate, lifecycle, marketplace, qc, daily, field, material] =
-    await Promise.all([
-      loadProjectScheduleContext(organizationId, projectId),
-      loadProjectGateContext(organizationId, projectId),
-      loadProjectStageLifecycleContext(organizationId, projectId),
-      loadProjectMarketplaceRequestContext(organizationId, projectId),
-      loadProjectStageQcContext(organizationId, projectId),
-      loadProjectDailyReportContext(organizationId, projectId),
-      loadProjectStageFieldContext(organizationId, projectId),
-      loadProjectMaterialTransitionContext(organizationId, projectId),
-    ]);
+  const [
+    schedule,
+    gate,
+    lifecycle,
+    marketplace,
+    qc,
+    daily,
+    field,
+    material,
+    ordering,
+    cash,
+  ] = await Promise.all([
+    loadProjectScheduleContext(organizationId, projectId),
+    loadProjectGateContext(organizationId, projectId),
+    loadProjectStageLifecycleContext(organizationId, projectId),
+    loadProjectMarketplaceRequestContext(organizationId, projectId),
+    loadProjectStageQcContext(organizationId, projectId),
+    loadProjectDailyReportContext(organizationId, projectId),
+    loadProjectStageFieldContext(organizationId, projectId),
+    loadProjectMaterialTransitionContext(organizationId, projectId),
+    loadProjectMaterialOrderPermissionContext(organizationId, projectId),
+    loadProjectMaterialCashContext(organizationId, projectId),
+  ]);
   if (JSON.stringify(before) !== JSON.stringify(schedule))
     throw new Error(
       'Project planning sources changed during the read. Retry the project refresh.',
@@ -129,6 +151,23 @@ export async function loadProjectWorkspace(
     projectId,
     data.site?.materials ?? [],
     material,
+  );
+  if (JSON.stringify(orderingBefore) !== JSON.stringify(ordering))
+    throw Error(
+      'Project ordering authority or eligible members changed during the read. Retry the project refresh.',
+    );
+  if (JSON.stringify(cashBefore) !== JSON.stringify(cash))
+    throw Error(
+      'Direct supplier cash sources, authority or date policy changed during the read. Retry the project refresh.',
+    );
+  const materialOrdering = coherentProjectMaterialOrderingAuthority(
+    data,
+    ordering,
+  );
+  const materialCashSources = coherentProjectMaterialCashSources(
+    projectId,
+    data.site?.materials ?? [],
+    cash,
   );
   const stageFieldSources = coherentProjectStageFieldSources(data, field);
   const stageFieldPhotos = coherentProjectStageFieldPhotos(
@@ -188,6 +227,8 @@ export async function loadProjectWorkspace(
       dailyReport: dailyReport.access,
       stageField: field.access,
       materialTransition: material.access,
+      materialOrderPermission: materialOrdering.access,
+      materialCash: cash.access,
     },
     scheduleSources: schedule.sources,
     lifecycleSources,
@@ -204,6 +245,12 @@ export async function loadProjectWorkspace(
     materialTransitionSources,
     materialTransitionPolicy: material.policy,
     materialTransitionReason: material.reason,
+    materialOrderPermissionSource: materialOrdering.source,
+    materialOrderPermissionMembers: materialOrdering.members,
+    materialOrderPermissionReason: materialOrdering.reason,
+    materialCashSources,
+    materialCashPolicy: cash.policy,
+    materialCashReason: cash.reason,
     stageFieldSources,
     stageFieldPhotos,
     stageFieldReason: field.reason,

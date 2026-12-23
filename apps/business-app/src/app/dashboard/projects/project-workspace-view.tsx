@@ -1,3 +1,6 @@
+import { usesPhoneDraft } from '../phone-draft-mode';
+import { ProjectProcurementProvider } from './project-procurement-context';
+import type { ProjectProcurementProviderProps } from './project-procurement-model';
 import {
   Status,
   Title,
@@ -395,11 +398,12 @@ function MaterialSupplierCashSettlement({
             : ''}
         </p>
       )}
-      {['ordered', 'received'].includes(status) &&
-        !stringValue(m.homeowner_paid_amount) &&
-        d.materialAccess.canOrder && (
-          <DirectSupplierCashPaymentForm id={d.project.id} materialId={m.id} />
-        )}
+      {(usesPhoneDraft() ||
+        (['ordered', 'received'].includes(status) &&
+          !stringValue(m.homeowner_paid_amount) &&
+          d.materialAccess.canOrder)) && (
+        <DirectSupplierCashPaymentForm id={d.project.id} materialId={m.id} />
+      )}
     </>
   );
 }
@@ -1231,7 +1235,7 @@ function Team({ d }: { d: WorkspaceData }) {
             <AssignRole projectId={d.project.id} users={users} />
           </details>
         )}
-        {d.site?.canManage && users.length > 0 && (
+        {(usesPhoneDraft() || (d.site?.canManage && users.length > 0)) && (
           <MaterialOrderingAccess
             projectId={d.project.id}
             users={users}
@@ -1275,6 +1279,14 @@ export function ProjectWorkspaceView({
   marketplaceRequestSources,
   marketplaceRequestOffers,
   marketplaceRequestReason,
+  materialOrderPermissionAccess,
+  materialOrderPermissionSource,
+  materialOrderPermissionMembers,
+  materialOrderPermissionReason,
+  materialCashAccess,
+  materialCashSources,
+  materialCashPolicy,
+  materialCashReason,
   materialTransitionAccess,
   materialTransitionSources,
   materialTransitionPolicy,
@@ -1326,114 +1338,127 @@ export function ProjectWorkspaceView({
   dailyReportPolicy?: ProjectDailyReportPolicy | null | undefined;
   dailyReportReason?: string | null | undefined;
   dailyReportProjectTitle?: string | null | undefined;
-}) {
+} & Omit<ProjectProcurementProviderProps, 'projectId' | 'organizationId'>) {
   const Component = pages[view];
   return (
-    <ProjectMaterialTransitionProvider
+    <ProjectProcurementProvider
       projectId={data.project.id}
       organizationId={data.org}
-      access={materialTransitionAccess}
-      sources={materialTransitionSources}
-      policy={materialTransitionPolicy}
-      reason={materialTransitionReason}
+      materialOrderPermissionAccess={materialOrderPermissionAccess}
+      materialOrderPermissionSource={materialOrderPermissionSource}
+      materialOrderPermissionMembers={materialOrderPermissionMembers}
+      materialOrderPermissionReason={materialOrderPermissionReason}
+      materialCashAccess={materialCashAccess}
+      materialCashSources={materialCashSources}
+      materialCashPolicy={materialCashPolicy}
+      materialCashReason={materialCashReason}
     >
-      <ProjectStageFieldProvider
+      <ProjectMaterialTransitionProvider
         projectId={data.project.id}
         organizationId={data.org}
-        access={stageFieldAccess}
-        sources={stageFieldSources}
-        photos={stageFieldPhotos}
-        reason={stageFieldReason}
+        access={materialTransitionAccess}
+        sources={materialTransitionSources}
+        policy={materialTransitionPolicy}
+        reason={materialTransitionReason}
       >
-        <ProjectDailyReportProvider
+        <ProjectStageFieldProvider
           projectId={data.project.id}
           organizationId={data.org}
-          access={dailyReportAccess}
-          target={dailyReportTarget}
-          policy={dailyReportPolicy}
-          reason={dailyReportReason}
-          projectTitle={dailyReportProjectTitle}
+          access={stageFieldAccess}
+          sources={stageFieldSources}
+          photos={stageFieldPhotos}
+          reason={stageFieldReason}
         >
-          <ProjectStageQcProvider
+          <ProjectDailyReportProvider
             projectId={data.project.id}
             organizationId={data.org}
-            access={stageQcAccess}
-            sources={stageQcSources}
-            photos={stageQcPhotos}
-            reason={stageQcReason}
+            access={dailyReportAccess}
+            target={dailyReportTarget}
+            policy={dailyReportPolicy}
+            reason={dailyReportReason}
+            projectTitle={dailyReportProjectTitle}
           >
-            <ProjectMarketplaceRequestProvider
+            <ProjectStageQcProvider
               projectId={data.project.id}
               organizationId={data.org}
-              access={marketplaceRequestAccess}
-              sources={marketplaceRequestSources}
-              offers={marketplaceRequestOffers}
-              reason={marketplaceRequestReason}
+              access={stageQcAccess}
+              sources={stageQcSources}
+              photos={stageQcPhotos}
+              reason={stageQcReason}
             >
-              <ProjectStageLifecycleProvider
+              <ProjectMarketplaceRequestProvider
                 projectId={data.project.id}
                 organizationId={data.org}
-                access={lifecycleAccess}
-                sources={lifecycleSources}
+                access={marketplaceRequestAccess}
+                sources={marketplaceRequestSources}
+                offers={marketplaceRequestOffers}
+                reason={marketplaceRequestReason}
               >
-                <ProjectScheduleDraftProvider
+                <ProjectStageLifecycleProvider
                   projectId={data.project.id}
                   organizationId={data.org}
-                  access={scheduleAccess}
-                  sources={scheduleSources}
+                  access={lifecycleAccess}
+                  sources={lifecycleSources}
                 >
-                  <main className="pv2-page" id="main-content">
-                    <nav className="pv2-crumb" aria-label="Breadcrumb">
-                      <Link href="/dashboard/projects">Projects</Link>
-                      <span>›</span>
-                      <Link href={cur(data.project.id, 'overview')}>
-                        {data.project.name}
-                      </Link>
-                      <span>›</span>
-                      <strong>
-                        {projectPages.find((x) => x.slug === view)?.title}
-                      </strong>
-                    </nav>
-                    <ProjectHeader
-                      data={data}
-                      active={view}
-                      clientAccess={clientAccess}
+                  <ProjectScheduleDraftProvider
+                    projectId={data.project.id}
+                    organizationId={data.org}
+                    access={scheduleAccess}
+                    sources={scheduleSources}
+                  >
+                    <main className="pv2-page" id="main-content">
+                      <nav className="pv2-crumb" aria-label="Breadcrumb">
+                        <Link href="/dashboard/projects">Projects</Link>
+                        <span>›</span>
+                        <Link href={cur(data.project.id, 'overview')}>
+                          {data.project.name}
+                        </Link>
+                        <span>›</span>
+                        <strong>
+                          {projectPages.find((x) => x.slug === view)?.title}
+                        </strong>
+                      </nav>
+                      <ProjectHeader
+                        data={data}
+                        active={view}
+                        clientAccess={clientAccess}
+                      />
+                      <ProjectWorkspaceAccessNotice
+                        deniedPanels={data.deniedPanels}
+                      />
+                      <section className="pv2-view">
+                        {Component && (
+                          <Component d={data} gateAccess={gateAccess} />
+                        )}
+                      </section>
+                    </main>
+                    <OwnerMobileNav
+                      currentHref="/dashboard/projects"
+                      navigation={navigation
+                        .filter((item) =>
+                          [
+                            'Dashboard',
+                            'Projects',
+                            'My Sites',
+                            'Finance',
+                            'Team',
+                            'Settings',
+                          ].includes(item.label),
+                        )
+                        .filter(
+                          (item) =>
+                            item.label !== 'My Sites' ||
+                            !navigation.some((x) => x.label === 'Projects'),
+                        )
+                        .slice(0, 5)}
                     />
-                    <ProjectWorkspaceAccessNotice
-                      deniedPanels={data.deniedPanels}
-                    />
-                    <section className="pv2-view">
-                      {Component && (
-                        <Component d={data} gateAccess={gateAccess} />
-                      )}
-                    </section>
-                  </main>
-                  <OwnerMobileNav
-                    currentHref="/dashboard/projects"
-                    navigation={navigation
-                      .filter((item) =>
-                        [
-                          'Dashboard',
-                          'Projects',
-                          'My Sites',
-                          'Finance',
-                          'Team',
-                          'Settings',
-                        ].includes(item.label),
-                      )
-                      .filter(
-                        (item) =>
-                          item.label !== 'My Sites' ||
-                          !navigation.some((x) => x.label === 'Projects'),
-                      )
-                      .slice(0, 5)}
-                  />
-                </ProjectScheduleDraftProvider>
-              </ProjectStageLifecycleProvider>
-            </ProjectMarketplaceRequestProvider>
-          </ProjectStageQcProvider>
-        </ProjectDailyReportProvider>
-      </ProjectStageFieldProvider>
-    </ProjectMaterialTransitionProvider>
+                  </ProjectScheduleDraftProvider>
+                </ProjectStageLifecycleProvider>
+              </ProjectMarketplaceRequestProvider>
+            </ProjectStageQcProvider>
+          </ProjectDailyReportProvider>
+        </ProjectStageFieldProvider>
+      </ProjectMaterialTransitionProvider>
+    </ProjectProcurementProvider>
   );
 }

@@ -1567,32 +1567,36 @@ describe('encrypted Android editor queue', () => {
     expect(await phoneRows()).toMatchObject([{ state: 'pending' }]);
   });
 
-  it('submits reviewed bundled drafts only with native connectivity', async () => {
+  it('requires native connectivity and preserves legacy permission drafts for dedicated review', async () => {
     const d = device();
-    const form = new FormData();
-    form.set('user_id', '22222222-2222-4222-8222-222222222222');
-    form.set('allowed', 'false');
-    await phoneSite('material_permission', 'siteA', form);
-    const key = (await phoneRows())[0]!.key;
+    const row: PhoneRow = {
+      key: 'original-permission',
+      kind: 'site',
+      state: 'draft',
+      label: 'Ordering permission',
+      input: {
+        operation: 'material_permission',
+        projectId: 'siteA',
+        values: {
+          user_id: '22222222-2222-4222-8222-222222222222',
+          allowed: 'false',
+        },
+      },
+    };
+    d.seed([row]);
+    const key = row.key;
     for (const connected of [undefined, false]) {
       d.bundled(connected);
       await expect(submitDraft(key)).rejects.toThrow('Turn on Sync');
       expect(await phoneRows()).toMatchObject([{ state: 'draft' }]);
     }
-    d.bundled(true, 0);
-    await expect(submitDraft(key)).rejects.toThrow('dedicated review form');
-    expect(await phoneRows()).toMatchObject([{ state: 'draft' }]);
-    d.bundled(true);
-    const current = (await phoneRows())[0]!;
-    const changed = structuredClone(current);
-    changed.input.values = { material_id: 'material', order_amount: '750.00' };
-    await expect(submitDraft(key)).rejects.toThrow('review before submitting');
-    await expect(submitDraft(key, draftReview(changed))).rejects.toThrow(
-      'review before submitting',
-    );
-    expect(await phoneRows()).toMatchObject([{ state: 'draft' }]);
-    await submitDraft(key, draftReview(current));
-    expect(await phoneRows()).toMatchObject([{ state: 'pending' }]);
+    for (const capability of [0, 1]) {
+      d.bundled(true, capability);
+      await expect(submitDraft(key)).rejects.toThrow(
+        'retained procurement command',
+      );
+      expect(await phoneRows()).toEqual([row]);
+    }
     expect(d.post).not.toHaveBeenCalled();
   });
 
@@ -1623,28 +1627,43 @@ describe('encrypted Android editor queue', () => {
     expect(d.post).not.toHaveBeenCalled();
   });
 
-  it('retains ordering permission changes for explicit online review', async () => {
+  it('binds a hosted generic draft submission to the displayed original input and unique key', async () => {
+    const d = device();
+    const row: PhoneRow = {
+      key: 'reviewed-catalog',
+      kind: 'record',
+      state: 'draft',
+      label: 'Catalog draft',
+      input: { section: 'catalog', name: 'Original' },
+    };
+    d.online();
+    d.seed([row, structuredClone(row)]);
+    await expect(submitDraft(row.key, draftReview(row))).rejects.toThrow(
+      'review before submitting',
+    );
+    d.seed([row]);
+    await expect(
+      submitDraft(
+        row.key,
+        draftReview({ ...row, input: { section: 'catalog', name: 'Changed' } }),
+      ),
+    ).rejects.toThrow('review before submitting');
+    expect(d.post).not.toHaveBeenCalled();
+    expect(await phoneRows()).toEqual([row]);
+    await submitDraft(row.key, draftReview(row));
+    expect(d.post).toHaveBeenCalledOnce();
+  });
+
+  it('requires the retained ordering editor before creating a new permission command', async () => {
     const d = device();
     d.bundled(true);
     const form = new FormData();
     form.set('user_id', '22222222-2222-4222-8222-222222222222');
     form.set('allowed', 'false');
     const result = await phoneSite('material_permission', 'siteA', form);
-    expect(result).toMatchObject({ saved: false, onPhone: true });
-    expect(await phoneRows()).toMatchObject([
-      {
-        kind: 'site',
-        state: 'draft',
-        input: {
-          operation: 'material_permission',
-          projectId: 'siteA',
-          values: {
-            user_id: '22222222-2222-4222-8222-222222222222',
-            allowed: 'false',
-          },
-        },
-      },
-    ]);
+    expect(result).toMatchObject({ saved: false, onPhone: false, ok: false });
+    expect(result?.message).toMatch(/retained procurement editor/);
+    expect(await phoneRows()).toEqual([]);
     expect(d.post).not.toHaveBeenCalled();
   });
 

@@ -36,9 +36,9 @@ class ReviewedProcurementTest {
                 ReviewedProcurement.admit(rows(original),rows(approved),true){false}
             }
             ReviewedProcurement.admit(rows(original),rows(approved),true){true}
-            assertTrue(DocumentSync.ready(approved))
+            assertEquals(op=="order_amount",DocumentSync.ready(approved))
             assertNull(DocumentSync.next(rows(approved),canWrite={false}))
-            assertEquals(key,DocumentSync.next(rows(approved))?.getString("key"))
+            assertEquals(if(op=="order_amount")key else null,DocumentSync.next(rows(approved))?.getString("key"))
             assertEquals("draft",original.getString("state"))
         }
     }

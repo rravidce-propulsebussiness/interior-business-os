@@ -229,6 +229,12 @@ export type PhoneRow = {
     epoch: string;
     receiptVersion?: 1;
   };
+  projectProcurement?: {
+    format: 1;
+    sourceId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
   companySettings?: {
     format: 1;
     sourceId: string;
@@ -293,6 +299,10 @@ type Store = {
   projectMaterialTransitionCancellations?: number;
   projectMaterialTransitionSavedAvailable?: boolean;
   projectMaterialTransitionCancellationAvailable?: boolean;
+  projectProcurementDrafts?: number;
+  projectProcurementCancellations?: number;
+  projectProcurementSavedAvailable?: boolean;
+  projectProcurementCancellationAvailable?: boolean;
   companySettingsDrafts?: number;
   companySettingsAttachments?: number;
   companySettingsCancellations?: number;
@@ -380,6 +390,8 @@ type Store = {
   projectStageFieldCancellation?: unknown;
   projectMaterialTransitionDraft?: unknown;
   projectMaterialTransitionCancellation?: unknown;
+  projectProcurementDraft?: unknown;
+  projectProcurementCancellation?: unknown;
   companySettingsDraft?: unknown;
   companySettingsAttachment?: unknown;
   companySettingsCancellation?: unknown;
@@ -455,6 +467,8 @@ type Exchange = (
     | { projectStageFieldCancellation: Input }
     | { projectMaterialTransitionDraft: Input }
     | { projectMaterialTransitionCancellation: Input }
+    | { projectProcurementDraft: Input }
+    | { projectProcurementCancellation: Input }
     | { companySettingsDraft: Input }
     | { companySettingsAttachment: Input }
     | { companySettingsCancellation: Input }
@@ -961,6 +975,62 @@ export function openProjectMaterialTransitionChannel() {
 }
 export function openProjectMaterialTransitionCancellationChannel() {
   return openProjectMaterialTransitionNativeChannel('cancellation');
+}
+function openProjectProcurementNativeChannel(mode: 'draft' | 'cancellation'): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error(
+        'The account changed. Reopen the retained procurement command.',
+      );
+  };
+  return {
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        const capability =
+          mode === 'draft'
+            ? state.projectProcurementDrafts
+            : state.projectProcurementCancellations;
+        if (
+          capability !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to use retained procurement commands. Earlier authority and cash records remain saved.',
+          );
+        const reply = await send(
+          mode === 'draft'
+            ? { projectProcurementDraft: pinned }
+            : { projectProcurementCancellation: pinned },
+        );
+        current();
+        return mode === 'draft'
+          ? reply.projectProcurementDraft
+          : reply.projectProcurementCancellation;
+      });
+    },
+  };
+}
+/** The native queue alone dispatches procurement commands. These channels
+ * preserve preparation and inspect the original outcome or cancellation. */
+export function openProjectProcurementChannel() {
+  return openProjectProcurementNativeChannel('draft');
+}
+export function openProjectProcurementCancellationChannel() {
+  return openProjectProcurementNativeChannel('cancellation');
 }
 async function writeContact(
   send: Exchange,
@@ -2938,6 +3008,18 @@ export function isProjectMaterialTransition(row: PhoneRow): boolean {
       ].includes(String(row.input.operation)))
   );
 }
+export function isProjectProcurement(row: PhoneRow): boolean {
+  return (
+    row.projectProcurement !== undefined ||
+    (row.kind === 'site' &&
+      [
+        'material_order_permission',
+        'material_homeowner_cash',
+        'material_permission',
+        'cash',
+      ].includes(String(row.input.operation)))
+  );
+}
 export function isLegacyCompanySettings(row: PhoneRow): boolean {
   return (
     row.kind === 'workflow' ||
@@ -2955,6 +3037,10 @@ export function isCompanySettings(row: PhoneRow): boolean {
 export async function removeReviewed(key: string) {
   if (running) throw Error('Wait for the current sync to finish.');
   await access((rows) => {
+    if (rows.some((row) => row.key === key && isProjectProcurement(row)))
+      throw Error(
+        'The original procurement command remains retained. Review its exact receipt or proven-unsent cancellation.',
+      );
     if (rows.some((row) => row.key === key && isCompanySettings(row)))
       throw Error(
         'These settings remain retained. Review their original receipt or proven-unsent cancellation in Settings.',
@@ -3053,6 +3139,7 @@ export async function syncEditors() {
           !isProjectStageQc(row) &&
           !isProjectStageField(row) &&
           !isProjectMaterialTransition(row) &&
+          !isProjectProcurement(row) &&
           !isProjectDailyReport(row) &&
           !isCompanySettings(row) &&
           // The native dispatcher owns new cutlist creation. A renderer cannot
@@ -3351,6 +3438,10 @@ async function deliverAttachment(account: string, row: PhoneRow, file: File) {
 }
 
 export async function saveWork(row: PhoneRow, file?: File) {
+  if (isProjectProcurement(row))
+    throw Error(
+      'Use the retained procurement editor and its exact current authority. Earlier permission and cash records remain held.',
+    );
   if (isCompanySettings(row))
     throw Error(
       'Use the retained Settings editor and its exact current section source. Earlier settings remain held.',
@@ -3440,6 +3531,10 @@ export async function submitDraft(key: string, reviewed?: string) {
     const retained = rows.find((row) => row.key === key);
     if (retained?.input.localPreparation === true)
       throw Error('This workflow is saved on the phone for review only.');
+    if (retained && isProjectProcurement(retained))
+      throw Error(
+        'Review the retained procurement command and its original receipt in the project.',
+      );
     if (retained && isCompanySettings(retained))
       throw Error(
         'Review the retained settings and original receipt in their dedicated Settings editor.',
@@ -3495,14 +3590,7 @@ export async function submitDraft(key: string, reviewed?: string) {
       (row.kind === 'site' && row.input.operation === 'schedule')
     )
       throw Error('Review the current phone copy in its planning editor.');
-    if (
-      bundled &&
-      (store.reviewedProcurement !== 1 ||
-        row.kind !== 'site' ||
-        !['order_amount', 'material_permission'].includes(
-          String(row.input.operation),
-        ))
-    )
+    if (bundled)
       throw Error(
         'This phone copy requires its dedicated review form. It remains saved.',
       );

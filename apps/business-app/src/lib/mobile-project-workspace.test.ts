@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  cashInput,
+  input as permissionInput,
+} from './mobile-project-procurement-fixtures';
 import type * as ProjectScheduleData from '../app/dashboard/projects/project-schedule-data';
 import type * as ProjectStageLifecycleData from '../app/dashboard/projects/project-stage-lifecycle-data';
 import type * as ProjectMarketplaceData from '../app/dashboard/projects/project-marketplace-request-data';
@@ -6,6 +10,8 @@ import type * as ProjectQcData from '../app/dashboard/projects/project-stage-qc-
 import type * as ProjectDailyReportData from '../app/dashboard/projects/project-daily-report-data';
 import type * as ProjectFieldData from '../app/dashboard/projects/project-stage-field-data';
 import type * as ProjectMaterialData from '../app/dashboard/projects/project-material-transition-data';
+import type * as ProjectOrderingData from '../app/dashboard/projects/project-material-order-permission-data';
+import type * as ProjectCashData from '../app/dashboard/projects/project-material-cash-data';
 import { newProjectStageFieldForm } from '../app/dashboard/projects/project-stage-field-schema';
 import type {
   ProjectStageFieldSource,
@@ -23,6 +29,8 @@ const mock = vi.hoisted(() => ({
   daily: vi.fn(),
   field: vi.fn(),
   material: vi.fn(),
+  ordering: vi.fn(),
+  cash: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@business-os/auth/server', () => ({
@@ -83,6 +91,20 @@ vi.mock(
 );
 const id = '11111111-1111-4111-8111-111111111111';
 vi.mock(
+  '../app/dashboard/projects/project-material-order-permission-data',
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof ProjectOrderingData>()),
+    loadProjectMaterialOrderPermissionContext: mock.ordering,
+  }),
+);
+vi.mock(
+  '../app/dashboard/projects/project-material-cash-data',
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof ProjectCashData>()),
+    loadProjectMaterialCashContext: mock.cash,
+  }),
+);
+vi.mock(
   '../app/dashboard/projects/project-stage-field-data',
   async (importOriginal) => ({
     ...(await importOriginal<typeof ProjectFieldData>()),
@@ -92,6 +114,18 @@ vi.mock(
 describe('authorized per-project background workspace', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mock.ordering.mockResolvedValue({
+      access: { schemaVersion: 1, complete: false, submit: false },
+      source: null,
+      members: [],
+      reason: 'Current ordering authority unavailable.',
+    });
+    mock.cash.mockResolvedValue({
+      access: { schemaVersion: 1, complete: false, submit: false },
+      sources: [],
+      policy: null,
+      reason: 'Current direct cash sources unavailable.',
+    });
     mock.material.mockResolvedValue({
       access: { schemaVersion: 1, complete: false, submit: false },
       sources: [],
@@ -1352,4 +1386,228 @@ describe('authorized per-project background workspace', () => {
       'Material source read unavailable',
     );
   });
+  function procurementFixture() {
+    const memberId = permissionInput.values.user_id;
+    const ordering = {
+      access: { schemaVersion: 1 as const, complete: true, submit: true },
+      source: {
+        context: id + ':' + 'a'.repeat(32),
+        version: 4,
+        submit: true,
+        blockers: [] as string[],
+        currentValues: { user_id: '', allowed: 'true' },
+      },
+      members: [
+        {
+          userId: memberId,
+          label: 'Procurement user',
+          role: 'procurement' as const,
+          canOrder: false,
+        },
+      ],
+      reason: null,
+    };
+    const source = {
+      ...structuredClone(cashInput.target),
+      submit: true,
+      blockers: [] as string[],
+      currentValues: {
+        supplier: '',
+        amount: '',
+        paid_date: '',
+        reference: '',
+        note: '',
+      },
+    };
+    const cash = {
+      access: { schemaVersion: 1 as const, complete: true, submit: true },
+      sources: [source],
+      policy: { today: '2026-12-23', maxDate: '2026-12-24' },
+      reason: null,
+    };
+    const data = {
+      org: 'org',
+      project: { id, customerId: 'customer' },
+      permissions: { payments: false },
+      stages: [],
+      stageExecution: [],
+      itemPlans: [],
+      marketplaceOffers: [],
+      materialAccess: {
+        canOrder: true,
+        canApprove: true,
+        grants: [{ userId: memberId, canOrder: false }],
+      },
+      site: {
+        canManage: true,
+        memberOptions: [{ id: memberId, label: 'visible label' }],
+        materials: [
+          {
+            id: source.materialId,
+            project_id: id,
+            item: source.item,
+            quantity: Number(source.quantity),
+            unit: source.unit,
+            status: source.status,
+            source: source.source,
+            vendor_reference: source.reference,
+            expected_delivery_date: source.deliveryDate,
+            expected_delivery_window: source.deliveryWindow,
+            order_amount: source.orderAmount,
+            received_quantity: source.receivedQuantity,
+            decision_note: source.decisionNote,
+            marketplace_order_id: source.marketplaceOrderId,
+            marketplace_status: source.marketplaceStatus,
+            homeowner_paid_amount: null,
+          },
+        ],
+      },
+    };
+    mock.workspace.mockResolvedValue(data);
+    mock.ordering.mockResolvedValue(ordering);
+    mock.cash.mockResolvedValue(cash);
+    return { data, ordering, cash, source };
+  }
+  it('projects coherent ordering and cash sources separately from finance and generic project management', async () => {
+    const { data, ordering, cash } = procurementFixture();
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.access.materialOrderPermission).toEqual(ordering.access);
+    expect(value?.access.materialCash).toEqual(cash.access);
+    expect(value?.access.payments).toBe(false);
+    expect(value?.materialOrderPermissionSource).toEqual(ordering.source);
+    expect(value?.materialOrderPermissionMembers).toEqual(ordering.members);
+    expect(value?.materialCashSources).toEqual(cash.sources);
+    expect(value?.materialCashPolicy).toEqual(cash.policy);
+    expect(value?.details[0]?.data.site?.materials).toEqual(
+      data.site.materials,
+    );
+    expect(value?.details[0]).not.toHaveProperty('materialCashSources');
+    expect(mock.ordering.mock.calls).toEqual([
+      ['org', id],
+      ['org', id],
+    ]);
+    expect(mock.cash.mock.calls).toEqual([
+      ['org', id],
+      ['org', id],
+    ]);
+  });
+
+  it.each(['version', 'members', 'memberGrant', 'seed', 'access'] as const)(
+    'refuses a permission %s change during the rich project read',
+    async (change) => {
+      const { ordering } = procurementFixture(),
+        after = structuredClone(ordering);
+      if (change === 'version') after.source.version++;
+      if (change === 'members') after.members = [];
+      if (change === 'memberGrant') after.members[0]!.canOrder = true;
+      if (change === 'seed') after.source.currentValues.allowed = 'false';
+      if (change === 'access') after.access.submit = false;
+      mock.ordering
+        .mockReset()
+        .mockResolvedValueOnce(ordering)
+        .mockResolvedValueOnce(after);
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'Project ordering authority or eligible members changed during the read',
+      );
+    },
+  );
+  it.each([
+    'version',
+    'state',
+    'sourceGrant',
+    'access',
+    'date',
+    'seed',
+    'removed',
+  ] as const)(
+    'refuses a cash %s change during the independent project read',
+    async (change) => {
+      const { cash } = procurementFixture(),
+        after = structuredClone(cash);
+      if (change === 'version') after.sources[0]!.version++;
+      if (change === 'state') after.sources[0]!.reference = 'Changed order';
+      if (change === 'sourceGrant') after.sources[0]!.submit = false;
+      if (change === 'access') after.access.submit = false;
+      if (change === 'date') after.policy.today = '2026-12-24';
+      if (change === 'seed') after.sources[0]!.currentValues.amount = '100';
+      if (change === 'removed') after.sources = [];
+      mock.cash
+        .mockReset()
+        .mockResolvedValueOnce(cash)
+        .mockResolvedValueOnce(after);
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'Direct supplier cash sources, authority or date policy changed during the read',
+      );
+    },
+  );
+  it.each([
+    'manager',
+    'missingMember',
+    'duplicateMember',
+    'duplicateGrant',
+    'changedGrant',
+    'missingSource',
+  ] as const)(
+    'refuses inconsistent visible ordering %s authority',
+    async (change) => {
+      const { data, ordering } = procurementFixture();
+      if (change === 'manager') data.site.canManage = false;
+      if (change === 'missingMember') data.site.memberOptions = [];
+      if (change === 'duplicateMember')
+        data.site.memberOptions.push({ ...data.site.memberOptions[0]! });
+      if (change === 'duplicateGrant')
+        data.materialAccess.grants.push({ ...data.materialAccess.grants[0]! });
+      if (change === 'changedGrant')
+        data.materialAccess.grants[0]!.canOrder = true;
+      if (change === 'missingSource')
+        mock.ordering.mockResolvedValue({ ...ordering, source: null });
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'Current project ordering authority and eligible team could not be confirmed',
+      );
+    },
+  );
+
+  it.each([0, 1, '0', '100.00', 'invalid'])(
+    'rejects an unpaid cash source when the visible material has paid amount %s',
+    async (amount) => {
+      const { data } = procurementFixture();
+      Object.assign(data.site.materials[0]!, { homeowner_paid_amount: amount });
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'Current supplier confirmation, direct cash settlement and ordering authority could not be confirmed',
+      );
+    },
+  );
+  it('keeps independent read-only grants even when project management allows other actions', async () => {
+    const { ordering, cash } = procurementFixture();
+    mock.ordering.mockResolvedValue({
+      ...ordering,
+      access: { ...ordering.access, submit: false },
+      source: null,
+      members: [],
+    });
+    mock.cash.mockResolvedValue({
+      ...cash,
+      access: { ...cash.access, submit: false },
+      sources: [],
+    });
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.access.manageSite).toBe(true);
+    expect(value?.access.materialOrderPermission.submit).toBe(false);
+    expect(value?.access.materialCash.submit).toBe(false);
+    expect(value?.materialOrderPermissionSource).toBeNull();
+    expect(value?.materialCashSources).toEqual([]);
+  });
+  it.each(['ordering', 'cash'] as const)(
+    'keeps the saved projection when the second %s read fails',
+    async (kind) => {
+      const values = procurementFixture();
+      mock[kind]
+        .mockReset()
+        .mockResolvedValueOnce(values[kind])
+        .mockRejectedValueOnce(new Error('Procurement source unavailable'));
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'Procurement source unavailable',
+      );
+    },
+  );
 });

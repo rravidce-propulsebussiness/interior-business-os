@@ -2,6 +2,73 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Retained ordering authority and direct supplier cash — 23 December 2026
+
+This continuation builds on the retained Settings/material checkpoint
+[`024249d`](https://github.com/rravidce-propulsebussiness/interior-business-os/commit/024249d15f318f6ff0f969b37696ed8a44562df3).
+It preserves upstream changes through `f1e9760`, including the typed handover
+source/command boundary, quotation revision guidance, India-day concurrency
+fixture and exact Settings deep-link regression. Its own cumulative source,
+Android storage and device gates remain required.
+
+Ordering delegation and homeowner direct supplier cash now share a dedicated
+retained native lifecycle and the existing shared Team/Procurement forms. Raw
+member choices, supplier, amount, date, reference and note survive unfinished
+input, navigation, storage failures and lost acknowledgments. Raw draft storage
+is independent of submission-time member and date policy. Original commands and
+submission identities stay immutable after queueing; unknown outcomes use
+read-only original receipt lookup instead of replay.
+
+The six canonical context/commit/receipt RPCs recheck the current project,
+organization, actor, complete eligible team, unpaid material and linked supplier
+state under the same lock ordering as existing writers. The canonical mutation
+and original receipt commit together. Accepted no-op delegation and authority
+ABA changes invalidate old sources. Cash records only the existing homeowner's
+direct supplier-payment evidence; it creates no company Finance payment,
+receipt, invoice or payment request. An already paid material rejects another
+command identity. Original receipt lookup remains possible with current project
+read access after write access changes or the source material disappears.
+
+The shared UI exposes exact source review, explicit archive/restart, original
+saved history and cancellation only when native storage proves no dispatch.
+Cancellation retries keep the same request identity after a lost reply. Generic
+legacy permission/cash rows remain readable and cannot enter a new generic
+submission or discard path. Refreshing one cash record preserves neighboring
+forms' original sources and checks every independent authority boundary.
+
+Local evidence includes 80 new schema/action/source tests, 54 retained-client
+cases, 38 new pure native cases and all 283 earlier native regressions. The
+complete migration chain, generated types and canonical SQL assertions passed,
+followed by 24 procurement behavioral/concurrency groups, including 15 verified
+lock races across 30 competing PostgreSQL sessions. Both actual bundled
+procurement browser modes passed with synthetic native transport. Three new
+Android storage cases compile but were not executed locally. These results do
+not substitute for exact-source CI, an Android storage run, physical-device
+validation or a production-signed upgrade.
+
+The combined unit run passed 5,383 tests in 417 files, with 31 configured skips;
+the subsequently incorporated handover/mobile-form changes passed 28 focused
+cases. The corrected Settings route test also passed a pure JVM invocation.
+The full packaged application suite passed in both online and offline modes,
+including the preserved quotation revision guidance. Full format, lint and
+TypeScript checks passed, as did all three production application builds.
+The browser-bundle check inspected 126 JavaScript files and 216 shared/provider
+source files; the credential scan inspected 8,011 source and build artifacts.
+Both checks passed without exposing configured secrets.
+
+The lint configuration now excludes generated Gradle build outputs while still
+checking the shared Android runtime sources, allowing lint after a local bundle
+build without analyzing generated minified JavaScript.
+
+CI on published checkpoint `024249d` passed the calling, broadcast, BOQ and
+business-build workflows. Its isolated emulator storage/in-place-upgrade job
+also passed, including force-stop and offline restart. Three cumulative gates
+stopped on specific issues: Foundation on closure-view formatting, APK checks
+on the obsolete Settings route assertion (794 of 795 JVM cases passed), and
+packaged browser checks on the quotation revision guidance. This continuation
+incorporates all three corrections; their earlier failed runs are not represented
+as release passes. New cumulative CI is still required.
+
 ## Retained Settings and material checkpoint — 23 December 2026
 
 This checkpoint incorporates remote head `5135f87f08151a2a7f813bb62a06fbe2e6b1780e`,

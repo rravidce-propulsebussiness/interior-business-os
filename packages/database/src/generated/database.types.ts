@@ -13803,6 +13803,30 @@ export interface Database {
         Args: { p_org: string; p_project: string };
         Returns: Json;
       };
+      project_material_cash_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_material_cash_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_material_cash_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       project_material_delivery_command: {
         Args: {
           p_org: string;
@@ -13836,6 +13860,30 @@ export interface Database {
           p_supplier: string;
           p_reference?: string;
           p_note?: string;
+        };
+        Returns: Json;
+      };
+      project_material_order_permission_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_material_order_permission_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_material_order_permission_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
         };
         Returns: Json;
       };

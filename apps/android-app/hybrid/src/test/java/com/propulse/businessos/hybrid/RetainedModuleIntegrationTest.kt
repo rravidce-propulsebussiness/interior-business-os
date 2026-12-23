@@ -50,7 +50,7 @@ class RetainedModuleIntegrationTest {
         assertEquals(f.claim,OperationRefresh.token(hints,"settings"))
     }
 
-    @Test fun retiredAmountInputsStayRetainedAndPermissionReviewStillUsesItsConnectedNativeGate() {
+    @Test fun retiredAmountAndPermissionInputsRemainHeldUnderTheirOriginalNativeIdentity() {
         fun draft(operation:String)=JSONObject().put("kind","site").put("key",f.operation).put("state","draft")
             .put("input",JSONObject().put("projectId",f.org).put("operation",operation).put("target",JSONObject())
                 .put("values",if(operation=="order_amount")JSONObject().put("material_id",f.claim).put("order_amount"," 500.25 ")
@@ -63,10 +63,13 @@ class RetainedModuleIntegrationTest {
         val permission=draft("material_permission")
         val pending=f.copy(permission).put("state","pending")
         assertTrue(ProjectMaterialTransitionCommands.legacyAllowed(pending,true))
-        val merged=CutlistLocalDrafts.merge(JSONArray().put(permission),JSONArray().put(pending),{true},true)
-        assertThrows(Exception::class.java){ReviewedProcurement.admit(JSONArray().put(permission),merged,true){false}}
-        ReviewedProcurement.admit(JSONArray().put(permission),merged,true){true}
-        assertTrue(DocumentSync.ready(merged.getJSONObject(0)))
+        assertFalse(ProjectProcurementCommands.legacyAllowed(pending,true))
+        assertThrows(Exception::class.java){CutlistLocalDrafts.merge(JSONArray().put(permission),JSONArray().put(pending),{true},true)}
+        f.same(permission,CutlistLocalDrafts.merge(JSONArray().put(permission),JSONArray(),{true},true).getJSONObject(0))
+        val historical=JSONArray().put(pending)
+        ReviewedProcurement.admit(JSONArray().put(permission),historical,true){true}
+        assertTrue(ReviewedProcurement.ready(historical.getJSONObject(0)))
+        assertFalse(DocumentSync.ready(historical.getJSONObject(0)))
     }
 
     @Test fun indexedSettingsViewBindsTheExactCurrentValuesHash() {

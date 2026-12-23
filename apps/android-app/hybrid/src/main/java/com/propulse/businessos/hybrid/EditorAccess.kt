@@ -102,9 +102,10 @@ internal object EditorAccess {
                 (kind=="workflow" && row.optString("state")=="draft" && input.opt("localPreparation")==true && module("settings").opt("workflowEdit")==true ||
                     CompanySettingsSources.readable(module("settings"),owner,owner.substringAfter(':'),
                         if(kind=="workflow")"workflow:construction" else "branding",now))
+            if(ProjectProcurementCommands.transition(row) && !ProjectProcurementCommands.marked(row))return false
             if(ProjectMaterialTransitionCommands.transition(row) && !ProjectMaterialTransitionCommands.marked(row))return false
             if(ProjectStageFieldCommands.field(row) && !ProjectStageFieldCommands.marked(row))return false
-            if(bundled && (ProjectStageFieldCommands.legacy(row) || ProjectMaterialTransitionCommands.legacy(row))) {
+            if(bundled && (ProjectProcurementCommands.legacy(row) || ProjectStageFieldCommands.legacy(row) || ProjectMaterialTransitionCommands.legacy(row))) {
                 // This read capability exposes the exact retained legacy form.
                 // Admission, mutation, recovery and dispatch have independent
                 // guards; read access never fabricates a receipt or a retry.
@@ -152,7 +153,10 @@ internal object EditorAccess {
                 "site" -> if(bundled) {
                     val project=input.optString("projectId")
                     NativeCallUiPolicy.validConnection(project) && projectMember(project) &&
-                        if(ReviewedProcurement.marked(row)) {
+                        if(ProjectProcurementCommands.marked(row)) {
+                            ProjectProcurementCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
+                                ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
+                        } else if(ReviewedProcurement.marked(row)) {
                             ReviewedProcurement.valid(row) && grant(ProjectWorkspaces.PREFIX+project) &&
                                 ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
                         } else if(ProjectMaterialTransitionCommands.marked(row)) {

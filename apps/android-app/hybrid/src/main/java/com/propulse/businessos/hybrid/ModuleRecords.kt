@@ -101,6 +101,12 @@ internal object ModuleRecords {
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","stageQcSources") -> runCatching {
                                         ProjectStageQcSources.metadata(it)
                                     }.isSuccess
+                                    ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","materialOrderPermissionMembers") -> runCatching {
+                                        ProjectProcurementSources.memberInventory(JSONArray().put(it))
+                                    }.isSuccess
+                                    ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","materialCashSources") -> runCatching {
+                                        ProjectProcurementSources.source(ProjectProcurementSources.CASH,it)
+                                    }.isSuccess
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","materialTransitionSources") -> runCatching {
                                         ProjectMaterialTransitionSources.metadata(it)
                                     }.isSuccess

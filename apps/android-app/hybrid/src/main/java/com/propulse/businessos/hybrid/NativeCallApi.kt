@@ -180,7 +180,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         request("$origin/api/mobile/lead-alerts?since=$since",null,4000,owner)
     fun uploadDocument(owner:String,kind:String,input:JSONObject,file:SiteUpload?=null):JSONObject {
         val row=JSONObject().put("kind",kind).put("input",input)
-        fun current()=CompanySettingsCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectStageFieldCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectMaterialTransitionCommands.genericAllowed(row,ModuleRuntime.enabled(app))
+        fun current()=ProjectProcurementCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && CompanySettingsCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectStageFieldCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectMaterialTransitionCommands.genericAllowed(row,ModuleRuntime.enabled(app))
         require(current()) {"Field work uses its retained form and original receipt controls. Earlier commands remain saved."}
         return request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner,upload=file,currentGuard=::current)
     }
@@ -197,7 +197,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         require(ReviewedProcurement.dispatchable(row,claim))
         val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)
         fun current()=source.owner==owner && source.current(app) && ModuleRuntime.enabled(app) &&
-            PhoneSync.enabled(app,owner) && eligible()
+            PhoneSync.enabled(app,owner) && ProjectProcurementCommands.legacyAllowed(row,true) && eligible()
         require(current()) {"Workspace or Sync changed. The original procurement draft remains saved."}
         val envelope=JSONObject().put("owner",owner).put("kind","site").put("input",row.getJSONObject("input"))
         return request(endpoint,envelope,90000,owner,currentGuard=::current)
@@ -222,6 +222,13 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         fun current()=source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
         require(current()) {"Workspace or Sync changed. The exact original settings values remain saved."}
         return request(endpoint,CompanySettingsCommands.envelope(owner,input,submissionId,receiptOnly),
+            if(receiptOnly)15000 else 90000,owner,currentGuard=::current)
+    }
+    fun projectProcurement(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,eligible:()->Boolean={true}):JSONObject {
+        val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)
+        fun current()=source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
+        require(current()) {"Workspace or Sync changed. The exact original procurement inputs remain saved."}
+        return request(endpoint,ProjectProcurementCommands.envelope(owner,input,submissionId,receiptOnly),
             if(receiptOnly)15000 else 90000,owner,currentGuard=::current)
     }
     fun projectMaterialTransition(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,eligible:()->Boolean={true}):JSONObject {

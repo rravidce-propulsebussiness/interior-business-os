@@ -78,7 +78,9 @@ type IndependentAccess =
   | 'stageQcAccess'
   | 'dailyReportAccess'
   | 'stageFieldAccess'
-  | 'materialTransitionAccess';
+  | 'materialTransitionAccess'
+  | 'materialOrderPermissionAccess'
+  | 'materialCashAccess';
 
 function sameProjectAuthority(
   current: unknown,
@@ -124,6 +126,8 @@ export function sameProjectScheduleAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'materialOrderPermissionAccess',
+    'materialCashAccess',
     'materialTransitionAccess',
     'stageFieldAccess',
     'dailyReportAccess',
@@ -141,6 +145,8 @@ export function sameProjectGateAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'materialOrderPermissionAccess',
+    'materialCashAccess',
     'materialTransitionAccess',
     'stageFieldAccess',
     'dailyReportAccess',
@@ -158,6 +164,8 @@ export function sameProjectStageLifecycleAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'materialOrderPermissionAccess',
+    'materialCashAccess',
     'materialTransitionAccess',
     'stageFieldAccess',
     'dailyReportAccess',
@@ -175,6 +183,8 @@ export function sameProjectMarketplaceRequestAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'materialOrderPermissionAccess',
+    'materialCashAccess',
     'materialTransitionAccess',
     'stageFieldAccess',
     'dailyReportAccess',
@@ -192,6 +202,8 @@ export function sameProjectStageQcAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'materialOrderPermissionAccess',
+    'materialCashAccess',
     'materialTransitionAccess',
     'stageFieldAccess',
     'dailyReportAccess',
@@ -209,6 +221,8 @@ export function sameProjectDailyReportAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'materialOrderPermissionAccess',
+    'materialCashAccess',
     'materialTransitionAccess',
     'stageFieldAccess',
     'gateAccess',
@@ -226,6 +240,8 @@ export function sameProjectStageFieldAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'materialOrderPermissionAccess',
+    'materialCashAccess',
     'materialTransitionAccess',
     'dailyReportAccess',
     'gateAccess',
@@ -242,6 +258,8 @@ export function sameProjectMaterialTransitionAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'materialOrderPermissionAccess',
+    'materialCashAccess',
     'gateAccess',
     'scheduleAccess',
     'lifecycleAccess',
@@ -249,5 +267,26 @@ export function sameProjectMaterialTransitionAuthority(
     'stageQcAccess',
     'dailyReportAccess',
     'stageFieldAccess',
+  ]);
+}
+
+/** Reviewing one procurement source cannot retain a changed neighboring grant. */
+export function sameProjectProcurementAccess(
+  current: unknown,
+  next: unknown,
+  operation: 'material_order_permission' | 'material_homeowner_cash',
+): boolean {
+  return sameProjectAuthority(current, next, [
+    'gateAccess',
+    'scheduleAccess',
+    'lifecycleAccess',
+    'marketplaceRequestAccess',
+    'stageQcAccess',
+    'dailyReportAccess',
+    'stageFieldAccess',
+    'materialTransitionAccess',
+    operation === 'material_order_permission'
+      ? 'materialCashAccess'
+      : 'materialOrderPermissionAccess',
   ]);
 }

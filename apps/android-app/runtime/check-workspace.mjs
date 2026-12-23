@@ -21,6 +21,7 @@ import { checkStageLifecycle } from './check-stage-lifecycle.mjs';
 import { checkProjectMarketplace } from './check-project-marketplace.mjs';
 import { checkProjectMaterial } from './check-project-material.mjs';
 import { checkCompanySettings } from './check-company-settings.mjs';
+import { checkProjectProcurement } from './check-project-procurement.mjs';
 import { checkProjectStageQc } from './check-project-stage-qc.mjs';
 import { checkProjectDailyReport } from './check-project-daily-report.mjs';
 import { checkProjectStageField } from './check-project-stage-field.mjs';
@@ -1903,6 +1904,12 @@ try {
       shell: data[base].shell,
     });
     await checkProjectMarketplace({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkProjectProcurement({
       context,
       offline,
       dir,

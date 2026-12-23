@@ -193,6 +193,8 @@ function authority() {
       },
       clientAccess: null,
       materialTransitionAccess: { ...grant },
+      materialOrderPermissionAccess: { ...grant },
+      materialCashAccess: { ...grant },
       materialTransitionSources: [{ ...target }],
       lifecycleAccess: { ...grant },
       marketplaceRequestAccess: { ...grant },
@@ -226,6 +228,8 @@ describe('material transition refresh retains other forms only under unchanged a
     'stageQcAccess',
     'stageFieldAccess',
     'dailyReportAccess',
+    'materialOrderPermissionAccess',
+    'materialCashAccess',
   ] as const)('locks if independent %s changes or disappears', (field) => {
     const before = authority(),
       after = authority();

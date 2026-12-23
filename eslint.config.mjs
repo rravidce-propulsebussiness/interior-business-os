@@ -13,6 +13,7 @@ export default defineConfig([
     '**/.next-recovery/**',
     '**/next-env.d.ts',
     '**/node_modules/**',
+    'apps/android-app/**/build/**',
     'coverage/**',
     'playwright-report/**',
     'test-results/**',

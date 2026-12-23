@@ -50,6 +50,16 @@ import {
 } from '@dash/projects/project-material-transition-model';
 import { projectMaterialTransitionTargetSchema } from '@dash/projects/project-material-transition-schema';
 import {
+  projectProcurementIndex,
+  selectProjectProcurement,
+  sameProjectProcurementTarget,
+} from '@dash/projects/project-procurement-model';
+import {
+  projectProcurementIdentitySchema,
+  projectProcurementTargetBelongs,
+} from '@dash/projects/project-procurement-native';
+import { sameProjectProcurementAuthority } from '@dash/projects/project-procurement-review';
+import {
   projectDailyReportIndex,
   selectProjectDailyReport,
   sameProjectDailyReportTarget,
@@ -283,6 +293,14 @@ function Screen({
         materialTransitionSources={p.materialTransitionSources}
         materialTransitionPolicy={p.materialTransitionPolicy}
         materialTransitionReason={p.materialTransitionReason}
+        materialOrderPermissionAccess={p.materialOrderPermissionAccess}
+        materialOrderPermissionSource={p.materialOrderPermissionSource}
+        materialOrderPermissionMembers={p.materialOrderPermissionMembers}
+        materialOrderPermissionReason={p.materialOrderPermissionReason}
+        materialCashAccess={p.materialCashAccess}
+        materialCashSources={p.materialCashSources}
+        materialCashPolicy={p.materialCashPolicy}
+        materialCashReason={p.materialCashReason}
         stageFieldAccess={p.stageFieldAccess}
         stageFieldSources={p.stageFieldSources}
         stageFieldPhotos={p.stageFieldPhotos}
@@ -1194,6 +1212,41 @@ if (bridge && initial.module !== 'whatsapp') {
       ? { target, retained: true }
       : null;
   }
+  function procurementSelection(entry, identity, target, retainedRead = false) {
+    if (
+      !projectProcurementIdentitySchema.safeParse(identity).success ||
+      !projectProcurementTargetBelongs(identity, target) ||
+      entry?.module !== 'project-workspaces:' + identity.projectId ||
+      entry.props?.id !== identity.projectId ||
+      entry.props?.data?.project?.id !== identity.projectId
+    )
+      return null;
+    const index = projectProcurementIndex({
+      projectId: identity.projectId,
+      organizationId: entry.props.data.org,
+      materialOrderPermissionAccess: entry.props.materialOrderPermissionAccess,
+      materialOrderPermissionSource: entry.props.materialOrderPermissionSource,
+      materialOrderPermissionMembers:
+        entry.props.materialOrderPermissionMembers,
+      materialOrderPermissionReason: entry.props.materialOrderPermissionReason,
+      materialCashAccess: entry.props.materialCashAccess,
+      materialCashSources: entry.props.materialCashSources,
+      materialCashPolicy: entry.props.materialCashPolicy,
+      materialCashReason: entry.props.materialCashReason,
+    });
+    const selected = selectProjectProcurement(index, identity);
+    if (selected)
+      return sameProjectProcurementTarget(
+        identity.operation,
+        selected.target,
+        target,
+      )
+        ? selected
+        : null;
+    // Completed, paid or removed material may still have an original receipt.
+    // This fallback grants inspection only; native flags govern another write.
+    return retainedRead ? { target, retained: true } : null;
+  }
   function stageQcSelection(entry, projectId, target, retainedRead = false) {
     if (
       !target ||
@@ -1565,6 +1618,39 @@ if (bridge && initial.module !== 'whatsapp') {
       });
     },
   );
+  window.addEventListener('business-project-procurement-review', (event) => {
+    const request = event.detail;
+    const entry = pages.get(active);
+    const identity = request && {
+      operation: request.operation,
+      projectId: request.projectId,
+      recordId: request.recordId,
+    };
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      entry?.props?.data?.org !== request.organizationId ||
+      typeof request.complete !== 'function' ||
+      !projectProcurementIdentitySchema.safeParse(identity).success ||
+      !projectProcurementTargetBelongs(identity, request.target) ||
+      entry?.module !== 'project-workspaces:' + identity.projectId ||
+      entry.props?.id !== identity.projectId ||
+      entry.props?.data?.project?.id !== identity.projectId
+    )
+      return;
+    event.preventDefault();
+    navigate(active, false, false, false, undefined, {
+      kind: 'project-procurement',
+      ...identity,
+      organizationId: request.organizationId,
+      target: structuredClone(request.target),
+      moduleVersion: entry.version,
+      complete: request.complete,
+    });
+  });
   window.addEventListener('business-project-stage-qc-review', (event) => {
     const request = event.detail;
     const entry = pages.get(active);
@@ -1736,6 +1822,7 @@ if (bridge && initial.module !== 'whatsapp') {
         'project-stage-qc',
         'project-stage-field',
         'project-material-transition',
+        'project-procurement',
         'project-site-report',
       ].includes(reviewed.kind);
     const reviewedProjectId = projectReview
@@ -1746,21 +1833,28 @@ if (bridge && initial.module !== 'whatsapp') {
     if (
       projectReview &&
       !options.unchanged &&
-      !(reviewed.kind === 'project-gate'
-        ? sameProjectGateAuthority(cached, options)
-        : reviewed.kind === 'project-stage-lifecycle'
-          ? sameProjectStageLifecycleAuthority(cached, options)
-          : reviewed.kind === 'project-marketplace-request'
-            ? sameProjectMarketplaceRequestAuthority(cached, options)
-            : reviewed.kind === 'project-material-transition'
-              ? sameProjectMaterialTransitionAuthority(cached, options)
-              : reviewed.kind === 'project-stage-field'
-                ? sameProjectStageFieldAuthority(cached, options)
-                : reviewed.kind === 'project-stage-qc'
-                  ? sameProjectStageQcAuthority(cached, options)
-                  : reviewed.kind === 'project-site-report'
-                    ? sameProjectDailyReportAuthority(cached, options)
-                    : sameProjectScheduleAuthority(cached, options))
+      !(reviewed.kind === 'project-procurement'
+        ? sameProjectProcurementAuthority(
+            cached,
+            options,
+            reviewed.operation,
+            reviewed.recordId,
+          )
+        : reviewed.kind === 'project-gate'
+          ? sameProjectGateAuthority(cached, options)
+          : reviewed.kind === 'project-stage-lifecycle'
+            ? sameProjectStageLifecycleAuthority(cached, options)
+            : reviewed.kind === 'project-marketplace-request'
+              ? sameProjectMarketplaceRequestAuthority(cached, options)
+              : reviewed.kind === 'project-material-transition'
+                ? sameProjectMaterialTransitionAuthority(cached, options)
+                : reviewed.kind === 'project-stage-field'
+                  ? sameProjectStageFieldAuthority(cached, options)
+                  : reviewed.kind === 'project-stage-qc'
+                    ? sameProjectStageQcAuthority(cached, options)
+                    : reviewed.kind === 'project-site-report'
+                      ? sameProjectDailyReportAuthority(cached, options)
+                      : sameProjectScheduleAuthority(cached, options))
     )
       return waiting.fallback(true);
     if (
@@ -1844,6 +1938,74 @@ if (bridge && initial.module !== 'whatsapp') {
             ? 'Company settings changed during review. Review the current source again.'
             : !selected
               ? 'Current section access could not be confirmed. The original settings remain held.'
+              : undefined,
+        );
+        return;
+      }
+      if (reviewed.kind === 'project-procurement') {
+        const changed = next.version !== reviewed.moduleVersion;
+        const identity = {
+          operation: reviewed.operation,
+          projectId: reviewed.projectId,
+          recordId: reviewed.recordId,
+        };
+        const selected = procurementSelection(
+          next,
+          identity,
+          reviewed.target,
+          true,
+        );
+        const permission = reviewed.operation === 'material_order_permission';
+        const originalCash = Array.isArray(cached.props.materialCashSources)
+          ? cached.props.materialCashSources
+          : [];
+        const currentCash = Array.isArray(next.props.materialCashSources)
+          ? next.props.materialCashSources
+          : [];
+        const projected = {
+          ...cached,
+          version: next.version,
+          verified: next.verified,
+          expires: next.expires,
+          props: {
+            ...cached.props,
+            ...(permission
+              ? {
+                  materialOrderPermissionAccess:
+                    next.props.materialOrderPermissionAccess,
+                  materialOrderPermissionSource:
+                    next.props.materialOrderPermissionSource,
+                  materialOrderPermissionMembers:
+                    next.props.materialOrderPermissionMembers,
+                  materialOrderPermissionReason:
+                    next.props.materialOrderPermissionReason,
+                }
+              : {
+                  materialCashAccess: next.props.materialCashAccess,
+                  // Explicit review adopts only this record. Neighboring raw forms
+                  // retain their original sources and must review their own changes.
+                  materialCashSources: [
+                    ...originalCash.filter(
+                      (source) => source.materialId !== reviewed.recordId,
+                    ),
+                    ...currentCash.filter(
+                      (source) => source.materialId === reviewed.recordId,
+                    ),
+                  ].sort((a, b) => a.materialId.localeCompare(b.materialId)),
+                  materialCashPolicy: next.props.materialCashPolicy,
+                  materialCashReason: next.props.materialCashReason,
+                }),
+          },
+          retainedProjectBody:
+            cached.retainedProjectBody === true || !options.unchanged,
+        };
+        render(url, projected, { review: true, remount: false });
+        reviewed.complete(
+          !changed && Boolean(selected),
+          changed
+            ? 'The procurement source changed during review. Review the current source again.'
+            : !selected
+              ? 'Current procurement authority could not be confirmed. The original values remain held.'
               : undefined,
         );
         return;

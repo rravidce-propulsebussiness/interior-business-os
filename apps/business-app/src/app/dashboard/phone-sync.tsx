@@ -30,6 +30,7 @@ import {
   isProjectStageQc,
   isProjectStageField,
   isProjectMaterialTransition,
+  isProjectProcurement,
   isProjectDailyReport,
   isCompanySettings,
   canCheckProjectGateReceipt,
@@ -90,6 +91,15 @@ import {
   CompanySettingsSavedChoices,
 } from './settings/company-settings-saved';
 
+import {
+  ProjectProcurementRetainedRow,
+  ProjectProcurementSavedCommands,
+} from './projects/project-procurement-saved';
+import {
+  ProjectProcurementCancellationControl,
+  ProjectProcurementCancellationHistory,
+} from './projects/project-procurement-cancellation-review';
+
 export function PhoneSync({
   quotationPath = '/dashboard/quotations/new',
 }: { quotationPath?: string } = {}) {
@@ -106,6 +116,12 @@ export function PhoneSync({
   ] = useState(false);
   const [marketplaceSavedAvailable, setMarketplaceSavedAvailable] =
     useState(false);
+  const [procurementSavedAvailable, setProcurementSavedAvailable] =
+    useState(false);
+  const [
+    procurementCancellationAvailable,
+    setProcurementCancellationAvailable,
+  ] = useState(false);
   const [materialSavedAvailable, setMaterialSavedAvailable] = useState(false);
   const [materialCancellationAvailable, setMaterialCancellationAvailable] =
     useState(false);
@@ -144,6 +160,14 @@ export function PhoneSync({
             setMarketplaceSavedAvailable(
               store.projectMarketplaceRequestDrafts === 1 &&
                 store.projectMarketplaceRequestSavedAvailable === true,
+            );
+            setProcurementSavedAvailable(
+              store.projectProcurementDrafts === 1 &&
+                store.projectProcurementSavedAvailable === true,
+            );
+            setProcurementCancellationAvailable(
+              store.projectProcurementCancellations === 1 &&
+                store.projectProcurementCancellationAvailable === true,
             );
             setMaterialSavedAvailable(
               store.projectMaterialTransitionDrafts === 1 &&
@@ -197,6 +221,8 @@ export function PhoneSync({
             setMarketplaceSavedAvailable(false);
             setQcSavedAvailable(false);
             setMaterialSavedAvailable(false);
+            setProcurementSavedAvailable(false);
+            setProcurementCancellationAvailable(false);
             setMaterialCancellationAvailable(false);
             setFieldSavedAvailable(false);
             setFieldCancellationAvailable(false);
@@ -314,6 +340,9 @@ export function PhoneSync({
   const showMarketplaceCancellationHistory =
     marketplaceCancellationAvailable && marketplacePath;
   const showMarketplaceSaved = marketplaceSavedAvailable && marketplacePath;
+  const showProcurementSaved = procurementSavedAvailable && marketplacePath;
+  const showProcurementCancellations =
+    procurementCancellationAvailable && marketplacePath;
   const showMaterialSaved = materialSavedAvailable && marketplacePath;
   const showMaterialCancellations =
     materialCancellationAvailable && marketplacePath;
@@ -336,6 +365,8 @@ export function PhoneSync({
     !showStageCancellationHistory &&
     !showMarketplaceCancellationHistory &&
     !showMarketplaceSaved &&
+    !showProcurementSaved &&
+    !showProcurementCancellations &&
     !showMaterialSaved &&
     !showMaterialCancellations &&
     !showQcSaved &&
@@ -376,6 +407,16 @@ export function PhoneSync({
       {showStageCancellationHistory && (
         <ProjectStageCancellationHistory
           key={'stage-cancellations:' + path + ':' + reviewEpoch}
+        />
+      )}
+      {showProcurementSaved && (
+        <ProjectProcurementSavedCommands
+          key={'procurement-saved:' + path + ':' + reviewEpoch}
+        />
+      )}
+      {showProcurementCancellations && (
+        <ProjectProcurementCancellationHistory
+          key={'procurement-cancellations:' + path + ':' + reviewEpoch}
         />
       )}
       {showMaterialSaved && (
@@ -444,6 +485,7 @@ export function PhoneSync({
               {row.recovery &&
                 !isProjectStageField(row) &&
                 !isProjectMaterialTransition(row) &&
+                !isProjectProcurement(row) &&
                 !isCompanySettings(row) && <RecoveredReview row={row} />}
               {canCheckProjectScheduleReceipt(row) && (
                 <span>
@@ -529,6 +571,17 @@ export function PhoneSync({
                     dismissed.
                   </p>
                 ))}
+              {isProjectProcurement(row) && (
+                <>
+                  <ProjectProcurementRetainedRow row={row} />
+                  {[
+                    'material_order_permission',
+                    'material_homeowner_cash',
+                  ].includes(String(row.input.operation)) && (
+                    <ProjectProcurementCancellationControl row={row} />
+                  )}
+                </>
+              )}
               {isProjectMaterialTransition(row) &&
                 (row.input.operation === 'material_transition' ? (
                   <>
@@ -1154,6 +1207,7 @@ function WorkReview({ row }: { row: PhoneRow }) {
         !isProjectStageQc(row) &&
         !isProjectStageField(row) &&
         !isProjectMaterialTransition(row) &&
+        !isProjectProcurement(row) &&
         !isProjectDailyReport(row) &&
         !isCompanySettings(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
@@ -1192,6 +1246,7 @@ function WorkReview({ row }: { row: PhoneRow }) {
         !isProjectStageQc(row) &&
         !isProjectStageField(row) &&
         !isProjectMaterialTransition(row) &&
+        !isProjectProcurement(row) &&
         !isProjectDailyReport(row) &&
         !isCompanySettings(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&

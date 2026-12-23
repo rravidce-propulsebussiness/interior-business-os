@@ -26,6 +26,8 @@ internal object DocumentSync {
         if(CutlistLocalDrafts.marked(row))return false
         if(row.optString("state")!="pending")return false
         if(OperationCreation.supported(row) || OperationCreation.marked(row))return OperationCreation.ready(row)
+        if(ProjectProcurementCommands.marked(row))return ProjectProcurementDrafts.ready(row)
+        if(ProjectProcurementCommands.transition(row) || ProjectProcurementCommands.legacy(row))return false
         if(ReviewedProcurement.marked(row))return ReviewedProcurement.ready(row)
         if(CompanySettingsCommands.marked(row))return CompanySettingsDrafts.ready(row)
         if(CompanySettingsCommands.operation(row))return false
@@ -102,7 +104,7 @@ internal object DocumentSync {
 
     fun receiptCandidates(rows:JSONArray,after:String="",limit:Int=4):List<JSONObject> {
         require(limit in 1..4)
-        val eligible=(0 until rows.length()).map {rows.getJSONObject(it)}.filter {CompanySettingsDrafts.receiptReady(it) || ProjectScheduleDrafts.receiptReady(it) || ProjectGateDrafts.receiptReady(it) || ProjectStageLifecycleDrafts.receiptReady(it) || ProjectMaterialTransitionDrafts.receiptReady(it) || ProjectMarketplaceRequestDrafts.receiptReady(it) || ProjectStageQcDrafts.receiptReady(it) || ProjectStageFieldDrafts.receiptReady(it) || ProjectDailyReportDrafts.receiptReady(it)}.sortedBy {it.getString("key")}
+        val eligible=(0 until rows.length()).map {rows.getJSONObject(it)}.filter {CompanySettingsDrafts.receiptReady(it) || ProjectScheduleDrafts.receiptReady(it) || ProjectGateDrafts.receiptReady(it) || ProjectStageLifecycleDrafts.receiptReady(it) || ProjectProcurementDrafts.receiptReady(it) || ProjectMaterialTransitionDrafts.receiptReady(it) || ProjectMarketplaceRequestDrafts.receiptReady(it) || ProjectStageQcDrafts.receiptReady(it) || ProjectStageFieldDrafts.receiptReady(it) || ProjectDailyReportDrafts.receiptReady(it)}.sortedBy {it.getString("key")}
         if(eligible.isEmpty())return emptyList()
         val start=(eligible.indexOfFirst {it.getString("key")==after}+1)%eligible.size
         return (0 until minOf(limit,eligible.size)).map {eligible[(start+it)%eligible.size]}
@@ -115,9 +117,9 @@ internal object DocumentSync {
     fun wakeReceipt(c:Context,owner:String,menu:String,operation:String,original:JSONObject) {
         val scope=EditorRecovery.store(owner,menu);val session=LocalWork.session(c)
         val input=EditorRecovery.fingerprint(original.getJSONObject("input"))
-        val settings=CompanySettingsCommands.marked(original);val material=ProjectMaterialTransitionCommands.marked(original);val marketplace=ProjectMarketplaceRequestCommands.marked(original);val qc=ProjectStageQcCommands.marked(original);val daily=ProjectDailyReportCommands.marked(original);val field=ProjectStageFieldCommands.marked(original)
-        require(settings || material || field || daily || qc || marketplace || ProjectStageLifecycleCommands.marked(original))
-        val marker=if(settings)"companySettings" else if(material)"projectMaterialTransition" else if(field)"projectStageField" else if(daily)"projectDailyReport" else if(qc)"projectStageQc" else if(marketplace)"projectMarketplaceRequest" else "projectStageLifecycle"
+        val settings=CompanySettingsCommands.marked(original);val procurement=ProjectProcurementCommands.marked(original);val material=ProjectMaterialTransitionCommands.marked(original);val marketplace=ProjectMarketplaceRequestCommands.marked(original);val qc=ProjectStageQcCommands.marked(original);val daily=ProjectDailyReportCommands.marked(original);val field=ProjectStageFieldCommands.marked(original)
+        require(settings || procurement || material || field || daily || qc || marketplace || ProjectStageLifecycleCommands.marked(original))
+        val marker=if(settings)"companySettings" else if(procurement)"projectProcurement" else if(material)"projectMaterialTransition" else if(field)"projectStageField" else if(daily)"projectDailyReport" else if(qc)"projectStageQc" else if(marketplace)"projectMarketplaceRequest" else "projectStageLifecycle"
         val epoch=original.getJSONObject(marker).getString("epoch")
         fun current()=!visible && ModuleRuntime.enabled(c) && EditorRecovery.current(c,owner,menu) &&
             LocalWork.session(c)==session && PhoneSync.enabled(c,owner)
@@ -127,6 +129,7 @@ internal object DocumentSync {
             val retained=runCatching {LocalWork.io.submit<Boolean> {
                 if(!current())false else {
                     val row=(if(settings)CompanySettingsDrafts.prepareReceipt(c,owner,menu,operation)
+                        else if(procurement)ProjectProcurementDrafts.prepareReceipt(c,owner,menu,operation)
                         else if(material)ProjectMaterialTransitionDrafts.prepareReceipt(c,owner,menu,operation)
                         else if(field)ProjectStageFieldDrafts.prepareReceipt(c,owner,menu,operation)
                         else if(daily)ProjectDailyReportDrafts.prepareReceipt(c,owner,menu,operation)
@@ -149,7 +152,7 @@ internal object DocumentSync {
         if(now-receiptCheckedAt<60000L)return emptyList()
         receiptCheckedAt=now
         val requested=(0 until rows.length()).map {rows.getJSONObject(it)}.singleOrNull {
-            it.optString("key")==receiptRequested && (CompanySettingsDrafts.receiptReady(it) || ProjectStageLifecycleDrafts.receiptReady(it) || ProjectMaterialTransitionDrafts.receiptReady(it) || ProjectMarketplaceRequestDrafts.receiptReady(it) || ProjectStageQcDrafts.receiptReady(it) || ProjectStageFieldDrafts.receiptReady(it) || ProjectDailyReportDrafts.receiptReady(it))
+            it.optString("key")==receiptRequested && (CompanySettingsDrafts.receiptReady(it) || ProjectStageLifecycleDrafts.receiptReady(it) || ProjectProcurementDrafts.receiptReady(it) || ProjectMaterialTransitionDrafts.receiptReady(it) || ProjectMarketplaceRequestDrafts.receiptReady(it) || ProjectStageQcDrafts.receiptReady(it) || ProjectStageFieldDrafts.receiptReady(it) || ProjectDailyReportDrafts.receiptReady(it))
         }
         receiptRequested=""
         return (listOfNotNull(requested)+receiptCandidates(rows,receiptAfter)).distinctBy {it.getString("key")}.take(4)
@@ -158,6 +161,7 @@ internal object DocumentSync {
 
     fun resolve(row:JSONObject,result:JSONObject){
         require(!CompanySettingsCommands.marked(row) && !CompanySettingsCommands.operation(row)) {"Settings retain their original source, claim and receipt."}
+        require(!ProjectProcurementCommands.marked(row) && !ProjectProcurementCommands.transition(row)) {"Procurement commands retain their original source, claim and receipt."}
         require(!ProjectMaterialTransitionCommands.marked(row) && !ProjectMaterialTransitionCommands.transition(row)) {"Material transitions retain their original source, claim and receipt."}
         require(!ProjectStageFieldCommands.marked(row) && !ProjectStageFieldCommands.field(row)) {"Field work retains its original source, claim and receipt."}
         require(!ProjectDailyReportCommands.marked(row) && !ProjectDailyReportCommands.report(row) && !ProjectDailyReportCommands.legacy(row)) {"Daily reports retain their original submission identity and receipt."}
@@ -228,11 +232,12 @@ internal object DocumentSync {
             }.get()
             for(candidate in receipts) {
                 val operation=candidate.getString("key");val gate=ProjectGateCommands.marked(candidate);val lifecycle=ProjectStageLifecycleCommands.marked(candidate)
-                val settings=CompanySettingsCommands.marked(candidate);val material=ProjectMaterialTransitionCommands.marked(candidate);val marketplace=ProjectMarketplaceRequestCommands.marked(candidate);val qc=ProjectStageQcCommands.marked(candidate);val daily=ProjectDailyReportCommands.marked(candidate);val field=ProjectStageFieldCommands.marked(candidate)
+                val settings=CompanySettingsCommands.marked(candidate);val procurement=ProjectProcurementCommands.marked(candidate);val material=ProjectMaterialTransitionCommands.marked(candidate);val marketplace=ProjectMarketplaceRequestCommands.marked(candidate);val qc=ProjectStageQcCommands.marked(candidate);val daily=ProjectDailyReportCommands.marked(candidate);val field=ProjectStageFieldCommands.marked(candidate)
                 if(!active() || visible || !current() || !PhoneSync.enabled(c,owner) || !SavedWebsite.connected(c))return false
                 val ticket=runCatching {LocalWork.io.submit<JSONObject> {
                     if(settings)CompanySettingsDrafts.prepareReceipt(c,owner,menu,operation)
-                    else if(material)ProjectMaterialTransitionDrafts.prepareReceipt(c,owner,menu,operation)
+                    else if(procurement)ProjectProcurementDrafts.prepareReceipt(c,owner,menu,operation)
+                        else if(material)ProjectMaterialTransitionDrafts.prepareReceipt(c,owner,menu,operation)
                     else if(field)ProjectStageFieldDrafts.prepareReceipt(c,owner,menu,operation)
                     else if(daily)ProjectDailyReportDrafts.prepareReceipt(c,owner,menu,operation)
                     else if(qc)ProjectStageQcDrafts.prepareReceipt(c,owner,menu,operation)
@@ -259,6 +264,10 @@ internal object DocumentSync {
                         active() && current() && PhoneSync.enabled(c,owner) && LocalWork.io.submit<Boolean> {
                             runCatching {ProjectStageQcDrafts.prepareReceipt(c,owner,menu,operation).getString("receiptProof")==ticket.getString("receiptProof")}.getOrDefault(false)
                         }.get()
+                    } else if(procurement)api.projectProcurement(owner,input,operation,true) {
+                        active() && current() && PhoneSync.enabled(c,owner) && LocalWork.io.submit<Boolean> {
+                            runCatching {ProjectProcurementDrafts.prepareReceipt(c,owner,menu,operation).getString("receiptProof")==ticket.getString("receiptProof")}.getOrDefault(false)
+                        }.get()
                     } else if(material)api.projectMaterialTransition(owner,input,operation,true) {
                         active() && current() && PhoneSync.enabled(c,owner) && LocalWork.io.submit<Boolean> {
                             runCatching {ProjectMaterialTransitionDrafts.prepareReceipt(c,owner,menu,operation).getString("receiptProof")==ticket.getString("receiptProof")}.getOrDefault(false)
@@ -276,6 +285,7 @@ internal object DocumentSync {
                 if(!active() || !current() || !PhoneSync.enabled(c,owner))return false
                 val checked=runCatching {LocalWork.io.submit<JSONObject> {
                     if(settings)CompanySettingsDrafts.reconcile(c,owner,menu,operation,ticket.getString("receiptProof"),result)
+                    else if(procurement)ProjectProcurementDrafts.reconcile(c,owner,menu,operation,ticket.getString("receiptProof"),result)
                     else if(material)ProjectMaterialTransitionDrafts.reconcile(c,owner,menu,operation,ticket.getString("receiptProof"),result)
                     else if(field)ProjectStageFieldDrafts.reconcile(c,owner,menu,operation,ticket.getString("receiptProof"),result)
                     else if(daily)ProjectDailyReportDrafts.reconcile(c,owner,menu,operation,ticket.getString("receiptProof"),result)
@@ -302,6 +312,7 @@ internal object DocumentSync {
                 var gate:String?=null
                 var lifecycle:String?=null
                 var settings:String?=null
+                var procurement:String?=null
                 var material:String?=null
                 var marketplace:String?=null
                 var qc:String?=null
@@ -310,7 +321,7 @@ internal object DocumentSync {
                 val claimed=mutate { rows->
                     val independent=runCatching {ProjectDailyReportDrafts.independent(c,owner,menu,rows)}.getOrDefault(emptySet())
                     val row=nextIndependent(rows,excluded,independentReport={it.optString("key") in independent},canWrite={ candidate ->
-                        (!ModuleRuntime.enabled(c) || !CompanySettingsCommands.legacy(candidate)) && ProjectMaterialTransitionCommands.legacyAllowed(candidate,ModuleRuntime.enabled(c)) && ProjectStageFieldCommands.legacyAllowed(candidate,ModuleRuntime.enabled(c)) &&
+                        (!ModuleRuntime.enabled(c) || !CompanySettingsCommands.legacy(candidate)) && ProjectProcurementCommands.legacyAllowed(candidate,ModuleRuntime.enabled(c)) && ProjectMaterialTransitionCommands.legacyAllowed(candidate,ModuleRuntime.enabled(c)) && ProjectStageFieldCommands.legacyAllowed(candidate,ModuleRuntime.enabled(c)) &&
                             eligible(c,owner,menu,candidate)
                     }) { link ->
                         if(!PhoneSync.enabled(c,owner) || !ModuleRuntime.enabled(c))false else {
@@ -332,6 +343,10 @@ internal object DocumentSync {
                     }
                     if(CompanySettingsCommands.marked(row)) {
                         settings=row.getString("key")
+                        return@mutate false
+                    }
+                    if(ProjectProcurementCommands.marked(row)) {
+                        procurement=row.getString("key")
                         return@mutate false
                     }
                     if(ProjectMaterialTransitionCommands.marked(row)) {
@@ -368,7 +383,7 @@ internal object DocumentSync {
                     }
                     if(!eligible(c,owner,menu,row))
                         return@mutate false
-                    if(!CompanySettingsCommands.genericAllowed(row,ModuleRuntime.enabled(c)) || !ProjectMaterialTransitionCommands.legacyAllowed(row,ModuleRuntime.enabled(c)) || !ProjectStageFieldCommands.legacyAllowed(row,ModuleRuntime.enabled(c)))return@mutate false
+                    if(!ProjectProcurementCommands.genericAllowed(row,ModuleRuntime.enabled(c)) || !CompanySettingsCommands.genericAllowed(row,ModuleRuntime.enabled(c)) || !ProjectMaterialTransitionCommands.legacyAllowed(row,ModuleRuntime.enabled(c)) || !ProjectStageFieldCommands.legacyAllowed(row,ModuleRuntime.enabled(c)))return@mutate false
                     claim=row.put("state","sending").put("claim",token)
                     true
                 }
@@ -509,6 +524,23 @@ internal object DocumentSync {
                     if(!current())return true
                     val resolved=runCatching {LocalWork.io.submit<JSONObject> {CompanySettingsDrafts.resolve(c,owner,menu,operation,originalClaim,result)}.get()}.getOrNull()?:return true
                     if(resolved.opt("acknowledged")==true) {changed=true;OperationRefresh.changedSettings(c,owner,"editor:$owner:$menu:quotation-options")}
+                    return@repeat
+                }
+                if(procurement!=null) {
+                    val operation=requireNotNull(procurement)
+                    val ticket=runCatching {LocalWork.io.submit<JSONObject> {ProjectProcurementDrafts.claim(c,owner,menu,operation)}.get()}.getOrNull()
+                    if(ticket==null || ticket.optBoolean("held")) {excluded.add(operation);return@repeat}
+                    val sending=ticket.getJSONObject("row");val originalClaim=ticket.getString("claim")
+                    val result=if(active() && !visible && current() && PhoneSync.enabled(c,owner) && SavedWebsite.connected(c))runCatching {
+                        api.projectProcurement(owner,sending.getJSONObject("input"),operation) {
+                            active() && !visible && current() && PhoneSync.enabled(c,owner) && LocalWork.io.submit<Boolean> {
+                                ProjectProcurementDrafts.dispatchable(c,owner,menu,operation,originalClaim)
+                            }.get()
+                        }
+                    }.getOrDefault(JSONObject()) else JSONObject()
+                    if(!current())return true
+                    val resolved=runCatching {LocalWork.io.submit<JSONObject> {ProjectProcurementDrafts.resolve(c,owner,menu,operation,originalClaim,result)}.get()}.getOrNull()?:return true
+                    if(resolved.opt("acknowledged")==true) {changed=true;ModuleRuntime.projectScheduleChanged(c,owner,menu,resolved.getString("projectId"))}
                     return@repeat
                 }
                 if(material!=null) {
