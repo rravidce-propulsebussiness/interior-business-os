@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  cutlistWriter,
   hasPhone,
   phoneOffline,
   phoneRows,
@@ -10,6 +11,7 @@ import {
 import { InteriorCutlistWorkspace } from './interior-cutlist-workspace';
 import { interiorDraftSchema } from './interior-project-schema';
 import type { InteriorDraft } from './interior-project';
+import { openCutlistSetup } from './phone-cutlist-session';
 import { useState, useEffect } from 'react';
 import { saveInteriorProject } from './cutlist/actions';
 import type { InteriorProjectChoice } from './interior-cutlist-workspace';
@@ -33,6 +35,18 @@ export function InteriorNewProject({
     initial?.customerName || initial?.leadName || '',
   );
   const [address, setAddress] = useState(initial?.address || '');
+  const [setup, setSetup] = useState<ReturnType<
+    typeof openCutlistSetup
+  > | null>(null);
+  function remember(
+    change: Partial<Record<'name' | 'customer' | 'address' | 'choice', string>>,
+  ) {
+    if (!setup) return;
+    const values = { name, customer, address, choice, ...change };
+    void setup.save(values).catch(() => {
+      setError('Draft not saved. Check storage and reopen saved changes.');
+    });
+  }
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [local, setLocal] = useState<{
@@ -45,6 +59,7 @@ export function InteriorNewProject({
     let mounted = true;
     const id =
       bundledDraft ?? location.hash.match(/^#local-([0-9a-f-]{36})$/)?.[1];
+    const write = cutlistWriter();
     void phoneRows()
       .then((rows) => {
         if (!mounted) return;
@@ -68,6 +83,19 @@ export function InteriorNewProject({
         }
         if (config && phoneOffline())
           setWorkshop(config.input as CutlistBuildOptions);
+        if (bundledDraft === '' && !local) {
+          const session = openCutlistSetup(initialChoice, rows, write);
+          const saved = session.initial;
+          if (saved) {
+            if (saved.choice && !choices.some((c) => c.id === saved.choice))
+              throw Error('Unavailable project');
+            setChoice(saved.choice);
+            setName(saved.name);
+            setCustomer(saved.customer);
+            setAddress(saved.address);
+          }
+          setSetup(session);
+        }
         if (!id || local) return;
         const r = rows.find((row) => row.kind === 'cutlist' && row.key === id);
         if (r?.remote && r.state === 'done') {
@@ -81,13 +109,15 @@ export function InteriorNewProject({
         setLocal({ key: id, document: draft.data });
       })
       .catch(() => {
-        if (mounted && id)
+        if (mounted && (id || bundledDraft === ''))
           setError('Unable to read this phone cutlist. Check saved changes.');
       });
     return () => {
       mounted = false;
     };
   }, [choices, initialChoice, bundledDraft, local, router]);
+  if (bundledDraft === '' && !local && !setup && hasPhone())
+    return <p role="status">{error || 'Checking saved project details…'}</p>;
   if (bundledDraft && !local) {
     if (!hasPhone() || error)
       return (
@@ -154,8 +184,10 @@ export function InteriorNewProject({
             };
             if (hasPhone() && phoneOffline()) {
               const originUrl = location.href;
-              const key = crypto.randomUUID();
-              await storeCutlist(key, document);
+              const key = setup
+                ? await setup.create(document)
+                : crypto.randomUUID();
+              if (!setup) await storeCutlist(key, document);
               if (bundledDraft !== undefined) {
                 if (location.href === originUrl)
                   router.replace(
@@ -192,6 +224,12 @@ export function InteriorNewProject({
               setName(next?.projectName || '');
               setCustomer(next?.customerName || next?.leadName || '');
               setAddress(next?.address || '');
+              remember({
+                choice: e.target.value,
+                name: next?.projectName || '',
+                customer: next?.customerName || next?.leadName || '',
+                address: next?.address || '',
+              });
             }}
           >
             <option value="">Independent workshop project</option>
@@ -211,7 +249,10 @@ export function InteriorNewProject({
             value={name}
             maxLength={200}
             required
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              remember({ name: e.target.value });
+            }}
           />
         </label>
         <label className="boq-stage-field">
@@ -219,7 +260,10 @@ export function InteriorNewProject({
           <input
             value={customer}
             maxLength={200}
-            onChange={(e) => setCustomer(e.target.value)}
+            onChange={(e) => {
+              setCustomer(e.target.value);
+              remember({ customer: e.target.value });
+            }}
           />
         </label>
         <label className="boq-stage-field">
@@ -227,7 +271,10 @@ export function InteriorNewProject({
           <textarea
             value={address}
             maxLength={2000}
-            onChange={(e) => setAddress(e.target.value)}
+            onChange={(e) => {
+              setAddress(e.target.value);
+              remember({ address: e.target.value });
+            }}
           />
         </label>
         {error && <p role="alert">{error}</p>}

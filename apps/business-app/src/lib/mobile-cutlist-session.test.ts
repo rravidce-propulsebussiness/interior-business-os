@@ -3,7 +3,10 @@ import {
   CUTLIST_ITEMS,
 } from '../app/dashboard/execution/interior-cutlist';
 import { describe, expect, it } from 'vitest';
-import { openCutlistSession } from '../app/dashboard/execution/phone-cutlist-session';
+import {
+  openCutlistSession,
+  openCutlistSetup,
+} from '../app/dashboard/execution/phone-cutlist-session';
 import { DEFAULT_CUTLIST_OPTIONS } from '../app/dashboard/execution/interior-cutlist';
 import type { PhoneRow } from '../app/dashboard/phone-editor';
 
@@ -109,4 +112,27 @@ describe('saved interior project on phone', () => {
     await expect(db.open().submit(document)).rejects.toThrow(/changed/);
     expect(db.rows()[0]?.state).toBe('review');
   });
+});
+
+it('restores partial setup and queues only an explicit creation', async () => {
+  let rows: PhoneRow[] = [];
+  const open = (source = '') =>
+    openCutlistSetup(source, rows, async (update) => {
+      const copy = structuredClone(rows);
+      update(copy);
+      rows = copy;
+      return rows;
+    });
+  const first = open();
+  const other = open();
+  const setup = { name: '', customer: 'Test', address: '', choice: '' };
+  await first.save(setup);
+  expect(open().initial).toEqual(setup);
+  expect(open(id).initial).toBeUndefined();
+  await expect(other.save(setup)).rejects.toThrow(/changed/);
+  expect(rows[0]?.state).toBe('draft');
+  const key = await first.create(document);
+  expect(rows).toMatchObject([{ key, state: 'pending' }]);
+  expect(open().initial).toBeUndefined();
+  await expect(first.create(document)).rejects.toThrow(/changed/);
 });

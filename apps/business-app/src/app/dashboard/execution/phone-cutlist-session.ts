@@ -118,3 +118,87 @@ export function openCutlistSession(
     submit: (document: InteriorDraft) => persist(document, true),
   };
 }
+
+type Setup = {
+  choice: string;
+  name: string;
+  customer: string;
+  address: string;
+};
+
+function setupRow(rows: PhoneRow[], source: string) {
+  const matches = rows.filter(
+    (r) => r.kind === 'cutlist' && r.input.setupSource === source,
+  );
+  const row = matches[0];
+  if (matches.length > 1 || (row && (row.recovery || row.state !== 'draft')))
+    throw Error(conflict);
+  return row;
+}
+
+export function openCutlistSetup(
+  source: string,
+  rows: PhoneRow[],
+  write: Write,
+) {
+  const original = setupRow(rows, source);
+  const key = original?.key ?? crypto.randomUUID();
+  const initial = original?.input.setup as Setup | undefined;
+  if (
+    original &&
+    (!initial ||
+      typeof initial.choice !== 'string' ||
+      typeof initial.name !== 'string' ||
+      typeof initial.customer !== 'string' ||
+      typeof initial.address !== 'string' ||
+      initial.name.length > 200 ||
+      initial.customer.length > 200 ||
+      initial.address.length > 2000)
+  )
+    throw Error(conflict);
+  let token = original?.input.editToken;
+  if (original && typeof token !== 'string') throw Error(conflict);
+  let closed = false;
+  let tail = Promise.resolve();
+  function commit(row: PhoneRow) {
+    const run = tail.then(async () => {
+      if (closed) throw Error(conflict);
+      await write((current) => {
+        const existing = setupRow(current, source);
+        if (
+          existing?.input.editToken !== token ||
+          (existing && existing.key !== key)
+        )
+          throw Error(conflict);
+        if (existing) current[current.indexOf(existing)] = row;
+        else current.push(row);
+      });
+      token = row.input.editToken;
+      closed = row.state === 'pending';
+    });
+    tail = run.catch(() => {});
+    return run;
+  }
+  return {
+    initial,
+    save: (setup: Setup) =>
+      commit({
+        kind: 'cutlist',
+        key,
+        state: 'draft',
+        label: setup.name || 'New interior project',
+        input: { setupSource: source, setup, editToken: crypto.randomUUID() },
+      }),
+    create: async (document: InteriorDraft) => {
+      const validated = interiorDraftSchema.parse(document);
+      await commit({
+        kind: 'cutlist',
+        key,
+        state: 'pending',
+        label: validated.projectName,
+        input: { document: validated },
+      });
+      return key;
+    },
+  };
+}

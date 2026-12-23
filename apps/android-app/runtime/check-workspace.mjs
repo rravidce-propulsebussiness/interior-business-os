@@ -1222,6 +1222,17 @@ try {
             await form.getByLabel('Project name', { exact: true }).inputValue(),
             projectName,
           );
+          await form.getByLabel('Site address').fill('Workshop 42');
+          await page.waitForFunction(
+            (source) =>
+              window.cutlistRows.some(
+                (row) =>
+                  row.state === 'draft' &&
+                  row.input.setupSource === source &&
+                  row.input.setup.address === 'Workshop 42',
+              ),
+            id,
+          );
           await form.getByRole('button', { name: 'Create Project' }).click();
           await page.waitForURL(/cutlist\/new#local-[a-f0-9-]{36}$/);
           const draft = page.url();
