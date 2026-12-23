@@ -46,6 +46,10 @@ vi.mock('./operation-handover-actions', () => ({
   submitOperationHandover: vi.fn(),
   lookupOperationHandover: vi.fn(),
 }));
+vi.mock('./operation-plan-actions', () => ({
+  submitOperationPlan: vi.fn(),
+  lookupOperationPlan: vi.fn(),
+}));
 vi.mock('./actions', () => ({
   operationCommand: vi.fn(),
   operationChoices: vi.fn(),

@@ -10,7 +10,7 @@ internal object OperationHandoverCommands {
     private fun fields(value:JSONObject)=OperationHandoverSources.fields(value)
     private fun copy(value:JSONObject)=JSONObject(value.toString())
     fun marked(row:JSONObject)=row.has("operationHandover")
-    fun handover(row:JSONObject)=row.optString("kind")=="site" && row.optJSONObject("input")?.optString("operation") in OperationHandoverSources.operations
+    fun handover(row:JSONObject)=row.optString("kind")=="site" && row.optJSONObject("input")?.let {it.optString("operation") in OperationHandoverSources.operations || it.optString("action") in OperationHandoverSources.operations}==true
     fun legacy(row:JSONObject)=row.optString("kind")=="record" && row.optJSONObject("input")?.let {
         it.optString("section")=="operation_handover" || it.optString("section")=="operation_create" && it.optJSONObject("values")?.optString("action")==OperationHandoverSources.CREATE
     }==true

@@ -63,6 +63,26 @@ import {
 } from './operations/operation-handover-schema';
 import { operationHandoverTargetBelongs } from './operations/operation-handover-native';
 import { operationHandoverLink } from './operations/operation-handover-review';
+import {
+  operationPlanActionSchema,
+  operationPlanCommand,
+  operationPlanManagersSchema,
+  operationPlanReceiptSourceMatches,
+  sameOperationPlanTarget,
+} from './operations/operation-plan-model';
+import {
+  operationPlanCreateFormSchema,
+  operationPlanRevisionFormSchema,
+  operationPlanStatusFormSchema,
+  operationPlanIdentityFormSchema,
+  operationPlanOriginalSchema,
+  operationPlanReceiptMatches,
+  operationPlanReceiptSchema,
+  operationPlanSourceSchema,
+  operationPlanTargetSchema,
+} from './operations/operation-plan-schema';
+import { operationPlanTargetBelongs } from './operations/operation-plan-native';
+import { operationPlanLink } from './operations/operation-plan-review';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const text = z.string().max(2000).refine(companySettingsValidText);
@@ -72,6 +92,31 @@ export const protectedOriginalCursorSchema = z
   .max(200)
   .refine(companySettingsValidText);
 export const protectedOriginalRefSchema = z.discriminatedUnion('family', [
+  z
+    .object({
+      family: z.literal('legacy_plan_creation'),
+      sourceMenu: hash,
+      projectId: z.uuid(),
+      key: z.uuid(),
+    })
+    .strict(),
+  z
+    .object({
+      family: z.literal('legacy_plan_record'),
+      sourceMenu: hash,
+      projectId: z.uuid(),
+      key: z.uuid(),
+    })
+    .strict(),
+  z
+    .object({
+      family: z.literal('operation_plan'),
+      sourceMenu: hash,
+      operation: operationPlanActionSchema,
+      projectId: z.uuid(),
+      recordId: z.uuid(),
+    })
+    .strict(),
   z
     .object({
       family: z.literal('legacy_handover_creation'),
@@ -146,6 +191,27 @@ export const protectedOriginalRefSchema = z.discriminatedUnion('family', [
     ),
 ]);
 export type ProtectedOriginalRef = z.infer<typeof protectedOriginalRefSchema>;
+export function isLegacyProtectedOriginal(
+  ref: ProtectedOriginalRef,
+): ref is Extract<
+  ProtectedOriginalRef,
+  {
+    family:
+      | 'legacy_request_creation'
+      | 'legacy_handover_creation'
+      | 'legacy_handover_record'
+      | 'legacy_plan_creation'
+      | 'legacy_plan_record';
+  }
+> {
+  return (
+    ref.family === 'legacy_request_creation' ||
+    ref.family === 'legacy_handover_creation' ||
+    ref.family === 'legacy_handover_record' ||
+    ref.family === 'legacy_plan_creation' ||
+    ref.family === 'legacy_plan_record'
+  );
+}
 const status = z.enum([
   'draft',
   'pending',
@@ -155,6 +221,7 @@ const status = z.enum([
   'history',
 ]);
 const target = z.union([
+  operationPlanTargetSchema,
   operationHandoverTargetSchema,
   operationRequestTargetSchema,
   companySettingsTargetSchema,
@@ -162,6 +229,10 @@ const target = z.union([
   projectProcurementTargetSchema,
 ]);
 const values = z.union([
+  operationPlanCreateFormSchema,
+  operationPlanRevisionFormSchema,
+  operationPlanStatusFormSchema,
+  operationPlanIdentityFormSchema,
   operationHandoverCreateFormSchema,
   operationHandoverFormSchema,
   operationRequestCreateFormSchema,
@@ -173,6 +244,7 @@ const values = z.union([
   projectProcurementFormSchema,
 ]);
 const receipt = z.union([
+  operationPlanReceiptSchema,
   operationHandoverReceiptSchema,
   operationRequestReceiptSchema,
   companySettingsReceiptSchema,
@@ -186,8 +258,12 @@ const record = z
     submissionId: z.uuid().nullable(),
     receipt: receipt.nullable(),
     attachments: companySettingsAttachmentsSchema.nullable(),
-    source: operationHandoverSourceSchema.nullable().optional(),
+    source: z
+      .union([operationHandoverSourceSchema, operationPlanSourceSchema])
+      .nullable()
+      .optional(),
     templates: operationHandoverTemplatesSchema.optional(),
+    managers: operationPlanManagersSchema.optional(),
   })
   .strict();
 const legacyRequestInput = z
@@ -226,7 +302,20 @@ const legacyHandoverRecordInput = z
       .strict(),
   })
   .strict();
+const legacyPlanInput = z
+  .object({
+    section: z.literal('operations'),
+    projectId: z.uuid().optional(),
+    values: z
+      .object({
+        action: operationPlanActionSchema,
+        input: z.record(z.string(), z.json()),
+      })
+      .strict(),
+  })
+  .strict();
 const legacyInput = z.union([
+  legacyPlanInput,
   legacyRequestInput,
   legacyHandoverCreationInput,
   legacyHandoverRecordInput,
@@ -342,11 +431,7 @@ function validOriginal(
     >,
   state: ProtectedOriginalView['status'] | 'cancelled',
 ): boolean {
-  if (
-    ref.family === 'legacy_request_creation' ||
-    ref.family === 'legacy_handover_creation' ||
-    ref.family === 'legacy_handover_record'
-  )
+  if (isLegacyProtectedOriginal(ref))
     return (
       (ref.family === 'legacy_request_creation'
         ? ['pending', 'sending', 'review', 'done']
@@ -359,16 +444,32 @@ function validOriginal(
       item.attachments === null &&
       item.canRestore === false &&
       item.canRequeue === false &&
-      item.legacyInput?.projectId === ref.projectId &&
+      (item.legacyInput?.projectId === ref.projectId ||
+        ((ref.family === 'legacy_plan_creation' ||
+          ref.family === 'legacy_plan_record') &&
+          item.legacyInput?.projectId === undefined)) &&
       (ref.family === 'legacy_request_creation'
         ? legacyRequestInput
         : ref.family === 'legacy_handover_creation'
           ? legacyHandoverCreationInput
-          : legacyHandoverRecordInput
+          : ref.family === 'legacy_handover_record'
+            ? legacyHandoverRecordInput
+            : legacyPlanInput
       ).safeParse(item.legacyInput).success &&
+      (ref.family === 'legacy_plan_creation'
+        ? item.legacyInput?.values.action === 'plan_create'
+        : ref.family === 'legacy_plan_record'
+          ? [
+              'plan_revise',
+              'plan_refresh',
+              'plan_approve',
+              'plan_status',
+            ].includes(item.legacyInput?.values.action ?? '')
+          : true) &&
       item.legacyAcknowledgment !== undefined &&
       item.source === undefined &&
-      item.templates === undefined
+      item.templates === undefined &&
+      item.managers === undefined
     );
   if (
     item.canRestore !== undefined ||
@@ -378,21 +479,52 @@ function validOriginal(
   )
     return false;
   if (ref.family === 'operation_handover') {
-    if (item.source === undefined || item.templates === undefined) return false;
+    if (
+      item.source === undefined ||
+      item.templates === undefined ||
+      item.managers !== undefined
+    )
+      return false;
     if (state === 'history') {
       if (item.source !== null || item.templates.length !== 0) return false;
     } else if (
-      !item.source ||
+      !operationHandoverSourceSchema.safeParse(item.source).success ||
       !item.target ||
       !operationHandoverTargetSchema.safeParse(item.target).success ||
       !sameOperationHandoverTarget(
-        item.source.target,
+        operationHandoverSourceSchema.parse(item.source).target,
         operationHandoverTargetSchema.parse(item.target),
       ) ||
       (ref.operation !== 'handover_create' && item.templates.length !== 0)
     )
       return false;
-  } else if (item.source !== undefined || item.templates !== undefined)
+  } else if (ref.family === 'operation_plan') {
+    if (
+      item.source === undefined ||
+      item.managers === undefined ||
+      item.templates !== undefined
+    )
+      return false;
+    if (state === 'history') {
+      if (item.source !== null || item.managers.length !== 0) return false;
+    } else {
+      const source = operationPlanSourceSchema.safeParse(item.source),
+        target = operationPlanTargetSchema.safeParse(item.target);
+      if (
+        !source.success ||
+        !target.success ||
+        !sameOperationPlanTarget(source.data.target, target.data) ||
+        (source.data.plan !== null &&
+          source.data.plan.project_id !== ref.projectId) ||
+        (ref.operation !== 'plan_create' && item.managers.length !== 0)
+      )
+        return false;
+    }
+  } else if (
+    item.source !== undefined ||
+    item.templates !== undefined ||
+    item.managers !== undefined
+  )
     return false;
   if (
     ref.family === 'company_settings'
@@ -505,6 +637,7 @@ function validOriginal(
     );
   }
   if (ref.family === 'operation_handover') {
+    const source = operationHandoverSourceSchema.safeParse(item.source);
     const original = operationHandoverOriginalSchema.safeParse({
       operation: ref.operation,
       projectId: ref.projectId,
@@ -513,7 +646,7 @@ function validOriginal(
     });
     if (
       !original.success ||
-      !item.source ||
+      !source.success ||
       !item.templates ||
       !operationHandoverTargetBelongs(ref, original.data.target) ||
       (state !== 'draft' && !item.submissionId)
@@ -524,7 +657,7 @@ function validOriginal(
       ref.projectId,
       original.data.target,
       original.data.values,
-      item.source,
+      source.data,
       item.templates,
     );
     if (item.submissionId && !command) return false;
@@ -539,7 +672,43 @@ function validOriginal(
       ) &&
       (ref.operation === 'handover_approve' ||
         operationHandoverReceiptSchema.parse(item.receipt).result.planStatus ===
-          item.source.planStatus),
+          source.data.planStatus),
+    );
+  }
+  if (ref.family === 'operation_plan') {
+    const original = operationPlanOriginalSchema.safeParse({
+        operation: ref.operation,
+        projectId: ref.projectId,
+        target: item.target,
+        values: item.values,
+      }),
+      source = operationPlanSourceSchema.safeParse(item.source);
+    if (
+      !original.success ||
+      !source.success ||
+      !item.managers ||
+      !operationPlanTargetBelongs(ref, original.data.target) ||
+      (state !== 'draft' && !item.submissionId)
+    )
+      return false;
+    const command = operationPlanCommand(
+      ref.operation,
+      ref.projectId,
+      original.data.target,
+      original.data.values,
+      source.data,
+      item.managers,
+    );
+    if (item.submissionId && !command) return false;
+    if (!item.receipt) return true;
+    return Boolean(
+      command &&
+      item.submissionId &&
+      operationPlanReceiptMatches(item.receipt, command, item.submissionId) &&
+      operationPlanReceiptSourceMatches(
+        operationPlanReceiptSchema.parse(item.receipt),
+        source.data,
+      ),
     );
   }
   if (!projectProcurementTargetBelongs(ref, item.target)) return false;
@@ -575,9 +744,7 @@ export function decodeProtectedOriginalPage(
     p.data.saved.items.some(
       (item) =>
         (item.status === 'history' && !item.hasHistory) ||
-        ((item.ref.family === 'legacy_request_creation' ||
-          item.ref.family === 'legacy_handover_creation' ||
-          item.ref.family === 'legacy_handover_record') &&
+        (isLegacyProtectedOriginal(item.ref) &&
           (item.hasHistory ||
             !(
               item.ref.family === 'legacy_request_creation'
@@ -600,9 +767,7 @@ export function decodeProtectedOriginalView(
     protectedOriginalRefKey(p.data.ref) !== protectedOriginalRefKey(ref) ||
     !validOriginal(ref, p.data, p.data.status) ||
     (p.data.status === 'history' && !p.data.hasHistory) ||
-    ((p.data.ref.family === 'legacy_request_creation' ||
-      p.data.ref.family === 'legacy_handover_creation' ||
-      p.data.ref.family === 'legacy_handover_record') &&
+    (isLegacyProtectedOriginal(p.data.ref) &&
       (p.data.hasHistory || p.data.canCheckReceipt || receiptRequest)) ||
     (p.data.canCheckReceipt &&
       (!['sending', 'review'].includes(p.data.status) ||
@@ -624,9 +789,7 @@ export function decodeProtectedOriginalHistory(
     protectedOriginalRefKey(p.data.ref) !== protectedOriginalRefKey(ref) ||
     new Set(p.data.history.items.map((item) => item.id)).size !==
       p.data.history.items.length ||
-    ((ref.family === 'legacy_request_creation' ||
-      ref.family === 'legacy_handover_creation' ||
-      ref.family === 'legacy_handover_record') &&
+    (isLegacyProtectedOriginal(ref) &&
       (p.data.history.items.length !== 0 ||
         p.data.history.nextCursor !== null)) ||
     p.data.history.items.some((item) => !validOriginal(ref, item, item.status))
@@ -646,6 +809,7 @@ export function sameProtectedOriginal(
     exact(before.values, after.values) &&
     exact(before.source ?? null, after.source ?? null) &&
     exact(before.templates ?? null, after.templates ?? null) &&
+    exact(before.managers ?? null, after.managers ?? null) &&
     exact(before.legacyInput ?? null, after.legacyInput ?? null) &&
     (!before.legacyAcknowledgment ||
       exact(before.legacyAcknowledgment, after.legacyAcknowledgment)) &&
@@ -669,6 +833,10 @@ export function protectedOriginalCurrentLink(
   ref: ProtectedOriginalRef,
 ): string {
   const r = protectedOriginalRefSchema.parse(ref);
+  if (r.family === 'legacy_plan_creation' || r.family === 'legacy_plan_record')
+    return '/dashboard/operations/command/plan_create?project=' + r.projectId;
+  if (r.family === 'operation_plan')
+    return operationPlanLink(r.operation, r.projectId, r.recordId);
   if (
     r.family === 'legacy_handover_creation' ||
     r.family === 'legacy_handover_record'

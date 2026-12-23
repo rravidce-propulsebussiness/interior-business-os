@@ -10,7 +10,7 @@ internal object OperationRequestCommands {
     private fun fields(value:JSONObject)=OperationRequestSources.fields(value)
     private fun copy(value:JSONObject)=JSONObject(value.toString())
     fun marked(row:JSONObject)=row.has("operationRequest")
-    fun request(row:JSONObject)=row.optString("kind")=="site" && row.optJSONObject("input")?.optString("operation") in OperationRequestSources.operations
+    fun request(row:JSONObject)=row.optString("kind")=="site" && row.optJSONObject("input")?.let {it.optString("operation") in OperationRequestSources.operations || it.optString("action") in OperationRequestSources.operations}==true
     fun legacy(row:JSONObject)=OperationCreation.supported(row) && row.optJSONObject("input")?.optJSONObject("values")?.optString("action")==OperationRequestSources.CREATE
     fun genericAllowed(row:JSONObject,bundled:Boolean)=!marked(row) && !request(row) && (!bundled || !legacy(row))
     private fun raw(value:JSONObject,key:String,max:Int) {

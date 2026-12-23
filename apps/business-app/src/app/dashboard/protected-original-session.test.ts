@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { companySettingsTargetSchema } from './settings/company-settings-schema';
 import {
   openProtectedOriginalSaved,
   openProtectedOriginalSession,
@@ -124,7 +125,10 @@ describe('protected original read sessions', () => {
       if (field === 'ref') changed.ref.sourceMenu = 'f'.repeat(64);
       if (field === 'values')
         Object.assign(changed.values!, { tradeName: 'Other command' });
-      if (field === 'target') changed.target!.version += 1;
+      if (field === 'target') {
+        const target = companySettingsTargetSchema.parse(changed.target);
+        changed.target = { ...target, version: target.version + 1 };
+      }
       if (field === 'submissionId')
         changed.submissionId = '99999999-9999-4999-8999-999999999999';
       const exchange = vi

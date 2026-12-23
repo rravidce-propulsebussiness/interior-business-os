@@ -129,3 +129,6 @@ export async function signOut() {
 
 export const submitOperationHandover = unavailable;
 export const lookupOperationHandover = unavailable;
+
+export const submitOperationPlan = unavailable;
+export const lookupOperationPlan = unavailable;

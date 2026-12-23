@@ -49,6 +49,8 @@ const routes = {
   'operation-request-projects': '/dashboard/operations/material_issue_requests',
   'operation-handover-workspaces': '/dashboard/operations/handover_records',
   'operation-handover-projects': '/dashboard/operations/handover_records',
+  'operation-plan-workspaces': '/dashboard/operations/execution_plans',
+  'operation-plan-projects': '/dashboard/operations/execution_plans',
   operations: '/dashboard/operations',
   project_execution_members: '/dashboard/operations/project_execution_members',
   execution_plans: '/dashboard/operations/execution_plans',
@@ -193,6 +195,10 @@ async function load(
     /^operation-handover-workspaces:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
       requested,
     );
+  const operationPlan =
+    /^operation-plan-workspaces:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
+      requested,
+    );
   const name = (
     billing
       ? 'billing-workspaces'
@@ -208,7 +214,9 @@ async function load(
                 ? 'operation-request-workspaces'
                 : operationHandover
                   ? 'operation-handover-workspaces'
-                  : requested
+                  : operationPlan
+                    ? 'operation-plan-workspaces'
+                    : requested
   ) as keyof typeof routes;
   if (!Object.hasOwn(routes, name)) return deny(400);
   if (
@@ -283,6 +291,19 @@ async function load(
       Array.from(q.keys()).some((key) => key !== 'module' && key !== 'version'))
   )
     return deny(400);
+  if (name === 'operation-plan-workspaces' && !operationPlan) return deny(400);
+  if (
+    (operationPlan || name === 'operation-plan-projects') &&
+    (q.getAll('module').length !== 1 ||
+      q.getAll('version').length > 1 ||
+      Array.from(q.keys()).some(
+        (key) => key !== 'module' && key !== 'version',
+      ) ||
+      (q.has('version') &&
+        q.get('version') !== '' &&
+        !/^[a-f0-9]{64}$/.test(q.get('version')!)))
+  )
+    return deny(400);
   if (
     q.has('format') &&
     (name !== 'quotations' ||
@@ -322,8 +343,17 @@ async function load(
           ((operationRequest !== null ||
             name === 'operation-request-projects' ||
             operationHandover !== null ||
-            name === 'operation-handover-projects') &&
+            name === 'operation-handover-projects' ||
+            operationPlan !== null ||
+            name === 'operation-plan-projects') &&
             item.href === '/dashboard/operations') ||
+          ((operationPlan !== null || name === 'operation-plan-projects') &&
+            (item.href === '/dashboard/operations/execution_plan_revisions' ||
+              item.children?.some(
+                (child) =>
+                  child.href ===
+                  '/dashboard/operations/execution_plan_revisions',
+              ))) ||
           item.href === currentHref ||
           item.children?.some((child) => child.href === currentHref),
       )
@@ -609,6 +639,22 @@ async function load(
           userId,
           organizationId,
         );
+        return props ? await serialize(props) : deny(403);
+      }
+      case 'operation-plan-workspaces': {
+        const { loadOperationPlanWorkspace } =
+          await import('../../../dashboard/operations/mobile-operation-plan-workspace');
+        const props = await loadOperationPlanWorkspace(
+          userId,
+          organizationId,
+          operationPlan![1]!,
+        );
+        return props ? await serialize(props) : deny(403);
+      }
+      case 'operation-plan-projects': {
+        const { loadOperationPlanProjects } =
+          await import('../../../dashboard/operations/mobile-operation-plan-workspace');
+        const props = await loadOperationPlanProjects(userId, organizationId);
         return props ? await serialize(props) : deny(403);
       }
       case 'quotation-workspaces': {

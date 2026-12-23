@@ -31,7 +31,7 @@ internal object Edits {
     @Synchronized fun change(c:Context,scope:String,edit:JSONObject,remove:Boolean=false){
         val all=read(c)
         val id=scope+":"+key(edit)
-        require(!OperationHandoverCommands.legacyEdit(edit.optString("kind")) && !OperationHandoverCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty())) {"The original handover save remains held and read-only. It cannot be replaced or discarded."}
+        require(!OperationPlanCommands.legacyEdit(edit.optString("kind")) && !OperationPlanCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationHandoverCommands.legacyEdit(edit.optString("kind")) && !OperationHandoverCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty())) {"The original handover save remains held and read-only. It cannot be replaced or discarded."}
         if(remove)all.remove(id) else {
             require(all.length()<250 || all.has(id))
             val body=JSONObject(edit.toString()).put("scope",scope)
@@ -47,7 +47,7 @@ internal object Edits {
     @Synchronized private fun finish(c:Context,id:String,token:String,error:String?) {
         val all=read(c)
         val item=all.optJSONObject(id) ?: return
-        if(item.optString("token")!=token || OperationHandoverCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()))return
+        if(item.optString("token")!=token || OperationPlanCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationHandoverCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()))return
         if(error==null)all.remove(id) else item.put("error",error)
         LocalWork.save(c,FILE,all)
     }
@@ -75,7 +75,7 @@ internal object Edits {
                 val kind=body.getString("kind")
                 // This store has no menu or retained-source proof. Keep its exact
                 // token and payload; neither a current worker nor late reply adopts it.
-                if(OperationHandoverCommands.legacyEdit(kind))continue
+                if(OperationPlanCommands.legacyEdit(kind) || OperationHandoverCommands.legacyEdit(kind))continue
                 if(ModuleRuntime.enabled(c) && kind=="organization_quotation_settings") {
                     finish(c,id,token,"Earlier settings edit held · review its original values in the retained settings controls")
                     changed=true;continue

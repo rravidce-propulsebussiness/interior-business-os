@@ -124,9 +124,17 @@ its exact-source CI must pass independently.
   simulated messaging. Browser transport is synthetic; these scenarios use the
   actual bundled React application.
 
-Exact-source cumulative CI remains required for this handover source. Full
-Activity/AndroidX/SDK compilation and Android SQLite execution are outside the
-local pure native harness.
+Published handover commit `66df6cf` subsequently passed all seven required
+workflows. Foundation passed 5,941 unit/integration tests across 452 files,
+42 browser scenarios, eight recovery scenarios and the dependency audit.
+[APK CI](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51425265981)
+passed full native JVM tests, Activity/AndroidX/SDK compilation, lint, debug
+verification, unsigned release APK/bundle checks and offline signing-input
+preparation. Production signing and signed-release verification were skipped.
+[Hybrid CI](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51425265996)
+passed the packaged suite and isolated emulator storage/upgrade checks. The
+compiled-only local SQLite cases remain distinct from those executed CI gates;
+this evidence does not establish a physical production-signer upgrade.
 
 ## Remaining limits
 

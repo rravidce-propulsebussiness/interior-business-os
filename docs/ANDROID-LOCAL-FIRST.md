@@ -2,6 +2,18 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Retained execution plan continuation
+
+Plan create/revise/refresh/approve/status now preserve raw preparation, complete
+physical review, independent plan/revision versions and exact canonical receipts.
+Contract-specific creation, selected-source review, cancellation, saved history
+and typed/legacy protected originals use independent current project authority.
+The combined local run passed 6,200 tests with 34 configured integration skips;
+the separate canonical database run passed 36 behavior groups and 74 real
+competing-session cases. All three production builds and the full packaged
+online/offline suite passed. Exact-source hosted CI remains required.
+See [plan behavior, evidence and limits](ANDROID-LOCAL-FIRST-PLANS.md).
+
 ## Retained physical handover continuation
 
 Handover create/save/approve now retain plan-specific preparation, frozen
@@ -10,6 +22,14 @@ explicit recovery. Scoped project read authority is independent of the limited
 project chooser. Typed and provable older originals remain distinct, with
 unknown global legacy provenance held. See the
 [handover behavior, evidence and limits](ANDROID-LOCAL-FIRST-HANDOVERS.md).
+
+Published handover commit `66df6cf` passed all seven required workflows.
+Foundation passed 5,941 unit/integration tests across 452 files, 42 browser
+scenarios and eight recovery scenarios. Native tests, complete application
+build/lint, unsigned APK/bundle checks, packaged online/offline checks and
+isolated emulator storage/upgrades passed. The dependency audit passed.
+Production signing and signed-release verification were skipped by the PR
+workflow. The later execution-plan source requires its own cumulative CI run.
 
 ## Retained material issue request continuation
 
@@ -24,8 +44,8 @@ Material request commit `d7f4900` passed all seven required CI workflows:
 5,717 Foundation unit/integration tests across 437 files, 42 browser scenarios,
 eight recovery scenarios, native tests/build/lint, unsigned packaging and
 isolated emulator storage/upgrade. The dependency audit also passed. Production
-signing and signed release verification were skipped. The later handover source
-requires its own cumulative CI run and physical-device/signer gates.
+signing and signed release verification were skipped. The newer handover CI
+result is recorded above; physical-device and production-signer gates remain.
 
 ## Protected originals across workspace changes
 

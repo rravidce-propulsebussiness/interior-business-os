@@ -1,11 +1,18 @@
 # Remaining local-first production blockers
 
-Reviewed on 23 December 2026 against PR #748 at remote parent `d7f4900` and the
+Reviewed on 23 December 2026 against PR #748 at remote parent `66df6cf` and the
 retained Settings/material, ordering-authority/direct-cash, protected-original
-reader, retained material-request and physical handover checkpoints. This is an
+reader, retained material-request, physical handover and execution plan checkpoints. This is an
 action inventory, not a release approval. Existing
 website rules and canonical writers remain authoritative. Synthetic fixture and
 isolated package tests do not prove a signed upgrade on a customer's phone.
+
+Remote parent `66df6cf` passed all seven required workflows, including complete
+native builds/tests/lint, unsigned packaging, isolated emulator upgrades,
+5,941 Foundation tests, 42 browser scenarios and eight recovery scenarios.
+This cumulative result covers the preceding retained families through handover.
+Execution-plan changes require their own exact-source CI. Physical-device and
+existing production-signer gates remain open for every development checkpoint.
 
 ## Newly implemented workflows awaiting cumulative release gates
 
@@ -45,11 +52,22 @@ and plan effects. Typed and provable legacy records have separate protected
 readers; unprovable global legacy provenance stays held. See the
 [handover evidence and limits](ANDROID-LOCAL-FIRST-HANDOVERS.md).
 
+Execution plan create/revise/refresh/approve/status now preserve complete physical
+review, immutable approved snapshots, independent version effects and exact
+original receipt recovery. Dedicated scoped sources, contract pickers, raw
+preparation, selected review, cancellation and typed/legacy history are implemented.
+The final combined local run passed 6,200 tests with 34 configured integration
+skips. The separate canonical database run passed 36 behavior groups and 74
+competing-session cases, and all three production builds plus the complete
+packaged online/offline suite passed. Exact-source hosted CI and physical-device
+release gates remain open for this later source.
+See [plan evidence and limits](ANDROID-LOCAL-FIRST-PLANS.md).
+
 ## Reachable workflow gaps
 
 | Priority | Workflow                                           | Confirmed gap                                                                                                                                                                                                         | Required completion                                                                                                                                                                       |
 | -------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 3        | Execution plans and remaining operation actions    | Plan create/revise/refresh/approve/status, work-package/task creation, inspections, stock/dependency changes and other closure actions remain outside the completed retained command families.                        | Complete preparation, exact source binding, validation, approval boundaries, evidence and recovery for each reachable action.                                                             |
+| 3        | Plan structure and remaining operation actions     | Work-package, milestone and task creation/configuration, dependency changes, inspections, stock movements and other closure actions remain outside the completed retained command families.                           | Complete preparation, exact source binding, validation, approval boundaries, evidence and recovery for each reachable action.                                                             |
 | 4        | Organization, team and permission settings         | Six ordinary Settings editors now have retained canonical command paths. Team membership, role/permission administration and other settings/publication actions remain outside those editors.                         | Finish the remaining reachable administrators and preserve current company, role and explicit publication boundaries.                                                                     |
 | 5        | Project agreement, team and legacy payment linking | Signed/exception/advance/role/waiver generic preparation does not provide a complete bundled command path. Payment linking and client assignment still include direct unavailable adapters.                           | Preserve preparation and attachments, expose current authority and exact outcomes, and keep financial/approval decisions on the canonical server writers.                                 |
 | 6        | Curing and generic material-request preparation    | Existing automatic curing, planning and material adapters do dispatch. However, raw preparation before Submit is React-only and uncertain legacy requests lack the new exact original-receipt/cancellation lifecycle. | Retain raw values before queueing, preserve independent photo/import work, prevent duplicate request identity after lost replies and provide explicit recovery for old uncertain entries. |
@@ -74,7 +92,7 @@ validation remain required. Other module feeds and the complete normalized domai
 database and mutation journal are still production blockers.
 
 The current-generation reader now exposes indexed earlier Settings, material
-transition, procurement, typed request and handover originals under independent current read authority,
+transition, procurement, typed request, handover and execution plan originals under independent current read authority,
 with exact receipt lookup and paged history. It does not reconstruct unindexed
 legacy provenance or cover every other retained family. More than 64 earlier
 menu generations or incomplete evidence holds the cross-generation write

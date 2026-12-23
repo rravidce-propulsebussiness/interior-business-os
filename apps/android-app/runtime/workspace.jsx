@@ -28,6 +28,20 @@ import {
   sameOperationHandoverAuthority,
   operationHandoverReviewUrl,
 } from '@dash/operations/operation-handover-review';
+import { OperationPlanWorkspace } from '@dash/operations/operation-plan-workspace';
+import { OperationPlanProjectChooser } from '@dash/operations/operation-plan-project-chooser';
+import {
+  operationPlanIndex,
+  selectOperationPlan,
+  sameOperationPlanTarget,
+  operationPlanSourceKey,
+} from '@dash/operations/operation-plan-model';
+import { operationPlanTargetSchema } from '@dash/operations/operation-plan-schema';
+import { operationPlanTargetBelongs } from '@dash/operations/operation-plan-native';
+import {
+  sameOperationPlanAuthority,
+  operationPlanReviewUrl,
+} from '@dash/operations/operation-plan-review';
 import { ProjectWorkspaceView } from '@dash/projects/project-workspace-view';
 import {
   projectScheduleIndex,
@@ -245,6 +259,15 @@ function operationHandoverContext(entry) {
   delete context.recordId;
   return operationHandoverIndex(context);
 }
+function operationPlanContext(entry) {
+  if (!entry?.props) return null;
+  if (entry.props.planWorkspace !== undefined)
+    return operationPlanIndex(entry.props.planWorkspace);
+  const context = { ...entry.props };
+  delete context.action;
+  delete context.recordId;
+  return operationPlanIndex(context);
+}
 function Screen({
   data: { module: name, props: p, verified, viewState, shell },
   path,
@@ -454,6 +477,54 @@ function Screen({
       </main>
     );
   }
+  if (name === 'operation-plan-project-chooser') {
+    const route = new URL(url);
+    if (
+      route.pathname !== '/dashboard/operations/command/plan_create' ||
+      route.search ||
+      route.hash ||
+      p.local !== true
+    )
+      return (
+        <p role="alert">Choose a project from the current saved directory.</p>
+      );
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationPlanProjectChooser {...p} />
+      </main>
+    );
+  }
+  if (name.startsWith('operation-plan-workspaces:')) {
+    const context = operationPlanContext({ props: p });
+    const route = new URL(url);
+    const contractPicker =
+      p.action === 'plan_create' &&
+      p.recordId === null &&
+      route.pathname === '/dashboard/operations/command/plan_create' &&
+      !route.hash &&
+      [...route.searchParams.keys()].length === 1 &&
+      route.searchParams.getAll('project').length === 1 &&
+      route.searchParams.get('project') === context?.projectId;
+
+    if (
+      !context ||
+      name !== 'operation-plan-workspaces:' + context.projectId ||
+      (!contractPicker &&
+        !operationPlanReviewUrl(url, p.action, context.projectId, p.recordId))
+    )
+      return (
+        <p role="alert">Refresh the saved execution plans for this project.</p>
+      );
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationPlanWorkspace
+          {...context}
+          action={p.action}
+          recordId={p.recordId}
+        />
+      </main>
+    );
+  }
   if (
     name.startsWith('operation-workspaces:milestone_progress:') ||
     name.startsWith('operation-workspaces:site_note:') ||
@@ -517,6 +588,7 @@ function Screen({
             project={p.creation.projectId}
             requestWorkspace={p.requestWorkspace}
             handoverWorkspace={p.handoverWorkspace}
+            planWorkspace={p.planWorkspace}
             phoneCreation
           />
         </main>
@@ -1459,6 +1531,53 @@ if (bridge && initial.module !== 'whatsapp') {
         : null;
     return retainedRead ? { target: request.target, retained: true } : null;
   }
+  function planSelection(entry, request, retainedRead = false) {
+    const index = operationPlanContext(entry);
+    const identity = {
+      operation: request.operation,
+      projectId: request.projectId,
+      recordId: request.recordId,
+    };
+    const detailModule =
+      request.operation === 'plan_revise' || request.operation === 'plan_status'
+        ? 'execution_plans'
+        : request.operation === 'plan_approve' ||
+            request.operation === 'plan_refresh'
+          ? 'execution_plan_revisions'
+          : null;
+    if (
+      !index ||
+      !index.access.view ||
+      !index.access.complete ||
+      index.projectId !== request.projectId ||
+      index.organizationId !== request.organizationId ||
+      !operationPlanTargetSchema.safeParse(request.target).success ||
+      !operationPlanTargetBelongs(identity, request.target) ||
+      !operationPlanReviewUrl(
+        active,
+        request.operation,
+        request.projectId,
+        request.recordId,
+      ) ||
+      (detailModule !== null && entry.module === detailModule
+        ? entry.props?.row?.id !== request.recordId ||
+          entry.props?.row?.project_id !== request.projectId
+        : entry.module !== 'operation-plan-workspaces:' + request.projectId ||
+          entry.props.action !== request.operation ||
+          entry.props.recordId !== request.recordId)
+    )
+      return null;
+    const selected = selectOperationPlan(
+      index,
+      request.operation,
+      request.recordId,
+    );
+    if (selected)
+      return sameOperationPlanTarget(selected.source.target, request.target)
+        ? selected
+        : null;
+    return retainedRead ? { target: request.target, retained: true } : null;
+  }
   function stageQcSelection(entry, projectId, target, retainedRead = false) {
     if (
       !target ||
@@ -1882,6 +2001,32 @@ if (bridge && initial.module !== 'whatsapp') {
       complete: request.complete,
     });
   });
+  window.addEventListener('business-operation-plan-review', (event) => {
+    const request = event.detail;
+    const entry = pages.get(active);
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      typeof request.complete !== 'function' ||
+      !planSelection(entry, request, true)
+    )
+      return;
+    event.preventDefault();
+    navigate(active, false, false, false, undefined, {
+      kind: 'operation-plan',
+      operation: request.operation,
+      projectId: request.projectId,
+      recordId: request.recordId,
+      organizationId: request.organizationId,
+      target: structuredClone(request.target),
+      moduleVersion: entry.version,
+      module: entry.module,
+      complete: request.complete,
+    });
+  });
   window.addEventListener('business-project-procurement-review', (event) => {
     const request = event.detail;
     const entry = pages.get(active);
@@ -2072,6 +2217,7 @@ if (bridge && initial.module !== 'whatsapp') {
     const settingsReview = reviewed?.kind === 'company-settings';
     const requestReview = reviewed?.kind === 'operation-request';
     const handoverReview = reviewed?.kind === 'operation-handover';
+    const planReview = reviewed?.kind === 'operation-plan';
     if (
       requestReview &&
       !options.unchanged &&
@@ -2088,6 +2234,18 @@ if (bridge && initial.module !== 'whatsapp') {
       handoverReview &&
       !options.unchanged &&
       (!sameOperationHandoverAuthority(
+        cached,
+        options,
+        reviewed.operation,
+        reviewed.recordId,
+      ) ||
+        options.module !== reviewed.module)
+    )
+      return waiting.fallback(true);
+    if (
+      planReview &&
+      !options.unchanged &&
+      (!sameOperationPlanAuthority(
         cached,
         options,
         reviewed.operation,
@@ -2162,18 +2320,23 @@ if (bridge && initial.module !== 'whatsapp') {
                 reviewed.organizationId ||
               operationHandoverContext(options)?.projectId !==
                 reviewed.projectId
-            : projectReview
-              ? options.module !== 'project-workspaces:' + reviewedProjectId ||
-                options.props?.id !== reviewedProjectId ||
-                options.props?.data?.project?.id !== reviewedProjectId ||
-                options.props?.data?.org !== reviewed.organizationId
-              : options.module !==
-                  'operation-workspaces:' +
-                    reviewed.action +
-                    ':' +
-                    reviewed.id ||
-                options.props?.action !== reviewed.action ||
-                options.props?.sourceId !== reviewed.id)
+            : planReview
+              ? operationPlanContext(options)?.organizationId !==
+                  reviewed.organizationId ||
+                operationPlanContext(options)?.projectId !== reviewed.projectId
+              : projectReview
+                ? options.module !==
+                    'project-workspaces:' + reviewedProjectId ||
+                  options.props?.id !== reviewedProjectId ||
+                  options.props?.data?.project?.id !== reviewedProjectId ||
+                  options.props?.data?.org !== reviewed.organizationId
+                : options.module !==
+                    'operation-workspaces:' +
+                      reviewed.action +
+                      ':' +
+                      reviewed.id ||
+                  options.props?.action !== reviewed.action ||
+                  options.props?.sourceId !== reviewed.id)
     )
       return waiting.fallback(true);
     if (
@@ -2325,6 +2488,80 @@ if (bridge && initial.module !== 'whatsapp') {
             ? 'The handover source changed. Review the current source again.'
             : !selected
               ? 'Current handover access could not be confirmed. Original values remain saved.'
+              : undefined,
+        );
+        return;
+      }
+      if (planReview) {
+        const original = operationPlanContext(cached);
+        const current = operationPlanContext(next);
+        const changed = next.version !== reviewed.moduleVersion;
+        const selected = planSelection(next, reviewed, true);
+        const creating = reviewed.operation === 'plan_create';
+        const selectedKey =
+          (creating
+            ? 'contract:'
+            : reviewed.operation === 'plan_revise' ||
+                reviewed.operation === 'plan_status'
+              ? 'plan:'
+              : 'revision:') + reviewed.recordId;
+        const replaceSelected = (before, after) =>
+          [
+            ...before.filter(
+              (source) => operationPlanSourceKey(source) !== selectedKey,
+            ),
+            ...after.filter(
+              (source) => operationPlanSourceKey(source) === selectedKey,
+            ),
+          ].sort((a, b) =>
+            operationPlanSourceKey(a).localeCompare(operationPlanSourceKey(b)),
+          );
+        const creations = creating
+          ? replaceSelected(original.creations, current.creations)
+          : original.creations;
+        const sources = creating
+          ? original.sources
+          : replaceSelected(original.sources, current.sources);
+        const projectedContext = {
+          ...original,
+          access: {
+            ...current.access,
+            submit: [...creations, ...sources].some(
+              (source) => source.actions.length > 0,
+            ),
+          },
+          creations,
+          sources,
+          managers: current.managers,
+          readiness: current.readiness,
+          reason: current.reason,
+        };
+        if (!operationPlanIndex(projectedContext)) {
+          reviewed.complete(
+            false,
+            'The complete selected plan review exceeds the supported workspace. Original values remain saved.',
+          );
+          return;
+        }
+        const projected = {
+          ...cached,
+          version: next.version,
+          verified: next.verified,
+          expires: next.expires,
+          props:
+            cached.props.planWorkspace !== undefined
+              ? { ...cached.props, planWorkspace: projectedContext }
+              : { ...cached.props, ...projectedContext },
+          retainedProjectBody:
+            cached.retainedProjectBody === true || !options.unchanged,
+        };
+        render(url, projected, { review: true, remount: false });
+        reviewed.complete(
+          !changed && Boolean(selected),
+          changed
+            ? 'The execution plan source changed. Review the current source again.'
+            : !selected
+              ? 'Current execution plan access could not be confirmed. Original values remain saved.'
               : undefined,
         );
         return;

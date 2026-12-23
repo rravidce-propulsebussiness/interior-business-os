@@ -122,6 +122,17 @@ import {
   OperationHandoverCancellationControl,
   OperationHandoverCancellationHistory,
 } from './operations/operation-handover-cancellation-review';
+import {
+  OperationPlanSavedCommands,
+  OperationPlanRetainedRow,
+  LegacyOperationPlanRetainedRow,
+  isOperationPlanRow,
+  isLegacyOperationPlanRow,
+} from './operations/operation-plan-saved';
+import {
+  OperationPlanCancellationControl,
+  OperationPlanCancellationHistory,
+} from './operations/operation-plan-cancellation-review';
 
 export function PhoneSync({
   quotationPath = '/dashboard/quotations/new',
@@ -169,6 +180,9 @@ export function PhoneSync({
     useState(false);
   const [handoverSavedAvailable, setHandoverSavedAvailable] = useState(false);
   const [handoverCancellationAvailable, setHandoverCancellationAvailable] =
+    useState(false);
+  const [planSavedAvailable, setPlanSavedAvailable] = useState(false);
+  const [planCancellationAvailable, setPlanCancellationAvailable] =
     useState(false);
   const [reviewEpoch, setReviewEpoch] = useState(0);
   useEffect(() => {
@@ -252,6 +266,14 @@ export function PhoneSync({
               store.operationRequestCancellations === 1 &&
                 store.operationRequestCancellationAvailable === true,
             );
+            setPlanSavedAvailable(
+              store.operationPlanDrafts === 1 &&
+                store.operationPlanSavedAvailable === true,
+            );
+            setPlanCancellationAvailable(
+              store.operationPlanCancellations === 1 &&
+                store.operationPlanCancellationAvailable === true,
+            );
             setHandoverSavedAvailable(
               store.operationHandoverDrafts === 1 &&
                 store.operationHandoverSavedAvailable === true,
@@ -285,6 +307,8 @@ export function PhoneSync({
             setProtectedOriginalsAvailable(false);
             setRequestSavedAvailable(false);
             setRequestCancellationAvailable(false);
+            setPlanSavedAvailable(false);
+            setPlanCancellationAvailable(false);
             setHandoverSavedAvailable(false);
             setHandoverCancellationAvailable(false);
             setReviewEpoch((before) => before + 1);
@@ -316,7 +340,8 @@ export function PhoneSync({
     if (
       r.state === 'done' &&
       !isLegacyOperationRequestRow(r) &&
-      !isLegacyOperationHandoverRow(r)
+      !isLegacyOperationHandoverRow(r) &&
+      !isLegacyOperationPlanRow(r)
     )
       return false;
     if (path === '/dashboard' || path === '/dashboard/settings') return true;
@@ -324,7 +349,9 @@ export function PhoneSync({
       isOperationRequestRow(r) ||
       isLegacyOperationRequestRow(r) ||
       isOperationHandoverRow(r) ||
-      isLegacyOperationHandoverRow(r)
+      isLegacyOperationHandoverRow(r) ||
+      isOperationPlanRow(r) ||
+      isLegacyOperationPlanRow(r)
     )
       return (
         path.startsWith('/dashboard/operations') ||
@@ -433,10 +460,14 @@ export function PhoneSync({
   const showRequestSaved = requestSavedAvailable && requestPath;
   const showRequestCancellations = requestCancellationAvailable && requestPath;
   const showProtectedOriginals = protectedOriginalsAvailable && requestPath;
+  const showPlanSaved = planSavedAvailable && requestPath;
+  const showPlanCancellations = planCancellationAvailable && requestPath;
   const showHandoverSaved = handoverSavedAvailable && requestPath;
   const showHandoverCancellations =
     handoverCancellationAvailable && requestPath;
   if (
+    !showPlanSaved &&
+    !showPlanCancellations &&
     !showHandoverSaved &&
     !showHandoverCancellations &&
     !showRequestSaved &&
@@ -482,6 +513,12 @@ export function PhoneSync({
         <ProtectedOriginalSaved
           key={'protected-originals:' + path + ':' + reviewEpoch}
         />
+      )}
+      {showPlanSaved && (
+        <OperationPlanSavedCommands key={'plan-saved:' + path} />
+      )}
+      {showPlanCancellations && (
+        <OperationPlanCancellationHistory key={'plan-cancelled:' + path} />
       )}
       {showHandoverSaved && (
         <OperationHandoverSavedCommands key={'handover-saved:' + path} />
@@ -594,6 +631,8 @@ export function PhoneSync({
                 !isLegacyOperationRequestRow(row) &&
                 !isOperationHandoverRow(row) &&
                 !isLegacyOperationHandoverRow(row) &&
+                !isOperationPlanRow(row) &&
+                !isLegacyOperationPlanRow(row) &&
                 !isProjectStageField(row) &&
                 !isProjectMaterialTransition(row) &&
                 !isProjectProcurement(row) &&
@@ -692,6 +731,15 @@ export function PhoneSync({
                     <ProjectProcurementCancellationControl row={row} />
                   )}
                 </>
+              )}
+              {isOperationPlanRow(row) && (
+                <>
+                  <OperationPlanRetainedRow row={row} />
+                  <OperationPlanCancellationControl row={row} />
+                </>
+              )}
+              {isLegacyOperationPlanRow(row) && (
+                <LegacyOperationPlanRetainedRow row={row} />
               )}
               {isOperationHandoverRow(row) && (
                 <>
@@ -1347,6 +1395,8 @@ export function WorkReview({ row }: { row: PhoneRow }) {
         !isLegacyOperationRequestRow(row) &&
         !isOperationHandoverRow(row) &&
         !isLegacyOperationHandoverRow(row) &&
+        !isOperationPlanRow(row) &&
+        !isLegacyOperationPlanRow(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') &&
         (bundled ? (
@@ -1396,6 +1446,8 @@ export function WorkReview({ row }: { row: PhoneRow }) {
         !isLegacyOperationRequestRow(row) &&
         !isOperationHandoverRow(row) &&
         !isLegacyOperationHandoverRow(row) &&
+        !isOperationPlanRow(row) &&
+        !isLegacyOperationPlanRow(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') && (
           <button

@@ -10,6 +10,7 @@ import { openProtectedOriginalSession } from '../protected-original-session';
 import {
   operationHandoverFormSchema,
   operationHandoverReceiptSchema,
+  operationHandoverSourceSchema,
 } from './operation-handover-schema';
 import {
   handoverLegacyProtectedView,
@@ -29,7 +30,9 @@ describe('protected handover originals and legacy evidence', () => {
     view.values = raw;
     const decoded = decodeProtectedOriginalView(view, view.ref);
     expect(decoded.values).toEqual(raw);
-    expect(decoded.source?.checklist[0]).toMatchObject({
+    expect(
+      operationHandoverSourceSchema.parse(decoded.source).checklist[0],
+    ).toMatchObject({
       label: 'Original keys delivered',
       required: true,
     });
@@ -120,8 +123,9 @@ describe('protected handover originals and legacy evidence', () => {
       history: { items: [item], nextCursor: null },
     };
     expect(
-      decodeProtectedOriginalHistory(page, view.ref).items[0]?.source
-        ?.checklist[0]?.label,
+      operationHandoverSourceSchema.parse(
+        decodeProtectedOriginalHistory(page, view.ref).items[0]?.source,
+      ).checklist[0]?.label,
     ).toBe('Original keys delivered');
     expect(() =>
       decodeProtectedOriginalHistory(

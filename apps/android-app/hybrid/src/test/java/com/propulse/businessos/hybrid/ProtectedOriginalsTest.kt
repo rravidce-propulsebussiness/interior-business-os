@@ -34,6 +34,7 @@ internal object OriginalFixture {
         is ProtectedOriginals.Settings -> CompanySettingsDrafts.claim(case.data,case.queue,operation,SettingsFixture.claim,SettingsFixture.grant()).let {case.copy(data=it.data,queue=it.queue)}
         is ProtectedOriginals.Material -> ProjectMaterialTransitionDrafts.claim(case.data,case.queue,operation,MaterialFixture.claim,MaterialFixture.grant()).let {case.copy(data=it.data,queue=it.queue)}
         is ProtectedOriginals.Procurement -> ProjectProcurementDrafts.claim(case.data,case.queue,operation,ProcurementFixture.claim,ProcurementFixture.grant(ProjectProcurementSources.target(case.target))).let {case.copy(data=it.data,queue=it.queue)}
+        is ProtectedOriginals.Request,is ProtectedOriginals.LegacyRequest,is ProtectedOriginals.Plan,is ProtectedOriginals.LegacyPlan -> error("Request and handover fixtures have dedicated original tests")
         is ProtectedOriginals.Request,is ProtectedOriginals.LegacyRequest,is ProtectedOriginals.Handover,is ProtectedOriginals.LegacyHandover -> error("Request and handover fixtures have dedicated original tests")
     }
     fun stamps(case:Case):Map<String,String> {
@@ -43,6 +44,7 @@ internal object OriginalFixture {
             is ProtectedOriginals.Settings -> result[base+"settings"]="e".repeat(64)
             is ProtectedOriginals.Material -> {result[base+"projects"]="e".repeat(64);result[base+ProjectWorkspaces.PREFIX+ref.projectId]="f".repeat(64)}
             is ProtectedOriginals.Procurement -> {result[base+"projects"]="e".repeat(64);result[base+ProjectWorkspaces.PREFIX+ref.projectId]="f".repeat(64)}
+            is ProtectedOriginals.Request,is ProtectedOriginals.LegacyRequest,is ProtectedOriginals.Plan,is ProtectedOriginals.LegacyPlan -> error("Request and handover fixtures have dedicated original tests")
             is ProtectedOriginals.Request,is ProtectedOriginals.LegacyRequest,is ProtectedOriginals.Handover,is ProtectedOriginals.LegacyHandover -> error("Request and handover fixtures have dedicated original tests")
         }
         return result

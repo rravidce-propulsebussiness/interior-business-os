@@ -32,6 +32,8 @@ const mock = vi.hoisted(() => ({
   operationRequestProjects: vi.fn(),
   operationHandoverDetail: vi.fn(),
   operationHandoverProjects: vi.fn(),
+  operationPlanDetail: vi.fn(),
+  operationPlanProjects: vi.fn(),
   feedBegin: vi.fn(),
   feedFinish: vi.fn(),
   feedLease: vi.fn(),
@@ -121,6 +123,10 @@ vi.mock(
     loadOperationHandoverProjects: mock.operationHandoverProjects,
   }),
 );
+vi.mock('../app/dashboard/operations/mobile-operation-plan-workspace', () => ({
+  loadOperationPlanWorkspace: mock.operationPlanDetail,
+  loadOperationPlanProjects: mock.operationPlanProjects,
+}));
 vi.mock('../app/dashboard/execution/boq/workspace-data', () => ({
   loadBoq: vi.fn(),
 }));
@@ -775,6 +781,185 @@ describe('APK module data', () => {
     const first = await (await request(name)).json();
     const readOnly = { ...props, access: { ...props.access, submit: false } };
     mock.operationHandoverDetail.mockResolvedValue(readOnly);
+    const second = await (
+      await request(name + '&version=' + first.version)
+    ).json();
+    expect(second.version).not.toBe(first.version);
+    expect(second.options.props.access.submit).toBe(false);
+    mock.fresh.mockResolvedValueOnce({
+      userId: 'user',
+      organizationId: 'org',
+      roles: [{ id: 'new-role' }],
+    });
+    expect((await request(name + '&version=' + second.version)).status).toBe(
+      403,
+    );
+  });
+  it('loads the exact project plan inventory through its independently scoped module', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const name = 'operation-plan-workspaces:' + id;
+    mock.nav.mockReturnValue([
+      { href: '/dashboard/operations/execution_plans' },
+    ]);
+    const props = {
+      organizationId: 'org',
+      projectId: id,
+      access: { schemaVersion: 1, complete: true, view: true, submit: false },
+      creations: [],
+      sources: [
+        {
+          target: {
+            contractId: id,
+            planId: id,
+            revisionId: null,
+            planVersion: 4,
+            revisionVersion: 0,
+            context: 'opaque-source-stamp',
+          },
+          actions: [],
+          reason: '  Original reason\n',
+        },
+      ],
+      managers: [],
+      readiness: null,
+      reason: null,
+    };
+    mock.operationPlanDetail.mockResolvedValue(props);
+    const response = await request(name);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect((await response.json()).options).toMatchObject({
+      module: name,
+      props,
+      shell: { currentHref: '/dashboard/operations/execution_plans' },
+    });
+    expect(mock.operationPlanDetail).toHaveBeenCalledExactlyOnceWith(
+      'user',
+      'org',
+      id,
+    );
+    expect(mock.operationDetail).not.toHaveBeenCalled();
+    mock.operationPlanDetail.mockResolvedValue(null);
+    expect((await request(name)).status).toBe(403);
+  });
+  it.each([
+    '/dashboard/operations/execution_plans',
+    '/dashboard/operations/execution_plan_revisions',
+    '/dashboard/operations',
+  ])(
+    'exposes only the independently checked plan project chooser under %s navigation',
+    async (href) => {
+      mock.nav.mockReturnValue([{ href }]);
+      const props = {
+        organizationId: 'org',
+        access: { schemaVersion: 1, complete: true, view: true },
+        projects: [
+          { id: '11111111-1111-4111-8111-111111111111', label: 'Site' },
+        ],
+      };
+      mock.operationPlanProjects.mockResolvedValue(props);
+      const result = await request('operation-plan-projects');
+      expect(result.status).toBe(200);
+      expect((await result.json()).options.props).toEqual(props);
+      expect(mock.operationPlanProjects).toHaveBeenCalledExactlyOnceWith(
+        'user',
+        'org',
+      );
+      expect((await request('projects')).status).toBe(403);
+      expect(mock.operationPlanDetail).not.toHaveBeenCalled();
+      mock.operationPlanProjects.mockResolvedValue(null);
+      expect((await request('operation-plan-projects')).status).toBe(403);
+    },
+  );
+  it('rejects ambiguous directory queries and revoked chooser navigation before listing projects', async () => {
+    mock.nav.mockReturnValue([
+      { href: '/dashboard/operations/execution_plans' },
+    ]);
+    for (const suffix of [
+      '&module=operation-plan-projects',
+      '&version=bad',
+      '&version=&version=',
+      '&project=anything',
+      '&format=quotation-directory-v1',
+    ])
+      expect((await request('operation-plan-projects' + suffix)).status).toBe(
+        400,
+      );
+    mock.nav.mockReturnValue([{ href: '/dashboard/operations/project_tasks' }]);
+    expect((await request('operation-plan-projects')).status).toBe(403);
+    expect(mock.operationPlanProjects).not.toHaveBeenCalled();
+  });
+  it('rejects ambiguous plan-module aliases and foreign scope before loading a source', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const name = 'operation-plan-workspaces:' + id;
+    mock.nav.mockReturnValue([
+      { href: '/dashboard/operations/execution_plans' },
+    ]);
+    for (const invalid of [
+      'operation-plan-workspaces',
+      'operation-plan-workspaces:AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA',
+      name + ':plan_approve',
+      name + '&module=' + name,
+      name + '&project=' + id,
+      name + '&version=one',
+      name + '&version=&version=',
+      name + '&action=plan_create',
+    ])
+      expect((await request(invalid)).status).toBe(400);
+    expect((await request(name, 'user:other')).status).toBe(403);
+    expect(
+      (await request(name, 'user:org', 'https://foreign.test')).status,
+    ).toBe(403);
+    mock.nav.mockReturnValue([{ href: '/dashboard/operations/project_tasks' }]);
+    expect((await request(name)).status).toBe(403);
+    expect(mock.operationPlanDetail).not.toHaveBeenCalled();
+  });
+  it.each([
+    '/dashboard/operations',
+    '/dashboard/operations/execution_plan_revisions',
+  ])(
+    'allows %s navigation to reach only its independently authorized plan source without exposing Projects',
+    async (href) => {
+      const id = '11111111-1111-4111-8111-111111111111';
+      const name = 'operation-plan-workspaces:' + id;
+      mock.nav.mockReturnValue([{ href }]);
+      mock.operationPlanDetail.mockResolvedValue({
+        organizationId: 'org',
+        projectId: id,
+        access: { schemaVersion: 1, complete: true, view: true, submit: false },
+        creations: [],
+        sources: [],
+        managers: [],
+        readiness: null,
+        reason: null,
+      });
+      expect((await request(name)).status).toBe(200);
+      expect(mock.operationPlanDetail).toHaveBeenCalledExactlyOnceWith(
+        'user',
+        'org',
+        id,
+      );
+      expect((await request('projects')).status).toBe(403);
+      mock.operationPlanDetail.mockResolvedValue(null);
+      expect((await request(name)).status).toBe(403);
+    },
+  );
+  it('renews plan read access only after a fresh membership check and changes the version with action authority', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const name = 'operation-plan-workspaces:' + id;
+    mock.nav.mockReturnValue([
+      { href: '/dashboard/operations/execution_plans' },
+    ]);
+    const props = {
+      organizationId: 'org',
+      projectId: id,
+      access: { schemaVersion: 1, complete: true, view: true, submit: true },
+      sources: [],
+    };
+    mock.operationPlanDetail.mockResolvedValue(props);
+    const first = await (await request(name)).json();
+    const readOnly = { ...props, access: { ...props.access, submit: false } };
+    mock.operationPlanDetail.mockResolvedValue(readOnly);
     const second = await (
       await request(name + '&version=' + first.version)
     ).json();

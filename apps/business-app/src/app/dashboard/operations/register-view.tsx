@@ -5,6 +5,8 @@ import { text } from '../execution/presentation';
 import { OperationRequestTransitions } from './operation-request-workspace';
 import { OperationHandoverTransitions } from './operation-handover-workspace';
 import type { OperationHandoverWorkspaceProps } from './operation-handover-model';
+import { OperationPlanTransitions } from './operation-plan-workspace';
+import type { OperationPlanWorkspaceProps } from './operation-plan-model';
 import type { OperationRequestWorkspaceProps } from './operation-request-model';
 import {
   EmptyState,
@@ -175,6 +177,7 @@ export function RecordView({
   children,
   requestWorkspace,
   handoverWorkspace,
+  planWorkspace,
 }: {
   entity: string;
   row: Row;
@@ -182,6 +185,7 @@ export function RecordView({
   children?: ReactNode;
   requestWorkspace?: OperationRequestWorkspaceProps | null | undefined;
   handoverWorkspace?: OperationHandoverWorkspaceProps | null | undefined;
+  planWorkspace?: OperationPlanWorkspaceProps | null | undefined;
 }) {
   const fields = [
     ...registerFields(entity),
@@ -260,6 +264,14 @@ export function RecordView({
         <OperationHandoverTransitions
           handoverWorkspace={handoverWorkspace}
           handoverId={text(row.id)}
+        />
+      )}
+      {(entity === 'execution_plans' ||
+        entity === 'execution_plan_revisions') && (
+        <OperationPlanTransitions
+          planWorkspace={planWorkspace}
+          entity={entity}
+          recordId={String(row.id ?? '')}
         />
       )}
       <Panel title="Details" flush>

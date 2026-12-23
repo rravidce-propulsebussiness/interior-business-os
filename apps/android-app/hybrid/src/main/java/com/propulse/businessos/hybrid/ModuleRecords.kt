@@ -96,8 +96,11 @@ internal object ModuleRecords {
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","lifecycleSources") -> runCatching {
                                         ProjectStageLifecycleSources.metadata(it)
                                     }.isSuccess
+                                    module==OperationPlanWorkspaces.DIRECTORY && fullPath==listOf("options","props","projects") -> runCatching {OperationPlanWorkspaces.projectInventory(JSONArray().put(it))}.isSuccess
                                     module==OperationHandoverWorkspaces.DIRECTORY && fullPath==listOf("options","props","projects") -> runCatching {OperationHandoverWorkspaces.projectInventory(JSONArray().put(it))}.isSuccess
+                                    OperationPlanWorkspaces.id(module)!=null && fullPath==listOf("options","props","managers") -> runCatching {OperationPlanSources.managerMetadata(it,true)}.isSuccess
                                     OperationHandoverWorkspaces.id(module)!=null && fullPath==listOf("options","props","templates") -> runCatching {OperationHandoverSources.templateMetadata(it,true)}.isSuccess
+                                    OperationPlanWorkspaces.id(module)!=null && fullPath in listOf(listOf("options","props","creations"),listOf("options","props","sources")) -> runCatching {OperationPlanSources.metadata(it,true)}.isSuccess
                                     OperationHandoverWorkspaces.id(module)!=null && fullPath in listOf(listOf("options","props","creations"),listOf("options","props","sources")) -> runCatching {OperationHandoverSources.metadata(it,true)}.isSuccess
                                     module==OperationRequestWorkspaces.DIRECTORY && fullPath==listOf("options","props","projects") -> runCatching {OperationRequestWorkspaces.projectInventory(JSONArray().put(it))}.isSuccess
                                     OperationRequestWorkspaces.id(module)!=null && fullPath==listOf("options","props","sources") -> runCatching {OperationRequestSources.metadata(it,true)}.isSuccess

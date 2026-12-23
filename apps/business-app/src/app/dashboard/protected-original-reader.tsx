@@ -6,6 +6,7 @@ import {
   protectedOriginalRefKey,
   protectedOriginalUnavailable,
   sameProtectedOriginal,
+  isLegacyProtectedOriginal,
   type ProtectedOriginalHistoryItem,
   type ProtectedOriginalPage,
   type ProtectedOriginalRef,
@@ -16,6 +17,9 @@ import {
   openProtectedOriginalSession,
   type ProtectedOriginalSession,
 } from './protected-original-session';
+import { operationHandoverSourceSchema } from './operations/operation-handover-schema';
+import { operationPlanSourceSchema } from './operations/operation-plan-schema';
+import { OperationPlanSourceSummary } from './operations/operation-plan-fields';
 
 const explain = (error: unknown) =>
   error instanceof Error ? error.message : protectedOriginalUnavailable;
@@ -45,7 +49,9 @@ function RawValues({ value }: { value: unknown }) {
 }
 function OriginalContents({
   item,
+  family,
 }: {
+  family: ProtectedOriginalRef['family'];
   item: Pick<
     ProtectedOriginalView,
     | 'target'
@@ -55,19 +61,35 @@ function OriginalContents({
     | 'receipt'
     | 'source'
     | 'templates'
+    | 'managers'
   >;
 }) {
+  const handover =
+    family === 'operation_handover'
+      ? operationHandoverSourceSchema.safeParse(item.source)
+      : null;
+  const plan =
+    family === 'operation_plan'
+      ? operationPlanSourceSchema.safeParse(item.source)
+      : null;
   return (
     <>
-      {item.source && (
+      {plan?.success && (
+        <OperationPlanSourceSummary
+          source={plan.data}
+          managers={item.managers ?? []}
+          original
+        />
+      )}
+      {handover?.success && (
         <section aria-label="Original frozen handover checklist">
           <h5>Original frozen handover source</h5>
           <p>
-            {item.source.number ?? 'New handover'} · plan{' '}
-            {item.source.planNumber} · original plan version{' '}
-            {item.source.target.planVersion}
+            {handover.data.number ?? 'New handover'} · plan{' '}
+            {handover.data.planNumber} · original plan version{' '}
+            {handover.data.target.planVersion}
           </p>
-          {item.source.checklist.length > 0 && (
+          {handover.data.checklist.length > 0 && (
             <div className="bos-table-wrap">
               <table className="bos-table">
                 <thead>
@@ -78,7 +100,7 @@ function OriginalContents({
                   </tr>
                 </thead>
                 <tbody>
-                  {item.source.checklist.map((check) => (
+                  {handover.data.checklist.map((check) => (
                     <tr key={check.key}>
                       <td>{check.label}</td>
                       <td>{check.required ? 'Required' : 'Optional'}</td>
@@ -91,7 +113,7 @@ function OriginalContents({
           )}
           <details>
             <summary>Original readiness and date policy</summary>
-            <RawValues value={item.source} />
+            <RawValues value={handover.data} />
           </details>
         </section>
       )}
@@ -176,14 +198,15 @@ export function ProtectedOriginalPanel({
           <code>{view.ref.sourceMenu}</code>
         </p>
       </details>
-      {view.ref.family === 'legacy_request_creation' ||
-      view.ref.family === 'legacy_handover_creation' ||
-      view.ref.family === 'legacy_handover_record' ? (
+      {isLegacyProtectedOriginal(view.ref) ? (
         <>
           <h5>
             {view.ref.family === 'legacy_request_creation'
               ? 'Original legacy request input'
-              : 'Original legacy handover input'}
+              : view.ref.family === 'legacy_plan_creation' ||
+                  view.ref.family === 'legacy_plan_record'
+                ? 'Original legacy execution plan input'
+                : 'Original legacy handover input'}
           </h5>
           <RawValues value={view.legacyInput ?? null} />
           <p>
@@ -197,7 +220,10 @@ export function ProtectedOriginalPanel({
             evidence does not establish a canonical{' '}
             {view.ref.family === 'legacy_request_creation'
               ? 'request'
-              : 'handover'}{' '}
+              : view.ref.family === 'legacy_plan_creation' ||
+                  view.ref.family === 'legacy_plan_record'
+                ? 'execution plan'
+                : 'handover'}{' '}
             receipt.
           </p>
           {view.legacyAcknowledgment && (
@@ -208,7 +234,7 @@ export function ProtectedOriginalPanel({
           )}
         </>
       ) : (
-        <OriginalContents item={view} />
+        <OriginalContents item={view} family={view.ref.family} />
       )}
       <button type="button" disabled={busy} onClick={read}>
         Read original status
@@ -238,7 +264,7 @@ export function ProtectedOriginalPanel({
           <p>
             Saved copy: <code>{copy.id}</code>
           </p>
-          <OriginalContents item={copy} />
+          <OriginalContents item={copy} family={view.ref.family} />
         </details>
       ))}
       {next && (

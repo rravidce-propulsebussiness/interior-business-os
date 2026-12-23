@@ -25,6 +25,11 @@ import {
   type OperationHandoverWorkspaceProps,
 } from './operation-handover-model';
 import { OperationHandoverEntry } from './operation-handover-workspace';
+import {
+  operationPlanActionSchema,
+  type OperationPlanWorkspaceProps,
+} from './operation-plan-model';
+import { OperationPlanEntry } from './operation-plan-workspace';
 type Choices = Record<string, { id: string; label: string }[]>;
 type Value = Record<string, unknown>;
 function Reference({
@@ -314,7 +319,30 @@ export function OperationForm(props: {
   access?: OperationCommandAccess | undefined;
   requestWorkspace?: OperationRequestWorkspaceProps | null | undefined;
   handoverWorkspace?: OperationHandoverWorkspaceProps | null | undefined;
+  planWorkspace?: OperationPlanWorkspaceProps | null | undefined;
 }) {
+  if (operationPlanActionSchema.safeParse(props.action).success)
+    return (
+      <OperationPlanEntry
+        action={props.action}
+        projectId={
+          props.project ??
+          (typeof props.initial?.project_id === 'string'
+            ? props.initial.project_id
+            : undefined)
+        }
+        recordId={
+          props.action === 'plan_create'
+            ? typeof props.initial?.contract_id === 'string'
+              ? props.initial.contract_id
+              : null
+            : typeof props.initial?.id === 'string'
+              ? props.initial.id
+              : null
+        }
+        planWorkspace={props.planWorkspace}
+      />
+    );
   if (operationHandoverActionSchema.safeParse(props.action).success)
     return (
       <OperationHandoverEntry

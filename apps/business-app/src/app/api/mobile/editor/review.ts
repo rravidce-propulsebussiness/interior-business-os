@@ -102,6 +102,11 @@ export async function deliverRecord(
           'handover_create',
           'handover_save',
           'handover_approve',
+          'plan_create',
+          'plan_revise',
+          'plan_refresh',
+          'plan_approve',
+          'plan_status',
         ].includes(String(data.action))
       )
         return invalid;

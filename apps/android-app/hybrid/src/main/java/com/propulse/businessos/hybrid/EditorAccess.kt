@@ -28,6 +28,8 @@ internal object EditorAccess {
         private val quotationMember:(String)->Boolean={false},
         private val operationMember:(String,JSONObject)->Boolean={_,_->false}
     ) {
+        private var planLegacy:(JSONObject)->Boolean={false}
+        internal fun bindPlanLegacy(inspect:(JSONObject)->Boolean) {planLegacy=inspect}
         private val modules=mutableMapOf<String,Boolean>()
         private val editableCutlists by lazy {
             val header=module("cutlist")
@@ -55,9 +57,11 @@ internal object EditorAccess {
             val lead=LeadWorkspaces.id(name)
             val revision=QuotationWorkspaces.id(name)
             val operation=OperationWorkspaces.id(name)
+            val planProject=OperationPlanWorkspaces.id(name)
             val handoverProject=OperationHandoverWorkspaces.id(name)
             val requestProject=OperationRequestWorkspaces.id(name)
             data.optString("module")==name && valid(data,name) &&
+                (!name.startsWith(OperationPlanWorkspaces.PREFIX) || planProject!=null && OperationPlanSources.readable(data,owner,planProject,now)) &&
                 (!name.startsWith(OperationHandoverWorkspaces.PREFIX) || handoverProject!=null && OperationHandoverSources.readable(data,owner,handoverProject,now)) &&
                 (!name.startsWith(OperationRequestWorkspaces.PREFIX) || requestProject!=null && OperationRequestSources.readable(data,owner,requestProject,now)) &&
                 (!name.startsWith(ProjectWorkspaces.PREFIX) || project!=null && projectMember(project)) &&
@@ -103,6 +107,12 @@ internal object EditorAccess {
                 val project=input.optString("projectId")
                 return bundled && OperationRequestSources.uuid(project) && grant(OperationRequestWorkspaces.PREFIX+project) &&
                     (!OperationRequestCommands.marked(row) || OperationRequestCommands.valid(input) && runCatching {OperationRequestCommands.target(row)}.isSuccess)
+            }
+            if(OperationPlanCommands.legacy(row))return bundled && planLegacy(row)
+            if(OperationPlanCommands.marked(row) || OperationPlanCommands.plan(row)) {
+                val project=input.optString("projectId")
+                return bundled && OperationPlanSources.uuid(project) && grant(OperationPlanWorkspaces.PREFIX+project) &&
+                    (!OperationPlanCommands.marked(row) || OperationPlanCommands.original(input) && runCatching {OperationPlanCommands.target(row)}.isSuccess)
             }
             if(OperationHandoverCommands.marked(row) || OperationHandoverCommands.handover(row) || bundled && OperationHandoverCommands.legacy(row)) {
                 val project=input.optString("projectId")
@@ -250,11 +260,12 @@ internal object EditorAccess {
         fun route(uri:Uri):Boolean {
             if(uri.encodedPath==QuotationRuntime.PATH)return contact()
             val name=ModuleRuntime.module(uri,true)
+            if(bundled && name==OperationPlanWorkspaces.CHOOSER)return OperationPlanWorkspaces.directoryReadable(module(OperationPlanWorkspaces.DIRECTORY),owner,now)
             if(bundled && name==OperationHandoverWorkspaces.CHOOSER)return OperationHandoverWorkspaces.directoryReadable(module(OperationHandoverWorkspaces.DIRECTORY),owner,now)
             if(bundled && name==OperationRequestWorkspaces.CHOOSER)return OperationRequestWorkspaces.directoryReadable(module(OperationRequestWorkspaces.DIRECTORY),owner,now)
             if(bundled && name!=null)return grant(name) && (OperationWorkspaces.id(name)==null || OperationWorkspaces.permits(module(name),uri,owner))
             val path=uri.encodedPath.orEmpty()
-            if(bundled && (OperationWorkspaces.routeFamily(uri) || OperationRequestWorkspaces.routeFamily(uri) || OperationHandoverWorkspaces.routeFamily(uri)))return false
+            if(bundled && (OperationWorkspaces.routeFamily(uri) || OperationRequestWorkspaces.routeFamily(uri) || OperationPlanWorkspaces.routeFamily(uri) || OperationHandoverWorkspaces.routeFamily(uri)))return false
             if(!path.startsWith("/dashboard/") && path!="/dashboard")return false
             if(path=="/dashboard")return if(bundled)grant("dashboard") else hosted(path)
             val roots=listOf("/dashboard/catalog","/dashboard/settings","/dashboard/finance",
@@ -285,7 +296,9 @@ internal object EditorAccess {
             { project -> ProjectWorkspaces.member(c,base,owner,project) },
             { lead -> LeadWorkspaces.member(c,base,owner,lead) },
             { revision -> QuotationWorkspaces.member(c,base,owner,revision) },
-            { id,grant -> OperationWorkspaces.member(c,base,owner,id,grant) })
+            { id,grant -> OperationWorkspaces.member(c,base,owner,id,grant) }).also {policy->
+                policy.bindPlanLegacy { row -> runCatching {OperationPlanLegacyOriginals.references(c,owner,menu,menu,JSONObject().put("rows",JSONArray().put(row))).size==1}.getOrDefault(false) }
+            }
     }
 
     fun visible(rows:JSONArray,allows:(JSONObject)->Boolean)=JSONArray((0 until rows.length())

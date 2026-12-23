@@ -261,7 +261,7 @@ export function handoverSubmittedView(
 export function handoverProtectedView(
   operation: OperationHandoverAction = 'handover_save',
   status: 'draft' | 'review' | 'done' = 'draft',
-): ProtectedOriginalView {
+): ProtectedOriginalView & { source: OperationHandoverSource } {
   const view = handoverNativeView(operation);
   return {
     supported: true,

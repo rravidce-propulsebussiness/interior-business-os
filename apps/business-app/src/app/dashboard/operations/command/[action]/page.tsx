@@ -20,6 +20,9 @@ import { OperationRequestProjectChooser } from '../../operation-request-project-
 import { operationHandoverActionSchema } from '../../operation-handover-model';
 import { loadOperationHandoverContext } from '../../operation-handover-data';
 import { OperationHandoverProjectChooser } from '../../operation-handover-project-chooser';
+import { operationPlanActionSchema } from '../../operation-plan-model';
+import { loadOperationPlanContext } from '../../operation-plan-data';
+import { OperationPlanProjectChooser } from '../../operation-plan-project-chooser';
 export default async function CommandPage({
   params,
   searchParams,
@@ -29,6 +32,7 @@ export default async function CommandPage({
     id?: string;
     project?: string;
     plan?: string;
+    contract?: string;
     predecessor?: string;
     query?: string;
     page?: string;
@@ -38,6 +42,85 @@ export default async function CommandPage({
     q = await searchParams,
     definition = operationDefinitions[action];
   if (!definition) notFound();
+  const planAction = operationPlanActionSchema.safeParse(action);
+  if (planAction.success) {
+    const organization = await activeOrganization();
+    if (
+      !organization ||
+      Object.entries(q).some(
+        ([key, value]) =>
+          !['id', 'project', 'contract', 'query', 'page'].includes(key) ||
+          typeof value !== 'string',
+      )
+    )
+      notFound();
+    const { client } = await pageServices(),
+      operations = createOperationsRepository(
+        client,
+        organization.organizationId,
+      ),
+      create = planAction.data === 'plan_create';
+    if (create && !q.project && !q.contract) {
+      if (
+        q.id ||
+        (q.query?.length ?? 0) > 200 ||
+        (q.page && !/^[1-9][0-9]{0,3}$/.test(q.page))
+      )
+        notFound();
+      const page = Number(q.page ?? '1'),
+        query = q.query ?? '',
+        options = await operations.options('projects', undefined, query, page);
+      return (
+        <OperationPlanProjectChooser
+          projects={options.rows}
+          query={query}
+          page={page}
+          hasMore={options.has_more}
+        />
+      );
+    }
+    if (
+      q.query ||
+      q.page ||
+      (create
+        ? q.id !== undefined ||
+          (q.contract !== undefined && !z.uuid().safeParse(q.contract).success)
+        : q.contract !== undefined || !z.uuid().safeParse(q.id).success)
+    )
+      notFound();
+    let projectId = q.project;
+    if (!projectId && !create && q.id) {
+      const entity =
+        planAction.data === 'plan_revise' || planAction.data === 'plan_status'
+          ? 'execution_plans'
+          : 'execution_plan_revisions';
+      projectId = text(
+        (await operations.search(entity, { id: q.id })).rows[0]?.project_id,
+      );
+    }
+    if (!z.uuid().safeParse(projectId).success) notFound();
+    const context = await loadOperationPlanContext(
+      organization.organizationId,
+      projectId!,
+    );
+    if (!context.access.view) notFound();
+    return (
+      <OperationCommandView
+        action={planAction.data}
+        project={projectId}
+        initial={{
+          project_id: projectId,
+          ...(q.contract ? { contract_id: q.contract } : {}),
+          ...(q.id ? { id: q.id } : {}),
+        }}
+        planWorkspace={{
+          organizationId: organization.organizationId,
+          projectId: projectId!,
+          ...context,
+        }}
+      />
+    );
+  }
   const handoverAction = operationHandoverActionSchema.safeParse(action);
   if (handoverAction.success) {
     const organization = await activeOrganization();

@@ -15,6 +15,7 @@ internal object RecordStore {
         if(id.startsWith("editor:")) {
             val module=id.substringAfterLast(":module:")
             if(module=="settings" && path==listOf("options","props","companySettingsSources"))return CompanySettingsSources.ROW_BYTES
+            if(OperationPlanWorkspaces.id(module)!=null && path.size==3 && path.take(2)==listOf("options","props") && path.last() in setOf("creations","sources","managers"))return OperationPlanSources.ROW_BYTES
             if(OperationHandoverWorkspaces.id(module)!=null && path.size==3 && path.take(2)==listOf("options","props") && path.last() in setOf("creations","sources","templates"))return OperationHandoverSources.ROW_BYTES
         }
         return MAX_ROW
@@ -116,6 +117,17 @@ internal object RecordStore {
             if(rows!=null)runCatching {require(group==null || group.getJSONArray("order").length()==rows.length());OperationRequestWorkspaces.projectInventory(rows)}
                 .getOrNull()?.let {header.put("requestProjectMembers",it)}
         }
+        if(header.optString("module")==OperationPlanWorkspaces.DIRECTORY) {
+            val props=data.optJSONObject("options")?.optJSONObject("props")
+            header.put("planProjectOrganizationId",props?.opt("organizationId")).put("planProjectAccess",props?.optJSONObject("access"))
+            val groups=envelope.optJSONArray("groups")?:JSONArray()
+            val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+                val path=it.getJSONArray("path");(0 until path.length()).map(path::getString)==listOf("options","props","projects")
+            }
+            val rows=if(group!=null)group.optJSONArray("directory") else props?.optJSONArray("projects")
+            if(rows!=null)runCatching {require(group==null || group.getJSONArray("order").length()==rows.length());OperationPlanWorkspaces.projectInventory(rows)}
+                .getOrNull()?.let {header.put("planProjectMembers",it)}
+        }
         if(header.optString("module")==OperationHandoverWorkspaces.DIRECTORY) {
             val props=data.optJSONObject("options")?.optJSONObject("props")
             header.put("handoverProjectOrganizationId",props?.opt("organizationId")).put("handoverProjectAccess",props?.optJSONObject("access"))
@@ -142,6 +154,24 @@ internal object RecordStore {
                     require(indexed==null || indexed.getJSONArray("order").length()==rows.length())
                     if(field=="companySettingsSources")CompanySettingsSources.inventory(rows,indexed!=null) else CompanySettingsSources.templates(rows,indexed!=null)
                 }.getOrNull()?.let {header.put(member,it)}
+            }
+        }
+        if(OperationPlanWorkspaces.id(header.optString("module"))!=null) {
+            val props=data.optJSONObject("options")?.optJSONObject("props")
+            header.put("operationPlanAccess",props?.optJSONObject("access")).put("operationPlanOrganizationId",props?.opt("organizationId"))
+                .put("operationPlanProjectId",props?.opt("projectId")).put("operationPlanReadiness",props?.opt("readiness")?:JSONObject.NULL)
+                .put("operationPlanReason",props?.opt("reason")?:JSONObject.NULL)
+            val groups=envelope.optJSONArray("groups")?:JSONArray()
+            for((field,member) in listOf("creations" to "operationPlanCreations","sources" to "operationPlanMembers","managers" to "operationPlanManagers")) {
+                val path=listOf("options","props",field)
+                val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+                    val keys=it.getJSONArray("path");(0 until keys.length()).map(keys::getString)==path
+                }
+                val rows=if(group!=null)group.optJSONArray("directory") else props?.optJSONArray(field)
+                rows?.let {runCatching {
+                    require(group==null || group.getJSONArray("order").length()==it.length())
+                    if(field=="managers")OperationPlanSources.managerInventory(it,group!=null) else OperationPlanSources.inventory(it,field=="creations",group!=null)
+                }.getOrNull()?.let {header.put(member,it)}}
             }
         }
         if(OperationHandoverWorkspaces.id(header.optString("module"))!=null) {
@@ -357,6 +387,30 @@ internal object RecordStore {
     }
 
     /** Open one frozen source. Only creation also reads complete template bodies. */
+    fun operationPlan(envelope:JSONObject,sourceId:String?,body:Boolean,load:(String)->ByteArray):JSONObject {
+        val header=moduleHeader(envelope,false,load);require(OperationPlanWorkspaces.id(header.optString("module"))!=null)
+        if(sourceId==null || !body)return header
+        val (operation,record)=OperationPlanSources.locator(sourceId)
+        val creation=operation==OperationPlanSources.CREATE;val member=if(creation)"operationPlanCreations" else "operationPlanMembers"
+        val field=if(creation)"creations" else "sources";val identity=OperationPlanSources.identity(operation)
+        val members=header.optJSONArray(member)?:return header
+        val selected=(0 until members.length()).singleOrNull {members.getJSONObject(it).getString("kind")==when(operation) {OperationPlanSources.CREATE->"creation";OperationPlanSources.REVISE,OperationPlanSources.STATUS->"plan";else->"revision"} && members.getJSONObject(it).getJSONObject("target").optString(identity)==record}?:return header
+        val data=data(envelope);val groups=envelope.optJSONArray("groups")?:JSONArray()
+        fun bodyAt(field:String,index:Int,count:Int):JSONObject {
+            val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+                val path=it.getJSONArray("path");path.length()==3 && path.getString(0)=="options" && path.getString(1)=="props" && path.getString(2)==field
+            }
+            if(group==null)return data.getJSONObject("options").getJSONObject("props").getJSONArray(field).getJSONObject(index)
+            val order=group.getJSONArray("order");require(order.length()==count)
+            return JSONObject(String(load(order.getString(index)),Charsets.UTF_8))
+        }
+        val source=bodyAt(field,selected,members.length())
+        require(EditorRecovery.fingerprint(OperationPlanSources.metadata(source))==EditorRecovery.fingerprint(members.getJSONObject(selected)))
+        header.put("operationPlanSource",source)
+
+        return header
+    }
+
     fun operationHandover(envelope:JSONObject,sourceId:String?,body:Boolean,load:(String)->ByteArray):JSONObject {
         val header=moduleHeader(envelope,false,load);require(OperationHandoverWorkspaces.id(header.optString("module"))!=null)
         if(sourceId==null || !body)return header
