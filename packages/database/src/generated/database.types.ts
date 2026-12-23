@@ -12571,8 +12571,40 @@ export interface Database {
         };
         Returns: Json;
       };
+      construction_stage_execution_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_stage: string;
+          p_title: string;
+          p_context: string;
+          p_expected_version: number;
+          p_status: string;
+          p_action: string;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      construction_stage_execution_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
       construction_stage_execution_read: {
         Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      construction_stage_execution_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_stage: string;
+          p_title: string;
+          p_context: string;
+          p_expected_version: number;
+          p_status: string;
+          p_action: string;
+          p_submission: string;
+        };
         Returns: Json;
       };
       construction_stage_qc_item_command: {

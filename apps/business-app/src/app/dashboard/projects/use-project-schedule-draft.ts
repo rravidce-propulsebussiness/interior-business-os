@@ -282,11 +282,13 @@ export function useProjectScheduleDraft({
       if (entry.restoring !== formKey) return;
       entry.restoring = null;
     }
-    // Opening a pristine editor is read-only; baseline dates are not autosaved.
+    // Opening a pristine editor is read-only. An earlier in-flight edit,
+    // however, must finish before a reversal back to the baseline is saved.
     if (
-      entry.acknowledged === formKey ||
-      (entry.acknowledged === null &&
-        formKey === JSON.stringify(entry.activation.seed))
+      entry.pendingWrites === 0 &&
+      (entry.acknowledged === formKey ||
+        (entry.acknowledged === null &&
+          formKey === JSON.stringify(entry.activation.seed)))
     )
       return;
     let written = false;
@@ -324,10 +326,11 @@ export function useProjectScheduleDraft({
       entry.blocked ||
       entry.busy ||
       !state.ready ||
-      entry.acknowledged === JSON.stringify(latest.current.form) ||
-      (entry.acknowledged === null &&
-        JSON.stringify(latest.current.form) ===
-          JSON.stringify(entry.activation.seed))
+      (entry.pendingWrites === 0 &&
+        (entry.acknowledged === JSON.stringify(latest.current.form) ||
+          (entry.acknowledged === null &&
+            JSON.stringify(latest.current.form) ===
+              JSON.stringify(entry.activation.seed))))
     )
       return;
     void save(entry).catch((error) => fail(entry, error));

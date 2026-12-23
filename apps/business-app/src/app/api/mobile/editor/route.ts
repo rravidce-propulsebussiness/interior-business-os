@@ -40,6 +40,8 @@ const envelope = z.object({
     'project-schedule-receipt',
     'project-gate',
     'project-gate-receipt',
+    'project-stage-lifecycle',
+    'project-stage-lifecycle-receipt',
   ]),
   input: z.record(z.string(), z.unknown()),
   submissionId: z.uuid().optional(),
@@ -133,6 +135,21 @@ export async function POST(request: Request) {
         input,
         submissionId,
         kind === 'project-gate-receipt',
+      ),
+    );
+  }
+  if (
+    kind === 'project-stage-lifecycle' ||
+    kind === 'project-stage-lifecycle-receipt'
+  ) {
+    if (!submissionId || file || input.operation !== 'stage_execution')
+      return reply({ ok: false }, 400);
+    const { deliverProjectStage } = await import('./project-stage');
+    return reply(
+      await deliverProjectStage(
+        input,
+        submissionId,
+        kind === 'project-stage-lifecycle-receipt',
       ),
     );
   }

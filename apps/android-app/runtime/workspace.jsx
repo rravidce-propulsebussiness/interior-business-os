@@ -12,7 +12,13 @@ import {
 import {
   sameProjectScheduleAuthority,
   sameProjectGateAuthority,
+  sameProjectStageLifecycleAuthority,
 } from '@dash/projects/project-schedule-review';
+import {
+  projectStageLifecycleIndex,
+  selectProjectStageLifecycle,
+  sameProjectStageLifecycleTarget,
+} from '@dash/projects/project-stage-lifecycle-model';
 import { projectGateSelection } from '@dash/projects/project-gate-draft-model';
 import { ProjectClientAccessView } from '@dash/projects/project-client-access-view';
 import Link from 'next/link';
@@ -214,6 +220,8 @@ function Screen({
         scheduleAccess={p.scheduleAccess}
         scheduleSources={p.scheduleSources}
         gateAccess={p.gateAccess}
+        lifecycleAccess={p.lifecycleAccess}
+        lifecycleSources={p.lifecycleSources}
         clientAccess={<ProjectClientAccessView data={p.clientAccess} />}
       />
     );
@@ -941,6 +949,29 @@ if (bridge && initial.module !== 'whatsapp') {
       access: entry.props.gateAccess,
     });
   }
+  function lifecycleSelection(entry, projectId, target) {
+    if (
+      !target ||
+      entry?.module !== 'project-workspaces:' + projectId ||
+      entry.props?.id !== projectId ||
+      entry.props?.data?.project?.id !== projectId
+    )
+      return null;
+    const index = projectStageLifecycleIndex({
+      projectId,
+      organizationId: entry.props.data.org,
+      access: entry.props.lifecycleAccess,
+      sources: entry.props.lifecycleSources,
+    });
+    const selected = selectProjectStageLifecycle(
+      index,
+      projectId,
+      target.stageId,
+    );
+    return selected && sameProjectStageLifecycleTarget(selected.target, target)
+      ? selected
+      : null;
+  }
   function navigate(
     url,
     pop,
@@ -1089,6 +1120,33 @@ if (bridge && initial.module !== 'whatsapp') {
       complete: request.complete,
     });
   });
+  window.addEventListener(
+    'business-project-stage-lifecycle-review',
+    (event) => {
+      const request = event.detail;
+      const entry = pages.get(active);
+      if (
+        waiting ||
+        !guardActive() ||
+        !request ||
+        request.url !== active ||
+        location.href !== active ||
+        entry?.props?.data?.org !== request.organizationId ||
+        typeof request.complete !== 'function' ||
+        !lifecycleSelection(entry, request.projectId, request.target)
+      )
+        return;
+      event.preventDefault();
+      navigate(active, false, false, false, undefined, {
+        kind: 'project-stage-lifecycle',
+        projectId: request.projectId,
+        organizationId: request.organizationId,
+        target: { ...request.target },
+        moduleVersion: entry.version,
+        complete: request.complete,
+      });
+    },
+  );
   window.addEventListener('business-route', (event) => {
     const url = new URL(event.detail.url, location.href);
     const target = studioTarget(url, location.origin);
@@ -1132,32 +1190,33 @@ if (bridge && initial.module !== 'whatsapp') {
       return waiting.fallback(true);
     const resumed = waiting.resume;
     const reviewed = waiting.review;
+    const projectReview =
+      reviewed &&
+      ['project-schedule', 'project-gate', 'project-stage-lifecycle'].includes(
+        reviewed.kind,
+      );
+    const reviewedProjectId = projectReview
+      ? reviewed.kind === 'project-schedule'
+        ? reviewed.target.projectId
+        : reviewed.projectId
+      : null;
     if (
-      (reviewed?.kind === 'project-schedule' ||
-        reviewed?.kind === 'project-gate') &&
+      projectReview &&
       !options.unchanged &&
       !(reviewed.kind === 'project-gate'
         ? sameProjectGateAuthority(cached, options)
-        : sameProjectScheduleAuthority(cached, options))
+        : reviewed.kind === 'project-stage-lifecycle'
+          ? sameProjectStageLifecycleAuthority(cached, options)
+          : sameProjectScheduleAuthority(cached, options))
     )
       return waiting.fallback(true);
     if (
       reviewed &&
       !options.unchanged &&
-      (reviewed.kind === 'project-schedule' || reviewed.kind === 'project-gate'
-        ? options.module !==
-            'project-workspaces:' +
-              (reviewed.kind === 'project-gate'
-                ? reviewed.projectId
-                : reviewed.target.projectId) ||
-          options.props?.id !==
-            (reviewed.kind === 'project-gate'
-              ? reviewed.projectId
-              : reviewed.target.projectId) ||
-          options.props?.data?.project?.id !==
-            (reviewed.kind === 'project-gate'
-              ? reviewed.projectId
-              : reviewed.target.projectId) ||
+      (projectReview
+        ? options.module !== 'project-workspaces:' + reviewedProjectId ||
+          options.props?.id !== reviewedProjectId ||
+          options.props?.data?.project?.id !== reviewedProjectId ||
           options.props?.data?.org !== reviewed.organizationId
         : options.module !==
             'operation-workspaces:' + reviewed.action + ':' + reviewed.id ||
@@ -1199,13 +1258,16 @@ if (bridge && initial.module !== 'whatsapp') {
       const changed = next.version !== reviewed.moduleVersion;
       const schedule = reviewed.kind === 'project-schedule';
       const gate = reviewed.kind === 'project-gate';
+      const lifecycle = reviewed.kind === 'project-stage-lifecycle';
       const selected = schedule
         ? scheduleSelection(next, reviewed.target)
         : gate
           ? gateSelection(next, reviewed.projectId)?.scope === reviewed.scope
-          : true;
+          : lifecycle
+            ? lifecycleSelection(next, reviewed.projectId, reviewed.target)
+            : true;
       const projected =
-        schedule || gate
+        schedule || gate || lifecycle
           ? {
               ...cached,
               version: next.version,
@@ -1215,10 +1277,15 @@ if (bridge && initial.module !== 'whatsapp') {
                 ...cached.props,
                 ...(gate
                   ? { gateAccess: next.props.gateAccess }
-                  : {
-                      scheduleAccess: next.props.scheduleAccess,
-                      scheduleSources: next.props.scheduleSources,
-                    }),
+                  : lifecycle
+                    ? {
+                        lifecycleAccess: next.props.lifecycleAccess,
+                        lifecycleSources: next.props.lifecycleSources,
+                      }
+                    : {
+                        scheduleAccess: next.props.scheduleAccess,
+                        scheduleSources: next.props.scheduleSources,
+                      }),
               },
               // The rich body deliberately stays mounted, including removed items
               // with an unconfirmed tail. Normal navigation/resume must fetch it fully.
@@ -1228,7 +1295,7 @@ if (bridge && initial.module !== 'whatsapp') {
           : next;
       render(url, projected, {
         review: true,
-        remount: !schedule && !gate && !changed,
+        remount: !schedule && !gate && !lifecycle && !changed,
       });
       reviewed.complete(
         !changed && Boolean(selected),
@@ -1237,7 +1304,9 @@ if (bridge && initial.module !== 'whatsapp') {
           : !selected
             ? gate
               ? 'Current gate entry access could not be confirmed. Your saved values remain held.'
-              : 'Current planning access could not be confirmed. Your saved dates remain held.'
+              : lifecycle
+                ? 'Current stage access could not be confirmed. Your saved command remains held.'
+                : 'Current planning access could not be confirmed. Your saved dates remain held.'
             : undefined,
       );
       return;

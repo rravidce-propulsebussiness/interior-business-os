@@ -95,6 +95,8 @@ export async function checkProjectScheduleWorkspace({
   let releaseRestart;
   let holdDraftRead = false;
   let releaseDraftRead;
+  let holdDraftSave = false;
+  let releaseDraftSave;
   async function open(url = rootUrl) {
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
@@ -115,6 +117,12 @@ export async function checkProjectScheduleWorkspace({
           await new Promise((resolve) => {
             releaseDraftRead = resolve;
           });
+        if (holdDraftSave && request.projectScheduleDraft.action === 'save') {
+          holdDraftSave = false;
+          await new Promise((resolve) => {
+            releaseDraftSave = resolve;
+          });
+        }
       } else
         for (const field of [
           'rows',
@@ -294,6 +302,16 @@ export async function checkProjectScheduleWorkspace({
   await field('work', 0, 'Planned start').fill('2026-12-27');
   await field('work', 0, 'Planned finish').fill('');
   await note().fill('  Unfinished dates · keep access clear  ');
+  await saved('work', 0, '  Unfinished dates · keep access clear  ');
+  holdDraftSave = true;
+  await note().fill('Temporary edit with an in-flight acknowledgment');
+  for (let attempt = 0; attempt < 100 && !releaseDraftSave; attempt++)
+    await page.waitForTimeout(50);
+  assert.equal(typeof releaseDraftSave, 'function');
+  await note().fill('  Unfinished dates · keep access clear  ');
+  await page.waitForTimeout(250);
+  releaseDraftSave();
+  releaseDraftSave = undefined;
   await saved('work', 0, '  Unfinished dates · keep access clear  ');
   await editor()
     .getByRole('button', { name: 'Close dates', exact: true })

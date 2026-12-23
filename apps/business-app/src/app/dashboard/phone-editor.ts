@@ -197,6 +197,12 @@ export type PhoneRow = {
     epoch: string;
     receiptVersion?: 1;
   };
+  projectStageLifecycle?: {
+    format: 1;
+    sourceId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
   recovery?: {
     handle: string;
     state: string;
@@ -226,6 +232,7 @@ type Store = {
   rows: PhoneRow[];
   version: number;
   generation?: string;
+  projectStageLifecycleDrafts?: number;
   localCutlistDrafts?: number;
   localCutlistDraft?: {
     promoted?: boolean;
@@ -292,6 +299,7 @@ type Store = {
     receiptProof?: string;
     reconciled?: boolean;
   };
+  projectStageLifecycleDraft?: unknown;
   recoveryAvailable?: boolean;
   recovery?: {
     items?: RecoveryItem[];
@@ -349,6 +357,7 @@ type Exchange = (
     | { projectScheduleCommand: Input }
     | { projectGateDraft: Input }
     | { projectGateCommand: Input }
+    | { projectStageLifecycleDraft: Input }
     | { localCutlistDraft: Input; version: number },
 ) => Promise<Store & { data?: string; written?: boolean }>;
 function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
@@ -406,6 +415,46 @@ function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
     () => undefined,
   );
   return run;
+}
+
+/** Keep lifecycle forms on the existing serialized, generation-checked native
+ * channel. The caller validates its fixed reply schema; this channel cannot
+ * dispatch a server command or adopt another signed-in account. */
+export function openProjectStageLifecycleChannel(): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error('The account changed. Reopen the stage action.');
+  };
+  return {
+    exchange: async (request) => {
+      current();
+      // Copy before waiting for another form's storage transaction. Mutating
+      // an object after the click must not change the retained command.
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        if (
+          state.projectStageLifecycleDrafts !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error('Update the Android app and reopen the stage action.');
+        const reply = await send({ projectStageLifecycleDraft: pinned });
+        current();
+        return reply.projectStageLifecycleDraft;
+      });
+    },
+  };
 }
 async function writeContact(
   send: Exchange,
@@ -2315,6 +2364,15 @@ export async function storeBoq(input: Input) {
   if (!phoneOffline()) void syncEditors();
   return { ok: true, id: key, message: 'Saved on this phone. Pending sync.' };
 }
+export function isProjectStageLifecycle(row: PhoneRow): boolean {
+  // Legacy/unmarked copies of this new operation cannot use a generic send or
+  // discard path either. Only its dedicated native protocol owns the command.
+  return (
+    row.projectStageLifecycle !== undefined ||
+    (row.kind === 'site' && row.input.operation === 'stage_execution')
+  );
+}
+
 export async function removeReviewed(key: string) {
   if (running) throw Error('Wait for the current sync to finish.');
   await access((rows) => {
@@ -2327,6 +2385,10 @@ export async function removeReviewed(key: string) {
     )
       throw Error(
         'This cutlist remains saved with its original creation. Open its local editor to review it.',
+      );
+    if (rows.some((row) => row.key === key && isProjectStageLifecycle(row)))
+      throw Error(
+        'The stage command remains retained. Review its original copy and receipt in the project timeline.',
       );
     const retained = rows.find(
       (row) =>
@@ -2371,6 +2433,7 @@ export async function syncEditors() {
       const item = list.find(
         (row) =>
           row.state === 'pending' &&
+          !isProjectStageLifecycle(row) &&
           // The native dispatcher owns new cutlist creation. A renderer cannot
           // attest to its receipt or safely replay its non-idempotent request.
           !(
@@ -2666,6 +2729,8 @@ async function deliverAttachment(account: string, row: PhoneRow, file: File) {
 }
 
 export async function saveWork(row: PhoneRow, file?: File) {
+  if (isProjectStageLifecycle(row))
+    throw Error('Use the retained stage command in its project timeline.');
   if (file) {
     if (!file.size || file.size > (row.kind === 'media' ? 16 : 8) * 1024 * 1024)
       throw Error('File is empty or too large for this form.');
@@ -2716,6 +2781,8 @@ export async function submitDraft(key: string) {
   if (phoneOffline()) throw Error('Turn on Sync and connect to submit.');
   await access((rows) => {
     const retained = rows.find((row) => row.key === key);
+    if (retained && isProjectStageLifecycle(retained))
+      throw Error('Review the retained stage command in its project timeline.');
     if (retained?.kind === 'record' && retained.input.section === 'attendance')
       throw Error('Review attendance in Employees before recording it.');
     if (

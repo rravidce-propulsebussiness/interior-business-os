@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
+import { evidenceStatementWasRejected } from './evidence-commit';
 import {
   r2MediaEnabled,
   r2MediaKey,
@@ -166,7 +167,11 @@ export async function discardProjectSiteMedia(
       { p_org: org, p_project: project, p_media: mediaId } as never,
     );
     if (error) return;
-    const key = String((data as { r2_key?: string } | null)?.r2_key ?? '');
+    const receipt = z
+      .object({ discarded: z.literal(true), r2_key: z.string() })
+      .safeParse(data);
+    if (!receipt.success) return;
+    const key = receipt.data.r2_key;
     if (key) await r2MediaDelete(key).catch(() => undefined);
   } catch {
     // Cleanup is best effort; the refusal message is what the user needs.
@@ -200,60 +205,73 @@ export async function uploadProjectSiteMedia(
     if (caption.length > 500) throw new Error('Caption too long');
     const bytes = Buffer.from(await file.arrayBuffer());
     if (bytes.length > 8 * 1024 * 1024) throw new Error('File too large');
+    let mediaId: string;
     // R2 is opt-in until the private bucket, credentials and SQL are verified.
     // Legacy bytes remain in PostgreSQL during the safe migration.
     if (r2MediaEnabled()) {
       const key = r2MediaKey(org, project);
       await r2MediaPut(key, bytes, file.type);
-      try {
-        const response = await client.rpc(
-          'project_site_media_put_r2' as never,
-          {
-            p_organization_id: org,
-            p_project_id: project,
-            p_category: category,
-            p_filename: filename || 'media',
-            p_mime: file.type,
-            p_caption: caption,
-            p_r2_key: key,
-            p_byte_size: bytes.length,
-            p_sha256: r2MediaHash(bytes),
-          } as never,
-        );
-        if (response.error) throw new Error(response.error.message);
-        revalidatePath(pathFor(project));
-        return {
-          saved: true,
-          message: 'Media saved privately to this project.',
-          mediaId: String(response.data ?? ''),
-        };
-      } catch (error) {
-        await r2MediaDelete(key).catch(() => {
-          console.error('[Business OS] R2 orphan cleanup failed');
-        });
-        throw error;
-      }
-    }
-    const { data, error } = await client.rpc('project_site_media_put', {
-      p_organization_id: org,
-      p_project_id: project,
-      p_category: category,
-      p_filename: filename || 'media',
-      p_mime: file.type,
-      p_base64: bytes.toString('base64'),
-      p_caption: caption,
-    });
-    if (error)
-      throw new Error(
-        error.code === '42501'
-          ? 'Project media access denied'
-          : error.message.slice(0, 220),
+      const response = await client.rpc(
+        'project_site_media_put_r2' as never,
+        {
+          p_organization_id: org,
+          p_project_id: project,
+          p_category: category,
+          p_filename: filename || 'media',
+          p_mime: file.type,
+          p_caption: caption,
+          p_r2_key: key,
+          p_byte_size: bytes.length,
+          p_sha256: r2MediaHash(bytes),
+        } as never,
       );
-    revalidatePath(pathFor(project));
+      if (response.error) {
+        if (evidenceStatementWasRejected(response.error))
+          await r2MediaDelete(key).catch(() => {
+            console.error('[Business OS] R2 orphan cleanup failed');
+          });
+        throw new Error(response.error.message);
+      }
+      const receipt = uuid.safeParse(response.data);
+      if (!receipt.success)
+        throw new Error(
+          'Upload was not confirmed. Review project media before trying again.',
+        );
+      mediaId = receipt.data;
+    } else {
+      const { data, error } = await client.rpc('project_site_media_put', {
+        p_organization_id: org,
+        p_project_id: project,
+        p_category: category,
+        p_filename: filename || 'media',
+        p_mime: file.type,
+        p_base64: bytes.toString('base64'),
+        p_caption: caption,
+      });
+      if (error)
+        throw new Error(
+          error.code === '42501'
+            ? 'Project media access denied'
+            : error.message.slice(0, 220),
+        );
+      const receipt = uuid.safeParse(data);
+      if (!receipt.success)
+        throw new Error(
+          'Upload was not confirmed. Review project media before trying again.',
+        );
+      mediaId = receipt.data;
+    }
+    // Both storage backends have committed at this point. Cache availability
+    // must not turn that acknowledgment into a failure or delete R2 evidence.
+    try {
+      revalidatePath(pathFor(project));
+    } catch {
+      console.error('[Business OS] Project media saved; refresh pending');
+    }
     return {
       saved: true,
       message: 'Media saved privately to this project.',
-      mediaId: String(data ?? ''),
+      mediaId,
     };
   } catch (error) {
     return {

@@ -178,6 +178,15 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
     }
     fun projectGate(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false):JSONObject =
         request("$origin/api/mobile/editor",ProjectGateCommands.envelope(owner,input,submissionId,receiptOnly),if(receiptOnly)15000 else 90000,owner)
+    fun projectStageLifecycle(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,
+                              eligible:()->Boolean={true}):JSONObject {
+        val endpoint="$origin/api/mobile/editor"
+        val source=WorkspaceDownload.capture(app,endpoint)
+        fun current()=source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
+        require(current()) {"Workspace or Sync changed. The original stage choice remains saved."}
+        return request(endpoint,ProjectStageLifecycleCommands.envelope(owner,input,submissionId,receiptOnly),
+            if(receiptOnly)15000 else 90000,owner,currentGuard=::current)
+    }
     fun module(owner:String,name:String,version:String,inventory:JSONObject?=null):JSONObject {
         val format=if(name=="quotations")"&format=quotation-directory-v1" else ""
         return request("$origin/api/mobile/modules?module=$name&version=$version$format",inventory,
@@ -201,7 +210,8 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
     }
 
     private fun request(target: String, data: JSONObject?, timeout: Int? = null, scope: String? = null,
-                        previewOnly: Boolean = false, identityOnly: Boolean = false, upload:SiteUpload?=null): JSONObject {
+                        previewOnly: Boolean = false, identityOnly: Boolean = false, upload:SiteUpload?=null,
+                        currentGuard:(()->Boolean)?=null): JSONObject {
         val uri = Uri.parse(target)
         val expected = callOwner?.takeIf { uri.path == "/api/whatsapp/calling" }
         val bound = ChatFiles.scope(app)
@@ -218,6 +228,8 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         val cookies = CookieManager.getInstance()
         val session = cookies.getCookie(endpoint)
         if (session.isNullOrBlank()) throw Failure(401, "Sign in again")
+        fun guarded() {if(currentGuard?.invoke()==false)throw Failure(409,"Workspace or permission changed. The original stage choice remains saved.")}
+        guarded()
         val connection = URL(target).openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
@@ -243,7 +255,8 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
                 }
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", upload?.type ?: "application/json")
-                if(upload==null)connection.outputStream.use { it.write(data.toString().toByteArray(Charsets.UTF_8)) }
+                guarded()
+                if(upload==null)connection.outputStream.use { guarded();it.write(data.toString().toByteArray(Charsets.UTF_8)) }
                 else {
                     require(target=="$origin/api/mobile/editor" && scope==bound && bound.isNotEmpty())
                     connection.outputStream.use { stream ->
@@ -254,6 +267,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
                 }
             }
             val status = connection.responseCode
+            guarded()
             val input = if (status in 200..299) connection.inputStream else connection.errorStream
             // A cancelled request from the previous account must not replace a
             // newer WebView login with its refreshed cookies or call response.
@@ -285,6 +299,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
                 (verifiedScope != bound || bound != ChatFiles.scope(app) || !PhoneSync.enabled(app, bound)))
                 throw Failure(409, "Workspace changed.")
             if (cookies.getCookie(endpoint) != session) throw Failure(409, "Sign-in changed")
+            guarded()
             if ((uri.path == "/api/mobile/quotation-options" || uri.path == "/api/mobile/modules") && status in 200..299 &&
                 (verifiedScope != bound || bound != ChatFiles.scope(app) || !PhoneSync.enabled(app, bound)))
                 throw Failure(409, "Workspace changed.")

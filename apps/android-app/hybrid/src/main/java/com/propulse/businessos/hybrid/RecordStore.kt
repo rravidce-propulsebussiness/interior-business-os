@@ -105,6 +105,16 @@ internal object RecordStore {
                 require(group==null || group.getJSONArray("order").length()==entries.length())
                 ProjectScheduleSources.inventory(entries,group!=null)
             }.getOrNull()?.let {header.put("scheduleMembers",it)}
+            val lifecyclePath=listOf("options","props","lifecycleSources")
+            val lifecycleGroup=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+                val path=it.getJSONArray("path");(0 until path.length()).map(path::getString)==lifecyclePath
+            }
+            val lifecycle=if(lifecycleGroup!=null)lifecycleGroup.optJSONArray("directory")
+                else data.optJSONObject("options")?.optJSONObject("props")?.optJSONArray("lifecycleSources")
+            if(lifecycle!=null)runCatching {
+                require(lifecycleGroup==null || lifecycleGroup.getJSONArray("order").length()==lifecycle.length())
+                ProjectStageLifecycleSources.inventory(lifecycle)
+            }.getOrNull()?.let {header.put("lifecycleMembers",it)}
         }
         if(LeadWorkspaces.id(header.optString("module"))!=null)
             header.put("leadAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))

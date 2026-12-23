@@ -62,6 +62,7 @@ assertionFile('owner-admin-all-rounder');
 assertionFile('project-media-storage-budget');
 assertionFile('stage-guidance-flow-and-guides');
 assertionFile('project-site-media-discard');
+assertionFile('project-qc-media-integrity');
 assertionFile('project-material-marketplace-total');
 assertionFile('construction-project-workflows');
 assertionFile('construction-stage-record-links');

@@ -394,7 +394,11 @@ export async function checkProjectGateWorkspace({
   await drawer().locator('summary').first().click();
   await drawer().locator('summary').first().click();
   assert.equal(gate.reads.length, restoredReads);
+  // Retain an earlier raw write in flight while the user reverses the edit.
+  // The last acknowledged value is not the latest queued value.
+  holdSaveReply = true;
   await description().fill('😀😀');
+  await wait(() => typeof releaseSave === 'function');
   await drawer()
     .getByRole('button', { name: 'Save site entry', exact: true })
     .click();
@@ -412,7 +416,13 @@ export async function checkProjectGateWorkspace({
   await ready();
   assert.equal(await description().isDisabled(), false);
   await description().fill(raw.description);
-  await wait(() => gate.slot.values?.form.description === raw.description);
+  await page.waitForTimeout(250);
+  releaseSave();
+  releaseSave = undefined;
+  await wait(
+    () => gate.slot.values?.form.description === raw.description,
+    'Reversing an edit must save after the earlier in-flight raw write',
+  );
 
   if (nextEntries) {
     const saveButton = () =>

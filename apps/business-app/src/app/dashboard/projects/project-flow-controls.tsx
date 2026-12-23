@@ -1,6 +1,9 @@
 'use client';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { usesPhoneDraft } from '../phone-draft-mode';
+import { useProjectStageLifecycle } from './project-stage-lifecycle-context';
+import type { ProjectStageLifecycleAction } from './project-stage-lifecycle-types';
 import { saveConstructionStageExecution } from './[id]/site/stage-execution-actions';
 import {
   recordDesignClientDecision,
@@ -39,24 +42,56 @@ export function StageButton({
 }: {
   projectId: string;
   stageId: string;
-  action:
-    'start' | 'pause' | 'resume' | 'submit_for_qc' | 'reopen' | 'mark_complete';
+  action: ProjectStageLifecycleAction;
   label: string;
 }) {
   const { pending, message, run } = useAction();
+  const lifecycle = useProjectStageLifecycle();
+  const [phoneMessage, setPhoneMessage] = useState('');
+  const local = usesPhoneDraft();
+  const blocked = local
+    ? (lifecycle?.reason(projectId, stageId, action) ??
+      'Sync and reopen this project to use its saved stage commands.')
+    : '';
   return (
     <div className="pf-inline-action">
       <button
         type="button"
         className="pf-btn pf-btn-primary"
-        disabled={pending}
-        onClick={() =>
-          run(() => saveConstructionStageExecution(projectId, stageId, action))
+        disabled={
+          pending || Boolean(blocked) || (local && lifecycle?.active?.busy)
         }
+        onClick={() => {
+          if (usesPhoneDraft()) {
+            setPhoneMessage('');
+            if (!lifecycle) {
+              setPhoneMessage(
+                'Sync and reopen this project to use its saved stage commands.',
+              );
+              return;
+            }
+            void lifecycle
+              .open(projectId, stageId, action)
+              .catch((error: unknown) =>
+                setPhoneMessage(
+                  error instanceof Error
+                    ? error.message
+                    : 'The saved stage command could not be opened.',
+                ),
+              );
+            return;
+          }
+          run(() => saveConstructionStageExecution(projectId, stageId, action));
+        }}
       >
         {pending ? 'Saving…' : label}
       </button>
       <Msg m={message} />
+      {(blocked || phoneMessage) && (
+        <p role="status" className="pf-msg bad">
+          {blocked || phoneMessage}
+        </p>
+      )}
     </div>
   );
 }

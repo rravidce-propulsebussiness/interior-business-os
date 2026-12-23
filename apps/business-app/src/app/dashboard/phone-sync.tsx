@@ -24,6 +24,7 @@ import {
   isProjectSchedule,
   canCheckProjectScheduleReceipt,
   isProjectGate,
+  isProjectStageLifecycle,
   canCheckProjectGateReceipt,
   type PhoneRow,
 } from './phone-editor';
@@ -228,6 +229,21 @@ export function PhoneSync({
                   {' '}
                   · Review saved dates
                 </a>
+              )}
+              {isProjectStageLifecycle(row) && (
+                <span>
+                  {' '}
+                  · Stage unchanged until server confirmation.{' '}
+                  <a
+                    href={
+                      '/dashboard/projects/' +
+                      String(row.input.projectId) +
+                      '/timeline'
+                    }
+                  >
+                    Review retained stage command
+                  </a>
+                </span>
               )}
               {row.kind === 'cutlist' &&
                 row.state === 'draft' &&
@@ -804,6 +820,7 @@ function WorkReview({ row }: { row: PhoneRow }) {
         row.input.section !== 'attendance' &&
         !isProjectSchedule(row) &&
         !isProjectGate(row) &&
+        !isProjectStageLifecycle(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') && (
           <button
@@ -838,6 +855,7 @@ function WorkReview({ row }: { row: PhoneRow }) {
         !row.recovery &&
         !isProjectSchedule(row) &&
         !isProjectGate(row) &&
+        !isProjectStageLifecycle(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') && (
           <button

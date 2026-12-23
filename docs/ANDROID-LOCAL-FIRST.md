@@ -53,6 +53,17 @@ SDK/device, and the pinned Chromium download is blocked by the network service.
 No handset performance, live provider calls, signed customer upgrade or
 production deployment is claimed.
 
+The cumulative checkpoint `cf0b1789b775203f07123572f64628abde914913` subsequently
+passed all seven workflows. Its
+[Foundation run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51346799540)
+passed 2,916 tests in 310 files, including the real certification/reopen race.
+Its [Hybrid run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51346799552)
+passed packaged browser and isolated emulator checks, and its
+[APK run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51346799717)
+passed native compilation, JVM, lint and unsigned packaging gates. The prior
+`d610822` APK job passed after retrying an HTTP 429 dependency-download failure.
+These artifacts remain development evidence, not production-signed releases.
+
 ### Further workflow and recovery fixes
 
 The next continuation retains the same React/Kotlin architecture and canonical
@@ -100,6 +111,70 @@ server writers. Its changes require their own cumulative validation:
   the committed absence and a separate pending draft, and reject the older editor
   generation. The workflow requires this evidence marker at every verification
   stage. This remains a synthetic isolated-package rehearsal with a debug signer.
+
+### Retained construction stage commands
+
+The shared Start, Pause, Resume, Submit for QC, Reopen and Site Preparation
+Complete controls now open a dedicated retained phone command. Selecting an
+action saves an unfinished choice; it does not submit it or change the stage.
+Explicit **Queue saved stage command** binds the original project, stage,
+generation, agreement context, committed revision and action to one submission
+UUID. The native worker owns dispatch and read-only receipt recovery. Generic
+phone saves cannot create, change, rearm or discard either marked commands or
+unmarked copies of this operation, including in hosted recovery mode.
+
+The source projection follows the canonical role-filtered construction inventory
+and checks its exact visible titles and execution states against the rich
+workspace. A watchman's hidden stage inventory does not manufacture write
+capability or prevent independently authorized historical receipt lookup.
+Native source indexes keep current membership and the independent project lease;
+they do not decode unrelated project bodies to authorize a command. Transfer
+inventories beyond the 12,000 reusable-row window preserve the complete incoming
+stage collection rather than truncating it.
+
+The additive lifecycle wrapper invokes the existing construction writers inside
+the same project lock used by source invalidation. Stage generation and committed
+revision checks detect delete/reinsert, status changes that later return to their
+old value, changed agreement scope and changed prerequisites. A canonical result
+must match the exact next revision and expected status before its immutable
+actor/submission receipt commits. A rollback commits neither receipt nor source
+revision. Current certificates still require the existing formal corrective
+workflow; queued actions cannot certify work or record payment.
+
+Lost save, queue or transport acknowledgements retain the original choice and
+disable implicit replay. **Check original server receipt** requests a bounded
+native lookup and remains safe when the existing background job has already
+passed its receipt scan. A valid historical receipt acknowledges only that
+original command. Explicit review refreshes the lifecycle source while preserving
+neighboring mounted forms, including failed-write input. Starting another command
+archives the acknowledged or eligible unsent earlier copy and opens a blank action
+selection; it never queues the new choice automatically.
+
+The packaged stage scenario runs the actual shared React controls online and
+offline through storage denial, capability denial, document reload, repeated
+taps, lost replies, immutable pending work, receipt review, source changes,
+explicit blank restart and preservation of a neighboring planning tail. Local
+Chromium and isolated PostgreSQL tooling are now available for these checks;
+Android application/SQLite cases and the cumulative release build still require
+their exact-commit CI gates and physical-device acceptance.
+
+### Committed QC evidence and download destinations
+
+A successful QC finding or media registration now remains successful if cache
+refresh fails. Lost or malformed transport acknowledgements retain evidence;
+cleanup is allowed only when an explicit database refusal or pre-command failure
+establishes that the finding did not commit. Reused photos are never treated as
+new temporary uploads, and a malformed discard acknowledgement cannot authorize
+deletion of the cloud object. The project-scoped QC photo foreign key prevents
+deleting referenced media. Historical missing references are retained and
+reported for evidence recovery; they are not erased or relabeled during migration.
+
+Document-provider failures also retain the incomplete destination for explicit
+user review. An older export cannot delete a URI that a newer chooser selection
+may be using. This complements the existing owner/session checks around provider
+open, write, close and cache checkpoints. These evidence and stage changes need
+their own cumulative CI; they do not complete the separate retained Marketplace
+and QC-form adapters or the physical signing and upgrade gates.
 
 ## Running the validation build
 

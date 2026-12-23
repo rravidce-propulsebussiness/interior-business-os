@@ -93,6 +93,9 @@ internal object ModuleRecords {
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","scheduleSources") -> runCatching {
                                         require(ProjectScheduleSources.metadata(it).getString("id")==it.getString("id"))
                                     }.isSuccess
+                                    ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","lifecycleSources") -> runCatching {
+                                        ProjectStageLifecycleSources.metadata(it)
+                                    }.isSuccess
                                     else -> true
                                 }
                             }

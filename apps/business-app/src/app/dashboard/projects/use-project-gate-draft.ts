@@ -307,10 +307,14 @@ export function useProjectGateDraft({
       if (entry.restoring !== formKey) return;
       entry.restoring = null;
     }
+    // A queued write may replace the acknowledged value. Reversing an edit
+    // must queue the latest form behind that write, even when it matches the
+    // previous acknowledgment (or the original blank form).
     if (
-      entry.acknowledged === formKey ||
-      (entry.acknowledged === null &&
-        formKey === JSON.stringify(entry.activation.seed))
+      entry.pendingWrites === 0 &&
+      (entry.acknowledged === formKey ||
+        (entry.acknowledged === null &&
+          formKey === JSON.stringify(entry.activation.seed)))
     )
       return;
     let written = false;
@@ -348,10 +352,11 @@ export function useProjectGateDraft({
       entry.blocked ||
       entry.busy ||
       !state.ready ||
-      entry.acknowledged === JSON.stringify(latest.current.form) ||
-      (entry.acknowledged === null &&
-        JSON.stringify(latest.current.form) ===
-          JSON.stringify(entry.activation.seed))
+      (entry.pendingWrites === 0 &&
+        (entry.acknowledged === JSON.stringify(latest.current.form) ||
+          (entry.acknowledged === null &&
+            JSON.stringify(latest.current.form) ===
+              JSON.stringify(entry.activation.seed))))
     )
       return;
     void save(entry).catch((error) => fail(entry, error));

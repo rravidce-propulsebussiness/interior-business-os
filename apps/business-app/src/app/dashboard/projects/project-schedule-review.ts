@@ -73,7 +73,7 @@ function canonical(value: unknown): unknown {
 function sameProjectAuthority(
   current: unknown,
   next: unknown,
-  independent: 'gateAccess' | 'scheduleAccess',
+  independent: readonly ('gateAccess' | 'scheduleAccess' | 'lifecycleAccess')[],
 ): boolean {
   const before = authoritySchema.safeParse(current);
   const after = authoritySchema.safeParse(next);
@@ -82,14 +82,14 @@ function sameProjectAuthority(
     after.success &&
     JSON.stringify(canonical(before.data)) ===
       JSON.stringify(canonical(after.data)) &&
-    sameIndependentAccess(current, next, independent)
+    independent.every((field) => sameIndependentAccess(current, next, field))
   );
 }
 
 function sameIndependentAccess(
   current: unknown,
   next: unknown,
-  field: 'gateAccess' | 'scheduleAccess',
+  field: 'gateAccess' | 'scheduleAccess' | 'lifecycleAccess',
 ) {
   const schema = z.object({
     props: z.object({ [field]: projectGateAccessSchema.nullable().optional() }),
@@ -109,7 +109,7 @@ export function sameProjectScheduleAuthority(
   current: unknown,
   next: unknown,
 ): boolean {
-  return sameProjectAuthority(current, next, 'gateAccess');
+  return sameProjectAuthority(current, next, ['gateAccess', 'lifecycleAccess']);
 }
 
 /** A gate-only review retains other forms only under unchanged schedule and
@@ -118,5 +118,17 @@ export function sameProjectGateAuthority(
   current: unknown,
   next: unknown,
 ): boolean {
-  return sameProjectAuthority(current, next, 'scheduleAccess');
+  return sameProjectAuthority(current, next, [
+    'scheduleAccess',
+    'lifecycleAccess',
+  ]);
+}
+
+/** A lifecycle-only refresh can replace its source inventory while retaining
+ * other project forms only under their unchanged permissions. */
+export function sameProjectStageLifecycleAuthority(
+  current: unknown,
+  next: unknown,
+): boolean {
+  return sameProjectAuthority(current, next, ['gateAccess', 'scheduleAccess']);
 }

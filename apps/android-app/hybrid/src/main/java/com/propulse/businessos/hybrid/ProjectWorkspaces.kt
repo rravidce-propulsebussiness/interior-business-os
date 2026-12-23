@@ -33,6 +33,8 @@ internal object ProjectWorkspaces {
         return JSONObject(row.toString()).put("scheduleAccess",access.optJSONObject("schedule")?.let {JSONObject(it.toString())}?:JSONObject.NULL)
             .put("gateAccess",access.optJSONObject("gate")?.let {JSONObject(it.toString())}?:JSONObject.NULL)
             .put("scheduleSources",props.optJSONArray("scheduleSources")?.let {JSONArray(it.toString())}?:JSONArray())
+            .put("lifecycleAccess",access.optJSONObject("lifecycle")?.let {JSONObject(it.toString())}?:JSONObject.NULL)
+            .put("lifecycleSources",props.optJSONArray("lifecycleSources")?.let {JSONArray(it.toString())}?:JSONArray())
     }
 
     fun permits(header:JSONObject,uri:Uri,owner:String):Boolean {

@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ProjectScheduleData from '../app/dashboard/projects/project-schedule-data';
+import type * as ProjectStageLifecycleData from '../app/dashboard/projects/project-stage-lifecycle-data';
 const mock = vi.hoisted(() => ({
   context: vi.fn(),
   workspace: vi.fn(),
   access: vi.fn(),
   schedule: vi.fn(),
   gate: vi.fn(),
+  lifecycle: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@business-os/auth/server', () => ({
@@ -28,6 +30,13 @@ vi.mock(
     loadProjectScheduleContext: mock.schedule,
   }),
 );
+vi.mock(
+  '../app/dashboard/projects/project-stage-lifecycle-data',
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof ProjectStageLifecycleData>()),
+    loadProjectStageLifecycleContext: mock.lifecycle,
+  }),
+);
 import { loadProjectWorkspace } from '../app/dashboard/projects/mobile-project-workspace';
 const id = '11111111-1111-4111-8111-111111111111';
 describe('authorized per-project background workspace', () => {
@@ -39,6 +48,7 @@ describe('authorized per-project background workspace', () => {
       project: { id, customerId: 'customer' },
       permissions: { payments: false },
       stages: [],
+      stageExecution: [],
       itemPlans: [],
     });
     mock.access.mockResolvedValue(null);
@@ -47,6 +57,10 @@ describe('authorized per-project background workspace', () => {
     });
     mock.schedule.mockResolvedValue({
       access: { schemaVersion: 1, complete: true, submit: false },
+      sources: [],
+    });
+    mock.lifecycle.mockResolvedValue({
+      access: { schemaVersion: 1, complete: false, submit: false },
       sources: [],
     });
   });
@@ -68,8 +82,14 @@ describe('authorized per-project background workspace', () => {
       payments: false,
       schedule: { schemaVersion: 1, complete: true, submit: false },
       gate: { schemaVersion: 1, complete: true, submit: false },
+      lifecycle: { schemaVersion: 1, complete: false, submit: false },
     });
     expect(value?.scheduleSources).toEqual([]);
+    expect(value?.lifecycleSources).toEqual([]);
+    expect(mock.lifecycle.mock.calls).toEqual([
+      ['org', id],
+      ['org', id],
+    ]);
     expect(mock.schedule.mock.calls).toEqual([
       ['org', id],
       ['org', id],
@@ -90,6 +110,7 @@ describe('authorized per-project background workspace', () => {
     expect(mock.access).not.toHaveBeenCalled();
     expect(mock.schedule).not.toHaveBeenCalled();
     expect(mock.gate).not.toHaveBeenCalled();
+    expect(mock.lifecycle).not.toHaveBeenCalled();
   });
   it('rejects a mismatched authorized data result before loading sharing metadata', async () => {
     mock.workspace
@@ -241,4 +262,93 @@ describe('authorized per-project background workspace', () => {
     ]);
     expect(value?.details[0]).not.toHaveProperty('scheduleSources');
   });
+
+  it('fails before the rich read when current stage authority cannot be confirmed', async () => {
+    mock.lifecycle.mockRejectedValue(new Error('Stage sources unavailable'));
+    await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+      'Stage sources unavailable',
+    );
+    expect(mock.workspace).not.toHaveBeenCalled();
+    expect(mock.access).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { access: { schemaVersion: 1, complete: true, submit: true }, sources: [] },
+    {
+      access: { schemaVersion: 1, complete: false, submit: false },
+      sources: [{ context: 'changed' }],
+    },
+  ])(
+    'rejects lifecycle authority or version changes during the rich read',
+    async (after) => {
+      mock.lifecycle
+        .mockResolvedValueOnce({
+          access: { schemaVersion: 1, complete: false, submit: false },
+          sources: [],
+        })
+        .mockResolvedValueOnce(after);
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'stage sources or permissions changed during the read',
+      );
+    },
+  );
+
+  function lifecycleFixture() {
+    const stageId = '22222222-2222-4222-8222-222222222222';
+    const source = {
+      stageId,
+      title: 'Foundation',
+      context: stageId + ':' + 'a'.repeat(32),
+      version: 4,
+      status: 'in_progress',
+      actions: ['pause', 'submit_for_qc'],
+      blockers: [],
+    };
+    const data = {
+      org: 'org',
+      project: { id, customerId: 'customer' },
+      permissions: { payments: false },
+      stages: [
+        {
+          id: stageId,
+          title: 'Foundation',
+          activities: [],
+          inspectionTopics: [],
+        },
+      ],
+      stageExecution: [{ stageId, status: 'in_progress' }],
+      itemPlans: [],
+    };
+    mock.workspace.mockResolvedValue(data);
+    mock.lifecycle.mockResolvedValue({
+      access: { schemaVersion: 1, complete: true, submit: true },
+      sources: [source],
+    });
+    return { source, data };
+  }
+
+  it('forwards only coherent independent stage sources outside the rich detail body', async () => {
+    const { source } = lifecycleFixture();
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.lifecycleSources).toEqual([source]);
+    expect(value?.access.lifecycle).toEqual({
+      schemaVersion: 1,
+      complete: true,
+      submit: true,
+    });
+    expect(value?.details[0]).not.toHaveProperty('lifecycleSources');
+  });
+
+  it.each(['missing', 'stale', 'title'] as const)(
+    'cannot manufacture a lifecycle grant from a %s rich execution read',
+    async (mode) => {
+      const { data } = lifecycleFixture();
+      if (mode === 'missing') data.stageExecution = [];
+      if (mode === 'stale') data.stageExecution[0]!.status = 'ready_for_qc';
+      if (mode === 'title') data.stages[0]!.title = 'Changed quotation stage';
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'Current construction stage sources could not be confirmed',
+      );
+    },
+  );
 });

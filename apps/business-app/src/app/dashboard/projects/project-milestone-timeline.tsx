@@ -22,6 +22,7 @@ import { stagePlanPreview } from './project-stage-schedule-preview';
 import { ProjectItemSchedule } from './project-item-schedule';
 import { StageButton } from './project-flow-controls';
 import { ProjectStageRecoveryControls } from './project-stage-recovery-controls';
+import { ProjectStageLifecycleReview } from './project-stage-lifecycle-context';
 import { RccSubstageGroups } from './project-rcc-substage-groups';
 import { ProjectMilestoneAutoScroll } from './project-milestone-stage-list';
 import { ProjectMilestoneStageCarousel } from './project-milestone-stage-carousel';
@@ -1048,6 +1049,10 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
           data={d}
           stage={stage}
           execution={stageExecution(stage)}
+        />
+        <ProjectStageLifecycleReview
+          projectId={d.project.id}
+          stageId={stage.id}
         />
       </div>
     );

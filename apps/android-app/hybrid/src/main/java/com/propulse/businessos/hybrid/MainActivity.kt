@@ -1925,9 +1925,9 @@ class MainActivity : ComponentActivity() {
                 }
                 true
             } catch (_: Exception) {
-                runCatching { outputOwner.discard {
-                    android.provider.DocumentsContract.deleteDocument(contentResolver, destination)
-                } }
+                // A provider may reuse this URI for another selected export.
+                // Retain incomplete output: deleting it can invalidate a newer
+                // picker result even before that replacement opens its stream.
                 false
             } finally {
                 runCatching { outputOwner.release() }
@@ -1935,7 +1935,7 @@ class MainActivity : ComponentActivity() {
             }
             runOnUiThread {
                 if(outputOwner.latest() && source.current(app) && !isDestroyed)
-                    Toast.makeText(this, if (success) "File saved" else "Download failed. Sign in and retry.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, if (success) "File saved" else "Download incomplete. Review the saved file, then retry.", Toast.LENGTH_LONG).show()
             }
         }.start()
     }

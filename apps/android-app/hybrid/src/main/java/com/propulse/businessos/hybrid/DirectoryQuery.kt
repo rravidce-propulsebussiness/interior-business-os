@@ -46,6 +46,8 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
                 return runCatching {OperationWorkspaces.inventory(rows,module)}.getOrNull()
             if(ProjectWorkspaces.id(module)!=null && path==listOf("options","props","scheduleSources"))
                 return runCatching {ProjectScheduleSources.inventory(rows)}.getOrNull()
+            if(ProjectWorkspaces.id(module)!=null && path==listOf("options","props","lifecycleSources"))
+                return runCatching {ProjectStageLifecycleSources.inventory(rows)}.getOrNull()
             val keys=when {
                 module=="gst" && path.size==4 && path.take(3)==listOf("options","props","gstReports") &&
                     path.last() in setOf("sales","purchases")->listOf("date")
@@ -113,7 +115,7 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
     fun select(path:List<String>,index:JSONArray):List<Int> {
         val all=(0 until index.length()).toList()
         fun eq(field:String,value:String)=all.filter { index.getJSONObject(it).optString(field)==value }
-        ProjectWorkspaces.id(name)?.let { return if(path.last()=="scheduleSources")all else eq("id",it) }
+        ProjectWorkspaces.id(name)?.let { return if(path.last() in setOf("scheduleSources","lifecycleSources"))all else eq("id",it) }
         QuotationWorkspaces.id(name)?.let { return eq("id",it) }
         OperationWorkspaces.id(name)?.let { return eq("id",it) }
         LeadWorkspaces.id(name)?.let { lead ->

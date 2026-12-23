@@ -16,6 +16,7 @@ import { checkSiteNoteWorkspace } from './check-site-note-workspace.mjs';
 import { checkTaskProgressWorkspace } from './check-task-progress-workspace.mjs';
 import { checkCutlistSettings } from './check-cutlist-settings.mjs';
 import { checkCutlistLocal } from './check-cutlist-local.mjs';
+import { checkStageLifecycle } from './check-stage-lifecycle.mjs';
 const dir = new URL(
   '../hybrid/build/generated/runtime/studio/',
   import.meta.url,
@@ -1853,6 +1854,12 @@ try {
       shell: data[base].shell,
     });
     await checkProjectScheduleReceipts({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkStageLifecycle({
       context,
       offline,
       dir,

@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
 import { discardProjectSiteMedia, uploadProjectSiteMedia } from './actions';
+import { evidenceStatementWasRejected } from './evidence-commit';
 
 type Result = { saved: boolean; message: string };
 const uuid = z.uuid();
@@ -17,11 +18,14 @@ export async function recordOnsiteStageQcItem(
   form: FormData,
 ): Promise<Result> {
   let uploadedPhoto = '';
+  let commandAttempted = false;
+  let commandRejected = false;
+  let decision: 'passed' | 'failed';
   try {
     uuid.parse(projectId);
     uuid.parse(stageId);
     const checkIndex = z.number().int().min(0).max(999).parse(index);
-    const decision = z.enum(['passed', 'failed']).parse(form.get('decision'));
+    decision = z.enum(['passed', 'failed']).parse(form.get('decision'));
     const notes = z
       .string()
       .trim()
@@ -53,7 +57,8 @@ export async function recordOnsiteStageQcItem(
     await services.authorization.requireAuthenticatedUser();
     const org = await activeOrganization();
     if (!org) throw new Error('Select an active company.');
-    const { error } = await services.client.rpc(
+    commandAttempted = true;
+    const { data, error } = await services.client.rpc(
       'construction_stage_qc_item_command' as never,
       {
         p_org: org.organizationId,
@@ -66,18 +71,25 @@ export async function recordOnsiteStageQcItem(
         p_visited: true,
       } as never,
     );
-    if (error) throw new Error(error.message);
-    for (const page of ['', '/timeline', '/checks', '/execution'])
-      revalidatePath('/dashboard/projects/' + projectId + page);
-    return {
-      saved: true,
-      message:
-        decision === 'failed'
-          ? 'QC failed. This single item needs correction and the stage was reopened; all earlier findings are retained.'
-          : 'QC passed for this item. Other QC items and final stage certification stay independent.',
-    };
+    if (error) {
+      commandRejected = evidenceStatementWasRejected(error);
+      throw new Error(error.message);
+    }
+    const receipt = z
+      .object({
+        saved: z.literal(true),
+        review_id: uuid,
+        decision: z.literal(decision),
+        rework_required: z.literal(decision === 'failed'),
+      })
+      .safeParse(data);
+    if (!receipt.success)
+      throw new Error(
+        'QC submission was not confirmed. Review inspection history before trying again.',
+      );
   } catch (error) {
-    if (uploadedPhoto) await discardProjectSiteMedia(projectId, uploadedPhoto);
+    if (uploadedPhoto && (!commandAttempted || commandRejected))
+      await discardProjectSiteMedia(projectId, uploadedPhoto);
     return {
       saved: false,
       message:
@@ -86,4 +98,20 @@ export async function recordOnsiteStageQcItem(
           : 'Unable to record on-site QC review.',
     };
   }
+
+  // A refresh failure cannot undo an acknowledged review or discard the photo
+  // referenced by its immutable finding. Uncertain delivery also retains it.
+  try {
+    for (const page of ['', '/timeline', '/checks', '/execution'])
+      revalidatePath('/dashboard/projects/' + projectId + page);
+  } catch {
+    console.error('[Business OS] QC saved; project refresh pending');
+  }
+  return {
+    saved: true,
+    message:
+      decision === 'failed'
+        ? 'QC failed. This single item needs correction and the stage was reopened; all earlier findings are retained.'
+        : 'QC passed for this item. Other QC items and final stage certification stay independent.',
+  };
 }
