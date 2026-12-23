@@ -319,7 +319,19 @@ function Screen({
     );
   switch (name) {
     case 'operations':
-      return <ExecutionView {...p} />;
+      return p.creation ? (
+        <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+          <OperationCommandView
+            action={p.creation.action}
+            initial={p.creation.initial}
+            choices={p.creation.choices}
+            project={p.creation.projectId}
+            phoneCreation
+          />
+        </main>
+      ) : (
+        <ExecutionView {...p} />
+      );
     case 'project_execution_members':
     case 'execution_plans':
     case 'work_packages':

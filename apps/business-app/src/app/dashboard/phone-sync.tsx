@@ -989,6 +989,12 @@ function WorkReview({ row }: { row: PhoneRow }) {
         Review {row.created ? new Date(row.created).toLocaleString() : ''}
       </summary>
       <Fields values={row.input} />
+      {row.input.section === 'operation_create' && (
+        <p>
+          The original creation remains retained. Check the company register
+          before starting another if its delivery is not confirmed.
+        </p>
+      )}
       {row.kind === 'workflow' && row.input.localPreparation === true && (
         <p>
           Saved on phone only. Reopen Project Workflow to review these changes.
@@ -1065,6 +1071,7 @@ function WorkReview({ row }: { row: PhoneRow }) {
         </p>
       )}
       {row.state !== 'pending' &&
+        (row.input.section !== 'operation_create' || row.state === 'done') &&
         !row.recovery &&
         !isProjectSchedule(row) &&
         !isProjectGate(row) &&

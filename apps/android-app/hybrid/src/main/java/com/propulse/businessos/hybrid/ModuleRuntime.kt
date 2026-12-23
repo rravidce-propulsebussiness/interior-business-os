@@ -30,6 +30,7 @@ internal object ModuleRuntime {
     private val hash = Regex("[a-f0-9]{64}")
     fun enabled(c:Context) = c.resources.getBoolean(R.bool.business_os_local_first)
     fun module(uri:Uri,indexed:Boolean=false):String? {
+        if(indexed && OperationCreation.route(uri)!=null)return "operations"
         if(indexed && uri.encodedPath=="/dashboard/crm/leads")return if(DirectoryQuery.accepts(uri))"leads" else null
         if(indexed && uri.encodedPath=="/dashboard/settings" && uri.encodedQuery!=null) {
             if(uri.encodedQuery=="tab=payments" && (uri.encodedFragment==null || uri.encodedFragment=="company-payment-stages"))return "settings"
@@ -303,6 +304,10 @@ internal object ModuleRuntime {
     fun operationChanged(c:Context,owner:String,menu:String,id:String,project:String,action:String=OperationWorkspaces.ACTION) {
         if(!enabled(c))return
         runCatching {OperationRefresh.changed(c,owner,"editor:$owner:$menu:quotation-options",id,project,action)}
+    }
+    fun operationCreated(c:Context,owner:String,menu:String,row:JSONObject) {
+        if(!enabled(c))return
+        runCatching {OperationRefresh.created(c,owner,"editor:$owner:$menu:quotation-options",row)}
     }
     fun projectScheduleChanged(c:Context,owner:String,menu:String,projectId:String) {
         if(!enabled(c))return
@@ -885,7 +890,9 @@ internal object ModuleRuntime {
                 !OperationWorkspaces.member(c,base,ChatFiles.scope(c),form.getString("sourceId"),props.getJSONObject("access")))return null
             options.put("props",form)
         }
-        if(name=="operations")options.put("props",executionPage(options.getJSONObject("props"),uri) ?: return null)
+        if(name=="operations")options.put("props",
+            (if(OperationCreation.route(uri)!=null)OperationCreation.select(options.getJSONObject("props"),uri)
+            else executionPage(options.getJSONObject("props"),uri)) ?: return null)
         if(name=="sites")options.put("props",selectSite(options.getJSONObject("props"),uri.pathSegments[2]) ?: return null)
         if (name in registers) options.put("props",registerPage(options.getJSONObject("props"),uri,query.projectedTotal()) ?: return null)
         if (name=="projects") {
@@ -971,7 +978,7 @@ internal object ModuleRuntime {
         val requested=module(uri,true) ?: return null
         val saved=runCatching { read(c,uri,base) }.getOrNull()
         if(saved==null) {
-            if(BillingWorkspaces.id(requested)==null && ProjectWorkspaces.id(requested)==null && LeadWorkspaces.id(requested)==null && QuotationWorkspaces.id(requested)==null && OperationWorkspaces.id(requested)==null && requested!="quotations")return null
+            if(BillingWorkspaces.id(requested)==null && ProjectWorkspaces.id(requested)==null && LeadWorkspaces.id(requested)==null && QuotationWorkspaces.id(requested)==null && OperationWorkspaces.id(requested)==null && requested!="quotations" && OperationCreation.route(uri)==null)return null
             // A supported project route without a current grant must not fall
             // through to an older saved HTML page or reveal financial content.
             val quotation=requested=="quotations" || QuotationWorkspaces.id(requested)!=null

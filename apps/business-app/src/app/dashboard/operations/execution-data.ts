@@ -3,6 +3,7 @@ import { operationsPermissions } from '@business-os/core/operations';
 import { orderedBatches } from '../../../lib/mobile-pages';
 import { operationsServices } from './service';
 import { sections } from './sections';
+import { creationDefinitions } from './operation-create';
 type Row = Record<string, unknown>;
 type RowsResult = { rows: Row[]; total: number; page: number; page_size: 25 };
 type Resource = PromiseSettledResult<RowsResult | null> | undefined;
@@ -80,6 +81,8 @@ export async function executionData(s: Services, projectId: string) {
   const permissions: string[] = [
     'execution.manage',
     'task.manage',
+    'milestone.manage',
+    'handover.create',
     'material_issue.request',
     'inspection.create',
     'snag.create',
@@ -140,6 +143,37 @@ export async function executionData(s: Services, projectId: string) {
   };
 }
 
+async function creationForms(s: Services, projectId: string, label: string) {
+  const allowed = creationDefinitions.filter((item) =>
+    s.allowed(item.permission),
+  );
+  const references = new Set<string>();
+  for (const definition of allowed)
+    for (const reference of definition.references)
+      if (reference !== 'projects') references.add(reference);
+  const choices: Record<string, { id: string; label: string }[]> = {
+    projects: [{ id: projectId, label }],
+  };
+  // Bounded per-project snapshots. A missing lookup is never treated as an
+  // authorized choice; reconnect to obtain later pages when needed.
+  await orderedBatches([...references], async (reference) => {
+    try {
+      const result = await s.operations.options(reference, projectId, '', 1);
+      choices[reference] = result.rows;
+    } catch {
+      // The other independent action forms remain available.
+    }
+  });
+  return {
+    actions: allowed
+      .filter((item) =>
+        item.references.every((reference) => Object.hasOwn(choices, reference)),
+      )
+      .map((item) => item.action),
+    choices,
+  };
+}
+
 export async function loadExecution(user: string, org: string) {
   const s = await operationsServices('execution.view');
   if (s.context.userId !== user || s.context.organizationId !== org)
@@ -175,8 +209,16 @@ export async function loadExecution(user: string, org: string) {
     return {
       id: option.id,
       ...detail,
+      creation: await creationForms(s, option.id, option.label),
       selected: { ...detail.selected, site_address },
     };
   });
-  return { options, details, empty: await executionData(s, '') };
+  return {
+    options,
+    details,
+    creationAccess: Object.fromEntries(
+      details.map((detail) => [detail.id, detail.creation.actions]),
+    ),
+    empty: await executionData(s, ''),
+  };
 }

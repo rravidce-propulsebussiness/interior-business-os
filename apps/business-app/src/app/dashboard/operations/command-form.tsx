@@ -1,5 +1,5 @@
 'use client';
-import { stageRecord, phoneOffline, hasPhone } from '../phone-editor';
+import { stageRecord, phoneOffline, hasPhone, saveWork } from '../phone-editor';
 import { useEffect, useId, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -14,6 +14,7 @@ import {
 } from './operation-draft-codecs';
 import { useOperationDraft } from './use-operation-draft';
 import { OperationDraftControls } from './operation-draft-controls';
+import { parseOperationCreation } from './operation-create';
 type Choices = Record<string, { id: string; label: string }[]>;
 type Value = Record<string, unknown>;
 function Reference({
@@ -300,9 +301,11 @@ export function OperationForm({
   choices = {},
   project,
   access,
+  phoneCreation = false,
 }: {
   action: string;
   initial?: Value;
+  phoneCreation?: boolean;
   choices?: Choices;
   project?: string | undefined;
   access?: OperationCommandAccess | undefined;
@@ -320,6 +323,7 @@ export function OperationForm({
     [pending, start] = useTransition(),
     [message, setMessage] = useState(''),
     [retryKey, setRetryKey] = useState<string | null>(null);
+  const [creationSaved, setCreationSaved] = useState(false);
   const codec = operationDraftCodec(action);
   const draft = useOperationDraft({
     action,
@@ -329,7 +333,7 @@ export function OperationForm({
     restore: (form) => setValue((current) => ({ ...current, ...form })),
   });
   const localBlocked =
-    draft.local && (!draft.ready || draft.blocked || pending);
+    creationSaved || (draft.local && (!draft.ready || draft.blocked || pending));
   const permissionBlocked =
     codec !== null && access?.permissions.submit === false;
   return (
@@ -337,13 +341,42 @@ export function OperationForm({
       className="grid max-w-3xl gap-4 rounded border p-4 sm:grid-cols-2"
       onSubmit={(event) => {
         event.preventDefault();
-        if (permissionBlocked) return;
+        if (permissionBlocked || localBlocked || pending) return;
         start(async () => {
           if (draft.local) {
             await draft.submit();
             return;
           }
           const input = payload(definition.fields, value);
+          if (phoneCreation) {
+            try {
+              if (!project || !hasPhone())
+                throw Error('Current phone project access is required.');
+              const command = parseOperationCreation({
+                section: 'operation_create',
+                projectId: project,
+                values: { action, input },
+              });
+              await saveWork({
+                key: crypto.randomUUID(),
+                kind: 'record',
+                state: 'pending',
+                label: definition.label,
+                input: command,
+              });
+              setCreationSaved(true);
+              setMessage(
+                'Saved on phone. Native Sync will submit the original record.',
+              );
+            } catch (error) {
+              setMessage(
+                error instanceof Error
+                  ? error.message
+                  : 'Could not save the original creation.',
+              );
+            }
+            return;
+          }
           if (definition.group === 'save' && initial.id) {
             input.id = initial.id;
             input.version = initial.version;
@@ -387,6 +420,12 @@ export function OperationForm({
         });
       }}
     >
+      {phoneCreation && (
+        <p className="col-span-full text-sm">
+          Choose from the synced project records. Approval remains on the
+          server. If a required choice is missing, refresh the project online.
+        </p>
+      )}
       <Fields
         fields={definition.fields}
         disabled={permissionBlocked || localBlocked}

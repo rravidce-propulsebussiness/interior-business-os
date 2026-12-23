@@ -259,6 +259,7 @@ internal object EditorStore {
                 ReviewedProcurement.admit(prior,next,ModuleRuntime.enabled(c)) { row ->
                     PhoneSync.enabled(c,scope) && SavedWebsite.internet(c) && access().allows(row)
                 }
+                OperationCreation.admit(prior,next,ModuleRuntime.enabled(c)) {access().allows(it)}
                 require(next.toString().length<=6*1024*1024)
                 stored.put("version",version+1).put("rows",next)
                 QuotationEdits.validateChanges(c,scope,menu,prior,rows)

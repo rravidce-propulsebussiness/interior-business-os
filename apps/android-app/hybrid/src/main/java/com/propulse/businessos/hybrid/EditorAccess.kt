@@ -190,6 +190,9 @@ internal object EditorAccess {
                 } else hosted("/dashboard/settings")
                 "media" -> line(input.optString("connectionId"))
                 "record" -> when(input.optString("section")) {
+                    "operation_create" -> bundled && OperationCreation.valid(row) && grant("operations") &&
+                        projectMember(OperationCreation.project(row)) &&
+                        OperationCreation.allowed(module("operations"),row)
                     "lead" -> permitted("leads","/dashboard/crm/leads")
                     "operations" -> (!bundled || input.optJSONObject("values")?.optString("action") !in setOf(OperationWorkspaces.ACTION,OperationWorkspaces.NOTE,OperationWorkspaces.TASK_PROGRESS,"save_project_milestones")) &&
                         permitted("operations","/dashboard/operations")

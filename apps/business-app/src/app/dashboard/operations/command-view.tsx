@@ -14,8 +14,10 @@ export function OperationCommandView({
   choices = {},
   project,
   access,
+  phoneCreation = false,
 }: {
   action: string;
+  phoneCreation?: boolean;
   initial: Record<string, unknown>;
   choices?: Record<string, { id: string; label: string }[]>;
   project?: string | undefined;
@@ -98,6 +100,7 @@ export function OperationCommandView({
           choices={choices}
           project={project}
           access={access}
+          phoneCreation={phoneCreation}
         />
       )}
     </section>

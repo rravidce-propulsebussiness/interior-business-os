@@ -94,6 +94,8 @@ internal object RecordStore {
         header.put("module",data.optJSONObject("options")?.opt("module"))
         if(header.optString("module")=="finance")
             header.put("billingIndex",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("billingIndex"))
+        if(header.optString("module")=="operations")
+            header.put("creationAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("creationAccess"))
         if(header.optString("module")=="settings")
             header.put("workflowEdit",data.optJSONObject("options")?.optJSONObject("props")
                 ?.optJSONObject("workflowSettings")?.opt("canEdit")==true)

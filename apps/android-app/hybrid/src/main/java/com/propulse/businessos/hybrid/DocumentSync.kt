@@ -18,13 +18,14 @@ internal object DocumentSync {
     private val policyKinds=setOf("record","cutlist","defaults")
     private fun needsPolicy(row:JSONObject)=row.optString("kind") in policyKinds || ReviewedProcurement.marked(row)
     private fun eligible(c:Context,owner:String,menu:String,row:JSONObject):Boolean =
-        (!ReviewedProcurement.marked(row) || ModuleRuntime.enabled(c)) &&
+        (!(ReviewedProcurement.marked(row) || OperationCreation.marked(row)) || ModuleRuntime.enabled(c)) &&
             (!needsPolicy(row) || PhoneSync.enabled(c,owner) && EditorAccess.policy(c,owner,menu).allows(row))
     private val automatic=setOf("gate_add","upload","survey","schedule","curing","plan","drawing","materials")
     fun ready(row:JSONObject):Boolean {
         if(row.has("recovery"))return false
         if(CutlistLocalDrafts.marked(row))return false
         if(row.optString("state")!="pending")return false
+        if(OperationCreation.supported(row) || OperationCreation.marked(row))return OperationCreation.ready(row)
         if(ReviewedProcurement.marked(row))return ReviewedProcurement.ready(row)
         if(ProjectStageFieldCommands.marked(row))return ProjectStageFieldDrafts.ready(row)
         if(ProjectDailyReportCommands.marked(row))return ProjectDailyReportDrafts.ready(row)
@@ -65,6 +66,8 @@ internal object DocumentSync {
             .map {it.optJSONObject("input")?.optString("projectId")}.toMutableSet()
         val revisions=list.filter {it.optString("kind") in QuotationCommands.revisionKinds && it.optString("state") in setOf("review","sending")}
             .map {it.optJSONObject("input")?.optString("id")}.toSet()
+        val heldCreations=list.filter {it.optString("state") in setOf("review","sending")}
+            .mapNotNull(OperationCreation::lane).toMutableSet()
         val milestones=list.filter {it.optString("state")!="done"}.mapNotNull {row->
             OperationCommands.target(row)?.let {it to row.getString("key")}
         }
@@ -85,6 +88,7 @@ internal object DocumentSync {
                 else {dependent.add(project);if(!blocked.add(project))continue}
             }
             if(!ready(row))continue
+            if(OperationCreation.marked(row) && !heldCreations.add(requireNotNull(OperationCreation.lane(row))))continue
             if(row.optString("kind")=="project" &&
                 (!heldLeads.add(row.getJSONObject("input").getString("leadId")) || !canLink(row)))continue
             return row
@@ -155,6 +159,10 @@ internal object DocumentSync {
         require(!ProjectStageLifecycleCommands.marked(row) && !ProjectStageLifecycleCommands.lifecycle(row)) {"Stage actions require their original claim and receipt."}
         require(!ProjectScheduleCommands.marked(row)) {"Planning saves require their original claim and source."}
         require(!ProjectGateCommands.marked(row)) {"Gate entries require their original claim and source."}
+        if(OperationCreation.marked(row)){
+            OperationCreation.resolve(row,result)
+            return
+        }
         val kind=row.getString("kind")
         val input=row.getJSONObject("input")
         val remote=when(kind){
@@ -499,7 +507,16 @@ internal object DocumentSync {
                         current() && eligible(c,owner,menu,row)
                     }.get())
                 val result=if(send)runCatching {
-                    if(ReviewedProcurement.marked(row))api.reviewedProcurement(owner,row,token) {
+                    if(OperationCreation.marked(row))api.operationCreation(owner,row,token) {
+                        active() && !visible && current() && PhoneSync.enabled(c,owner) && LocalWork.io.submit<Boolean> {
+                            val rows=LocalWork.read(c,key).optJSONArray("rows")?:JSONArray()
+                            val retained=(0 until rows.length()).map {rows.getJSONObject(it)}
+                                .singleOrNull {it.optString("key")==row.getString("key")}
+                            current() && retained!=null && OperationCreation.dispatchable(retained,token) &&
+                                EditorRecovery.fingerprint(retained)==EditorRecovery.fingerprint(row) &&
+                                eligible(c,owner,menu,retained)
+                        }.get()
+                    } else if(ReviewedProcurement.marked(row))api.reviewedProcurement(owner,row,token) {
                         active() && !visible && current() && PhoneSync.enabled(c,owner) && LocalWork.io.submit<Boolean> {
                             val rows=LocalWork.read(c,key).optJSONArray("rows")?:JSONArray()
                             val retained=(0 until rows.length()).map {rows.getJSONObject(it)}
@@ -523,8 +540,10 @@ internal object DocumentSync {
                     true
                 })return false
                 if(result==null)return true
-                if(result.opt("ok")==true) {
+                if(result.opt("ok")==true && (!OperationCreation.marked(row) || OperationCreation.acknowledged(row,result))) {
                     changed=true
+                    if(OperationCreation.marked(row))ModuleRuntime.operationCreated(c,owner,menu,
+                        JSONObject(row.toString()).put("remote",result.getString("id")))
                     if(row.optString("kind")=="sft")ModuleRuntime.quotationChanged(c,owner,menu,row.getJSONObject("input").getString("id"))
                     if(ReviewedProcurement.marked(row))ModuleRuntime.projectScheduleChanged(c,owner,menu,row.getJSONObject("input").getString("projectId"))
                 } else return true

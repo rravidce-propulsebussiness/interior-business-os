@@ -24,6 +24,7 @@ internal object RecoveryAccess {
         // Moving only its queue row cannot migrate that source safely.
         if(ProjectStageFieldCommands.marked(row) || ProjectStageFieldCommands.field(row) || ProjectStageFieldCommands.legacy(row) || ProjectDailyReportCommands.marked(row) || ProjectDailyReportCommands.report(row) || ProjectDailyReportCommands.legacy(row) || ProjectStageQcCommands.marked(row) || ProjectStageQcCommands.qc(row) || ProjectGateCommands.marked(row) || ProjectStageLifecycleCommands.marked(row) || ProjectStageLifecycleCommands.lifecycle(row) ||
             ProjectMarketplaceRequestCommands.marked(row) || ProjectMarketplaceRequestCommands.marketplace(row) || CutlistLocalDrafts.marked(row))return false
+        if(OperationCreation.supported(row) || OperationCreation.marked(row))return false
         val input=row.getJSONObject("input")
         fun valid(data:JSONObject,name:String):Boolean {
             val duration=data.optLong("leaseMs",OfflineGrant.DAY)

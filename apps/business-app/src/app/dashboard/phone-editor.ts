@@ -186,6 +186,7 @@ export type PhoneRow = {
   pricingDraft?: Input;
   floors?: number;
   reviewedProcurement?: string;
+  operationCreation?: string;
   projectSchedule?: {
     format: 1;
     sourceId: string;
@@ -2787,6 +2788,15 @@ export async function removeReviewed(key: string) {
       throw Error(
         'The original daily report remains saved. Use its dedicated receipt or proven-unsent cancellation review.',
       );
+    if (
+      rows.some(
+        (row) =>
+          row.key === key &&
+          row.input.section === 'operation_create' &&
+          row.state !== 'done',
+      )
+    )
+      throw Error('The original creation remains saved for confirmation.');
     const retained = rows.find(
       (row) =>
         row.key === key &&
@@ -2831,6 +2841,7 @@ export async function syncEditors() {
         (row) =>
           row.state === 'pending' &&
           !row.reviewedProcurement &&
+          row.input.section !== 'operation_create' &&
           row.input.localPreparation !== true &&
           !isProjectStageLifecycle(row) &&
           !isProjectMarketplaceRequest(row) &&
@@ -3169,7 +3180,12 @@ export async function saveWork(row: PhoneRow, file?: File) {
     },
     file ? { key: row.key, blob: file } : undefined,
   );
-  if (!phoneOffline() && row.state === 'pending') void syncEditors();
+  if (
+    !phoneOffline() &&
+    row.state === 'pending' &&
+    row.input.section !== 'operation_create'
+  )
+    void syncEditors();
 }
 // These commands always require explicit online confirmation in Phone saves.
 export async function stageRecord(

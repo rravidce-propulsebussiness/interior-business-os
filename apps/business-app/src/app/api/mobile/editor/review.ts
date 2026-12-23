@@ -3,6 +3,9 @@ import { saveCrm } from '../../../dashboard/crm/actions';
 import { saveCommercial } from '../../../dashboard/commercial/actions';
 import { saveCatalog } from '../../../dashboard/catalog/actions';
 import { operationCommand } from '../../../dashboard/operations/actions';
+import { parseOperationCreation } from '../../../dashboard/operations/operation-create';
+import { operationDefinitions } from '@business-os/core/operations-command';
+import { operationsServices } from '../../../dashboard/operations/service';
 import { reviewClientPaymentProof } from '../../../dashboard/finance/payment-proof-actions';
 
 const values = z.record(z.string(), z.unknown());
@@ -38,6 +41,50 @@ export async function deliverRecord(
   input: Record<string, unknown>,
   org: string,
 ) {
+  if (input.section === 'operation_create') {
+    try {
+      const command = parseOperationCreation(input);
+      const { action, input: fields } = command.values;
+      const definition = operationDefinitions[action]!;
+      const s = await operationsServices(definition.permission);
+      if (s.context.organizationId !== org) return invalid;
+      const project = await s.client
+        .from('projects')
+        .select('id')
+        .eq('organization_id', org)
+        .eq('id', command.projectId)
+        .maybeSingle();
+      if (project.error || project.data?.id !== command.projectId)
+        return invalid;
+      if (action === 'handover_create') {
+        if (typeof fields.plan_id !== 'string') return invalid;
+        const plans = await s.operations.search('execution_plans', {
+          id: fields.plan_id,
+          project_id: command.projectId,
+        });
+        if (
+          plans.rows.length !== 1 ||
+          plans.rows[0]?.id !== fields.plan_id ||
+          plans.rows[0]?.project_id !== command.projectId
+        )
+          return invalid;
+      }
+      const result = await operationCommand(command.values);
+      const id = z.uuid().safeParse(result.id);
+      if (!id.success || result.entity !== definition.entity)
+        return { ok: false, message: result.message || invalid.message };
+      return {
+        ok: true,
+        id: id.data,
+        entity: definition.entity,
+        projectId: command.projectId,
+        action,
+        message: result.message,
+      };
+    } catch {
+      return invalid;
+    }
+  }
   const parsed = values.safeParse(input.values);
   if (!parsed.success) return invalid;
   const data = parsed.data;

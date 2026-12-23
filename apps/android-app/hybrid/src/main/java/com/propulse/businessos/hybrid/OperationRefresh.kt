@@ -7,7 +7,7 @@ import java.util.UUID
 /** Durable acknowledgements request fresh target/register/project snapshots.
  * They never renew a lease and an older fetch cannot clear a newer hint. */
 internal object OperationRefresh {
-    private fun known(name:String)=name in OperationWorkspaces.entities+setOf("operations","projects","leads") ||
+    private fun known(name:String)=name in OperationWorkspaces.entities+OperationCreation.entities+setOf("operations","projects","leads") ||
         OperationWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null || LeadWorkspaces.id(name)!=null
     private fun checked(value:JSONObject):JSONObject {
         require(value.length()<=30005)
@@ -49,6 +49,19 @@ internal object OperationRefresh {
         if(!current(c,owner,base))return
         val next=record(LocalWork.read(c,key(base)),id,project,UUID.randomUUID().toString(),action)
         if(current(c,owner,base))LocalWork.save(c,key(base),next)
+    }
+    @Synchronized fun created(c:Context,owner:String,base:String,row:JSONObject) {
+        if(!current(c,owner,base))return
+        require(OperationCreation.valid(row))
+        val project=OperationCreation.project(row)
+        val entity=requireNotNull(OperationCreation.entity(row))
+        val id=row.getString("remote")
+        require(NativeCallUiPolicy.validConnection(id))
+        val token=UUID.randomUUID().toString()
+        val next=recordProject(LocalWork.read(c,key(base)),project,token)
+        next.put("operations",token).put(entity,token)
+        for(type in OperationWorkspaces.actionsForEntity(entity))next.put(type.name(id),token)
+        if(current(c,owner,base))LocalWork.save(c,key(base),checked(next))
     }
     @Synchronized fun changedProject(c:Context,owner:String,base:String,project:String) {
         if(!current(c,owner,base))return

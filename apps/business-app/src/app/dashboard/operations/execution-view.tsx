@@ -729,6 +729,22 @@ export function ExecutionView({
                       icon="quotations"
                     />
                   )}
+                  {permissions.includes('milestone.manage') && (
+                    <Action
+                      href={commandHref('save_project_milestones')}
+                      title="Create milestone"
+                      description="Plan project milestones"
+                      icon="calendar"
+                    />
+                  )}
+                  {permissions.includes('handover.create') && (
+                    <Action
+                      href={commandHref('handover_create')}
+                      title="Open handover"
+                      description="Prepare the handover checklist"
+                      icon="check"
+                    />
+                  )}
                   {permissions.includes('snag.create') && (
                     <Action
                       href={opsHref('project_snags')}

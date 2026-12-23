@@ -55,7 +55,11 @@ export async function operationCommand(
     if (command.action === 'task_progress') return saveTaskProgress(value);
     const s = await operationsServices(command.definition.permission);
     const result = await s.operations.command(value);
-    revalidatePath('/dashboard', 'layout');
+    try {
+      revalidatePath('/dashboard', 'layout');
+    } catch {
+      // Cache refresh cannot erase a committed record acknowledgement.
+    }
     return { message: 'Saved.', ...result };
   } catch (error) {
     return { message: safeFailure(error).message };
