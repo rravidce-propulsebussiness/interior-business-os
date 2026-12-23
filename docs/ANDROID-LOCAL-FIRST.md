@@ -566,3 +566,13 @@ source in a separate editor draft. Only committed project panels enter the
 submission. A local queue exercise verified separation using stub parsers.
 Real schema and packaged checks are separate. New project setup recovery
 does not establish this coverage for a newly queued, unconfirmed project.
+
+## Customer receipt preparation – 23 December 2026
+
+The bundled Payments tab uses the website FinanceForm and receipt fields
+for a selected contract after an authorized sync with active methods.
+Drafts are separate from posted receipts. The native guard requires a
+current Payments grant and a contract in the synchronized recording scope.
+Neither an offline save nor reconnect posts a receipt. Confirm current dues,
+allocations and payment evidence online before recording the transaction.
+Legacy snapshots need a refresh to enable the form. Physical tests remain open.

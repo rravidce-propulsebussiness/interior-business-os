@@ -137,7 +137,13 @@ internal object EditorAccess {
                                     ProjectScheduleCommands.target(input).id,now,true)!=null)
                         } else (grant("sites") || grant(ProjectWorkspaces.PREFIX+project))
                 } else hosted("/dashboard/projects") || hosted("/dashboard/site-projects")
-                "finance" -> permitted("finance","/dashboard/finance")
+                "finance" -> if(input.optString("action")=="receipt_draft") {
+                    val id=input.optString("contract_id")
+                    if(row.optString("state")!="draft" || !bundled || !grant("payments") ||
+                        !NativeCallUiPolicy.validConnection(id))return false
+                    val ids=module("payments").optJSONArray("draftContractIds")?:return false
+                    (0 until ids.length()).any { ids.optString(it)==id }
+                } else permitted("finance","/dashboard/finance")
                 "bill" -> when(input.optString("kind")) {
                     "sales_invoice" -> permitted("finance","/dashboard/finance")
                     "purchase_bill" -> permitted("expenses","/dashboard/finance")

@@ -528,6 +528,23 @@ for (const from of ['2026-12-10', '2026-11-01']) {
   data[base + '/finance?tab=gst&from=' + from + '&to=2026-12-22'] =
     data[base + '/finance?tab=gst'];
 }
+const receiptUrl = base + '/finance?tab=payments&contract_id=' + customerId;
+const receipts = data[base + '/finance?tab=payments'];
+data[receiptUrl] = {
+  ...receipts,
+  props: {
+    ...receipts.props,
+    ledger: {
+      ...receipts.props.ledger,
+      contracts: [{ id: customerId, contract_number: 'C1' }],
+      selected: customerId,
+      methods: [{ id: 'cash', name: 'Cash' }],
+      draftContractIds: [customerId],
+      payments: [],
+      total: 0,
+    },
+  },
+};
 data[base + '/marketplace?q=birch'] = { ...data[base + '/marketplace'] };
 data[base + '/marketplace'].viewState = {
   directory: { query: 'Oak', choice: '' },
@@ -999,8 +1016,58 @@ try {
           delete window.BusinessSyncSettings;
         });
       }
-      if (name === 'payments')
+      if (name === 'payments') {
         await page.getByText('Test receipt', { exact: true }).waitFor();
+        assert.equal(
+          await page.getByText('Prepare received payment').count(),
+          0,
+        );
+        await page.evaluate((href) => {
+          window.receiptRows = [];
+          window.BusinessEditorStore = {
+            postMessage(raw) {
+              const request = JSON.parse(raw);
+              if (request.rows) window.receiptRows = request.rows;
+              const data = JSON.stringify({
+                id: request.id,
+                ok: true,
+                version: 1,
+                generation: 'fixture',
+                rows: window.receiptRows,
+              });
+              queueMicrotask(() => this.onmessage({ data }));
+            },
+          };
+          const link = document.createElement('a');
+          link.href = href;
+          document.body.append(link);
+          link.click();
+          link.remove();
+        }, receiptUrl);
+        await page.waitForURL(receiptUrl);
+        await page.getByText('Prepare received payment').click();
+        const receipt = page.locator('details.fw-payment-inline[open]:visible');
+        await receipt.getByLabel('Date received').fill('2026-12-20');
+        await receipt.getByLabel('Amount actually received').fill('1200.50');
+        await receipt.getByLabel('Received through').selectOption('cash');
+        await receipt
+          .getByRole('button', { name: 'Save receipt draft' })
+          .click();
+        await receipt
+          .getByText('Draft saved on this phone. No payment posted.')
+          .waitFor();
+        const saved = await page.evaluate(() => window.receiptRows);
+        assert.equal(saved.length, 1);
+        assert.equal(saved[0].state, 'draft');
+        assert.equal(saved[0].input.contract_id, customerId);
+        assert.equal(saved[0].input.action, 'receipt_draft');
+        assert.equal(saved[0].input.values.amount, '1200.50');
+        await page.goBack();
+        await page.waitForURL(base + path);
+        await page.evaluate(() => {
+          delete window.BusinessEditorStore;
+        });
+      }
       if (name === 'gst')
         await page
           .getByRole('heading', { name: 'GST reports & reconciliation' })

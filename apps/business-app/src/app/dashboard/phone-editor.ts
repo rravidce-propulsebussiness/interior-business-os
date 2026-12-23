@@ -2681,6 +2681,9 @@ export async function submitDraft(key: string) {
 }
 
 export function cutlistWriter() {
+  return phoneDraftWriter();
+}
+export function phoneDraftWriter() {
   const account = owner();
   return (update: (rows: PhoneRow[]) => void) => {
     if (!account || owner() !== account || !hasPhone())

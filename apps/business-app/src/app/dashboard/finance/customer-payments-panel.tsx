@@ -1,3 +1,4 @@
+import { receiptFields } from './receipt-fields';
 import { ReceiptView, financeUrl } from './receipt-view';
 import 'server-only';
 import { randomUUID } from 'node:crypto';
@@ -342,37 +343,12 @@ export async function CustomerPaymentsPanel({
                         allocations: [],
                       },
                     }}
-                    fields={[
-                      {
-                        key: 'payment_date',
-                        label: 'Date received',
-                        type: 'date',
-                        required: true,
-                      },
-                      {
-                        key: 'amount',
-                        label: 'Amount actually received (₹)',
-                        required: true,
-                      },
-                      {
-                        key: 'method_id',
-                        label: 'Received through',
-                        required: true,
-                        options: methods.map((method) => ({
-                          value: value(method, 'id'),
-                          label: value(method, 'name'),
-                        })),
-                      },
-                      {
-                        key: 'external_reference',
-                        label: 'Bank / UPI / cheque reference',
-                      },
-                      {
-                        key: 'notes',
-                        label: 'Payment notes',
-                        type: 'textarea',
-                      },
-                    ]}
+                    fields={receiptFields(
+                      methods.map((method) => ({
+                        id: value(method, 'id'),
+                        name: value(method, 'name'),
+                      })),
+                    )}
                     {...(invoices.length
                       ? {
                           itemFields: [

@@ -32,6 +32,19 @@ class EditorAccessTest {
     private fun row(key:String,kind:String,input:JSONObject=JSONObject())=JSONObject()
         .put("key",key).put("kind",kind).put("state","pending").put("input",input)
 
+    @Test fun receiptDraftRequiresCurrentContractAndCannotBecomePending() {
+        val receipt=row("draft","finance",JSONObject().put("action","receipt_draft").put("contract_id",lead))
+            .put("state","draft")
+        val payments=grant("payments")
+        val grants=mapOf("payments" to payments,"finance" to grant("finance"))
+        assertFalse(policy(grants=grants).allows(receipt))
+        payments.put("draftContractIds",JSONArray().put(lead))
+        assertTrue(policy(grants=grants).allows(receipt))
+        assertFalse(policy(start+OfflineGrant.DAY,grants).allows(receipt))
+        assertFalse(policy(grants=grants,bundled=false).allows(receipt))
+        assertFalse(policy(grants=grants).allows(receipt.put("state","pending")))
+    }
+
     @Test fun expiryIsIndependentForEveryOutboxKindAt24Hours48HoursAndSevenDays() {
         val rows=listOf(row("quote","quote"),row("lead","crm",JSONObject().put("id",lead).put("action","stage")),row("invoice","finance"))
         val grants=mapOf("leads" to grant("leads",7),"finance" to grant("finance"))

@@ -1,3 +1,4 @@
+import { ReceiptDrafts } from '@dash/finance/receipt-drafts';
 import { ExecutionView } from '@dash/operations/execution-view';
 import { OperationCommandView } from '@dash/operations/command-view';
 import { ProjectWorkspaceView } from '@dash/projects/project-workspace-view';
@@ -516,6 +517,15 @@ function Screen({
           payments={
             <div className="fw-payment-workspace">
               <ReceiptView {...p.ledger} />
+              {p.ledger.selected &&
+                p.ledger.methods?.length > 0 &&
+                p.ledger.draftContractIds?.includes(p.ledger.selected) && (
+                  <ReceiptDrafts
+                    key={p.ledger.selected}
+                    selected={p.ledger.selected}
+                    methods={p.ledger.methods}
+                  />
+                )}
             </div>
           }
         />
