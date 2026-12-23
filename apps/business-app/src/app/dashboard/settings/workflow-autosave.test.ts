@@ -141,4 +141,128 @@ describe('workflow autosave', () => {
     expect(persist).toHaveBeenCalledTimes(1);
     controller.dispose();
   });
+
+  function deferredSave() {
+    let resolve!: (value: { ok: boolean; rows?: { value: number } }) => void;
+    let reject!: (reason: Error) => void;
+    const promise = new Promise<{ ok: boolean; rows?: { value: number } }>(
+      (accept, fail) => {
+        resolve = accept;
+        reject = fail;
+      },
+    );
+    return { promise, resolve, reject };
+  }
+
+  it('retains a successful acknowledgment while hidden without resending', async () => {
+    const { controller, persist, statuses, commits } = setup();
+    const pending = deferredSave();
+    persist.mockReturnValueOnce(pending.promise);
+    controller.change('construction', { value: 1 });
+    const save = controller.flush('construction');
+    controller.dispose();
+    pending.resolve({ ok: true, rows: { value: 10 } });
+    await save;
+    expect(controller.hasPending()).toBe(false);
+    expect(commits).toEqual([]);
+    controller.activate();
+    expect(commits).toEqual([{ key: 'construction', value: 10 }]);
+    expect(statuses.at(-1)).toBe('construction:saved');
+    await vi.runAllTimersAsync();
+    expect(persist).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
+
+  it('retains newer edits across a hidden acknowledgment', async () => {
+    const { controller, persist, commits } = setup();
+    const pending = deferredSave();
+    persist.mockReturnValueOnce(pending.promise);
+    controller.change('construction', { value: 1 });
+    const save = controller.flush('construction');
+    controller.change('construction', { value: 2 });
+    controller.dispose();
+    pending.resolve({ ok: true, rows: { value: 1 } });
+    await save;
+    expect(controller.getDraft('construction')).toEqual({ value: 2 });
+    expect(commits).toEqual([]);
+    controller.activate();
+    await vi.runAllTimersAsync();
+    expect(persist).toHaveBeenCalledTimes(2);
+    expect(persist).toHaveBeenLastCalledWith('construction', { value: 2 });
+    expect(commits).toEqual([{ key: 'construction', value: 2 }]);
+    expect(controller.hasPending()).toBe(false);
+    controller.dispose();
+  });
+
+  it('does not report a reverted value as saved while an older write is pending', async () => {
+    const { controller, persist, statuses } = setup();
+    const pending = deferredSave();
+    persist.mockReturnValueOnce(pending.promise);
+    controller.change('construction', { value: 1 });
+    const save = controller.flush('construction');
+    controller.change('construction', { value: 0 });
+    expect(statuses.at(-1)).toBe('construction:pending');
+    pending.resolve({ ok: true, rows: { value: 1 } });
+    await save;
+    await vi.runAllTimersAsync();
+    expect(persist).toHaveBeenCalledTimes(2);
+    expect(persist).toHaveBeenLastCalledWith('construction', { value: 0 });
+    expect(statuses.at(-1)).toBe('construction:saved');
+    controller.dispose();
+  });
+
+  it('recognizes an acknowledgment matching the latest edited value', async () => {
+    const { controller, persist, statuses } = setup();
+    const pending = deferredSave();
+    persist.mockReturnValueOnce(pending.promise);
+    controller.change('construction', { value: 1 });
+    const save = controller.flush('construction');
+    controller.change('construction', { value: 2 });
+    controller.change('construction', { value: 1 });
+    pending.resolve({ ok: true, rows: { value: 1 } });
+    await save;
+    await vi.runAllTimersAsync();
+    expect(statuses.at(-1)).toBe('construction:saved');
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(controller.hasPending()).toBe(false);
+    controller.dispose();
+  });
+
+  it('does not automatically replay a failed hidden write on reactivation', async () => {
+    const { controller, persist, statuses } = setup();
+    const pending = deferredSave();
+    persist.mockReturnValueOnce(pending.promise);
+    controller.change('construction', { value: 1 });
+    const save = controller.flush('construction');
+    controller.dispose();
+    pending.reject(new Error('Lost response'));
+    await save;
+    controller.activate();
+    expect(statuses.at(-1)).toBe('construction:error');
+    controller.dispose();
+    controller.activate();
+    await vi.runAllTimersAsync();
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(controller.hasPending()).toBe(true);
+    await controller.flush('construction');
+    expect(controller.hasPending()).toBe(false);
+    controller.dispose();
+  });
+
+  it('keeps a previous baseline unconfirmed after an uncertain write', async () => {
+    const { controller, persist, statuses } = setup();
+    const pending = deferredSave();
+    persist.mockReturnValueOnce(pending.promise);
+    controller.change('construction', { value: 1 });
+    const save = controller.flush('construction');
+    pending.reject(new Error('Lost response'));
+    await save;
+    controller.change('construction', { value: 0 });
+    expect(statuses.at(-1)).toBe('construction:pending');
+    expect(controller.hasPending()).toBe(true);
+    await controller.flush('construction');
+    expect(persist).toHaveBeenLastCalledWith('construction', { value: 0 });
+    expect(controller.hasPending()).toBe(false);
+    controller.dispose();
+  });
 });

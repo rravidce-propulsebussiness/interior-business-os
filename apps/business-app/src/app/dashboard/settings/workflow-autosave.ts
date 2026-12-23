@@ -31,13 +31,27 @@ export function createWorkflowAutosave<T>({
   const versions = new Map<string, number>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const inflight = new Set<string>();
+  const unconfirmed = new Map<string, number>();
+  const deferred = new Map<string, { status: AutosaveStatus; rows?: T }>();
   let disposed = false;
 
   const changed = (industry: string) =>
     drafts.has(industry) &&
-    (!confirmed.has(industry) ||
+    (unconfirmed.has(industry) ||
+      !confirmed.has(industry) ||
       JSON.stringify(drafts.get(industry)) !==
         JSON.stringify(confirmed.get(industry)));
+
+  // Hidden React Activity screens clean up effects without discarding the
+  // controller. Record acknowledgments even then; defer only UI callbacks.
+  const report = (industry: string, status: AutosaveStatus, rows?: T) => {
+    if (disposed) {
+      deferred.set(industry, { status, rows });
+      return;
+    }
+    if (rows !== undefined) onCommitted(industry, rows);
+    onStatus(industry, status);
+  };
 
   const cancel = (industry: string) => {
     const timer = timers.get(industry);
@@ -62,12 +76,12 @@ export function createWorkflowAutosave<T>({
     drafts.set(industry, rows);
     versions.set(industry, (versions.get(industry) ?? 0) + 1);
     cancel(industry);
-    if (!changed(industry)) {
+    if (!changed(industry) && !inflight.has(industry)) {
       onStatus(industry, { phase: 'saved' });
       return;
     }
     onStatus(industry, { phase: 'pending' });
-    schedule(industry, delay);
+    if (!inflight.has(industry)) schedule(industry, delay);
   };
 
   const flush = async (industry: string): Promise<void> => {
@@ -83,36 +97,41 @@ export function createWorkflowAutosave<T>({
     const revision = versions.get(industry) ?? 0;
     inflight.add(industry);
     onStatus(industry, { phase: 'saving' });
+    const failed = (message: string) => {
+      unconfirmed.set(industry, revision);
+      report(
+        industry,
+        versions.get(industry) === revision
+          ? { phase: 'error', message }
+          : { phase: 'pending' },
+      );
+    };
     try {
       const result = await persist(industry, rows);
-      if (disposed) return;
       if (result.ok) {
         const saved = result.rows ?? rows;
+        unconfirmed.delete(industry);
         confirmed.set(industry, saved);
-        if (versions.get(industry) === revision) {
+        if (versions.get(industry) === revision || !changed(industry)) {
           drafts.set(industry, saved);
-          onCommitted(industry, saved);
-          onStatus(industry, {
-            phase: 'saved',
-            ...(result.message === 'Saved on phone'
-              ? { message: result.message }
-              : {}),
-          });
+          report(
+            industry,
+            {
+              phase: 'saved',
+              ...(result.message === 'Saved on phone'
+                ? { message: result.message }
+                : {}),
+            },
+            saved,
+          );
         } else {
-          onStatus(industry, { phase: 'pending' });
+          report(industry, { phase: 'pending' });
         }
       } else {
-        onStatus(industry, {
-          phase: 'error',
-          message: result.message ?? 'Could not save workflow changes.',
-        });
+        failed(result.message ?? 'Could not save workflow changes.');
       }
     } catch {
-      if (!disposed)
-        onStatus(industry, {
-          phase: 'error',
-          message: 'Connection problem. Retry saving your changes.',
-        });
+      failed('Connection problem. Retry saving your changes.');
     } finally {
       inflight.delete(industry);
       // Never send concurrent writes to the same industry.
@@ -130,9 +149,17 @@ export function createWorkflowAutosave<T>({
   // usable again after that effect cleanup without losing queued edits.
   const activate = () => {
     disposed = false;
-    for (const industry of drafts.keys())
-      if (changed(industry) && !inflight.has(industry))
+    for (const industry of drafts.keys()) {
+      const settled = deferred.get(industry);
+      deferred.delete(industry);
+      if (settled) report(industry, settled.status, settled.rows);
+      if (
+        changed(industry) &&
+        !inflight.has(industry) &&
+        unconfirmed.get(industry) !== versions.get(industry)
+      )
         schedule(industry, delayMs);
+    }
   };
 
   return {
