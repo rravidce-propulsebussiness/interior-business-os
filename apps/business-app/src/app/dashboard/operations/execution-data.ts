@@ -4,6 +4,7 @@ import { orderedBatches } from '../../../lib/mobile-pages';
 import { operationsServices } from './service';
 import { sections } from './sections';
 import { creationDefinitions } from './operation-create';
+import { closureSnapshot } from './closure/closure-snapshot';
 type Row = Record<string, unknown>;
 type RowsResult = { rows: Row[]; total: number; page: number; page_size: 25 };
 type Resource = PromiseSettledResult<RowsResult | null> | undefined;
@@ -210,6 +211,10 @@ export async function loadExecution(user: string, org: string) {
       id: option.id,
       ...detail,
       creation: await creationForms(s, option.id, option.label),
+      closure: await s.operations
+        .closure(option.id)
+        .then(closureSnapshot)
+        .catch(() => null),
       selected: { ...detail.selected, site_address },
     };
   });

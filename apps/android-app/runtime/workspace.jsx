@@ -2,6 +2,7 @@ import { studioTarget } from './quotation-start.mjs';
 import { EmployeeWorkspace } from '@dash/employees/employee-workspace';
 import { ReceiptDrafts } from '@dash/finance/receipt-drafts';
 import { ExecutionView } from '@dash/operations/execution-view';
+import { ClosureView } from '@dash/operations/closure/closure-view';
 import { OperationCommandView } from '@dash/operations/command-view';
 import { ProjectWorkspaceView } from '@dash/projects/project-workspace-view';
 import {
@@ -319,7 +320,15 @@ function Screen({
     );
   switch (name) {
     case 'operations':
-      return p.creation ? (
+      return p.closure ? (
+        <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+          <ClosureView
+            project={p.closure.project}
+            report={p.closure.report}
+            savedSnapshot
+          />
+        </main>
+      ) : p.creation ? (
         <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
           <OperationCommandView
             action={p.creation.action}

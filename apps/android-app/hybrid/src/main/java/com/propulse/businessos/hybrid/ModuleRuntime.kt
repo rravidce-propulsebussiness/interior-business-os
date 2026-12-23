@@ -30,7 +30,7 @@ internal object ModuleRuntime {
     private val hash = Regex("[a-f0-9]{64}")
     fun enabled(c:Context) = c.resources.getBoolean(R.bool.business_os_local_first)
     fun module(uri:Uri,indexed:Boolean=false):String? {
-        if(indexed && OperationCreation.route(uri)!=null)return "operations"
+        if(indexed && (OperationCreation.route(uri)!=null || ClosureWorkspace.project(uri)!=null))return "operations"
         if(indexed && uri.encodedPath=="/dashboard/crm/leads")return if(DirectoryQuery.accepts(uri))"leads" else null
         if(indexed && uri.encodedPath=="/dashboard/settings" && uri.encodedQuery!=null) {
             if(uri.encodedQuery=="tab=payments" && (uri.encodedFragment==null || uri.encodedFragment=="company-payment-stages"))return "settings"
@@ -892,6 +892,7 @@ internal object ModuleRuntime {
         }
         if(name=="operations")options.put("props",
             (if(OperationCreation.route(uri)!=null)OperationCreation.select(options.getJSONObject("props"),uri)
+            else if(ClosureWorkspace.project(uri)!=null)ClosureWorkspace.select(options.getJSONObject("props"),uri)
             else executionPage(options.getJSONObject("props"),uri)) ?: return null)
         if(name=="sites")options.put("props",selectSite(options.getJSONObject("props"),uri.pathSegments[2]) ?: return null)
         if (name in registers) options.put("props",registerPage(options.getJSONObject("props"),uri,query.projectedTotal()) ?: return null)
@@ -978,7 +979,7 @@ internal object ModuleRuntime {
         val requested=module(uri,true) ?: return null
         val saved=runCatching { read(c,uri,base) }.getOrNull()
         if(saved==null) {
-            if(BillingWorkspaces.id(requested)==null && ProjectWorkspaces.id(requested)==null && LeadWorkspaces.id(requested)==null && QuotationWorkspaces.id(requested)==null && OperationWorkspaces.id(requested)==null && requested!="quotations" && OperationCreation.route(uri)==null)return null
+            if(BillingWorkspaces.id(requested)==null && ProjectWorkspaces.id(requested)==null && LeadWorkspaces.id(requested)==null && QuotationWorkspaces.id(requested)==null && OperationWorkspaces.id(requested)==null && requested!="quotations" && OperationCreation.route(uri)==null && ClosureWorkspace.project(uri)==null)return null
             // A supported project route without a current grant must not fall
             // through to an older saved HTML page or reveal financial content.
             val quotation=requested=="quotations" || QuotationWorkspaces.id(requested)!=null

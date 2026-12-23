@@ -300,6 +300,22 @@ class ModuleRuntimeTest {
             assertNull(ModuleRuntime.module(Uri.parse(root+extra),true))
         assertNull(ModuleRuntime.module(Uri.parse(root)))
     }
+    @Test fun completionReviewRequiresExactProject() {
+        val project="11111111-1111-4111-8111-111111111111"
+        val url="https://example.test/dashboard/operations/closure?project=$project"
+        val uri=Uri.parse(url)
+        assertEquals("operations",ModuleRuntime.module(uri,true))
+        assertNull(ModuleRuntime.module(Uri.parse(url+"&project=$project"),true))
+        assertNull(ModuleRuntime.module(Uri.parse(url+"#other"),true))
+        val report=JSONObject().put("readiness",JSONObject().put("ready",false))
+        val detail=JSONObject().put("id",project).put("selected",JSONObject().put("id",project))
+            .put("closure",report)
+        val props=JSONObject().put("details",JSONArray().put(detail))
+        assertEquals(project,ClosureWorkspace.select(props,uri)?.getJSONObject("closure")?.getString("project"))
+        report.getJSONObject("readiness").put("ready","true")
+        assertNull(ClosureWorkspace.select(props,uri))
+    }
+
     @Test fun neverSubstituteAnotherView() {
         for (path in listOf("/finance?tab=payments&payment_page=0","/finance?tab=expenses&q=x&q=y","/crm/leads?page=2","/whatsapp?connectionId=1","/execution/cutlist/a/labels","/%73ettings","/projects/id","/settings?tab=team"))
             assertNull(path,route(path))
