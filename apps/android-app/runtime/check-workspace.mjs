@@ -1222,7 +1222,8 @@ try {
       if (name === 'employees') {
         const search = page.getByLabel('Search employees');
         await search.fill('Supervisor');
-        await page.getByText('Example Supervisor').first().waitFor();
+        const staff = page.getByText('Example Supervisor', { exact: true });
+        await staff.filter({ visible: true }).first().waitFor();
         await page.getByText('Restricted', { exact: true }).first().waitFor();
         const add = page.getByRole('button', { name: /Add Employee/ });
         assert.equal(await add.first().isDisabled(), true);
