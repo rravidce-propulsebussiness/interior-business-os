@@ -148,6 +148,11 @@ internal object ModuleRuntime {
                     }
                     "gst"
                 }
+                "salaries" -> {
+                    if(uri.encodedFragment!=null || names.any { it !in setOf("tab","period","month") })return null
+                    if("month" in names && !Regex("[0-9]{4}-(0[1-9]|1[0-2])").matches(uri.getQueryParameter("month").orEmpty()))return null
+                    "salaries"
+                }
                 "payments" -> {
                     if(names.any { it !in setOf("tab","contract_id","payment_page","period") })return null
                     val contract=uri.getQueryParameter("contract_id").orEmpty()
@@ -189,6 +194,14 @@ internal object ModuleRuntime {
         if (tools.matches(path)) return "cutlist"
         if (path == "/dashboard/execution/boq/new") return "boq"
         return routes[path]
+    }
+
+    internal fun salaryPage(props:JSONObject,uri:Uri):Boolean {
+        if(module(uri)!="salaries" || props.opt("canPayments")!=true || props.optString("tab")!="salaries")return false
+        val ledger=props.optJSONObject("ledger")?:return false
+        val selected=ledger.optString("selected")
+        return ledger.optJSONArray("rows")!=null && Regex("[0-9]{4}-(0[1-9]|1[0-2])").matches(selected) &&
+            (uri.getQueryParameter("month")?:selected)==selected
     }
 
     fun projectFilter(entity:String,uri:Uri)=if(entity in setOf("inventory_lots","inventory_lot_costs","inventory_counts","inventory_locations","vendor_execution_profiles","inspection_templates","handover_templates"))null else uri.getQueryParameter("project")
@@ -299,7 +312,7 @@ internal object ModuleRuntime {
             val children = item.optJSONArray("children") ?: continue
             for (j in 0 until children.length()) routes[children.getJSONObject(j).optString("href")]?.let { allowed.add(it) }
         }
-        if ("finance" in allowed) allowed.addAll(listOf("expenses","payments","gst"))
+        if ("finance" in allowed) allowed.addAll(listOf("expenses","payments","gst","salaries"))
         if("operations" in allowed)allowed.addAll(registers)
         if ("projects" in allowed) {
             allowed.add("sites")
@@ -766,7 +779,7 @@ internal object ModuleRuntime {
         val billingId=BillingWorkspaces.id(name)
         val reportId=if(name=="reports" && uri.encodedPath?.startsWith("/dashboard/reports/snapshots/")==true)uri.lastPathSegment else null
         val timedLeads=name=="leads" && uri.queryParameterNames.any { it in setOf("activity","due","range") }
-        if(!timedLeads && billingId==null && reportId==null && name!="whatsapp" && !(name=="boq" && uri.getQueryParameter("open")!=null) && hash.matches(cachedVersion)){
+        if(!(name=="salaries" && uri.getQueryParameter("month")!=null) && !timedLeads && billingId==null && reportId==null && name!="whatsapp" && !(name=="boq" && uri.getQueryParameter("open")!=null) && hash.matches(cachedVersion)){
             val header=LocalWork.header(c,"$base:module:$name")
             val verified=header.optLong("verified")
             val lease=header.optLong("leaseMs",OfflineGrant.DAY)
@@ -851,6 +864,7 @@ internal object ModuleRuntime {
             if(props.optString("organizationId")!=ChatFiles.scope(c).substringAfter(':'))return null
             options.put("props",props)
         }
+        if(name=="salaries" && !salaryPage(options.getJSONObject("props"),uri))return null
         if(name=="payments" && !receiptPage(options.getJSONObject("props").getJSONObject("ledger"),uri,query.projectedTotal())) return null
         if (name=="whatsapp") {
             val lines=options.getJSONObject("props").getJSONArray("connections")

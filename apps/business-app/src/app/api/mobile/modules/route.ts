@@ -79,6 +79,7 @@ const routes = {
   cutlist: '/dashboard/execution/interior',
   settings: '/dashboard/settings',
   finance: '/dashboard/finance',
+  salaries: '/dashboard/finance',
   payments: '/dashboard/finance',
   gst: '/dashboard/finance',
   shared: '/dashboard/quotations',
@@ -614,6 +615,7 @@ async function load(
       }
       case 'finance':
       case 'gst':
+      case 'salaries':
       case 'payments':
       case 'expenses': {
         const tab = name === 'finance' ? 'invoices' : name;
@@ -631,6 +633,26 @@ async function load(
           data.props.tab !== tab
         )
           return deny(403);
+        if (tab === 'salaries') {
+          if (!data.props.canPayments || !has('payment.view')) return deny(403);
+          const { salaryLedger } =
+            await import('../../../dashboard/finance/salary-service');
+          const { salarySnapshot, salaryMonth } =
+            await import('../../../dashboard/finance/salary-snapshot');
+          const selected = salaryMonth();
+          const rows = await salaryLedger(client).list(
+            organizationId,
+            selected + '-01',
+          );
+          const { bottomNav, period, canPayments } = data.props;
+          return await serialize({
+            tab,
+            bottomNav,
+            period,
+            canPayments,
+            ledger: salarySnapshot(rows, selected),
+          });
+        }
         if (tab === 'payments') {
           if (!data.props.canPayments) return deny(403);
           const { loadReceipts } =

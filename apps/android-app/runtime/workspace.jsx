@@ -52,6 +52,7 @@ import {
   SettingsDetail,
 } from '@dash/settings/settings-detail';
 import { SettingsHome } from '@dash/settings/settings-home';
+import { SalaryView } from '@dash/finance/salary-view';
 import { ReceiptView } from '@dash/finance/receipt-view';
 import { filterFinanceRegister } from '@dash/finance/register';
 import { savedGstWindow } from '@dash/finance/gst-window';
@@ -534,6 +535,26 @@ function Screen({
         </main>
       );
     }
+    case 'salaries':
+      return (
+        <FinanceOverview
+          {...p}
+          period={new URL(url).searchParams.get('period') || p.period}
+          salary={
+            p.canPayments === true && p.ledger ? (
+              <>
+                <p className="fw-muted">
+                  Saved ledger · Other months and payment actions require the
+                  online workspace.
+                </p>
+                <SalaryView selected={p.ledger.selected} rows={p.ledger.rows} />
+              </>
+            ) : (
+              <p role="alert">Salary access requires payment permissions.</p>
+            )
+          }
+        />
+      );
     case 'payments':
       return (
         <FinanceOverview

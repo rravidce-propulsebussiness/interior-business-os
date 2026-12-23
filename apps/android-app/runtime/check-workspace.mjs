@@ -346,6 +346,38 @@ const fixtures = {
       paidTotal: 0,
     },
   ],
+  salaries: [
+    '/finance?tab=salaries',
+    {
+      tab: 'salaries',
+      period: 'all',
+      bottomNav: [],
+      canPayments: true,
+      ledger: {
+        selected: '2026-12',
+        rows: [
+          {
+            id: 'one',
+            employeeName: 'Test payroll A',
+            gross: 1200,
+            deductions: 100,
+            net: 1100,
+            status: 'paid',
+            paymentMethod: 'bank_transfer',
+          },
+          {
+            id: 'two',
+            employeeName: 'Test payroll B',
+            gross: 800,
+            deductions: 50,
+            net: 750,
+            status: 'pending',
+            paymentMethod: null,
+          },
+        ],
+      },
+    },
+  ],
   payments: [
     '/finance?tab=payments',
     {
@@ -934,6 +966,24 @@ try {
       }
       if (name === 'project_snags')
         await page.getByText('Tile alignment', { exact: true }).waitFor();
+      if (name === 'salaries') {
+        const panel = page.locator('.fw-page:visible');
+        await panel.getByText('Test payroll A', { exact: true }).waitFor();
+        await panel
+          .getByText('Paid · bank transfer', { exact: true })
+          .waitFor();
+        await panel
+          .getByText('Saved month · 2026-12', { exact: true })
+          .waitFor();
+        assert.deepEqual(
+          await panel.locator('.fw-metric strong').allTextContents(),
+          ['₹2,000', '₹1,100', '₹750', '2'],
+        );
+        assert.equal(
+          await panel.locator('.fw-salary-paid,.fw-salary-form,form').count(),
+          0,
+        );
+      }
       if (name === 'finance' || name === 'expenses') {
         const tab = name === 'finance' ? 'invoices' : 'expenses';
         const form = page.locator('.fw-search:visible');
