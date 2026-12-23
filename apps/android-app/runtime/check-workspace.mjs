@@ -1098,6 +1098,18 @@ try {
         assert.equal(saved[0].input.contract_id, customerId);
         assert.equal(saved[0].input.action, 'receipt_draft');
         assert.equal(saved[0].input.values.amount, '1200.50');
+        await receipt.getByLabel('Amount actually received').fill('1250');
+        await receipt
+          .getByRole('button', { name: 'Save receipt draft' })
+          .click();
+        await page.waitForFunction(
+          () => window.receiptRows[0]?.input.values.amount === '1250',
+        );
+        const edited = await page.evaluate(() => window.receiptRows);
+        assert.equal(edited.length, 1);
+        assert.equal(edited[0].key, saved[0].key);
+        assert.equal(edited[0].state, 'draft');
+        assert.notEqual(edited[0].input.token, saved[0].input.token);
         await page.goBack();
         await page.waitForURL(base + path);
         await page.evaluate(() => {

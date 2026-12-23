@@ -1451,6 +1451,21 @@ describe('encrypted Android editor queue', () => {
     expect((await phoneRows())[0]?.state).toBe('done');
     expect((await phoneRows())[0]?.file).toBeUndefined();
   });
+  it('keeps receipt preparation out of the generic submit queue', async () => {
+    const d = device();
+    await saveWork({
+      kind: 'finance',
+      state: 'draft',
+      key: 'receipt',
+      input: { action: 'receipt_draft', contract_id: 'test' },
+      label: 'Receipt',
+    });
+    d.online();
+    await expect(submitDraft('receipt')).rejects.toThrow('Review this receipt');
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+    expect(await phoneRows()).toMatchObject([{ state: 'draft' }]);
+  });
   it('holds finance and sign-off drafts for confirmation and never repeats an uncertain submission', async () => {
     const d = device();
     await saveWork({

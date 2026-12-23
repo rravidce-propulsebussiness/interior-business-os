@@ -722,6 +722,8 @@ function Fields({ values }: { values: Record<string, unknown> }) {
   );
 }
 function WorkReview({ row }: { row: PhoneRow }) {
+  const receipt =
+    row.kind === 'finance' && row.input.action === 'receipt_draft';
   const [notice, setNotice] = useState('');
   const [image, setImage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -748,6 +750,16 @@ function WorkReview({ row }: { row: PhoneRow }) {
         Review {row.created ? new Date(row.created).toLocaleString() : ''}
       </summary>
       <Fields values={row.input} />
+      {receipt && typeof row.input.contract_id === 'string' && (
+        <a
+          href={
+            '/dashboard/finance?tab=payments&contract_id=' +
+            encodeURIComponent(row.input.contract_id)
+          }
+        >
+          Review receipt in Finance
+        </a>
+      )}
       {row.file && (
         <p>
           {row.file.name} · {Math.ceil(row.file.size / 1024)} KB
@@ -771,6 +783,7 @@ function WorkReview({ row }: { row: PhoneRow }) {
         <img alt="Saved evidence" src={image} style={{ maxWidth: '100%' }} />
       )}
       {row.state === 'draft' &&
+        !receipt &&
         !isProjectSchedule(row) &&
         !isProjectGate(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&

@@ -2654,6 +2654,11 @@ export async function submitDraft(key: string) {
   await access((rows) => {
     const retained = rows.find((row) => row.key === key);
     if (
+      retained?.kind === 'finance' &&
+      retained.input.action === 'receipt_draft'
+    )
+      throw Error('Review this receipt in Finance before recording payment.');
+    if (
       retained &&
       (isProjectGate(retained) ||
         (retained.kind === 'site' && retained.input.operation === 'gate_add'))
