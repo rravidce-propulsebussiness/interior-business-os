@@ -69,7 +69,7 @@ describe('material delivery mutation boundaries', () => {
     expect(mock.rpc).not.toHaveBeenCalled();
   });
 
-  it('preserves the accepted result when cache invalidation fails', async () => {
+  it('keeps success when cache refresh fails', async () => {
     mock.revalidate.mockImplementation(() => {
       throw Error('Cache unavailable');
     });
@@ -79,7 +79,7 @@ describe('material delivery mutation boundaries', () => {
     expect(mock.rpc).toHaveBeenCalledTimes(1);
   });
 
-  it('reports an acknowledged status with unconfirmed details distinctly', async () => {
+  it('distinguishes confirmed status from missing details', async () => {
     const data = form();
     data.set('order_amount', '100.25');
     mock.rpc
@@ -113,7 +113,7 @@ describe('material delivery mutation boundaries', () => {
     },
   );
 
-  it('holds missing details acknowledgment after a confirmed delivery', async () => {
+  it('holds missing details after confirmed delivery', async () => {
     const order = form();
     order.set('order_amount', '120.50');
     mock.rpc.mockResolvedValueOnce({ data: { saved: true }, error: null });
@@ -125,7 +125,7 @@ describe('material delivery mutation boundaries', () => {
     expect(mock.revalidate).not.toHaveBeenCalled();
   });
 
-  it('reports a confirmed database refusal without treating it as committed', async () => {
+  it('reports a confirmed database refusal', async () => {
     mock.rpc.mockResolvedValueOnce({
       data: null,
       error: { code: '42501', message: 'Material-order permission required' },
@@ -137,7 +137,7 @@ describe('material delivery mutation boundaries', () => {
     expect(mock.rpc).toHaveBeenCalledTimes(1);
   });
 
-  it('holds an unknown gateway error without automatically repeating delivery', async () => {
+  it('holds an unknown gateway error without retrying', async () => {
     mock.rpc.mockResolvedValueOnce({
       data: null,
       error: { code: 'PGRST000', message: 'Connection lost' },
@@ -148,7 +148,7 @@ describe('material delivery mutation boundaries', () => {
     expect(mock.rpc).toHaveBeenCalledTimes(1);
   });
 
-  it('requires positive acknowledgments for amount and permission updates', async () => {
+  it('requires amount and permission acknowledgments', async () => {
     const amount = form();
     amount.set('order_amount', '120.50');
     const permission = new FormData();
@@ -172,5 +172,4 @@ describe('material delivery mutation boundaries', () => {
       await saveMaterialOrderPermission(project, permission),
     ).toMatchObject({ saved: true });
   });
-
 });

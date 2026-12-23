@@ -64,12 +64,11 @@ export async function saveMaterialOrderPermission(
   } catch (e) {
     return {
       saved: false,
-      message:
-        dispatched
-          ? 'Ordering permission outcome could not be confirmed. Refresh and review access before retrying.'
-          : e instanceof Error
-            ? e.message
-            : 'Cannot update ordering permission.',
+      message: dispatched
+        ? 'Ordering permission outcome could not be confirmed. Refresh and review access before retrying.'
+        : e instanceof Error
+          ? e.message
+          : 'Cannot update ordering permission.',
     };
   }
 }
@@ -196,8 +195,7 @@ export async function saveMaterialDelivery(
       };
     return {
       saved: false,
-      message:
-        e instanceof Error ? e.message : 'Cannot save material delivery.',
+      message: e instanceof Error ? e.message : 'Cannot save material delivery.',
     };
   }
 }

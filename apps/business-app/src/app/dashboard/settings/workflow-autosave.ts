@@ -46,7 +46,10 @@ export function createWorkflowAutosave<T>({
   // controller. Record acknowledgments even then; defer only UI callbacks.
   const report = (industry: string, status: AutosaveStatus, rows?: T) => {
     if (disposed) {
-      deferred.set(industry, rows === undefined ? { status } : { status, rows });
+      deferred.set(
+        industry,
+        rows === undefined ? { status } : { status, rows },
+      );
       return;
     }
     if (rows !== undefined) onCommitted(industry, rows);
@@ -135,8 +138,8 @@ export function createWorkflowAutosave<T>({
     } finally {
       inflight.delete(industry);
       // Never send concurrent writes to the same industry.
-      if (!disposed && versions.get(industry) !== revision && changed(industry))
-        schedule(industry, 0);
+      const newer = versions.get(industry) !== revision;
+      if (!disposed && newer && changed(industry)) schedule(industry, 0);
     }
   };
 
