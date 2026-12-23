@@ -125,4 +125,35 @@ jobs:
             if (( code >= 38 )); then
               grep -F "business_os_retirement=Retired draft stayed absent and pending draft survived code $code" "$RUNNER_TEMP/instrument-$code.log"
             fi
+            # Reopen the same installed build, without reinstalling or reseeding,
+            # after actual process termination and loss of validated connectivity.
+            # 39 and 40 only read the earlier seeded upgrade fixtures.
+            if (( code == 39 || code == 40 )); then
+              package=com.propulse.businessos.validation
+              adb shell am force-stop "$package"
+              if adb shell pidof "$package" | grep -q '[0-9]'; then
+                echo "Validation process did not stop" >&2
+                exit 1
+              fi
+              adb shell cmd connectivity airplane-mode enable
+              adb shell svc wifi disable
+              adb shell svc data disable
+              adb shell am instrument -w -r -e expectedCode "$code" -e fixture "$fixture" -e phase "$phase" -e offlineRestart true "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$RUNNER_TEMP/instrument-$code-offline.log"
+              grep -F 'OK (2 tests)' "$RUNNER_TEMP/instrument-$code-offline.log"
+              grep -F "business_os_offline_restart=Retained work, attachments and receipts verified offline after force-stop on code $code" "$RUNNER_TEMP/instrument-$code-offline.log"
+              adb shell am force-stop "$package"
+              adb shell cmd connectivity airplane-mode disable
+              adb shell svc wifi enable
+              adb shell svc data enable
+            fi
           done
+      - name: Preserve isolated emulator rehearsal evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-android-storage-rehearsal
+          path: |
+            ${{ runner.temp }}/instrument-*.log
+            ${{ runner.temp }}/emulator.log
+          if-no-files-found: warn
+          retention-days: 7

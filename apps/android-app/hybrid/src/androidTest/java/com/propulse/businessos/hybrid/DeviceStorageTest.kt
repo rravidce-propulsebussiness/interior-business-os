@@ -69,6 +69,18 @@ class DeviceStorageTest {
         val phase=args.getString("phase") ?: "self"
         val token=args.getString("fixture") ?: UUID.randomUUID().toString()
         val expected=args.getString("expectedCode")?.toLong()
+        val offlineRestart=args.getString("offlineRestart")=="true"
+        if(offlineRestart) {
+            // Confirm the guest's radio state and the same validated-network
+            // predicate used by the app. Sync OFF alone is not an offline test.
+            check(expected==39L || expected==40L)
+            assertEquals(1,android.provider.Settings.Global.getInt(context.contentResolver,
+                android.provider.Settings.Global.AIRPLANE_MODE_ON,0))
+            val deadline=android.os.SystemClock.elapsedRealtime()+30_000L
+            while(SavedWebsite.internet(context) && android.os.SystemClock.elapsedRealtime()<deadline)
+                android.os.SystemClock.sleep(250)
+            assertFalse("Emulator still has validated internet",SavedWebsite.internet(context))
+        }
         if(expected!=null) {
             val installed=androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName,0))
             assertEquals(expected,installed)
@@ -101,6 +113,12 @@ class DeviceStorageTest {
         verifyConversationUpgrade(token,phase=="seed" || phase=="self")
         verifyRetiredDraftUpgrade(token,phase)
         verifyBillUpgrade(token,phase)
+        if(offlineRestart) {
+            assertFalse(SavedWebsite.internet(context))
+            InstrumentationRegistry.getInstrumentation().sendStatus(2,android.os.Bundle().apply {
+                putString("business_os_offline_restart","Retained work, attachments and receipts verified offline after force-stop on code $expected")
+            })
+        }
     }
 
     // A committed retirement must remain retired even when an interrupted
