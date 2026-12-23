@@ -157,11 +157,11 @@ android {
     kotlinOptions { jvmTarget = "17" }
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        // Keep Robolectric on the canonical Maven Central endpoint also used
-        // by Gradle. The default repo1 host returned HTTP 429 before any
-        // Android-backed assertions could run; never skip those assertions.
+        // Both central endpoints returned HTTP 429 during CI. Resolve only
+        // Robolectric's test SDKs through Google's Maven Central mirror.
+        // Production application dependencies and SDK versions are unchanged.
         unitTests.all {
-            it.systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
         }
     }
 }
