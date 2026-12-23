@@ -1199,7 +1199,10 @@ describe('Payment Settings keeps work-area entry textual and removes unrelated s
 });
 
 describe('Settings category dashboard keeps one canonical settings workspace', () => {
-  const page = file('../settings/page.tsx') + file('../settings/sections.ts');
+  const page =
+    file('../settings/page.tsx') +
+    file('../settings/sections.ts') +
+    file('../settings/settings-detail.tsx');
   const cards = file('../settings/settings-home.tsx');
   const css = file('../settings/settings.css');
   it('opens the new card dashboard by default and preserves seven original detail tabs', () => {

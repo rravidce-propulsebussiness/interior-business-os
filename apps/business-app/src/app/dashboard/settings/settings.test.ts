@@ -5,7 +5,7 @@ import { companyCategoryOptions } from './company-categories';
 
 const read = (path: string) =>
   readFileSync(new URL(path, import.meta.url), 'utf8');
-const page = read('./page.tsx');
+const page = read('./page.tsx') + read('./settings-detail.tsx');
 const workflowEditor = read('./construction-payment-defaults.tsx');
 const designMigration = read(
   '../../../../../../packages/database/supabase/migrations/20261118134000_workflow_design_item_kind.sql',

@@ -43,8 +43,8 @@ function Cards({ items }: { items: { label: string; href: string }[] }) {
     <div className="us-link-cards">
       {items.map((i) => (
         <Link key={i.href} href={i.href}>
-          {i.label}
-          <b>→</b>
+          <span>{i.label}</span>
+          <b aria-hidden="true">→</b>
         </Link>
       ))}
     </div>
