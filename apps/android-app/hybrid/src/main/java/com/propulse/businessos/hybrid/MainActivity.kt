@@ -62,6 +62,7 @@ import kotlin.coroutines.resume
 class MainActivity : ComponentActivity() {
     @Volatile private var moduleLease: String? = null
     @Volatile private var studioLease: String? = null
+    @Volatile private var studioLead:LeadQuotation.Source?=null
     private var editorDocumentEpoch=0L
     private lateinit var web: WebView
     private lateinit var progress: ProgressBar
@@ -380,7 +381,7 @@ class MainActivity : ComponentActivity() {
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view:WebView,request:WebResourceRequest):android.webkit.WebResourceResponse? {
-                if (request.isForMainFrame) { moduleLease=null; studioLease=null }
+                if (request.isForMainFrame) { moduleLease=null; studioLease=null; studioLead=null }
                 if (trusted(request.url) && request.method == "GET") {
                     val app=applicationContext
                     if (ModuleRuntime.enabled(app)) {
@@ -391,7 +392,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     val studioKey=if(request.isForMainFrame && request.url.path==QuotationRuntime.PATH)QuotationRuntime.key(app) else null
-                    QuotationRuntime.serve(applicationContext,request.url,request.isForMainFrame)?.let {
+                    QuotationRuntime.serve(applicationContext,request.url,request.isForMainFrame) { studioLead=it }?.let {
                         if(request.isForMainFrame)studioLease=studioKey
                         return it
                     }
@@ -1184,7 +1185,8 @@ class MainActivity : ComponentActivity() {
                 val page=Uri.parse(web.url.orEmpty())
                 val current=if(studioLease!=null)QuotationRuntime.PATH else ModuleRuntime.module(page,true)
                 if((moduleLease!=null || studioLease!=null) && trusted(page) && dashboard(page) &&
-                    (denied==null || denied==current || denied=="finance" && current?.startsWith(BillingWorkspaces.PREFIX)==true || denied=="projects" && current?.startsWith(ProjectWorkspaces.PREFIX)==true ||
+                    (denied==null || denied==current ||
+                        studioLease!=null && studioLead?.let { denied=="leads" || denied==LeadWorkspaces.PREFIX+it.id }==true || denied=="finance" && current?.startsWith(BillingWorkspaces.PREFIX)==true || denied=="projects" && current?.startsWith(ProjectWorkspaces.PREFIX)==true ||
                         denied=="leads" && current?.startsWith(LeadWorkspaces.PREFIX)==true ||
                         denied=="quotations" && current?.startsWith(QuotationWorkspaces.PREFIX)==true ||
                         current!=null && OperationWorkspaces.forModule(current)?.entity==denied)){
@@ -1214,7 +1216,13 @@ class MainActivity : ComponentActivity() {
                     if(!LeadWorkspaces.member(app,lease,owner,it))return@runCatching false
                 }
                 val data=when {
-                    studio -> LocalWork.read(app,lease)
+                    studio -> LocalWork.read(app,lease).also { saved ->
+                        studioLead?.let { mounted ->
+                            val latest=LeadQuotation.attach(app,lease,owner,saved.getJSONObject("options"),mounted.id)
+                            if(latest==null || latest.version!=mounted.version || latest.expires<mounted.expires)
+                                return@runCatching false
+                        }
+                    }
                     BillingWorkspaces.id(name)!=null -> {
                         val document=ModuleRuntime.read(app,page,lease)?:return@runCatching false
                         resumedVersion=document.getString("version")

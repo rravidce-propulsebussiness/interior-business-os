@@ -33,6 +33,31 @@ describe('scoped lead detail and indexed activity transfer', () => {
     mock.context.mockResolvedValue({ userId: 'user', organizationId: 'org' });
     mock.detail.mockResolvedValue(result());
   });
+  it('limits saved quotation defaults to authorized classified services and uses shared floor parsing', async () => {
+    for (const [quote, category, expected] of [
+      [true, 'construction', { industryKey: 'construction', floorCount: 2 }],
+      [true, 'interior', { industryKey: 'interior', floorCount: null }],
+      [false, 'construction', undefined],
+      [true, 'combined', undefined],
+      [true, null, undefined],
+    ] as const) {
+      const source = result();
+      mock.detail.mockResolvedValue({
+        ...source,
+        props: {
+          ...source.props,
+          lead: { ...source.props.lead, requirements: { floors: 'G+1' } },
+          permissions: { view: true, quote },
+          category,
+          serviceOptions: ['construction', 'interior'],
+        },
+      });
+      const value = await loadLeadWorkspace('user', 'org', id);
+      const data = value?.details[0]?.data;
+      if (expected) expect(data).toHaveProperty('quoteDefaults', expected);
+      else expect(data).not.toHaveProperty('quoteDefaults');
+    }
+  });
   it('separates activities from the single detail so pagination need not decode the entire history', async () => {
     const source = result();
     mock.detail.mockResolvedValue(source);

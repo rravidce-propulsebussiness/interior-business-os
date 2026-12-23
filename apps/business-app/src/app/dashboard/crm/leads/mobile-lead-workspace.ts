@@ -1,4 +1,5 @@
 import 'server-only';
+import { quoteFloorsFromLead } from '../../quotations/lead-floor-count';
 import { activeOrganization } from '@business-os/auth/server';
 import { loadLeadDetail } from './lead-detail-data';
 
@@ -25,9 +26,24 @@ export async function loadLeadWorkspace(
   )
     return null;
   const { history, ...data } = result.props;
+  const industry = data.category;
+  const quoteDefaults =
+    data.permissions.quote &&
+    (industry === 'construction' || industry === 'interior') &&
+    data.serviceOptions.includes(industry)
+      ? {
+          industryKey: industry,
+          floorCount:
+            industry === 'construction'
+              ? quoteFloorsFromLead(data.lead.requirements)
+              : null,
+        }
+      : undefined;
   return {
     access: { leadId, organizationId, permissions: data.permissions },
-    details: [{ id: leadId, data }],
+    details: [
+      { id: leadId, data: quoteDefaults ? { ...data, quoteDefaults } : data },
+    ],
     activities: history,
   };
 }

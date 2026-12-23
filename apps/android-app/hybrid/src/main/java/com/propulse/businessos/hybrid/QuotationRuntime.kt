@@ -51,7 +51,7 @@ internal object QuotationRuntime {
             "Content-Security-Policy" to (if (workspace) "connect-src 'self'; media-src 'self' blob: data:; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src about:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" else "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         ), content)
 
-    fun serve(c: Context, uri: Uri, main: Boolean): WebResourceResponse? {
+    fun serve(c: Context, uri: Uri, main: Boolean, mounted:(LeadQuotation.Source?)->Unit={}): WebResourceResponse? {
         val path = uri.encodedPath
         if (!main && path == "/_device/studio.js") return response("application/javascript", c.assets.open("studio/studio.js"))
         if (!main && path == "/_device/studio.css") return response("text/css", c.assets.open("studio/studio.css"))
@@ -69,9 +69,16 @@ internal object QuotationRuntime {
             val menu=storageKey.removePrefix("editor:$owner:").removeSuffix(":quotation-options")
             val scratch=ContactDrafts.projection(c,owner,menu,LocalWork.editorSnapshot(c,storageKey.removeSuffix(":quotation-options")).value)
             require(storageKey == key(c))
-            val options = saved.getJSONObject("options").put("contactDraft",scratch.opt("contactDraft"))
+            val choices=saved.getJSONObject("options")
+            val requested=scratch.optJSONObject("contactDraft")?.optString("leadId")
+                ?:uri.getQueryParameter("lead")?.lowercase().orEmpty()
+            val source=LeadQuotation.attach(c,storageKey,owner,choices,requested)
+            require(storageKey==key(c))
+            val options = choices.put("contactDraft",scratch.opt("contactDraft"))
                 .put("contactToken",scratch.getString("contactToken")).put("contactBlocked",scratch.getBoolean("contactBlocked"))
-                .put("verified",issued).put("expires",issued+duration).toString().replace("<", "\\u003c")
+                .put("verified",maxOf(issued,source?.issued?:issued))
+                .put("expires",minOf(issued+duration,source?.expires?:Long.MAX_VALUE)).toString().replace("<", "\\u003c")
+            mounted(source)
             """<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <link rel="stylesheet" href="/_device/studio.css"></head><body>
             <div id="studio" data-editor-owner="$owner"></div>

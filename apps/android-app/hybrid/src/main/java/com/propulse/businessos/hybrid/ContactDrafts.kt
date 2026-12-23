@@ -56,7 +56,10 @@ internal object ContactDrafts {
     fun allowed(c:Context,owner:String,menu:String,draft:JSONObject,historical:Boolean=false):Boolean=runCatching {
         val base="editor:$owner:$menu:quotation-options"
         if(base!=QuotationRuntime.key(c) || owner!=ChatFiles.scope(c) || !EditorAccess.policy(c,owner,menu).contact())return false
-        val yes=allowed(draft,owner,System.currentTimeMillis(),LocalWork.read(c,base),
+        val saved=LocalWork.read(c,base)
+        val lead=draft.optString("leadId")
+        if(lead.isNotEmpty())LeadQuotation.attach(c,base,owner,saved.getJSONObject("options"),lead)
+        val yes=allowed(draft,owner,System.currentTimeMillis(),saved,
             {!historical && !ModuleRuntime.enabled(c) || LeadWorkspaces.member(c,base,owner,it)},
             {LocalWork.header(c,"$base:module:${LeadWorkspaces.PREFIX}$it")},historical)
         yes && base==QuotationRuntime.key(c) && owner==ChatFiles.scope(c)
