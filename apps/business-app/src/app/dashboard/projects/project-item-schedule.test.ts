@@ -6,7 +6,9 @@ import { stagePlanPreview } from './project-stage-schedule-preview';
 const read = (name: string) =>
   readFileSync(new URL(name, import.meta.url), 'utf8');
 const component = read('./project-item-schedule.tsx');
-const view = read('./project-workspace-view.tsx');
+const header = read('./project-workspace-view.tsx');
+const view = read('./project-milestone-timeline.tsx');
+const compact = (source: string) => source.replace(/\s+/g, '');
 const data = read('./project-v2-data.ts');
 const action = read('./[id]/site/stage-schedule-actions.ts');
 const migration = read(
@@ -17,8 +19,8 @@ describe('Fast planned-date shortcuts for every stage item', () => {
     expect(component).toContain('aria-label="Quick planned dates"');
     for (const label of ['Today', 'Tomorrow', 'Next 7 days'])
       expect(component).toContain(label);
-    expect(component).toContain('setStart(today);setFinish(today)');
-    expect(component).toContain('setFinish(offsetPlanDate(today,6))');
+    expect(compact(component)).toContain('setStart(today);setFinish(today)');
+    expect(compact(component)).toContain('setFinish(offsetPlanDate(today,6))');
     expect(view).toContain('planningMode={planningMode}');
     expect(component).not.toContain('complete this work automatically');
   });
@@ -34,31 +36,40 @@ describe('Fast planned-date shortcuts for every stage item', () => {
 });
 describe('Existing project stage item dates, no second execution system', () => {
   it('keeps one date editor on work/check, tests, materials and company QC across every stage', () => {
-    expect(view).toContain('const planFor=(stageId:string');
-    expect(view).toContain(
-      'stage.activities.map((work,i)=>renderWorkItem(work,i)',
-    );
+    expect(compact(view)).toContain('constplanFor=(stageId:string');
+    expect(view).toContain('stageItems.map(card)');
+    expect(view).toContain('activities={stageItems.map((item) =>');
+    expect(view).toContain('kind="work"');
     expect(view).toContain('schedule={planFor(stage.id,');
     expect(view).toContain('kind="material"');
-    expect(view).toContain('orderedFlow.length===0&&plannedMaterials.length>0');
+    expect(view).toContain('!!plannedMaterials.length');
+    expect(view).toContain('orderedFlow.length === 0');
     expect(view).toContain('pv2-legacy-material-planning');
     expect(view).toContain('Plan material delivery dates');
-    expect(view).toContain('kind="material" index={i} title={material}');
+    expect(compact(view)).toContain('kind="material"index={i}title={material}');
     expect(view).toContain('Procurement, delivery updates');
     expect(view).toContain('kind="qc"');
-    expect(view).toContain("step.kind==='test'?'test':'check'");
+    expect(view).toContain("step.kind === 'test'");
+    expect(view).toContain("planFor(stage.id, 'test', check.index)");
+    expect(view).toContain('kind="test"');
+    expect(view).toContain("planFor(stage.id, 'qc', index)");
+    expect(view).toContain("planFor(stage.id, 'material', i)");
+    expect(view).toContain("const kind = 'check'");
     expect(view).toContain('scheduleKind={kind}');
-    expect(read('./project-stage-checklist-item.tsx')).toContain(
+    expect(compact(read('./project-stage-checklist-item.tsx'))).toContain(
       'kind={scheduleKind??kind}',
     );
     expect(view).toContain('Upcoming planned work');
-    expect(view).toContain('canPlan={canPlan&&!complete}');
+    expect(compact(view)).toContain('canPlan={canPlan&&!complete}');
     expect(component).toContain('Planned start');
     expect(component).toContain('Planned finish');
   });
   it('saves planned date ranges without performing work completion, QC approval or finance commands', () => {
-    expect(action).toContain("rpc('project_stage_item_schedule_save'");
-    expect(action).toContain('if(finish<start)');
+    expect(compact(action)).toContain(
+      "constprocedure=lookup?'project_stage_item_schedule_receipt_read':submission?'project_stage_item_schedule_commit':'project_stage_item_schedule_save';",
+    );
+    expect(compact(action)).toContain('services.client.rpc(procedureasnever,');
+    expect(compact(action)).toContain('if(finish<start)');
     expect(action).toContain('requireAuthenticatedUser');
     for (const s of [
       'project_stage_checklist_command',
@@ -77,14 +88,16 @@ describe('Existing project stage item dates, no second execution system', () => 
     expect(migration).toContain('p_finish<p_start');
     expect(migration).not.toContain('exclude using gist');
     expect(migration).not.toContain('p_finish<=p_start');
-    expect(component).toContain('finish<start');
+    expect(compact(component)).toContain('finish<start');
     expect(view).not.toContain('pv2-planned-overview-grid');
   });
   it('reads dates for both owner and assigned staff from one source', () => {
     expect(data.match(/project_stage_item_schedule_read/g)?.length).toBe(2);
-    expect(data).toContain(
-      'itemPlans:parseStageItemPlans(scheduleResult.error?null:scheduleResult.data)',
-    );
+    expect(
+      compact(data).split(
+        'itemPlans:parseStageItemPlans(scheduleResult.error?null:scheduleResult.data,)',
+      ),
+    ).toHaveLength(3);
     expect(migration).toContain('project_stage_item_schedule_history');
     expect(migration).toContain('auth.uid() is null');
   });
@@ -104,10 +117,12 @@ describe('Automatic project work forecast and owner/engineer schedule boundaries
       'Stage item changed; refresh the project timeline',
     );
     expect(limits).not.toContain('p_start<v_today or p_finish>v_today+1');
-    expect(component).toContain("planningMode==='site'");
+    expect(compact(component)).toContain("planningMode==='site'");
     expect(component).not.toContain('max={maximum}');
-    expect(view).toContain('planningMode={planningMode} today={todayInIndia}');
-    expect(view).toContain('Today, tomorrow and delayed items appear');
+    expect(compact(view)).toContain('planningMode={planningMode}today={today}');
+    expect(view).toContain("role === 'engineer' ? 'site' : 'full'");
+    for (const list of ['todayItems', 'tomorrowItems', 'delayedItems'])
+      expect(view).toContain(list + '.length');
   });
   it('calculates actual physical work completion and detects late items without approving QC', () => {
     const stages = [
@@ -161,8 +176,8 @@ describe('Automatic project work forecast and owner/engineer schedule boundaries
       originalFinish: '2026-10-26',
     });
     expect(result.forecastFinish).toBe('2026-11-03');
-    expect(view).toContain('Recorded physical work');
-    expect(view).toContain('Indicative finish at current recorded pace');
+    expect(header).toContain('Recorded physical work');
+    expect(header).toContain('Indicative finish at current recorded pace');
   });
   it('shows ahead of plan for work completed before its planned finish', () => {
     const stages = [{ id: 'a', activities: ['Site marking', 'Excavation'] }];
@@ -296,10 +311,10 @@ describe('Visible schedules in every collapsed project stage', () => {
     });
   });
   it('shows planned range in existing stage summary, including future-stage overlap', () => {
-    expect(view).toContain(
-      'const stagePlan=stagePlanPreview(d.itemPlans,stage.id,todayInIndia)',
+    expect(compact(view)).toContain(
+      'conststagePlan=stagePlanPreview(d.itemPlans,stage.id,today)',
     );
-    expect(view).toContain("className={'pv2-stage-schedule-summary '");
+    expect(compact(view)).toContain("className={'pv2-stage-schedule-summary'");
     expect(view).toContain('Scheduled today');
     expect(view).toContain('Overlaps another stage');
     expect(view).toContain('Work dates not planned');

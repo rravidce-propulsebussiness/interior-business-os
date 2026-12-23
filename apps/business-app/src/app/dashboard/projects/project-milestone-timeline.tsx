@@ -12,6 +12,7 @@ import {
 import { WorkItemCard, type WorkItemView } from './project-work-item-card';
 import { StageChecklistItem } from './project-stage-checklist-item';
 import { StageOnsiteQcReview } from './project-onsite-qc-review';
+import { stagePlanPreview } from './project-stage-schedule-preview';
 import { ProjectItemSchedule } from './project-item-schedule';
 import { StageButton } from './project-flow-controls';
 import { RccSubstageGroups } from './project-rcc-substage-groups';
@@ -173,6 +174,7 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
       'site_supervisor',
       'supervisor',
     ].includes(site?.role ?? '');
+  const planningMode = role === 'engineer' ? 'site' : 'full';
   const today = dayKey(new Date());
   // eslint-disable-next-line react-hooks/purity -- This render-time timestamp is used to calculate a live project timeline.
   const tomorrow = dayKey(new Date(Date.now() + 86400000));
@@ -343,6 +345,8 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
       plan,
     ]),
   );
+  const planFor = (stageId: string, kind: string, index: number) =>
+    plansByKey.get(itemPlanKey(stageId, kind, index));
   const estimatedItemDate = (item: WorkItem) => {
     const window = estimated.get(item.stage.id);
     if (!window) return startDate;
@@ -481,7 +485,7 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
           canPlan={canPlan}
           baselineStart={baseline}
           baselineFinish={baseline}
-          planningMode={role === 'engineer' ? 'site' : 'full'}
+          planningMode={planningMode}
           today={today}
         />
       </div>
@@ -739,6 +743,15 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
       (record) => record.stage_id === stage.id,
     );
     const stagePhotos = photos;
+    const guidance = d.stageGuidance.find((row) => row.stageId === stage.id);
+    const plannedMaterials = guidance?.materials ?? [];
+    const orderedFlow = guidance?.flow ?? [];
+    const complete = isStageFinished(stageStatus);
+    const tests = new Set(
+      orderedFlow
+        .filter((step) => step.kind === 'test')
+        .map((step) => step.index),
+    );
 
     return (
       <div className="pmt-stage-body">
@@ -784,6 +797,35 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
             No work items are available for this sub-stage.
           </p>
         )}
+        {!!plannedMaterials.length && !DESIGN_STAGE_CODES.includes(code) && (
+          <section
+            className={
+              'pmt-subsection ' +
+              (orderedFlow.length === 0 ? 'pv2-legacy-material-planning' : '')
+            }
+          >
+            <h3>Plan material delivery dates</h3>
+            <p>
+              Procurement, delivery updates and payment approvals are separate.
+            </p>
+            {plannedMaterials.slice(0, 50).map((material, i) => (
+              <div key={i}>
+                <strong>{material}</strong>
+                <ProjectItemSchedule
+                  projectId={d.project.id}
+                  stageId={stage.id}
+                  kind="material"
+                  index={i}
+                  title={material}
+                  item={planFor(stage.id, 'material', i)}
+                  canPlan={canPlan && !complete}
+                  planningMode={planningMode}
+                  today={today}
+                />
+              </div>
+            ))}
+          </section>
+        )}
         {!!siteChecks.length && (
           <section className="pmt-subsection">
             <h3>
@@ -791,9 +833,7 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
               <small>Owner or site engineer · photo evidence required</small>
             </h3>
             {siteChecks.map((check) => {
-              const plan = plansByKey.get(
-                itemPlanKey(stage.id, 'check', check.index),
-              );
+              const kind = 'check';
               return (
                 <div className="pmt-check" key={check.index}>
                   {guideCard(
@@ -811,9 +851,9 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
                     photoId={check.photoId}
                     photos={stagePhotos}
                     canEdit={canWork}
-                    schedule={plan}
-                    canPlan={canPlan}
-                    scheduleKind="check"
+                    schedule={planFor(stage.id, kind, check.index)}
+                    canPlan={canPlan && !complete}
+                    scheduleKind={kind}
                     baselineStart={checkBaselineDate(
                       stage,
                       check.index,
@@ -824,9 +864,26 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
                       check.index,
                       siteChecks.length,
                     )}
-                    planningMode={role === 'engineer' ? 'site' : 'full'}
+                    planningMode={planningMode}
                     today={today}
                   />
+                  {(tests.has(check.index) ||
+                    planFor(stage.id, 'test', check.index)) && (
+                    <div>
+                      <strong>Test · {check.title}</strong>
+                      <ProjectItemSchedule
+                        projectId={d.project.id}
+                        stageId={stage.id}
+                        kind="test"
+                        index={check.index}
+                        title={check.title}
+                        item={planFor(stage.id, 'test', check.index)}
+                        canPlan={canPlan && !complete}
+                        planningMode={planningMode}
+                        today={today}
+                      />
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -835,9 +892,21 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
         {stage.inspectionTopics.length > 0 &&
           !DESIGN_STAGE_CODES.includes(code) && (
             <section className="pmt-subsection">
-              {stage.inspectionTopics.map((_, index) => (
+              {stage.inspectionTopics.map((title, index) => (
                 <div key={'qc-guide-' + index}>
                   {guideCard(guideFor(stage.id, 'qc', index))}
+                  <strong>QC · {title}</strong>
+                  <ProjectItemSchedule
+                    projectId={d.project.id}
+                    stageId={stage.id}
+                    kind="qc"
+                    index={index}
+                    title={title}
+                    item={planFor(stage.id, 'qc', index)}
+                    canPlan={canPlan && !complete}
+                    planningMode={planningMode}
+                    today={today}
+                  />
                 </div>
               ))}
               <StageOnsiteQcReview
@@ -898,6 +967,25 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
             />
           )}
       </div>
+    );
+  };
+  const scheduleSummary = (stage: Stage) => {
+    const stagePlan = stagePlanPreview(d.itemPlans, stage.id, today);
+    return (
+      <span
+        className={
+          'pv2-stage-schedule-summary ' + (stagePlan.count ? 'is-planned' : '')
+        }
+      >
+        <span aria-hidden="true">·</span>
+        <span>
+          {stagePlan.start && stagePlan.finish
+            ? displayDay(stagePlan.start) + ' – ' + displayDay(stagePlan.finish)
+            : 'Work dates not planned'}
+          {stagePlan.hasWorkToday && <b> · Scheduled today</b>}
+          {stagePlan.overlapsAnotherStage && <em> · Overlaps another stage</em>}
+        </span>
+      </span>
     );
   };
   const renderDesignStageCard = (cardIndex: number) => {
@@ -1042,6 +1130,7 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
                       · {checks.length} checks · {completed}/{stageItems.length}{' '}
                       complete
                     </small>
+                    {scheduleSummary(stage)}
                   </span>
                   <span className="pmt-dates">
                     {displayDay(range.start)} – {displayDay(range.finish)}
@@ -1080,10 +1169,6 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
     const stageStatus = stageStatusFor(stage);
     const displayStatus = stageDisplayStatusFor(stage);
     const baselineRange = estimated.get(stage.id) ?? range;
-    const savedRange = d.itemPlans.some(
-      (plan) =>
-        plan.stageId === stage.id && plan.plannedStart && plan.plannedFinish,
-    );
     const actualFinish = execution?.fieldFinishedAt;
     const completedDelta = actualFinish
       ? dayDistance(dayKey(new Date(actualFinish)), baselineRange.finish)
@@ -1124,17 +1209,12 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
               {milestoneFamily(stage)} · {stage.activities.length} works ·{' '}
               {checks.length} checks · {completed}/{stageItems.length} complete
             </small>
+            {scheduleSummary(stage)}
           </span>
           <span className="pmt-dates">
             {displayDay(baselineRange.start)} –{' '}
             {displayDay(baselineRange.finish)}
             <small>Auto baseline</small>
-            {savedRange && (
-              <small className="pmt-current-date">
-                Current plan: {displayDay(range.start)} –{' '}
-                {displayDay(range.finish)}
-              </small>
-            )}
             <small
               className={
                 'pmt-stage-variance ' +
@@ -1251,7 +1331,7 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
         </section>
       )}
 
-      <section className="pmt-days">
+      <section className="pmt-days" aria-label="Upcoming planned work">
         <article>
           <h2>
             Today <time>{displayDay(today)}</time>

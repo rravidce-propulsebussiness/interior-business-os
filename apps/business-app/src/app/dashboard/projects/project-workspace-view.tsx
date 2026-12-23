@@ -282,6 +282,12 @@ function ProjectHeader({
           <div className="pv2-bar">
             <span style={{ width: displayedProgress + '%' }} />
           </div>
+          {usesWork && realWork.forecastFinish && (
+            <small>
+              Indicative finish at current recorded pace ·{' '}
+              {shortDate(realWork.forecastFinish)}
+            </small>
+          )}
         </div>
       )}
       <div className="pv2-project-header-actions">

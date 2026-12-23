@@ -739,3 +739,11 @@ One missed native write reply retries the same local attachment part once, with 
 The hosted packaging path checks the signed runtime marker, including when no installed version was supplied. Only pre-migration versions through code 37 may omit the marker. Both Original and Stable use this check.
 
 Local verification passed 130 editor and payroll Vitest cases, 31 Node cases and two Python release tests with synthetic Android tool output. The 390-pixel packaged test at 40c7cc0 found an invisible payroll search field. The filter now reserves its own full-width input row. Verify the packaged interaction again before promotion.
+
+## Project planning visibility and regression coverage
+
+The packaged browser and Android emulator jobs passed at 9d03ff8, including the corrected payroll filter interaction. That emulator run uses isolated application data.
+
+The shared milestone cards now show saved date ranges, same-day work and overlapping stages. The project header shows an indicative physical-work finish when the existing forecast supplies one. Material delivery, test and QC dates use their own canonical item kinds. On phones they are display-only without a corresponding grant. The current mobile schedule context authorizes work and check items only. No new offline write permission, QC approval, procurement or payment action is implied.
+
+The regular Vitest list now includes the salary snapshot and project item schedule suites. The latter checks the current timeline component and RPC selection, retaining the date, access, overlap and physical progress cases. Local checks passed 323 tests across 24 suites plus 31 Android and release Node tests and two synthetic Python packaging tests. Physical upgrade, performance, call, offline authorization and signing gates remain open.

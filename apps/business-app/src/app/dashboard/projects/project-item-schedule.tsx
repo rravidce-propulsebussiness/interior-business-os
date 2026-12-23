@@ -237,7 +237,10 @@ function ItemScheduleEditor({
         ) : (
           <span>Dates not planned</span>
         )}
-        {(canPlan ||
+        {local && kind !== 'work' && kind !== 'check' && !selection && (
+          <small>Adjust these dates in the online workspace.</small>
+        )}
+        {((canPlan && (!local || kind === 'work' || kind === 'check')) ||
           (local && (selection !== null || activation !== null))) && (
           <button
             type="button"
