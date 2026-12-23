@@ -1871,8 +1871,12 @@ class MainActivity : ComponentActivity() {
     // credentials to another host. This downloader rejects every redirect.
     private fun download(source: WorkspaceDownload, destination: Uri) {
         val url=source.url
-        fun current()=source==WorkspaceDownload.capture(applicationContext,url)
         if (!trusted(Uri.parse(url)) || destination.scheme != "content") return
+        val app=applicationContext
+        val outputOwner=runCatching {
+            DownloadDestinations.shared.claim(destination.toString()){source.current(app)}
+        }.getOrNull()?:return
+        fun current()=outputOwner.current()
         val cookie = CookieManager.getInstance().getCookie(url)
         val userAgent = web.settings.userAgentString
         val uri=Uri.parse(url)
@@ -1884,7 +1888,7 @@ class MainActivity : ComponentActivity() {
                 if(mediaKey!=null && !SavedWebsite.connected(applicationContext)){
                     check(mediaKey==SavedMedia.key(applicationContext,uri))
                     val offline=checkNotNull(SavedMedia.offline(applicationContext,uri))
-                    checkNotNull(contentResolver.openOutputStream(destination,"w")).use { output->
+                    outputOwner.open {checkNotNull(contentResolver.openOutputStream(destination,"w"))}.use { output->
                         offline.data.use {
                             WorkspaceDownload.transfer(it,output,-1L,offline.mimeType=="application/pdf",false,::current)
                         }
@@ -1899,15 +1903,18 @@ class MainActivity : ComponentActivity() {
                 request.setRequestProperty("User-Agent", userAgent)
                 if (!cookie.isNullOrEmpty()) request.setRequestProperty("Cookie", cookie)
                 request.setRequestProperty("Accept-Encoding","identity")
+                check(current() && PhoneSync.enabled(app,source.owner))
                 check(request.responseCode==200 && current())
                 val mime = request.contentType.orEmpty().substringBefore(';').trim().lowercase()
                 check(mime!="text/html")
                 val pdf=mime=="application/pdf"
                 if(mediaKey!=null && uri.encodedPath.orEmpty().endsWith("/pdf"))check(pdf)
-                val saved=checkNotNull(contentResolver.openOutputStream(destination,"w")).use { output ->
+                val saved=outputOwner.open({PhoneSync.enabled(app,source.owner)}) {
+                    checkNotNull(contentResolver.openOutputStream(destination,"w"))
+                }.use { output ->
                     request.inputStream.use { input ->
                         WorkspaceDownload.transfer(input,output,request.contentLengthLong,pdf,pdf && mediaKey!=null) {
-                            PhoneSync.enabled(applicationContext) && current()
+                            PhoneSync.enabled(app,source.owner) && current()
                         }
                     }
                 }
@@ -1918,13 +1925,17 @@ class MainActivity : ComponentActivity() {
                 }
                 true
             } catch (_: Exception) {
-                runCatching { android.provider.DocumentsContract.deleteDocument(contentResolver, destination) }
+                runCatching { outputOwner.discard {
+                    android.provider.DocumentsContract.deleteDocument(contentResolver, destination)
+                } }
                 false
             } finally {
+                runCatching { outputOwner.release() }
                 connection?.disconnect()
             }
             runOnUiThread {
-                Toast.makeText(this, if (success) "File saved" else "Download failed. Sign in and retry.", Toast.LENGTH_LONG).show()
+                if(outputOwner.latest() && source.current(app) && !isDestroyed)
+                    Toast.makeText(this, if (success) "File saved" else "Download failed. Sign in and retry.", Toast.LENGTH_LONG).show()
             }
         }.start()
     }

@@ -29,8 +29,8 @@ const Msg = ({ m }: { m: Feedback }) =>
     </p>
   ) : null;
 
-/** Starts a stage (the database checks dependencies and hold points) or
- * submits finished field work for independent QC. */
+/** Sends an explicit stage command. The database checks the current role,
+ * execution status, dependencies and hold points before changing it. */
 export function StageButton({
   projectId,
   stageId,
@@ -39,7 +39,8 @@ export function StageButton({
 }: {
   projectId: string;
   stageId: string;
-  action: 'start' | 'submit_for_qc' | 'mark_complete';
+  action:
+    'start' | 'pause' | 'resume' | 'submit_for_qc' | 'reopen' | 'mark_complete';
   label: string;
 }) {
   const { pending, message, run } = useAction();

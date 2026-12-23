@@ -21,6 +21,7 @@ import {
 import { stagePlanPreview } from './project-stage-schedule-preview';
 import { ProjectItemSchedule } from './project-item-schedule';
 import { StageButton } from './project-flow-controls';
+import { ProjectStageRecoveryControls } from './project-stage-recovery-controls';
 import { RccSubstageGroups } from './project-rcc-substage-groups';
 import { ProjectMilestoneAutoScroll } from './project-milestone-stage-list';
 import { ProjectMilestoneStageCarousel } from './project-milestone-stage-carousel';
@@ -1043,6 +1044,11 @@ export function ProjectMilestoneTimeline({ d }: { d: WorkspaceData }) {
               label="Submit stage for QC"
             />
           )}
+        <ProjectStageRecoveryControls
+          data={d}
+          stage={stage}
+          execution={stageExecution(stage)}
+        />
       </div>
     );
   };

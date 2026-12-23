@@ -51,22 +51,33 @@ internal class BillingFiles(private val activity:ComponentActivity,private val s
         if(busy || pending!=null || ticket.page!=current())return
         busy=true
         scope.launch {
+            var cacheOwner:DownloadDestinations.Ticket?=null
+            var destinationOwner:DownloadDestinations.Ticket?=null
             try {
+                val cache=DownloadDestinations.shared.claim("billing-cache:${ticket.key}"){ticket.identity.current(app)}
+                cacheOwner=cache
+                val target=destination?.let { uri ->
+                    DownloadDestinations.shared.claim(uri.toString()){ticket.identity.current(app)}
+                }
+                destinationOwner=target
                 val body=withContext(Dispatchers.IO){
-                    val doc=authorized(ticket)
-                    val cached=runCatching { LocalWork.bytes(app,ticket.key)?.let { unpack(it,doc) } }.getOrNull()
+                    val doc=cache.perform {authorized(ticket)}
+                    val cached=cache.perform {
+                        runCatching { LocalWork.bytes(app,ticket.key)?.let { unpack(it,doc) } }.getOrNull()
+                    }
                     cached?:run {
                         require(destination==null && PhoneSync.enabled(app))
-                        val file=fetch(ticket,doc)
+                        val file=fetch(ticket,doc,cache)
                         authorized(ticket)
-                        require(ticket.identity.current(app) && PhoneSync.enabled(app,ticket.identity.owner))
-                        LocalWork.saveBytes(app,ticket.key,(file.mime+"\n").toByteArray()+file.bytes)
-                        LocalWork.forget(app,ticket.key+":partial")
-                        LocalWork.trimMedia(app)
+                        val enabled={PhoneSync.enabled(app,ticket.identity.owner)}
+                        cache.install(enabled,
+                            {LocalWork.saveBytes(app,ticket.key,(file.mime+"\n").toByteArray()+file.bytes)},
+                            {LocalWork.forget(app,ticket.key+":partial")})
+                        cache.perform(enabled){LocalWork.trimMedia(app)}
                         file
                     }
                 }
-                require(ticket.page==current())
+                require(ticket.page==current() && cache.current())
                 if(destination==null){
                     val ext=extensions.getValue(body.mime)
                     val intent=Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -79,25 +90,33 @@ internal class BillingFiles(private val activity:ComponentActivity,private val s
                 }else{
                     withContext(Dispatchers.IO){
                         authorized(ticket)
-                        requireNotNull(activity.contentResolver.openOutputStream(destination,"wt")).use { output ->
+                        val writer=requireNotNull(target)
+                        writer.open {requireNotNull(activity.contentResolver.openOutputStream(destination,"wt"))}.use { output ->
                             WorkspaceDownload.transfer(body.bytes.inputStream(),output,body.bytes.size.toLong(),body.mime=="application/pdf",false){
-                                ticket.identity==WorkspaceDownload.capture(app,ticket.identity.url)
+                                writer.current()
                             }
                         }
                     }
-                    Toast.makeText(activity,"File saved.",Toast.LENGTH_SHORT).show()
+                    if(target?.current()==true)Toast.makeText(activity,"File saved.",Toast.LENGTH_SHORT).show()
                 }
             }catch(_:Exception){
                 pending=null
-                if(!activity.isDestroyed)Toast.makeText(activity,"File unavailable. Check access, storage and Sync, then retry.",Toast.LENGTH_LONG).show()
-            }finally{busy=false}
+                if(!activity.isDestroyed && ticket.identity.current(app) &&
+                    (destinationOwner?.latest() ?: cacheOwner?.latest() ?: true))
+                    Toast.makeText(activity,"File unavailable. Check access, storage and Sync, then retry.",Toast.LENGTH_LONG).show()
+            }finally{
+                runCatching {destinationOwner?.release()}
+                runCatching {cacheOwner?.release()}
+                busy=false
+            }
         }
     }
-    private fun fetch(ticket:Ticket,doc:JSONObject):FileBody {
+    private fun fetch(ticket:Ticket,doc:JSONObject,ownership:DownloadDestinations.Ticket):FileBody {
         val address=ticket.identity.url+"/"+requireNotNull(suffix(doc))
         val cookies=CookieManager.getInstance()
         val session=requireNotNull(cookies.getCookie(address))
-        fun current()=PhoneSync.enabled(app,ticket.identity.owner) && ticket.identity.current(app) && cookies.getCookie(address)==session
+        fun current()=ownership.current() && PhoneSync.enabled(app,ticket.identity.owner) &&
+            ticket.identity.current(app) && cookies.getCookie(address)==session
         require(current())
         val connection=URL(address).openConnection() as HttpURLConnection
         try {
@@ -118,7 +137,7 @@ internal class BillingFiles(private val activity:ComponentActivity,private val s
             require(current())
             val status=connection.responseCode
             require(current())
-            if(status==416)LocalWork.forget(app,part)
+            if(status==416)ownership.perform(::current){LocalWork.forget(app,part)}
             require(status==200 || status==206)
             val mime=connection.contentType.orEmpty().substringBefore(';').trim().lowercase()
             require(accepts(doc,mime))
@@ -129,13 +148,13 @@ internal class BillingFiles(private val activity:ComponentActivity,private val s
                         connection.getHeaderFieldInt("X-Billing-Length",-1),connection.contentLengthLong,prefix,
                         ::current) { packed ->
                             if(current() && app.noBackupFilesDir.usableSpace>64L*1024*1024)runCatching {
-                                LocalWork.saveBytes(app,part,packed)
-                                LocalWork.trimMedia(app)
+                                ownership.perform(::current){LocalWork.saveBytes(app,part,packed)}
+                                ownership.perform(::current){LocalWork.trimMedia(app)}
                             }
                         }
                 }
             } catch(e:IllegalArgumentException) {
-                if(current())LocalWork.forget(app,part)
+                if(current())ownership.perform(::current){LocalWork.forget(app,part)}
                 throw e
             }
             if(mime=="application/pdf")require(WorkspaceDownload.pdfComplete(bytes))

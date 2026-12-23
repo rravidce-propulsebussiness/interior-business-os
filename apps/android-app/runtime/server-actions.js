@@ -82,6 +82,7 @@ export {
   unavailable as uploadProjectSiteMedia,
   unavailable as recordHomeownerDirectSupplierCashPayment,
   unavailable as saveProjectMaterials,
+  unavailable as requestMaterialFromMarketplace,
   unavailable as syncConstructionFromProjectAgreement,
   unavailable as linkConstructionStageRecord,
   unavailable as assignConstructionRole,

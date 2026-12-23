@@ -36,7 +36,10 @@ vi.mock('./project-stage-checklist-item', () => ({
     createElement('div', { 'data-check-index': index }, title),
 }));
 vi.mock('./project-item-schedule', () => ({ ProjectItemSchedule: () => null }));
-vi.mock('./project-flow-controls', () => ({ StageButton: () => null }));
+vi.mock('./project-flow-controls', () => ({
+  StageButton: ({ action, label }: { action: string; label: string }) =>
+    createElement('button', { 'data-stage-action': action }, label),
+}));
 vi.mock('./project-rcc-substage-groups', () => ({
   RccSubstageGroups: () => null,
 }));
@@ -160,6 +163,20 @@ const render = (data: WorkspaceData) =>
   renderToStaticMarkup(createElement(ProjectMilestoneTimeline, { d: data }));
 
 describe('Milestone execution rendering', () => {
+  it('mounts pause, resume and reopen controls using the saved execution status', () => {
+    for (const [status, action] of [
+      ['in_progress', 'pause'],
+      ['on_hold', 'resume'],
+      ['ready_for_qc', 'reopen'],
+    ] as const) {
+      const data = workspace();
+      data.stageExecution[0]!.status = status;
+      expect(render(data)).toContain('data-stage-action="' + action + '"');
+      data.site!.canManage = false;
+      data.site!.role = 'watchman';
+      expect(render(data)).not.toContain('data-stage-action="' + action + '"');
+    }
+  });
   it('does not attribute a stage-wide legacy material request to work item zero', () => {
     const data = workspace();
     data.site!.materials = [

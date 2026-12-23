@@ -23,6 +23,7 @@ import { ProjectFlow } from './project-flow-view';
 import { flowRole } from './project-flow';
 import { ProjectRemovalControl } from './project-removal-control';
 import { ProjectAgreementUpload } from './project-agreement-upload';
+import { ProjectMaterialMarketplaceEntry } from './project-material-marketplace-entry';
 import { displayProjectCode, displayReference } from './project-display';
 import { projectTimelineStages } from './project-visible-stages';
 import { ProjectScheduleDraftProvider } from './project-schedule-draft-context';
@@ -868,6 +869,7 @@ function Procurement({ d }: { d: WorkspaceData }) {
                 </div>
                 <Status value={stringValue(m.status)} />
                 <MaterialSupplierCashSettlement d={d} material={m} />
+                <ProjectMaterialMarketplaceEntry data={d} materialId={m.id} />
                 {['ordered', 'received'].includes(stringValue(m.status)) && (
                   <small>
                     {stringValue(m.status) === 'received'
