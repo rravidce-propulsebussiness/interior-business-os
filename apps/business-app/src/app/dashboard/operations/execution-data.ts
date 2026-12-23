@@ -5,6 +5,7 @@ import { operationsServices } from './service';
 import { sections } from './sections';
 import { creationDefinitions } from './operation-create';
 import { closureSnapshot } from './closure/closure-snapshot';
+import { loadHandoverSources } from './handover-data';
 type Row = Record<string, unknown>;
 type RowsResult = { rows: Row[]; total: number; page: number; page_size: 25 };
 type Resource = PromiseSettledResult<RowsResult | null> | undefined;
@@ -215,6 +216,7 @@ export async function loadExecution(user: string, org: string) {
         .closure(option.id)
         .then(closureSnapshot)
         .catch(() => null),
+      handovers: await loadHandoverSources(s, option.id).catch(() => null),
       selected: { ...detail.selected, site_address },
     };
   });
@@ -223,6 +225,19 @@ export async function loadExecution(user: string, org: string) {
     details,
     creationAccess: Object.fromEntries(
       details.map((detail) => [detail.id, detail.creation.actions]),
+    ),
+    handoverAccess: Object.fromEntries(
+      details.flatMap((detail) =>
+        (detail.handovers ?? []).map((item) => [
+          item.id,
+          {
+            projectId: item.projectId,
+            version: item.version,
+            actions: item.actions,
+            keys: item.keys,
+          },
+        ]),
+      ),
     ),
     empty: await executionData(s, ''),
   };

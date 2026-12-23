@@ -5,6 +5,11 @@ import { saveCommercial } from '../../../dashboard/commercial/actions';
 import { saveCatalog } from '../../../dashboard/catalog/actions';
 import { operationCommand } from '../../../dashboard/operations/actions';
 import { parseOperationCreation } from '../../../dashboard/operations/operation-create';
+import {
+  handoverMatches,
+  handoverSource,
+  parseHandoverCommand,
+} from '../../../dashboard/operations/handover-command';
 import { operationDefinitions } from '@business-os/core/operations-command';
 import { operationsServices } from '../../../dashboard/operations/service';
 import { reviewClientPaymentProof } from '../../../dashboard/finance/payment-proof-actions';
@@ -42,6 +47,53 @@ export async function deliverRecord(
   input: Record<string, unknown>,
   org: string,
 ) {
+  if (input.section === 'operation_handover') {
+    try {
+      const command = parseHandoverCommand(input);
+      const { action, input: fields } = command.values;
+      const s = await operationsServices(
+        operationDefinitions[action]!.permission,
+      );
+      if (s.context.organizationId !== org || !s.allowed('handover.view'))
+        return invalid;
+      const result = await s.operations.search('handover_records', {
+        id: fields.id,
+        project_id: command.projectId,
+      });
+      if (result.rows.length !== 1 || result.total !== 1) return invalid;
+      const retained = handoverSource(
+        result.rows[0],
+        org,
+        command.projectId,
+        {
+          save: s.allowed('handover.create'),
+          approve: s.allowed('handover.approve'),
+        },
+      );
+      if (!retained || !handoverMatches(command, retained)) return invalid;
+      // This existing transaction locks and verifies the expected version,
+      // current permissions, checklist and all final readiness gates.
+      const saved = await s.operations.command(command.values);
+      if (saved.id !== fields.id || saved.entity !== 'handover_records')
+        return invalid;
+      try {
+        revalidatePath('/dashboard', 'layout');
+      } catch {
+        // A cache failure cannot erase the accepted transaction.
+      }
+      return {
+        ok: true,
+        id: fields.id,
+        entity: saved.entity,
+        projectId: command.projectId,
+        action,
+        version: fields.version + 1,
+        message: action === 'handover_approve' ? 'Approved.' : 'Saved.',
+      };
+    } catch {
+      return invalid;
+    }
+  }
   if (input.section === 'operation_create') {
     try {
       const command = parseOperationCreation(input);
