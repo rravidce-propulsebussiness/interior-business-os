@@ -2,6 +2,20 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Workflow draft recovery — 23 December 2026
+
+At `deaa585c`, six workflows passed. [Foundation](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51400656895)
+stopped at three React lint errors in construction payment defaults.
+Following the access lifecycle fix in `e1baaa5d`, queued phone writes now
+recheck edit access inside the storage callback. A restore validates the
+complete revision set before applying any industry. A changed or missing
+known draft blocks editing and leaves stored rows untouched.
+
+Five workflow draft cases passed locally through Node's test runner with
+an assertion adapter, including access revocation and atomic recovery.
+Full Vitest, packaged Android, physical upgrades and production signing
+remain separate gates. This change does not publish company settings.
+
 ## Field/feed cumulative CI follow-up — 23 December 2026
 
 At `4caccb076b5bae0c1542aca5bd08749b509e0cb3`, six of seven required

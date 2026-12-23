@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PhoneRow } from '../phone-editor';
 import {
+  createWorkflowDraftSession,
   saveWorkflowPreparation,
   workflowDraftRevision,
 } from './workflow-draft';
@@ -107,5 +108,37 @@ describe('workflow phone draft compare-and-set', () => {
         id,
       ),
     ).toThrow('Multiple saved');
+  });
+});
+
+describe('workflow editor session', () => {
+  it('checks current access again when a queued write runs', async () => {
+    const session = createWorkflowDraftSession(true, undefined);
+    let writes = 0;
+    const pending = Promise.resolve().then(() => {
+      session.requireAccess();
+      writes += 1;
+    });
+    session.updateAccess(false, undefined);
+    await expect(pending).rejects.toThrow('editing access');
+    expect(writes).toBe(0);
+    session.updateAccess(true, undefined);
+    expect(() => session.requireAccess()).not.toThrow();
+  });
+
+  it('rejects stale or deleted revisions without partially restoring', () => {
+    const session = createWorkflowDraftSession(true, undefined);
+    session.retain('construction', 'r2');
+    const incoming = new Map([
+      ['interior', 'i1'],
+      ['construction', 'r1'],
+    ]);
+    expect(() => session.checkRestore(incoming)).toThrow('changed');
+    expect(session.revision('interior')).toBeUndefined();
+    expect(() => session.checkRestore(new Map())).toThrow('changed');
+    expect(session.revision('construction')).toBe('r2');
+    incoming.set('construction', 'r2');
+    session.checkRestore(incoming);
+    expect(session.revision('interior')).toBe('i1');
   });
 });

@@ -62,7 +62,15 @@ export function createWorkflowDraftSession(
       editable = allowed;
       sources = versions;
     },
-    mayEdit: () => editable,
+    requireAccess() {
+      if (!editable) throw Error('Current workflow editing access is needed.');
+    },
+    checkRestore(incoming: Map<string, string>) {
+      for (const [key, revision] of revisions)
+        if (incoming.get(key) !== revision)
+          throw Error('Saved workflow changed in another view.');
+      for (const [key, revision] of incoming) revisions.set(key, revision);
+    },
     source: (industry: string) => currentWorkflowSource(sources, industry),
     revision: (industry: string) => revisions.get(industry),
     retain: (industry: string, revision: string) => {

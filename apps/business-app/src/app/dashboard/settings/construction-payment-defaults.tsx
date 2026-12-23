@@ -404,8 +404,7 @@ export function ConstructionPaymentDefaults({
         );
       },
       persist: async (industry, rows) => {
-        if (!draftSession.mayEdit())
-          throw Error('Current workflow editing access is needed.');
+        draftSession.requireAccess();
         if (bundledPreparation && !hasPhone())
           throw Error('Phone storage is unavailable.');
         const form = new FormData();
@@ -421,6 +420,7 @@ export function ConstructionPaymentDefaults({
           if (bundledPreparation) {
             let saved: { revision: string; sourceVersion: string } | undefined;
             await access((list) => {
+              draftSession.requireAccess();
               saved = saveWorkflowPreparation(
                 list,
                 industry,
@@ -439,6 +439,7 @@ export function ConstructionPaymentDefaults({
             return { ok: true, rows, message: 'Saved on phone' };
           }
           await access((list) => {
+            draftSession.requireAccess();
             const item = list.find(
               (r) =>
                 r.kind === 'workflow' &&
@@ -495,7 +496,9 @@ export function ConstructionPaymentDefaults({
         await phoneRows()
           .then((list) => {
             if (!active) return;
-            const seen = new Set<string>();
+            const revisions = new Map<string, string>();
+            const restored = new Map<string, CompanyConstructionStage[]>();
+            const sources: Record<string, string> = {};
             for (const r of list)
               if (
                 r.kind === 'workflow' &&
@@ -513,33 +516,33 @@ export function ConstructionPaymentDefaults({
                   !stages.success
                 ) {
                   if (bundledPreparation)
-                    throw Error('A retained workflow could not be read safely.');
+                    throw Error(
+                      'A retained workflow could not be read safely.',
+                    );
                   continue;
                 }
-                if (stages.success) {
-                  const key = r.input.industry;
-                  if (bundledPreparation) {
-                    if (seen.has(key))
-                      throw Error('Multiple saved workflow drafts need review.');
-                    seen.add(key);
-                    const revision = workflowDraftRevision(r);
-                    const previous = draftSession.revision(key);
-                    if (previous !== undefined && previous !== revision)
-                      throw Error('Saved workflow changed in another view.');
-                    draftSession.retain(key, revision);
-                    setDraftSources((current) => ({
-                      ...current,
-                      [key]: retainedWorkflowSource(r.input.sourceVersion),
-                    }));
-                  }
-                  autosave.restore(key, stages.data);
-                  setKnownIndustries((current) =>
-                    current.some((item) => item.key === key)
-                      ? current
-                      : [...current, { key, name: key }],
-                  );
+                const key = r.input.industry;
+                if (bundledPreparation) {
+                  if (revisions.has(key))
+                    throw Error('Multiple saved workflow drafts need review.');
+                  revisions.set(key, workflowDraftRevision(r));
+                  sources[key] = retainedWorkflowSource(r.input.sourceVersion);
                 }
+                restored.set(key, stages.data);
               }
+            // Validate the complete read before exposing any saved industry.
+            if (bundledPreparation) {
+              draftSession.checkRestore(revisions);
+              setDraftSources(sources);
+            }
+            for (const [key, rows] of restored) {
+              autosave.restore(key, rows);
+              setKnownIndustries((current) =>
+                current.some((item) => item.key === key)
+                  ? current
+                  : [...current, { key, name: key }],
+              );
+            }
             if (bundledPreparation) setDraftsReady(true);
           })
           .catch(() => {
