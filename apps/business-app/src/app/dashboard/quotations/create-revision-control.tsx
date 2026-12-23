@@ -37,6 +37,10 @@ export function CreateRevisionControl({
             setMessage('');
             try {
               if (phoneQuotationId) {
+                if (!window.businessPhoneEdit) {
+                  setMessage('Open the connected workspace for this action.');
+                  return;
+                }
                 const request = queueOnPhone(
                   'clone_quote',
                   { quotationId: phoneQuotationId, version },

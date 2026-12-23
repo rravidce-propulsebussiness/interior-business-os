@@ -571,7 +571,8 @@ try {
       literal(outsideSource.target.materialId),
       "'place_outside_order'",
       "'Real outside supplier PO'",
-      'current_date',
+      // Keep the race independent of the database session's UTC date.
+      "(now() at time zone 'Asia/Kolkata')::date + 1",
       "'anytime'",
     ].join(',') +
     ')';
