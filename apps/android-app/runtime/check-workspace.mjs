@@ -32,10 +32,11 @@ const cutlistModule = await build({
   bundle: true,
   write: false,
 });
-const { DEFAULT_CUTLIST_OPTIONS } = await import(
-  'data:text/javascript;base64,' +
-    Buffer.from(cutlistModule.outputFiles[0].contents).toString('base64')
-);
+const { DEFAULT_CUTLIST_OPTIONS, CUTLIST_ITEMS, createCutlistPanel } =
+  await import(
+    'data:text/javascript;base64,' +
+      Buffer.from(cutlistModule.outputFiles[0].contents).toString('base64')
+  );
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH || undefined,
 });
@@ -523,6 +524,38 @@ const duplicateUrl = base + '/execution/boq/new?project=' + projectId;
 data[savedBoqUrl] = boq;
 data[duplicateUrl] = boq;
 const interior = data[base + '/execution/interior'];
+const boardsUrl = base + '/execution/cutlist/' + projectId + '/boards';
+const workshop = { ...DEFAULT_CUTLIST_OPTIONS, trimAllowance: 12, sawKerf: 4 };
+data[boardsUrl] = {
+  ...interior,
+  props: {
+    ...interior.props,
+    org: 'sample',
+    defaults: workshop,
+    canEdit: false,
+    projects: [
+      {
+        id: projectId,
+        version: 1,
+        document: {
+          projectName: 'Factory sample',
+          selectedProjectId: '',
+          customerName: '',
+          leadName: '',
+          projectCode: '',
+          contactPhone: '',
+          siteAddress: '',
+          buildOptions: workshop,
+          boardKey: '2440x1220',
+          allowRotation: true,
+          panels: [
+            createCutlistPanel(CUTLIST_ITEMS[0], 'Shelf', 'S1', 600, 320, 2, 1),
+          ],
+        },
+      },
+    ],
+  },
+};
 const handoffs = [
   ['/execution/cutlist?project=', customerId, 'Kitchen'],
   ['/execution/cutlist/new?source=', 'lead:' + customerId, 'Wardrobe'],
@@ -952,6 +985,52 @@ try {
             },
           };
         });
+        await page.evaluate((url) => {
+          window.print = () => {
+            window.boardPrintRequested = true;
+          };
+          const a = document.createElement('a');
+          a.href = url;
+          document.body.append(a);
+          a.click();
+          a.remove();
+        }, boardsUrl);
+        await page.waitForURL(boardsUrl);
+        await page.getByRole('button', { name: 'Print board layout' }).click();
+        await page.waitForFunction(() => window.boardPrintRequested);
+        await page.emulateMedia({ media: 'print' });
+        const boardSheet = page.locator(
+          '.interior-cutlist-print-boards:visible',
+        );
+        await boardSheet
+          .getByText(/12 mm trim allowance and 4 mm saw kerf/)
+          .waitFor();
+        await boardSheet
+          .getByText('Factory sample · 2440 × 1220 mm')
+          .first()
+          .waitFor();
+        assert.equal(
+          await boardSheet
+            .locator('.interior-cutlist-board-piece:visible')
+            .count(),
+          2,
+        );
+        assert.equal(
+          await boardSheet
+            .locator(
+              '.interior-cutlist-print-table:visible,.interior-cutlist-label-sheet:visible',
+            )
+            .count(),
+          0,
+        );
+        await page.emulateMedia({ media: 'screen' });
+        await page.evaluate(() => {
+          window.dispatchEvent(new Event('afterprint'));
+          delete window.print;
+        });
+        await boardSheet.waitFor({ state: 'hidden' });
+        await page.goBack();
+        await page.waitForURL(base + path);
         for (const [prefix, id, projectName] of handoffs) {
           const href = base + prefix + encodeURIComponent(id);
           await page.evaluate((url) => {

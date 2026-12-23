@@ -215,6 +215,7 @@ export function InteriorCutlistWorkspace({
   const [draftLoaded, setDraftLoaded] = useState(false);
   const [boardKey, setBoardKey] = useState('2440x1220');
   const [allowRotation, setAllowRotation] = useState(true);
+  const [boardPrintMode, setBoardPrintMode] = useState(false);
   const [labelPrintMode, setLabelPrintMode] = useState(false);
   const [cutlistPrintMode, setCutlistPrintMode] = useState(false);
   const [showBoardLayouts, setShowBoardLayouts] = useState(false);
@@ -621,6 +622,20 @@ export function InteriorCutlistWorkspace({
     URL.revokeObjectURL(url);
   };
 
+  const printBoards = () => {
+    const url = window.location.href;
+    const reset = () => setBoardPrintMode(false);
+    setBoardPrintMode(true);
+    window.setTimeout(() => {
+      if (window.location.href !== url) {
+        reset();
+        return;
+      }
+      window.addEventListener('afterprint', reset, { once: true });
+      window.print();
+    }, 180);
+  };
+
   const printCutlist = () => {
     const reset = () => setCutlistPrintMode(false);
     window.addEventListener('afterprint', reset, { once: true });
@@ -677,7 +692,7 @@ export function InteriorCutlistWorkspace({
       }}
       className={`erp-page interior-cutlist-page${projectId && !linkedCutlist ? ` interior-tool-page interior-tool-${tool}` : ''}${
         labelPrintMode ? ' interior-cutlist-print-labels' : ''
-      }${cutlistPrintMode ? ' interior-cutlist-print-cutlist' : ''}`}
+      }${cutlistPrintMode ? ' interior-cutlist-print-cutlist' : ''}${boardPrintMode ? ' interior-cutlist-print-boards' : ''}`}
     >
       <header className="interior-cutlist-hero">
         <div className="interior-cutlist-hero-copy">
@@ -1767,6 +1782,14 @@ export function InteriorCutlistWorkspace({
               </p>
             </div>
           </div>
+          <button
+            type="button"
+            className="erp-button interior-board-print-action"
+            onClick={printBoards}
+            disabled={!layout.length || boardPrintMode}
+          >
+            Print board layout
+          </button>
           <div className="interior-cutlist-optimizer-toolbar">
             <label className="boq-stage-field">
               <span>Board size</span>
@@ -1828,6 +1851,9 @@ export function InteriorCutlistWorkspace({
                 <div className="interior-cutlist-board-card" key={entry.board}>
                   <div className="interior-cutlist-board-head">
                     <strong>Board {entry.board}</strong>
+                    <span className="interior-board-print-title">
+                      {projectName} · {board.length} × {board.width} mm
+                    </span>
                     <span>{entry.wastePercent.toFixed(1)}% waste</span>
                   </div>
                   <div className="interior-cutlist-board-meta">
@@ -1874,8 +1900,9 @@ export function InteriorCutlistWorkspace({
             </div>
           )}
           <small className="interior-cutlist-optimizer-note">
-            Layout includes a 10 mm trim allowance and 3 mm saw kerf. Confirm
-            the final nesting with the workshop saw/CNC operator before cutting.
+            Layout includes a {buildOptions.trimAllowance} mm trim allowance and{' '}
+            {buildOptions.sawKerf} mm saw kerf. Confirm the final nesting with
+            the workshop saw/CNC operator before cutting.
           </small>
         </section>
       )}
