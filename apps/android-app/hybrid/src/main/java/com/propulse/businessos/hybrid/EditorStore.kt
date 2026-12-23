@@ -26,6 +26,7 @@ internal object EditorStore {
             val key="editor:$scope:$menu"
             val generation=EditorRecovery.generation(key)
             if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("localCutlistDraft") || request.has("projectStageLifecycleDraft") || request.has("projectStageLifecycleCancellation") ||
+                request.has("projectMarketplaceRequestDraft") || request.has("projectMarketplaceRequestCancellation") ||
                 request.has("projectGateCommand") || request.optJSONObject("projectGateDraft")?.optString("action") in setOf("save","submit","startAnother","writeNext") ||
                 request.has("projectScheduleCommand") || request.optJSONObject("projectScheduleDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.has("operationCommand") || request.optJSONObject("operationDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
@@ -39,11 +40,16 @@ internal object EditorStore {
             result.put("generation",generation).put("localCutlistDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("projectStageLifecycleDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("projectStageLifecycleCancellations",if(ModuleRuntime.enabled(c))1 else 0)
-            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("localCutlistDraft") || request.has("quotationDraft") || request.has("operationDraft") || request.has("projectScheduleDraft") || request.has("projectGateDraft") || request.has("projectStageLifecycleDraft") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
+                .put("projectMarketplaceRequestDrafts",if(ModuleRuntime.enabled(c))1 else 0)
+                .put("projectMarketplaceRequestCancellations",if(ModuleRuntime.enabled(c))1 else 0)
+            if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("localCutlistDraft") || request.has("quotationDraft") || request.has("operationDraft") || request.has("projectScheduleDraft") || request.has("projectGateDraft") || request.has("projectStageLifecycleDraft") ||
+                request.optJSONObject("projectMarketplaceRequestDraft")?.optString("action") in setOf("save","submit","start","startFresh") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
                 EditorLineage.capture(c,scope,setOf(menu))
             val snapshot=LocalWork.editorSnapshot(c,key)
             val stored=snapshot.value
             result.put("projectStageLifecycleCancellationAvailable",ProjectStageLifecycleCancellation.available(stored))
+                .put("projectMarketplaceRequestCancellationAvailable",ProjectMarketplaceRequestCancellation.available(stored))
+                .put("projectMarketplaceRequestSavedAvailable",ProjectMarketplaceRequestDrafts.available(stored))
             val prior=stored.optJSONArray("rows")?:JSONArray()
             val version=stored.optLong("version",0)
             fun rowAllowed(row:JSONObject,p:EditorAccess.Policy)=p.allows(row) && CutlistLocalDrafts.readable(row,prior) &&
@@ -64,6 +70,14 @@ internal object EditorStore {
                         command.getString("remote"),command.getLong("version"),creation)
                 }) {"The saved project changed before this draft could be opened. Its original copy is retained."}
                 result.put("version",version+1).put("localCutlistDraft",plan.reply)
+            }else if(request.has("projectMarketplaceRequestCancellation")) {
+                val reply=ProjectMarketplaceRequestCancellation.handle(c,scope,menu,page,request.getJSONObject("projectMarketplaceRequestCancellation"))
+                result.put("projectMarketplaceRequestCancellation",reply)
+                if(reply.optString("status")=="cancelled")result.put("projectMarketplaceRequestCancellationAvailable",true)
+            }else if(request.has("projectMarketplaceRequestDraft")) {
+                result.put("projectMarketplaceRequestDraft",ProjectMarketplaceRequestDrafts.handle(c,scope,menu,page,request.getJSONObject("projectMarketplaceRequestDraft")))
+                if(request.getJSONObject("projectMarketplaceRequestDraft").optString("action") in setOf("save","submit","start","startFresh"))
+                    result.put("projectMarketplaceRequestSavedAvailable",true)
             }else if(request.has("projectStageLifecycleCancellation")) {
                 val reply=ProjectStageLifecycleCancellation.handle(c,scope,menu,page,request.getJSONObject("projectStageLifecycleCancellation"))
                 result.put("projectStageLifecycleCancellation",reply)

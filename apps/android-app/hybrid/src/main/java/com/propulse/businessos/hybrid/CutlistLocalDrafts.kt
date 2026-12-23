@@ -121,7 +121,7 @@ internal object CutlistLocalDrafts {
             val before=requireNotNull(old[id]) {"The original project creation is missing. Keep this draft for review."}
             proposed[id]?.let {transition(before,it,confirmed)}
         }
-        val result=ProjectStageLifecycleCommands.merge(prior,incoming,allows,bundled)
+        val result=ProjectMarketplaceRequestCommands.merge(prior,incoming,allows,bundled)
         val present=list(result).map {it.getString("key")}.toSet()
         for(id in retained)if(id !in present)old[id]?.let {result.put(it)}
         require(result.length()<=250)

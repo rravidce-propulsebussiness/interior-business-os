@@ -96,6 +96,12 @@ internal object ModuleRecords {
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","lifecycleSources") -> runCatching {
                                         ProjectStageLifecycleSources.metadata(it)
                                     }.isSuccess
+                                    ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","marketplaceRequestSources") -> runCatching {
+                                        ProjectMarketplaceRequestSources.metadata(it)
+                                    }.isSuccess
+                                    ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","marketplaceRequestOffers") -> runCatching {
+                                        ProjectMarketplaceRequestSources.offer(it)
+                                    }.isSuccess
                                     else -> true
                                 }
                             }

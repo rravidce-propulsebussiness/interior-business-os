@@ -70,10 +70,16 @@ function canonical(value: unknown): unknown {
 }
 
 /** Missing or changed non-planning authority uses the existing access lock. */
+type IndependentAccess =
+  | 'gateAccess'
+  | 'scheduleAccess'
+  | 'lifecycleAccess'
+  | 'marketplaceRequestAccess';
+
 function sameProjectAuthority(
   current: unknown,
   next: unknown,
-  independent: readonly ('gateAccess' | 'scheduleAccess' | 'lifecycleAccess')[],
+  independent: readonly IndependentAccess[],
 ): boolean {
   const before = authoritySchema.safeParse(current);
   const after = authoritySchema.safeParse(next);
@@ -89,7 +95,7 @@ function sameProjectAuthority(
 function sameIndependentAccess(
   current: unknown,
   next: unknown,
-  field: 'gateAccess' | 'scheduleAccess' | 'lifecycleAccess',
+  field: IndependentAccess,
 ) {
   const schema = z.object({
     props: z.object({ [field]: projectGateAccessSchema.nullable().optional() }),
@@ -109,7 +115,11 @@ export function sameProjectScheduleAuthority(
   current: unknown,
   next: unknown,
 ): boolean {
-  return sameProjectAuthority(current, next, ['gateAccess', 'lifecycleAccess']);
+  return sameProjectAuthority(current, next, [
+    'gateAccess',
+    'lifecycleAccess',
+    'marketplaceRequestAccess',
+  ]);
 }
 
 /** A gate-only review retains other forms only under unchanged schedule and
@@ -121,6 +131,7 @@ export function sameProjectGateAuthority(
   return sameProjectAuthority(current, next, [
     'scheduleAccess',
     'lifecycleAccess',
+    'marketplaceRequestAccess',
   ]);
 }
 
@@ -130,5 +141,22 @@ export function sameProjectStageLifecycleAuthority(
   current: unknown,
   next: unknown,
 ): boolean {
-  return sameProjectAuthority(current, next, ['gateAccess', 'scheduleAccess']);
+  return sameProjectAuthority(current, next, [
+    'gateAccess',
+    'scheduleAccess',
+    'marketplaceRequestAccess',
+  ]);
+}
+
+/** Supplier-source review preserves neighboring editors only under unchanged
+ * project authority and their complete independent grants. */
+export function sameProjectMarketplaceRequestAuthority(
+  current: unknown,
+  next: unknown,
+): boolean {
+  return sameProjectAuthority(current, next, [
+    'gateAccess',
+    'scheduleAccess',
+    'lifecycleAccess',
+  ]);
 }

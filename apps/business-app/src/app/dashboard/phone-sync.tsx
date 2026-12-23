@@ -25,6 +25,7 @@ import {
   canCheckProjectScheduleReceipt,
   isProjectGate,
   isProjectStageLifecycle,
+  isProjectMarketplaceRequest,
   canCheckProjectGateReceipt,
   type PhoneRow,
 } from './phone-editor';
@@ -32,6 +33,14 @@ import {
   ProjectStageCancellationControl,
   ProjectStageCancellationHistory,
 } from './projects/project-stage-lifecycle-cancellation-review';
+import {
+  ProjectMarketplaceCancellationControl,
+  ProjectMarketplaceCancellationHistory,
+} from './projects/project-marketplace-request-cancellation-review';
+import {
+  ProjectMarketplaceRetainedRow,
+  ProjectMarketplaceSavedRequests,
+} from './projects/project-marketplace-request-saved';
 
 export function PhoneSync({
   quotationPath = '/dashboard/quotations/new',
@@ -43,6 +52,12 @@ export function PhoneSync({
     stageCancellationHistoryAvailable,
     setStageCancellationHistoryAvailable,
   ] = useState(false);
+  const [
+    marketplaceCancellationAvailable,
+    setMarketplaceCancellationAvailable,
+  ] = useState(false);
+  const [marketplaceSavedAvailable, setMarketplaceSavedAvailable] =
+    useState(false);
   const [reviewEpoch, setReviewEpoch] = useState(0);
   useEffect(() => {
     if (!hasPhone()) return;
@@ -57,6 +72,14 @@ export function PhoneSync({
               store.projectStageLifecycleCancellations === 1 &&
                 store.projectStageLifecycleCancellationAvailable === true,
             );
+            setMarketplaceCancellationAvailable(
+              store.projectMarketplaceRequestCancellations === 1 &&
+                store.projectMarketplaceRequestCancellationAvailable === true,
+            );
+            setMarketplaceSavedAvailable(
+              store.projectMarketplaceRequestDrafts === 1 &&
+                store.projectMarketplaceRequestSavedAvailable === true,
+            );
             setReviewEpoch((before) => before + 1);
           }
         })
@@ -65,6 +88,8 @@ export function PhoneSync({
             setItems([]);
             setRecoveryAvailable(false);
             setStageCancellationHistoryAvailable(false);
+            setMarketplaceCancellationAvailable(false);
+            setMarketplaceSavedAvailable(false);
             setReviewEpoch((before) => before + 1);
           }
         });
@@ -166,7 +191,21 @@ export function PhoneSync({
       path === '/dashboard/settings' ||
       path === '/dashboard/projects' ||
       path.startsWith('/dashboard/projects/'));
-  if (!rows.length && !recoveryAvailable && !showStageCancellationHistory)
+  const marketplacePath =
+    path === '/dashboard' ||
+    path === '/dashboard/settings' ||
+    path === '/dashboard/projects' ||
+    path.startsWith('/dashboard/projects/');
+  const showMarketplaceCancellationHistory =
+    marketplaceCancellationAvailable && marketplacePath;
+  const showMarketplaceSaved = marketplaceSavedAvailable && marketplacePath;
+  if (
+    !rows.length &&
+    !recoveryAvailable &&
+    !showStageCancellationHistory &&
+    !showMarketplaceCancellationHistory &&
+    !showMarketplaceSaved
+  )
     return null;
   return (
     <aside
@@ -188,6 +227,16 @@ export function PhoneSync({
       {showStageCancellationHistory && (
         <ProjectStageCancellationHistory
           key={'stage-cancellations:' + path + ':' + reviewEpoch}
+        />
+      )}
+      {showMarketplaceSaved && (
+        <ProjectMarketplaceSavedRequests
+          key={'marketplace-saved:' + path + ':' + reviewEpoch}
+        />
+      )}
+      {showMarketplaceCancellationHistory && (
+        <ProjectMarketplaceCancellationHistory
+          key={'marketplace-cancellations:' + path + ':' + reviewEpoch}
         />
       )}
       {!!rows.length && (
@@ -257,6 +306,12 @@ export function PhoneSync({
               )}
               {isProjectStageLifecycle(row) && (
                 <ProjectStageCancellationControl row={row} />
+              )}
+              {isProjectMarketplaceRequest(row) && (
+                <>
+                  <ProjectMarketplaceRetainedRow row={row} />
+                  <ProjectMarketplaceCancellationControl row={row} />
+                </>
               )}
               {row.kind === 'cutlist' &&
                 row.state === 'draft' &&
@@ -834,6 +889,7 @@ function WorkReview({ row }: { row: PhoneRow }) {
         !isProjectSchedule(row) &&
         !isProjectGate(row) &&
         !isProjectStageLifecycle(row) &&
+        !isProjectMarketplaceRequest(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') && (
           <button
@@ -869,6 +925,7 @@ function WorkReview({ row }: { row: PhoneRow }) {
         !isProjectSchedule(row) &&
         !isProjectGate(row) &&
         !isProjectStageLifecycle(row) &&
+        !isProjectMarketplaceRequest(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') && (
           <button

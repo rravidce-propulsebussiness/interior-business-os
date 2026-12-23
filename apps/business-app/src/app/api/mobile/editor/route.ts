@@ -42,6 +42,8 @@ const envelope = z.object({
     'project-gate-receipt',
     'project-stage-lifecycle',
     'project-stage-lifecycle-receipt',
+    'project-marketplace-request',
+    'project-marketplace-request-receipt',
   ]),
   input: z.record(z.string(), z.unknown()),
   submissionId: z.uuid().optional(),
@@ -135,6 +137,21 @@ export async function POST(request: Request) {
         input,
         submissionId,
         kind === 'project-gate-receipt',
+      ),
+    );
+  }
+  if (
+    kind === 'project-marketplace-request' ||
+    kind === 'project-marketplace-request-receipt'
+  ) {
+    if (!submissionId || file || input.operation !== 'marketplace_request')
+      return reply({ ok: false }, 400);
+    const { deliverProjectMarketplace } = await import('./project-marketplace');
+    return reply(
+      await deliverProjectMarketplace(
+        input,
+        submissionId,
+        kind === 'project-marketplace-request-receipt',
       ),
     );
   }

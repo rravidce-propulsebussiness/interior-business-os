@@ -203,6 +203,12 @@ export type PhoneRow = {
     epoch: string;
     receiptVersion?: 1;
   };
+  projectMarketplaceRequest?: {
+    format: 1;
+    sourceId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
   recovery?: {
     handle: string;
     state: string;
@@ -235,6 +241,10 @@ type Store = {
   projectStageLifecycleDrafts?: number;
   projectStageLifecycleCancellations?: number;
   projectStageLifecycleCancellationAvailable?: boolean;
+  projectMarketplaceRequestDrafts?: number;
+  projectMarketplaceRequestCancellations?: number;
+  projectMarketplaceRequestCancellationAvailable?: boolean;
+  projectMarketplaceRequestSavedAvailable?: boolean;
   localCutlistDrafts?: number;
   localCutlistDraft?: {
     promoted?: boolean;
@@ -303,6 +313,8 @@ type Store = {
   };
   projectStageLifecycleDraft?: unknown;
   projectStageLifecycleCancellation?: unknown;
+  projectMarketplaceRequestDraft?: unknown;
+  projectMarketplaceRequestCancellation?: unknown;
   recoveryAvailable?: boolean;
   recovery?: {
     items?: RecoveryItem[];
@@ -362,6 +374,8 @@ type Exchange = (
     | { projectGateCommand: Input }
     | { projectStageLifecycleDraft: Input }
     | { projectStageLifecycleCancellation: Input }
+    | { projectMarketplaceRequestDraft: Input }
+    | { projectMarketplaceRequestCancellation: Input }
     | { localCutlistDraft: Input; version: number },
 ) => Promise<Store & { data?: string; written?: boolean }>;
 function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
@@ -500,6 +514,63 @@ export function openProjectStageLifecycleCancellationChannel(): {
       });
     },
   };
+}
+
+function openProjectMarketplaceRequestNativeChannel(
+  mode: 'draft' | 'cancellation',
+): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error('The account changed. Reopen the saved supplier request.');
+  };
+  return {
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        const capability =
+          mode === 'draft'
+            ? state.projectMarketplaceRequestDrafts
+            : state.projectMarketplaceRequestCancellations;
+        if (
+          capability !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to use retained supplier requests. Earlier selected offers remain saved.',
+          );
+        const reply = await send(
+          mode === 'draft'
+            ? { projectMarketplaceRequestDraft: pinned }
+            : { projectMarketplaceRequestCancellation: pinned },
+        );
+        current();
+        return mode === 'draft'
+          ? reply.projectMarketplaceRequestDraft
+          : reply.projectMarketplaceRequestCancellation;
+      });
+    },
+  };
+}
+
+/** Dedicated native storage only; these channels never dispatch supplier orders. */
+export function openProjectMarketplaceRequestChannel() {
+  return openProjectMarketplaceRequestNativeChannel('draft');
+}
+export function openProjectMarketplaceRequestCancellationChannel() {
+  return openProjectMarketplaceRequestNativeChannel('cancellation');
 }
 async function writeContact(
   send: Exchange,
@@ -2417,6 +2488,12 @@ export function isProjectStageLifecycle(row: PhoneRow): boolean {
     (row.kind === 'site' && row.input.operation === 'stage_execution')
   );
 }
+export function isProjectMarketplaceRequest(row: PhoneRow): boolean {
+  return (
+    row.projectMarketplaceRequest !== undefined ||
+    (row.kind === 'site' && row.input.operation === 'marketplace_request')
+  );
+}
 
 export async function removeReviewed(key: string) {
   if (running) throw Error('Wait for the current sync to finish.');
@@ -2434,6 +2511,10 @@ export async function removeReviewed(key: string) {
     if (rows.some((row) => row.key === key && isProjectStageLifecycle(row)))
       throw Error(
         'The stage command remains retained. Review its original copy and receipt in the project timeline.',
+      );
+    if (rows.some((row) => row.key === key && isProjectMarketplaceRequest(row)))
+      throw Error(
+        'The original supplier request remains saved. Use its native receipt or proven-unsent cancellation review.',
       );
     const retained = rows.find(
       (row) =>
@@ -2479,6 +2560,7 @@ export async function syncEditors() {
         (row) =>
           row.state === 'pending' &&
           !isProjectStageLifecycle(row) &&
+          !isProjectMarketplaceRequest(row) &&
           // The native dispatcher owns new cutlist creation. A renderer cannot
           // attest to its receipt or safely replay its non-idempotent request.
           !(
@@ -2774,6 +2856,8 @@ async function deliverAttachment(account: string, row: PhoneRow, file: File) {
 }
 
 export async function saveWork(row: PhoneRow, file?: File) {
+  if (isProjectMarketplaceRequest(row))
+    throw Error('Use the retained supplier request in the project.');
   if (isProjectStageLifecycle(row))
     throw Error('Use the retained stage command in its project timeline.');
   if (file) {
@@ -2826,6 +2910,10 @@ export async function submitDraft(key: string) {
   if (phoneOffline()) throw Error('Turn on Sync and connect to submit.');
   await access((rows) => {
     const retained = rows.find((row) => row.key === key);
+    if (retained && isProjectMarketplaceRequest(retained))
+      throw Error(
+        'Review the retained supplier request and its original offer in the project.',
+      );
     if (retained && isProjectStageLifecycle(retained))
       throw Error('Review the retained stage command in its project timeline.');
     if (retained?.kind === 'record' && retained.input.section === 'attendance')

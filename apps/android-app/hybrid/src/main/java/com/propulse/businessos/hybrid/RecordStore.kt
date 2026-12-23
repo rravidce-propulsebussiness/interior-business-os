@@ -115,6 +115,17 @@ internal object RecordStore {
                 require(lifecycleGroup==null || lifecycleGroup.getJSONArray("order").length()==lifecycle.length())
                 ProjectStageLifecycleSources.inventory(lifecycle)
             }.getOrNull()?.let {header.put("lifecycleMembers",it)}
+            for((field,member) in listOf("marketplaceRequestSources" to "marketplaceRequestMembers","marketplaceRequestOffers" to "marketplaceRequestOffers")) {
+                val path=listOf("options","props",field)
+                val indexed=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+                    val keys=it.getJSONArray("path");(0 until keys.length()).map(keys::getString)==path
+                }
+                val rows=if(indexed!=null)indexed.optJSONArray("directory") else data.optJSONObject("options")?.optJSONObject("props")?.optJSONArray(field)
+                if(rows!=null)runCatching {
+                    require(indexed==null || indexed.getJSONArray("order").length()==rows.length())
+                    if(field=="marketplaceRequestSources")ProjectMarketplaceRequestSources.inventory(rows) else ProjectMarketplaceRequestSources.offerInventory(rows)
+                }.getOrNull()?.let {header.put(member,it)}
+            }
         }
         if(LeadWorkspaces.id(header.optString("module"))!=null)
             header.put("leadAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))

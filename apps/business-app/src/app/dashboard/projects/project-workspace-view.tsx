@@ -28,6 +28,12 @@ import { displayProjectCode, displayReference } from './project-display';
 import { projectTimelineStages } from './project-visible-stages';
 import { ProjectScheduleDraftProvider } from './project-schedule-draft-context';
 import { ProjectStageLifecycleProvider } from './project-stage-lifecycle-context';
+import { ProjectMarketplaceRequestProvider } from './project-marketplace-request-context';
+import type {
+  ProjectMarketplaceRequestAccess,
+  ProjectMarketplaceRequestOffer,
+  ProjectMarketplaceRequestSource,
+} from './project-marketplace-request-types';
 import type {
   ProjectStageLifecycleAccess,
   ProjectStageLifecycleSource,
@@ -1235,6 +1241,10 @@ export function ProjectWorkspaceView({
   gateAccess,
   lifecycleAccess,
   lifecycleSources,
+  marketplaceRequestAccess,
+  marketplaceRequestSources,
+  marketplaceRequestOffers,
+  marketplaceRequestReason,
 }: {
   data: WorkspaceData;
   view: ProjectPageSlug;
@@ -1245,61 +1255,78 @@ export function ProjectWorkspaceView({
   gateAccess?: ProjectGateAccess | null | undefined;
   lifecycleAccess?: ProjectStageLifecycleAccess | undefined;
   lifecycleSources?: readonly ProjectStageLifecycleSource[] | undefined;
+  marketplaceRequestAccess?: ProjectMarketplaceRequestAccess | undefined;
+  marketplaceRequestSources?:
+    readonly ProjectMarketplaceRequestSource[] | undefined;
+  marketplaceRequestOffers?:
+    readonly ProjectMarketplaceRequestOffer[] | undefined;
+  marketplaceRequestReason?: string | null | undefined;
 }) {
   const Component = pages[view];
   return (
-    <ProjectStageLifecycleProvider
+    <ProjectMarketplaceRequestProvider
       projectId={data.project.id}
       organizationId={data.org}
-      access={lifecycleAccess}
-      sources={lifecycleSources}
+      access={marketplaceRequestAccess}
+      sources={marketplaceRequestSources}
+      offers={marketplaceRequestOffers}
+      reason={marketplaceRequestReason}
     >
-      <ProjectScheduleDraftProvider
+      <ProjectStageLifecycleProvider
         projectId={data.project.id}
         organizationId={data.org}
-        access={scheduleAccess}
-        sources={scheduleSources}
+        access={lifecycleAccess}
+        sources={lifecycleSources}
       >
-        <main className="pv2-page" id="main-content">
-          <nav className="pv2-crumb" aria-label="Breadcrumb">
-            <Link href="/dashboard/projects">Projects</Link>
-            <span>›</span>
-            <Link href={cur(data.project.id, 'overview')}>
-              {data.project.name}
-            </Link>
-            <span>›</span>
-            <strong>{projectPages.find((x) => x.slug === view)?.title}</strong>
-          </nav>
-          <ProjectHeader
-            data={data}
-            active={view}
-            clientAccess={clientAccess}
+        <ProjectScheduleDraftProvider
+          projectId={data.project.id}
+          organizationId={data.org}
+          access={scheduleAccess}
+          sources={scheduleSources}
+        >
+          <main className="pv2-page" id="main-content">
+            <nav className="pv2-crumb" aria-label="Breadcrumb">
+              <Link href="/dashboard/projects">Projects</Link>
+              <span>›</span>
+              <Link href={cur(data.project.id, 'overview')}>
+                {data.project.name}
+              </Link>
+              <span>›</span>
+              <strong>
+                {projectPages.find((x) => x.slug === view)?.title}
+              </strong>
+            </nav>
+            <ProjectHeader
+              data={data}
+              active={view}
+              clientAccess={clientAccess}
+            />
+            <section className="pv2-view">
+              {Component && <Component d={data} gateAccess={gateAccess} />}
+            </section>
+          </main>
+          <OwnerMobileNav
+            currentHref="/dashboard/projects"
+            navigation={navigation
+              .filter((item) =>
+                [
+                  'Dashboard',
+                  'Projects',
+                  'My Sites',
+                  'Finance',
+                  'Team',
+                  'Settings',
+                ].includes(item.label),
+              )
+              .filter(
+                (item) =>
+                  item.label !== 'My Sites' ||
+                  !navigation.some((x) => x.label === 'Projects'),
+              )
+              .slice(0, 5)}
           />
-          <section className="pv2-view">
-            {Component && <Component d={data} gateAccess={gateAccess} />}
-          </section>
-        </main>
-        <OwnerMobileNav
-          currentHref="/dashboard/projects"
-          navigation={navigation
-            .filter((item) =>
-              [
-                'Dashboard',
-                'Projects',
-                'My Sites',
-                'Finance',
-                'Team',
-                'Settings',
-              ].includes(item.label),
-            )
-            .filter(
-              (item) =>
-                item.label !== 'My Sites' ||
-                !navigation.some((x) => x.label === 'Projects'),
-            )
-            .slice(0, 5)}
-        />
-      </ProjectScheduleDraftProvider>
-    </ProjectStageLifecycleProvider>
+        </ProjectScheduleDraftProvider>
+      </ProjectStageLifecycleProvider>
+    </ProjectMarketplaceRequestProvider>
   );
 }

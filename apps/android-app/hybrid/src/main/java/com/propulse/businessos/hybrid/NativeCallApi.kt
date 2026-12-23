@@ -187,6 +187,13 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         return request(endpoint,ProjectStageLifecycleCommands.envelope(owner,input,submissionId,receiptOnly),
             if(receiptOnly)15000 else 90000,owner,currentGuard=::current)
     }
+    fun projectMarketplaceRequest(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,eligible:()->Boolean={true}):JSONObject {
+        val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)
+        fun current()=source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
+        require(current()) {"Workspace or Sync changed. The exact original supplier quote remains saved."}
+        return request(endpoint,ProjectMarketplaceRequestCommands.envelope(owner,input,submissionId,receiptOnly),
+            if(receiptOnly)15000 else 90000,owner,currentGuard=::current)
+    }
     fun module(owner:String,name:String,version:String,inventory:JSONObject?=null):JSONObject {
         val format=if(name=="quotations")"&format=quotation-directory-v1" else ""
         return request("$origin/api/mobile/modules?module=$name&version=$version$format",inventory,

@@ -13,12 +13,19 @@ import {
   sameProjectScheduleAuthority,
   sameProjectGateAuthority,
   sameProjectStageLifecycleAuthority,
+  sameProjectMarketplaceRequestAuthority,
 } from '@dash/projects/project-schedule-review';
 import {
   projectStageLifecycleIndex,
   selectProjectStageLifecycle,
   sameProjectStageLifecycleTarget,
 } from '@dash/projects/project-stage-lifecycle-model';
+import {
+  projectMarketplaceRequestIndex,
+  selectProjectMarketplaceRequest,
+  sameProjectMarketplaceRequestTarget,
+} from '@dash/projects/project-marketplace-request-model';
+import { projectMarketplaceRequestTargetSchema } from '@dash/projects/project-marketplace-request-schema';
 import { projectGateSelection } from '@dash/projects/project-gate-draft-model';
 import { ProjectClientAccessView } from '@dash/projects/project-client-access-view';
 import Link from 'next/link';
@@ -222,6 +229,10 @@ function Screen({
         gateAccess={p.gateAccess}
         lifecycleAccess={p.lifecycleAccess}
         lifecycleSources={p.lifecycleSources}
+        marketplaceRequestAccess={p.marketplaceRequestAccess}
+        marketplaceRequestSources={p.marketplaceRequestSources}
+        marketplaceRequestOffers={p.marketplaceRequestOffers}
+        marketplaceRequestReason={p.marketplaceRequestReason}
         clientAccess={<ProjectClientAccessView data={p.clientAccess} />}
       />
     );
@@ -972,6 +983,44 @@ if (bridge && initial.module !== 'whatsapp') {
       ? selected
       : null;
   }
+  function marketplaceRequestSelection(
+    entry,
+    projectId,
+    target,
+    retainedRead = false,
+  ) {
+    if (
+      !target ||
+      entry?.module !== 'project-workspaces:' + projectId ||
+      entry.props?.id !== projectId ||
+      entry.props?.data?.project?.id !== projectId
+    )
+      return null;
+    const index = projectMarketplaceRequestIndex({
+      projectId,
+      organizationId: entry.props.data.org,
+      access: entry.props.marketplaceRequestAccess,
+      sources: entry.props.marketplaceRequestSources,
+      offers: entry.props.marketplaceRequestOffers,
+      reason: entry.props.marketplaceRequestReason,
+    });
+    const selected = selectProjectMarketplaceRequest(
+      index,
+      projectId,
+      target.materialId,
+    );
+    if (selected)
+      return sameProjectMarketplaceRequestTarget(selected.target, target)
+        ? selected
+        : null;
+    // Accepted or removed demand is absent from requestable sources. An
+    // unchanged, explicitly reviewed project may still read its retained
+    // native copy; native flags remain the only authority for another write.
+    return retainedRead &&
+      projectMarketplaceRequestTargetSchema.safeParse(target).success
+      ? { target, retained: true }
+      : null;
+  }
   function navigate(
     url,
     pop,
@@ -1147,6 +1196,36 @@ if (bridge && initial.module !== 'whatsapp') {
       });
     },
   );
+  window.addEventListener(
+    'business-project-marketplace-request-review',
+    (event) => {
+      const request = event.detail;
+      const entry = pages.get(active);
+      if (
+        waiting ||
+        !guardActive() ||
+        !request ||
+        request.url !== active ||
+        location.href !== active ||
+        entry?.props?.data?.org !== request.organizationId ||
+        typeof request.complete !== 'function' ||
+        entry?.module !== 'project-workspaces:' + request.projectId ||
+        entry.props?.id !== request.projectId ||
+        entry.props?.data?.project?.id !== request.projectId ||
+        !projectMarketplaceRequestTargetSchema.safeParse(request.target).success
+      )
+        return;
+      event.preventDefault();
+      navigate(active, false, false, false, undefined, {
+        kind: 'project-marketplace-request',
+        projectId: request.projectId,
+        organizationId: request.organizationId,
+        target: { ...request.target },
+        moduleVersion: entry.version,
+        complete: request.complete,
+      });
+    },
+  );
   window.addEventListener('business-route', (event) => {
     const url = new URL(event.detail.url, location.href);
     const target = studioTarget(url, location.origin);
@@ -1192,9 +1271,12 @@ if (bridge && initial.module !== 'whatsapp') {
     const reviewed = waiting.review;
     const projectReview =
       reviewed &&
-      ['project-schedule', 'project-gate', 'project-stage-lifecycle'].includes(
-        reviewed.kind,
-      );
+      [
+        'project-schedule',
+        'project-gate',
+        'project-stage-lifecycle',
+        'project-marketplace-request',
+      ].includes(reviewed.kind);
     const reviewedProjectId = projectReview
       ? reviewed.kind === 'project-schedule'
         ? reviewed.target.projectId
@@ -1207,7 +1289,9 @@ if (bridge && initial.module !== 'whatsapp') {
         ? sameProjectGateAuthority(cached, options)
         : reviewed.kind === 'project-stage-lifecycle'
           ? sameProjectStageLifecycleAuthority(cached, options)
-          : sameProjectScheduleAuthority(cached, options))
+          : reviewed.kind === 'project-marketplace-request'
+            ? sameProjectMarketplaceRequestAuthority(cached, options)
+            : sameProjectScheduleAuthority(cached, options))
     )
       return waiting.fallback(true);
     if (
@@ -1259,15 +1343,24 @@ if (bridge && initial.module !== 'whatsapp') {
       const schedule = reviewed.kind === 'project-schedule';
       const gate = reviewed.kind === 'project-gate';
       const lifecycle = reviewed.kind === 'project-stage-lifecycle';
+      const marketplaceRequest =
+        reviewed.kind === 'project-marketplace-request';
       const selected = schedule
         ? scheduleSelection(next, reviewed.target)
         : gate
           ? gateSelection(next, reviewed.projectId)?.scope === reviewed.scope
           : lifecycle
             ? lifecycleSelection(next, reviewed.projectId, reviewed.target)
-            : true;
+            : marketplaceRequest
+              ? marketplaceRequestSelection(
+                  next,
+                  reviewed.projectId,
+                  reviewed.target,
+                  true,
+                )
+              : true;
       const projected =
-        schedule || gate || lifecycle
+        schedule || gate || lifecycle || marketplaceRequest
           ? {
               ...cached,
               version: next.version,
@@ -1282,10 +1375,21 @@ if (bridge && initial.module !== 'whatsapp') {
                         lifecycleAccess: next.props.lifecycleAccess,
                         lifecycleSources: next.props.lifecycleSources,
                       }
-                    : {
-                        scheduleAccess: next.props.scheduleAccess,
-                        scheduleSources: next.props.scheduleSources,
-                      }),
+                    : marketplaceRequest
+                      ? {
+                          marketplaceRequestAccess:
+                            next.props.marketplaceRequestAccess,
+                          marketplaceRequestSources:
+                            next.props.marketplaceRequestSources,
+                          marketplaceRequestOffers:
+                            next.props.marketplaceRequestOffers,
+                          marketplaceRequestReason:
+                            next.props.marketplaceRequestReason,
+                        }
+                      : {
+                          scheduleAccess: next.props.scheduleAccess,
+                          scheduleSources: next.props.scheduleSources,
+                        }),
               },
               // The rich body deliberately stays mounted, including removed items
               // with an unconfirmed tail. Normal navigation/resume must fetch it fully.
@@ -1295,7 +1399,8 @@ if (bridge && initial.module !== 'whatsapp') {
           : next;
       render(url, projected, {
         review: true,
-        remount: !schedule && !gate && !lifecycle && !changed,
+        remount:
+          !schedule && !gate && !lifecycle && !marketplaceRequest && !changed,
       });
       reviewed.complete(
         !changed && Boolean(selected),
@@ -1306,7 +1411,9 @@ if (bridge && initial.module !== 'whatsapp') {
               ? 'Current gate entry access could not be confirmed. Your saved values remain held.'
               : lifecycle
                 ? 'Current stage access could not be confirmed. Your saved command remains held.'
-                : 'Current planning access could not be confirmed. Your saved dates remain held.'
+                : marketplaceRequest
+                  ? 'Current supplier terms could not be confirmed. Your saved request remains held.'
+                  : 'Current planning access could not be confirmed. Your saved dates remain held.'
             : undefined,
       );
       return;

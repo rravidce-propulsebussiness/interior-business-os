@@ -96,6 +96,7 @@ internal object EditorAccess {
             if(kind !in kinds)return false
             val input=row.optJSONObject("input")?:return false
             if(ProjectStageLifecycleCommands.lifecycle(row) && !ProjectStageLifecycleCommands.marked(row))return false
+            if(ProjectMarketplaceRequestCommands.marketplace(row) && !ProjectMarketplaceRequestCommands.marked(row))return false
             if(CutlistLocalDrafts.marked(row))return bundled && CutlistLocalDrafts.valid(row) && cutlistCapability("cutlistCreate")
             return when(kind) {
                 "quote" -> contact()
@@ -132,7 +133,10 @@ internal object EditorAccess {
                 "site" -> if(bundled) {
                     val project=input.optString("projectId")
                     NativeCallUiPolicy.validConnection(project) && projectMember(project) &&
-                        if(ProjectStageLifecycleCommands.marked(row)) {
+                        if(ProjectMarketplaceRequestCommands.marked(row)) {
+                            ProjectMarketplaceRequestCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
+                                ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
+                        } else if(ProjectStageLifecycleCommands.marked(row)) {
                             ProjectStageLifecycleCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
                                 ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
                         } else if(ProjectGateCommands.marked(row)) {

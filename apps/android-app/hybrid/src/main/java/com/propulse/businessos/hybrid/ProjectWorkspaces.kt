@@ -35,6 +35,10 @@ internal object ProjectWorkspaces {
             .put("scheduleSources",props.optJSONArray("scheduleSources")?.let {JSONArray(it.toString())}?:JSONArray())
             .put("lifecycleAccess",access.optJSONObject("lifecycle")?.let {JSONObject(it.toString())}?:JSONObject.NULL)
             .put("lifecycleSources",props.optJSONArray("lifecycleSources")?.let {JSONArray(it.toString())}?:JSONArray())
+            .put("marketplaceRequestAccess",access.optJSONObject("marketplaceRequest")?.let {JSONObject(it.toString())}?:JSONObject.NULL)
+            .put("marketplaceRequestSources",props.optJSONArray("marketplaceRequestSources")?.let {JSONArray(it.toString())}?:JSONArray())
+            .put("marketplaceRequestOffers",props.optJSONArray("marketplaceRequestOffers")?.let {JSONArray(it.toString())}?:JSONArray())
+            .put("marketplaceRequestReason",props.opt("marketplaceRequestReason")?:JSONObject.NULL)
     }
 
     fun permits(header:JSONObject,uri:Uri,owner:String):Boolean {

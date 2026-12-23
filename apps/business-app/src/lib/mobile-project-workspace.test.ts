@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ProjectScheduleData from '../app/dashboard/projects/project-schedule-data';
 import type * as ProjectStageLifecycleData from '../app/dashboard/projects/project-stage-lifecycle-data';
+import type * as ProjectMarketplaceData from '../app/dashboard/projects/project-marketplace-request-data';
 const mock = vi.hoisted(() => ({
   context: vi.fn(),
   workspace: vi.fn(),
@@ -8,6 +9,7 @@ const mock = vi.hoisted(() => ({
   schedule: vi.fn(),
   gate: vi.fn(),
   lifecycle: vi.fn(),
+  marketplace: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@business-os/auth/server', () => ({
@@ -37,6 +39,13 @@ vi.mock(
     loadProjectStageLifecycleContext: mock.lifecycle,
   }),
 );
+vi.mock(
+  '../app/dashboard/projects/project-marketplace-request-data',
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof ProjectMarketplaceData>()),
+    loadProjectMarketplaceRequestContext: mock.marketplace,
+  }),
+);
 import { loadProjectWorkspace } from '../app/dashboard/projects/mobile-project-workspace';
 const id = '11111111-1111-4111-8111-111111111111';
 describe('authorized per-project background workspace', () => {
@@ -50,6 +59,7 @@ describe('authorized per-project background workspace', () => {
       stages: [],
       stageExecution: [],
       itemPlans: [],
+      marketplaceOffers: [],
     });
     mock.access.mockResolvedValue(null);
     mock.gate.mockResolvedValue({
@@ -62,6 +72,12 @@ describe('authorized per-project background workspace', () => {
     mock.lifecycle.mockResolvedValue({
       access: { schemaVersion: 1, complete: false, submit: false },
       sources: [],
+    });
+    mock.marketplace.mockResolvedValue({
+      access: { schemaVersion: 1, complete: false, submit: false },
+      sources: [],
+      offers: [],
+      reason: 'Current supplier terms are unavailable.',
     });
   });
   it('requests one read-only project and keeps its route grants separate from its records', async () => {
@@ -83,9 +99,19 @@ describe('authorized per-project background workspace', () => {
       schedule: { schemaVersion: 1, complete: true, submit: false },
       gate: { schemaVersion: 1, complete: true, submit: false },
       lifecycle: { schemaVersion: 1, complete: false, submit: false },
+      marketplaceRequest: { schemaVersion: 1, complete: false, submit: false },
     });
     expect(value?.scheduleSources).toEqual([]);
     expect(value?.lifecycleSources).toEqual([]);
+    expect(value?.marketplaceRequestSources).toEqual([]);
+    expect(value?.marketplaceRequestOffers).toEqual([]);
+    expect(value?.marketplaceRequestReason).toBe(
+      'Current supplier terms are unavailable.',
+    );
+    expect(mock.marketplace.mock.calls).toEqual([
+      ['org', id],
+      ['org', id],
+    ]);
     expect(mock.lifecycle.mock.calls).toEqual([
       ['org', id],
       ['org', id],
@@ -111,6 +137,7 @@ describe('authorized per-project background workspace', () => {
     expect(mock.schedule).not.toHaveBeenCalled();
     expect(mock.gate).not.toHaveBeenCalled();
     expect(mock.lifecycle).not.toHaveBeenCalled();
+    expect(mock.marketplace).not.toHaveBeenCalled();
   });
   it('rejects a mismatched authorized data result before loading sharing metadata', async () => {
     mock.workspace
@@ -348,6 +375,131 @@ describe('authorized per-project background workspace', () => {
       if (mode === 'title') data.stages[0]!.title = 'Changed quotation stage';
       await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
         'Current construction stage sources could not be confirmed',
+      );
+    },
+  );
+
+  it('fails before loading a rich project if supplier sources cannot be read', async () => {
+    mock.marketplace.mockRejectedValue(
+      new Error('Supplier sources unavailable'),
+    );
+    await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+      'Supplier sources unavailable',
+    );
+    expect(mock.workspace).not.toHaveBeenCalled();
+  });
+
+  function marketplaceFixture() {
+    const materialId = '33333333-3333-4333-8333-333333333333';
+    const source = {
+      materialId,
+      item: 'Cement',
+      quantity: '10.000',
+      unit: 'bags',
+      context: materialId + ':' + 'a'.repeat(32),
+      version: 2,
+    };
+    const offer = {
+      productId: '44444444-4444-4444-8444-444444444444',
+      name: 'Cement',
+      sku: 'C-1',
+      unit: 'bag',
+      price: '420.00',
+      minQuantity: '1.000',
+      currency: 'INR',
+      sellerId: '55555555-5555-4555-8555-555555555555',
+      sellerOrganizationId: '66666666-6666-4666-8666-666666666666',
+      sellerName: 'Fixture supplier',
+      context: materialId + ':' + 'b'.repeat(32),
+      version: 3,
+    };
+    const context = {
+      access: { schemaVersion: 1, complete: true, submit: true },
+      sources: [source],
+      offers: [offer],
+      reason: null,
+    };
+    const data = {
+      org: 'org',
+      project: { id, customerId: 'customer' },
+      permissions: { payments: false },
+      stages: [],
+      stageExecution: [],
+      itemPlans: [],
+      site: {
+        materials: [
+          {
+            id: materialId,
+            item: 'Cement',
+            quantity: 10,
+            unit: 'bags',
+            status: 'approved',
+            source: '',
+            vendor_reference: '',
+            marketplace_status: '',
+          },
+        ],
+      },
+      marketplaceOffers: [
+        {
+          id: offer.productId,
+          name: 'Cement',
+          sku: 'C-1',
+          unit: 'bag',
+          price: 420,
+          minQuantity: 1,
+          currency: 'INR',
+          seller: 'Fixture supplier',
+        },
+      ],
+    };
+    mock.workspace.mockResolvedValue(data);
+    mock.marketplace.mockResolvedValue(context);
+    return { source, offer, context, data };
+  }
+
+  it('transfers exact supplier terms outside the independently rendered project body', async () => {
+    const { source, offer } = marketplaceFixture();
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.marketplaceRequestSources).toEqual([source]);
+    expect(value?.marketplaceRequestOffers).toEqual([offer]);
+    expect(value?.marketplaceRequestReason).toBeNull();
+    expect(value?.access.marketplaceRequest.submit).toBe(true);
+    expect(value?.details[0]).not.toHaveProperty('marketplaceRequestSources');
+    expect(value?.details[0]).not.toHaveProperty('marketplaceRequestOffers');
+  });
+
+  it.each(['price', 'source', 'permission', 'seller'] as const)(
+    'holds a supplier transfer when %s changes during the rich project load',
+    async (change) => {
+      const { context } = marketplaceFixture();
+      const after = structuredClone(context);
+      if (change === 'price') after.offers[0]!.price = '421.00';
+      if (change === 'seller')
+        after.offers[0]!.context = after.offers[0]!.context.replace(/b/g, 'c');
+      if (change === 'source') after.sources[0]!.version++;
+      if (change === 'permission') after.access.submit = false;
+      mock.marketplace
+        .mockReset()
+        .mockResolvedValueOnce(context)
+        .mockResolvedValueOnce(after);
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'supplier sources, offers or permissions changed',
+      );
+    },
+  );
+
+  it.each(['quantity', 'price', 'order', 'missing'] as const)(
+    'rejects a stable supplier descriptor with a mismatched rich %s record',
+    async (change) => {
+      const { data } = marketplaceFixture();
+      if (change === 'quantity') data.site.materials[0]!.quantity++;
+      if (change === 'price') data.marketplaceOffers[0]!.price++;
+      if (change === 'order')
+        data.site.materials[0]!.marketplace_status = 'requested';
+      if (change === 'missing') data.site.materials = [];
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'material and supplier sources could not be confirmed',
       );
     },
   );

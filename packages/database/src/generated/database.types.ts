@@ -13689,6 +13689,30 @@ export interface Database {
         Args: { p_org: string; p_project: string };
         Returns: Json;
       };
+      project_marketplace_request_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_offer: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_marketplace_request_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_marketplace_request_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_offer: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       project_material_access_read: {
         Args: { p_org: string; p_project: string };
         Returns: Json;
