@@ -107,8 +107,12 @@ export async function saveCompanySettings(form: FormData): Promise<void> {
                 ? 'invalid'
                 : 'unavailable';
         else {
-          revalidatePath('/dashboard/settings');
           result = 'saved';
+          try {
+            revalidatePath('/dashboard/settings');
+          } catch {
+            /* A committed save remains accepted if the view is unavailable. */
+          }
         }
       }
     }

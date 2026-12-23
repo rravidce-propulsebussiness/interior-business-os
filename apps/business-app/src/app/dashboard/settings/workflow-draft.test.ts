@@ -142,3 +142,21 @@ describe('workflow editor session', () => {
     expect(session.revision('interior')).toBe('i1');
   });
 });
+
+// Retained Settings keeps each industry's original revision across access changes.
+it('updates current persistence authority without discarding original revision evidence', () => {
+  const session = createWorkflowDraftSession(true, {
+    construction: 'a'.repeat(64),
+  });
+  session.retain('construction', 'original revision');
+  session.retain('interior', 'separate revision');
+  expect(() => session.requireAccess()).not.toThrow();
+  session.updateAccess(false, undefined);
+  expect(() => session.requireAccess()).toThrow('editing access');
+  expect(session.revision('construction')).toBe('original revision');
+  session.updateAccess(true, { construction: 'b'.repeat(64) });
+  expect(() => session.requireAccess()).not.toThrow();
+  expect(session.revision('interior')).toBe('separate revision');
+  expect(session.source('construction')).toBe('b'.repeat(64));
+  expect(session.source('interior')).toBe('missing');
+});

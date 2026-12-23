@@ -2,7 +2,58 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
-## Procurement review — 23 December 2026
+## Retained Settings and material checkpoint — 23 December 2026
+
+This checkpoint incorporates remote head `5135f87f08151a2a7f813bb62a06fbe2e6b1780e`,
+including the newer offline-acknowledgment and workflow-recovery fixes below.
+At its earlier inspected parent `deaa585cf9db0b35f798044354778adbe5b5815d`,
+six of seven required PR workflows passed, including the packaged browser,
+isolated emulator, native build/lint and unsigned APK checks. Its
+[Foundation run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51400656895)
+stopped on three React hook lint errors in the legacy construction-payment
+settings editor. This checkpoint fixes those errors without suppressing the
+rules. These parent results do not validate the changed source below.
+
+- **Company Settings:** company details, branding, billing defaults, invoice
+  templates, construction workflow defaults and draft branding now use retained
+  raw preparation, versioned canonical writes and exact original receipts.
+  Native source metadata selects and verifies the full current settings body.
+  Original image bytes, interrupted upload preparation and lost acknowledgments
+  remain recoverable. Dedicated saved/history/cancellation controls prevent a
+  generic queue action from modifying an immutable Settings command. Earlier
+  workflow preparation remains readable without being silently resubmitted.
+- **Material commands:** approval/rejection, outside ordering, estimated
+  delivery, receipt of materials and order amounts share retained raw forms,
+  atomic canonical mutations, exact receipts, explicit source review and
+  never-dispatched cancellation. The hosted delivery path now uses the same
+  atomic writer, so a details failure cannot leave a separately committed
+  material status. Validation rejects invalid raw values before dispatch;
+  uncertain outcomes require receipt review and never imply safe replay.
+- **Original update discovery:** the updater follows bounded, validated GitHub
+  release pagination and chooses the highest eligible release only after the
+  complete bounded feed is read. Incomplete pages, inconsistent metadata or
+  unsafe pagination fail closed. Package, certificate, digest and version
+  checks remain in place.
+
+Local verification includes the full canonical migration assertions plus
+independent material and Settings receipt/concurrency suites in disposable
+PostgreSQL databases. The retained native integration harness executed 283
+functional tests; the updater harness executed 21 tests. The Settings browser
+scenario passed online and offline using the actual packaged React bundle and
+synthetic native transport. It covers unfinished raw text, original image
+resume, full storage, lost save/queue replies, receipt recovery, explicit
+restart and cancellation after a lost reply. Local Android SQLite scenarios
+were compiled but were not executed on an Android device.
+
+All changed source still requires its own cumulative CI, Android storage and
+physical-device release checks. Ordering delegation and direct supplier cash
+records are the next separate retained-command batch. The remaining action
+inventory, normalized domain storage, other module feeds and production-signer
+upgrade/performance gates remain open. PR #747 is already an ancestor; no
+notification changes need to be duplicated. Keep PR #748 draft and both
+production channels unchanged until the final gates pass.
+
+## Earlier generic procurement review — 23 December 2026
 
 The review screen binds submission to the displayed key, kind, label and
 input. The local transaction rejects duplicate keys and changed values before
@@ -168,9 +219,59 @@ Its repair preserves exact raw strings and array order while comparing object
 structure. Later packaging/signing steps were skipped. The repair and Field/feed
 batch require their own cumulative run.
 
+The Field/feed repair `4caccb076b5bae0c1542aca5bd08749b509e0cb3` passed
+six workflows, including [Hybrid](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51373863992)
+and [APK CI](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51373864053).
+Native build/tests/lint and configured unsigned packaging passed; production
+signing was skipped by the PR workflow. [Foundation](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51373863899)
+passed 4,688 tests in 379 files, then reported one supplier-delivery suite that
+could not load an unrelated server-only inspection service. Its harness now
+isolates that service, supplies the authenticated actor and asserts that supplier
+requests never invoke inspection verification. All 29 supplier cases pass.
+This repair and the material continuation require their own cumulative CI.
+
 The current reachable action gaps are tracked in
 [ANDROID-LOCAL-FIRST-BLOCKERS.md](ANDROID-LOCAL-FIRST-BLOCKERS.md). A retained
 directory or a truthful unsupported-action message does not complete an editor.
+
+### Retained material decisions and delivery
+
+The shared Procurement material cards now provide an exact retained command for
+approval, rejection, outside ordering, delivery estimates, confirming materials
+received and recording an order amount. Each form saves all seven raw fields,
+including unfinished dates, decimal text, whitespace and values belonging to an
+unselected action. Opening, restoring or changing the form does not create a
+canonical order, record received stock or settle cash.
+
+An explicit queue action binds the complete original material state, source
+generation/version and raw values to one submission UUID. Native admission and
+delivery require the independent material grant and exact current source; generic
+editor paths cannot rewrite, rearm, send or discard these marked commands.
+The server transaction invokes the existing material, delivery and amount writers,
+validates their resulting state and stores the exact original receipt atomically.
+Invalid optional detail or receipt failure rolls back the state transition. The
+legacy website delivery and approval controls use these same atomic boundaries.
+
+The delivery-date policy follows the server's India day and remains separate from
+immutable source identity. A day change keeps old text editable but holds an
+out-of-window delivery submission. Original receipt lookup remains valid for
+older command dates and never retries the write. Unrelated amount actions do not
+reinterpret a retained delivery date. Current-source changes require explicit
+review, followed by an acknowledged fresh draft or an archived unsent copy; saved
+commands remain available when the current material disappears.
+
+The packaged online/offline test exercises unfinished amount/date restoration,
+delayed A-to-B-to-A persistence, full storage, lost save and queue replies, policy
+changes, immutable original receipts after removal, and explicit current-source
+restart/archive. Root protocol, loader-coherence, review and dispatch tests pass
+190 cases. The native gate passes 30 new pure cases plus 183 existing regressions;
+new Android SQLite/storage cases require cumulative CI. The frozen revision passes
+full TypeScript, repository formatting, source lint and the complete packaged
+screen suite online and offline. Its 308 changed functional cases plus the 29
+supplier-harness cases pass. All 368 migration files match the isolated canonical
+and generated-type gate; the Material runner passes 38 checks, including eight
+actual competing-session scenarios. Exact-source cumulative CI remains required.
+Ordering delegation and supplier cash settlement remain distinct open workflows.
 
 ### Further workflow and recovery fixes
 

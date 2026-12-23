@@ -17,6 +17,7 @@ import {
   sameProjectMarketplaceRequestAuthority,
   sameProjectStageQcAuthority,
   sameProjectStageFieldAuthority,
+  sameProjectMaterialTransitionAuthority,
   sameProjectDailyReportAuthority,
 } from '@dash/projects/project-schedule-review';
 import {
@@ -42,6 +43,12 @@ import {
   sameProjectStageFieldTarget,
 } from '@dash/projects/project-stage-field-model';
 import { projectStageFieldTargetSchema } from '@dash/projects/project-stage-field-schema';
+import {
+  projectMaterialTransitionIndex,
+  selectProjectMaterialTransition,
+  sameProjectMaterialTransitionTarget,
+} from '@dash/projects/project-material-transition-model';
+import { projectMaterialTransitionTargetSchema } from '@dash/projects/project-material-transition-schema';
 import {
   projectDailyReportIndex,
   selectProjectDailyReport,
@@ -88,6 +95,22 @@ import {
 } from '@dash/settings/settings-detail';
 import { SettingsHome } from '@dash/settings/settings-home';
 import { ConstructionPaymentDefaults } from '@dash/settings/construction-payment-defaults';
+import { CompanySettingsLegacyWorkflows } from '@dash/settings/company-settings-legacy-workflows';
+import { CompanySettingsWorkspace } from '@dash/settings/company-settings-workspace';
+import {
+  companySettingsRoute,
+  companySettingsSectionTab,
+  sameCompanySettingsAuthority,
+} from '@dash/settings/company-settings-review';
+import {
+  companySettingsAccessSchema,
+  companySettingsTargetSchema,
+} from '@dash/settings/company-settings-schema';
+import {
+  companySettingsIndex,
+  selectCompanySettings,
+  sameCompanySettingsTarget,
+} from '@dash/settings/company-settings-model';
 import { SalaryView } from '@dash/finance/salary-view';
 import { ReceiptView } from '@dash/finance/receipt-view';
 import { filterFinanceRegister } from '@dash/finance/register';
@@ -256,6 +279,10 @@ function Screen({
         marketplaceRequestSources={p.marketplaceRequestSources}
         marketplaceRequestOffers={p.marketplaceRequestOffers}
         marketplaceRequestReason={p.marketplaceRequestReason}
+        materialTransitionAccess={p.materialTransitionAccess}
+        materialTransitionSources={p.materialTransitionSources}
+        materialTransitionPolicy={p.materialTransitionPolicy}
+        materialTransitionReason={p.materialTransitionReason}
         stageFieldAccess={p.stageFieldAccess}
         stageFieldSources={p.stageFieldSources}
         stageFieldPhotos={p.stageFieldPhotos}
@@ -580,28 +607,69 @@ function Screen({
       );
     }
     case 'settings': {
-      const tab = new URL(url).searchParams.get('tab');
+      const settingsUrl = new URL(url);
+      const tab = settingsUrl.searchParams.get('tab');
+      const grant = companySettingsAccessSchema.safeParse(
+        p.companySettingsAccess,
+      );
+      if (!companySettingsRoute(settingsUrl))
+        return (
+          <main id="main-content" className="us-shell">
+            <p role="status">
+              This Settings route is unavailable. Reopen Settings from the saved
+              workspace.
+            </p>
+          </main>
+        );
       if (tab) {
-        const allowed = p.sections.some((section) =>
+        const editorTab = [
+          'company',
+          'branding',
+          'invoice',
+          'payments',
+        ].includes(tab);
+        const retainedSection =
+          grant.success &&
+          grant.data.complete &&
+          grant.data.readSections.some(
+            (section) => companySettingsSectionTab(section) === tab,
+          );
+        const allowedCard = p.sections.some((section) =>
           section.cards.some(
             (card) =>
               card.href?.split('#')[0] === '/dashboard/settings?tab=' + tab,
           ),
         );
+        const legacyWorkflow =
+          tab === 'payments' &&
+          !grant.success &&
+          allowedCard &&
+          p.workflowSettings;
+        const allowed = editorTab
+          ? retainedSection || legacyWorkflow
+          : allowedCard;
         return (
           <main id="main-content" className="us-shell">
             <SettingsHeading tab={tab} />
-            {allowed && tab === 'payments' && p.workflowSettings ? (
-              <div className="wf-shell" id="company-payment-stages">
-                <ConstructionPaymentDefaults
-                  {...p.workflowSettings}
-                  bundledPreparation
-                />
-              </div>
-            ) : allowed &&
-              tab !== 'payments' &&
-              (tab !== 'preferences' || p.preferences) ? (
-              <SettingsDetail tab={tab} preferences={p.preferences} />
+            {allowed && (tab !== 'preferences' || p.preferences) ? (
+              retainedSection && editorTab ? (
+                <CompanySettingsWorkspace {...p} tab={tab} />
+              ) : legacyWorkflow ? (
+                <div className="wf-shell" id="company-payment-stages">
+                  <p>
+                    These saved workflow defaults are available for review. Sync
+                    Settings to prepare a new versioned change.
+                  </p>
+                  <ConstructionPaymentDefaults
+                    {...p.workflowSettings}
+                    canEdit={false}
+                    bundledPreparation
+                  />
+                  <CompanySettingsLegacyWorkflows />
+                </div>
+              ) : (
+                <SettingsDetail tab={tab} preferences={p.preferences} />
+              )
             ) : (
               <p role="status">
                 This setting is unavailable. Sync Settings to refresh your
@@ -618,6 +686,7 @@ function Screen({
             initialSearch={viewState?.search}
             remember={(search) => remember(url, { search })}
           />
+          <CompanySettingsWorkspace {...p} />
         </main>
       );
     }
@@ -872,13 +941,6 @@ function leadSchedule(url) {
     ['followups', 'visits'].includes(url.searchParams.get('activity'))
   );
 }
-function workflowSettingsRoute(url) {
-  return (
-    url.pathname === '/dashboard/settings' &&
-    url.search === '?tab=payments' &&
-    url.hash === '#company-payment-stages'
-  );
-}
 function cutlistDraft(url) {
   if (url.pathname !== '/dashboard/execution/cutlist/new' || url.search)
     return '';
@@ -1094,6 +1156,44 @@ if (bridge && initial.module !== 'whatsapp') {
       ? { target, retained: true }
       : null;
   }
+  function materialTransitionSelection(
+    entry,
+    projectId,
+    target,
+    retainedRead = false,
+  ) {
+    if (
+      !target ||
+      entry?.module !== 'project-workspaces:' + projectId ||
+      entry.props?.id !== projectId ||
+      entry.props?.data?.project?.id !== projectId
+    )
+      return null;
+    const index = projectMaterialTransitionIndex({
+      projectId,
+      organizationId: entry.props.data.org,
+      access: entry.props.materialTransitionAccess,
+      sources: entry.props.materialTransitionSources,
+      policy: entry.props.materialTransitionPolicy,
+      reason: entry.props.materialTransitionReason,
+    });
+    const selected = selectProjectMaterialTransition(
+      index,
+      projectId,
+      target.materialId,
+    );
+    if (selected)
+      return sameProjectMaterialTransitionTarget(selected.target, target)
+        ? selected
+        : null;
+    // Received or removed material can leave the current transition sources. An
+    // unchanged, explicitly reviewed project may still read its retained
+    // native copy; native flags remain the only authority for another write.
+    return retainedRead &&
+      projectMaterialTransitionTargetSchema.safeParse(target).success
+      ? { target, retained: true }
+      : null;
+  }
   function stageQcSelection(entry, projectId, target, retainedRead = false) {
     if (
       !target ||
@@ -1195,6 +1295,40 @@ if (bridge && initial.module !== 'whatsapp') {
       projectDailyReportTargetSchema.safeParse(target).success
       ? { target, retained: true }
       : null;
+  }
+  function companySettingsSelection(
+    entry,
+    organizationId,
+    target,
+    retainedRead = false,
+  ) {
+    if (
+      !companySettingsTargetSchema.safeParse(target).success ||
+      entry?.module !== 'settings' ||
+      entry.props?.organizationId !== organizationId
+    )
+      return null;
+    const index = companySettingsIndex({
+      organizationId,
+      access: entry.props.companySettingsAccess,
+      sources: entry.props.companySettingsSources,
+      sourceIndex: entry.props.companySettingsSourceIndex,
+      templates: entry.props.companySettingsTemplates,
+      reason: entry.props.companySettingsReason,
+    });
+    if (
+      !index.access?.complete ||
+      !index.access.readSections.includes(target.section)
+    )
+      return null;
+    const selected = selectCompanySettings(index, organizationId, target.key);
+    if (selected)
+      return sameCompanySettingsTarget(selected.target, target)
+        ? selected
+        : null;
+    // Only a current section read grant can expose an original from a removed
+    // source. This fallback supplies no editable source or submission capability.
+    return retainedRead ? { target, retained: true } : null;
   }
   function navigate(
     url,
@@ -1401,6 +1535,36 @@ if (bridge && initial.module !== 'whatsapp') {
       });
     },
   );
+  window.addEventListener(
+    'business-project-material-transition-review',
+    (event) => {
+      const request = event.detail;
+      const entry = pages.get(active);
+      if (
+        waiting ||
+        !guardActive() ||
+        !request ||
+        request.url !== active ||
+        location.href !== active ||
+        entry?.props?.data?.org !== request.organizationId ||
+        typeof request.complete !== 'function' ||
+        entry?.module !== 'project-workspaces:' + request.projectId ||
+        entry.props?.id !== request.projectId ||
+        entry.props?.data?.project?.id !== request.projectId ||
+        !projectMaterialTransitionTargetSchema.safeParse(request.target).success
+      )
+        return;
+      event.preventDefault();
+      navigate(active, false, false, false, undefined, {
+        kind: 'project-material-transition',
+        projectId: request.projectId,
+        organizationId: request.organizationId,
+        target: { ...request.target },
+        moduleVersion: entry.version,
+        complete: request.complete,
+      });
+    },
+  );
   window.addEventListener('business-project-stage-qc-review', (event) => {
     const request = event.detail;
     const entry = pages.get(active);
@@ -1482,6 +1646,35 @@ if (bridge && initial.module !== 'whatsapp') {
       complete: request.complete,
     });
   });
+  window.addEventListener('business-company-settings-review', (event) => {
+    const request = event.detail;
+    const entry = pages.get(active);
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      typeof request.complete !== 'function' ||
+      !companySettingsTargetSchema.safeParse(request.target).success ||
+      !companySettingsRoute(new URL(active), request.target.section) ||
+      !companySettingsSelection(
+        entry,
+        request.organizationId,
+        request.target,
+        true,
+      )
+    )
+      return;
+    event.preventDefault();
+    navigate(active, false, false, false, undefined, {
+      kind: 'company-settings',
+      organizationId: request.organizationId,
+      target: { ...request.target },
+      moduleVersion: entry.version,
+      complete: request.complete,
+    });
+  });
   window.addEventListener('business-route', (event) => {
     const url = new URL(event.detail.url, location.href);
     const target = studioTarget(url, location.origin);
@@ -1498,7 +1691,7 @@ if (bridge && initial.module !== 'whatsapp') {
         !cutlistDraft(url) &&
         !billDraft(url) &&
         !leadSchedule(url) &&
-        !workflowSettingsRoute(url)) ||
+        !companySettingsRoute(url)) ||
       !/^\/dashboard(?:\/|$)/.test(url.pathname) ||
       url.pathname.startsWith('/dashboard/whatsapp')
     )
@@ -1526,6 +1719,13 @@ if (bridge && initial.module !== 'whatsapp') {
       return waiting.fallback(true);
     const resumed = waiting.resume;
     const reviewed = waiting.review;
+    const settingsReview = reviewed?.kind === 'company-settings';
+    if (
+      settingsReview &&
+      !options.unchanged &&
+      !sameCompanySettingsAuthority(cached, options, reviewed.target)
+    )
+      return waiting.fallback(true);
     const projectReview =
       reviewed &&
       [
@@ -1535,6 +1735,7 @@ if (bridge && initial.module !== 'whatsapp') {
         'project-marketplace-request',
         'project-stage-qc',
         'project-stage-field',
+        'project-material-transition',
         'project-site-report',
       ].includes(reviewed.kind);
     const reviewedProjectId = projectReview
@@ -1551,27 +1752,32 @@ if (bridge && initial.module !== 'whatsapp') {
           ? sameProjectStageLifecycleAuthority(cached, options)
           : reviewed.kind === 'project-marketplace-request'
             ? sameProjectMarketplaceRequestAuthority(cached, options)
-            : reviewed.kind === 'project-stage-field'
-              ? sameProjectStageFieldAuthority(cached, options)
-              : reviewed.kind === 'project-stage-qc'
-                ? sameProjectStageQcAuthority(cached, options)
-                : reviewed.kind === 'project-site-report'
-                  ? sameProjectDailyReportAuthority(cached, options)
-                  : sameProjectScheduleAuthority(cached, options))
+            : reviewed.kind === 'project-material-transition'
+              ? sameProjectMaterialTransitionAuthority(cached, options)
+              : reviewed.kind === 'project-stage-field'
+                ? sameProjectStageFieldAuthority(cached, options)
+                : reviewed.kind === 'project-stage-qc'
+                  ? sameProjectStageQcAuthority(cached, options)
+                  : reviewed.kind === 'project-site-report'
+                    ? sameProjectDailyReportAuthority(cached, options)
+                    : sameProjectScheduleAuthority(cached, options))
     )
       return waiting.fallback(true);
     if (
       reviewed &&
       !options.unchanged &&
-      (projectReview
-        ? options.module !== 'project-workspaces:' + reviewedProjectId ||
-          options.props?.id !== reviewedProjectId ||
-          options.props?.data?.project?.id !== reviewedProjectId ||
-          options.props?.data?.org !== reviewed.organizationId
-        : options.module !==
-            'operation-workspaces:' + reviewed.action + ':' + reviewed.id ||
-          options.props?.action !== reviewed.action ||
-          options.props?.sourceId !== reviewed.id)
+      (settingsReview
+        ? options.module !== 'settings' ||
+          options.props?.organizationId !== reviewed.organizationId
+        : projectReview
+          ? options.module !== 'project-workspaces:' + reviewedProjectId ||
+            options.props?.id !== reviewedProjectId ||
+            options.props?.data?.project?.id !== reviewedProjectId ||
+            options.props?.data?.org !== reviewed.organizationId
+          : options.module !==
+              'operation-workspaces:' + reviewed.action + ':' + reviewed.id ||
+            options.props?.action !== reviewed.action ||
+            options.props?.sourceId !== reviewed.id)
     )
       return waiting.fallback(true);
     if (
@@ -1605,12 +1811,51 @@ if (bridge && initial.module !== 'whatsapp') {
         phoneCategoryState: options.leadCategoryState ?? undefined,
       };
     if (reviewed) {
+      if (settingsReview) {
+        const changed = next.version !== reviewed.moduleVersion;
+        const selected = companySettingsSelection(
+          next,
+          reviewed.organizationId,
+          reviewed.target,
+          true,
+        );
+        const projected = {
+          ...cached,
+          version: next.version,
+          verified: next.verified,
+          expires: next.expires,
+          props: {
+            ...cached.props,
+            companySettingsAccess: next.props.companySettingsAccess,
+            companySettingsSources: next.props.companySettingsSources,
+            companySettingsSourceIndex: next.props.companySettingsSourceIndex,
+            companySettingsTemplates: next.props.companySettingsTemplates,
+            companySettingsReason: next.props.companySettingsReason,
+          },
+          // Reuse the retained-body refresh guard: a later ordinary navigation
+          // must read the complete module, rather than renew old preferences.
+          retainedProjectBody:
+            cached.retainedProjectBody === true || !options.unchanged,
+        };
+        render(url, projected, { review: true, remount: false });
+        reviewed.complete(
+          !changed && Boolean(selected),
+          changed
+            ? 'Company settings changed during review. Review the current source again.'
+            : !selected
+              ? 'Current section access could not be confirmed. The original settings remain held.'
+              : undefined,
+        );
+        return;
+      }
       const changed = next.version !== reviewed.moduleVersion;
       const schedule = reviewed.kind === 'project-schedule';
       const gate = reviewed.kind === 'project-gate';
       const lifecycle = reviewed.kind === 'project-stage-lifecycle';
       const marketplaceRequest =
         reviewed.kind === 'project-marketplace-request';
+      const materialTransition =
+        reviewed.kind === 'project-material-transition';
       const stageField = reviewed.kind === 'project-stage-field';
       const stageQc = reviewed.kind === 'project-stage-qc';
       const dailyReport = reviewed.kind === 'project-site-report';
@@ -1627,28 +1872,35 @@ if (bridge && initial.module !== 'whatsapp') {
                   reviewed.target,
                   true,
                 )
-              : stageField
-                ? stageFieldSelection(
+              : materialTransition
+                ? materialTransitionSelection(
                     next,
                     reviewed.projectId,
                     reviewed.target,
                     true,
                   )
-                : stageQc
-                  ? stageQcSelection(
+                : stageField
+                  ? stageFieldSelection(
                       next,
                       reviewed.projectId,
                       reviewed.target,
                       true,
                     )
-                  : dailyReport
-                    ? dailyReportSelection(
+                  : stageQc
+                    ? stageQcSelection(
                         next,
                         reviewed.projectId,
                         reviewed.target,
                         true,
                       )
-                    : true;
+                    : dailyReport
+                      ? dailyReportSelection(
+                          next,
+                          reviewed.projectId,
+                          reviewed.target,
+                          true,
+                        )
+                      : true;
       const projected =
         schedule ||
         gate ||
@@ -1656,6 +1908,7 @@ if (bridge && initial.module !== 'whatsapp') {
         marketplaceRequest ||
         stageQc ||
         stageField ||
+        materialTransition ||
         dailyReport
           ? {
               ...cached,
@@ -1682,33 +1935,48 @@ if (bridge && initial.module !== 'whatsapp') {
                           marketplaceRequestReason:
                             next.props.marketplaceRequestReason,
                         }
-                      : stageField
+                      : materialTransition
                         ? {
-                            stageFieldAccess: next.props.stageFieldAccess,
-                            stageFieldSources: next.props.stageFieldSources,
-                            stageFieldPhotos: next.props.stageFieldPhotos,
-                            stageFieldReason: next.props.stageFieldReason,
+                            materialTransitionAccess:
+                              next.props.materialTransitionAccess,
+                            materialTransitionSources:
+                              next.props.materialTransitionSources,
+                            materialTransitionPolicy:
+                              next.props.materialTransitionPolicy,
+                            materialTransitionReason:
+                              next.props.materialTransitionReason,
                           }
-                        : stageQc
+                        : stageField
                           ? {
-                              stageQcAccess: next.props.stageQcAccess,
-                              stageQcSources: next.props.stageQcSources,
-                              stageQcPhotos: next.props.stageQcPhotos,
-                              stageQcReason: next.props.stageQcReason,
+                              stageFieldAccess: next.props.stageFieldAccess,
+                              stageFieldSources: next.props.stageFieldSources,
+                              stageFieldPhotos: next.props.stageFieldPhotos,
+                              stageFieldReason: next.props.stageFieldReason,
                             }
-                          : dailyReport
+                          : stageQc
                             ? {
-                                dailyReportAccess: next.props.dailyReportAccess,
-                                dailyReportTarget: next.props.dailyReportTarget,
-                                dailyReportPolicy: next.props.dailyReportPolicy,
-                                dailyReportReason: next.props.dailyReportReason,
-                                dailyReportProjectTitle:
-                                  next.props.dailyReportProjectTitle,
+                                stageQcAccess: next.props.stageQcAccess,
+                                stageQcSources: next.props.stageQcSources,
+                                stageQcPhotos: next.props.stageQcPhotos,
+                                stageQcReason: next.props.stageQcReason,
                               }
-                            : {
-                                scheduleAccess: next.props.scheduleAccess,
-                                scheduleSources: next.props.scheduleSources,
-                              }),
+                            : dailyReport
+                              ? {
+                                  dailyReportAccess:
+                                    next.props.dailyReportAccess,
+                                  dailyReportTarget:
+                                    next.props.dailyReportTarget,
+                                  dailyReportPolicy:
+                                    next.props.dailyReportPolicy,
+                                  dailyReportReason:
+                                    next.props.dailyReportReason,
+                                  dailyReportProjectTitle:
+                                    next.props.dailyReportProjectTitle,
+                                }
+                              : {
+                                  scheduleAccess: next.props.scheduleAccess,
+                                  scheduleSources: next.props.scheduleSources,
+                                }),
               },
               // The rich body deliberately stays mounted, including removed items
               // with an unconfirmed tail. Normal navigation/resume must fetch it fully.
@@ -1725,6 +1993,7 @@ if (bridge && initial.module !== 'whatsapp') {
           !marketplaceRequest &&
           !stageQc &&
           !stageField &&
+          !materialTransition &&
           !dailyReport &&
           !changed,
       });
@@ -1739,13 +2008,15 @@ if (bridge && initial.module !== 'whatsapp') {
                 ? 'Current stage access could not be confirmed. Your saved command remains held.'
                 : marketplaceRequest
                   ? 'Current supplier terms could not be confirmed. Your saved request remains held.'
-                  : stageField
-                    ? 'Current work or field-check access could not be confirmed. Your saved values and evidence remain held.'
-                    : stageQc
-                      ? 'Current inspection access or evidence could not be confirmed. Your saved finding remains held.'
-                      : dailyReport
-                        ? 'Current daily report access could not be confirmed. Your saved observations remain held.'
-                        : 'Current planning access could not be confirmed. Your saved dates remain held.'
+                  : materialTransition
+                    ? 'Current material transition access or delivery policy could not be confirmed. Your original values remain held.'
+                    : stageField
+                      ? 'Current work or field-check access could not be confirmed. Your saved values and evidence remain held.'
+                      : stageQc
+                        ? 'Current inspection access or evidence could not be confirmed. Your saved finding remains held.'
+                        : dailyReport
+                          ? 'Current daily report access could not be confirmed. Your saved observations remain held.'
+                          : 'Current planning access could not be confirmed. Your saved dates remain held.'
             : undefined,
       );
       return;
@@ -1830,7 +2101,7 @@ if (bridge && initial.module !== 'whatsapp') {
           !cutlistDraft(url) &&
           !billDraft(url) &&
           !leadSchedule(url) &&
-          !workflowSettingsRoute(url)) ||
+          !companySettingsRoute(url)) ||
         !/^\/dashboard(?:\/|$)/.test(url.pathname) ||
         url.pathname.startsWith('/dashboard/whatsapp')
       )

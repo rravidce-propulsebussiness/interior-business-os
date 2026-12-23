@@ -72,6 +72,10 @@ internal object Edits {
                 // A create/log action has no server idempotency key. Persist the
                 // review state BEFORE delivery, even across process death.
                 val kind=body.getString("kind")
+                if(ModuleRuntime.enabled(c) && kind=="organization_quotation_settings") {
+                    finish(c,id,token,"Earlier settings edit held · review its original values in the retained settings controls")
+                    changed=true;continue
+                }
                 val once=kind.startsWith("cmd_") && kind!="cmd_stock"
                 val uncertain="Delivery unconfirmed · check the website before resubmitting"
                 if(!SavedWebsite.connected(c))return true

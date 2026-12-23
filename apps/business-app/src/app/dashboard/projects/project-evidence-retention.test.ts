@@ -17,6 +17,13 @@ vi.mock('./[id]/site/qc-evidence', () => ({
   createProjectStageQcUploadVerifier: vi.fn(),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: mock.revalidate }));
+// This harness exercises evidence and its canonical outcome. It must not load
+// the unrelated material current-source reader when importing the site actions.
+vi.mock('./[id]/site/material-transition-actions', () => ({
+  saveHostedProjectMaterialTransition: vi.fn(() => {
+    throw Error('Evidence must not submit a material transition');
+  }),
+}));
 vi.mock('@business-os/auth/server', () => ({
   activeOrganization: mock.activeOrganization,
   serverServices: async () => ({

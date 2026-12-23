@@ -296,6 +296,7 @@ try {
     'construction_stage_qc_context',
     'project_site_report_context',
     'project_stage_field_context',
+    'project_material_transition_context',
     'organization_context',
   ].map((name) => 'public.' + name);
   const visited = new Set();

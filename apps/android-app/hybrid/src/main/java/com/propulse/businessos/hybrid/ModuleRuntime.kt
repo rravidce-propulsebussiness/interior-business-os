@@ -32,10 +32,7 @@ internal object ModuleRuntime {
     fun module(uri:Uri,indexed:Boolean=false):String? {
         if(indexed && (OperationCreation.route(uri)!=null || ClosureWorkspace.project(uri)!=null))return "operations"
         if(indexed && uri.encodedPath=="/dashboard/crm/leads")return if(DirectoryQuery.accepts(uri))"leads" else null
-        if(indexed && uri.encodedPath=="/dashboard/settings" && uri.encodedQuery!=null) {
-            if(uri.encodedQuery=="tab=payments" && (uri.encodedFragment==null || uri.encodedFragment=="company-payment-stages"))return "settings"
-            return if(uri.encodedFragment==null && uri.encodedQuery in setOf("tab=documents","tab=preferences","tab=team"))"settings" else null
-        }
+        if(indexed && uri.encodedPath=="/dashboard/settings")return if(CompanySettingsSources.routePage(uri))"settings" else null
         if(QuotationDirectory.accepts(uri))return "quotations"
         BillingWorkspaces.module(uri)?.let { return it }
         ProjectWorkspaces.module(uri)?.let { return it }

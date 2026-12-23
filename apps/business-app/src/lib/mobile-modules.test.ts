@@ -13,6 +13,7 @@ const mock = vi.hoisted(() => ({
   finance: vi.fn(),
   settingsOrg: vi.fn(),
   workflows: vi.fn(),
+  settingsContext: vi.fn(),
   profile: vi.fn(),
   reference: vi.fn(),
   lead: vi.fn(),
@@ -111,6 +112,9 @@ vi.mock('../app/dashboard/execution/cutlist/data', () => ({
 vi.mock('../app/dashboard/settings/sections', () => ({
   settingsSections: vi.fn(),
 }));
+vi.mock('../app/dashboard/settings/company-settings-data', () => ({
+  loadCompanySettingsContext: mock.settingsContext,
+}));
 vi.mock('../app/dashboard/finance/workspace-data', () => ({
   loadFinanceOverview: mock.finance,
 }));
@@ -150,6 +154,17 @@ function request(
   );
 }
 beforeEach(() => {
+  mock.settingsContext.mockReset().mockResolvedValue({
+    access: {
+      schemaVersion: 1,
+      complete: false,
+      submit: false,
+      readSections: [],
+    },
+    sources: [],
+    templates: [],
+    reason: 'Current settings sources are unavailable.',
+  });
   mock.fresh.mockReset().mockImplementation(async () => mock.auth());
   mock.user
     .mockReset()
@@ -1333,5 +1348,187 @@ describe('durable project feed transport', () => {
       (await (await post({ probe: true, checkpoint: token })).json())
         .offlineSeconds,
     ).toBe(0);
+  });
+});
+
+describe('complete retained company-settings module projection', () => {
+  const organizationId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const settingsProjection = () => ({
+    access: {
+      schemaVersion: 1,
+      complete: true,
+      submit: true,
+      readSections: ['branding'],
+    },
+    sources: [
+      {
+        target: {
+          section: 'branding',
+          key: 'branding',
+          title: 'Branding',
+          recordId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          context: '11111111-1111-4111-8111-111111111111:' + 'a'.repeat(32),
+          version: 7,
+        },
+        values: {
+          prefix: 'Q',
+          validityDays: '030',
+          defaultTerms: '  Original terms  ',
+          defaultCustomerNotes: '',
+          showQuantity: true,
+          showUnitRate: true,
+          showSpecifications: false,
+          accent: '#112233',
+          logoDataUri: '',
+          coverImageDataUri: '',
+          detailImageDataUri: '',
+          materialsImageDataUri: '',
+        },
+        submit: true,
+        blockers: [],
+      },
+    ],
+    templates: [],
+    reason: null,
+  });
+  const load = (suffix = '', directory = true) =>
+    GET(
+      new Request(
+        'https://local.test/api/mobile/modules?module=settings' + suffix,
+        {
+          headers: {
+            origin: 'https://local.test',
+            'X-Workspace-Scope': 'user:' + organizationId,
+            ...(directory ? { 'X-Device-Directory': '1' } : {}),
+          },
+        },
+      ),
+    );
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mock.permission.mockReset().mockReturnValue(true);
+    mock.auth.mockReset().mockResolvedValue({ userId: 'user', organizationId });
+    mock.nav.mockReset().mockReturnValue([{ href: '/dashboard/settings' }]);
+    mock.settingsOrg.mockReset().mockResolvedValue({
+      id: organizationId,
+      default_currency: 'INR',
+      default_timezone: 'Asia/Kolkata',
+      status: 'active',
+    });
+    mock.profile.mockReset().mockResolvedValue(null);
+    mock.settingsContext.mockReset().mockResolvedValue(settingsProjection());
+  });
+  it('returns exact source values only with the current organization and independent section grant', async () => {
+    const response = await load();
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.mobileScope).toBe('user:' + organizationId);
+    expect(body.options.props.organizationId).toBe(organizationId);
+    expect(body.options.props.companySettingsAccess).toEqual(
+      settingsProjection().access,
+    );
+    expect(body.options.props.companySettingsSources).toEqual(
+      settingsProjection().sources,
+    );
+    expect(
+      body.options.props.companySettingsSources[0].values.validityDays,
+    ).toBe('030');
+    expect(mock.settingsContext.mock.calls).toEqual([
+      [organizationId],
+      [organizationId],
+    ]);
+  });
+  it('leaves legacy directory readers without editable values or source grants', async () => {
+    const response = await load('', false);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.options.props).not.toHaveProperty('companySettingsSources');
+    expect(mock.settingsContext).not.toHaveBeenCalled();
+    expect(mock.settingsOrg).not.toHaveBeenCalled();
+  });
+  it.each([
+    'target',
+    'values',
+    'write',
+    'read',
+    'complete',
+    'templates',
+  ] as const)('holds a %s change during Settings loading', async (change) => {
+    const before = settingsProjection(),
+      after = structuredClone(before);
+    if (change === 'target') after.sources[0]!.target.version++;
+    if (change === 'values')
+      after.sources[0]!.values.defaultTerms = 'A later canonical value';
+    if (change === 'write') after.sources[0]!.submit = false;
+    if (change === 'read') after.access.readSections = [];
+    if (change === 'complete') after.access.complete = false;
+    if (change === 'templates')
+      Object.assign(after, { templates: [{ id: organizationId }] });
+    mock.settingsContext
+      .mockResolvedValueOnce(before)
+      .mockResolvedValueOnce(after);
+    const response = await load();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({});
+  });
+  it('does not convert an unavailable second read into an empty successful source inventory', async () => {
+    mock.settingsContext
+      .mockResolvedValueOnce(settingsProjection())
+      .mockRejectedValueOnce(new Error('Source read unavailable'));
+    const response = await load();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({});
+  });
+  it('does not renew a source grant when membership changes during serialization', async () => {
+    mock.fresh.mockResolvedValueOnce({
+      userId: 'user',
+      organizationId,
+      roles: [{ id: 'revoked', name: 'Revoked', branchId: null }],
+    });
+    const response = await load();
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({});
+  });
+  it.each([
+    '&module=settings',
+    '&other=company',
+    '&version=bad',
+    '&version=' + '0'.repeat(64) + '&version=' + '0'.repeat(64),
+  ])(
+    'rejects ambiguous Settings query %s before source access',
+    async (suffix) => {
+      expect((await load(suffix)).status).toBe(400);
+      expect(mock.settingsContext).not.toHaveBeenCalled();
+    },
+  );
+  it('transfers a large authorized source as one exact changed record and keeps reuse identity scoped', async () => {
+    const projection = settingsProjection();
+    projection.sources[0]!.values.logoDataUri =
+      'data:image/png;base64,' + 'A'.repeat(300000);
+    mock.settingsContext.mockResolvedValue(projection);
+    const payload = JSON.stringify({ versions: [] });
+    const response = await POST(
+      new Request('https://local.test/api/mobile/modules?module=settings', {
+        method: 'POST',
+        headers: {
+          origin: 'https://local.test',
+          'X-Workspace-Scope': 'user:' + organizationId,
+          'X-Device-Directory': '1',
+          'content-type': 'application/json',
+          'content-length': String(Buffer.byteLength(payload)),
+        },
+        body: payload,
+      }),
+    );
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    const batch = body.batches.find(
+      (entry: { path: string[] }) =>
+        entry.path.join('.') === 'props.companySettingsSources',
+    );
+    expect(batch.order).toHaveLength(1);
+    expect(body.changes[batch.order[0]]).toEqual(projection.sources[0]);
+    expect(body.options.props.companySettingsSources).toEqual([]);
+    expect(body.removed).toEqual([]);
   });
 });

@@ -34,6 +34,7 @@ import { interiorWorkspaceData } from '../../../dashboard/execution/cutlist/data
 import { sourceSchema } from '../../../dashboard/settings/source-profile';
 import { settingsSections } from '../../../dashboard/settings/sections';
 import { workflowSettingsSnapshot } from '../../../dashboard/settings/workflow-snapshot';
+import { loadCompanySettingsContext } from '../../../dashboard/settings/company-settings-data';
 import { loadFinanceOverview } from '../../../dashboard/finance/workspace-data';
 import { loadReportOverview } from '../../../dashboard/reports/workspace-data';
 
@@ -199,6 +200,18 @@ async function load(
       q.getAll('module').length !== 1 ||
       q.getAll('version').length > 1 ||
       Array.from(q.keys()).some((key) => key !== 'module' && key !== 'version'))
+  )
+    return deny(400);
+  if (
+    name === 'settings' &&
+    (q.getAll('module').length !== 1 ||
+      q.getAll('version').length > 1 ||
+      Array.from(q.keys()).some(
+        (key) => key !== 'module' && key !== 'version',
+      ) ||
+      (q.has('version') &&
+        q.get('version') !== '' &&
+        !/^[0-9a-f]{64}$/.test(q.get('version')!)))
   )
     return deny(400);
   if (name === 'project-workspaces' && !project) return deny(400);
@@ -950,6 +963,7 @@ async function load(
         const sections = settingsSections(has);
         if (request.headers.get('X-Device-Directory') !== '1')
           return await serialize({ sections });
+        const beforeSettings = await loadCompanySettingsContext(organizationId);
         const [org, profile] = await Promise.all([
           repository.organization(organizationId),
           repository.propulseCompanyProfile(organizationId),
@@ -963,7 +977,17 @@ async function load(
         const workflowSettings = workflows.error
           ? null
           : workflowSettingsSnapshot(workflows.data, mayEdit);
+        const settings = await loadCompanySettingsContext(organizationId);
+        if (JSON.stringify(beforeSettings) !== JSON.stringify(settings))
+          throw new Error(
+            'Company settings sources or section permissions changed during the read. Retry Settings refresh.',
+          );
         return await serialize({
+          organizationId,
+          companySettingsAccess: settings.access,
+          companySettingsSources: settings.sources,
+          companySettingsTemplates: settings.templates,
+          companySettingsReason: settings.reason,
           sections,
           ...(workflowSettings ? { workflowSettings } : {}),
           preferences: {

@@ -1081,7 +1081,7 @@ export function MaterialUpdateForm({
     vendorReference?: string;
   };
 }) {
-  if (material.status !== 'requested') return null;
+  if (usesPhoneDraft() || material.status !== 'requested') return null;
   return (
     <details className="pv2-subaction">
       <summary>Approve / reject</summary>

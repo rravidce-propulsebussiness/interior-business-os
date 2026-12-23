@@ -180,7 +180,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         request("$origin/api/mobile/lead-alerts?since=$since",null,4000,owner)
     fun uploadDocument(owner:String,kind:String,input:JSONObject,file:SiteUpload?=null):JSONObject {
         val row=JSONObject().put("kind",kind).put("input",input)
-        fun current()=ProjectStageFieldCommands.genericAllowed(row,ModuleRuntime.enabled(app))
+        fun current()=CompanySettingsCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectStageFieldCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectMaterialTransitionCommands.genericAllowed(row,ModuleRuntime.enabled(app))
         require(current()) {"Field work uses its retained form and original receipt controls. Earlier commands remain saved."}
         return request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner,upload=file,currentGuard=::current)
     }
@@ -215,6 +215,20 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         fun current()=source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
         require(current()) {"Workspace or Sync changed. The original stage choice remains saved."}
         return request(endpoint,ProjectStageLifecycleCommands.envelope(owner,input,submissionId,receiptOnly),
+            if(receiptOnly)15000 else 90000,owner,currentGuard=::current)
+    }
+    fun companySettings(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,eligible:()->Boolean={true}):JSONObject {
+        val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)
+        fun current()=source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
+        require(current()) {"Workspace or Sync changed. The exact original settings values remain saved."}
+        return request(endpoint,CompanySettingsCommands.envelope(owner,input,submissionId,receiptOnly),
+            if(receiptOnly)15000 else 90000,owner,currentGuard=::current)
+    }
+    fun projectMaterialTransition(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,eligible:()->Boolean={true}):JSONObject {
+        val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)
+        fun current()=source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
+        require(current()) {"Workspace or Sync changed. The exact original material inputs remains saved."}
+        return request(endpoint,ProjectMaterialTransitionCommands.envelope(owner,input,submissionId,receiptOnly),
             if(receiptOnly)15000 else 90000,owner,currentGuard=::current)
     }
     fun projectMarketplaceRequest(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,eligible:()->Boolean={true}):JSONObject {
@@ -261,7 +275,11 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
     fun identify() = request("$origin/api/mobile/sync", null, 8000, identityOnly = true).getString("scope")
     fun workspace() = request("$origin/api/mobile/workspace", null, 10000)
     fun editScope() = request("$origin/api/mobile/sync",null,8000).getString("scope")
-    fun uploadEdit(edit: JSONObject) = request("$origin/api/mobile/sync", edit, 14000,edit.getString("scope")).optBoolean("saved")
+    fun uploadEdit(edit: JSONObject):Boolean {
+        fun current()=!ModuleRuntime.enabled(app) || edit.optString("kind")!="organization_quotation_settings"
+        require(current()) {"Earlier settings edits remain held. Use the retained settings review controls."}
+        return request("$origin/api/mobile/sync",edit,14000,edit.getString("scope"),currentGuard=::current).optBoolean("saved")
+    }
 
     fun reply(to: String, body: String, scope: String? = null, replyToId:String = ""): Boolean {
         val data = JSONObject().put("connectionId", connectionId).put("messageType", "text")

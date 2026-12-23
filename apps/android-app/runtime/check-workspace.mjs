@@ -19,6 +19,8 @@ import { checkCutlistSettings } from './check-cutlist-settings.mjs';
 import { checkCutlistLocal } from './check-cutlist-local.mjs';
 import { checkStageLifecycle } from './check-stage-lifecycle.mjs';
 import { checkProjectMarketplace } from './check-project-marketplace.mjs';
+import { checkProjectMaterial } from './check-project-material.mjs';
+import { checkCompanySettings } from './check-company-settings.mjs';
 import { checkProjectStageQc } from './check-project-stage-qc.mjs';
 import { checkProjectDailyReport } from './check-project-daily-report.mjs';
 import { checkProjectStageField } from './check-project-stage-field.mjs';
@@ -1901,6 +1903,18 @@ try {
       shell: data[base].shell,
     });
     await checkProjectMarketplace({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkCompanySettings({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkProjectMaterial({
       context,
       offline,
       dir,

@@ -1,9 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { target, policy } from './project-material-transition.test-fixtures';
+import {
+  newProjectMaterialTransitionForm,
+  projectMaterialTransitionExpectedState,
+} from './project-material-transition-schema';
+import type { ProjectMaterialTransitionTarget } from './project-material-transition-types';
 const mock = vi.hoisted(() => ({
   rpc: vi.fn(),
   revalidate: vi.fn(),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: mock.revalidate }));
+vi.mock('server-only', () => ({}));
 vi.mock('@business-os/auth/server', () => ({
   activeOrganization: async () => ({
     organizationId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
@@ -20,6 +27,33 @@ import {
 } from './[id]/site/material-delivery-actions';
 
 const project = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+let current: ProjectMaterialTransitionTarget;
+function source() {
+  return {
+    organization_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+    project_id: project,
+    complete: true,
+    can_submit: true,
+    policy,
+    reason: null,
+    sources: [
+      {
+        ...current,
+        actions:
+          current.status === 'approved'
+            ? ['place_outside_order']
+            : ['update_eta', 'confirm_received', 'order_amount'],
+        blockers: [],
+        currentValues: newProjectMaterialTransitionForm(current),
+      },
+    ],
+  };
+}
+function mutations() {
+  return mock.rpc.mock.calls.filter(
+    ([name]) => name !== 'project_material_transition_context',
+  );
+}
 function form(action = 'place_outside_order') {
   const data = new FormData();
   data.set('material_id', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb');
@@ -32,7 +66,27 @@ function form(action = 'place_outside_order') {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mock.rpc.mockResolvedValue({ data: { saved: true }, error: null });
+  current = { ...target, materialId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' };
+  mock.rpc.mockImplementation(async (name, args) => ({
+    error: null,
+    data:
+      name === 'project_material_transition_context'
+        ? source()
+        : name === 'project_material_permission_set'
+          ? { saved: true }
+          : {
+              organization_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+              project_id: project,
+              material_id: current.materialId,
+              submission_id: args.p_submission,
+              target: args.p_target,
+              values: args.p_values,
+              result: projectMaterialTransitionExpectedState(
+                args.p_target,
+                args.p_values,
+              ),
+            },
+  }));
 });
 
 describe('material delivery mutation boundaries', () => {
@@ -76,27 +130,37 @@ describe('material delivery mutation boundaries', () => {
     expect(await saveMaterialDelivery(project, form())).toMatchObject({
       saved: true,
     });
-    expect(mock.rpc).toHaveBeenCalledTimes(1);
+    expect(mutations().map(([name]) => name)).toEqual([
+      'project_material_transition_commit',
+    ]);
   });
 
-  it('distinguishes confirmed status from missing details', async () => {
+  it('rejects status and details atomically without a separate status mutation', async () => {
     const data = form();
     data.set('order_amount', '100.25');
     mock.rpc
-      .mockResolvedValueOnce({ data: { saved: true }, error: null })
-      .mockResolvedValueOnce({ error: { message: 'Unavailable' } });
+      .mockResolvedValueOnce({ data: source(), error: null })
+      .mockResolvedValueOnce({
+        error: { code: '23514', message: 'Material details rejected' },
+      });
     const result = await saveMaterialDelivery(project, data);
     expect(result.saved).toBe(false);
-    expect(result.message).toContain('Delivery status was recorded');
+    expect(result.message).toBe('Material details rejected');
     expect(mock.rpc).toHaveBeenCalledTimes(2);
+    expect(mutations().map(([name]) => name)).toEqual([
+      'project_material_transition_commit',
+    ]);
+    expect(mock.revalidate).not.toHaveBeenCalled();
   });
 
   it('does not retry an uncertain first mutation', async () => {
-    mock.rpc.mockRejectedValueOnce(Error('Lost response'));
+    mock.rpc
+      .mockResolvedValueOnce({ data: source(), error: null })
+      .mockRejectedValueOnce(Error('Lost response'));
     const result = await saveMaterialDelivery(project, form());
     expect(result.saved).toBe(false);
     expect(result.message).toContain('outcome could not be confirmed');
-    expect(mock.rpc).toHaveBeenCalledTimes(1);
+    expect(mutations()).toHaveLength(1);
   });
 
   it.each([null, {}, { saved: false }, true, { saved: true, extra: true }])(
@@ -104,28 +168,32 @@ describe('material delivery mutation boundaries', () => {
     async (data) => {
       const order = form();
       order.set('order_amount', '120.50');
-      mock.rpc.mockResolvedValueOnce({ data, error: null });
+      mock.rpc
+        .mockResolvedValueOnce({ data: source(), error: null })
+        .mockResolvedValueOnce({ data, error: null });
       const result = await saveMaterialDelivery(project, order);
       expect(result.saved).toBe(false);
       expect(result.message).toContain('outcome could not be confirmed');
-      expect(mock.rpc).toHaveBeenCalledTimes(1);
+      expect(mutations().map(([name]) => name)).toEqual([
+        'project_material_transition_commit',
+      ]);
       expect(mock.revalidate).not.toHaveBeenCalled();
     },
   );
 
-  it('holds missing details after confirmed delivery', async () => {
+  it('preserves original amount precision in the single committed receipt', async () => {
     const order = form();
-    order.set('order_amount', '120.50');
-    mock.rpc.mockResolvedValueOnce({ data: { saved: true }, error: null });
-    mock.rpc.mockResolvedValueOnce({ data: null, error: null });
+    order.set('order_amount', ' 00120.50 ');
     const result = await saveMaterialDelivery(project, order);
-    expect(result.saved).toBe(false);
-    expect(result.message).toContain('Delivery status was recorded');
+    expect(result.saved).toBe(true);
     expect(mock.rpc).toHaveBeenCalledTimes(2);
-    expect(mock.revalidate).not.toHaveBeenCalled();
+    expect(mutations()).toHaveLength(1);
+    expect(mutations()[0]![1].p_values.order_amount).toBe(' 00120.50 ');
+    expect(mutations()[0]![1].p_target).toEqual(current);
   });
 
   it('reports a confirmed database refusal', async () => {
+    mock.rpc.mockResolvedValueOnce({ data: source(), error: null });
     mock.rpc.mockResolvedValueOnce({
       data: null,
       error: { code: '42501', message: 'Material-order permission required' },
@@ -134,10 +202,11 @@ describe('material delivery mutation boundaries', () => {
       saved: false,
       message: 'Material-order permission required',
     });
-    expect(mock.rpc).toHaveBeenCalledTimes(1);
+    expect(mutations()).toHaveLength(1);
   });
 
   it('holds an unknown gateway error without retrying', async () => {
+    mock.rpc.mockResolvedValueOnce({ data: source(), error: null });
     mock.rpc.mockResolvedValueOnce({
       data: null,
       error: { code: 'PGRST000', message: 'Connection lost' },
@@ -145,15 +214,17 @@ describe('material delivery mutation boundaries', () => {
     const result = await saveMaterialDelivery(project, form());
     expect(result.saved).toBe(false);
     expect(result.message).toContain('outcome could not be confirmed');
-    expect(mock.rpc).toHaveBeenCalledTimes(1);
+    expect(mutations()).toHaveLength(1);
   });
 
   it('requires amount and permission acknowledgments', async () => {
+    current = { ...current, status: 'ordered', source: 'outside' };
     const amount = form();
     amount.set('order_amount', '120.50');
     const permission = new FormData();
     permission.set('user_id', project);
     permission.set('allowed', 'false');
+    mock.rpc.mockResolvedValueOnce({ data: source(), error: null });
     mock.rpc.mockResolvedValueOnce({ data: null, error: null });
     mock.rpc.mockResolvedValueOnce({ data: { saved: false }, error: null });
     for (const result of [
@@ -163,7 +234,7 @@ describe('material delivery mutation boundaries', () => {
       expect(result.saved).toBe(false);
       expect(result.message).toContain('outcome could not be confirmed');
     }
-    expect(mock.rpc).toHaveBeenCalledTimes(2);
+    expect(mutations()).toHaveLength(2);
     expect(mock.revalidate).not.toHaveBeenCalled();
     expect(await saveMaterialOrderAmount(project, amount)).toMatchObject({
       saved: true,
@@ -171,5 +242,13 @@ describe('material delivery mutation boundaries', () => {
     expect(
       await saveMaterialOrderPermission(project, permission),
     ).toMatchObject({ saved: true });
+  });
+  it('rejects a file supplied as raw reference text', async () => {
+    const data = form();
+    data.set('reference', new File(['123'], 'order.txt'));
+    expect(await saveMaterialDelivery(project, data)).toMatchObject({
+      saved: false,
+    });
+    expect(mock.rpc).not.toHaveBeenCalled();
   });
 });

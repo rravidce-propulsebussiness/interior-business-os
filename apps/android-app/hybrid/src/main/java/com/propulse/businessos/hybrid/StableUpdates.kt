@@ -30,7 +30,6 @@ import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 
 private const val RELEASES = "https://github.com/rravidce-propulsebussiness/interior-business-os/releases"
-private const val NATIVE_FEED = "https://api.github.com/repos/rravidce-propulsebussiness/interior-business-os/releases?per_page=30"
 private const val ORIGINAL = "com.propulse.businessos"
 private const val ORIGINAL_CERT = "9aa8ab6fdc7356423e18dab3e74e5cdef2bb83d9033a18536797810173745f9d"
 private const val DAY = 86_400_000L
@@ -210,11 +209,14 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
         if (manual) notice("Checking for updates…")
         runTask(manual) {
             val release = withContext(Dispatchers.IO) {
-                val buffer = ByteArrayOutputStream()
                 if(original){
-                    fetch(NATIVE_FEED,buffer,2L*1024*1024)
-                    StableRelease.originalRelease(JSONArray(buffer.toString("UTF-8")))
+                    StableRelease.originalRelease(OriginalReleaseFeed.read { url ->
+                        val buffer = ByteArrayOutputStream()
+                        val links = fetch(url,buffer,OriginalReleaseFeed.PAGE_BYTES)
+                        OriginalReleaseFeed.Page(buffer.toString("UTF-8"),links)
+                    })
                 } else {
+                    val buffer = ByteArrayOutputStream()
                     fetch("$RELEASES/latest/download/Business-OS-Android.json", buffer, 8192)
                     StableRelease.parse(JSONObject(buffer.toString("UTF-8")))
                 }
@@ -338,23 +340,30 @@ internal class StableUpdates(private val activity: ComponentActivity, private va
         prepare(release, file, true)
     }
 
-    private fun fetch(start: String, output: OutputStream, limit: Long) {
+    private fun fetch(start: String, output: ByteArrayOutputStream, limit: Long): String? {
+        var links: String? = null
         transfer(start,0L) { response ->
-            require(response.responseCode==200 && response.contentLengthLong<=limit)
+            val length = response.contentLengthLong
+            require(response.responseCode==200 && length<=limit)
+            val before = output.size()
             response.inputStream.use { StableRelease.copy(it,output,limit) }
+            require(length<0 || (output.size()-before).toLong()==length) { "Incomplete release response" }
+            links = response.getHeaderField("Link")
         }
+        return links
     }
 
     private fun transfer(start:String,offset:Long,consume:(HttpsURLConnection)->Unit) {
+        val nativeFeed = OriginalReleaseFeed.isRequest(start)
         var url = URL(start)
         repeat(6) {
-            require(if(start==NATIVE_FEED) url.toString()==NATIVE_FEED else StableRelease.allowed(url))
+            require(if(nativeFeed) url.toString()==start else StableRelease.allowed(url))
             val request = url.openConnection() as HttpsURLConnection
             try {
                 request.instanceFollowRedirects = false
                 request.useCaches = false
                 request.setRequestProperty("Cookie","")
-                if(start==NATIVE_FEED)request.setRequestProperty("Accept","application/vnd.github+json")
+                if(nativeFeed)request.setRequestProperty("Accept","application/vnd.github+json")
                 if(offset>0)request.setRequestProperty("Range","bytes=$offset-")
                 request.connectTimeout = 15000
                 request.readTimeout = 30000

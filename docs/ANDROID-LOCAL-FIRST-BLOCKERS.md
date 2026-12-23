@@ -1,7 +1,7 @@
 # Remaining local-first production blockers
 
-Reviewed on 23 December 2026 against PR #748 and the retained Daily report
-continuation. This is an action inventory, not a release approval. Existing
+Reviewed on 23 December 2026 against PR #748 at remote parent `5135f87` and the
+retained Settings/material checkpoint. This is an action inventory, not a release approval. Existing
 website rules and canonical writers remain authoritative. Synthetic fixture and
 isolated package tests do not prove a signed upgrade on a customer's phone.
 
@@ -12,15 +12,30 @@ immutable commands/receipts, original evidence and explicit recovery. Packaged
 controls pass online and offline. Exact-source CI and device gates remain
 required; these commands do not perform QC or certification.
 
+Material approval/rejection, outside ordering, delivery estimates, receipt of
+materials and order amounts now share retained raw command forms, atomic canonical
+writers, exact original receipts and explicit source review/restart. Actual
+packaged controls pass online and offline, including lost save/queue replies,
+unfinished amounts/dates and old receipt review after the date window advances.
+The frozen procurement checkpoint still requires cumulative CI and device gates.
+Ordering delegation and direct supplier cash settlement remain separate below.
+
+Company, branding, billing, invoice-template, workflow-default and draft-branding
+settings now have retained raw preparation, original image recovery, versioned
+canonical receipts and dedicated cancellation/history. The packaged Settings
+scenario passes online and offline. Organization/team/permission administration
+and publication remain separate workflows; cumulative CI and device gates still
+apply to the completed settings editors.
+
 ## Reachable workflow gaps
 
-| Priority | Workflow                                           | Confirmed gap                                                                                                                                                                                                                     | Required completion                                                                                                                                                                                   |
-| -------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2        | Procurement transitions                            | Order amount and ordering permissions support explicit connected review. Material decisions, delivery and direct supplier cash still need dedicated submission paths. Exact receipt recovery and physical validation remain open. | Retain original references, dates, amounts and reasons; provide explicit canonical command/receipt paths for approval, outside ordering, arrival and settlement while preserving financial authority. |
-| 3        | Execution plans and handover                       | Work-package/task creation, requests, inspections, stock/dependency changes and closure/handover forms remain outside the implemented retained milestone-progress, task-progress and site-note adapters.                          | Complete preparation, exact source binding, validation, approval boundaries, evidence and recovery for each reachable action.                                                                         |
-| 4        | Settings                                           | Company, branding, invoice, payment and workflow/template editors still depend on hosted routes or actions. Bundled preferences are primarily read-only.                                                                          | Add retained versioned preparation and verified canonical acknowledgments for settings that the user can actually edit. Preserve current company/role boundaries and explicit publication steps.      |
-| 5        | Project agreement, team and legacy payment linking | Signed/exception/advance/role/waiver generic preparation does not provide a complete bundled command path. Payment linking, client assignment and ordering permissions include direct unavailable adapters.                       | Preserve preparation and attachments, expose current authority and exact outcomes, and keep financial/approval decisions on the canonical server writers.                                             |
-| 6        | Curing and generic material-request preparation    | Existing automatic curing, planning and material adapters do dispatch. However, raw preparation before Submit is React-only and uncertain legacy requests lack the new exact original-receipt/cancellation lifecycle.             | Retain raw values before queueing, preserve independent photo/import work, prevent duplicate request identity after lost replies and provide explicit recovery for old uncertain entries.             |
+| Priority | Workflow                                               | Confirmed gap                                                                                                                                                                                                         | Required completion                                                                                                                                                                       |
+| -------- | ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2        | Procurement ordering authority and supplier settlement | The six material state/detail commands are implemented. Order-permission changes and direct supplier cash controls still lack complete retained canonical command paths.                                              | Retain exact ordering-grant changes and settlement preparation, bind current financial authority, and verify original acknowledgments without inferring payment from a material receipt.  |
+| 3        | Execution plans and handover                           | Work-package/task creation, requests, inspections, stock/dependency changes and closure/handover forms remain outside the implemented retained milestone-progress, task-progress and site-note adapters.              | Complete preparation, exact source binding, validation, approval boundaries, evidence and recovery for each reachable action.                                                             |
+| 4        | Organization, team and permission settings             | Six ordinary Settings editors now have retained canonical command paths. Team membership, role/permission administration and other settings/publication actions remain outside those editors.                         | Finish the remaining reachable administrators and preserve current company, role and explicit publication boundaries.                                                                     |
+| 5        | Project agreement, team and legacy payment linking     | Signed/exception/advance/role/waiver generic preparation does not provide a complete bundled command path. Payment linking, client assignment and ordering permissions include direct unavailable adapters.           | Preserve preparation and attachments, expose current authority and exact outcomes, and keep financial/approval decisions on the canonical server writers.                                 |
+| 6        | Curing and generic material-request preparation        | Existing automatic curing, planning and material adapters do dispatch. However, raw preparation before Submit is React-only and uncertain legacy requests lack the new exact original-receipt/cancellation lifecycle. | Retain raw values before queueing, preserve independent photo/import work, prevent duplicate request identity after lost replies and provide explicit recovery for old uncertain entries. |
 
 The generic adapter's refusal is not evidence of successful mutation. The audit
 found no unsupported action falsely returning canonical success. An accurate

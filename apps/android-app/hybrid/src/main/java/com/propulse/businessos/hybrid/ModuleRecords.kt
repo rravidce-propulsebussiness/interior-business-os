@@ -96,8 +96,13 @@ internal object ModuleRecords {
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","lifecycleSources") -> runCatching {
                                         ProjectStageLifecycleSources.metadata(it)
                                     }.isSuccess
+                                    module=="settings" && fullPath==listOf("options","props","companySettingsSources") -> runCatching {CompanySettingsSources.metadata(it,true)}.isSuccess
+                                    module=="settings" && fullPath==listOf("options","props","companySettingsTemplates") -> runCatching {CompanySettingsSources.template(it,true)}.isSuccess
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","stageQcSources") -> runCatching {
                                         ProjectStageQcSources.metadata(it)
+                                    }.isSuccess
+                                    ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","materialTransitionSources") -> runCatching {
+                                        ProjectMaterialTransitionSources.metadata(it)
                                     }.isSuccess
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","stageFieldSources") -> runCatching {
                                         ProjectStageFieldSources.metadata(it)
@@ -131,7 +136,7 @@ internal object ModuleRecords {
                         val body=raw.toByteArray()
                         // Older indexed storage deliberately keeps oversized rows
                         // inline. Preserve that representation through fallback.
-                        if(body.size>256*1024)return null
+                        if(body.size>RecordStore.rowLimit(id,fullPath))return null
                         local=LocalWork.digest(id+"\u0000"+raw)
                         added[local]=body
                         if(directory!=null)directory.put(requireNotNull(

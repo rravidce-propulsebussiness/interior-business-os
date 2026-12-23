@@ -77,7 +77,8 @@ type IndependentAccess =
   | 'marketplaceRequestAccess'
   | 'stageQcAccess'
   | 'dailyReportAccess'
-  | 'stageFieldAccess';
+  | 'stageFieldAccess'
+  | 'materialTransitionAccess';
 
 function sameProjectAuthority(
   current: unknown,
@@ -123,6 +124,7 @@ export function sameProjectScheduleAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'materialTransitionAccess',
     'stageFieldAccess',
     'dailyReportAccess',
     'gateAccess',
@@ -139,6 +141,7 @@ export function sameProjectGateAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'materialTransitionAccess',
     'stageFieldAccess',
     'dailyReportAccess',
     'scheduleAccess',
@@ -155,6 +158,7 @@ export function sameProjectStageLifecycleAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'materialTransitionAccess',
     'stageFieldAccess',
     'dailyReportAccess',
     'gateAccess',
@@ -171,6 +175,7 @@ export function sameProjectMarketplaceRequestAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'materialTransitionAccess',
     'stageFieldAccess',
     'dailyReportAccess',
     'gateAccess',
@@ -187,6 +192,7 @@ export function sameProjectStageQcAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'materialTransitionAccess',
     'stageFieldAccess',
     'dailyReportAccess',
     'gateAccess',
@@ -203,6 +209,7 @@ export function sameProjectDailyReportAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'materialTransitionAccess',
     'stageFieldAccess',
     'gateAccess',
     'scheduleAccess',
@@ -219,11 +226,28 @@ export function sameProjectStageFieldAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'materialTransitionAccess',
     'dailyReportAccess',
     'gateAccess',
     'scheduleAccess',
     'lifecycleAccess',
     'marketplaceRequestAccess',
     'stageQcAccess',
+  ]);
+}
+
+/** A material transition review must retain every neighboring workflow's current grants. */
+export function sameProjectMaterialTransitionAuthority(
+  current: unknown,
+  next: unknown,
+): boolean {
+  return sameProjectAuthority(current, next, [
+    'gateAccess',
+    'scheduleAccess',
+    'lifecycleAccess',
+    'marketplaceRequestAccess',
+    'stageQcAccess',
+    'dailyReportAccess',
+    'stageFieldAccess',
   ]);
 }

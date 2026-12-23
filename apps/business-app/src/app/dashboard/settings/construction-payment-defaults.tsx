@@ -356,7 +356,7 @@ export function ConstructionPaymentDefaults({
   initial: Record<string, CompanyConstructionStage[]>;
   industries: { key: string; name: string }[];
 }) {
-  const [draftsReady, setDraftsReady] = useState(!bundledPreparation);
+  const [loadedDraftScope, setLoadedDraftScope] = useState<string | null>(null);
   const [draftLoadError, setDraftLoadError] = useState('');
   const [draftLoadAttempt, setDraftLoadAttempt] = useState(0);
   const [draftSources, setDraftSources] = useState<Record<string, string>>({});
@@ -366,6 +366,12 @@ export function ConstructionPaymentDefaults({
   useLayoutEffect(() => {
     draftSession.updateAccess(allowedToEdit, sourceVersions);
   }, [draftSession, allowedToEdit, sourceVersions]);
+  const draftScope = JSON.stringify([
+    bundledPreparation,
+    allowedToEdit,
+    draftLoadAttempt,
+  ]);
+  const draftsReady = !bundledPreparation || loadedDraftScope === draftScope;
   const canEdit = allowedToEdit && draftsReady;
   const [industryKey, setIndustryKey] = useState(
     industries[0]?.key ?? 'construction',
@@ -487,7 +493,6 @@ export function ConstructionPaymentDefaults({
     void Promise.resolve().then(async () => {
       if (!active) return;
       if (bundledPreparation) {
-        setDraftsReady(false);
         setDraftLoadError('');
       }
       const restoreDrafts =
@@ -543,7 +548,10 @@ export function ConstructionPaymentDefaults({
                   : [...current, { key, name: key }],
               );
             }
-            if (bundledPreparation) setDraftsReady(true);
+            if (bundledPreparation) {
+              setLoadedDraftScope(draftScope);
+              setDraftLoadError('');
+            }
           })
           .catch(() => {
             if (active && bundledPreparation)
@@ -570,6 +578,7 @@ export function ConstructionPaymentDefaults({
     bundledPreparation,
     allowedToEdit,
     draftLoadAttempt,
+    draftScope,
     draftSession,
   ]);
 
@@ -699,7 +708,6 @@ export function ConstructionPaymentDefaults({
             <button
               type="button"
               onClick={() => {
-                setDraftsReady(false);
                 setDraftLoadError('');
                 setDraftLoadAttempt((attempt) => attempt + 1);
               }}

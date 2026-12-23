@@ -34,7 +34,12 @@ export async function saveCommercial(
     if (data.organization_id !== services.org)
       throw new DomainError('FORBIDDEN');
     const id = await services.commercial.saveEntity(services.org, entity, data);
-    revalidatePath('/dashboard', 'layout');
+    if (id !== data.id) throw new DomainError('INTERNAL_ERROR');
+    try {
+      revalidatePath('/dashboard', 'layout');
+    } catch {
+      /* An acknowledged canonical entity save survives refresh failure. */
+    }
     return { message: 'Saved.', id };
   } catch (error) {
     return { message: safeFailure(error).message };

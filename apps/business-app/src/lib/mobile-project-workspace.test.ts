@@ -5,6 +5,7 @@ import type * as ProjectMarketplaceData from '../app/dashboard/projects/project-
 import type * as ProjectQcData from '../app/dashboard/projects/project-stage-qc-data';
 import type * as ProjectDailyReportData from '../app/dashboard/projects/project-daily-report-data';
 import type * as ProjectFieldData from '../app/dashboard/projects/project-stage-field-data';
+import type * as ProjectMaterialData from '../app/dashboard/projects/project-material-transition-data';
 import { newProjectStageFieldForm } from '../app/dashboard/projects/project-stage-field-schema';
 import type {
   ProjectStageFieldSource,
@@ -21,6 +22,7 @@ const mock = vi.hoisted(() => ({
   qc: vi.fn(),
   daily: vi.fn(),
   field: vi.fn(),
+  material: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@business-os/auth/server', () => ({
@@ -72,6 +74,13 @@ vi.mock(
     loadProjectDailyReportContext: mock.daily,
   }),
 );
+vi.mock(
+  '../app/dashboard/projects/project-material-transition-data',
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof ProjectMaterialData>()),
+    loadProjectMaterialTransitionContext: mock.material,
+  }),
+);
 const id = '11111111-1111-4111-8111-111111111111';
 vi.mock(
   '../app/dashboard/projects/project-stage-field-data',
@@ -83,6 +92,12 @@ vi.mock(
 describe('authorized per-project background workspace', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mock.material.mockResolvedValue({
+      access: { schemaVersion: 1, complete: false, submit: false },
+      sources: [],
+      policy: null,
+      reason: 'Current material sources unavailable.',
+    });
     mock.context.mockResolvedValue({ userId: 'user', organizationId: 'org' });
     mock.workspace.mockResolvedValue({
       org: 'org',
@@ -1122,6 +1137,219 @@ describe('authorized per-project background workspace', () => {
       .mockRejectedValueOnce(new Error('Field read failed'));
     await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
       'Field read failed',
+    );
+  });
+  function materialFixture() {
+    const materialId = '33333333-3333-4333-8333-333333333333';
+    const source = {
+      materialId,
+      item: 'Cement',
+      quantity: '10.000',
+      unit: 'bags' as const,
+      context: materialId + ':' + 'a'.repeat(32),
+      version: 2,
+      status: 'approved' as const,
+      source: 'undecided' as const,
+      reference: '',
+      deliveryDate: null,
+      deliveryWindow: null,
+      orderAmount: null,
+      receivedQuantity: null,
+      decisionNote: null,
+      marketplaceOrderId: null,
+      marketplaceStatus: null,
+      actions: ['place_outside_order'] as string[],
+      blockers: [],
+      currentValues: {
+        action: '',
+        decision_note: '',
+        reference: '',
+        delivery_date: '',
+        delivery_window: 'evening',
+        order_amount: '',
+        received_quantity: '',
+      },
+    };
+    const context = {
+      access: { schemaVersion: 1, complete: true, submit: true },
+      sources: [source],
+      policy: {
+        today: '2026-12-23',
+        minDate: '2026-12-23',
+        maxDate: '2027-12-23',
+      },
+      reason: null,
+    };
+    const data = {
+      org: 'org',
+      project: { id, customerId: 'customer' },
+      permissions: { payments: false },
+      stages: [],
+      stageExecution: [],
+      itemPlans: [],
+      marketplaceOffers: [],
+      site: {
+        materials: [
+          {
+            id: materialId,
+            project_id: id,
+            item: 'Cement',
+            quantity: 10,
+            unit: 'bags',
+            status: 'approved',
+            source: 'undecided',
+            vendor_reference: '',
+            expected_delivery_date: null,
+            expected_delivery_window: null,
+            order_amount: null,
+            received_quantity: null,
+            decision_note: null,
+            marketplace_order_id: null,
+            marketplace_status: null,
+          },
+        ],
+      },
+    };
+    mock.workspace.mockResolvedValue(data);
+    mock.material.mockResolvedValue(context);
+    return { context, data, source };
+  }
+  it('transfers the complete material state and date policy separately from the independently read project body', async () => {
+    const { context, source, data } = materialFixture();
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.access.materialTransition).toEqual(context.access);
+    expect(value?.materialTransitionSources).toEqual([source]);
+    expect(value?.materialTransitionPolicy).toEqual(context.policy);
+    expect(value?.materialTransitionReason).toBeNull();
+    expect(value?.details[0]?.data.site?.materials).toEqual(
+      data.site.materials,
+    );
+    expect(value?.details[0]).not.toHaveProperty('materialTransitionSources');
+    expect(mock.material.mock.calls).toEqual([
+      ['org', id],
+      ['org', id],
+    ]);
+  });
+  it.each([
+    'target',
+    'state',
+    'actions',
+    'permission',
+    'complete',
+    'policy',
+    'seed',
+  ] as const)(
+    'rejects a material %s change between the two authority reads',
+    async (change) => {
+      const { context } = materialFixture();
+      const after = structuredClone(context);
+      if (change === 'target') after.sources[0]!.version++;
+      if (change === 'state')
+        after.sources[0]!.reference = 'A later canonical order';
+      if (change === 'actions') after.sources[0]!.actions = [];
+      if (change === 'permission') after.access.submit = false;
+      if (change === 'complete') after.access.complete = false;
+      if (change === 'policy')
+        after.policy = {
+          today: '2026-12-24',
+          minDate: '2026-12-24',
+          maxDate: '2027-12-24',
+        };
+      if (change === 'seed')
+        after.sources[0]!.currentValues.reference = 'Updated seed';
+      mock.material
+        .mockReset()
+        .mockResolvedValueOnce(context)
+        .mockResolvedValueOnce(after);
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'Project material sources, actions or delivery policy changed',
+      );
+    },
+  );
+  it.each([
+    'id',
+    'project_id',
+    'item',
+    'quantity',
+    'unit',
+    'status',
+    'source',
+    'vendor_reference',
+    'expected_delivery_date',
+    'expected_delivery_window',
+    'order_amount',
+    'received_quantity',
+    'decision_note',
+    'marketplace_order_id',
+    'marketplace_status',
+    'missing',
+    'extra',
+    'duplicate',
+  ] as const)(
+    'refuses material authority inconsistent with the independent rich %s value',
+    async (change) => {
+      const { data } = materialFixture();
+      const row = data.site.materials[0]!;
+      if (change === 'missing') data.site.materials = [];
+      else if (change === 'extra')
+        data.site.materials.push({
+          ...row,
+          id: '44444444-4444-4444-8444-444444444444',
+        });
+      else if (change === 'duplicate') data.site.materials.push({ ...row });
+      else
+        Object.assign(row, {
+          [change]:
+            change === 'quantity'
+              ? 11
+              : change === 'order_amount'
+                ? 123.4
+                : change === 'received_quantity'
+                  ? 8
+                  : 'changed',
+        });
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'Current material decisions, ordering authority and delivery state could not be confirmed',
+      );
+    },
+  );
+  it.each(['order_amount', 'received_quantity'] as const)(
+    'does not mistake malformed non-null %s for an unknown canonical value',
+    async (field) => {
+      for (const invalid of ['changed', '', 'NaN', 'Infinity', true, {}]) {
+        const { data } = materialFixture();
+        Object.assign(data.site.materials[0]!, { [field]: invalid });
+        await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+          'Current material decisions, ordering authority and delivery state could not be confirmed',
+        );
+      }
+    },
+  );
+  it('keeps a complete read-only material grant separate from visible ordering and approval controls', async () => {
+    const { context } = materialFixture();
+    mock.material.mockResolvedValue({
+      ...context,
+      access: { ...context.access, submit: false },
+      sources: [],
+    });
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.access.materialTransition).toEqual({
+      schemaVersion: 1,
+      complete: true,
+      submit: false,
+    });
+    expect(value?.materialTransitionSources).toEqual([]);
+    expect(value?.materialTransitionPolicy).toEqual(context.policy);
+    expect(value?.details[0]?.data.site?.materials).toHaveLength(1);
+  });
+  it('does not retire or replace saved material sources when the second source read fails', async () => {
+    const { context } = materialFixture();
+    mock.material
+      .mockReset()
+      .mockResolvedValueOnce(context)
+      .mockRejectedValueOnce(new Error('Material source read unavailable'));
+    await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+      'Material source read unavailable',
     );
   });
 });

@@ -11,6 +11,9 @@ internal object RecordStore {
     private const val MARK = "business-records-v2"
     private const val MAX_ROW = 256 * 1024
 
+    fun rowLimit(id:String,path:List<String>)=if(id.startsWith("editor:") && id.substringAfterLast(":module:")=="settings" &&
+        path==listOf("options","props","companySettingsSources"))CompanySettingsSources.ROW_BYTES else MAX_ROW
+
     fun create(db: SQLiteDatabase) {
         db.execSQL("""CREATE TABLE item_versions(
             family INTEGER NOT NULL, parent TEXT NOT NULL, revision TEXT NOT NULL,
@@ -30,7 +33,7 @@ internal object RecordStore {
                 val list = node.optJSONArray(field) ?: continue
                 if (list.length() == 0 || list.optJSONObject(0) == null) continue
                 val values = (0 until list.length()).map { list.optJSONObject(it)?.toString() }
-                if (values.any { it == null || it.toByteArray().size > MAX_ROW }) continue
+                if (values.any { it == null || it.toByteArray().size > rowLimit(id,next) }) continue
                 val order = JSONArray()
                 for (raw in values) {
                     val row = requireNotNull(raw)
@@ -96,12 +99,26 @@ internal object RecordStore {
             header.put("billingIndex",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("billingIndex"))
         if(header.optString("module")=="operations")
             header.put("creationAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("creationAccess"))
-        if(header.optString("module")=="settings")
-            header.put("workflowEdit",data.optJSONObject("options")?.optJSONObject("props")
-                ?.optJSONObject("workflowSettings")?.opt("canEdit")==true)
+        if(header.optString("module")=="settings") {
+            val props=data.optJSONObject("options")?.optJSONObject("props")
+            header.put("workflowEdit",props?.optJSONObject("workflowSettings")?.opt("canEdit")==true)
+            header.put("companySettingsAccess",props?.optJSONObject("companySettingsAccess")).put("companySettingsOrganizationId",props?.opt("organizationId"))
+            val groups=envelope.optJSONArray("groups")?:JSONArray()
+            for((field,member) in listOf("companySettingsSources" to "companySettingsMembers","companySettingsTemplates" to "companySettingsTemplates")) {
+                val path=listOf("options","props",field)
+                val indexed=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+                    val keys=it.getJSONArray("path");(0 until keys.length()).map(keys::getString)==path
+                }
+                val rows=if(indexed!=null)indexed.optJSONArray("directory") else props?.optJSONArray(field)
+                if(rows!=null)runCatching {
+                    require(indexed==null || indexed.getJSONArray("order").length()==rows.length())
+                    if(field=="companySettingsSources")CompanySettingsSources.inventory(rows,indexed!=null) else CompanySettingsSources.templates(rows,indexed!=null)
+                }.getOrNull()?.let {header.put(member,it)}
+            }
+        }
         if(ProjectWorkspaces.id(header.optString("module"))!=null) {
             header.put("projectAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
-            for(field in listOf("dailyReportTarget","dailyReportPolicy","dailyReportProjectTitle"))header.put(field,data.optJSONObject("options")?.optJSONObject("props")?.opt(field)?:JSONObject.NULL)
+            for(field in listOf("dailyReportTarget","dailyReportPolicy","dailyReportProjectTitle","materialTransitionPolicy"))header.put(field,data.optJSONObject("options")?.optJSONObject("props")?.opt(field)?:JSONObject.NULL)
             val sourcePath=listOf("options","props","scheduleSources")
             val groups=envelope.optJSONArray("groups")?:JSONArray()
             val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
@@ -122,7 +139,7 @@ internal object RecordStore {
                 require(lifecycleGroup==null || lifecycleGroup.getJSONArray("order").length()==lifecycle.length())
                 ProjectStageLifecycleSources.inventory(lifecycle)
             }.getOrNull()?.let {header.put("lifecycleMembers",it)}
-            for((field,member) in listOf("marketplaceRequestSources" to "marketplaceRequestMembers","marketplaceRequestOffers" to "marketplaceRequestOffers",
+            for((field,member) in listOf("materialTransitionSources" to "materialTransitionMembers","marketplaceRequestSources" to "marketplaceRequestMembers","marketplaceRequestOffers" to "marketplaceRequestOffers",
                 "stageQcSources" to "stageQcMembers","stageQcPhotos" to "stageQcPhotos","stageFieldSources" to "stageFieldMembers","stageFieldPhotos" to "stageFieldPhotos")) {
                 val path=listOf("options","props",field)
                 val indexed=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
@@ -132,6 +149,7 @@ internal object RecordStore {
                 if(rows!=null)runCatching {
                     require(indexed==null || indexed.getJSONArray("order").length()==rows.length())
                     when(field) {
+                        "materialTransitionSources" -> ProjectMaterialTransitionSources.inventory(rows)
                         "marketplaceRequestSources" -> ProjectMarketplaceRequestSources.inventory(rows)
                         "marketplaceRequestOffers" -> ProjectMarketplaceRequestSources.offerInventory(rows)
                         "stageQcSources" -> ProjectStageQcSources.inventory(rows)
@@ -236,6 +254,21 @@ internal object RecordStore {
         return header.put("scheduleSource",source)
     }
 
+    fun companySettings(envelope:JSONObject,sourceId:String,body:Boolean,load:(String)->ByteArray):JSONObject {
+        val header=moduleHeader(envelope,false,load);require(header.optString("module")=="settings")
+        val members=header.optJSONArray("companySettingsMembers")?:return header
+        val selected=(0 until members.length()).singleOrNull {members.getJSONObject(it).getJSONObject("target").optString("key")==sourceId}?:return header
+        if(!body)return header
+        val data=data(envelope);val groups=envelope.optJSONArray("groups")?:JSONArray()
+        val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {
+            val path=it.getJSONArray("path");path.length()==3 && path.getString(0)=="options" && path.getString(1)=="props" && path.getString(2)=="companySettingsSources"
+        }
+        val source=if(group==null)data.getJSONObject("options").getJSONObject("props").getJSONArray("companySettingsSources").getJSONObject(selected)
+        else {val order=group.getJSONArray("order");require(order.length()==members.length());JSONObject(String(load(order.getString(selected)),Charsets.UTF_8))}
+        require(EditorRecovery.fingerprint(CompanySettingsSources.metadata(source))==EditorRecovery.fingerprint(members.getJSONObject(selected)))
+        return header.put("companySettingsSource",source)
+    }
+
     // A stable message ID anchors each older page even if new messages arrive.
     // Never use an offset supplied by a different conversation or account.
     fun history(envelope:JSONObject, before:String?, number:String?, limit:Int, load:(String)->ByteArray):JSONObject {
@@ -278,6 +311,7 @@ internal object RecordStore {
     fun join(envelope: JSONObject, offset: Int, limit: Int, load: (String) -> ByteArray, query:DirectoryQuery?=null): JSONObject {
         require(offset >= 0 && limit > 0)
         if (envelope.optString("format") != MARK) {
+            query?.prepare(envelope.optJSONObject("options")?.optJSONObject("props"))
             if (limit != Int.MAX_VALUE || offset != 0) envelope.optJSONArray("rows")?.let { list ->
                 val end = (list.length()-offset).coerceAtLeast(0)
                 envelope.put("rows",JSONArray((maxOf(0,end-limit) until end).map { list.get(it) }))
@@ -299,9 +333,16 @@ internal object RecordStore {
             val start = if (page) maxOf(0,end-limit) else 0
             val values = JSONArray()
             val directory=group.optJSONArray("directory")
+            val rowPath=(0 until path.length()).map {path.getString(it)}
+            if(query!=null && directory!=null)require(directory.length()==order.length())
+            val projection=query?.projection(rowPath,directory)
+            if(projection!=null) {
+                parent.remove(name)
+                parent.put(projection.first,projection.second)
+                continue
+            }
             val indices=if(query!=null && directory!=null){
-                require(directory.length()==order.length())
-                query.select((0 until path.length()).map { path.getString(it) },directory)
+                query.select(rowPath,directory)
             }else if(query!=null && path.length()==1 && name=="batches")emptyList() else start until end
             for (index in indices) {
                 val bytes = load(order.getString(index))

@@ -31,6 +31,13 @@ import { ProjectStageLifecycleProvider } from './project-stage-lifecycle-context
 import { ProjectMarketplaceRequestProvider } from './project-marketplace-request-context';
 import { ProjectWorkspaceAccessNotice } from './project-workspace-access-notice';
 import { ProjectStageQcProvider } from './project-stage-qc-context';
+import { ProjectMaterialTransitionProvider } from './project-material-transition-context';
+import { ProjectMaterialTransitionEntry } from './project-material-transition-entry';
+import type {
+  ProjectMaterialTransitionAccess,
+  ProjectMaterialTransitionSource,
+  ProjectMaterialTransitionPolicy,
+} from './project-material-transition-types';
 import { ProjectStageFieldProvider } from './project-stage-field-context';
 import type {
   ProjectStageFieldAccess,
@@ -900,6 +907,10 @@ function Procurement({ d }: { d: WorkspaceData }) {
                 <Status value={stringValue(m.status)} />
                 <MaterialSupplierCashSettlement d={d} material={m} />
                 <ProjectMaterialMarketplaceEntry data={d} materialId={m.id} />
+                <ProjectMaterialTransitionEntry
+                  projectId={d.project.id}
+                  materialId={m.id}
+                />
                 {['ordered', 'received'].includes(stringValue(m.status)) && (
                   <small>
                     {stringValue(m.status) === 'received'
@@ -1264,6 +1275,10 @@ export function ProjectWorkspaceView({
   marketplaceRequestSources,
   marketplaceRequestOffers,
   marketplaceRequestReason,
+  materialTransitionAccess,
+  materialTransitionSources,
+  materialTransitionPolicy,
+  materialTransitionReason,
   stageFieldAccess,
   stageFieldSources,
   stageFieldPhotos,
@@ -1293,6 +1308,11 @@ export function ProjectWorkspaceView({
   marketplaceRequestOffers?:
     readonly ProjectMarketplaceRequestOffer[] | undefined;
   marketplaceRequestReason?: string | null | undefined;
+  materialTransitionAccess?: ProjectMaterialTransitionAccess | undefined;
+  materialTransitionSources?:
+    readonly ProjectMaterialTransitionSource[] | undefined;
+  materialTransitionPolicy?: ProjectMaterialTransitionPolicy | null | undefined;
+  materialTransitionReason?: string | null | undefined;
   stageFieldAccess?: ProjectStageFieldAccess | undefined;
   stageFieldSources?: readonly ProjectStageFieldSource[] | undefined;
   stageFieldPhotos?: readonly ProjectStageFieldPhoto[] | undefined;
@@ -1309,102 +1329,111 @@ export function ProjectWorkspaceView({
 }) {
   const Component = pages[view];
   return (
-    <ProjectStageFieldProvider
+    <ProjectMaterialTransitionProvider
       projectId={data.project.id}
       organizationId={data.org}
-      access={stageFieldAccess}
-      sources={stageFieldSources}
-      photos={stageFieldPhotos}
-      reason={stageFieldReason}
+      access={materialTransitionAccess}
+      sources={materialTransitionSources}
+      policy={materialTransitionPolicy}
+      reason={materialTransitionReason}
     >
-      <ProjectDailyReportProvider
+      <ProjectStageFieldProvider
         projectId={data.project.id}
         organizationId={data.org}
-        access={dailyReportAccess}
-        target={dailyReportTarget}
-        policy={dailyReportPolicy}
-        reason={dailyReportReason}
-        projectTitle={dailyReportProjectTitle}
+        access={stageFieldAccess}
+        sources={stageFieldSources}
+        photos={stageFieldPhotos}
+        reason={stageFieldReason}
       >
-        <ProjectStageQcProvider
+        <ProjectDailyReportProvider
           projectId={data.project.id}
           organizationId={data.org}
-          access={stageQcAccess}
-          sources={stageQcSources}
-          photos={stageQcPhotos}
-          reason={stageQcReason}
+          access={dailyReportAccess}
+          target={dailyReportTarget}
+          policy={dailyReportPolicy}
+          reason={dailyReportReason}
+          projectTitle={dailyReportProjectTitle}
         >
-          <ProjectMarketplaceRequestProvider
+          <ProjectStageQcProvider
             projectId={data.project.id}
             organizationId={data.org}
-            access={marketplaceRequestAccess}
-            sources={marketplaceRequestSources}
-            offers={marketplaceRequestOffers}
-            reason={marketplaceRequestReason}
+            access={stageQcAccess}
+            sources={stageQcSources}
+            photos={stageQcPhotos}
+            reason={stageQcReason}
           >
-            <ProjectStageLifecycleProvider
+            <ProjectMarketplaceRequestProvider
               projectId={data.project.id}
               organizationId={data.org}
-              access={lifecycleAccess}
-              sources={lifecycleSources}
+              access={marketplaceRequestAccess}
+              sources={marketplaceRequestSources}
+              offers={marketplaceRequestOffers}
+              reason={marketplaceRequestReason}
             >
-              <ProjectScheduleDraftProvider
+              <ProjectStageLifecycleProvider
                 projectId={data.project.id}
                 organizationId={data.org}
-                access={scheduleAccess}
-                sources={scheduleSources}
+                access={lifecycleAccess}
+                sources={lifecycleSources}
               >
-                <main className="pv2-page" id="main-content">
-                  <nav className="pv2-crumb" aria-label="Breadcrumb">
-                    <Link href="/dashboard/projects">Projects</Link>
-                    <span>›</span>
-                    <Link href={cur(data.project.id, 'overview')}>
-                      {data.project.name}
-                    </Link>
-                    <span>›</span>
-                    <strong>
-                      {projectPages.find((x) => x.slug === view)?.title}
-                    </strong>
-                  </nav>
-                  <ProjectHeader
-                    data={data}
-                    active={view}
-                    clientAccess={clientAccess}
+                <ProjectScheduleDraftProvider
+                  projectId={data.project.id}
+                  organizationId={data.org}
+                  access={scheduleAccess}
+                  sources={scheduleSources}
+                >
+                  <main className="pv2-page" id="main-content">
+                    <nav className="pv2-crumb" aria-label="Breadcrumb">
+                      <Link href="/dashboard/projects">Projects</Link>
+                      <span>›</span>
+                      <Link href={cur(data.project.id, 'overview')}>
+                        {data.project.name}
+                      </Link>
+                      <span>›</span>
+                      <strong>
+                        {projectPages.find((x) => x.slug === view)?.title}
+                      </strong>
+                    </nav>
+                    <ProjectHeader
+                      data={data}
+                      active={view}
+                      clientAccess={clientAccess}
+                    />
+                    <ProjectWorkspaceAccessNotice
+                      deniedPanels={data.deniedPanels}
+                    />
+                    <section className="pv2-view">
+                      {Component && (
+                        <Component d={data} gateAccess={gateAccess} />
+                      )}
+                    </section>
+                  </main>
+                  <OwnerMobileNav
+                    currentHref="/dashboard/projects"
+                    navigation={navigation
+                      .filter((item) =>
+                        [
+                          'Dashboard',
+                          'Projects',
+                          'My Sites',
+                          'Finance',
+                          'Team',
+                          'Settings',
+                        ].includes(item.label),
+                      )
+                      .filter(
+                        (item) =>
+                          item.label !== 'My Sites' ||
+                          !navigation.some((x) => x.label === 'Projects'),
+                      )
+                      .slice(0, 5)}
                   />
-                  <ProjectWorkspaceAccessNotice
-                    deniedPanels={data.deniedPanels}
-                  />
-                  <section className="pv2-view">
-                    {Component && (
-                      <Component d={data} gateAccess={gateAccess} />
-                    )}
-                  </section>
-                </main>
-                <OwnerMobileNav
-                  currentHref="/dashboard/projects"
-                  navigation={navigation
-                    .filter((item) =>
-                      [
-                        'Dashboard',
-                        'Projects',
-                        'My Sites',
-                        'Finance',
-                        'Team',
-                        'Settings',
-                      ].includes(item.label),
-                    )
-                    .filter(
-                      (item) =>
-                        item.label !== 'My Sites' ||
-                        !navigation.some((x) => x.label === 'Projects'),
-                    )
-                    .slice(0, 5)}
-                />
-              </ProjectScheduleDraftProvider>
-            </ProjectStageLifecycleProvider>
-          </ProjectMarketplaceRequestProvider>
-        </ProjectStageQcProvider>
-      </ProjectDailyReportProvider>
-    </ProjectStageFieldProvider>
+                </ProjectScheduleDraftProvider>
+              </ProjectStageLifecycleProvider>
+            </ProjectMarketplaceRequestProvider>
+          </ProjectStageQcProvider>
+        </ProjectDailyReportProvider>
+      </ProjectStageFieldProvider>
+    </ProjectMaterialTransitionProvider>
   );
 }

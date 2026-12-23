@@ -1,3 +1,7 @@
+import {
+  loadProjectMaterialTransitionContext,
+  coherentProjectMaterialTransitionSources,
+} from './project-material-transition-data';
 import 'server-only';
 import { activeOrganization } from '@business-os/auth/server';
 import { projectWorkspace } from './project-v2-data';
@@ -55,6 +59,7 @@ export async function loadProjectWorkspace(
     qcBefore,
     dailyBefore,
     fieldBefore,
+    materialBefore,
   ] = await Promise.all([
     loadProjectScheduleContext(organizationId, projectId),
     loadProjectGateContext(organizationId, projectId),
@@ -63,6 +68,7 @@ export async function loadProjectWorkspace(
     loadProjectStageQcContext(organizationId, projectId),
     loadProjectDailyReportContext(organizationId, projectId),
     loadProjectStageFieldContext(organizationId, projectId),
+    loadProjectMaterialTransitionContext(organizationId, projectId),
   ]);
   const data = await projectWorkspace(projectId, false, {
     readOnly: true,
@@ -74,7 +80,7 @@ export async function loadProjectWorkspace(
     customerId: data.project.customerId,
     organizationId,
   });
-  const [schedule, gate, lifecycle, marketplace, qc, daily, field] =
+  const [schedule, gate, lifecycle, marketplace, qc, daily, field, material] =
     await Promise.all([
       loadProjectScheduleContext(organizationId, projectId),
       loadProjectGateContext(organizationId, projectId),
@@ -83,6 +89,7 @@ export async function loadProjectWorkspace(
       loadProjectStageQcContext(organizationId, projectId),
       loadProjectDailyReportContext(organizationId, projectId),
       loadProjectStageFieldContext(organizationId, projectId),
+      loadProjectMaterialTransitionContext(organizationId, projectId),
     ]);
   if (JSON.stringify(before) !== JSON.stringify(schedule))
     throw new Error(
@@ -114,6 +121,15 @@ export async function loadProjectWorkspace(
     throw new Error(
       'Project field sources, actions or photo evidence changed during the read. Retry the project refresh.',
     );
+  if (JSON.stringify(materialBefore) !== JSON.stringify(material))
+    throw new Error(
+      'Project material sources, actions or delivery policy changed during the read. Retry the project refresh.',
+    );
+  const materialTransitionSources = coherentProjectMaterialTransitionSources(
+    projectId,
+    data.site?.materials ?? [],
+    material,
+  );
   const stageFieldSources = coherentProjectStageFieldSources(data, field);
   const stageFieldPhotos = coherentProjectStageFieldPhotos(
     data.site?.media ?? [],
@@ -171,6 +187,7 @@ export async function loadProjectWorkspace(
       stageQc: qc.access,
       dailyReport: dailyReport.access,
       stageField: field.access,
+      materialTransition: material.access,
     },
     scheduleSources: schedule.sources,
     lifecycleSources,
@@ -184,6 +201,9 @@ export async function loadProjectWorkspace(
     dailyReportPolicy: dailyReport.policy,
     dailyReportReason: dailyReport.reason,
     dailyReportProjectTitle,
+    materialTransitionSources,
+    materialTransitionPolicy: material.policy,
+    materialTransitionReason: material.reason,
     stageFieldSources,
     stageFieldPhotos,
     stageFieldReason: field.reason,

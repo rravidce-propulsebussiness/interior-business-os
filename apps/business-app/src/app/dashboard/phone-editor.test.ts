@@ -1543,7 +1543,7 @@ describe('encrypted Android editor queue', () => {
       { state: 'draft', input: { notes: 'Updated' } },
     ]);
   });
-  it('retains local workflow preparation without publishing', async () => {
+  it('retains earlier workflow preparation and rejects generic replacement or publication', async () => {
     const d = device();
     const row: PhoneRow = {
       key: 'workflow',
@@ -1552,11 +1552,15 @@ describe('encrypted Android editor queue', () => {
       label: 'Payment stages',
       input: { industry: 'construction', rows: [], localPreparation: true },
     };
-    await saveWork(row);
+    await expect(saveWork(row)).rejects.toThrow('retained Settings editor');
+    expect(await phoneRows()).toEqual([]);
+    d.seed([row]);
     d.online();
     await expect(submitDraft(row.key)).rejects.toThrow('review only');
     await syncEditors();
     expect(await phoneRows()).toMatchObject([{ state: 'draft' }]);
+    await expect(removeReviewed(row.key)).rejects.toThrow();
+    expect((await phoneRows())[0]!.input).toEqual(row.input);
     d.seed([{ ...row, state: 'pending' }]);
     await syncEditors();
     expect(d.post).not.toHaveBeenCalled();
@@ -1566,9 +1570,9 @@ describe('encrypted Android editor queue', () => {
   it('submits reviewed bundled drafts only with native connectivity', async () => {
     const d = device();
     const form = new FormData();
-    form.set('material_id', 'material');
-    form.set('order_amount', '500.25');
-    await phoneSite('order_amount', 'siteA', form);
+    form.set('user_id', '22222222-2222-4222-8222-222222222222');
+    form.set('allowed', 'false');
+    await phoneSite('material_permission', 'siteA', form);
     const key = (await phoneRows())[0]!.key;
     for (const connected of [undefined, false]) {
       d.bundled(connected);
@@ -1589,6 +1593,33 @@ describe('encrypted Android editor queue', () => {
     expect(await phoneRows()).toMatchObject([{ state: 'draft' }]);
     await submitDraft(key, draftReview(current));
     expect(await phoneRows()).toMatchObject([{ state: 'pending' }]);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+
+  it('holds earlier order amount drafts for dedicated material review', async () => {
+    const d = device();
+    const row: PhoneRow = {
+      key: 'original-amount',
+      kind: 'site',
+      state: 'draft',
+      label: 'Order amount',
+      input: {
+        operation: 'order_amount',
+        projectId: 'siteA',
+        material_id: 'material',
+        order_amount: ' 00500.25 ',
+      },
+    };
+    d.seed([row]);
+    d.bundled(true);
+    await expect(submitDraft(row.key)).rejects.toThrow(
+      'retained material command',
+    );
+    await expect(saveWork({ ...row, key: 'replacement' })).rejects.toThrow(
+      'retained material command',
+    );
+    await syncEditors();
+    expect(await phoneRows()).toEqual([row]);
     expect(d.post).not.toHaveBeenCalled();
   });
 
@@ -1765,19 +1796,30 @@ describe('encrypted Android editor queue', () => {
 
   it('keeps stock, catalog, branding, lead details and proof decisions local until individually submitted', async () => {
     const d = device();
-    for (const section of [
-      'operations',
-      'catalog',
-      'branding',
-      'lead',
-      'proof',
-    ] as const)
+    for (const section of ['operations', 'catalog'] as const)
+      await stageRecord(section, section, { action: 'saved' });
+    const legacyBranding: PhoneRow = {
+      key: 'earlier-branding',
+      kind: 'record',
+      state: 'draft',
+      label: 'Original branding',
+      input: { section: 'branding', values: { name: ' Original company ' } },
+    };
+    d.seed([...(await phoneRows()), legacyBranding]);
+    expect(
+      await stageRecord('branding', 'branding', { action: 'saved' }),
+    ).toContain('retained Settings editor');
+    for (const section of ['lead', 'proof'] as const)
       await stageRecord(section, section, { action: 'saved' });
     d.online();
     await syncEditors();
     const rows = await phoneRows();
     expect(rows).toHaveLength(5);
     expect(d.post).not.toHaveBeenCalled();
+    await expect(submitDraft(legacyBranding.key)).rejects.toThrow(
+      'retained settings',
+    );
+    expect((await phoneRows())[2]!.input).toEqual(legacyBranding.input);
     await submitDraft(rows[0]!.key);
     expect(d.post).toHaveBeenCalledTimes(1);
     expect(JSON.parse(String(d.post.mock.calls[0]![1].body))).toMatchObject({

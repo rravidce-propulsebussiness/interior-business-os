@@ -223,6 +223,18 @@ export type PhoneRow = {
     epoch: string;
     receiptVersion?: 1;
   };
+  projectMaterialTransition?: {
+    format: 1;
+    sourceId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
+  companySettings?: {
+    format: 1;
+    sourceId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
   projectDailyReport?: {
     format: 1;
     sourceId: string;
@@ -277,6 +289,15 @@ type Store = {
   projectStageFieldCancellations?: number;
   projectStageFieldSavedAvailable?: boolean;
   projectStageFieldCancellationAvailable?: boolean;
+  projectMaterialTransitionDrafts?: number;
+  projectMaterialTransitionCancellations?: number;
+  projectMaterialTransitionSavedAvailable?: boolean;
+  projectMaterialTransitionCancellationAvailable?: boolean;
+  companySettingsDrafts?: number;
+  companySettingsAttachments?: number;
+  companySettingsCancellations?: number;
+  companySettingsSavedAvailable?: boolean;
+  companySettingsCancellationAvailable?: boolean;
   projectDailyReportDrafts?: number;
   projectDailyReportCancellations?: number;
   projectDailyReportSavedAvailable?: boolean;
@@ -357,6 +378,11 @@ type Store = {
   projectStageFieldAttachment?: unknown;
   projectStageQcCancellation?: unknown;
   projectStageFieldCancellation?: unknown;
+  projectMaterialTransitionDraft?: unknown;
+  projectMaterialTransitionCancellation?: unknown;
+  companySettingsDraft?: unknown;
+  companySettingsAttachment?: unknown;
+  companySettingsCancellation?: unknown;
   projectDailyReportDraft?: unknown;
   projectDailyReportCancellation?: unknown;
   recoveryAvailable?: boolean;
@@ -427,6 +453,11 @@ type Exchange = (
     | { projectStageFieldAttachment: Input }
     | { projectStageQcCancellation: Input }
     | { projectStageFieldCancellation: Input }
+    | { projectMaterialTransitionDraft: Input }
+    | { projectMaterialTransitionCancellation: Input }
+    | { companySettingsDraft: Input }
+    | { companySettingsAttachment: Input }
+    | { companySettingsCancellation: Input }
     | { projectDailyReportDraft: Input }
     | { projectDailyReportCancellation: Input }
     | { localCutlistDraft: Input; version: number },
@@ -756,6 +787,71 @@ export function openProjectStageFieldAttachmentChannel() {
 export function openProjectStageFieldCancellationChannel() {
   return openProjectStageFieldNativeChannel('cancellation');
 }
+function openCompanySettingsNativeChannel(
+  mode: 'draft' | 'attachment' | 'cancellation',
+): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error(
+        'The account changed. Reopen the saved company settings and original images.',
+      );
+  };
+  return {
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        const capability =
+          mode === 'draft'
+            ? state.companySettingsDrafts
+            : mode === 'attachment'
+              ? state.companySettingsAttachments
+              : state.companySettingsCancellations;
+        if (
+          capability !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to use saved company settings. Original settings and images remain saved.',
+          );
+        const reply = await send(
+          mode === 'draft'
+            ? { companySettingsDraft: pinned }
+            : mode === 'attachment'
+              ? { companySettingsAttachment: pinned }
+              : { companySettingsCancellation: pinned },
+        );
+        current();
+        return mode === 'draft'
+          ? reply.companySettingsDraft
+          : mode === 'attachment'
+            ? reply.companySettingsAttachment
+            : reply.companySettingsCancellation;
+      });
+    },
+  };
+}
+export function openCompanySettingsChannel() {
+  return openCompanySettingsNativeChannel('draft');
+}
+export function openCompanySettingsAttachmentChannel() {
+  return openCompanySettingsNativeChannel('attachment');
+}
+export function openCompanySettingsCancellationChannel() {
+  return openCompanySettingsNativeChannel('cancellation');
+}
 function openProjectDailyReportNativeChannel(mode: 'draft' | 'cancellation'): {
   exchange: (request: Record<string, unknown>) => Promise<unknown>;
 } {
@@ -809,6 +905,62 @@ export function openProjectDailyReportChannel() {
 }
 export function openProjectDailyReportCancellationChannel() {
   return openProjectDailyReportNativeChannel('cancellation');
+}
+function openProjectMaterialTransitionNativeChannel(
+  mode: 'draft' | 'cancellation',
+): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error('The account changed. Reopen the retained material command.');
+  };
+  return {
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        const capability =
+          mode === 'draft'
+            ? state.projectMaterialTransitionDrafts
+            : state.projectMaterialTransitionCancellations;
+        if (
+          capability !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to use retained material commands. Earlier work updates remain saved.',
+          );
+        const reply = await send(
+          mode === 'draft'
+            ? { projectMaterialTransitionDraft: pinned }
+            : { projectMaterialTransitionCancellation: pinned },
+        );
+        current();
+        return mode === 'draft'
+          ? reply.projectMaterialTransitionDraft
+          : reply.projectMaterialTransitionCancellation;
+      });
+    },
+  };
+}
+/** The native queue owns material delivery; these pinned channels only store or
+ * inspect original entries and request explicit receipt/cancellation review. */
+export function openProjectMaterialTransitionChannel() {
+  return openProjectMaterialTransitionNativeChannel('draft');
+}
+export function openProjectMaterialTransitionCancellationChannel() {
+  return openProjectMaterialTransitionNativeChannel('cancellation');
 }
 async function writeContact(
   send: Exchange,
@@ -2425,7 +2577,27 @@ export function access(
   return transact(async (send) => {
     const store = await send();
     if (update) {
+      const settings = new Map(
+        store.rows
+          .filter(isCompanySettings)
+          .map((row) => [row.key, JSON.stringify(row)]),
+      );
       update(store.rows, store);
+      if (
+        store.rows.filter(isCompanySettings).length !== settings.size ||
+        store.rows.some(
+          (row) =>
+            (settings.has(row.key) || isCompanySettings(row)) &&
+            settings.get(row.key) !== JSON.stringify(row),
+        ) ||
+        [...settings.keys()].some(
+          (key) => !store.rows.some((row) => row.key === key),
+        ) ||
+        (file && settings.has(file.key))
+      )
+        throw Error(
+          'Company settings and earlier saved settings are held in their dedicated review. Original values and images cannot use generic editing or cleanup.',
+        );
       if (file) {
         const { key, blob } = file;
         const storeOwner = owner();
@@ -2754,10 +2926,39 @@ export function isProjectDailyReport(row: PhoneRow): boolean {
       ['site_report', 'report_add'].includes(String(row.input.operation)))
   );
 }
+export function isProjectMaterialTransition(row: PhoneRow): boolean {
+  return (
+    row.projectMaterialTransition !== undefined ||
+    (row.kind === 'site' &&
+      [
+        'material_transition',
+        'material_update',
+        'delivery',
+        'order_amount',
+      ].includes(String(row.input.operation)))
+  );
+}
+export function isLegacyCompanySettings(row: PhoneRow): boolean {
+  return (
+    row.kind === 'workflow' ||
+    (row.kind === 'record' && row.input.section === 'branding')
+  );
+}
+export function isCompanySettings(row: PhoneRow): boolean {
+  return (
+    row.companySettings !== undefined ||
+    row.input.operation === 'settings_save' ||
+    isLegacyCompanySettings(row)
+  );
+}
 
 export async function removeReviewed(key: string) {
   if (running) throw Error('Wait for the current sync to finish.');
   await access((rows) => {
+    if (rows.some((row) => row.key === key && isCompanySettings(row)))
+      throw Error(
+        'These settings remain retained. Review their original receipt or proven-unsent cancellation in Settings.',
+      );
     if (
       rows.some(
         (row) =>
@@ -2783,6 +2984,10 @@ export async function removeReviewed(key: string) {
     if (rows.some((row) => row.key === key && isProjectStageQc(row)))
       throw Error(
         'The original QC finding remains saved. Use its dedicated receipt or proven-unsent cancellation review.',
+      );
+    if (rows.some((row) => row.key === key && isProjectMaterialTransition(row)))
+      throw Error(
+        'The original material command remains retained. Review its exact receipt or proven-unsent cancellation.',
       );
     if (rows.some((row) => row.key === key && isProjectDailyReport(row)))
       throw Error(
@@ -2847,7 +3052,9 @@ export async function syncEditors() {
           !isProjectMarketplaceRequest(row) &&
           !isProjectStageQc(row) &&
           !isProjectStageField(row) &&
+          !isProjectMaterialTransition(row) &&
           !isProjectDailyReport(row) &&
+          !isCompanySettings(row) &&
           // The native dispatcher owns new cutlist creation. A renderer cannot
           // attest to its receipt or safely replay its non-idempotent request.
           !(
@@ -3017,7 +3224,8 @@ export async function syncEditors() {
           };
         const parents = new Set(rows.map(localCutlistParent).filter(Boolean));
         const done = rows.filter(
-          (r) => r.state === 'done' && !parents.has(r.key),
+          (r) =>
+            r.state === 'done' && !parents.has(r.key) && !isCompanySettings(r),
         );
         for (const expired of done.slice(0, -10))
           rows.splice(rows.indexOf(expired), 1);
@@ -3143,9 +3351,17 @@ async function deliverAttachment(account: string, row: PhoneRow, file: File) {
 }
 
 export async function saveWork(row: PhoneRow, file?: File) {
+  if (isCompanySettings(row))
+    throw Error(
+      'Use the retained Settings editor and its exact current section source. Earlier settings remain held.',
+    );
   if (isProjectStageField(row))
     throw Error(
       'Use the retained field work and its exact work or checklist source.',
+    );
+  if (isProjectMaterialTransition(row))
+    throw Error(
+      'Use the retained material command and its current canonical source.',
     );
   if (isProjectDailyReport(row))
     throw Error('Use the retained daily report and its original eight fields.');
@@ -3224,6 +3440,14 @@ export async function submitDraft(key: string, reviewed?: string) {
     const retained = rows.find((row) => row.key === key);
     if (retained?.input.localPreparation === true)
       throw Error('This workflow is saved on the phone for review only.');
+    if (retained && isCompanySettings(retained))
+      throw Error(
+        'Review the retained settings and original receipt in their dedicated Settings editor.',
+      );
+    if (retained && isProjectMaterialTransition(retained))
+      throw Error(
+        'Review the retained material command and its original receipt in the project.',
+      );
     if (retained && isProjectDailyReport(retained))
       throw Error(
         'Review the retained daily report and its original receipt in the project.',

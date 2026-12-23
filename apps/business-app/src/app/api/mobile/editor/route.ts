@@ -46,6 +46,10 @@ const envelope = z.object({
     'project-marketplace-request-receipt',
     'project-stage-qc',
     'project-stage-qc-receipt',
+    'project-material-transition',
+    'project-material-transition-receipt',
+    'company-settings',
+    'company-settings-receipt',
     'project-stage-field',
     'project-stage-field-receipt',
     'project-site-report',
@@ -174,6 +178,35 @@ export async function POST(request: Request) {
         input,
         submissionId,
         kind === 'project-site-report-receipt',
+      ),
+    );
+  }
+  if (kind === 'company-settings' || kind === 'company-settings-receipt') {
+    if (!submissionId || file || input.operation !== 'settings_save')
+      return reply({ ok: false }, 400);
+    if (input.organizationId !== context.organizationId)
+      return reply({ ok: false }, 403);
+    const { deliverCompanySettings } = await import('./company-settings');
+    return reply(
+      await deliverCompanySettings(
+        input,
+        submissionId,
+        kind === 'company-settings-receipt',
+      ),
+    );
+  }
+  if (
+    kind === 'project-material-transition' ||
+    kind === 'project-material-transition-receipt'
+  ) {
+    if (!submissionId || file || input.operation !== 'material_transition')
+      return reply({ ok: false }, 400);
+    const { deliverProjectMaterial } = await import('./project-material');
+    return reply(
+      await deliverProjectMaterial(
+        input,
+        submissionId,
+        kind === 'project-material-transition-receipt',
       ),
     );
   }

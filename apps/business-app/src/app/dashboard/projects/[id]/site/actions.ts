@@ -3,6 +3,8 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
+import { saveHostedProjectMaterialTransition } from './material-transition-actions';
+import { newProjectMaterialTransitionForm } from '../../project-material-transition-schema';
 import { evidenceStatementWasRejected } from './evidence-commit';
 import {
   r2MediaEnabled,
@@ -63,10 +65,24 @@ export async function saveProjectSite(
   try {
     if (!allowedActions.has(operation))
       throw new Error('Unknown project action');
-    const { client, org } = await context(project);
     const input = fromForm(form);
+    if (operation === 'material_update') {
+      const status = z.enum(['approved', 'rejected']).parse(input.status);
+      const result = await saveHostedProjectMaterialTransition(
+        project,
+        uuid.parse(input.id),
+        {
+          ...newProjectMaterialTransitionForm(),
+          action: status === 'approved' ? 'approve' : 'reject',
+          decision_note: String(input.decision_note ?? ''),
+        },
+      );
+      return result.ok
+        ? { saved: true, message: 'Material decision and reason saved.' }
+        : { saved: false, message: result.message };
+    }
+    const { client, org } = await context(project);
     // The approval reason is stored beside the existing decision.
-    const decisionNote = String(input.decision_note ?? '').trim();
     delete input.decision_note;
     const { data, error } = await client.rpc('project_site_command', {
       p_organization_id: org,
@@ -95,18 +111,6 @@ export async function saveProjectSite(
         /* The accepted report remains durable. */
       }
       return { saved: true, message: 'Daily report saved.' };
-    }
-    if (operation === 'material_update' && decisionNote) {
-      const note = await client.rpc(
-        'project_material_details_set' as never,
-        {
-          p_org: org,
-          p_project: project,
-          p_material: String(input.id ?? ''),
-          p_decision_note: decisionNote,
-        } as never,
-      );
-      if (note.error) throw new Error(note.error.message.slice(0, 220));
     }
     revalidatePath(pathFor(project));
     return { saved: true, message: 'Project record saved.' };

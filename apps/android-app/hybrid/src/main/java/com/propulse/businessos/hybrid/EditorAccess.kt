@@ -95,8 +95,16 @@ internal object EditorAccess {
             val kind=row.optString("kind")
             if(kind !in kinds)return false
             val input=row.optJSONObject("input")?:return false
+            if(CompanySettingsCommands.marked(row))return bundled && CompanySettingsCommands.settings(row) && CompanySettingsCommands.valid(input) &&
+                grant("settings") && CompanySettingsSources.readable(module("settings"),owner,input.optString("organizationId"),CompanySettingsCommands.target(input).id,now)
+            if(CompanySettingsCommands.operation(row))return false
+            if(bundled && CompanySettingsCommands.legacy(row))return grant("settings") &&
+                (kind=="workflow" && row.optString("state")=="draft" && input.opt("localPreparation")==true && module("settings").opt("workflowEdit")==true ||
+                    CompanySettingsSources.readable(module("settings"),owner,owner.substringAfter(':'),
+                        if(kind=="workflow")"workflow:construction" else "branding",now))
+            if(ProjectMaterialTransitionCommands.transition(row) && !ProjectMaterialTransitionCommands.marked(row))return false
             if(ProjectStageFieldCommands.field(row) && !ProjectStageFieldCommands.marked(row))return false
-            if(bundled && ProjectStageFieldCommands.legacy(row)) {
+            if(bundled && (ProjectStageFieldCommands.legacy(row) || ProjectMaterialTransitionCommands.legacy(row))) {
                 // This read capability exposes the exact retained legacy form.
                 // Admission, mutation, recovery and dispatch have independent
                 // guards; read access never fabricates a receipt or a retry.
@@ -146,6 +154,9 @@ internal object EditorAccess {
                     NativeCallUiPolicy.validConnection(project) && projectMember(project) &&
                         if(ReviewedProcurement.marked(row)) {
                             ReviewedProcurement.valid(row) && grant(ProjectWorkspaces.PREFIX+project) &&
+                                ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
+                        } else if(ProjectMaterialTransitionCommands.marked(row)) {
+                            ProjectMaterialTransitionCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
                                 ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
                         } else if(ProjectStageFieldCommands.marked(row)) {
                             ProjectStageFieldCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&

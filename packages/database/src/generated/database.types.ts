@@ -12492,6 +12492,25 @@ export interface Database {
         Returns: undefined;
       };
       company_self_register: { Args: { p_input: Json }; Returns: Json };
+      company_settings_commit: {
+        Args: {
+          p_org: string;
+          p_submission: string;
+          p_target: Json;
+          p_values: Json;
+        };
+        Returns: Json;
+      };
+      company_settings_context: { Args: { p_org: string }; Returns: Json };
+      company_settings_receipt_read: {
+        Args: {
+          p_org: string;
+          p_submission: string;
+          p_target: Json;
+          p_values: Json;
+        };
+        Returns: Json;
+      };
       construction_custom_package_settings_save: {
         Args: { p_org: string; p_rows: Json };
         Returns: Json;
@@ -13826,6 +13845,30 @@ export interface Database {
           p_project: string;
           p_user: string;
           p_allowed: boolean;
+        };
+        Returns: Json;
+      };
+      project_material_transition_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_material_transition_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_material_transition_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
         };
         Returns: Json;
       };

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
+import Link from 'next/link';
 import {
   hasPhone,
   phoneState,
@@ -28,7 +29,9 @@ import {
   isProjectMarketplaceRequest,
   isProjectStageQc,
   isProjectStageField,
+  isProjectMaterialTransition,
   isProjectDailyReport,
+  isCompanySettings,
   canCheckProjectGateReceipt,
   type PhoneRow,
 } from './phone-editor';
@@ -69,6 +72,24 @@ import {
   ProjectDailyReportSavedReports,
 } from './projects/project-daily-report-saved';
 
+import {
+  ProjectMaterialTransitionRetainedRow,
+  ProjectMaterialTransitionSavedCommands,
+} from './projects/project-material-transition-saved';
+import {
+  ProjectMaterialTransitionCancellationControl,
+  ProjectMaterialTransitionCancellationHistory,
+} from './projects/project-material-transition-cancellation-review';
+
+import {
+  CompanySettingsCancellationControl,
+  CompanySettingsCancellationHistory,
+} from './settings/company-settings-cancellation-review';
+import {
+  CompanySettingsRetainedRow,
+  CompanySettingsSavedChoices,
+} from './settings/company-settings-saved';
+
 export function PhoneSync({
   quotationPath = '/dashboard/quotations/new',
 }: { quotationPath?: string } = {}) {
@@ -85,6 +106,9 @@ export function PhoneSync({
   ] = useState(false);
   const [marketplaceSavedAvailable, setMarketplaceSavedAvailable] =
     useState(false);
+  const [materialSavedAvailable, setMaterialSavedAvailable] = useState(false);
+  const [materialCancellationAvailable, setMaterialCancellationAvailable] =
+    useState(false);
   const [qcSavedAvailable, setQcSavedAvailable] = useState(false);
   const [qcCancellationAvailable, setQcCancellationAvailable] = useState(false);
   const [fieldSavedAvailable, setFieldSavedAvailable] = useState(false);
@@ -96,6 +120,9 @@ export function PhoneSync({
     dailyReportCancellationAvailable,
     setDailyReportCancellationAvailable,
   ] = useState(false);
+  const [settingsSavedAvailable, setSettingsSavedAvailable] = useState(false);
+  const [settingsCancellationAvailable, setSettingsCancellationAvailable] =
+    useState(false);
   const [reviewEpoch, setReviewEpoch] = useState(0);
   useEffect(() => {
     if (!hasPhone()) return;
@@ -117,6 +144,14 @@ export function PhoneSync({
             setMarketplaceSavedAvailable(
               store.projectMarketplaceRequestDrafts === 1 &&
                 store.projectMarketplaceRequestSavedAvailable === true,
+            );
+            setMaterialSavedAvailable(
+              store.projectMaterialTransitionDrafts === 1 &&
+                store.projectMaterialTransitionSavedAvailable === true,
+            );
+            setMaterialCancellationAvailable(
+              store.projectMaterialTransitionCancellations === 1 &&
+                store.projectMaterialTransitionCancellationAvailable === true,
             );
             setQcSavedAvailable(
               store.projectStageQcDrafts === 1 &&
@@ -142,6 +177,14 @@ export function PhoneSync({
               store.projectDailyReportCancellations === 1 &&
                 store.projectDailyReportCancellationAvailable === true,
             );
+            setSettingsSavedAvailable(
+              store.companySettingsDrafts === 1 &&
+                store.companySettingsSavedAvailable === true,
+            );
+            setSettingsCancellationAvailable(
+              store.companySettingsCancellations === 1 &&
+                store.companySettingsCancellationAvailable === true,
+            );
             setReviewEpoch((before) => before + 1);
           }
         })
@@ -153,11 +196,15 @@ export function PhoneSync({
             setMarketplaceCancellationAvailable(false);
             setMarketplaceSavedAvailable(false);
             setQcSavedAvailable(false);
+            setMaterialSavedAvailable(false);
+            setMaterialCancellationAvailable(false);
             setFieldSavedAvailable(false);
             setFieldCancellationAvailable(false);
             setQcCancellationAvailable(false);
             setDailyReportSavedAvailable(false);
             setDailyReportCancellationAvailable(false);
+            setSettingsSavedAvailable(false);
+            setSettingsCancellationAvailable(false);
             setReviewEpoch((before) => before + 1);
           }
         });
@@ -267,6 +314,9 @@ export function PhoneSync({
   const showMarketplaceCancellationHistory =
     marketplaceCancellationAvailable && marketplacePath;
   const showMarketplaceSaved = marketplaceSavedAvailable && marketplacePath;
+  const showMaterialSaved = materialSavedAvailable && marketplacePath;
+  const showMaterialCancellations =
+    materialCancellationAvailable && marketplacePath;
   const showQcSaved = qcSavedAvailable && marketplacePath;
   const showFieldSaved = fieldSavedAvailable && marketplacePath;
   const showFieldCancellations = fieldCancellationAvailable && marketplacePath;
@@ -274,12 +324,20 @@ export function PhoneSync({
   const showDailyReportSaved = dailyReportSavedAvailable && marketplacePath;
   const showDailyReportCancellations =
     dailyReportCancellationAvailable && marketplacePath;
+  const settingsPath = path === '/dashboard' || path === '/dashboard/settings';
+  const showSettingsSaved = settingsSavedAvailable && settingsPath;
+  const showSettingsCancellations =
+    settingsCancellationAvailable && settingsPath;
   if (
+    !showSettingsSaved &&
+    !showSettingsCancellations &&
     !rows.length &&
     !recoveryAvailable &&
     !showStageCancellationHistory &&
     !showMarketplaceCancellationHistory &&
     !showMarketplaceSaved &&
+    !showMaterialSaved &&
+    !showMaterialCancellations &&
     !showQcSaved &&
     !showFieldSaved &&
     !showFieldCancellations &&
@@ -305,9 +363,29 @@ export function PhoneSync({
           <ContactSaves />
         </div>
       )}
+      {showSettingsSaved && (
+        <CompanySettingsSavedChoices
+          key={'settings-saved:' + path + ':' + reviewEpoch}
+        />
+      )}
+      {showSettingsCancellations && (
+        <CompanySettingsCancellationHistory
+          key={'settings-cancellations:' + path + ':' + reviewEpoch}
+        />
+      )}
       {showStageCancellationHistory && (
         <ProjectStageCancellationHistory
           key={'stage-cancellations:' + path + ':' + reviewEpoch}
+        />
+      )}
+      {showMaterialSaved && (
+        <ProjectMaterialTransitionSavedCommands
+          key={'material-saved:' + path + ':' + reviewEpoch}
+        />
+      )}
+      {showMaterialCancellations && (
+        <ProjectMaterialTransitionCancellationHistory
+          key={'material-cancellations:' + path + ':' + reviewEpoch}
         />
       )}
       {showFieldSaved && (
@@ -363,9 +441,10 @@ export function PhoneSync({
                 : row.state === 'sending'
                   ? 'Waiting for confirmation'
                   : row.error || 'Pending sync'}
-              {row.recovery && !isProjectStageField(row) && (
-                <RecoveredReview row={row} />
-              )}
+              {row.recovery &&
+                !isProjectStageField(row) &&
+                !isProjectMaterialTransition(row) &&
+                !isCompanySettings(row) && <RecoveredReview row={row} />}
               {canCheckProjectScheduleReceipt(row) && (
                 <span>
                   {' '}
@@ -417,6 +496,22 @@ export function PhoneSync({
                   · Review saved dates
                 </a>
               )}
+              {isCompanySettings(row) &&
+                (row.input.operation === 'settings_save' ? (
+                  <>
+                    <CompanySettingsRetainedRow row={row} />
+                    <CompanySettingsCancellationControl row={row} />
+                  </>
+                ) : (
+                  <p>
+                    Earlier settings preparation remains saved below.{' '}
+                    <Link href="/dashboard/settings?tab=payments#company-payment-stages">
+                      Review earlier workflow preparation
+                    </Link>{' '}
+                    before starting a current settings change. This original
+                    copy cannot be resent or discarded here.
+                  </p>
+                ))}
               {isProjectStageLifecycle(row) && (
                 <ProjectStageCancellationControl row={row} />
               )}
@@ -432,6 +527,20 @@ export function PhoneSync({
                     and evidence remain available below. Review the canonical
                     project before any new work; this copy cannot be resent or
                     dismissed.
+                  </p>
+                ))}
+              {isProjectMaterialTransition(row) &&
+                (row.input.operation === 'material_transition' ? (
+                  <>
+                    <ProjectMaterialTransitionRetainedRow row={row} />
+                    <ProjectMaterialTransitionCancellationControl row={row} />
+                  </>
+                ) : (
+                  <p>
+                    Earlier material save — delivery unverified. Its original
+                    decision and delivery details remain available below. Review
+                    the current material register before any new action; this
+                    copy cannot be resent or dismissed.
                   </p>
                 ))}
               {isProjectStageQc(row) && (
@@ -1044,7 +1153,9 @@ function WorkReview({ row }: { row: PhoneRow }) {
         !isProjectMarketplaceRequest(row) &&
         !isProjectStageQc(row) &&
         !isProjectStageField(row) &&
+        !isProjectMaterialTransition(row) &&
         !isProjectDailyReport(row) &&
+        !isCompanySettings(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') && (
           <button
@@ -1080,7 +1191,9 @@ function WorkReview({ row }: { row: PhoneRow }) {
         !isProjectMarketplaceRequest(row) &&
         !isProjectStageQc(row) &&
         !isProjectStageField(row) &&
+        !isProjectMaterialTransition(row) &&
         !isProjectDailyReport(row) &&
+        !isCompanySettings(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
         !(row.kind === 'site' && row.input.operation === 'schedule') && (
           <button

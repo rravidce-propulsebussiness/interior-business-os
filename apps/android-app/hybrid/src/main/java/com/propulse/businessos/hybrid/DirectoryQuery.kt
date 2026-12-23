@@ -42,6 +42,8 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
         }
 
         fun index(module:String,path:List<String>,rows:JSONArray):JSONArray? {
+            if(module=="settings" && path==listOf("options","props","companySettingsSources"))return runCatching {CompanySettingsSources.inventory(rows)}.getOrNull()
+            if(module=="settings" && path==listOf("options","props","companySettingsTemplates"))return runCatching {CompanySettingsSources.templates(rows)}.getOrNull()
             if(module in OperationWorkspaces.entities && path==listOf("options","props","records"))
                 return runCatching {OperationWorkspaces.inventory(rows,module)}.getOrNull()
             if(ProjectWorkspaces.id(module)!=null && path==listOf("options","props","scheduleSources"))
@@ -50,6 +52,8 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
                 return runCatching {ProjectStageLifecycleSources.inventory(rows)}.getOrNull()
             if(ProjectWorkspaces.id(module)!=null && path==listOf("options","props","stageQcSources"))
                 return runCatching {ProjectStageQcSources.inventory(rows)}.getOrNull()
+            if(ProjectWorkspaces.id(module)!=null && path==listOf("options","props","materialTransitionSources"))
+                return runCatching {ProjectMaterialTransitionSources.inventory(rows)}.getOrNull()
             if(ProjectWorkspaces.id(module)!=null && path==listOf("options","props","stageFieldSources"))
                 return runCatching {ProjectStageFieldSources.inventory(rows)}.getOrNull()
             if(ProjectWorkspaces.id(module)!=null && path==listOf("options","props","stageFieldPhotos"))
@@ -115,6 +119,13 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
     private var gstStart=""
     private var gstEnd=""
     fun prepare(props:JSONObject?) {
+        if(name=="settings" && props!=null)props.optJSONArray("companySettingsSources")?.let {sources->
+            // Authenticated legacy inline snapshots have no row index. Remove
+            // their large/private raw forms from the listing as well.
+            val index=CompanySettingsSources.inventory(sources)
+            props.remove("companySettingsSources")
+            props.put("companySettingsSourceIndex",index)
+        }
         if(name=="gst" && props!=null){
             gstStart=uri.getQueryParameter("from")?:props.getString("gstFrom")
             gstEnd=uri.getQueryParameter("to")?:props.getString("gstTo")
@@ -124,10 +135,17 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
         sharingAvailable=props?.optBoolean("sharingAvailable")==true
     }
 
+    fun projection(path:List<String>,index:JSONArray?):Pair<String,JSONArray>? {
+        if(name!="settings" || path!=listOf("options","props","companySettingsSources"))return null
+        // A missing or malformed Settings index must not fall back to opening
+        // every source body. Refresh can replace it; it is never a write grant.
+        return "companySettingsSourceIndex" to CompanySettingsSources.inventory(requireNotNull(index),true)
+    }
+
     fun select(path:List<String>,index:JSONArray):List<Int> {
         val all=(0 until index.length()).toList()
         fun eq(field:String,value:String)=all.filter { index.getJSONObject(it).optString(field)==value }
-        ProjectWorkspaces.id(name)?.let { return if(path.last() in setOf("scheduleSources","lifecycleSources","marketplaceRequestSources","marketplaceRequestOffers","stageQcSources","stageQcPhotos","stageFieldSources","stageFieldPhotos"))all else eq("id",it) }
+        ProjectWorkspaces.id(name)?.let { return if(path.last() in setOf("materialTransitionSources","scheduleSources","lifecycleSources","marketplaceRequestSources","marketplaceRequestOffers","stageQcSources","stageQcPhotos","stageFieldSources","stageFieldPhotos"))all else eq("id",it) }
         QuotationWorkspaces.id(name)?.let { return eq("id",it) }
         OperationWorkspaces.id(name)?.let { return eq("id",it) }
         LeadWorkspaces.id(name)?.let { lead ->

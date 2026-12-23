@@ -128,6 +128,21 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         return EditorSnapshot(value,LocalWork.digest(bytes))
     }
 
+    @Synchronized fun companySettings(id:String,legacy:AtomicFile,sourceId:String,body:Boolean,
+                                      open:(String,ByteArray)->ByteArray):EditorSnapshot {
+        require(id.startsWith("editor:") && id.substringAfterLast(":module:")=="settings")
+        val bytes=editorBytes(readableDatabase,id,legacy)?:return EditorSnapshot(JSONObject(),"")
+        if(bytes.isEmpty())return EditorSnapshot(JSONObject(),LocalWork.digest(bytes))
+        val value=RecordStore.companySettings(JSONObject(String(open(id,bytes),Charsets.UTF_8)),sourceId,body) {revision ->
+            readableDatabase.rawQuery("SELECT payload FROM item_versions WHERE family=? AND parent=? AND revision=?",
+                arrayOf(bucket(id).toString(),LocalWork.digest(id),revision)).use {
+                check(it.moveToFirst()) {"Offline settings source missing"}
+                open("$id:item:$revision",it.getBlob(0))
+            }
+        }
+        return EditorSnapshot(value,LocalWork.digest(bytes))
+    }
+
     // Receipt inspection binds current read authorization to the same
     // ciphertext snapshot without opening any unrelated business rows.
     @Synchronized fun moduleSnapshot(id:String,legacy:AtomicFile,open:(String,ByteArray)->ByteArray):EditorSnapshot {

@@ -1,4 +1,5 @@
 'use client';
+import { usesPhoneDraft } from '../phone-draft-mode';
 import { phoneSite } from '../phone-site';
 import { useActionState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -140,7 +141,7 @@ function DeliveryCommandForm({
             min="0.001"
             step="0.001"
             max="100000000"
-            placeholder="Leave blank if all arrived"
+            placeholder="Leave blank if the received quantity is unknown"
           />
         </label>
       )}
@@ -211,6 +212,7 @@ export function MaterialDeliveryActions({
   canOrder: boolean;
   canReceive: boolean;
 }) {
+  if (usesPhoneDraft()) return null;
   const status = material.status;
   const isMarketplacePending =
     material.source === 'marketplace' &&
@@ -251,7 +253,7 @@ export function MaterialDeliveryActions({
 }
 
 /** Order amount for an outside order that was placed or received without one. */
-export function MaterialOrderAmountForm({
+function HostedMaterialOrderAmountForm({
   projectId,
   materialId,
   amount,
@@ -305,4 +307,12 @@ export function MaterialOrderAmountForm({
       </form>
     </details>
   );
+}
+
+export function MaterialOrderAmountForm(props: {
+  projectId: string;
+  materialId: string;
+  amount: string;
+}) {
+  return usesPhoneDraft() ? null : <HostedMaterialOrderAmountForm {...props} />;
 }
