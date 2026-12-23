@@ -43,3 +43,30 @@ test('reject unsupported handoffs and stale or disabled package selections', () 
     assert.equal(studioSelection(new URL(studio + query), choice), null);
   }
 });
+
+test('lead links preselect only an authorized saved choice and preserve unfinished work', () => {
+  const target = studioTarget(new URL(start + '?lead=' + id), origin);
+  assert.equal(target, studio + '?lead=' + id);
+  const url = new URL(target);
+  const data = { leads: [{ id }] };
+  assert.deepEqual(studioSelection(url, data), { initialLeadId: id });
+  assert.deepEqual(
+    studioSelection(url, { ...data, contactDraft: { leadId: id } }),
+    { initialLeadId: id },
+  );
+  assert.equal(studioSelection(url, { leads: [] }), null);
+  for (const leadId of ['', 'another'])
+    assert.equal(
+      studioSelection(url, { ...data, contactDraft: { leadId } }),
+      null,
+    );
+  for (const search of [
+    '?lead=bad',
+    '?lead=' + id + '&lead=' + id,
+    '?lead=' + id + '&customer=' + id,
+    '?lead=' + id + '&mode=custom',
+  ]) {
+    assert.equal(studioTarget(new URL(start + search), origin), null);
+    assert.equal(studioSelection(new URL(studio + search), data), null);
+  }
+});

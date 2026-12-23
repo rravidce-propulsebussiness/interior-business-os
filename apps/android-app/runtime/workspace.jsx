@@ -1061,6 +1061,14 @@ if (bridge && initial.module !== 'whatsapp') {
   });
   window.addEventListener('business-route', (event) => {
     const url = new URL(event.detail.url, location.href);
+    const target = studioTarget(url, location.origin);
+    if (target) {
+      event.preventDefault();
+      persist();
+      if (event.detail.replace) location.replace(target);
+      else location.assign(target);
+      return;
+    }
     if (
       url.origin !== location.origin ||
       (url.hash &&

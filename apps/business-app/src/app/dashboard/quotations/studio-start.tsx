@@ -246,6 +246,8 @@ export function QuotationStudioStart({
     if (
       requested &&
       !initialLeadId &&
+      !restored &&
+      !url.hash &&
       phoneOffline() &&
       leads.some((l) => l.id === requested)
     )

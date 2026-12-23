@@ -692,3 +692,9 @@ After a positive send response, native SQLite removes the checked row and stores
 Receipts use the existing queue bucket, survive ordinary cache cleanup and remain on the installation. No plaintext message history is added to the receipt. Receipt storage grows with accepted operations. Existing queued rows remain readable. There is no backfill for earlier sends. An interrupted response or failed local commit leaves the checked row for review. A successful send is not evidence of delivery or reading. This protection does not deduplicate independently created operation IDs across devices.
 
 The SQLite regression covers reopen, cross-scope isolation, payload mismatches, failed authentication and a forced receipt insertion failure after the queue rewrite.
+
+## CRM quotation handoff
+
+The bundled workspace recognizes single-lead quotation links from CRM and routes them to the local studio. The link contains only a UUID. The studio looks up the saved choice and uses the shared website form for contact, classification and floor defaults. Missing choices are refused. Another unfinished contact is preserved with a resume link. Saved phone quotations take priority over URL prefill. The current options feed includes 25 recent authorized leads. Older records outside this set still need a targeted authorized lookup.
+
+The existing Won lead control already stages a project link for a quotation-linked lead. The server rechecks conversion rights, version and current quotation at delivery. This is separate from new customer project setup and from final contract approval.

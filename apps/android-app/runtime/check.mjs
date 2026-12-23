@@ -80,6 +80,15 @@ try {
       },
     };
     const address = 'https://local.test/dashboard/device-quotation';
+    const leadId = '00000000-0000-4000-8000-000000000005';
+    options.leads.push({
+      ...options.leads[0],
+      id: leadId,
+      name: 'Lead handoff',
+      lead_number: 'C1',
+    });
+    const leadAddress = address + '?lead=' + leadId;
+    const missingLead = leadAddress.replace('000000000005', '000000000006');
     const chosen =
       address +
       '?package=' +
@@ -88,7 +97,9 @@ try {
     const unavailable = chosen.replace('000000000001', '000000000002');
     await page.route('**/*', async (r) => {
       const url = r.request().url();
-      if ([address, chosen, unavailable].includes(url))
+      if (
+        [address, chosen, unavailable, leadAddress, missingLead].includes(url)
+      )
         return r.fulfill({
           contentType: 'text/html',
           body: `<div id="studio" data-editor-owner="fixture"></div><script id="options" type="application/json">${JSON.stringify(options)}</script><script>const optionsNode=document.getElementById('options');const initial=JSON.parse(optionsNode.textContent);initial.contactToken=window.saved.contactToken;initial.contactDraft=window.saved.contactDraft??null;optionsNode.textContent=JSON.stringify(initial);</script><link rel="stylesheet" href="/studio.css"><script src="/studio.js"></script>`,
@@ -261,6 +272,15 @@ try {
         },
       };
     });
+    await page.goto(missingLead);
+    await page.getByRole('link', { name: 'Return to leads' }).waitFor();
+    assert.equal(await page.locator('.qs-create-form').count(), 0);
+    await page.goto(leadAddress);
+    assert.equal(await page.locator('select').first().inputValue(), leadId);
+    assert.equal(
+      await page.getByPlaceholder('Enter client name').inputValue(),
+      'Lead handoff',
+    );
     await page.goto(unavailable);
     await page.getByRole('alert').getByText('Return to packages').waitFor();
     assert.equal(await page.locator('.qs-create-form').count(), 0);
@@ -284,6 +304,19 @@ try {
     );
     assert.equal(await page.evaluate(() => window.saved.rows.length), 0);
     options.contactDraft = await page.evaluate(() => window.saved.contactDraft);
+    await page.goto(leadAddress);
+    await page.getByRole('link', { name: 'Resume saved contact' }).waitFor();
+    assert.equal(await page.locator('.qs-create-form').count(), 0);
+    assert.deepEqual(
+      await page.evaluate(() => window.saved.contactDraft),
+      options.contactDraft,
+    );
+    await page.getByRole('link', { name: 'Resume saved contact' }).click();
+    await page.waitForURL(address);
+    assert.equal(
+      await page.locator('textarea').inputValue(),
+      'Keep the staircase on the south side',
+    );
     await page.reload();
     assert.equal(
       await page.locator('textarea').inputValue(),

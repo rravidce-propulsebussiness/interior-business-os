@@ -21,7 +21,22 @@ function listen(change) {
 }
 function Studio() {
   const draft = useSyncExternalStore(listen, () => location.hash);
-  const selection = studioSelection(new URL(location.href), options);
+  const url = new URL(location.href);
+  const selection = studioSelection(url, options);
+  if (!selection && url.searchParams.has('lead'))
+    return (
+      <main role="alert">
+        {options.contactDraft ? (
+          <>
+            Finish the saved quotation contact before starting another enquiry.{' '}
+            <Link href="/dashboard/device-quotation">Resume saved contact</Link>
+          </>
+        ) : (
+          <>This lead is unavailable in saved quotation choices. </>
+        )}
+        <Link href="/dashboard/crm/leads">Return to leads</Link>
+      </main>
+    );
   if (!selection)
     return (
       <main role="alert">
