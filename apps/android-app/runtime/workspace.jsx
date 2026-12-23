@@ -1,3 +1,4 @@
+import { studioTarget } from './quotation-start.mjs';
 import { EmployeeWorkspace } from '@dash/employees/employee-workspace';
 import { ReceiptDrafts } from '@dash/finance/receipt-drafts';
 import { ExecutionView } from '@dash/operations/execution-view';
@@ -359,7 +360,12 @@ function Screen({
         <div className="qs-layout qs-unified-workspace">
           <main className="qs-main" id="main-content" tabIndex={-1}>
             {name === 'packages' ? (
-              <PackageLibrary {...p} canManage={false} />
+              <PackageLibrary
+                {...p}
+                canManage={false}
+                initialView={viewState?.packages}
+                onViewChange={(packages) => remember(url, { packages })}
+              />
             ) : (
               <LocalQuotationDirectory data={p} draft={viewState?.directory} />
             )}
@@ -781,6 +787,7 @@ function persist() {
       search,
       filter,
       directory: entry.viewState?.directory,
+      packages: entry.viewState?.packages,
     }),
   );
 }
@@ -1247,17 +1254,12 @@ if (bridge && initial.module !== 'whatsapp') {
         return;
       }
 
-      if (
-        url.origin === location.origin &&
-        url.pathname === '/dashboard/quotations/new' &&
-        !url.search &&
-        !url.hash
-      ) {
+      const studio = studioTarget(url, location.origin);
+      if (studio) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        location.assign(
-          new URL('/dashboard/device-quotation', location.origin).href,
-        );
+        persist();
+        location.assign(studio);
         return;
       }
       if (

@@ -668,3 +668,9 @@ The local mobile command and activity tests passed 20 cases with synthetic data,
 The website and Android use the same purchase request list and detail view. The buyer RPC supplies up to the latest 100 authorized requests. Search uses product name, supplier and request ID. Status filters and 25-row pages preserve the original order. Rates and totals come from each saved request. The detail view refuses missing or filtered requests. The original purchase grant and 24-hour expiry still apply. Creating requests, seller decisions, delivery and payment remain online.
 
 Two local tests exercise list boundaries, saved rates, filter preservation and missing records. The Android browser fixture follows the second page to a specific saved request and checks Back restores the filters.
+
+## Package library and studio handoff
+
+The Android library restores industry tab, status and search (up to 160 characters) using the existing encrypted, version-bound view store. The website keeps its initial defaults. Active construction package links carry only the ID and industry into the bundled studio. The studio checks its own granted industry and active pricing before showing the form. An unavailable selection shows a return link. Opening an existing phone quote uses its own saved pricing. Other industries and package management still require the website.
+
+[Buyer request validation](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51322180831) passed the packaged browser and emulator jobs on `0aa9781`. These checks do not establish physical device performance or production signature compatibility.

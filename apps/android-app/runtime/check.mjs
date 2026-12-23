@@ -80,9 +80,15 @@ try {
       },
     };
     const address = 'https://local.test/dashboard/device-quotation';
+    const chosen =
+      address +
+      '?package=' +
+      options.pricing.packages[0].id +
+      '&industry=construction';
+    const unavailable = chosen.replace('000000000001', '000000000002');
     await page.route('**/*', async (r) => {
       const url = r.request().url();
-      if (url === address)
+      if ([address, chosen, unavailable].includes(url))
         return r.fulfill({
           contentType: 'text/html',
           body: `<div id="studio" data-editor-owner="fixture"></div><script id="options" type="application/json">${JSON.stringify(options)}</script><script>const optionsNode=document.getElementById('options');const initial=JSON.parse(optionsNode.textContent);initial.contactToken=window.saved.contactToken;initial.contactDraft=window.saved.contactDraft??null;optionsNode.textContent=JSON.stringify(initial);</script><link rel="stylesheet" href="/studio.css"><script src="/studio.js"></script>`,
@@ -255,6 +261,11 @@ try {
         },
       };
     });
+    await page.goto(unavailable);
+    await page.getByRole('alert').getByText('Return to packages').waitFor();
+    assert.equal(await page.locator('.qs-create-form').count(), 0);
+    await page.goto(chosen);
+    await page.getByText(/Package selected · Your lead/).waitFor();
     await page.goto(address);
     try {
       await page.locator('select').first().selectOption('a');

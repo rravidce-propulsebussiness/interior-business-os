@@ -821,6 +821,7 @@ try {
             if (entry && entry.version === version)
               entry.viewState = {
                 directory: request.directory,
+                packages: request.packages,
                 search: request.search,
                 filter: request.filter,
                 y: request.y,
@@ -1332,6 +1333,13 @@ try {
           delete window.BusinessEditorStore;
         });
       }
+      if (name === 'packages') {
+        await page
+          .getByRole('tab', { name: /Interior & Other Packages/ })
+          .click();
+        await page.getByLabel('Package status').selectOption('inactive');
+        await page.getByLabel('Search packages').fill('Walnut');
+      }
       if (name === 'marketplace') {
         assert.equal(
           await page
@@ -1720,6 +1728,25 @@ try {
     }
     await page.goBack();
     await page.waitForURL(base + '/reports');
+    await page.evaluate(() => {
+      const a = document.createElement('a');
+      a.href = '/dashboard/quotations/packages';
+      document.body.append(a);
+      a.click();
+      a.remove();
+    });
+    await page.waitForURL(base + '/quotations/packages');
+    await page
+      .getByRole('tab', { name: /Interior & Other Packages/, selected: true })
+      .waitFor();
+    assert.equal(
+      await page.getByLabel('Package status').inputValue(),
+      'inactive',
+    );
+    assert.equal(
+      await page.getByLabel('Search packages').inputValue(),
+      'Walnut',
+    );
     // Settings is now beyond both the five and eight view limits.
     await page.evaluate(() => {
       const a = document.createElement('a');

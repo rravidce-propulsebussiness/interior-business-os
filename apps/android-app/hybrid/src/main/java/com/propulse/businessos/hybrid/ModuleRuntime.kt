@@ -687,6 +687,15 @@ internal object ModuleRuntime {
         if(name=="projects")state.put("filter",request.optString("filter").takeIf {
             it in setOf("all","ongoing","completed","on_hold","other")
         } ?: "all")
+        if(name=="packages")request.optJSONObject("packages")?.let { draft ->
+            val tab=draft.optString("tab")
+            val filter=draft.optString("filter")
+            val search=draft.opt("search") as? String
+            if(tab in setOf("construction","other") && filter in setOf("all","active","inactive") &&
+                search!=null && search.length<=160) {
+                state.put("packages",JSONObject().put("tab",tab).put("filter",filter).put("search",search))
+            }
+        }
         if(name in setOf("marketplace","quotations","orders"))request.optJSONObject("directory")?.let { draft ->
             val query=draft.opt("query") as? String
             val choice=draft.opt("choice") as? String

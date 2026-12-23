@@ -1,3 +1,4 @@
+import { studioSelection } from './quotation-start.mjs';
 import { showLock, watchAccess } from './lease.mjs';
 import { createContactSession } from '../../business-app/src/app/dashboard/phone-editor';
 import { PhoneSync } from '../../business-app/src/app/dashboard/phone-sync';
@@ -19,6 +20,15 @@ function listen(change) {
 }
 function Studio() {
   const draft = useSyncExternalStore(listen, () => location.hash);
+  const selection = studioSelection(new URL(location.href), options);
+  if (!selection)
+    return (
+      <main role="alert">
+        This construction package is unavailable in saved pricing. Refresh
+        access and pricing before using this package.{' '}
+        <a href="/dashboard/quotations/packages">Return to packages</a>
+      </main>
+    );
   return (
     <div className="qs-layout qs-unified-workspace">
       <main className="qs-main" id="main-content" tabIndex={-1}>
@@ -28,6 +38,7 @@ function Studio() {
           <QuotationStudioStart
             key={draft}
             {...options}
+            {...selection}
             contactDraft={draft ? undefined : options.contactDraft}
             onContactEdit={contact.save}
             onContactSubmit={contact.submit}
