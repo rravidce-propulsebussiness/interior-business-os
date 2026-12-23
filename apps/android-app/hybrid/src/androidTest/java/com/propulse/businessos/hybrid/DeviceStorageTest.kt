@@ -245,6 +245,29 @@ class DeviceStorageTest {
             assertEquals(token,visible.getJSONObject(1).getString("replyToId"))
             assertEquals(0,PhoneOutbox.rows(queue,"$scope-other",line,to,"").length())
             assertEquals(0,PhoneOutbox.rows(queue,scope,token,to,"").length())
+            // A third, independently acknowledged operation must not reappear
+            // as pending on an upgrade or on the hosted recovery build.
+            val accepted=JSONObject(queue.getJSONObject(1).toString())
+                .put("id","33333333-3333-4333-8333-333333333333")
+                .put("body","Synthetic acknowledged reply")
+            if(seed) {
+                assertFalse(db.acceptedReply(accepted,::open))
+                queue.put(accepted)
+                db.saveJson("queue",legacy,JSONObject().put("rows",queue),::seal)
+                db.acknowledgeReply(queue,2,accepted,::seal)
+            }
+            assertTrue(db.acceptedReply(accepted,::open))
+            assertFalse(db.acceptedReply(queue.getJSONObject(0),::open))
+            assertFalse(db.acceptedReply(queue.getJSONObject(1),::open))
+            assertTrue(runCatching {
+                db.acceptedReply(JSONObject(accepted.toString()).put("body","Changed"),::open)
+            }.exceptionOrNull() is IllegalArgumentException)
+            val retained=db.readJson("queue",legacy,0,100,::open).getJSONArray("rows")
+            assertEquals(2,retained.length())
+            assertEquals(visible.toString(),PhoneOutbox.rows(retained,scope,line,to,"").toString())
+            InstrumentationRegistry.getInstrumentation().sendStatus(2,android.os.Bundle().apply {
+                putString("business_os_reply","1 accepted receipt, 1 queued and 1 uncertain reply")
+            })
             var reads=0
             val start=android.os.SystemClock.elapsedRealtime()
             val latest=db.history(history,historyFile,null,null) { id,data ->
