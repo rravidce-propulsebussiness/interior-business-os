@@ -11,6 +11,8 @@ const mock = vi.hoisted(() => ({
   lead: vi.fn(),
   auth: vi.fn(),
   access: vi.fn(),
+  permission: vi.fn(),
+  cutlist: vi.fn(),
   project: vi.fn(),
   leadDetail: vi.fn(),
   fresh: vi.fn(),
@@ -33,7 +35,7 @@ vi.mock('@business-os/auth/server', () => ({
     },
   }),
 }));
-vi.mock('@business-os/auth', () => ({ canAccess: () => false }));
+vi.mock('@business-os/auth', () => ({ canAccess: mock.permission }));
 vi.mock('@/lib/whatsapp-cloud', () => ({
   privateHeaders: { 'Cache-Control': 'private, no-store' },
   validSameOrigin: (r: Request) =>
@@ -66,7 +68,7 @@ vi.mock('../app/dashboard/execution/boq/workspace-data', () => ({
   loadBoq: vi.fn(),
 }));
 vi.mock('../app/dashboard/execution/cutlist/data', () => ({
-  interiorWorkspaceData: vi.fn(),
+  interiorWorkspaceData: mock.cutlist,
 }));
 vi.mock('../app/dashboard/settings/sections', () => ({
   settingsSections: vi.fn(),
@@ -106,6 +108,7 @@ beforeEach(() => {
 describe('APK module data', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mock.permission.mockReset().mockReturnValue(false);
     mock.auth.mockResolvedValue({ userId: 'user', organizationId: 'org' });
     mock.nav.mockReturnValue([
       { href: '/dashboard/crm/leads' },
@@ -116,6 +119,26 @@ describe('APK module data', () => {
       props: { rows: [], asOf: 'today' },
       s: { secret: 'internal' },
     });
+  });
+  it('requires both CRM and project grants and an exact cutlist owner', async () => {
+    mock.nav.mockReturnValue([{ href: '/dashboard/execution/interior' }]);
+    mock.permission.mockReturnValueOnce(true).mockReturnValueOnce(false);
+    expect((await request('cutlist')).status).toBe(403);
+    expect(mock.cutlist).not.toHaveBeenCalled();
+    mock.permission.mockReturnValue(true);
+    for (const [org, userId] of [
+      ['org', 'another'],
+      ['another', 'user'],
+    ]) {
+      mock.cutlist.mockResolvedValueOnce({ org, userId, projects: [] });
+      expect((await request('cutlist')).status).toBe(403);
+    }
+    mock.cutlist.mockResolvedValueOnce({
+      org: 'org',
+      userId: 'user',
+      projects: [],
+    });
+    expect((await request('cutlist')).status).toBe(200);
   });
   it.each([
     ['rates', '/dashboard/pricing/construction', 'canManagePrice'],
