@@ -557,3 +557,12 @@ coverage file for scope and limits.
 
 After integrating b73a151, the runtime rebuilt and 38 Node and 42 Cutlist
 tests passed. Restored both histories from e80f427 retaining the setup note.
+
+## Existing project unit controls – 23 December 2026
+
+Existing bundled projects keep unit dimensions, item selection, finish
+overrides, open panel controls, generated panel rows and their generation
+source in a separate editor draft. Only committed project panels enter the
+submission. A local queue exercise verified separation using stub parsers.
+Real schema and packaged checks are separate. New project setup recovery
+does not establish this coverage for a newly queued, unconfirmed project.

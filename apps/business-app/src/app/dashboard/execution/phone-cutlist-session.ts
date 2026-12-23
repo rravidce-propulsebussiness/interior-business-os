@@ -1,6 +1,40 @@
 import type { PhoneRow } from '../phone-editor';
 import type { InteriorDraft } from './interior-project';
-import { interiorDraftSchema } from './interior-project-schema';
+import { z } from 'zod';
+import {
+  interiorDraftSchema,
+  interiorPanelSchema,
+} from './interior-project-schema';
+import { CUTLIST_ITEMS, type UnitFinish } from './interior-cutlist';
+
+const dimension = z.number().finite().min(0).max(100000);
+const laminate = z.string().max(2000).optional();
+const controls = z.object({
+  itemKey: z.string().transform((value) => {
+    if (!value) return '' as const;
+    const item = CUTLIST_ITEMS.find((entry) => entry.key === value);
+    if (!item) throw Error('Unknown unit type');
+    return item.key;
+  }),
+  width: dimension,
+  height: dimension,
+  depth: dimension,
+  cabinetCount: dimension,
+  unitFinish: z.object({
+    innerLaminate: laminate,
+    outerLaminate: laminate,
+    shutterLaminateIn: laminate,
+    shutterLaminateOut: laminate,
+    edgeBandThickness: dimension.optional(),
+    shutterEdgeBandThickness: dimension.optional(),
+  }) as z.ZodType<UnitFinish>,
+  unitDraft: z.array(interiorPanelSchema).max(5000),
+  selectedDraftId: z.string().max(2000),
+  draftSource: z.string().max(500000),
+  unitPickerOpen: z.boolean(),
+  singlePanelOpen: z.boolean(),
+});
+export type UnitControls = z.infer<typeof controls>;
 
 type Write = (update: (rows: PhoneRow[]) => void) => Promise<PhoneRow[]>;
 const conflict = 'This cutlist changed. Reopen it to check saved changes.';
@@ -44,6 +78,7 @@ export function openCutlistSession(
   const initial = source
     ? interiorDraftSchema.parse(source.input.document)
     : null;
+  const initialControls = controls.optional().parse(first.copy?.input.controls);
   let stamp = first.stamp;
   let tail: Promise<void> = Promise.resolve();
   const base =
@@ -58,7 +93,11 @@ export function openCutlistSession(
         ? Number(parent.input.version) > version
         : parent.input.version !== version)
     );
-  function persist(document: InteriorDraft, submit: boolean) {
+  function persist(
+    document: InteriorDraft,
+    submit: boolean,
+    editor?: UnitControls,
+  ) {
     const run = tail.then(async () => {
       if (stale) throw Error(conflict);
       const validated = interiorDraftSchema.parse(document);
@@ -79,7 +118,8 @@ export function openCutlistSession(
             label: validated.projectName,
             input: { id, version, document: validated },
           };
-          if (copy) current.splice(current.indexOf(copy), 1);
+          if (copy && !copy.input.controls)
+            current.splice(current.indexOf(copy), 1);
           if (original) current[current.indexOf(original)] = row;
           else current.push(row);
         } else {
@@ -90,6 +130,9 @@ export function openCutlistSession(
             label: validated.projectName,
             input: {
               cutlistParent: id,
+              controls: submit
+                ? copy?.input.controls
+                : controls.optional().parse(editor),
               version,
               editToken: crypto.randomUUID(),
               document: validated,
@@ -111,9 +154,10 @@ export function openCutlistSession(
   }
   return {
     initial,
+    initialControls,
     stale,
-    save: async (document: InteriorDraft) => {
-      await persist(document, false);
+    save: async (document: InteriorDraft, editor?: UnitControls) => {
+      await persist(document, false, editor);
     },
     submit: (document: InteriorDraft) => persist(document, true),
   };

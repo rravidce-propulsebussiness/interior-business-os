@@ -136,3 +136,32 @@ it('restores partial setup and queues only an explicit creation', async () => {
   expect(open().initial).toBeUndefined();
   await expect(first.create(document)).rejects.toThrow(/changed/);
 });
+
+it('restores unit controls without submitting unfinished panels', async () => {
+  const db = store();
+  const session = db.open();
+  const editor = {
+    itemKey: CUTLIST_ITEMS[0]!.key,
+    width: 1250,
+    height: 2000,
+    depth: 550,
+    cabinetCount: 2,
+    unitFinish: { edgeBandThickness: 1, shutterEdgeBandThickness: 2 },
+    unitDraft: document.panels,
+    selectedDraftId: document.panels[0]!.id,
+    draftSource: 'previous',
+    unitPickerOpen: false,
+    singlePanelOpen: false,
+  };
+  await session.save(document, editor);
+  expect(db.open().initialControls).toEqual(editor);
+  await session.submit(document);
+  const pending = db.rows().find((row) => row.state === 'pending');
+  expect(pending?.input.document).toMatchObject({ panels: document.panels });
+  expect(pending?.input).not.toHaveProperty('controls');
+  expect(db.open().initialControls).toEqual(editor);
+  await expect(
+    session.save(document, { ...editor, width: -1 }),
+  ).rejects.toThrow();
+  expect(db.open().initialControls).toEqual(editor);
+});

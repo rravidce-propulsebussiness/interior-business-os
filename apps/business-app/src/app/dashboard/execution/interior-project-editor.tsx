@@ -131,6 +131,7 @@ export function InteriorProjectEditor({
       key={local ? 'phone' : 'server'}
       initialDraft={session?.initial ?? local ?? project.document}
       phoneDraft={session?.save}
+      initialControls={session?.initialControls}
       storageScope={
         bundled ? undefined : `${org}:${project.id}:${project.version}`
       }

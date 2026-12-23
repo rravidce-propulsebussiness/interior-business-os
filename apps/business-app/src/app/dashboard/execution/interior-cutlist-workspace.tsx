@@ -4,6 +4,7 @@ import { cutlistCsv } from './cutlist-csv';
 import { phoneOffline } from '../phone-editor';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import type { UnitControls } from './phone-cutlist-session';
 import type { InteriorDraft } from './interior-project';
 import { recoverInteriorDraft } from './interior-project-schema';
 import {
@@ -149,6 +150,7 @@ export function InteriorCutlistWorkspace({
   companyDefaults,
   storageScope,
   phoneDraft,
+  initialControls,
   projectId,
   tool: initialTool = 'cabinets',
   localProject = false,
@@ -159,7 +161,10 @@ export function InteriorCutlistWorkspace({
   initialDraft?: InteriorDraft;
   companyDefaults?: CutlistBuildOptions;
   storageScope?: string | undefined;
-  phoneDraft?: ((draft: InteriorDraft) => Promise<void>) | undefined;
+  initialControls?: UnitControls | undefined;
+  phoneDraft?:
+    | ((draft: InteriorDraft, controls?: UnitControls) => Promise<void>)
+    | undefined;
   projectId?: string;
   tool?: InteriorTool;
   localProject?: boolean;
@@ -179,21 +184,37 @@ export function InteriorCutlistWorkspace({
   const [projectCode, setProjectCode] = useState('');
   const [contactPhone, setContactPhone] = useState('');
   const [siteAddress, setSiteAddress] = useState('');
-  const [itemKey, setItemKey] = useState<CutlistItemKey | ''>('');
-  const [unitPickerOpen, setUnitPickerOpen] = useState(false);
-  const [singlePanelOpen, setSinglePanelOpen] = useState(false);
-  const [width, setWidth] = useState(1200);
-  const [height, setHeight] = useState(2100);
-  const [depth, setDepth] = useState(600);
-  const [cabinetCount, setCabinetCount] = useState(1);
+  const [itemKey, setItemKey] = useState<CutlistItemKey | ''>(
+    initialControls?.itemKey ?? '',
+  );
+  const [unitPickerOpen, setUnitPickerOpen] = useState(
+    initialControls?.unitPickerOpen ?? false,
+  );
+  const [singlePanelOpen, setSinglePanelOpen] = useState(
+    initialControls?.singlePanelOpen ?? false,
+  );
+  const [width, setWidth] = useState(initialControls?.width ?? 1200);
+  const [height, setHeight] = useState(initialControls?.height ?? 2100);
+  const [depth, setDepth] = useState(initialControls?.depth ?? 600);
+  const [cabinetCount, setCabinetCount] = useState(
+    initialControls?.cabinetCount ?? 1,
+  );
   const [buildOptions, setBuildOptions] = useState<CutlistBuildOptions>(() =>
     resolveCutlistOptions(companyDefaults),
   );
   const [panels, setPanels] = useState<CutlistPanel[]>([]);
-  const [unitFinish, setUnitFinish] = useState<UnitFinish>({});
-  const [unitDraft, setUnitDraft] = useState<CutlistPanel[]>([]);
-  const [selectedDraftId, setSelectedDraftId] = useState('');
-  const [draftSource, setDraftSource] = useState('');
+  const [unitFinish, setUnitFinish] = useState<UnitFinish>(
+    initialControls?.unitFinish ?? {},
+  );
+  const [unitDraft, setUnitDraft] = useState<CutlistPanel[]>(
+    initialControls?.unitDraft ?? [],
+  );
+  const [selectedDraftId, setSelectedDraftId] = useState(
+    initialControls?.selectedDraftId ?? '',
+  );
+  const [draftSource, setDraftSource] = useState(
+    initialControls?.draftSource ?? '',
+  );
   const generationOptions = useMemo(
     () => withWorkshopDefaults(buildOptions, companyDefaults),
     [buildOptions, companyDefaults],
@@ -316,12 +337,28 @@ export function InteriorCutlistWorkspace({
       allowRotation,
     };
     if (phoneDraft) {
-      const serialized = JSON.stringify(document);
+      const editor =
+        itemKey || unitDraft.length || unitPickerOpen || singlePanelOpen
+          ? {
+              itemKey,
+              width,
+              height,
+              depth,
+              cabinetCount,
+              unitFinish,
+              unitDraft,
+              selectedDraftId,
+              draftSource,
+              unitPickerOpen,
+              singlePanelOpen,
+            }
+          : undefined;
+      const serialized = JSON.stringify([document, editor]);
       const previous = previousDraft.current;
       previousDraft.current = serialized;
       if (previous === null || previous === serialized) return;
       let active = true;
-      void phoneDraft(document).catch(() => {
+      void phoneDraft(document, editor).catch(() => {
         if (active)
           setSaveMessage(
             'Draft not saved. Check the fields, available storage and other saved changes.',
@@ -339,6 +376,17 @@ export function InteriorCutlistWorkspace({
     }
   }, [
     phoneDraft,
+    itemKey,
+    width,
+    height,
+    depth,
+    cabinetCount,
+    unitFinish,
+    unitDraft,
+    selectedDraftId,
+    draftSource,
+    unitPickerOpen,
+    singlePanelOpen,
     storageKey,
     boardKey,
     allowRotation,
