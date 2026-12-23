@@ -87,6 +87,8 @@ export async function checkStageLifecycle({ context, offline, dir, shell }) {
     loseSave = false,
     loseSubmit = false;
   let documents = 0;
+  let holdRestartReply = false;
+  let releaseRestartReply;
   const writable = () =>
     detail.lifecycleAccess.submit && source().actions.length > 0;
   const token = () =>
@@ -261,7 +263,19 @@ export async function checkStageLifecycle({ context, offline, dir, shell }) {
     page.setDefaultTimeout(6000);
     page.setDefaultNavigationTimeout(30000);
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.exposeFunction('stageStore', handle);
+    await page.exposeFunction('stageStore', async (request) => {
+      const reply = handle(request);
+      if (
+        holdRestartReply &&
+        request.projectStageLifecycleDraft?.action === 'start'
+      ) {
+        holdRestartReply = false;
+        await new Promise((resolve) => {
+          releaseRestartReply = resolve;
+        });
+      }
+      return reply;
+    });
     await page.exposeFunction('stageModules', (request) => {
       modules.push(structuredClone(request));
       return { url: request.url, options: entries[request.url] ?? null };
@@ -473,8 +487,27 @@ export async function checkStageLifecycle({ context, offline, dir, shell }) {
   assert.equal(await button('Start another stage command').count(), 0);
   await review();
   await panel().getByText('Server acknowledged', { exact: true }).waitFor();
+  holdRestartReply = true;
   await button('Start another stage command').click();
-  await wait(() => slot.status === 'draft' && slot.values.action === '');
+  await wait(
+    () =>
+      slot.status === 'draft' &&
+      slot.values.action === '' &&
+      typeof releaseRestartReply === 'function',
+  );
+  assert.equal(
+    await select().inputValue(),
+    'pause',
+    'The UI retains its original action until the restart is acknowledged',
+  );
+  assert.equal(await select().isDisabled(), true);
+  releaseRestartReply();
+  releaseRestartReply = undefined;
+  await wait(
+    async () =>
+      !(await select().isDisabled()) && (await select().inputValue()) === '',
+    'The acknowledged restart renders an enabled blank action',
+  );
   assert.equal(await select().inputValue(), '');
   assert.equal(await button('Queue saved stage command').isDisabled(), true);
   assert.equal(submissions, 1);
@@ -493,6 +526,10 @@ export async function checkStageLifecycle({ context, offline, dir, shell }) {
   await review();
   await button('Archive unsent copy and start fresh').click();
   await wait(() => slot.target.version === 4 && slot.values.action === '');
+  await wait(
+    async () =>
+      !(await select().isDisabled()) && (await select().inputValue()) === '',
+  );
   assert.equal(history.length, 2);
   assert.equal(history[1].values.action, 'resume');
   assert.equal(submissions, 1);
