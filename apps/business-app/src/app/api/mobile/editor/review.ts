@@ -61,15 +61,10 @@ export async function deliverRecord(
         project_id: command.projectId,
       });
       if (result.rows.length !== 1 || result.total !== 1) return invalid;
-      const retained = handoverSource(
-        result.rows[0],
-        org,
-        command.projectId,
-        {
-          save: s.allowed('handover.create'),
-          approve: s.allowed('handover.approve'),
-        },
-      );
+      const retained = handoverSource(result.rows[0], org, command.projectId, {
+        save: s.allowed('handover.create'),
+        approve: s.allowed('handover.approve'),
+      });
       if (!retained || !handoverMatches(command, retained)) return invalid;
       // This existing transaction locks and verifies the expected version,
       // current permissions, checklist and all final readiness gates.

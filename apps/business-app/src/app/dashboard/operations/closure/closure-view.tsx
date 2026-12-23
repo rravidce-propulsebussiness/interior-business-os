@@ -47,7 +47,10 @@ export function ClosureView({
               <span
                 className={`bos-icon-tile bos-icon-sm bos-tone-${value === true ? 'green' : 'amber'}`}
               >
-                <PremiumIcon name={value === true ? 'check' : 'clock'} size={16} />
+                <PremiumIcon
+                  name={value === true ? 'check' : 'clock'}
+                  size={16}
+                />
               </span>
               <strong>{humanize(key)}</strong>
               <StatusPill tone={value === true ? 'success' : 'warning'}>
@@ -72,9 +75,7 @@ export function ClosureView({
         ].map((key) => (
           <div key={key}>
             <dt>{humanize(key)}</dt>
-            <dd>
-              {report[key] == null ? 'Not available' : text(report[key])}
-            </dd>
+            <dd>{report[key] == null ? 'Not available' : text(report[key])}</dd>
           </div>
         ))}
       </dl>

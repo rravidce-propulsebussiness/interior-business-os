@@ -106,9 +106,7 @@ const envelope = z
   .object({
     section: z.literal('operation_handover'),
     projectId: z.uuid(),
-    values: z
-      .object({ action: z.enum(handoverActions), input })
-      .strict(),
+    values: z.object({ action: z.enum(handoverActions), input }).strict(),
   })
   .strict();
 
@@ -155,7 +153,8 @@ export function handoverMatches(
     return (
       !!answer &&
       (action !== 'handover_approve' ||
-        (!item.required || answer.result === 'pass'))
+        !item.required ||
+        answer.result === 'pass')
     );
   });
 }

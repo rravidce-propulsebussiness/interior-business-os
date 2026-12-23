@@ -105,7 +105,10 @@ describe('version-bound handover commands', () => {
       },
     });
     expect(
-      handoverMatches(approval, handoverSource(row, org, project, permissions)!),
+      handoverMatches(
+        approval,
+        handoverSource(row, org, project, permissions)!,
+      ),
     ).toBe(false);
     const denied = handoverSource(row, org, project, {
       save: true,
