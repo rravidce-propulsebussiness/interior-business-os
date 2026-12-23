@@ -45,7 +45,7 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
                 LeadWorkspaces.id(module)!=null && path==listOf("options","props","activities")->listOf("id")
                 QuotationWorkspaces.id(module)!=null && path==listOf("options","props","details")->listOf("id")
                 OperationWorkspaces.id(module)!=null && path==listOf("options","props","details")->listOf("id")
-                module=="projects" && path==listOf("options","props","projects")->listOf("id")
+                module in setOf("projects","cutlist") && path==listOf("options","props","projects")->listOf("id")
                 module in ModuleRuntime.registers && path==listOf("options","props","records")->listOf("id","project_id")
                 else -> return null
             }
@@ -87,6 +87,14 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri) {
             // Earlier lead indexes did not include IDs. Keep their authenticated
             // full-reader fallback until the manifest has been rewritten.
             return if(all.any { !index.getJSONObject(it).has("id") })all else eq("id",lead)
+        }
+        if(name=="cutlist" && path.last()=="projects") {
+            val id=uri.pathSegments.getOrNull(3)
+            return when {
+                id=="new" || id=="settings" || uri.getQueryParameter("project")!=null -> emptyList()
+                id!=null && NativeCallUiPolicy.validConnection(id) -> eq("id",id)
+                else -> all
+            }
         }
         if(name=="projects") {
             val pathParts=uri.pathSegments

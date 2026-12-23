@@ -47,6 +47,24 @@ class EditorAccessTest {
         assertFalse(policy(start+2*OfflineGrant.DAY,mapOf("finance" to grant("finance",7))).allows(rows[2]))
     }
 
+    @Test fun cutlistDraftRequiresCurrentProjectMembershipAndEditGrant() {
+        val data=grant("cutlist",7).put("directoryIds",JSONArray().put(lead))
+            .put("cutlistOrg",owner.substringAfter(':')).put("cutlistEdit",true)
+        val draft=row("scratch","cutlist",JSONObject().put("cutlistParent",lead)).put("state","draft")
+        val submission=row(lead,"cutlist",JSONObject().put("id",lead))
+        fun access()=policy(grants=mapOf("cutlist" to data))
+        assertTrue(access().allows(draft))
+        assertTrue(access().allows(submission))
+        data.put("cutlistEdit",false)
+        assertFalse(access().allows(draft))
+        data.put("cutlistEdit",true).put("cutlistOrg","other")
+        assertFalse(access().allows(draft))
+        data.put("cutlistOrg",owner.substringAfter(':')).put("directoryIds",JSONArray())
+        assertFalse(access().allows(submission))
+        assertFalse(access().allows(draft))
+        assertEquals(1,EditorAccess.merge(JSONArray().put(draft),JSONArray(),access()::allows).length())
+    }
+
     @Test fun hiddenExpiredRowsSurviveVisibleChangesAndCannotBeOverwritten() {
         val expired=row("payment","finance").put("file",JSONObject().put("key","evidence"))
         val original=row("quote","quote")

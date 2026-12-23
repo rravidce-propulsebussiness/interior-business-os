@@ -489,7 +489,10 @@ async function load(
       case 'cutlist': {
         if (!has('lead.view', 'crm') || !has('project.view', 'projects'))
           return deny(403);
-        return await serialize(await interiorWorkspaceData());
+        const data = await interiorWorkspaceData();
+        if (data.org !== organizationId || data.userId !== userId)
+          return deny(403);
+        return await serialize(data);
       }
       case 'finance':
       case 'gst':

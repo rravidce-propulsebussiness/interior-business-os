@@ -132,10 +132,13 @@ internal object RecordStore {
                 header.put("directoryRevisionIds",it)
             }
         }
-        if(header.optString("module") in setOf("leads","projects")) {
+        if(header.optString("module") in setOf("leads","projects","cutlist")) {
             val props=data.optJSONObject("options")?.optJSONObject("props")
             header.put("directoryComplete",props?.optBoolean("directoryComplete")==true)
-            val collection=if(header.getString("module")=="projects")"projects" else "rows"
+            val cutlist=header.getString("module")=="cutlist"
+            if(cutlist)header.put("cutlistEdit",props?.optBoolean("canEdit")==true)
+                .put("cutlistOrg",props?.optString("org"))
+            val collection=if(header.getString("module")=="leads")"rows" else "projects"
             val groups=envelope.optJSONArray("groups")?:JSONArray()
             val directory=(0 until groups.length()).map { groups.getJSONObject(it) }.singleOrNull {
                 val path=it.getJSONArray("path")
@@ -143,7 +146,7 @@ internal object RecordStore {
             }?.optJSONArray("directory")?:props?.optJSONArray(collection)
             if(directory!=null) {
                 val ids=(0 until directory.length()).map { directory.getJSONObject(it).optString("id") }
-                if(ids.size<=(if(collection=="projects")250 else 5000) && ids.distinct().size==ids.size && ids.all(NativeCallUiPolicy::validConnection))
+                if(ids.size<=(if(cutlist)300 else if(collection=="projects")250 else 5000) && ids.distinct().size==ids.size && ids.all(NativeCallUiPolicy::validConnection))
                     header.put("directoryIds",JSONArray(ids))
             }
         }

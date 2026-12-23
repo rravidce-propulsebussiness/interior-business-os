@@ -360,6 +360,17 @@ internal object ModuleRuntime {
                 }
                 val accessChanged=shorter || (name=="reports" && version.isNotEmpty() && version!=next) || accessKey.isNotEmpty() && prior.optJSONObject(accessKey)!=null &&
                     prior.optJSONObject(accessKey).toString()!=response.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access")?.toString()
+                fun revokeIfChanged() {
+                    val lostProject=name=="cutlist" && version.isNotEmpty() && runCatching {
+                        val confirmed=LocalWork.header(c,key)
+                        val was=prior.optJSONArray("directoryIds")
+                        val nowIds=confirmed.optJSONArray("directoryIds")
+                        val available=if(nowIds==null) emptySet<String>() else (0 until nowIds.length()).map { nowIds.getString(it) }.toSet()
+                        (prior.optBoolean("cutlistEdit") && !confirmed.optBoolean("cutlistEdit")) ||
+                            was==null || (0 until was.length()).any { was.getString(it) !in available }
+                    }.getOrDefault(true)
+                    if(accessChanged || lostProject)OfflineGrant.invalidated?.invoke(name)
+                }
                 if(version==next) {
                     if(current()) {
                         LocalWork.renew(c,key,prior,now,lease)
@@ -376,7 +387,7 @@ internal object ModuleRuntime {
                     if(applied!=null) {
                         if(applied) {
                             acknowledged()
-                            if(accessChanged)OfflineGrant.invalidated?.invoke(name)
+                            revokeIfChanged()
                         }
                         return
                     }
@@ -388,7 +399,7 @@ internal object ModuleRuntime {
                 if (current()) {
                     LocalWork.save(c,key,value.put("verified",now).put("leaseMs",lease))
                     acknowledged()
-                    if(accessChanged)OfflineGrant.invalidated?.invoke(name)
+                    revokeIfChanged()
                 }
             } catch (e:NativeCallApi.Failure) {
                 if (e.apiResponse && e.status in listOf(401,403,404) && current()){

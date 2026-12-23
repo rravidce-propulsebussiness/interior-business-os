@@ -29,6 +29,13 @@ internal object EditorAccess {
         private val operationMember:(String,JSONObject)->Boolean={_,_->false}
     ) {
         private val modules=mutableMapOf<String,Boolean>()
+        private val editableCutlists by lazy {
+            val header=module("cutlist")
+            val ids=header.optJSONArray("directoryIds")
+            if(ids==null || !header.optBoolean("cutlistEdit") || header.optString("cutlistOrg")!=owner.substringAfter(':') ||
+                header.optString("module")!="cutlist" || !valid(header,"cutlist")) emptySet<String>()
+            else (0 until ids.length()).map { ids.getString(it) }.toSet()
+        }
         private val snapshot by lazy { workspace() }
         private val quote by lazy {
             val data=quotation()
@@ -102,7 +109,16 @@ internal object EditorAccess {
                 }
                 "operation" -> OperationCommands.valid(input) && grant(OperationWorkspaces.definition(input.getString("action")).name(input.getJSONObject("input").getString("id")))
                 "boq" -> permitted("boq","/dashboard/execution/boq")
-                "cutlist","defaults" -> permitted("cutlist","/dashboard/execution/interior") ||
+                "cutlist" -> if(bundled) {
+                    val draft=input.has("cutlistParent")
+                    val id=input.optString(if(draft)"cutlistParent" else "id")
+                    grant("cutlist") && when {
+                        draft -> !input.has("id") && id in editableCutlists
+                        input.has("id") && row.optString("state")!="done" -> id in editableCutlists
+                        else -> true
+                    }
+                } else hosted("/dashboard/execution/interior") || hosted("/dashboard/execution/cutlist")
+                "defaults" -> permitted("cutlist","/dashboard/execution/interior") ||
                     (!bundled && hosted("/dashboard/execution/cutlist"))
                 "crm" -> (!bundled || currentLead(input.optString("id")) && input.optString("action") in setOf("stage","assign")) &&
                     permitted("leads","/dashboard/crm/leads")
@@ -165,7 +181,15 @@ internal object EditorAccess {
     fun policy(c:Context,owner:String,menu:String):Policy {
         val base="editor:$owner:$menu:quotation-options"
         return Policy(owner,menu,LocalWork.session(c),System.currentTimeMillis(),ModuleRuntime.enabled(c),
-            { name -> LocalWork.header(c,"$base:module:$name") },
+            { name ->
+                val key="$base:module:$name"
+                val header=LocalWork.header(c,key)
+                // Older encrypted projects have no membership index. Keep them
+                // readable until a new authorized snapshot builds the index.
+                if(name=="cutlist" && header.optBoolean("cutlistEdit") && !header.has("directoryIds"))
+                    RecordStore.moduleHeader(LocalWork.read(c,key),false){error("Expected inline project list")}
+                else header
+            },
             { LocalWork.bytes(c,base)?.let { RecordStore.data(JSONObject(String(it,Charsets.UTF_8))) } ?: JSONObject() },
             { LocalWork.workspaceGrant(c) },
             { line -> ChatAccess.allowed(c,owner,line) },

@@ -41,6 +41,25 @@ class WorkspaceRecordsTest {
         assertFalse(query.leads(JSONObject().put("rows",JSONArray())))
     }
 
+    @Test fun cutlistIndexSelectsOneDocumentAndNoOtherProjectBodies() {
+        val target="11111111-1111-4111-8111-111111111111"
+        val projects=JSONArray().put(JSONObject().put("id",target).put("title","First"))
+            .put(JSONObject().put("id","22222222-2222-4222-8222-222222222222").put("title","Other"))
+        val props=JSONObject().put("projects",projects).put("canEdit",true).put("org","company")
+        val options=JSONObject().put("module","cutlist").put("props",props)
+        val (sealed,records)=RecordStore.split("editor:scope:menu:module:cutlist",JSONObject().put("options",options))
+        val header=RecordStore.moduleHeader(sealed,false){error("Index must not open documents")}
+        assertTrue(header.getBoolean("cutlistEdit"))
+        assertEquals(2,header.getJSONArray("directoryIds").length())
+        val query=DirectoryQuery("cutlist",android.net.Uri.parse("https://local.test/dashboard/execution/cutlist/$target/boards"))
+        var loaded=0
+        val rows=RecordStore.join(sealed,0,Int.MAX_VALUE,{loaded++;records.getValue(it)},query)
+            .getJSONObject("options").getJSONObject("props").getJSONArray("projects")
+        assertEquals(1,loaded)
+        assertEquals(1,rows.length())
+        assertEquals("First",rows.getJSONObject(0).getString("title"))
+    }
+
     @Test fun aRegisterDetailDoesNotDecryptUnrelatedRecords() {
         val entity="project_tasks"
         val target="11111111-1111-4111-8111-111111111111"
