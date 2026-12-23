@@ -25,23 +25,28 @@ function ReviewCopy({
   label: string;
   draft: InteriorSavedProject['document'];
 }) {
+  const count = draft.panels.length;
+  const heading = `${label} · ${draft.projectName} · ${count} panel rows`;
+  const rotation = draft.allowRotation ? 'allowed' : 'off';
+  const board = [draft.customerName, draft.boardKey, `Rotation ${rotation}`];
   return (
     <details className="tenant-v2-panel">
-      <summary>
-        {label} · {draft.projectName} · {draft.panels.length} panel rows
-      </summary>
-      <p>
-        {draft.customerName} · {draft.boardKey} · Rotation{' '}
-        {draft.allowRotation ? 'allowed' : 'off'}
-      </p>
+      <summary>{heading}</summary>
+      <p>{board.join(' · ')}</p>
       <ol>
-        {draft.panels.map((row, index) => (
-          <li key={index}>
-            {row.code} · {row.panel} · {row.length} × {row.width} ×{' '}
-            {row.thickness} mm · Qty {row.quantity} · {row.material} ·{' '}
-            {row.innerLaminate} / {row.outerLaminate}
-          </li>
-        ))}
+        {draft.panels.map((row, index) => {
+          const size = `${row.length} × ${row.width} × ${row.thickness} mm`;
+          const finish = `${row.innerLaminate} / ${row.outerLaminate}`;
+          const parts = [
+            row.code,
+            row.panel,
+            size,
+            `Qty ${row.quantity}`,
+            row.material,
+            finish,
+          ];
+          return <li key={index}>{parts.join(' · ')}</li>;
+        })}
       </ol>
     </details>
   );
@@ -107,13 +112,12 @@ export function InteriorProjectEditor({
           : 'Checking saved cutlist…'}
       </p>
     );
+  const review =
+    'The project version changed. Your saved copy is retained on this phone. Review the project before continuing.';
   if (session?.stale)
     return (
       <section aria-label="Review cutlist changes">
-        <p role="alert">
-          The project version changed. Your saved copy is retained on this phone.
-          Review the project before continuing.
-        </p>
+        <p role="alert">{review}</p>
         {session.initial && (
           <ReviewCopy label="Phone copy" draft={session.initial} />
         )}
