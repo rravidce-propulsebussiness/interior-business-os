@@ -18,6 +18,37 @@ import org.robolectric.annotation.Config
 class WorkspaceRecordsTest {
     private val app get()=RuntimeEnvironment.getApplication()
 
+    @Test fun resultCommandsRequireTheExactSavedAppointmentAndCurrentPermission() {
+        val id="11111111-1111-4111-8111-111111111111"
+        val row=JSONObject().put("id",id).put("kind","visit").put("version",3).put("status","rescheduled")
+        val rows=JSONArray().put(row)
+        val props=JSONObject().put("scheduled",rows).put("canVisit",true).put("canFollowUp",true)
+        val input=JSONObject().put("id",id).put("version",3).put("kind","visit").put("status","completed").put("outcome","Synthetic")
+        fun valid()=PhoneForms.validResult("cmd_visit_result",id,input,props)
+        assertTrue(valid())
+        assertFalse(PhoneForms.validResult("cmd_followup_result",id,input,props))
+        props.put("canVisit",false)
+        assertFalse(valid())
+        props.put("canVisit",true)
+        input.put("version",2)
+        assertFalse(valid())
+        input.put("version",3).put("outcome","")
+        assertFalse(valid())
+        input.put("status","cancelled")
+        assertTrue(valid())
+        val change=JSONObject()
+        val queue=JSONObject().put("mine:cmd_visit_result:$id",change)
+        PhoneForms.markResults(rows,"other",queue)
+        assertTrue(valid())
+        PhoneForms.markResults(rows,"mine",queue)
+        assertEquals("pending",row.getString("phoneState"))
+        assertFalse(valid())
+        change.put("error","unconfirmed")
+        PhoneForms.markResults(rows,"mine",queue)
+        assertEquals("review",row.getString("phoneState"))
+        assertFalse(valid())
+    }
+
     @Test fun settingsOnlyAllowsBundledDetailRoutesWithTheIndexedBridge() {
         fun uri(tab:String)=android.net.Uri.parse("https://example.org/dashboard/settings?tab=$tab")
         for(tab in listOf("documents","team","preferences")){

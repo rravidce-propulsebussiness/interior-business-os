@@ -374,15 +374,15 @@ function Screen({
                 Array.isArray(p.scheduled) ? (
                   <>
                     <p role="status">
-                      Saved schedule. Complete or cancel activities on the
-                      website.
+                      Saved schedule. Changes need server confirmation.
                     </p>
                     <LeadActivityQueue
                       items={p.scheduled}
                       total={p.activityTotal}
                       nextHref={p.activityNext}
-                      canManageFollowups={false}
-                      canManageVisits={false}
+                      device
+                      canManageFollowups={p.canFollowUp === true}
+                      canManageVisits={p.canVisit === true}
                     />
                   </>
                 ) : (

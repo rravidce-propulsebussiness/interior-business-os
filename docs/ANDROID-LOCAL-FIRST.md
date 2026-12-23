@@ -472,7 +472,7 @@ This cache shares the existing 64 MiB media budget. Eviction requires a fresh au
 
 Android requests pending follow-ups and scheduled or rescheduled visits during Leads sync. The server uses the authenticated CRM searches and joins only leads in the authorized directory. Missing, invalid, changing or oversized schedules show an unavailable status. Older clients omit the request header. A directory refresh can still succeed without a schedule.
 
-The shared activity list reads up to 25 selected records per page. The schedule uses a maximum 24-hour authorization window within the directory grant. A later read asks for a sync without erasing the directory or drafts. Company dates determine today, upcoming visits and calendar presets. Overdue uses the current instant. Date filters compare UTC creation dates. Reopening a timed view recalculates the selection. Completing or cancelling appointments still requires the website.
+The shared activity list reads up to 25 selected records per page. The schedule uses a maximum 24-hour authorization window within the directory grant. A later read asks for a sync without erasing the directory or drafts. Company dates determine today, upcoming visits and calendar presets. Overdue uses the current instant. Date filters compare UTC creation dates. Reopening a timed view recalculates the selection. Completion and cancellation are queued on supported builds and require server confirmation.
 
 Tests cover the India midnight boundary, date ranges, due times, meetings in the visits queue, paging, missing or duplicate records and browser back navigation. Physical handset timings and signed upgrades remain release gates.
 
@@ -656,3 +656,9 @@ employee and day. A matching mobile replay succeeds without another save.
 A different existing entry goes to review. An explicit website correction
 can replace the previous entry. Older clients calling the legacy database
 function directly do not participate in this lock.
+
+## Queued call and visit outcomes
+
+After a workspace refresh, users with the corresponding CRM grant can record or cancel saved follow-ups and visits. Android checks the visible appointment ID, type, status and version before queueing. Each scope, appointment type and ID has one slot in the existing encrypted edits queue. The status distinguishes a pending change from a delivery requiring review. A lost acknowledgment must be checked before resubmission. The normal CRM action checks current permissions and record version again when Sync is enabled. A local save does not mark an activity complete. The next successful Leads refresh reconciles the schedule.
+
+The local mobile command and activity tests passed 20 cases with synthetic data, including separate management grants, denied lead access, mismatched IDs and rejected outcomes. Live customer records were not used. End-to-end device reconnection and resolution of conflicts remain release gates.

@@ -17,7 +17,8 @@ internal object PhoneForms {
         "customer_contacts" to Form("Finance",setOf("/dashboard/customers","/dashboard/projects","/dashboard/finance"),setOf("name","role","phone","email")),
         "project_areas" to Form("Projects",setOf("/dashboard/projects"),setOf("name","notes"))
     )
-    private val crm=setOf("cmd_create_lead","cmd_log_contact","cmd_priority","cmd_follow_up","cmd_appointment")
+    private val results=mapOf("cmd_visit_result" to "visit","cmd_followup_result" to "followup")
+    private val crm=results.keys+setOf("cmd_create_lead","cmd_log_contact","cmd_priority","cmd_follow_up","cmd_appointment")
     private val projects=setOf("cmd_report_add","cmd_check_add","cmd_request_materials")
     private val site=setOf("cmd_task","cmd_snag","cmd_stock")
     private val uuid=Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
@@ -36,6 +37,34 @@ internal object PhoneForms {
             .firstOrNull { it.optString("kind")==kind && it.optString("id")==id &&
                 it.optString("section")==form.section && it.optInt("version")==version }
             ?: if(kind=="projects")project() else null
+    }
+
+    internal fun validResult(kind:String,id:String,input:JSONObject,props:JSONObject):Boolean {
+        val type=results[kind]?:return false
+        val rows=props.optJSONArray("scheduled")?:return false
+        if(!uuid.matches(id) || !props.optBoolean(if(type=="visit")"canVisit" else "canFollowUp") ||
+            input.length()!=5 || input.opt("id")!=id || input.opt("kind")!=type ||
+            input.opt("version") !is Int || input.optInt("version")<1)return false
+        val outcome=input.opt("outcome") as? String?:return false
+        if(outcome.length>3000 || when(input.opt("status")){
+            "completed" -> outcome.isBlank()
+            "cancelled" -> outcome.isNotEmpty()
+            else -> true
+        })return false
+        val row=(0 until rows.length()).map { rows.getJSONObject(it) }.singleOrNull {
+            it.optString("id")==id && it.optString("kind")==type
+        }?:return false
+        return row.optInt("version")==input.optInt("version") && !row.has("phoneState") &&
+            (if(type=="visit")row.optString("status") in setOf("scheduled","rescheduled") else row.optString("status")=="pending")
+    }
+
+    internal fun markResults(rows:JSONArray,scope:String,queue:JSONObject) {
+        for(i in 0 until rows.length()){
+            val row=rows.getJSONObject(i)
+            val kind=results.entries.singleOrNull { it.value==row.optString("kind") }?.key?:continue
+            val item=queue.optJSONObject("$scope:$kind:"+row.optString("id"))?:continue
+            row.put("phoneState",if(item.has("error"))"review" else "pending")
+        }
     }
 
     private fun command(snapshot:JSONObject,path:String,kind:String,id:String,fields:JSONObject):JSONObject {
@@ -121,6 +150,13 @@ internal object PhoneForms {
             val edit=if(kind in crm || kind in site || kind in projects || kind=="cmd_quote" || kind.startsWith("cmd_op_")){
                 require(version==0)
                 val next=command(snapshot,path,kind,id,patch)
+                if(kind in results){
+                    require(ModuleRuntime.enabled(c) && path=="/dashboard/crm/leads" && page.getQueryParameter("activity")!=null)
+                    val base="editor:$scope:$menu:quotation-options"
+                    val options=requireNotNull(ModuleRuntime.read(c,page,base))
+                    require(options.getString("module")=="leads" && options.getLong("expires")>System.currentTimeMillis())
+                    require(validResult(kind,id,JSONObject(patch.getString("payload")),options.getJSONObject("props")))
+                }
                 if(kind=="cmd_quote" && ModuleRuntime.enabled(c)) {
                     val input=JSONObject(patch.getString("payload"))
                     require(input.opt("version") is Int || input.opt("version") is Long)

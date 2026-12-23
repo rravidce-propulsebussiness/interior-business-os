@@ -39,6 +39,7 @@ vi.mock('../app/dashboard/crm/leads/lead-update-actions', () => ({
 }));
 vi.mock('../app/dashboard/crm/leads/lead-activity-actions', () => ({
   scheduleLeadActivity: state.lead,
+  completeLeadActivity: state.lead,
 }));
 vi.mock('../app/dashboard/operations/actions', () => ({
   operationCommand: state.operation,
@@ -187,3 +188,33 @@ it('keeps material requests tied to the stage and activity', async () => {
     0,
   ]);
 });
+
+it.each(['visit', 'followup'])(
+  'binds %s outcomes to the queued appointment and rechecks its management grant',
+  async (kind) => {
+    const cmd = 'cmd_' + kind + '_result';
+    const payload = {
+      kind,
+      id,
+      version: 3,
+      status: 'completed',
+      outcome: 'Synthetic result',
+    };
+    const required =
+      kind === 'visit' ? 'crm.site_visit.manage' : 'crm.followup.manage';
+    for (const revoked of [required, 'lead.view']) {
+      state.permitted.mockImplementation(
+        (_, request) => request.permission !== revoked,
+      );
+      expect((await send(cmd, payload)).status).toBe(403);
+    }
+    state.permitted.mockReturnValue(true);
+    expect((await send(cmd, { ...payload, id: 'different' })).status).toBe(422);
+    expect((await send(cmd, { ...payload, kind: 'other' })).status).toBe(422);
+    expect(state.lead).not.toHaveBeenCalled();
+    expect((await send(cmd, payload)).status).toBe(200);
+    expect(state.lead).toHaveBeenCalledExactlyOnceWith(payload);
+    state.lead.mockResolvedValueOnce({ ok: false });
+    expect((await send(cmd, payload)).status).toBe(422);
+  },
+);

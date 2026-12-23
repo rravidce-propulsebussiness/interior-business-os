@@ -808,7 +808,13 @@ internal object ModuleRuntime {
             val customer=if(uri.pathSegments.getOrNull(1)=="customers")uri.pathSegments.getOrNull(2) else uri.getQueryParameter("customer")
             if(customer!=null && !filterProjects(options.getJSONObject("props"),customer)) return null
         }
-        if(name=="leads" && !query.leads(options.getJSONObject("props")))return null
+        if(name=="leads") {
+            val props=options.getJSONObject("props")
+            if(!query.leads(props))return null
+            props.optJSONArray("scheduled")?.let { rows ->
+                PhoneForms.markResults(rows,data.getString("mobileScope"),Edits.read(c))
+            }
+        }
         if(name=="quotations") {
             val props=QuotationDirectory.select(options.getJSONObject("props"),uri,query.projectedTotal())?:return null
             if(props.optString("organizationId")!=ChatFiles.scope(c).substringAfter(':'))return null

@@ -18,6 +18,10 @@ export function mobileCommands(context: Context, labels: Set<string>) {
       moduleKey: 'crm',
     });
   if (labels.has('Leads')) {
+    if (crm('lead.view') && crm('crm.followup.manage'))
+      allowed.cmd_followup_result = 'Leads';
+    if (crm('lead.view') && crm('crm.site_visit.manage'))
+      allowed.cmd_visit_result = 'Leads';
     if (crm('lead.create')) allowed.cmd_create_lead = 'Leads';
     if (crm('crm.activity.create')) allowed.cmd_log_contact = 'Leads';
     if (crm('lead.manage')) allowed.cmd_priority = 'Leads';
@@ -147,6 +151,19 @@ export async function deliverMobileCommand(
             ? actions.changeLeadPriority
             : actions.scheduleLeadFollowUp;
       return (await run(data)).ok;
+    }
+    case 'cmd_followup_result':
+    case 'cmd_visit_result': {
+      if (
+        !('kind' in data) ||
+        data.kind !== (kind === 'cmd_visit_result' ? 'visit' : 'followup') ||
+        !('id' in data) ||
+        data.id !== id
+      )
+        return false;
+      const { completeLeadActivity } =
+        await import('../app/dashboard/crm/leads/lead-activity-actions');
+      return (await completeLeadActivity(data)).ok;
     }
     case 'cmd_appointment': {
       const { scheduleLeadActivity } =

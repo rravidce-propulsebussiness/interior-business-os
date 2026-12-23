@@ -148,6 +148,8 @@ type Command =
   | 'priority'
   | 'follow_up'
   | 'appointment'
+  | 'followup_result'
+  | 'visit_result'
   | 'task'
   | 'snag'
   | 'stock';

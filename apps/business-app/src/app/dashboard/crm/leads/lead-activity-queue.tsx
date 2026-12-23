@@ -1,5 +1,6 @@
 'use client';
 
+import { queueOnPhone } from '../../../../lib/mobile-form';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { completeLeadActivity } from './lead-activity-actions';
@@ -16,6 +17,7 @@ export type ActivityQueueItem = {
   date: string;
   notes: string;
   status: string;
+  phoneState?: 'pending' | 'review';
 };
 
 export function LeadActivityQueue({
@@ -24,18 +26,30 @@ export function LeadActivityQueue({
   canManageFollowups,
   canManageVisits,
   nextHref,
+  device = false,
 }: {
   items: ActivityQueueItem[];
   total: number;
   canManageFollowups: boolean;
   canManageVisits: boolean;
   nextHref: string | null;
+  device?: boolean;
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState<string | null>(null);
   const [outcome, setOutcome] = useState('');
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [queued, setQueued] = useState<Record<string, boolean>>({});
+  const queuedState = (item: ActivityQueueItem) =>
+    device &&
+    (item.phoneState ||
+      (queued[item.kind + ':' + item.id + ':' + item.version]
+        ? 'pending'
+        : undefined));
+  const canChange = (item: ActivityQueueItem) =>
+    !queuedState(item) &&
+    (item.kind === 'visit' ? canManageVisits : canManageFollowups);
   const run = async (
     item: ActivityQueueItem,
     status: 'completed' | 'cancelled',
@@ -52,13 +66,35 @@ export function LeadActivityQueue({
     setPending(item.id);
     setError('');
     try {
-      const response = await completeLeadActivity({
+      const input = {
         id: item.id,
         version: item.version,
         kind: item.kind,
         status,
         outcome: status === 'completed' ? outcome : '',
-      });
+      };
+      if (device) {
+        const result = queueOnPhone(
+          item.kind === 'visit' ? 'visit_result' : 'followup_result',
+          input,
+          item.id,
+          () => {
+            setQueued((old) => ({
+              ...old,
+              [item.kind + ':' + item.id + ':' + item.version]: true,
+            }));
+            setEditing(null);
+            setOutcome('');
+          },
+        );
+        setError(
+          result
+            ? await result
+            : 'Phone storage unavailable. Reopen the workspace.',
+        );
+        return;
+      }
+      const response = await completeLeadActivity(input);
       if (!response.ok) setError(response.message);
       else {
         setEditing(null);
@@ -106,6 +142,13 @@ export function LeadActivityQueue({
                 </a>
                 <small>{item.leadNumber}</small>
               </div>
+              {queuedState(item) && (
+                <p role="status">
+                  {queuedState(item) === 'review'
+                    ? 'Delivery needs review. Check the website before retrying.'
+                    : 'Saved on phone. Pending sync and server confirmation.'}
+                </p>
+              )}
               {item.notes && <p className="crm-activity-notes">{item.notes}</p>}
               <div className="crm-activity-commands">
                 <a
@@ -118,9 +161,7 @@ export function LeadActivityQueue({
                 {item.phone && (
                   <a href={'tel:' + item.phone.replace(/[^0-9+]/g, '')}>Call</a>
                 )}
-                {(item.kind === 'visit'
-                  ? canManageVisits
-                  : canManageFollowups) && (
+                {canChange(item) && (
                   <button
                     type="button"
                     disabled={pending === item.id}
@@ -134,40 +175,37 @@ export function LeadActivityQueue({
                   </button>
                 )}
               </div>
-              {editing === item.id &&
-                (item.kind === 'visit'
-                  ? canManageVisits
-                  : canManageFollowups) && (
-                  <div className="crm-activity-outcome">
-                    <label>
-                      What happened?
-                      <textarea
-                        rows={2}
-                        maxLength={3000}
-                        value={outcome}
-                        onChange={(event) => setOutcome(event.target.value)}
-                        placeholder="Met customer, discussed plans, next visit requested…"
-                      />
-                    </label>
-                    {error && <p role="alert">{error}</p>}
-                    <div>
-                      <button
-                        type="button"
-                        disabled={pending === item.id || !outcome.trim()}
-                        onClick={() => void run(item, 'completed')}
-                      >
-                        Mark completed
-                      </button>
-                      <button
-                        type="button"
-                        disabled={pending === item.id}
-                        onClick={() => void run(item, 'cancelled')}
-                      >
-                        Cancel activity
-                      </button>
-                    </div>
+              {editing === item.id && canChange(item) && (
+                <div className="crm-activity-outcome">
+                  <label>
+                    What happened?
+                    <textarea
+                      rows={2}
+                      maxLength={3000}
+                      value={outcome}
+                      onChange={(event) => setOutcome(event.target.value)}
+                      placeholder="Met customer, discussed plans, next visit requested…"
+                    />
+                  </label>
+                  {error && <p role="alert">{error}</p>}
+                  <div>
+                    <button
+                      type="button"
+                      disabled={pending === item.id || !outcome.trim()}
+                      onClick={() => void run(item, 'completed')}
+                    >
+                      Mark completed
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pending === item.id}
+                      onClick={() => void run(item, 'cancelled')}
+                    >
+                      Cancel activity
+                    </button>
                   </div>
-                )}
+                </div>
+              )}
             </article>
           ))}
         </div>

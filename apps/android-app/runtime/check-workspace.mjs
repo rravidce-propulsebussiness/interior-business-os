@@ -499,6 +499,7 @@ for (const sale of [true, false]) {
 }
 for (const [activity, queue] of [
   ['followups', 'today'],
+  ['followups', 'overdue'],
   ['visits', 'upcoming'],
 ]) {
   const leads = data[base + '/crm/leads'];
@@ -514,11 +515,12 @@ for (const [activity, queue] of [
     props: {
       ...leads.props,
       params: { activity, queue },
+      canFollowUp: queue === 'overdue',
       activityTotal: 1,
       activityNext: null,
       scheduled: [
         {
-          id: 'synthetic',
+          id: '11111111-1111-4111-8111-111111111111',
           leadId: 'saved',
           leadNumber: 'L1',
           name: 'Saved Lead',
@@ -1617,6 +1619,41 @@ try {
           await page.goBack();
           await page.waitForURL(base + path);
         }
+        await page.evaluate(() => {
+          window.resultsSaved = [];
+          window.businessPhoneEdit = async (change) => {
+            window.resultsSaved.push(change);
+            return { queued: true };
+          };
+        });
+        await page
+          .locator('.crm-activity-filters:visible a[href*="queue=overdue"]')
+          .click();
+        const due = page.locator('.crm-activity-item:visible');
+        await due.getByRole('button', { name: 'Record outcome' }).click();
+        await due.locator('textarea').fill('Synthetic call outcome');
+        await due.getByRole('button', { name: 'Mark completed' }).click();
+        await due
+          .getByText('Saved on phone. Pending sync and server confirmation.', {
+            exact: true,
+          })
+          .waitFor();
+        assert.equal(await due.locator('button').count(), 0);
+        const saved = await page.evaluate(() => {
+          delete window.businessPhoneEdit;
+          return window.resultsSaved;
+        });
+        assert.equal(saved.length, 1);
+        assert.equal(saved[0].kind, 'cmd_followup_result');
+        assert.deepEqual(JSON.parse(saved[0].patch.payload), {
+          id: '11111111-1111-4111-8111-111111111111',
+          kind: 'followup',
+          status: 'completed',
+          outcome: 'Synthetic call outcome',
+          version: 1,
+        });
+        await page.goBack();
+        await page.waitForURL(base + path);
       }
       assert.deepEqual(errors, [], name + JSON.stringify(errors));
       assert.ok(
