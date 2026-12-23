@@ -10,6 +10,8 @@ const mock = vi.hoisted(() => ({
   bill: vi.fn(),
   requirePermission: vi.fn(),
   finance: vi.fn(),
+  settingsOrg: vi.fn(),
+  profile: vi.fn(),
   reference: vi.fn(),
   lead: vi.fn(),
   auth: vi.fn(),
@@ -27,6 +29,10 @@ const mock = vi.hoisted(() => ({
 vi.mock('@business-os/auth/server', () => ({
   activeOrganization: mock.auth,
   serverServices: async () => ({
+    repository: {
+      organization: mock.settingsOrg,
+      propulseCompanyProfile: mock.profile,
+    },
     authorization: {
       requireOrganizationMembership: mock.fresh,
       requirePermission: mock.requirePermission,
@@ -134,6 +140,43 @@ describe('APK module data', () => {
       props: { rows: [], asOf: 'today' },
       s: { secret: 'internal' },
     });
+  });
+  it('limits saved preferences to the active company defaults and a connection flag', async () => {
+    mock.nav.mockReturnValue([{ href: '/dashboard/settings' }]);
+    const load = () =>
+      GET(
+        new Request('https://local.test/api/mobile/modules?module=settings', {
+          headers: {
+            origin: 'https://local.test',
+            'X-Workspace-Scope': 'user:org',
+            'X-Device-Directory': '1',
+          },
+        }),
+      );
+    expect((await load()).status).toBe(403);
+    expect(mock.settingsOrg).not.toHaveBeenCalled();
+    mock.permission.mockReturnValue(true);
+    mock.settingsOrg.mockResolvedValue({
+      id: 'org',
+      default_currency: 'INR',
+      default_timezone: 'Asia/Kolkata',
+      status: 'active',
+      privateNote: 'private',
+    });
+    mock.profile.mockResolvedValue({ syncedAt: 'today', phone: 'private' });
+    const result = await load();
+    expect(result.status).toBe(200);
+    const body = await result.json();
+    expect(body.options.props.preferences).toEqual({
+      currency: 'INR',
+      timeZone: 'Asia/Kolkata',
+      status: 'active',
+      connected: true,
+    });
+    expect(JSON.stringify(body)).not.toContain('private');
+    expect(mock.profile).toHaveBeenCalledWith('org');
+    mock.settingsOrg.mockResolvedValueOnce({ id: 'other' });
+    expect((await load()).status).toBe(403);
   });
   it('checks billing role, exact document, organization and active membership', async () => {
     const id = '11111111-1111-4111-8111-111111111111',

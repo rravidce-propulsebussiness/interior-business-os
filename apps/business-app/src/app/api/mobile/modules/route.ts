@@ -24,6 +24,7 @@ import { loadProjects } from '../../../dashboard/projects/workspace-data';
 import { loadLeads } from '../../../dashboard/crm/leads/workspace-data';
 import { loadBoq } from '../../../dashboard/execution/boq/workspace-data';
 import { interiorWorkspaceData } from '../../../dashboard/execution/cutlist/data';
+import { sourceSchema } from '../../../dashboard/settings/source-profile';
 import { settingsSections } from '../../../dashboard/settings/sections';
 import { loadFinanceOverview } from '../../../dashboard/finance/workspace-data';
 import { loadReportOverview } from '../../../dashboard/reports/workspace-data';
@@ -215,7 +216,7 @@ async function load(
         permission,
         ...(moduleKey ? { moduleKey } : {}),
       });
-    const { client, authorization } = await serverServices();
+    const { client, authorization, repository } = await serverServices();
     const {
       data: { user },
     } = await client.auth.getUser();
@@ -679,10 +680,26 @@ async function load(
         );
         return await serialize({ ...data.props, saved });
       }
-      case 'settings':
-        return has('organization.view')
-          ? await serialize({ sections: settingsSections(has) })
-          : deny(403);
+      case 'settings': {
+        if (!has('organization.view')) return deny(403);
+        const sections = settingsSections(has);
+        if (request.headers.get('X-Device-Directory') !== '1')
+          return await serialize({ sections });
+        const [org, profile] = await Promise.all([
+          repository.organization(organizationId),
+          repository.propulseCompanyProfile(organizationId),
+        ]);
+        if (!org || org.id !== organizationId) return deny(403);
+        return await serialize({
+          sections,
+          preferences: {
+            currency: org.default_currency,
+            timeZone: org.default_timezone,
+            status: org.status,
+            connected: sourceSchema.safeParse(profile).success,
+          },
+        });
+      }
       case 'whatsapp': {
         const s = await whatsappContext('automation.view');
         if (

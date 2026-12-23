@@ -28,6 +28,8 @@ internal object ModuleRuntime {
     fun enabled(c:Context) = c.resources.getBoolean(R.bool.business_os_local_first)
     fun module(uri:Uri,indexed:Boolean=false):String? {
         if(indexed && uri.encodedPath=="/dashboard/crm/leads")return if(DirectoryQuery.accepts(uri))"leads" else null
+        if(indexed && uri.encodedPath=="/dashboard/settings" && uri.encodedQuery!=null)
+            return if(uri.encodedFragment==null && uri.encodedQuery in setOf("tab=documents","tab=preferences","tab=team"))"settings" else null
         if(QuotationDirectory.accepts(uri))return "quotations"
         BillingWorkspaces.module(uri)?.let { return it }
         ProjectWorkspaces.module(uri)?.let { return it }

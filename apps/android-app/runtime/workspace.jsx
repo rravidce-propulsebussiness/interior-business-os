@@ -43,6 +43,10 @@ import { InteriorBoqHome } from '@dash/execution/interior-boq-home';
 import { InteriorNewProject } from '@dash/execution/interior-new-project';
 import { InteriorProjectEditor } from '@dash/execution/interior-project-editor';
 import { InteriorCutlistSettings } from '@dash/execution/interior-cutlist-settings';
+import {
+  SettingsHeading,
+  SettingsDetail,
+} from '@dash/settings/settings-detail';
 import { SettingsHome } from '@dash/settings/settings-home';
 import { ReceiptView } from '@dash/finance/receipt-view';
 import { filterFinanceRegister } from '@dash/finance/register';
@@ -458,7 +462,28 @@ function Screen({
         </div>
       );
     }
-    case 'settings':
+    case 'settings': {
+      const tab = new URL(url).searchParams.get('tab');
+      if (tab) {
+        const allowed = p.sections.some((section) =>
+          section.cards.some(
+            (card) => card.href === '/dashboard/settings?tab=' + tab,
+          ),
+        );
+        return (
+          <main id="main-content" className="us-shell">
+            <SettingsHeading tab={tab} />
+            {allowed && (tab !== 'preferences' || p.preferences) ? (
+              <SettingsDetail tab={tab} preferences={p.preferences} />
+            ) : (
+              <p role="status">
+                This setting is unavailable. Sync Settings to refresh your
+                access.
+              </p>
+            )}
+          </main>
+        );
+      }
       return (
         <main id="main-content" className="us-shell">
           <SettingsHome
@@ -468,6 +493,7 @@ function Screen({
           />
         </main>
       );
+    }
     case 'payments':
       return (
         <FinanceOverview

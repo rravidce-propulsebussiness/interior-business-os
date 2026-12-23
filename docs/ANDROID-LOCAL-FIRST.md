@@ -481,3 +481,9 @@ Tests cover the India midnight boundary, date ranges, due times, meetings in the
 Updated Android clients request the current Indian calendar month through today and up to eleven preceding months through the existing authorized filing RPC. The shared Finance view still opens month-to-date. It shows the actual saved date range and refuses to export partial ranges. The encrypted index selects only the requested dates from sales and purchases.
 
 If the longer request fails or exceeds 5,000 documents in either register, sync tries the current month. If the combined JSON exceeds 3 MiB, only the complete current month is retained from that result. The threshold limits optional history, not the current month. A failed current-month request cannot renew the grant. Legacy registers keep their original coverage. Workpapers remain drafts and filing or reconciliation requires the server.
+
+## Settings detail routes
+
+The bundled application renders the shared Documents, Team and Preferences sections. Settings checks the saved navigation cards before displaying a tab. The mobile response adds only company currency, time zone, workspace status and a connection flag after the organization view and scope checks. It excludes source profile contents, identity and bank settings. Team invitations, permissions, integrations, resets and company edits still require their existing server flows.
+
+The Leads change passed the packaged synthetic browser job 158308837998. Local tests for mobile modules, scheduled activities and GST history passed 34 cases before the Settings expansion. These runs do not establish physical device performance.

@@ -18,6 +18,16 @@ import org.robolectric.annotation.Config
 class WorkspaceRecordsTest {
     private val app get()=RuntimeEnvironment.getApplication()
 
+    @Test fun settingsOnlyAllowsBundledDetailRoutesWithTheIndexedBridge() {
+        fun uri(tab:String)=android.net.Uri.parse("https://example.org/dashboard/settings?tab=$tab")
+        for(tab in listOf("documents","team","preferences")){
+            assertEquals("settings",ModuleRuntime.module(uri(tab),true))
+            assertNull(ModuleRuntime.module(uri(tab)))
+        }
+        for(tab in listOf("company","team&tab=preferences","team#reset","documents&status=ok"))
+            assertNull(ModuleRuntime.module(uri(tab),true))
+    }
+
     @Test fun savedGstDecryptsOnlySelectedDatesAndDoesNotServePartialPeriods() {
         val rows=JSONArray(listOf("2024-02-01","2024-02-29","2024-03-01").map { JSONObject().put("date",it) })
         val props=JSONObject().put("gstFrom","2024-03-01").put("gstTo","2024-03-18").put("gstSavedFrom","2024-02-01")

@@ -207,12 +207,25 @@ const fixtures = {
   settings: [
     '/settings',
     {
+      preferences: {
+        currency: 'INR',
+        timeZone: 'Asia/Kolkata',
+        status: 'active',
+        connected: true,
+      },
       sections: [
         {
           id: 'business',
           title: 'Business & Company',
           description: 'Company',
-          cards: [],
+          cards: ['documents', 'team', 'preferences'].map((id) => ({
+            id,
+            title: id,
+            icon: 'company',
+            tone: 'orange',
+            description: 'Company',
+            href: '/dashboard/settings?tab=' + id,
+          })),
         },
       ],
     },
@@ -464,6 +477,8 @@ for (const [activity, queue] of [
     },
   };
 }
+for (const tab of ['documents', 'team', 'preferences'])
+  data[base + '/settings?tab=' + tab] = data[base + '/settings'];
 const customerId = '10000000-0000-4000-8000-000000000009';
 const filteredProjects = {
   ...data[base + '/projects'],
@@ -1267,8 +1282,25 @@ try {
           1,
         );
       }
-      if (name === 'settings')
+      if (name === 'settings') {
+        for (const [tab, expected] of [
+          ['documents', 'Quotation PDFs and approvals'],
+          ['team', 'Manage team and invitations'],
+          ['preferences', 'Asia/Kolkata'],
+        ]) {
+          await page
+            .locator('.ush-tile:visible[href$="?tab=' + tab + '"]')
+            .click();
+          await page.waitForURL(base + '/settings?tab=' + tab);
+          await page
+            .getByText(expected, { exact: true })
+            .filter({ visible: true })
+            .waitFor();
+          await page.goBack();
+          await page.waitForURL(base + path);
+        }
         await page.getByPlaceholder('Search settings...').fill('Company');
+      }
       if (name === 'leads') {
         await page.goBack();
         await page.waitForURL(base + '/settings');
