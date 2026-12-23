@@ -1,3 +1,4 @@
+import type { RequestFilters } from './request-list';
 import Link from 'next/link';
 import { OrdersView } from './orders-view';
 import { loadOrders } from './workspace-data';
@@ -6,7 +7,7 @@ export const dynamic = 'force-dynamic';
 export default async function MarketplaceOrders({
   searchParams,
 }: {
-  searchParams: Promise<{ updated?: string }>;
+  searchParams: Promise<RequestFilters & { updated?: string }>;
 }) {
   const params = await searchParams;
   const data = await loadOrders();
@@ -18,5 +19,11 @@ export default async function MarketplaceOrders({
         <Link href="/dashboard">Go to dashboard →</Link>
       </main>
     );
-  return <OrdersView orders={data.orders} updated={Boolean(params.updated)} />;
+  return (
+    <OrdersView
+      orders={data.orders}
+      params={params}
+      updated={Boolean(params.updated)}
+    />
+  );
 }

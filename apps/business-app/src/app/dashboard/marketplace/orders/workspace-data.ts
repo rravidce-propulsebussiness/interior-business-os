@@ -20,6 +20,7 @@ export async function loadOrders() {
     orders: orders.map(
       ({
         id,
+        createdAt,
         productName,
         sellerName,
         quantity,
@@ -29,6 +30,7 @@ export async function loadOrders() {
         status,
       }) => ({
         id,
+        createdAt,
         productName,
         sellerName,
         quantity,

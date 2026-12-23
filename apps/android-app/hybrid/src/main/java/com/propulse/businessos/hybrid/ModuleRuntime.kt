@@ -77,6 +77,21 @@ internal object ModuleRuntime {
             return null
         }
         if (path=="/dashboard/crm/leads" && uri.encodedQuery in setOf("view=board","view=list")) return "leads"
+        if(indexed && path=="/dashboard/marketplace/orders") {
+            if(uri.encodedFragment!=null)return null
+            for(key in uri.queryParameterNames) {
+                val value=uri.getQueryParameter(key).orEmpty()
+                if(uri.getQueryParameters(key).size!=1)return null
+                when(key) {
+                    "q" -> if(value.length>80 || value.any { it.isISOControl() })return null
+                    "status" -> if(value !in setOf("requested","accepted","rejected"))return null
+                    "page" -> if(value !in setOf("1","2","3","4"))return null
+                    "order" -> if(!NativeCallUiPolicy.validConnection(value))return null
+                    else -> return null
+                }
+            }
+            return "orders"
+        }
         if(path=="/dashboard/marketplace" && uri.encodedQuery!=null) {
             if(uri.queryParameterNames.any { it !in setOf("q","industry") || uri.getQueryParameters(it).size!=1 })return null
             val industry=uri.getQueryParameter("industry").orEmpty()
@@ -672,12 +687,13 @@ internal object ModuleRuntime {
         if(name=="projects")state.put("filter",request.optString("filter").takeIf {
             it in setOf("all","ongoing","completed","on_hold","other")
         } ?: "all")
-        if(name=="marketplace" || name=="quotations")request.optJSONObject("directory")?.let { draft ->
+        if(name in setOf("marketplace","quotations","orders"))request.optJSONObject("directory")?.let { draft ->
             val query=draft.opt("query") as? String
             val choice=draft.opt("choice") as? String
-            val valid=if(name=="quotations")choice=="" || choice=="shared"
+            val valid=if(name=="orders")choice in setOf("","requested","accepted","rejected")
+                else if(name=="quotations")choice=="" || choice=="shared"
                 else choice=="" || NativeCallUiPolicy.validConnection(choice.orEmpty())
-            if(query!=null && query.length<=(if(name=="marketplace") 80 else 160)) {
+            if(query!=null && query.length<=(if(name!="quotations") 80 else 160)) {
                 if(valid)state.put("directory",JSONObject().put("query",query).put("choice",choice))
             }
         }

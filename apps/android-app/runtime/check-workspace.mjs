@@ -232,7 +232,22 @@ const fixtures = {
       canViewSalary: false,
     },
   ],
-  orders: ['/marketplace/orders', { orders: [] }],
+  orders: [
+    '/marketplace/orders',
+    {
+      orders: Array.from({ length: 27 }, (_, i) => ({
+        id: '11111111-1111-4111-8111-' + String(i + 1).padStart(12, '0'),
+        productName: 'Tile ' + i,
+        sellerName: 'Stone Supply',
+        currency: 'INR',
+        quantity: 2,
+        unitPrice: 55,
+        total: 110,
+        createdAt: '2026-12-10T12:00:00Z',
+        status: i === 26 ? 'requested' : 'accepted',
+      })),
+    },
+  ],
   rates: ['/pricing/construction', { rates: [] }],
   ratecard: [
     '/execution/boq/pricing',
@@ -538,6 +553,12 @@ for (const [activity, queue] of [
 }
 for (const tab of ['documents', 'team', 'preferences'])
   data[base + '/settings?tab=' + tab] = data[base + '/settings'];
+const requestFilter = '/marketplace/orders?q=Stone&status=accepted';
+const secondPage = requestFilter + '&page=2';
+const requestDetail =
+  secondPage + '&order=11111111-1111-4111-8111-000000000026';
+for (const path of [requestFilter, secondPage, requestDetail])
+  data[base + path] = data[base + '/marketplace/orders'];
 const customerId = '10000000-0000-4000-8000-000000000009';
 const filteredProjects = {
   ...data[base + '/projects'],
@@ -1234,6 +1255,42 @@ try {
         );
         await page.goBack();
         await page.waitForURL(base + '/finance?tab=gst');
+      }
+      if (name === 'orders') {
+        const filter = page.locator(
+          'form[action="/dashboard/marketplace/orders"]:visible',
+        );
+        await filter.getByRole('searchbox').fill('Stone');
+        await filter.getByRole('combobox').selectOption('accepted');
+        await filter.getByRole('button', { name: 'Find requests' }).click();
+        await page.waitForURL(base + requestFilter);
+        await page
+          .getByRole('heading', { name: 'Requests (26)', exact: true })
+          .waitFor();
+        await page
+          .getByRole('navigation', { name: 'Purchase request pages' })
+          .getByRole('link', { name: 'Next' })
+          .click();
+        await page.waitForURL(base + secondPage);
+        await page.getByRole('link', { name: 'Tile 25', exact: true }).click();
+        await page.waitForURL(base + requestDetail);
+        const detail = page.getByRole('article', {
+          name: 'Purchase request details',
+        });
+        await detail
+          .getByText('Request total: INR 110', { exact: true })
+          .waitFor();
+        await page.goBack();
+        await page.waitForURL(base + secondPage);
+        assert.equal(await filter.getByRole('searchbox').inputValue(), 'Stone');
+        assert.equal(
+          await filter.getByRole('combobox').inputValue(),
+          'accepted',
+        );
+        await page.goBack();
+        await page.waitForURL(base + requestFilter);
+        await page.goBack();
+        await page.waitForURL(base + path);
       }
       if (name === 'sites') {
         await page.getByText('Synthetic work', { exact: true }).waitFor();

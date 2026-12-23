@@ -49,6 +49,13 @@ class WorkspaceRecordsTest {
         assertFalse(valid())
     }
 
+    @Test fun purchaseRequestsUseBoundedFiltersAndRejectAmbiguousOrForgedTargets() {
+        fun route(query:String)=ModuleRuntime.module(android.net.Uri.parse("https://example.org/dashboard/marketplace/orders?$query"),true)
+        assertEquals("orders",route("q=Stone&status=accepted&page=4&order=11111111-1111-4111-8111-111111111111"))
+        for(query in listOf("q=one&q=two","page=0","page=5","order=bad","status=posted","updated=1","scope=other","q="+"a".repeat(81)))
+            assertNull(route(query))
+    }
+
     @Test fun settingsOnlyAllowsBundledDetailRoutesWithTheIndexedBridge() {
         fun uri(tab:String)=android.net.Uri.parse("https://example.org/dashboard/settings?tab=$tab")
         for(tab in listOf("documents","team","preferences")){

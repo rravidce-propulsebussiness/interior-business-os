@@ -333,7 +333,13 @@ function Screen({
     case 'employees':
       return <EmployeeWorkspace {...p} savedView canRecordSalary={false} />;
     case 'orders':
-      return <OrdersView orders={p.orders} />;
+      return (
+        <OrdersView
+          orders={p.orders}
+          params={Object.fromEntries(new URL(url).searchParams)}
+          filterDraft={viewState?.directory}
+        />
+      );
     case 'rates':
       return <RatesView rates={p.rates} canManagePrice={false} />;
     case 'ratecard':
@@ -838,9 +844,11 @@ if (initial.persistViews && initial.module !== 'whatsapp') {
     if (!form || form.method !== 'get') return;
     const name = pages.get(active)?.module;
     const catalog = form.matches('form[action="/dashboard/marketplace"]');
+    const orders = form.matches('form[action="/dashboard/marketplace/orders"]');
     const quotes = form.matches('form.qs-quotes-filters');
     let field;
     if (name === 'marketplace' && catalog) field = 'industry';
+    else if (name === 'orders' && orders) field = 'status';
     else if (name === 'quotations' && quotes) field = 'status';
     else return;
     const query = form.elements.namedItem('q');
@@ -1278,6 +1286,7 @@ if (bridge && initial.module !== 'whatsapp') {
       return;
     const url = new URL(form.action);
     const catalog = form.matches('form[action="/dashboard/marketplace"]');
+    const orders = form.matches('form[action="/dashboard/marketplace/orders"]');
     const quotation =
       form.matches('form.qs-quotes-filters') ||
       (form.matches('form.owner-search') &&
@@ -1285,6 +1294,7 @@ if (bridge && initial.module !== 'whatsapp') {
     if (
       !quotation &&
       !catalog &&
+      !orders &&
       !form.matches(
         'form.fw-gst-period,form.rp-filters,form.fw-search,form.fw-period,form.fw-payment-filter,form.crm-filters,form.ops-picker,form.ops-project-search',
       )
@@ -1293,17 +1303,19 @@ if (bridge && initial.module !== 'whatsapp') {
     if (
       url.origin !== location.origin ||
       url.pathname !==
-        (catalog
-          ? '/dashboard/marketplace'
-          : quotation
-            ? '/dashboard/quotations'
-            : form.matches('form.rp-filters')
-              ? '/dashboard/reports'
-              : form.matches('form.crm-filters')
-                ? '/dashboard/crm/leads'
-                : form.matches('.ops-picker,.ops-project-search')
-                  ? '/dashboard/operations'
-                  : '/dashboard/finance')
+        (orders
+          ? '/dashboard/marketplace/orders'
+          : catalog
+            ? '/dashboard/marketplace'
+            : quotation
+              ? '/dashboard/quotations'
+              : form.matches('form.rp-filters')
+                ? '/dashboard/reports'
+                : form.matches('form.crm-filters')
+                  ? '/dashboard/crm/leads'
+                  : form.matches('.ops-picker,.ops-project-search')
+                    ? '/dashboard/operations'
+                    : '/dashboard/finance')
     )
       return;
     event.preventDefault();
@@ -1314,6 +1326,7 @@ if (bridge && initial.module !== 'whatsapp') {
     }
     if (
       catalog ||
+      orders ||
       quotation ||
       form.matches('form.crm-filters,form.rp-filters')
     )
