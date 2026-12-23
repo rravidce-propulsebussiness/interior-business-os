@@ -2653,10 +2653,7 @@ export async function submitDraft(key: string) {
   if (phoneOffline()) throw Error('Turn on Sync and connect to submit.');
   await access((rows) => {
     const retained = rows.find((row) => row.key === key);
-    if (
-      retained?.kind === 'record' &&
-      retained.input.section === 'attendance'
-    )
+    if (retained?.kind === 'record' && retained.input.section === 'attendance')
       throw Error('Review attendance in Employees before recording it.');
     if (
       retained?.kind === 'finance' &&
