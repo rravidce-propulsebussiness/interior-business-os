@@ -39,6 +39,10 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/business_os_test
           ALLOW_TEST_DATABASE_RESET: 'yes'
+      - name: Verify concurrent attendance and site register submissions
+        run: node packages/database/scripts/test-project-site-gate-receipts.mjs --concurrency
+        env:
+          TEST_DATABASE_URL: postgresql://postgres@127.0.0.1:5432/business_os_test
       - run: pnpm --filter ./apps/business-app build
       - run: pnpm typecheck && pnpm build
       - run: pnpm exec playwright install --with-deps chromium
