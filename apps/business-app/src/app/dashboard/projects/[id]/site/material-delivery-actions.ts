@@ -3,9 +3,11 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
+import { evidenceStatementWasRejected } from './evidence-commit';
 
 type Result = { saved: boolean; message: string };
 const uuid = z.uuid();
+const materialAcknowledgment = z.object({ saved: z.literal(true) }).strict();
 async function context(projectId: string) {
   uuid.parse(projectId);
   const service = await serverServices();
@@ -30,12 +32,14 @@ export async function saveMaterialOrderPermission(
   projectId: string,
   form: FormData,
 ): Promise<Result> {
+  let dispatched = false;
   try {
     const user = uuid.parse(form.get('user_id'));
     const allowed =
       z.enum(['true', 'false']).parse(form.get('allowed')) === 'true';
     const { client, org } = await context(projectId);
-    const { error } = await client.rpc(
+    dispatched = true;
+    const { data, error } = await client.rpc(
       'project_material_permission_set' as never,
       {
         p_org: org,
@@ -44,7 +48,12 @@ export async function saveMaterialOrderPermission(
         p_allowed: allowed,
       } as never,
     );
-    if (error) throw new Error(error.message);
+    if (error) {
+      if (evidenceStatementWasRejected(error)) dispatched = false;
+      throw new Error(error.message);
+    }
+    if (!materialAcknowledgment.safeParse(data).success)
+      throw new Error('Missing ordering permission acknowledgment.');
     refresh(projectId);
     return {
       saved: true,
@@ -56,7 +65,11 @@ export async function saveMaterialOrderPermission(
     return {
       saved: false,
       message:
-        e instanceof Error ? e.message : 'Cannot update ordering permission.',
+        dispatched
+          ? 'Ordering permission outcome could not be confirmed. Refresh and review access before retrying.'
+          : e instanceof Error
+            ? e.message
+            : 'Cannot update ordering permission.',
     };
   }
 }
@@ -119,7 +132,7 @@ export async function saveMaterialDelivery(
         : null;
     const { client, org } = await context(projectId);
     deliveryDispatched = true;
-    const { error } = await client.rpc(
+    const { data, error } = await client.rpc(
       'project_material_delivery_command' as never,
       {
         p_org: org,
@@ -132,9 +145,11 @@ export async function saveMaterialDelivery(
       } as never,
     );
     if (error) {
-      deliveryDispatched = false;
+      if (evidenceStatementWasRejected(error)) deliveryDispatched = false;
       throw new Error(error.message);
     }
+    if (!materialAcknowledgment.safeParse(data).success)
+      throw new Error('Missing delivery acknowledgment.');
     deliveryRecorded = true;
     if (
       (action === 'place_outside_order' && amount !== null) ||
@@ -151,6 +166,8 @@ export async function saveMaterialDelivery(
         } as never,
       );
       if (details.error) throw new Error(details.error.message);
+      if (!materialAcknowledgment.safeParse(details.data).success)
+        throw new Error('Missing purchase details acknowledgment.');
     }
     refresh(projectId);
     return {
@@ -190,12 +207,14 @@ export async function saveMaterialOrderAmount(
   projectId: string,
   form: FormData,
 ): Promise<Result> {
+  let dispatched = false;
   try {
     const id = uuid.parse(form.get('material_id'));
     const amount = optionalMaterialNumber(form.get('order_amount'), 'amount');
     if (amount === null) throw new Error('Enter the order amount.');
     const { client, org } = await context(projectId);
-    const { error } = await client.rpc(
+    dispatched = true;
+    const { data, error } = await client.rpc(
       'project_material_details_set' as never,
       {
         p_org: org,
@@ -204,13 +223,22 @@ export async function saveMaterialOrderAmount(
         p_order_amount: amount,
       } as never,
     );
-    if (error) throw new Error(error.message);
+    if (error) {
+      if (evidenceStatementWasRejected(error)) dispatched = false;
+      throw new Error(error.message);
+    }
+    if (!materialAcknowledgment.safeParse(data).success)
+      throw new Error('Missing order amount acknowledgment.');
     refresh(projectId);
     return { saved: true, message: 'Order amount saved.' };
   } catch (e) {
     return {
       saved: false,
-      message: e instanceof Error ? e.message : 'Cannot save the order amount.',
+      message: dispatched
+        ? 'Order amount outcome could not be confirmed. Refresh and review the material before retrying.'
+        : e instanceof Error
+          ? e.message
+          : 'Cannot save the order amount.',
     };
   }
 }
