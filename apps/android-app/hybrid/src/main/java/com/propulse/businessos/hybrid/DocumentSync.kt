@@ -21,6 +21,7 @@ internal object DocumentSync {
         if(row.has("recovery"))return false
         if(CutlistLocalDrafts.marked(row))return false
         if(row.optString("state")!="pending")return false
+        if(ProjectDailyReportCommands.marked(row))return ProjectDailyReportDrafts.ready(row)
         if(ProjectStageQcCommands.marked(row))return ProjectStageQcDrafts.ready(row)
         if(ProjectMarketplaceRequestCommands.marked(row))return ProjectMarketplaceRequestDrafts.ready(row)
         if(ProjectStageLifecycleCommands.marked(row))return ProjectStageLifecycleDrafts.ready(row)
@@ -44,12 +45,18 @@ internal object DocumentSync {
         return op in automatic || (op=="work" && input.optJSONObject("values")?.optString("action") in setOf("start","pause","resume","measure"))
     }
     fun next(rows:JSONArray,excluded:Set<String> = emptySet(),canWrite:(JSONObject)->Boolean={true},
-             canLink:(JSONObject)->Boolean={true}):JSONObject? {
+             canLink:(JSONObject)->Boolean={true}):JSONObject? = nextIndependent(rows,excluded,canWrite,{false},canLink)
+    fun nextIndependent(rows:JSONArray,excluded:Set<String> = emptySet(),canWrite:(JSONObject)->Boolean={true},
+                        independentReport:(JSONObject)->Boolean={false},canLink:(JSONObject)->Boolean={true}):JSONObject? {
         val list=(0 until rows.length()).map { rows.getJSONObject(it) }
         val heldLeads=list.filter { it.optString("kind")=="project" && it.optString("state") in setOf("review","sending") }
             .map { it.optJSONObject("input")?.optString("leadId") }.toMutableSet()
         val blocked=list.filter { it.optString("kind")=="site" && it.optString("state") in setOf("review","sending") }
             .map { it.optJSONObject("input")?.optString("projectId") }.toMutableSet()
+        val independent=list.filter {ProjectDailyReportCommands.marked(it) && ProjectDailyReportCommands.report(it) &&
+            ProjectDailyReportCommands.valid(it.getJSONObject("input")) && runCatching {independentReport(it)}.getOrDefault(false)}.map {it.getString("key")}.toSet()
+        val dependent=list.filter {it.optString("kind")=="site" && it.optString("state") in setOf("review","sending") && it.optString("key") !in independent}
+            .map {it.optJSONObject("input")?.optString("projectId")}.toMutableSet()
         val revisions=list.filter {it.optString("kind") in QuotationCommands.revisionKinds && it.optString("state") in setOf("review","sending")}
             .map {it.optJSONObject("input")?.optString("id")}.toSet()
         val milestones=list.filter {it.optString("state")!="done"}.mapNotNull {row->
@@ -65,7 +72,11 @@ internal object DocumentSync {
                 row.optJSONObject("input")?.optString("id") in revisions)continue
             if(row.optString("kind")=="site" && row.optString("state")=="pending"){
                 val project=row.optJSONObject("input")?.optString("projectId")
-                if(!blocked.add(project))continue
+                // Reports append independent observations. Only proven native
+                // reports can bypass another proven report; all other project
+                // dependencies keep the original project-wide interlock.
+                if(row.optString("key") in independent) {if(project in dependent)continue}
+                else {dependent.add(project);if(!blocked.add(project))continue}
             }
             if(!ready(row))continue
             if(row.optString("kind")=="project" &&
@@ -74,11 +85,11 @@ internal object DocumentSync {
         }
         return null
     }
-    fun hasPending(rows:JSONArray)=next(rows)!=null
+    fun hasPending(rows:JSONArray)=next(rows)!=null || (0 until rows.length()).any {ProjectDailyReportDrafts.ready(rows.getJSONObject(it))}
 
     fun receiptCandidates(rows:JSONArray,after:String="",limit:Int=4):List<JSONObject> {
         require(limit in 1..4)
-        val eligible=(0 until rows.length()).map {rows.getJSONObject(it)}.filter {ProjectScheduleDrafts.receiptReady(it) || ProjectGateDrafts.receiptReady(it) || ProjectStageLifecycleDrafts.receiptReady(it) || ProjectMarketplaceRequestDrafts.receiptReady(it) || ProjectStageQcDrafts.receiptReady(it)}.sortedBy {it.getString("key")}
+        val eligible=(0 until rows.length()).map {rows.getJSONObject(it)}.filter {ProjectScheduleDrafts.receiptReady(it) || ProjectGateDrafts.receiptReady(it) || ProjectStageLifecycleDrafts.receiptReady(it) || ProjectMarketplaceRequestDrafts.receiptReady(it) || ProjectStageQcDrafts.receiptReady(it) || ProjectDailyReportDrafts.receiptReady(it)}.sortedBy {it.getString("key")}
         if(eligible.isEmpty())return emptyList()
         val start=(eligible.indexOfFirst {it.getString("key")==after}+1)%eligible.size
         return (0 until minOf(limit,eligible.size)).map {eligible[(start+it)%eligible.size]}
@@ -91,9 +102,9 @@ internal object DocumentSync {
     fun wakeReceipt(c:Context,owner:String,menu:String,operation:String,original:JSONObject) {
         val scope=EditorRecovery.store(owner,menu);val session=LocalWork.session(c)
         val input=EditorRecovery.fingerprint(original.getJSONObject("input"))
-        val marketplace=ProjectMarketplaceRequestCommands.marked(original);val qc=ProjectStageQcCommands.marked(original)
-        require(qc || marketplace || ProjectStageLifecycleCommands.marked(original))
-        val marker=if(qc)"projectStageQc" else if(marketplace)"projectMarketplaceRequest" else "projectStageLifecycle"
+        val marketplace=ProjectMarketplaceRequestCommands.marked(original);val qc=ProjectStageQcCommands.marked(original);val daily=ProjectDailyReportCommands.marked(original)
+        require(daily || qc || marketplace || ProjectStageLifecycleCommands.marked(original))
+        val marker=if(daily)"projectDailyReport" else if(qc)"projectStageQc" else if(marketplace)"projectMarketplaceRequest" else "projectStageLifecycle"
         val epoch=original.getJSONObject(marker).getString("epoch")
         fun current()=!visible && ModuleRuntime.enabled(c) && EditorRecovery.current(c,owner,menu) &&
             LocalWork.session(c)==session && PhoneSync.enabled(c,owner)
@@ -102,7 +113,8 @@ internal object DocumentSync {
             // network pass, but the source and immutable command must match.
             val retained=runCatching {LocalWork.io.submit<Boolean> {
                 if(!current())false else {
-                    val row=(if(qc)ProjectStageQcDrafts.prepareReceipt(c,owner,menu,operation)
+                    val row=(if(daily)ProjectDailyReportDrafts.prepareReceipt(c,owner,menu,operation)
+                        else if(qc)ProjectStageQcDrafts.prepareReceipt(c,owner,menu,operation)
                         else if(marketplace)ProjectMarketplaceRequestDrafts.prepareReceipt(c,owner,menu,operation)
                         else ProjectStageLifecycleDrafts.prepareReceipt(c,owner,menu,operation)).getJSONObject("row")
                     row.getJSONObject(marker).getString("epoch")==epoch &&
@@ -121,7 +133,7 @@ internal object DocumentSync {
         if(now-receiptCheckedAt<60000L)return emptyList()
         receiptCheckedAt=now
         val requested=(0 until rows.length()).map {rows.getJSONObject(it)}.singleOrNull {
-            it.optString("key")==receiptRequested && (ProjectStageLifecycleDrafts.receiptReady(it) || ProjectMarketplaceRequestDrafts.receiptReady(it) || ProjectStageQcDrafts.receiptReady(it))
+            it.optString("key")==receiptRequested && (ProjectStageLifecycleDrafts.receiptReady(it) || ProjectMarketplaceRequestDrafts.receiptReady(it) || ProjectStageQcDrafts.receiptReady(it) || ProjectDailyReportDrafts.receiptReady(it))
         }
         receiptRequested=""
         return (listOfNotNull(requested)+receiptCandidates(rows,receiptAfter)).distinctBy {it.getString("key")}.take(4)
@@ -129,6 +141,7 @@ internal object DocumentSync {
     }
 
     fun resolve(row:JSONObject,result:JSONObject){
+        require(!ProjectDailyReportCommands.marked(row) && !ProjectDailyReportCommands.report(row) && !ProjectDailyReportCommands.legacy(row)) {"Daily reports retain their original submission identity and receipt."}
         require(!ProjectStageQcCommands.marked(row) && !ProjectStageQcCommands.qc(row)) {"QC findings require their original claim and receipt."}
         require(!ProjectMarketplaceRequestCommands.marked(row) && !ProjectMarketplaceRequestCommands.marketplace(row)) {"Supplier requests require their original claim and receipt."}
         require(!ProjectStageLifecycleCommands.marked(row) && !ProjectStageLifecycleCommands.lifecycle(row)) {"Stage actions require their original claim and receipt."}
@@ -192,10 +205,11 @@ internal object DocumentSync {
             }.get()
             for(candidate in receipts) {
                 val operation=candidate.getString("key");val gate=ProjectGateCommands.marked(candidate);val lifecycle=ProjectStageLifecycleCommands.marked(candidate)
-                val marketplace=ProjectMarketplaceRequestCommands.marked(candidate);val qc=ProjectStageQcCommands.marked(candidate)
+                val marketplace=ProjectMarketplaceRequestCommands.marked(candidate);val qc=ProjectStageQcCommands.marked(candidate);val daily=ProjectDailyReportCommands.marked(candidate)
                 if(!active() || visible || !current() || !PhoneSync.enabled(c,owner) || !SavedWebsite.connected(c))return false
                 val ticket=runCatching {LocalWork.io.submit<JSONObject> {
-                    if(qc)ProjectStageQcDrafts.prepareReceipt(c,owner,menu,operation)
+                    if(daily)ProjectDailyReportDrafts.prepareReceipt(c,owner,menu,operation)
+                    else if(qc)ProjectStageQcDrafts.prepareReceipt(c,owner,menu,operation)
                     else if(marketplace)ProjectMarketplaceRequestDrafts.prepareReceipt(c,owner,menu,operation)
                     else if(lifecycle)ProjectStageLifecycleDrafts.prepareReceipt(c,owner,menu,operation)
                     else if(gate)ProjectGateDrafts.prepareReceipt(c,owner,menu,operation) else ProjectScheduleDrafts.prepareReceipt(c,owner,menu,operation)
@@ -203,7 +217,11 @@ internal object DocumentSync {
                 val input=ticket.getJSONObject("row").getJSONObject("input")
                 if(!active() || visible || !current() || !PhoneSync.enabled(c,owner) || !SavedWebsite.connected(c))return false
                 val result=runCatching {
-                    if(qc)api.projectStageQc(owner,input,operation,true) {
+                    if(daily)api.projectDailyReport(owner,input,operation,true) {
+                        active() && current() && PhoneSync.enabled(c,owner) && LocalWork.io.submit<Boolean> {
+                            runCatching {ProjectDailyReportDrafts.prepareReceipt(c,owner,menu,operation).getString("receiptProof")==ticket.getString("receiptProof")}.getOrDefault(false)
+                        }.get()
+                    } else if(qc)api.projectStageQc(owner,input,operation,true) {
                         active() && current() && PhoneSync.enabled(c,owner) && LocalWork.io.submit<Boolean> {
                             runCatching {ProjectStageQcDrafts.prepareReceipt(c,owner,menu,operation).getString("receiptProof")==ticket.getString("receiptProof")}.getOrDefault(false)
                         }.get()
@@ -219,7 +237,8 @@ internal object DocumentSync {
                 }.getOrDefault(JSONObject())
                 if(!active() || !current() || !PhoneSync.enabled(c,owner))return false
                 val checked=runCatching {LocalWork.io.submit<JSONObject> {
-                    if(qc)ProjectStageQcDrafts.reconcile(c,owner,menu,operation,ticket.getString("receiptProof"),result)
+                    if(daily)ProjectDailyReportDrafts.reconcile(c,owner,menu,operation,ticket.getString("receiptProof"),result)
+                    else if(qc)ProjectStageQcDrafts.reconcile(c,owner,menu,operation,ticket.getString("receiptProof"),result)
                     else if(marketplace)ProjectMarketplaceRequestDrafts.reconcile(c,owner,menu,operation,ticket.getString("receiptProof"),result)
                     else if(lifecycle)ProjectStageLifecycleDrafts.reconcile(c,owner,menu,operation,ticket.getString("receiptProof"),result)
                     else if(gate)ProjectGateDrafts.reconcile(c,owner,menu,operation,ticket.getString("receiptProof"),result)
@@ -242,8 +261,10 @@ internal object DocumentSync {
                 var lifecycle:String?=null
                 var marketplace:String?=null
                 var qc:String?=null
+                var daily:String?=null
                 val claimed=mutate { rows->
-                    val row=next(rows,excluded,canWrite={ candidate ->
+                    val independent=runCatching {ProjectDailyReportDrafts.independent(c,owner,menu,rows)}.getOrDefault(emptySet())
+                    val row=nextIndependent(rows,excluded,independentReport={it.optString("key") in independent},canWrite={ candidate ->
                         candidate.optString("kind") !in policyKinds ||
                             PhoneSync.enabled(c,owner) && EditorAccess.policy(c,owner,menu).allows(candidate)
                     }) { link ->
@@ -262,6 +283,10 @@ internal object DocumentSync {
                     }
                     if(row.optString("kind")=="operation") {
                         milestone=row.getString("key")
+                        return@mutate false
+                    }
+                    if(ProjectDailyReportCommands.marked(row)) {
+                        daily=row.getString("key")
                         return@mutate false
                     }
                     if(ProjectStageQcCommands.marked(row)) {
@@ -356,6 +381,23 @@ internal object DocumentSync {
                         ProjectGateDrafts.resolve(c,owner,menu,operation,ticket.getString("claim"),result)
                     }.get()}.getOrNull()?:return true
                     if(resolved.opt("acknowledged")==true) {changed=true;ModuleRuntime.projectGateChanged(c,owner,menu,resolved.getString("projectId"))}
+                    return@repeat
+                }
+                if(daily!=null) {
+                    val operation=requireNotNull(daily)
+                    val ticket=runCatching {LocalWork.io.submit<JSONObject> {ProjectDailyReportDrafts.claim(c,owner,menu,operation)}.get()}.getOrNull()
+                    if(ticket==null || ticket.optBoolean("held")) {excluded.add(operation);return@repeat}
+                    val sending=ticket.getJSONObject("row");val originalClaim=ticket.getString("claim")
+                    val result=if(active() && !visible && current() && PhoneSync.enabled(c,owner) && SavedWebsite.connected(c))runCatching {
+                        api.projectDailyReport(owner,sending.getJSONObject("input"),operation) {
+                            active() && !visible && current() && PhoneSync.enabled(c,owner) && LocalWork.io.submit<Boolean> {
+                                ProjectDailyReportDrafts.dispatchable(c,owner,menu,operation,originalClaim)
+                            }.get()
+                        }
+                    }.getOrDefault(JSONObject()) else JSONObject()
+                    if(!current())return true
+                    val resolved=runCatching {LocalWork.io.submit<JSONObject> {ProjectDailyReportDrafts.resolve(c,owner,menu,operation,originalClaim,result)}.get()}.getOrNull()?:return true
+                    if(resolved.opt("acknowledged")==true) {changed=true;ModuleRuntime.projectScheduleChanged(c,owner,menu,resolved.getString("projectId"))}
                     return@repeat
                 }
                 if(qc!=null) {

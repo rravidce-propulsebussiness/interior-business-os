@@ -15,6 +15,7 @@ import {
   sameProjectStageLifecycleAuthority,
   sameProjectMarketplaceRequestAuthority,
   sameProjectStageQcAuthority,
+  sameProjectDailyReportAuthority,
 } from '@dash/projects/project-schedule-review';
 import {
   projectStageLifecycleIndex,
@@ -33,6 +34,12 @@ import {
   sameProjectStageQcTarget,
 } from '@dash/projects/project-stage-qc-model';
 import { projectStageQcTargetSchema } from '@dash/projects/project-stage-qc-schema';
+import {
+  projectDailyReportIndex,
+  selectProjectDailyReport,
+  sameProjectDailyReportTarget,
+} from '@dash/projects/project-daily-report-model';
+import { projectDailyReportTargetSchema } from '@dash/projects/project-daily-report-schema';
 import { projectGateSelection } from '@dash/projects/project-gate-draft-model';
 import { ProjectClientAccessView } from '@dash/projects/project-client-access-view';
 import Link from 'next/link';
@@ -244,6 +251,11 @@ function Screen({
         stageQcSources={p.stageQcSources}
         stageQcPhotos={p.stageQcPhotos}
         stageQcReason={p.stageQcReason}
+        dailyReportAccess={p.dailyReportAccess}
+        dailyReportTarget={p.dailyReportTarget}
+        dailyReportPolicy={p.dailyReportPolicy}
+        dailyReportReason={p.dailyReportReason}
+        dailyReportProjectTitle={p.dailyReportProjectTitle}
         clientAccess={<ProjectClientAccessView data={p.clientAccess} />}
       />
     );
@@ -1065,6 +1077,40 @@ if (bridge && initial.module !== 'whatsapp') {
       ? { target, retained: true }
       : null;
   }
+  function dailyReportSelection(
+    entry,
+    projectId,
+    target,
+    retainedRead = false,
+  ) {
+    if (
+      !target ||
+      entry?.module !== 'project-workspaces:' + projectId ||
+      entry.props?.id !== projectId ||
+      entry.props?.data?.project?.id !== projectId
+    )
+      return null;
+    const index = projectDailyReportIndex({
+      projectId,
+      organizationId: entry.props.data.org,
+      access: entry.props.dailyReportAccess,
+      target: entry.props.dailyReportTarget,
+      policy: entry.props.dailyReportPolicy,
+      reason: entry.props.dailyReportReason,
+      projectTitle: entry.props.dailyReportProjectTitle,
+    });
+    const selected = selectProjectDailyReport(index, projectId);
+    if (selected)
+      return sameProjectDailyReportTarget(selected.target, target)
+        ? selected
+        : null;
+    // Closing execution does not erase an original report. Current native
+    // project read access, rather than this old generation, governs recovery.
+    return retainedRead &&
+      projectDailyReportTargetSchema.safeParse(target).success
+      ? { target, retained: true }
+      : null;
+  }
   function navigate(
     url,
     pop,
@@ -1297,6 +1343,33 @@ if (bridge && initial.module !== 'whatsapp') {
       complete: request.complete,
     });
   });
+  window.addEventListener('business-project-daily-report-review', (event) => {
+    const request = event.detail;
+    const entry = pages.get(active);
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      entry?.props?.data?.org !== request.organizationId ||
+      typeof request.complete !== 'function' ||
+      entry?.module !== 'project-workspaces:' + request.projectId ||
+      entry.props?.id !== request.projectId ||
+      entry.props?.data?.project?.id !== request.projectId ||
+      !projectDailyReportTargetSchema.safeParse(request.target).success
+    )
+      return;
+    event.preventDefault();
+    navigate(active, false, false, false, undefined, {
+      kind: 'project-site-report',
+      projectId: request.projectId,
+      organizationId: request.organizationId,
+      target: { ...request.target },
+      moduleVersion: entry.version,
+      complete: request.complete,
+    });
+  });
   window.addEventListener('business-route', (event) => {
     const url = new URL(event.detail.url, location.href);
     const target = studioTarget(url, location.origin);
@@ -1348,6 +1421,7 @@ if (bridge && initial.module !== 'whatsapp') {
         'project-stage-lifecycle',
         'project-marketplace-request',
         'project-stage-qc',
+        'project-site-report',
       ].includes(reviewed.kind);
     const reviewedProjectId = projectReview
       ? reviewed.kind === 'project-schedule'
@@ -1365,7 +1439,9 @@ if (bridge && initial.module !== 'whatsapp') {
             ? sameProjectMarketplaceRequestAuthority(cached, options)
             : reviewed.kind === 'project-stage-qc'
               ? sameProjectStageQcAuthority(cached, options)
-              : sameProjectScheduleAuthority(cached, options))
+              : reviewed.kind === 'project-site-report'
+                ? sameProjectDailyReportAuthority(cached, options)
+                : sameProjectScheduleAuthority(cached, options))
     )
       return waiting.fallback(true);
     if (
@@ -1420,6 +1496,7 @@ if (bridge && initial.module !== 'whatsapp') {
       const marketplaceRequest =
         reviewed.kind === 'project-marketplace-request';
       const stageQc = reviewed.kind === 'project-stage-qc';
+      const dailyReport = reviewed.kind === 'project-site-report';
       const selected = schedule
         ? scheduleSelection(next, reviewed.target)
         : gate
@@ -1440,9 +1517,21 @@ if (bridge && initial.module !== 'whatsapp') {
                     reviewed.target,
                     true,
                   )
-                : true;
+                : dailyReport
+                  ? dailyReportSelection(
+                      next,
+                      reviewed.projectId,
+                      reviewed.target,
+                      true,
+                    )
+                  : true;
       const projected =
-        schedule || gate || lifecycle || marketplaceRequest || stageQc
+        schedule ||
+        gate ||
+        lifecycle ||
+        marketplaceRequest ||
+        stageQc ||
+        dailyReport
           ? {
               ...cached,
               version: next.version,
@@ -1475,10 +1564,19 @@ if (bridge && initial.module !== 'whatsapp') {
                             stageQcPhotos: next.props.stageQcPhotos,
                             stageQcReason: next.props.stageQcReason,
                           }
-                        : {
-                            scheduleAccess: next.props.scheduleAccess,
-                            scheduleSources: next.props.scheduleSources,
-                          }),
+                        : dailyReport
+                          ? {
+                              dailyReportAccess: next.props.dailyReportAccess,
+                              dailyReportTarget: next.props.dailyReportTarget,
+                              dailyReportPolicy: next.props.dailyReportPolicy,
+                              dailyReportReason: next.props.dailyReportReason,
+                              dailyReportProjectTitle:
+                                next.props.dailyReportProjectTitle,
+                            }
+                          : {
+                              scheduleAccess: next.props.scheduleAccess,
+                              scheduleSources: next.props.scheduleSources,
+                            }),
               },
               // The rich body deliberately stays mounted, including removed items
               // with an unconfirmed tail. Normal navigation/resume must fetch it fully.
@@ -1494,6 +1592,7 @@ if (bridge && initial.module !== 'whatsapp') {
           !lifecycle &&
           !marketplaceRequest &&
           !stageQc &&
+          !dailyReport &&
           !changed,
       });
       reviewed.complete(
@@ -1509,7 +1608,9 @@ if (bridge && initial.module !== 'whatsapp') {
                   ? 'Current supplier terms could not be confirmed. Your saved request remains held.'
                   : stageQc
                     ? 'Current inspection access or evidence could not be confirmed. Your saved finding remains held.'
-                    : 'Current planning access could not be confirmed. Your saved dates remain held.'
+                    : dailyReport
+                      ? 'Current daily report access could not be confirmed. Your saved observations remain held.'
+                      : 'Current planning access could not be confirmed. Your saved dates remain held.'
             : undefined,
       );
       return;

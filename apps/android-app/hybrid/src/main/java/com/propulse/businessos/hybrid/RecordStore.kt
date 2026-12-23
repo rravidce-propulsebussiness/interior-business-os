@@ -95,6 +95,7 @@ internal object RecordStore {
             header.put("billingIndex",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("billingIndex"))
         if(ProjectWorkspaces.id(header.optString("module"))!=null) {
             header.put("projectAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
+            for(field in listOf("dailyReportTarget","dailyReportPolicy","dailyReportProjectTitle"))header.put(field,data.optJSONObject("options")?.optJSONObject("props")?.opt(field)?:JSONObject.NULL)
             val sourcePath=listOf("options","props","scheduleSources")
             val groups=envelope.optJSONArray("groups")?:JSONArray()
             val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {

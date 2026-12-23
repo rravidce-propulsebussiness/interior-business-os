@@ -215,6 +215,12 @@ export type PhoneRow = {
     epoch: string;
     receiptVersion?: 1;
   };
+  projectDailyReport?: {
+    format: 1;
+    sourceId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
   recovery?: {
     handle: string;
     state: string;
@@ -256,6 +262,10 @@ type Store = {
   projectStageQcCancellations?: number;
   projectStageQcSavedAvailable?: boolean;
   projectStageQcCancellationAvailable?: boolean;
+  projectDailyReportDrafts?: number;
+  projectDailyReportCancellations?: number;
+  projectDailyReportSavedAvailable?: boolean;
+  projectDailyReportCancellationAvailable?: boolean;
   localCutlistDrafts?: number;
   localCutlistDraft?: {
     promoted?: boolean;
@@ -329,6 +339,8 @@ type Store = {
   projectStageQcDraft?: unknown;
   projectStageQcAttachment?: unknown;
   projectStageQcCancellation?: unknown;
+  projectDailyReportDraft?: unknown;
+  projectDailyReportCancellation?: unknown;
   recoveryAvailable?: boolean;
   recovery?: {
     items?: RecoveryItem[];
@@ -393,6 +405,8 @@ type Exchange = (
     | { projectStageQcDraft: Input }
     | { projectStageQcAttachment: Input }
     | { projectStageQcCancellation: Input }
+    | { projectDailyReportDraft: Input }
+    | { projectDailyReportCancellation: Input }
     | { localCutlistDraft: Input; version: number },
 ) => Promise<Store & { data?: string; written?: boolean }>;
 function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
@@ -654,6 +668,60 @@ export function openProjectStageQcAttachmentChannel() {
 }
 export function openProjectStageQcCancellationChannel() {
   return openProjectStageQcNativeChannel('cancellation');
+}
+function openProjectDailyReportNativeChannel(mode: 'draft' | 'cancellation'): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error('The account changed. Reopen the retained daily report.');
+  };
+  return {
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        const capability =
+          mode === 'draft'
+            ? state.projectDailyReportDrafts
+            : state.projectDailyReportCancellations;
+        if (
+          capability !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to use retained daily reports. Earlier work updates remain saved.',
+          );
+        const reply = await send(
+          mode === 'draft'
+            ? { projectDailyReportDraft: pinned }
+            : { projectDailyReportCancellation: pinned },
+        );
+        current();
+        return mode === 'draft'
+          ? reply.projectDailyReportDraft
+          : reply.projectDailyReportCancellation;
+      });
+    },
+  };
+}
+/** The native queue owns report delivery; these pinned channels only store or
+ * inspect original entries and request explicit receipt/cancellation review. */
+export function openProjectDailyReportChannel() {
+  return openProjectDailyReportNativeChannel('draft');
+}
+export function openProjectDailyReportCancellationChannel() {
+  return openProjectDailyReportNativeChannel('cancellation');
 }
 async function writeContact(
   send: Exchange,
@@ -2583,6 +2651,13 @@ export function isProjectStageQc(row: PhoneRow): boolean {
     (row.kind === 'site' && row.input.operation === 'stage_qc')
   );
 }
+export function isProjectDailyReport(row: PhoneRow): boolean {
+  return (
+    row.projectDailyReport !== undefined ||
+    (row.kind === 'site' &&
+      ['site_report', 'report_add'].includes(String(row.input.operation)))
+  );
+}
 
 export async function removeReviewed(key: string) {
   if (running) throw Error('Wait for the current sync to finish.');
@@ -2608,6 +2683,10 @@ export async function removeReviewed(key: string) {
     if (rows.some((row) => row.key === key && isProjectStageQc(row)))
       throw Error(
         'The original QC finding remains saved. Use its dedicated receipt or proven-unsent cancellation review.',
+      );
+    if (rows.some((row) => row.key === key && isProjectDailyReport(row)))
+      throw Error(
+        'The original daily report remains saved. Use its dedicated receipt or proven-unsent cancellation review.',
       );
     const retained = rows.find(
       (row) =>
@@ -2655,6 +2734,7 @@ export async function syncEditors() {
           !isProjectStageLifecycle(row) &&
           !isProjectMarketplaceRequest(row) &&
           !isProjectStageQc(row) &&
+          !isProjectDailyReport(row) &&
           // The native dispatcher owns new cutlist creation. A renderer cannot
           // attest to its receipt or safely replay its non-idempotent request.
           !(
@@ -2950,6 +3030,8 @@ async function deliverAttachment(account: string, row: PhoneRow, file: File) {
 }
 
 export async function saveWork(row: PhoneRow, file?: File) {
+  if (isProjectDailyReport(row))
+    throw Error('Use the retained daily report and its original eight fields.');
   if (isProjectStageQc(row))
     throw Error(
       'Use the retained QC finding and its isolated inspection photograph.',
@@ -3008,6 +3090,10 @@ export async function submitDraft(key: string) {
   if (phoneOffline()) throw Error('Turn on Sync and connect to submit.');
   await access((rows) => {
     const retained = rows.find((row) => row.key === key);
+    if (retained && isProjectDailyReport(retained))
+      throw Error(
+        'Review the retained daily report and its original receipt in the project.',
+      );
     if (retained && isProjectStageQc(retained))
       throw Error(
         'Review the retained QC finding and original evidence in the project.',

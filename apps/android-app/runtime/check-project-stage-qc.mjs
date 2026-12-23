@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -98,7 +98,9 @@ export async function checkProjectStageQc({ context, offline, dir, shell }) {
   const target = () => {
     const current = source();
     if (!current) return null;
-    const { decisions, blockers, ...exact } = current;
+    const exact = { ...current };
+    delete exact.decisions;
+    delete exact.blockers;
     return exact;
   };
   const token = () => String(ticket).padStart(64, '0');

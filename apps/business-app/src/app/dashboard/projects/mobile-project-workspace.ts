@@ -4,6 +4,10 @@ import { projectWorkspace } from './project-v2-data';
 import { loadProjectClientAccess } from './project-client-access-data';
 import { loadProjectGateContext } from './project-gate-data';
 import {
+  coherentProjectDailyReportContext,
+  loadProjectDailyReportContext,
+} from './project-daily-report-data';
+import {
   coherentProjectStageQcPhotos,
   coherentProjectStageQcSources,
   loadProjectStageQcContext,
@@ -38,14 +42,21 @@ export async function loadProjectWorkspace(
     );
   };
   if (!(await current())) return null;
-  const [before, gateBefore, lifecycleBefore, marketplaceBefore, qcBefore] =
-    await Promise.all([
-      loadProjectScheduleContext(organizationId, projectId),
-      loadProjectGateContext(organizationId, projectId),
-      loadProjectStageLifecycleContext(organizationId, projectId),
-      loadProjectMarketplaceRequestContext(organizationId, projectId),
-      loadProjectStageQcContext(organizationId, projectId),
-    ]);
+  const [
+    before,
+    gateBefore,
+    lifecycleBefore,
+    marketplaceBefore,
+    qcBefore,
+    dailyBefore,
+  ] = await Promise.all([
+    loadProjectScheduleContext(organizationId, projectId),
+    loadProjectGateContext(organizationId, projectId),
+    loadProjectStageLifecycleContext(organizationId, projectId),
+    loadProjectMarketplaceRequestContext(organizationId, projectId),
+    loadProjectStageQcContext(organizationId, projectId),
+    loadProjectDailyReportContext(organizationId, projectId),
+  ]);
   const data = await projectWorkspace(projectId, false, { readOnly: true });
   if (data.org !== organizationId || data.project.id !== projectId) return null;
   const clientAccess = await loadProjectClientAccess({
@@ -53,13 +64,16 @@ export async function loadProjectWorkspace(
     customerId: data.project.customerId,
     organizationId,
   });
-  const [schedule, gate, lifecycle, marketplace, qc] = await Promise.all([
-    loadProjectScheduleContext(organizationId, projectId),
-    loadProjectGateContext(organizationId, projectId),
-    loadProjectStageLifecycleContext(organizationId, projectId),
-    loadProjectMarketplaceRequestContext(organizationId, projectId),
-    loadProjectStageQcContext(organizationId, projectId),
-  ]);
+  const [schedule, gate, lifecycle, marketplace, qc, daily] = await Promise.all(
+    [
+      loadProjectScheduleContext(organizationId, projectId),
+      loadProjectGateContext(organizationId, projectId),
+      loadProjectStageLifecycleContext(organizationId, projectId),
+      loadProjectMarketplaceRequestContext(organizationId, projectId),
+      loadProjectStageQcContext(organizationId, projectId),
+      loadProjectDailyReportContext(organizationId, projectId),
+    ],
+  );
   if (JSON.stringify(before) !== JSON.stringify(schedule))
     throw new Error(
       'Project planning sources changed during the read. Retry the project refresh.',
@@ -80,7 +94,23 @@ export async function loadProjectWorkspace(
     throw new Error(
       'Project QC sources, photo evidence or permissions changed during the read. Retry the project refresh.',
     );
+  if (JSON.stringify(dailyBefore) !== JSON.stringify(daily))
+    throw new Error(
+      'Daily report source, permission or date window changed during the read. Retry the project refresh.',
+    );
   if (!(await current())) return null;
+  const dailyReport = coherentProjectDailyReportContext(data, daily);
+  const title = data.project.name;
+  const titleCharacters = typeof title === 'string' ? Array.from(title) : [];
+  const dailyReportProjectTitle =
+    titleCharacters.length >= 1 &&
+    titleCharacters.length <= 200 &&
+    titleCharacters.every((character) => {
+      const code = character.codePointAt(0)!;
+      return code !== 0 && !(code >= 0xd800 && code <= 0xdfff);
+    })
+      ? title
+      : null;
   const itemPlans = coherentProjectSchedulePlans(
     data.stages,
     data.itemPlans,
@@ -120,6 +150,7 @@ export async function loadProjectWorkspace(
       lifecycle: lifecycle.access,
       marketplaceRequest: marketplace.access,
       stageQc: qc.access,
+      dailyReport: dailyReport.access,
     },
     scheduleSources: schedule.sources,
     lifecycleSources,
@@ -129,6 +160,10 @@ export async function loadProjectWorkspace(
     stageQcSources,
     stageQcPhotos,
     stageQcReason: qc.reason,
+    dailyReportTarget: dailyReport.target,
+    dailyReportPolicy: dailyReport.policy,
+    dailyReportReason: dailyReport.reason,
+    dailyReportProjectTitle,
     details: [{ id: projectId, data: { ...data, itemPlans }, clientAccess }],
   };
 }

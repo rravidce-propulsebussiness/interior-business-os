@@ -13972,6 +13972,30 @@ export interface Database {
         Args: { p_organization_id: string; p_project_id: string };
         Returns: Json;
       };
+      project_site_report_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_site_report_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      project_site_report_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       project_stage_activity_material_batch: {
         Args: {
           p_org: string;

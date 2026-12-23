@@ -20,6 +20,7 @@ import { checkCutlistLocal } from './check-cutlist-local.mjs';
 import { checkStageLifecycle } from './check-stage-lifecycle.mjs';
 import { checkProjectMarketplace } from './check-project-marketplace.mjs';
 import { checkProjectStageQc } from './check-project-stage-qc.mjs';
+import { checkProjectDailyReport } from './check-project-daily-report.mjs';
 const dir = new URL(
   '../hybrid/build/generated/runtime/studio/',
   import.meta.url,
@@ -1875,6 +1876,12 @@ try {
       shell: data[base].shell,
     });
     await checkProjectStageQc({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkProjectDailyReport({
       context,
       offline,
       dir,

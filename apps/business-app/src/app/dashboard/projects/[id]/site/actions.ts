@@ -68,7 +68,7 @@ export async function saveProjectSite(
     // The approval reason is stored beside the existing decision.
     const decisionNote = String(input.decision_note ?? '').trim();
     delete input.decision_note;
-    const { error } = await client.rpc('project_site_command', {
+    const { data, error } = await client.rpc('project_site_command', {
       p_organization_id: org,
       p_project_id: project,
       p_action: operation,
@@ -80,6 +80,22 @@ export async function saveProjectSite(
           ? 'This project role does not allow that action'
           : error.message.slice(0, 220),
       );
+    if (operation === 'report_add') {
+      const receipt = z
+        .object({ id: uuid, action: z.literal('report_add') })
+        .strict()
+        .safeParse(data);
+      if (!receipt.success)
+        throw new Error(
+          'The daily report was not confirmed. Review its history before trying again.',
+        );
+      try {
+        revalidatePath(pathFor(project));
+      } catch {
+        /* The accepted report remains durable. */
+      }
+      return { saved: true, message: 'Daily report saved.' };
+    }
     if (operation === 'material_update' && decisionNote) {
       const note = await client.rpc(
         'project_material_details_set' as never,

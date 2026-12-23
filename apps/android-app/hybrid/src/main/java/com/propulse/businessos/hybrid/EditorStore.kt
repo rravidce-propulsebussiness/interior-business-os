@@ -28,6 +28,7 @@ internal object EditorStore {
             if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("localCutlistDraft") || request.has("projectStageLifecycleDraft") || request.has("projectStageLifecycleCancellation") ||
                 request.has("projectMarketplaceRequestDraft") || request.has("projectMarketplaceRequestCancellation") ||
                 request.has("projectStageQcDraft") || request.has("projectStageQcAttachment") || request.has("projectStageQcCancellation") ||
+                request.has("projectDailyReportDraft") || request.has("projectDailyReportCancellation") ||
                 request.has("projectGateCommand") || request.optJSONObject("projectGateDraft")?.optString("action") in setOf("save","submit","startAnother","writeNext") ||
                 request.has("projectScheduleCommand") || request.optJSONObject("projectScheduleDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.has("operationCommand") || request.optJSONObject("operationDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
@@ -46,9 +47,12 @@ internal object EditorStore {
                 .put("projectStageQcDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("projectStageQcAttachments",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("projectStageQcCancellations",if(ModuleRuntime.enabled(c))1 else 0)
+                .put("projectDailyReportDrafts",if(ModuleRuntime.enabled(c))1 else 0)
+                .put("projectDailyReportCancellations",if(ModuleRuntime.enabled(c))1 else 0)
             if(request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("localCutlistDraft") || request.has("quotationDraft") || request.has("operationDraft") || request.has("projectScheduleDraft") || request.has("projectGateDraft") || request.has("projectStageLifecycleDraft") ||
                 request.optJSONObject("projectMarketplaceRequestDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.optJSONObject("projectStageQcDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
+                request.optJSONObject("projectDailyReportDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.optJSONObject("projectStageQcAttachment")?.optString("action") in setOf("begin","part","seal") || request.optJSONObject("recovery")?.optString("action")=="contact_restore")
                 EditorLineage.capture(c,scope,setOf(menu))
             val snapshot=LocalWork.editorSnapshot(c,key)
@@ -58,6 +62,8 @@ internal object EditorStore {
                 .put("projectMarketplaceRequestSavedAvailable",ProjectMarketplaceRequestDrafts.available(stored))
                 .put("projectStageQcSavedAvailable",ProjectStageQcDrafts.available(stored))
                 .put("projectStageQcCancellationAvailable",ProjectStageQcCancellation.available(stored))
+                .put("projectDailyReportSavedAvailable",ProjectDailyReportDrafts.available(stored))
+                .put("projectDailyReportCancellationAvailable",ProjectDailyReportCancellation.available(stored))
             val prior=stored.optJSONArray("rows")?:JSONArray()
             val version=stored.optLong("version",0)
             fun rowAllowed(row:JSONObject,p:EditorAccess.Policy)=p.allows(row) && CutlistLocalDrafts.readable(row,prior) &&
@@ -78,6 +84,13 @@ internal object EditorStore {
                         command.getString("remote"),command.getLong("version"),creation)
                 }) {"The saved project changed before this draft could be opened. Its original copy is retained."}
                 result.put("version",version+1).put("localCutlistDraft",plan.reply)
+            }else if(request.has("projectDailyReportCancellation")) {
+                val reply=ProjectDailyReportCancellation.handle(c,scope,menu,page,request.getJSONObject("projectDailyReportCancellation"))
+                result.put("projectDailyReportCancellation",reply)
+                if(reply.optString("status")=="cancelled")result.put("projectDailyReportCancellationAvailable",true)
+            }else if(request.has("projectDailyReportDraft")) {
+                result.put("projectDailyReportDraft",ProjectDailyReportDrafts.handle(c,scope,menu,page,request.getJSONObject("projectDailyReportDraft")))
+                if(request.getJSONObject("projectDailyReportDraft").optString("action") in setOf("save","submit","start","startFresh"))result.put("projectDailyReportSavedAvailable",true)
             }else if(request.has("projectStageQcCancellation")) {
                 val reply=ProjectStageQcCancellation.handle(c,scope,menu,page,request.getJSONObject("projectStageQcCancellation"))
                 result.put("projectStageQcCancellation",reply)

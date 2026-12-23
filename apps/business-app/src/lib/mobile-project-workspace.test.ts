@@ -3,6 +3,7 @@ import type * as ProjectScheduleData from '../app/dashboard/projects/project-sch
 import type * as ProjectStageLifecycleData from '../app/dashboard/projects/project-stage-lifecycle-data';
 import type * as ProjectMarketplaceData from '../app/dashboard/projects/project-marketplace-request-data';
 import type * as ProjectQcData from '../app/dashboard/projects/project-stage-qc-data';
+import type * as ProjectDailyReportData from '../app/dashboard/projects/project-daily-report-data';
 const mock = vi.hoisted(() => ({
   context: vi.fn(),
   workspace: vi.fn(),
@@ -12,6 +13,7 @@ const mock = vi.hoisted(() => ({
   lifecycle: vi.fn(),
   marketplace: vi.fn(),
   qc: vi.fn(),
+  daily: vi.fn(),
 }));
 vi.mock('server-only', () => ({}));
 vi.mock('@business-os/auth/server', () => ({
@@ -56,6 +58,13 @@ vi.mock(
     loadProjectStageQcContext: mock.qc,
   }),
 );
+vi.mock(
+  '../app/dashboard/projects/project-daily-report-data',
+  async (importOriginal) => ({
+    ...(await importOriginal<typeof ProjectDailyReportData>()),
+    loadProjectDailyReportContext: mock.daily,
+  }),
+);
 const id = '11111111-1111-4111-8111-111111111111';
 describe('authorized per-project background workspace', () => {
   beforeEach(() => {
@@ -87,6 +96,12 @@ describe('authorized per-project background workspace', () => {
       sources: [],
       offers: [],
       reason: 'Current supplier terms are unavailable.',
+    });
+    mock.daily.mockResolvedValue({
+      access: { schemaVersion: 1, complete: false, submit: false },
+      target: null,
+      policy: null,
+      reason: 'Current report source is unavailable.',
     });
     mock.qc.mockResolvedValue({
       access: {
@@ -588,6 +603,142 @@ describe('authorized per-project background workspace', () => {
     const value = await loadProjectWorkspace('user', 'org', id);
     expect(value?.stageQcSources).toEqual([source]);
     expect(value?.details[0]?.data.site?.checks).toEqual([]);
+  });
+
+  function dailyFixture() {
+    const context = {
+      access: { schemaVersion: 1 as const, complete: true, submit: true },
+      target: { context: '33333333-3333-4333-8333-333333333333' },
+      policy: {
+        today: '2026-12-23',
+        minDate: '2026-12-16',
+        maxDate: '2026-12-24',
+      },
+      reason: null,
+    };
+    const data = {
+      org: 'org',
+      project: { id, customerId: 'customer', name: 'Original site name' },
+      permissions: { payments: false },
+      stages: [],
+      stageExecution: [],
+      itemPlans: [],
+      marketplaceOffers: [],
+      site: {
+        role: 'site_engineer',
+        stage: 'execution',
+        canManage: false,
+        reports: [],
+      },
+    };
+    mock.workspace.mockResolvedValue(data);
+    mock.daily.mockResolvedValue(context);
+    return { context, data };
+  }
+
+  it('transfers an independent daily report source and server window without writing or inventing report rows', async () => {
+    const { context } = dailyFixture();
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.access.dailyReport).toEqual(context.access);
+    expect(value?.dailyReportTarget).toEqual(context.target);
+    expect(value?.dailyReportPolicy).toEqual(context.policy);
+    expect(value?.dailyReportReason).toBeNull();
+    expect(value?.dailyReportProjectTitle).toBe('Original site name');
+    expect(value?.details[0]?.data.site?.reports).toEqual([]);
+    expect(value?.details[0]).not.toHaveProperty('dailyReportTarget');
+    expect(mock.daily).toHaveBeenCalledTimes(2);
+    expect(mock.daily).toHaveBeenNthCalledWith(1, 'org', id);
+    expect(mock.daily).toHaveBeenNthCalledWith(2, 'org', id);
+  });
+  it.each(['context', 'permission', 'window', 'incomplete'] as const)(
+    'holds a report transfer when %s changes during rich loading',
+    async (change) => {
+      const { context } = dailyFixture();
+      const after = structuredClone(context);
+      if (change === 'context') after.target.context = id;
+      if (change === 'permission') after.access.submit = false;
+      if (change === 'window')
+        after.policy = {
+          today: '2026-12-24',
+          minDate: '2026-12-17',
+          maxDate: '2026-12-25',
+        };
+      if (change === 'incomplete') after.access.complete = false;
+      mock.daily
+        .mockReset()
+        .mockResolvedValueOnce(context)
+        .mockResolvedValueOnce(after);
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'Daily report source, permission or date window changed',
+      );
+    },
+  );
+  it.each(['role', 'phase', 'grant', 'missing'] as const)(
+    'rejects daily authority inconsistent with the rich %s record',
+    async (change) => {
+      const { context, data } = dailyFixture();
+      if (change === 'role') data.site.role = 'watchman';
+      if (change === 'phase') data.site.stage = 'handover';
+      if (change === 'grant') context.access.submit = false;
+      if (change === 'missing')
+        mock.workspace.mockResolvedValue({ ...data, site: null });
+      await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+        'daily-report permission',
+      );
+    },
+  );
+  it('keeps a current read-only report generation after execution closes', async () => {
+    const { context, data } = dailyFixture();
+    data.site.stage = 'handover';
+    context.access.submit = false;
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.dailyReportTarget).toEqual(context.target);
+    expect(value?.access.dailyReport).toEqual({
+      ...context.access,
+      submit: false,
+    });
+  });
+  it('keeps complete read access and server date policy when site state is absent', async () => {
+    const { context, data } = dailyFixture();
+    mock.workspace.mockResolvedValue({ ...data, site: null });
+    mock.daily.mockResolvedValue({
+      ...context,
+      access: { ...context.access, submit: false },
+      target: null,
+    });
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.dailyReportTarget).toBeNull();
+    expect(value?.dailyReportPolicy).toEqual(context.policy);
+    expect(value?.access.dailyReport).toEqual({
+      schemaVersion: 1,
+      complete: true,
+      submit: false,
+    });
+  });
+  it('refuses transient report-source errors instead of granting from the rich site role', async () => {
+    dailyFixture();
+    mock.daily.mockRejectedValue(
+      new Error('Daily source transport unavailable'),
+    );
+    await expect(loadProjectWorkspace('user', 'org', id)).rejects.toThrow(
+      'Daily source transport unavailable',
+    );
+  });
+  it.each(['', 'x'.repeat(201), '\u0000', '\ud800'])(
+    'omits invalid report discovery display text without granting from it',
+    async (name) => {
+      const { data, context } = dailyFixture();
+      data.project.name = name;
+      const value = await loadProjectWorkspace('user', 'org', id);
+      expect(value?.dailyReportProjectTitle).toBeNull();
+      expect(value?.dailyReportTarget).toEqual(context.target);
+    },
+  );
+  it('retains bounded Unicode project names as display-only metadata', async () => {
+    const { data } = dailyFixture();
+    data.project.name = '\ud83c\udfd7'.repeat(200);
+    const value = await loadProjectWorkspace('user', 'org', id);
+    expect(value?.dailyReportProjectTitle).toBe(data.project.name);
   });
 
   function marketplaceFixture() {

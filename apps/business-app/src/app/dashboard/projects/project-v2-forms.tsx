@@ -30,6 +30,9 @@ import { financeCommand } from '../finance/actions';
 import { submitProjectDrawing } from './project-design-actions';
 import { ProjectGateFields, ProjectGateForm } from './project-gate-form';
 import type { ProjectGateAccess } from './project-gate-types';
+import { usesPhoneDraft } from '../phone-draft-mode';
+import { ProjectDailyReportEditor } from './project-daily-report-editor';
+import { ProjectDailyReportFields } from './project-daily-report-fields';
 
 type Result = { saved: boolean; message: string };
 const initial: Result = { saved: false, message: '' };
@@ -49,6 +52,12 @@ export function ProjectForm({
   const router = useRouter();
   const [state, action, pending] = useActionState(
     async (_prev: Result, form: FormData): Promise<Result> => {
+      if (!media && operation === 'report_add' && usesPhoneDraft())
+        return {
+          saved: false,
+          message:
+            'Open the retained daily report to review its original text before queueing.',
+        };
       if (!media && (operation === 'report_add' || operation === 'check_add')) {
         const values = Object.fromEntries(
           Array.from(form).filter(([name]) => !name.startsWith('$ACTION_')),
@@ -800,6 +809,7 @@ export function SignedAgreementUploadForm({
   );
 }
 export function SiteReportForm({ id }: { id: string }) {
+  if (usesPhoneDraft()) return <ProjectDailyReportEditor projectId={id} />;
   const indiaToday = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Kolkata',
     year: 'numeric',
@@ -812,69 +822,7 @@ export function SiteReportForm({ id }: { id: string }) {
       operation="report_add"
       label="Save daily work update"
     >
-      <div className="pv2-two">
-        <label>
-          Work date
-          <input
-            type="date"
-            name="report_date"
-            required
-            max={indiaToday}
-            defaultValue={indiaToday}
-          />
-        </label>
-        <label>
-          Workers on site
-          <input
-            name="worker_count"
-            type="number"
-            min="0"
-            max="10000"
-            defaultValue="0"
-            required
-          />
-        </label>
-      </div>
-      <label>
-        Today&apos;s completed work
-        <textarea
-          name="completed_work"
-          rows={3}
-          required
-          minLength={5}
-          placeholder="Example: Column reinforcement, 12 columns completed"
-        />
-      </label>
-      <label>
-        Next work plan
-        <textarea
-          name="tomorrow_plan"
-          rows={3}
-          required
-          minLength={5}
-          placeholder="What should happen next? Example: Begin shuttering and vertical-alignment check"
-        />
-      </label>
-      <div className="pv2-two">
-        <label>
-          Workers needed tomorrow
-          <input name="tomorrow_workers" type="number" min="0" max="10000" />
-        </label>
-        <label>
-          Blockers / delays
-          <input name="blockers" maxLength={2000} placeholder="Optional" />
-        </label>
-      </div>
-      <div className="pv2-two">
-        <label>
-          Checks completed
-          <textarea name="checks_done" rows={2} />
-        </label>
-        <label>
-          Checks required
-          <textarea name="checks_required" rows={2} />
-        </label>
-      </div>
+      <ProjectDailyReportFields defaultDate={indiaToday} />
     </ProjectForm>
   );
 }

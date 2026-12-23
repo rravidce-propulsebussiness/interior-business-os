@@ -75,7 +75,8 @@ type IndependentAccess =
   | 'scheduleAccess'
   | 'lifecycleAccess'
   | 'marketplaceRequestAccess'
-  | 'stageQcAccess';
+  | 'stageQcAccess'
+  | 'dailyReportAccess';
 
 function sameProjectAuthority(
   current: unknown,
@@ -121,6 +122,7 @@ export function sameProjectScheduleAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'dailyReportAccess',
     'gateAccess',
     'lifecycleAccess',
     'marketplaceRequestAccess',
@@ -135,6 +137,7 @@ export function sameProjectGateAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'dailyReportAccess',
     'scheduleAccess',
     'lifecycleAccess',
     'marketplaceRequestAccess',
@@ -149,6 +152,7 @@ export function sameProjectStageLifecycleAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'dailyReportAccess',
     'gateAccess',
     'scheduleAccess',
     'marketplaceRequestAccess',
@@ -163,6 +167,7 @@ export function sameProjectMarketplaceRequestAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'dailyReportAccess',
     'gateAccess',
     'scheduleAccess',
     'lifecycleAccess',
@@ -177,9 +182,25 @@ export function sameProjectStageQcAuthority(
   next: unknown,
 ): boolean {
   return sameProjectAuthority(current, next, [
+    'dailyReportAccess',
     'gateAccess',
     'scheduleAccess',
     'lifecycleAccess',
     'marketplaceRequestAccess',
+  ]);
+}
+
+/** A daily report review replaces only its own source/date policy and keeps
+ * neighboring forms mounted only under unchanged complete authority. */
+export function sameProjectDailyReportAuthority(
+  current: unknown,
+  next: unknown,
+): boolean {
+  return sameProjectAuthority(current, next, [
+    'gateAccess',
+    'scheduleAccess',
+    'lifecycleAccess',
+    'marketplaceRequestAccess',
+    'stageQcAccess',
   ]);
 }
