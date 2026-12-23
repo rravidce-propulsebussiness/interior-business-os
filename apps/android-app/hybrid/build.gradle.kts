@@ -20,6 +20,9 @@ val signingPassword = providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD")
 val signingAlias = providers.environmentVariable("ANDROID_KEY_ALIAS").orNull
 val signingKeyPassword = providers.environmentVariable("ANDROID_KEY_PASSWORD").orNull
 val compileOnly = providers.gradleProperty("businessOsCompileOnly").orElse("false").get().toBooleanStrict()
+// Exercise legacy and recovery routing only on the isolated validation package.
+val validationHosted = providers.gradleProperty("businessOsValidationHosted").orElse("false").get().toBooleanStrict()
+require(!validationHosted || compileOnly) { "Hosted rehearsal requires the isolated validation package" }
 // Original and Stable are distinct packages and use distinct Firebase clients and signers.
 val localFirst = providers.gradleProperty("businessOsLocalFirst").orElse("false").get().toBooleanStrict()
 val recoveryFrom = providers.gradleProperty("businessOsRecoveryFrom").orNull?.toInt()
@@ -108,7 +111,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 36
-        resValue("bool", "business_os_local_first", (compileOnly || localFirst).toString())
+        resValue("bool", "business_os_local_first", ((compileOnly && !validationHosted) || localFirst).toString())
         versionCode = releaseCode
         versionName = "1.0.$releaseCode" + if (compileOnly) "-build-check" else ""
         resValue("string", "business_os_origin", origin)

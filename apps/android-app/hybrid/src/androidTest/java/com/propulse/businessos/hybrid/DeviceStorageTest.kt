@@ -68,6 +68,23 @@ class DeviceStorageTest {
         val args=InstrumentationRegistry.getArguments()
         val phase=args.getString("phase") ?: "self"
         val token=args.getString("fixture") ?: UUID.randomUUID().toString()
+        val expected=args.getString("expectedCode")?.toLong()
+        if(expected!=null) {
+            val installed=androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName,0))
+            assertEquals(expected,installed)
+            assertEquals(when(installed) {
+                31L,36L -> "legacy"
+                37L -> "seed"
+                38L,39L -> "verify"
+                40L -> "recovery"
+                else -> error("Unknown rehearsal build")
+            },phase)
+            verifyLegacyWork(token,installed)
+            if(phase=="legacy") {
+                assertFalse(ModuleRuntime.enabled(context))
+                return
+            }
+        }
         val id="editor:synthetic:$token"
         assertFalse(PhoneSync.enabled(context,"1".repeat(73)))
         if(phase=="seed" || phase=="self") {
@@ -79,9 +96,51 @@ class DeviceStorageTest {
         assertEquals(token,row.getString("key"))
         assertEquals("pending",row.getString("state"))
         assertArrayEquals(token.toByteArray(),LocalWork.bytes(context,"$id:file:$token:0"))
-        assertTrue(ModuleRuntime.enabled(context))
+        if(phase=="recovery")assertFalse(ModuleRuntime.enabled(context))
+        else assertTrue(ModuleRuntime.enabled(context))
         verifyConversationUpgrade(token,phase=="seed" || phase=="self")
         verifyBillUpgrade(token,phase)
+    }
+
+    // These are synthetic historical formats, never production package identities.
+    private fun verifyLegacyWork(token:String,installed:Long) {
+        val root=File(context.noBackupFilesDir,"workspace").apply { mkdirs() }
+        for(code in listOf(31L,36L,37L).filter { it<=installed }) {
+            val id="editor:legacy:$token:$code"
+            val file=AtomicFile(File(root,LocalWork.digest(id)))
+            val key=UUID.nameUUIDFromBytes("$token-$code".toByteArray()).toString()
+            val part="$id:file:$key:0"
+            val bytes="Private synthetic attachment $key".toByteArray()
+            val row=JSONObject().put("key",key).put("state","pending").put("kind","crm")
+            val doc=JSONObject().put("rows",JSONArray().put(row))
+            if(installed==code) {
+                assertFalse(LocalWork.hasFile(file))
+                val sealed=seal(id,doc.toString().toByteArray())
+                // Simulate an interrupted AtomicFile replace on the second installation.
+                if(code==36L) {
+                    File(file.baseFile.path+".bak").writeBytes(sealed)
+                    file.baseFile.writeBytes(byteArrayOf(1,2))
+                } else file.baseFile.writeBytes(sealed)
+                LocalWork.saveBytes(context,part,bytes)
+            }
+            assertArrayEquals(bytes,LocalWork.bytes(context,part))
+            if(installed<38L) {
+                assertTrue(LocalWork.hasFile(file))
+                continue
+            }
+            if(installed==38L)assertTrue(LocalWork.hasFile(file))
+            else assertFalse(LocalWork.hasFile(file))
+            val saved=LocalWork.read(context,id)
+            val records=saved.getJSONArray("rows")
+            assertEquals(1,records.length())
+            assertEquals(key,records.getJSONObject(0).getString("key"))
+            assertEquals("pending",records.getJSONObject(0).getString("state"))
+            assertFalse(LocalWork.hasFile(file))
+            if(installed==38L)LocalWork.save(context,id,saved)
+        }
+        InstrumentationRegistry.getInstrumentation().sendStatus(2,android.os.Bundle().apply {
+            putString("business_os_legacy","Checked code $installed, localFirst="+ModuleRuntime.enabled(context))
+        })
     }
 
     private fun verifyBillUpgrade(token:String,phase:String) {

@@ -106,12 +106,20 @@ jobs:
           done
           [[ "$(timeout 10 adb shell getprop sys.boot_completed | tr -d "\r")" == 1 ]]
           fixture=$(cat /proc/sys/kernel/random/uuid)
-          for code in 37 38 39; do
-            gradle -PbusinessOsCompileOnly=true -PbusinessOsOrigin=https://workspace.invalid -PbusinessOsVersionCode="$code" :hybrid:assembleDebug :hybrid:assembleDebugAndroidTest
+          # Synthetic files survive two hosted installations, the existing
+          # three workspace checks and a hosted recovery installation.
+          for code in 31 36 37 38 39 40; do
+            hosted=false
+            phase=verify
+            case "$code" in
+              31|36) hosted=true; phase=legacy ;;
+              37) phase=seed ;;
+              40) hosted=true; phase=recovery ;;
+            esac
+            gradle -PbusinessOsCompileOnly=true -PbusinessOsValidationHosted="$hosted" -PbusinessOsOrigin=https://workspace.invalid -PbusinessOsVersionCode="$code" :hybrid:assembleDebug :hybrid:assembleDebugAndroidTest
             adb install -r hybrid/build/outputs/apk/debug/hybrid-debug.apk
             adb install -r hybrid/build/outputs/apk/androidTest/debug/hybrid-debug-androidTest.apk
-            phase=verify
-            if [[ "$code" == 37 ]]; then phase=seed; fi
-            adb shell am instrument -w -r -e fixture "$fixture" -e phase "$phase" com.propulse.businessos.validation.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/instrument-$code.log"
+            adb shell am instrument -w -r -e expectedCode "$code" -e fixture "$fixture" -e phase "$phase" com.propulse.businessos.validation.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/instrument-$code.log"
             grep -F 'OK (2 tests)' "$RUNNER_TEMP/instrument-$code.log"
+            grep -F "business_os_legacy=Checked code $code" "$RUNNER_TEMP/instrument-$code.log"
           done
