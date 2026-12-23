@@ -86,6 +86,8 @@ internal object EditorAccess {
 
         private fun permitted(name:String,root:String)=if(bundled)grant(name) else hosted(root)
         private fun currentLead(id:String)=NativeCallUiPolicy.validConnection(id) && leadMember(id)
+        private fun cutlistCapability(name:String)=grant("cutlist") &&
+            module("cutlist").let {it.optString("cutlistOrg")==owner.substringAfter(':') && it.opt(name)==true}
 
         fun contact()=if(bundled)quote else hosted("/dashboard/quotations")
 
@@ -115,11 +117,12 @@ internal object EditorAccess {
                     grant("cutlist") && when {
                         draft -> !input.has("id") && id in editableCutlists
                         input.has("id") && row.optString("state")!="done" -> id in editableCutlists
-                        else -> true
+                        input.has("id") -> true
+                        else -> cutlistCapability("cutlistCreate")
                     }
                 } else hosted("/dashboard/execution/interior") || hosted("/dashboard/execution/cutlist")
-                "defaults" -> permitted("cutlist","/dashboard/execution/interior") ||
-                    (!bundled && hosted("/dashboard/execution/cutlist"))
+                "defaults" -> if(bundled)cutlistCapability("cutlistEdit") else
+                    hosted("/dashboard/execution/interior") || hosted("/dashboard/execution/cutlist")
                 "crm" -> (!bundled || currentLead(input.optString("id")) && input.optString("action") in setOf("stage","assign")) &&
                     permitted("leads","/dashboard/crm/leads")
                 "project" -> (!bundled || currentLead(input.optString("leadId"))) && permitted("leads","/dashboard/crm/leads") &&

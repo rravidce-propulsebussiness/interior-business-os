@@ -3,6 +3,7 @@ import { operationDefinitions } from '@business-os/core/operations-command';
 import { offlineOperations } from './mobile-form';
 import { canAccess } from '@business-os/auth';
 import { canUseOperations } from '../app/dashboard/operations/access';
+import { leadCategoryCommand } from '../app/dashboard/crm/leads/lead-category-command';
 
 type Context = NonNullable<Parameters<typeof canAccess>[0]>;
 
@@ -25,6 +26,8 @@ export function mobileCommands(context: Context, labels: Set<string>) {
     if (crm('lead.create')) allowed.cmd_create_lead = 'Leads';
     if (crm('crm.activity.create')) allowed.cmd_log_contact = 'Leads';
     if (crm('lead.manage')) allowed.cmd_priority = 'Leads';
+    if (crm('lead.view') && crm('lead.manage'))
+      allowed.cmd_lead_category = 'Leads';
     if (crm('crm.followup.manage')) allowed.cmd_follow_up = 'Leads';
     if (crm('crm.followup.manage') || crm('crm.site_visit.manage'))
       allowed.cmd_appointment = 'Leads';
@@ -92,6 +95,13 @@ export async function deliverMobileCommand(
     return !!(await operationCommand(data)).id;
   }
   switch (kind) {
+    case 'cmd_lead_category': {
+      const result = leadCategoryCommand.safeParse(data);
+      if (!result.success || result.data.leadId !== id) return false;
+      const { classifyLead } =
+        await import('../app/dashboard/crm/leads/[id]/lead-category-actions');
+      return (await classifyLead(result.data)).ok === true;
+    }
     case 'cmd_report_add':
     case 'cmd_check_add': {
       const result = z

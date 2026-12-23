@@ -3,9 +3,14 @@ import type { InteriorDraft } from './interior-project';
 import { z } from 'zod';
 import {
   interiorDraftSchema,
+  interiorOptionsSchema,
   interiorPanelSchema,
 } from './interior-project-schema';
-import { CUTLIST_ITEMS, type UnitFinish } from './interior-cutlist';
+import {
+  CUTLIST_ITEMS,
+  type CutlistBuildOptions,
+  type UnitFinish,
+} from './interior-cutlist';
 
 const dimension = z.number().finite().min(0).max(100000);
 const laminate = z.string().max(2000).optional();
@@ -38,6 +43,59 @@ export type UnitControls = z.infer<typeof controls>;
 
 type Write = (update: (rows: PhoneRow[]) => void) => Promise<PhoneRow[]>;
 const conflict = 'This cutlist changed. Reopen it to check saved changes.';
+
+function defaultRows(rows: PhoneRow[]) {
+  const copies = rows.filter((row) => row.kind === 'defaults');
+  const drafts = copies.filter((row) => row.state === 'draft');
+  if (drafts.length > 1 || drafts[0]?.recovery) throw Error(conflict);
+  return { draft: drafts[0], stamp: JSON.stringify(copies) };
+}
+
+// Defaults are preparation only. Keep the existing wire shape so the explicit
+// Settings review can still submit them through the canonical company writer.
+// The whole defaults inventory is pinned: promoting or completing a different
+// copy must not let an older editor silently replace a newer preparation.
+export function openCutlistDefaults(
+  rows: PhoneRow[],
+  companyOptions: CutlistBuildOptions,
+  write: Write,
+) {
+  const first = defaultRows(rows);
+  const initial = interiorOptionsSchema.parse(
+    first.draft?.input ?? companyOptions,
+  );
+  const key = first.draft?.key ?? crypto.randomUUID();
+  let stamp = first.stamp;
+  let tail: Promise<void> = Promise.resolve();
+  return {
+    initial,
+    save: async (options: CutlistBuildOptions) => {
+      // Parse before waiting so a caller cannot change an already requested save.
+      const input = interiorOptionsSchema.parse(options);
+      const run = tail.then(async () => {
+        let next = '';
+        await write((current) => {
+          const latest = defaultRows(current);
+          if (latest.stamp !== stamp) throw Error(conflict);
+          const row: PhoneRow = {
+            key,
+            label: 'Cutlist settings',
+            kind: 'defaults',
+            state: 'draft',
+            input: { ...input },
+          };
+          if (latest.draft) current[current.indexOf(latest.draft)] = row;
+          else current.push(row);
+          next = defaultRows(current).stamp;
+        });
+        stamp = next;
+      });
+      tail = run.catch(() => {});
+      return run;
+    },
+  };
+}
+
 function select(rows: PhoneRow[], id: string) {
   const copies = rows.filter(
     (row) => row.kind === 'cutlist' && row.input.cutlistParent === id,

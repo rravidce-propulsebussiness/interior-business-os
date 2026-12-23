@@ -7,10 +7,10 @@ import java.util.UUID
 /** Durable acknowledgements request fresh target/register/project snapshots.
  * They never renew a lease and an older fetch cannot clear a newer hint. */
 internal object OperationRefresh {
-    private fun known(name:String)=name in OperationWorkspaces.entities+setOf("operations","projects") ||
-        OperationWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null
+    private fun known(name:String)=name in OperationWorkspaces.entities+setOf("operations","projects","leads") ||
+        OperationWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null || LeadWorkspaces.id(name)!=null
     private fun checked(value:JSONObject):JSONObject {
-        require(value.length()<=25004)
+        require(value.length()<=30005)
         for(name in value.keys())require(known(name) && NativeCallUiPolicy.validConnection(value.getString(name)))
         return value
     }
@@ -27,10 +27,17 @@ internal object OperationRefresh {
         for(name in listOf("projects",ProjectWorkspaces.PREFIX+project))next.put(name,token)
         return checked(next)
     }
+    fun recordLead(value:JSONObject,id:String,token:String):JSONObject {
+        require(NativeCallUiPolicy.validConnection(id) && NativeCallUiPolicy.validConnection(token))
+        val next=JSONObject(checked(value).toString())
+        for(name in listOf("leads",LeadWorkspaces.PREFIX+id))next.put(name,token)
+        return checked(next)
+    }
     fun token(value:JSONObject,module:String):String?=checked(value).optString(module).takeIf {known(module) && it.isNotEmpty()}
     fun targets(value:JSONObject,action:String=OperationWorkspaces.ACTION)=checked(value).keys().asSequence()
         .filter {OperationWorkspaces.forModule(it)?.action==action}.mapNotNull(OperationWorkspaces::id).toList()
     fun projects(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(ProjectWorkspaces::id).toList()
+    fun leads(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(LeadWorkspaces::id).toList()
     fun complete(value:JSONObject,module:String,expected:String):JSONObject {
         val next=JSONObject(checked(value).toString())
         if(known(module) && next.optString(module)==expected)next.remove(module)
@@ -46,6 +53,11 @@ internal object OperationRefresh {
     @Synchronized fun changedProject(c:Context,owner:String,base:String,project:String) {
         if(!current(c,owner,base))return
         val next=recordProject(LocalWork.read(c,key(base)),project,UUID.randomUUID().toString())
+        if(current(c,owner,base))LocalWork.save(c,key(base),next)
+    }
+    @Synchronized fun changedLead(c:Context,owner:String,base:String,id:String) {
+        if(!current(c,owner,base))return
+        val next=recordLead(LocalWork.read(c,key(base)),id,UUID.randomUUID().toString())
         if(current(c,owner,base))LocalWork.save(c,key(base),next)
     }
     @Synchronized fun snapshot(c:Context,owner:String,base:String):JSONObject =

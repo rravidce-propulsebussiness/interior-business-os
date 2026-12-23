@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   openCutlistSession,
   openCutlistSetup,
+  openCutlistDefaults,
 } from '../app/dashboard/execution/phone-cutlist-session';
 import { DEFAULT_CUTLIST_OPTIONS } from '../app/dashboard/execution/interior-cutlist';
 import type { PhoneRow } from '../app/dashboard/phone-editor';
@@ -164,4 +165,125 @@ it('restores unit controls without submitting unfinished panels', async () => {
     session.save(document, { ...editor, width: -1 }),
   ).rejects.toThrow();
   expect(db.open().initialControls).toEqual(editor);
+});
+
+describe('saved workshop settings on phone', () => {
+  function settingsStore(seed: PhoneRow[] = []) {
+    let rows = structuredClone(seed);
+    let full = false;
+    const open = () =>
+      openCutlistDefaults(
+        structuredClone(rows),
+        DEFAULT_CUTLIST_OPTIONS,
+        async (update) => {
+          const candidate = structuredClone(rows);
+          update(candidate);
+          if (full) throw Error('Full');
+          rows = candidate;
+          return rows;
+        },
+      );
+    return {
+      open,
+      rows: () => rows,
+      full: (value: boolean) => {
+        full = value;
+      },
+    };
+  }
+
+  it('recovers changed rules without queueing a company change', async () => {
+    const db = settingsStore();
+    const first = db.open();
+    expect(db.rows()).toEqual([]);
+    await Promise.all([
+      first.save({ ...DEFAULT_CUTLIST_OPTIONS, plyThickness: 19 }),
+      first.save({ ...DEFAULT_CUTLIST_OPTIONS, plyThickness: 20 }),
+    ]);
+    expect(db.open().initial.plyThickness).toBe(20);
+    expect(db.rows()).toHaveLength(1);
+    expect(db.rows()[0]).toMatchObject({
+      kind: 'defaults',
+      state: 'draft',
+      input: { plyThickness: 20 },
+    });
+    expect(Object.keys(db.rows()[0]!.input).sort()).toEqual(
+      Object.keys(DEFAULT_CUTLIST_OPTIONS).sort(),
+    );
+  });
+
+  it('protects a newer settings draft and a promoted draft from stale editors', async () => {
+    const db = settingsStore();
+    const first = db.open();
+    const stale = db.open();
+    await first.save({ ...DEFAULT_CUTLIST_OPTIONS, plyThickness: 19 });
+    await expect(stale.save(DEFAULT_CUTLIST_OPTIONS)).rejects.toThrow(
+      /changed/,
+    );
+    const saved = structuredClone(db.rows()[0]);
+    db.rows()[0]!.state = 'pending';
+    await expect(first.save(DEFAULT_CUTLIST_OPTIONS)).rejects.toThrow(
+      /changed/,
+    );
+    expect(db.rows()).toEqual([{ ...saved, state: 'pending' }]);
+  });
+
+  it('preserves submitted settings while independently preparing later changes', async () => {
+    const pending: PhoneRow = {
+      key: id,
+      kind: 'defaults',
+      state: 'review',
+      label: 'Unconfirmed settings',
+      input: { ...DEFAULT_CUTLIST_OPTIONS, plyThickness: 19 },
+    };
+    const db = settingsStore([pending]);
+    await db.open().save({ ...DEFAULT_CUTLIST_OPTIONS, plyThickness: 21 });
+    expect(db.rows()[0]).toEqual(pending);
+    expect(db.rows()[1]).toMatchObject({
+      state: 'draft',
+      input: { plyThickness: 21 },
+    });
+    expect(db.open().initial.plyThickness).toBe(21);
+  });
+
+  it('retains the earlier durable draft through full storage and invalid rules', async () => {
+    const db = settingsStore();
+    const session = db.open();
+    await session.save({ ...DEFAULT_CUTLIST_OPTIONS, plyThickness: 19 });
+    const previous = structuredClone(db.rows());
+    db.full(true);
+    await expect(
+      session.save({ ...DEFAULT_CUTLIST_OPTIONS, plyThickness: 20 }),
+    ).rejects.toThrow('Full');
+    expect(db.rows()).toEqual(previous);
+    db.full(false);
+    await expect(
+      session.save({ ...DEFAULT_CUTLIST_OPTIONS, sawKerf: NaN }),
+    ).rejects.toThrow();
+    expect(db.rows()).toEqual(previous);
+    await session.save({ ...DEFAULT_CUTLIST_OPTIONS, plyThickness: 20 });
+    expect(db.open().initial.plyThickness).toBe(20);
+  });
+
+  it('refuses malformed, recovered or duplicated drafts without replacing them', () => {
+    const draft: PhoneRow = {
+      key: id,
+      kind: 'defaults',
+      state: 'draft',
+      label: 'Saved settings',
+      input: { ...DEFAULT_CUTLIST_OPTIONS },
+    };
+    expect(() => settingsStore([{ ...draft, input: {} }]).open()).toThrow();
+    expect(() =>
+      settingsStore([
+        {
+          ...draft,
+          recovery: { handle: 'held', state: 'draft', ambiguous: false },
+        },
+      ]).open(),
+    ).toThrow(/changed/);
+    expect(() =>
+      settingsStore([draft, { ...draft, key: crypto.randomUUID() }]).open(),
+    ).toThrow(/changed/);
+  });
 });

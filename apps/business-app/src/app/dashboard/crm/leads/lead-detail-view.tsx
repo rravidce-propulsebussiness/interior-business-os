@@ -38,6 +38,7 @@ export function LeadDetailView({
   historyPage,
   historyParams,
   timezone,
+  phoneCategoryState,
 }: LeadDetailProps) {
   if (!permissions.view) return null;
   const id = l.id;
@@ -222,10 +223,12 @@ export function LeadDetailView({
               />
               {serviceOptions.length > 1 && (
                 <LeadCategoryEditor
+                  key={id + ':' + l.version}
                   leadId={id}
                   version={l.version}
                   currentCategory={category}
                   categories={serviceOptions}
+                  phoneState={phoneCategoryState}
                 />
               )}
             </details>

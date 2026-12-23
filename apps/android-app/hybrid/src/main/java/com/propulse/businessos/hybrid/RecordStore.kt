@@ -138,7 +138,8 @@ internal object RecordStore {
             val props=data.optJSONObject("options")?.optJSONObject("props")
             header.put("directoryComplete",props?.optBoolean("directoryComplete")==true)
             val cutlist=header.getString("module")=="cutlist"
-            if(cutlist)header.put("cutlistEdit",props?.optBoolean("canEdit")==true)
+            if(cutlist)header.put("cutlistEdit",props?.opt("canEdit")==true)
+                .put("cutlistCreate",props?.opt("canCreate")==true)
                 .put("cutlistOrg",props?.optString("org"))
             val collection=if(header.getString("module")=="leads")"rows" else "projects"
             val groups=envelope.optJSONArray("groups")?:JSONArray()

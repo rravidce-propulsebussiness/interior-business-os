@@ -18,7 +18,7 @@ internal object PhoneForms {
         "project_areas" to Form("Projects",setOf("/dashboard/projects"),setOf("name","notes"))
     )
     private val results=mapOf("cmd_visit_result" to "visit","cmd_followup_result" to "followup")
-    private val crm=results.keys+setOf("cmd_create_lead","cmd_log_contact","cmd_priority","cmd_follow_up","cmd_appointment")
+    private val crm=results.keys+setOf("cmd_create_lead","cmd_log_contact","cmd_priority","cmd_follow_up","cmd_appointment",LeadCategoryCommand.KIND)
     private val projects=setOf("cmd_report_add","cmd_check_add","cmd_request_materials")
     private val site=setOf("cmd_task","cmd_snag","cmd_stock")
     private val uuid=Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
@@ -220,6 +220,7 @@ internal object PhoneForms {
             quotationVersion?.let { require(QuotationEdits.allowed(c,scope,menu,id,it,false)) }
             if(all.has(scope+":"+Edits.key(edit)))return reply.put("reason","pending")
             if(kind=="cmd_clone_quote")require(revisionAllowed())
+            if(kind==LeadCategoryCommand.KIND)require(LeadCategoryCommand.allowed(c,scope,menu,page,id,JSONObject(patch.getString("payload"))))
             Edits.change(c,scope,edit)
             reply.put("queued",true)
         }.getOrElse { reply }

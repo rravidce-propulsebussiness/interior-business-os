@@ -12,11 +12,15 @@ const migration = get(
 const pdf = get('../../invoice-pdf.ts');
 
 describe('one invoice save, project client request, real PDF', () => {
-  it('one Save Invoice produces an official issued record, never a draft', () => {
+  it('online Save Invoice issues atomically while phone saves remain drafts', () => {
     expect(editor).not.toContain('Save draft</button>');
-    expect(editor).toContain('Save Invoice</button>');
+    expect(editor).toContain("draftOffline ? 'Save on phone' : 'Save Invoice'");
     expect(editor).toContain(
-      'Issuing a bill requests payment; it does not record money received.',
+      'action={bundledDraft === undefined ? saveGstDocument : undefined}',
+    );
+    expect(editor).toContain('onSubmit={submitDraft}');
+    expect(editor).toMatch(
+      /Issuing a\s+bill requests payment; it does not record money received\./,
     );
     expect(action).toContain("client.rpc('gst_sales_invoice_save_and_issue'");
     expect(migration).toContain(
@@ -43,7 +47,7 @@ describe('one invoice save, project client request, real PDF', () => {
   });
   it('shares a real generated PDF file through the native share sheet', () => {
     const share = get('./[id]/share-invoice-pdf.tsx');
-    expect(share).toContain('new File([blob]');
+    expect(share).toMatch(/new File\(\s*\[blob\]/);
     expect(share).toContain('navigator.share');
     expect(detail).toContain('Download PDF');
     expect(detail).toContain('<ShareInvoicePdf');

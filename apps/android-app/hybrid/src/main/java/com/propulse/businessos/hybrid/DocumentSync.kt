@@ -13,6 +13,7 @@ internal object DocumentSync {
     private var receiptAfter=""
     private var receiptCheckedAt=-60000L
     private val supported=setOf("boq","cutlist","defaults","quote","sft","crm")
+    private val policyKinds=setOf("record","cutlist","defaults")
     private val automatic=setOf("gate_add","upload","survey","schedule","curing","plan","drawing","materials")
     fun ready(row:JSONObject):Boolean {
         if(row.has("recovery"))return false
@@ -36,7 +37,8 @@ internal object DocumentSync {
         if(row.has("file") && op !in setOf("upload","curing","work","drawing"))return false
         return op in automatic || (op=="work" && input.optJSONObject("values")?.optString("action") in setOf("start","pause","resume","measure"))
     }
-    fun next(rows:JSONArray,excluded:Set<String> = emptySet(),canLink:(JSONObject)->Boolean={true}):JSONObject? {
+    fun next(rows:JSONArray,excluded:Set<String> = emptySet(),canWrite:(JSONObject)->Boolean={true},
+             canLink:(JSONObject)->Boolean={true}):JSONObject? {
         val list=(0 until rows.length()).map { rows.getJSONObject(it) }
         val heldLeads=list.filter { it.optString("kind")=="project" && it.optString("state") in setOf("review","sending") }
             .map { it.optJSONObject("input")?.optString("leadId") }.toMutableSet()
@@ -49,6 +51,7 @@ internal object DocumentSync {
         }
         for(row in list){
             if(row.optString("key") in excluded)continue
+            if(!canWrite(row))continue
             if(row.optString("kind")=="operation" && milestones.any {
                 it.first==OperationCommands.target(row) && it.second!=row.optString("key")
             })continue
@@ -170,7 +173,10 @@ internal object DocumentSync {
                 var schedule:String?=null
                 var gate:String?=null
                 val claimed=mutate { rows->
-                    val row=next(rows,excluded) { link ->
+                    val row=next(rows,excluded,canWrite={ candidate ->
+                        candidate.optString("kind") !in policyKinds ||
+                            PhoneSync.enabled(c,owner) && EditorAccess.policy(c,owner,menu).allows(candidate)
+                    }) { link ->
                         if(!PhoneSync.enabled(c,owner) || !ModuleRuntime.enabled(c))false else {
                             val policy=EditorAccess.policy(c,owner,menu)
                             val source=LeadWorkspaces.PREFIX+link.getJSONObject("input").getString("leadId")
@@ -196,7 +202,7 @@ internal object DocumentSync {
                         gate=row.getString("key")
                         return@mutate false
                     }
-                    if(row.optString("kind")=="record" && !EditorAccess.policy(c,owner,menu).allows(row))
+                    if(row.optString("kind") in policyKinds && !EditorAccess.policy(c,owner,menu).allows(row))
                         return@mutate false
                     claim=row.put("state","sending").put("claim",token)
                     true
@@ -272,7 +278,10 @@ internal object DocumentSync {
                 }
                 if(!claimed)return false
                 val row=checkNotNull(claim)
-                val send=active() && current() && PhoneSync.enabled(c,owner) && SavedWebsite.connected(c)
+                val send=active() && current() && PhoneSync.enabled(c,owner) && SavedWebsite.connected(c) &&
+                    (row.optString("kind") !in policyKinds || LocalWork.io.submit<Boolean> {
+                        current() && PhoneSync.enabled(c,owner) && EditorAccess.policy(c,owner,menu).allows(row)
+                    }.get())
                 val result=if(send)runCatching {
                     api.uploadDocument(owner,row.getString("kind"),row.getJSONObject("input"),SiteUpload.from(c,key,row))
                 }.getOrDefault(JSONObject()) else null

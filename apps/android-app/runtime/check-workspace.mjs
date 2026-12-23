@@ -14,6 +14,7 @@ import { checkQuotationStudio } from './check-quotation-studio.mjs';
 import { checkMilestoneWorkspace } from './check-milestone-workspace.mjs';
 import { checkSiteNoteWorkspace } from './check-site-note-workspace.mjs';
 import { checkTaskProgressWorkspace } from './check-task-progress-workspace.mjs';
+import { checkCutlistSettings } from './check-cutlist-settings.mjs';
 const dir = new URL(
   '../hybrid/build/generated/runtime/studio/',
   import.meta.url,
@@ -1875,6 +1876,13 @@ try {
       shell: data[base].shell,
     });
     await checkPhoneRecovery({ context, offline, dir, entries: data });
+    await checkCutlistSettings({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+      defaults: DEFAULT_CUTLIST_OPTIONS,
+    });
     await checkQuotationDirectory({
       context,
       offline,

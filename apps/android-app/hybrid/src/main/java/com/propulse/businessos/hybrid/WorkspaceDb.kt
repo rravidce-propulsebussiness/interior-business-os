@@ -36,11 +36,20 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         db.rawQuery("SELECT part,payload FROM documents WHERE bucket=? AND token=? ORDER BY part",
             arrayOf(bucket(id).toString(), LocalWork.digest(id))).use { rows ->
             if (!rows.moveToFirst()) return null
+            // A committed deletion must outlive a crash before retiring the
+            // legacy AtomicFile. The reserved part distinguishes this marker
+            // from truncated ciphertext, which must still fail closed.
+            if (rows.getInt(0) == -1) {
+                check(rows.getBlob(1).isEmpty() && !rows.moveToNext())
+                return byteArrayOf()
+            }
             val out = ByteArrayOutputStream()
             var part = 0
             do {
                 check(rows.getInt(0) == part++)
-                out.write(rows.getBlob(1))
+                val payload = rows.getBlob(1)
+                check(payload.isNotEmpty())
+                out.write(payload)
             } while (rows.moveToNext())
             return out.toByteArray()
         }
@@ -66,9 +75,17 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
                         statement.execute()
                     }
                 }
+            } else {
+                db.compileStatement("INSERT INTO documents VALUES (?,?,-1,?)").use { statement ->
+                    statement.bindLong(1,bucket(id).toLong())
+                    statement.bindString(2,key)
+                    statement.bindBlob(3,byteArrayOf())
+                    statement.execute()
+                }
             }
             items(db)
             if (data != null) check(data.contentEquals(load(db,id)))
+            else check(load(db,id)?.isEmpty()==true)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
@@ -80,11 +97,12 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
     // Recovery reads may inspect a legacy generation without retiring its
     // original file. The ciphertext stamp also covers equal-version writers.
     private fun editorBytes(db:SQLiteDatabase,id:String,legacy:AtomicFile):ByteArray? =
-        load(db,id) ?: LocalWork.readFile(legacy) { it }
+        load(db,id) ?: LocalWork.readFile(legacy) { check(it.isNotEmpty());it }
 
     @Synchronized fun editorSnapshot(id:String,legacy:AtomicFile,open:(String,ByteArray)->ByteArray):EditorSnapshot {
         require(id.startsWith("editor:"))
         val bytes=editorBytes(readableDatabase,id,legacy)?:return EditorSnapshot(JSONObject(),"")
+        if(bytes.isEmpty())return EditorSnapshot(JSONObject(),LocalWork.digest(bytes))
         val value=RecordStore.join(JSONObject(String(open(id,bytes),Charsets.UTF_8)),0,Int.MAX_VALUE,{ revision ->
             readableDatabase.rawQuery("SELECT payload FROM item_versions WHERE family=? AND parent=? AND revision=?",
                 arrayOf(bucket(id).toString(),LocalWork.digest(id),revision)).use {
@@ -99,6 +117,7 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
                                       open:(String,ByteArray)->ByteArray):EditorSnapshot {
         require(id.startsWith("editor:") && ProjectWorkspaces.id(id.substringAfterLast(":module:"))!=null)
         val bytes=editorBytes(readableDatabase,id,legacy)?:return EditorSnapshot(JSONObject(),"")
+        if(bytes.isEmpty())return EditorSnapshot(JSONObject(),LocalWork.digest(bytes))
         val value=RecordStore.projectSchedule(JSONObject(String(open(id,bytes),Charsets.UTF_8)),sourceId,body) {revision ->
             readableDatabase.rawQuery("SELECT payload FROM item_versions WHERE family=? AND parent=? AND revision=?",
                 arrayOf(bucket(id).toString(),LocalWork.digest(id),revision)).use {
@@ -114,6 +133,7 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
     @Synchronized fun moduleSnapshot(id:String,legacy:AtomicFile,open:(String,ByteArray)->ByteArray):EditorSnapshot {
         require(id.startsWith("editor:") && id.contains(":module:"))
         val bytes=editorBytes(readableDatabase,id,legacy)?:return EditorSnapshot(JSONObject(),"")
+        if(bytes.isEmpty())return EditorSnapshot(JSONObject(),LocalWork.digest(bytes))
         val value=RecordStore.moduleHeader(JSONObject(String(open(id,bytes),Charsets.UTF_8)),false) {
             error("A current indexed module header is required")
         }
@@ -162,7 +182,7 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
     }
 
     @Synchronized fun read(id: String, legacy: AtomicFile, decrypt: (ByteArray) -> ByteArray): ByteArray? {
-        load(readableDatabase, id)?.let { return decrypt(it) }
+        load(readableDatabase, id)?.let { return if(it.isEmpty())null else decrypt(it) }
         if (!legacy.baseFile.exists() && !File(legacy.baseFile.path + ".bak").exists()) return null
         val encrypted = legacy.readFully()
         val plain = decrypt(encrypted)
@@ -186,8 +206,10 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
     }
 
     @Synchronized fun forget(id: String, legacy: AtomicFile) {
-        legacy.delete()
+        // Commit the tombstone first. A failed transaction leaves both copies
+        // intact; a crash or failed file removal cannot reimport retired data.
         replace(id, null)
+        legacy.delete()
     }
 
     // Reuse the queue bucket and indexed document key. No schema downgrade

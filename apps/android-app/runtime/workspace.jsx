@@ -483,6 +483,7 @@ function Screen({
             />
           ) : id === 'settings' ? (
             <InteriorCutlistSettings
+              bundled
               initialOptions={p.defaults}
               canEdit={p.canEdit}
             />
@@ -1119,6 +1120,14 @@ if (bridge && initial.module !== 'whatsapp') {
     const cached = pages.get(url);
     if (options.unchanged && (!cached || cached.version !== options.version))
       return waiting.fallback(true);
+    const leadQueueState = Object.hasOwn(options, 'leadCategoryState');
+    if (
+      leadQueueState &&
+      (!options.unchanged ||
+        !cached?.module?.startsWith('lead-workspaces:') ||
+        ![null, 'pending', 'review'].includes(options.leadCategoryState))
+    )
+      return waiting.fallback(true);
     if (options.unchanged && cached?.retainedProjectBody && !waiting.review)
       return waiting.fallback(true);
     const resumed = waiting.resume;
@@ -1178,6 +1187,14 @@ if (bridge && initial.module !== 'whatsapp') {
     const next = options.unchanged
       ? { ...cached, verified: options.verified, expires: options.expires }
       : options;
+    const leadQueueChanged =
+      leadQueueState &&
+      (cached.props.phoneCategoryState ?? null) !== options.leadCategoryState;
+    if (leadQueueState)
+      next.props = {
+        ...cached.props,
+        phoneCategoryState: options.leadCategoryState ?? undefined,
+      };
     if (reviewed) {
       const changed = next.version !== reviewed.moduleVersion;
       const schedule = reviewed.kind === 'project-schedule';
@@ -1226,7 +1243,7 @@ if (bridge && initial.module !== 'whatsapp') {
       return;
     }
     if (resumed) {
-      if (options.unchanged) {
+      if (options.unchanged && !leadQueueChanged) {
         pages.set(url, next);
         guardActive();
       } else render(url, next);

@@ -98,6 +98,10 @@ internal object Edits {
                     val menu=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).getString("menu",null)
                     if(!menu.isNullOrBlank())ModuleRuntime.quotationChanged(c,scope,menu,body.getString("id"))
                 }
+                if(problem==null && kind==LeadCategoryCommand.KIND) {
+                    val menu=c.getSharedPreferences("mobile_identity",Context.MODE_PRIVATE).getString("menu",null)
+                    if(!menu.isNullOrBlank())ModuleRuntime.leadChanged(c,scope,menu,body.getString("id"))
+                }
                 finish(c,id,token,problem)
                 changed=true
             }

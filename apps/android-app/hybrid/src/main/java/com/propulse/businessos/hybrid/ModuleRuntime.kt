@@ -294,6 +294,10 @@ internal object ModuleRuntime {
         if(!enabled(c))return
         runCatching { QuotationRefresh.changed(c,owner,"editor:$owner:$menu:quotation-options",id) }
     }
+    fun leadChanged(c:Context,owner:String,menu:String,id:String) {
+        if(!enabled(c))return
+        runCatching {OperationRefresh.changedLead(c,owner,"editor:$owner:$menu:quotation-options",id)}
+    }
     fun operationChanged(c:Context,owner:String,menu:String,id:String,project:String,action:String=OperationWorkspaces.ACTION) {
         if(!enabled(c))return
         runCatching {OperationRefresh.changed(c,owner,"editor:$owner:$menu:quotation-options",id,project,action)}
@@ -523,7 +527,15 @@ internal object ModuleRuntime {
             val leads=leadRows?:return@runCatching
             val cursorKey="$base:lead-sync"
             val savedCursor=LocalWork.read(c,cursorKey)
-            for(id in LeadWorkspaces.pending(leads,savedCursor.optString("after"))) {
+            val members=LeadWorkspaces.pending(leads,"",5000).toSet()
+            val changed=OperationRefresh.leads(operationChanges)
+            if("leads" in refreshed)for(id in changed.filter {it !in members}) {
+                if(!current())return
+                val name=LeadWorkspaces.PREFIX+id
+                OperationRefresh.acknowledge(c,owner,base,name,OperationRefresh.token(operationChanges,name))
+            }
+            val priorityIds=changed.filter {it in members}
+            for(id in (priorityIds+LeadWorkspaces.pending(leads,savedCursor.optString("after"))).distinct().take(12)) {
                 if(!current())return
                 refreshOne(LeadWorkspaces.PREFIX+id)
                 if(current())LocalWork.save(c,cursorKey,savedCursor.put("after",id))
@@ -796,9 +808,14 @@ internal object ModuleRuntime {
                     OperationWorkspaces.member(c,base,ChatFiles.scope(c),requireNotNull(OperationWorkspaces.id(name)),header.getJSONObject("operationAccess"))) &&
                 lease<=OfflineGrant.duration(name,Long.MAX_VALUE) &&
                 OfflineGrant.valid(verified,lease,System.currentTimeMillis()) &&
-                header.optString("mobileScope")==ChatFiles.scope(c) && base==QuotationRuntime.key(c))
-                return JSONObject().put("unchanged",true).put("version",cachedVersion)
+                header.optString("mobileScope")==ChatFiles.scope(c) && base==QuotationRuntime.key(c)) {
+                val result=JSONObject().put("unchanged",true).put("version",cachedVersion)
                     .put("verified",verified).put("expires",verified+lease)
+                LeadWorkspaces.id(name)?.let {id ->
+                    result.put("leadCategoryState",LeadCategoryCommand.state(ChatFiles.scope(c),id,Edits.read(c))?:JSONObject.NULL)
+                }
+                return result
+            }
         }
         val query=DirectoryQuery(name,uri)
         val data = LocalWork.directory(c,"$base:module:$name",query)
@@ -827,6 +844,7 @@ internal object ModuleRuntime {
         if(LeadWorkspaces.id(name)!=null) {
             val lead=LeadWorkspaces.select(options.getJSONObject("props"),uri,query.projectedTotal())?:return null
             if(lead.getJSONObject("lead").optString("organization_id")!=ChatFiles.scope(c).substringAfter(':'))return null
+            LeadCategoryCommand.mark(lead,ChatFiles.scope(c),lead.getJSONObject("lead").getString("id"),Edits.read(c))
             options.put("props",lead)
         }
         if(QuotationWorkspaces.id(name)!=null) {

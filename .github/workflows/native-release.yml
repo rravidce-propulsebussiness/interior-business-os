@@ -37,9 +37,12 @@ jobs:
           build=$(gh api "$api/actions/runs/$run" --jq 'select(.conclusion=="success" and .event=="pull_request" and .path==".github/workflows/android-build.yml") | .head_sha')
           [[ "$build" =~ ^[0-9a-f]{40}$ ]]
           test "$(gh api "$api/git/commits/$build" --jq .tree.sha)" = "$(git rev-parse 'HEAD~1^{tree}')"
+          node apps/android-app/checks/native-release-gates.mjs "$build" "$run"
           gh run download "$run" --name business-os-unsigned-offline --dir "$RUNNER_TEMP/build"
           echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
           echo "SOURCE_SHA=$source" >> "$GITHUB_ENV"
+          echo "TESTED_SHA=$build" >> "$GITHUB_ENV"
+          echo "APK_RUN_ID=$run" >> "$GITHUB_ENV"
           echo "NATIVE_ARTIFACT=$(jq -er '.artifact' <<< "$selection")" >> "$GITHUB_ENV"
           echo "NATIVE_MODE=$(jq -er '.mode' <<< "$selection")" >> "$GITHUB_ENV"
           echo "NATIVE_INSTALLED_CODE=$(jq -r '.installedCode // empty' <<< "$selection")" >> "$GITHUB_ENV"
@@ -75,6 +78,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # Main and every required workflow must still match the verified
+          # source immediately before publishing the signed update.
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$SOURCE_SHA"
+          node apps/android-app/checks/native-release-gates.mjs "$TESTED_SHA" "$APK_RUN_ID"
           gh release create "business-os-native-$VERSION_CODE" \
             "$RUNNER_TEMP/verified-original/Business-OS-Native-1.0.$VERSION_CODE-Update.apk" \
             "$RUNNER_TEMP/verified-original/SHA256SUMS" \

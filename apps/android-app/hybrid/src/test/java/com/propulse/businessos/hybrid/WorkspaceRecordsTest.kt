@@ -160,11 +160,13 @@ class WorkspaceRecordsTest {
         val target="11111111-1111-4111-8111-111111111111"
         val projects=JSONArray().put(JSONObject().put("id",target).put("title","First"))
             .put(JSONObject().put("id","22222222-2222-4222-8222-222222222222").put("title","Other"))
-        val props=JSONObject().put("projects",projects).put("canEdit",true).put("org","company")
+        val props=JSONObject().put("projects",projects).put("canEdit",true).put("canCreate",true).put("org","company")
         val options=JSONObject().put("module","cutlist").put("props",props)
         val (sealed,records)=RecordStore.split("editor:scope:menu:module:cutlist",JSONObject().put("options",options))
         val header=RecordStore.moduleHeader(sealed,false){error("Index must not open documents")}
         assertTrue(header.getBoolean("cutlistEdit"))
+        assertTrue(header.getBoolean("cutlistCreate"))
+        assertEquals("company",header.getString("cutlistOrg"))
         assertEquals(2,header.getJSONArray("directoryIds").length())
         val query=DirectoryQuery("cutlist",android.net.Uri.parse("https://local.test/dashboard/execution/cutlist/$target/boards"))
         var loaded=0

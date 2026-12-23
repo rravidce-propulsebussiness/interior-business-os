@@ -16,32 +16,41 @@ describe('GST and non-GST billing with full payments as default', () => {
     expect(invoice).toContain('Non-GST — Commercial invoice');
     expect(invoice).toContain('nonGstReason');
     expect(invoiceAction).toContain('profile?.gstin');
-    expect(invoiceAction).toContain("['exempt','composition']");
-    expect(invoiceAction).toContain("reason!=='non_taxable'");
+    expect(invoiceAction).toMatch(
+      /\[\s*'exempt',\s*'nil_rated',\s*'composition',\s*'pure_labour_single_residential',?\s*\]\.includes\(reason\)/,
+    );
+    expect(invoiceAction).toContain(
+      'qualifiesForPureLabourResidentialExemption',
+    );
+    expect(invoiceAction).toMatch(/reason\s*!==\s*'non_taxable'/);
   });
   it('refuses partial stage billing by default, except authorized owner', () => {
     expect(invoice).toContain('Owner exception: allow partial stage billing');
     expect(invoice).toContain('!allowPartialStage');
-    expect(invoiceAction).toContain(
-      "form.get('allowPartialStage')!=='true'||!owner",
+    expect(invoiceAction).toMatch(
+      /form\.get\('allowPartialStage'\)\s*!==\s*'true'\s*\|\|\s*!owner/,
     );
-    expect(invoiceAction).toContain(
-      'invoiceStageChoices(await gst.stageOptions(org)',
+    expect(invoiceAction).toMatch(
+      /invoiceStageChoices\(\s*await gst\.stageOptions\(org\)/,
     );
   });
   it('derives full received amount from the active milestone', () => {
     expect(due).toContain("'payment_schedule_items'");
     expect(due).toContain("'payments'");
     expect(due).toContain("'recorded'");
-    expect(ledger).toContain('nextMilestoneDue(s.client,s.org,selected)');
+    expect(ledger).toMatch(
+      /nextMilestoneDue\(s\.client,\s*s\.org,\s*selected\)/,
+    );
     expect(ledger).toContain('fullPaymentAmount={due?.amount');
     expect(form).toContain('Owner exception: allow a smaller partial payment');
     expect(form).toContain('readOnly={!partialEnabled}');
   });
   it('server authorizes owner-only partial receipts', () => {
-    expect(action).toContain("command.action==='record_payment'");
-    expect(action).toContain('command.allow_partial&&!owner');
-    expect(action).toContain('paid<required&&!command.allow_partial');
-    expect(action).toContain("name.toLowerCase()==='owner'");
+    expect(action).toMatch(/command\.action\s*===\s*'record_payment'/);
+    expect(action).toMatch(/command\.allow_partial\s*&&\s*!owner/);
+    expect(action).toMatch(
+      /paid\s*<\s*required\s*&&\s*!command\.allow_partial/,
+    );
+    expect(action).toMatch(/name\.toLowerCase\(\)\s*===\s*'owner'/);
   });
 });

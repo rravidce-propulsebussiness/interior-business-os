@@ -62,39 +62,53 @@ internal object SavedMedia {
     }
     fun prefetch(c:Context,u:Uri,agent:String,scope:String){
         val k=key(c,u)?:return
-        if(scope!=ChatFiles.scope(c))return
+        if(scope!=ChatFiles.scope(c) || !PhoneSync.enabled(c,scope))return
         if(LocalWork.exists(c,k) && !LocalWork.olderThan(c,k,1800000L))return
         if(!pending.add(k))return
         workers.execute {
-            var request:HttpURLConnection?=null
             try{
-                if(k!=key(c,u)||!SavedWebsite.connected(c))return@execute
-                val cookie=CookieManager.getInstance().getCookie(u.toString())?:return@execute
-                val http=URL(u.toString()).openConnection() as HttpURLConnection
-                request=http
-                http.instanceFollowRedirects=false
-                http.connectTimeout=8000
-                http.readTimeout=15000
-                http.useCaches=false
-                http.setRequestProperty("User-Agent",agent)
-                http.setRequestProperty("Accept-Encoding","identity")
-                http.setRequestProperty("Cookie",cookie)
-                if(http.responseCode!=200){
-                    if(http.responseCode in listOf(401,403,404,410))LocalWork.forget(c,k)
-                    return@execute
-                }
-                val mime=http.contentType.orEmpty().substringBefore(';').trim()
-                if(http.contentLengthLong>MAX)return@execute
-                if(u.encodedPath.orEmpty().endsWith("/pdf")){
-                    if(mime!="application/pdf")return@execute
-                }else if(mime !in images)return@execute
-                val bytes=http.inputStream.use { input ->
-                    WorkspaceDownload.transfer(input,null,http.contentLengthLong,mime=="application/pdf",true) {
-                        PhoneSync.enabled(c,scope) && k==key(c,u)
-                    }
-                } ?: return@execute
-                remember(c,u,k,mime,bytes)
-            }catch(_:Exception){}finally{ request?.disconnect();pending.remove(k) }
+                val saved=download(c,u,k,agent,scope)?:return@execute
+                if(PhoneSync.enabled(c,scope) && k==key(c,u))remember(c,u,k,saved.first,saved.second)
+            }catch(_:Exception){}finally{pending.remove(k)}
         }
+    }
+
+    // Consent is checked on the worker before opening a connection, again
+    // before dispatch, and throughout the transfer. A queued task cannot send
+    // cookies or retire a saved copy after Sync or the session has changed.
+    internal fun download(c:Context,u:Uri,k:String,agent:String,scope:String,
+                          online:()->Boolean={SavedWebsite.connected(c)},
+                          open:(URL)->HttpURLConnection={it.openConnection() as HttpURLConnection}):Pair<String,ByteArray>? {
+        fun permitted()=PhoneSync.enabled(c,scope) && scope==ChatFiles.scope(c) && k==key(c,u)
+        if(!permitted() || !online())return null
+        val cookie=CookieManager.getInstance().getCookie(u.toString())?:return null
+        fun current()=permitted() && CookieManager.getInstance().getCookie(u.toString())==cookie
+        val http=open(URL(u.toString()))
+        try {
+            if(!current())return null
+            http.instanceFollowRedirects=false
+            http.connectTimeout=8000
+            http.readTimeout=15000
+            http.useCaches=false
+            http.setRequestProperty("User-Agent",agent)
+            http.setRequestProperty("Accept-Encoding","identity")
+            http.setRequestProperty("Cookie",cookie)
+            if(!current())return null
+            val status=http.responseCode
+            if(!current())return null
+            if(status!=200){
+                if(status in listOf(401,403,404,410))LocalWork.forget(c,k)
+                return null
+            }
+            val mime=http.contentType.orEmpty().substringBefore(';').trim()
+            if(http.contentLengthLong>MAX)return null
+            if(u.encodedPath.orEmpty().endsWith("/pdf")){
+                if(mime!="application/pdf")return null
+            }else if(mime !in images)return null
+            val bytes=http.inputStream.use { input ->
+                WorkspaceDownload.transfer(input,null,http.contentLengthLong,mime=="application/pdf",true,::current)
+            }?:return null
+            return mime to bytes
+        }finally{http.disconnect()}
     }
 }

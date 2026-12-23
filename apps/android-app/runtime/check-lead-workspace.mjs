@@ -58,10 +58,13 @@ export async function checkLeadWorkspace({ context, offline, dir, shell }) {
   await page.addInitScript((entries) => {
     window.leadFixtureEntries = entries;
     window.leadCommands = [];
+    window.leadCategoryState = null;
     window.leadNativeWrites = [];
     window.leadModuleReplies = 0;
     window.businessPhoneEdit = async (change) => {
       window.leadCommands.push(structuredClone(change));
+      if (change.kind === 'cmd_lead_category')
+        window.leadCategoryState = 'pending';
       return { queued: true };
     };
     window.BusinessEditorStore = {
@@ -96,8 +99,17 @@ export async function checkLeadWorkspace({ context, offline, dir, shell }) {
                 unchanged: true,
                 version: entry.version,
                 verified: entry.verified,
+                leadCategoryState: window.leadCategoryState,
               }
-            : (entry ?? null);
+            : entry
+              ? {
+                  ...entry,
+                  props: {
+                    ...entry.props,
+                    phoneCategoryState: window.leadCategoryState ?? undefined,
+                  },
+                }
+              : null;
         queueMicrotask(() => {
           this.onmessage?.({
             data: JSON.stringify({ url: request.url, options }),
@@ -192,7 +204,8 @@ export async function checkLeadWorkspace({ context, offline, dir, shell }) {
   await active
     .getByRole('heading', { name: 'Fixture homeowner', exact: true })
     .waitFor();
-  // Category changes still require the authoritative action; never report a local success.
+  // Classification is saved as one exact-version request. The authoritative
+  // service label and lead version remain unchanged until server confirmation.
   const category = edit.locator('.crm-lead-category-editor');
   await category.getByLabel('Service category').selectOption('interior');
   await category
@@ -200,9 +213,56 @@ export async function checkLeadWorkspace({ context, offline, dir, shell }) {
     .click();
   await category
     .getByRole('status')
-    .getByText('Open the connected workspace for this action.', { exact: true })
+    .getByText(
+      'Service change saved on phone. Pending sync and server confirmation.',
+      { exact: true },
+    )
     .waitFor();
-  assert.equal(await page.evaluate(() => window.leadCommands.length), 1);
+  assert.equal(
+    await category
+      .getByRole('button', { name: 'Save category', exact: true })
+      .isDisabled(),
+    true,
+  );
+  assert.equal(
+    await category.getByLabel('Service category').isDisabled(),
+    true,
+  );
+  const categoryRequest = await page.evaluate(() => window.leadCommands[1]);
+  assert.equal(categoryRequest.kind, 'cmd_lead_category');
+  assert.equal(categoryRequest.record, leadId);
+  assert.equal(categoryRequest.version, 0);
+  assert.deepEqual(JSON.parse(categoryRequest.patch.payload), {
+    leadId,
+    version: 7,
+    category: 'interior',
+  });
+  assert.match(
+    await active.locator('.crm-history-contact-summary').innerText(),
+    /Construction/,
+  );
+  assert.equal(await page.evaluate(() => window.leadCommands.length), 2);
+  // A background delivery hold updates just the queue status even when the
+  // authorized module version is unchanged. Other open inputs stay mounted.
+  await page.evaluate(() => {
+    window.leadCategoryState = 'review';
+    window.dispatchEvent(
+      new CustomEvent('business-workspace-resume', {
+        detail: { version: 'a'.repeat(64) },
+      }),
+    );
+  });
+  await category
+    .getByRole('status')
+    .getByText(
+      'Service change needs review. Check the saved lead before submitting again.',
+      { exact: true },
+    )
+    .waitFor();
+  assert.equal(
+    await edit.getByLabel('Name', { exact: true }).inputValue(),
+    'Unsubmitted homeowner name',
+  );
   const update = active.locator('.crm-update-form');
   // The implicit label contains every option's text. Check the control's
   // accessible name instead of matching that complete label text exactly.
@@ -221,7 +281,7 @@ export async function checkLeadWorkspace({ context, offline, dir, shell }) {
       exact: true,
     })
     .waitFor();
-  const contact = await page.evaluate(() => window.leadCommands[1]);
+  const contact = await page.evaluate(() => window.leadCommands[2]);
   assert.equal(contact.kind, 'cmd_log_contact');
   assert.deepEqual(JSON.parse(contact.patch.payload), {
     leadId,
@@ -263,14 +323,14 @@ export async function checkLeadWorkspace({ context, offline, dir, shell }) {
       exact: true,
     })
     .waitFor();
-  const appointment = await page.evaluate(() => window.leadCommands[2]);
+  const appointment = await page.evaluate(() => window.leadCommands[3]);
   assert.equal(appointment.kind, 'cmd_appointment');
   assert.equal(JSON.parse(appointment.patch.payload).leadId, leadId);
   assert.equal(
     JSON.parse(appointment.patch.payload).notes,
     'Synthetic scope review',
   );
-  assert.equal(await page.evaluate(() => window.leadCommands.length), 3);
+  assert.equal(await page.evaluate(() => window.leadCommands.length), 4);
   assert.deepEqual(await page.evaluate(() => window.leadNativeWrites), []);
   assert.deepEqual(mutations, []);
 
@@ -352,7 +412,7 @@ export async function checkLeadWorkspace({ context, offline, dir, shell }) {
     await page.locator('#workspace').innerText(),
     /Fixture homeowner|Conversation 26/,
   );
-  assert.equal(await page.evaluate(() => window.leadCommands.length), 3);
+  assert.equal(await page.evaluate(() => window.leadCommands.length), 4);
   console.log(
     offline ? 'offline' : 'online',
     'shared lead detail, history pagination, local edits/activity, permission refresh and revocation with one document',

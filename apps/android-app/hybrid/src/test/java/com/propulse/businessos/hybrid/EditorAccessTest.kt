@@ -99,6 +99,58 @@ class EditorAccessTest {
         assertEquals(1,EditorAccess.merge(JSONArray().put(draft),JSONArray(),access()::allows).length())
     }
 
+    @Test fun cutlistCreationAndDefaultsRequireSeparateExplicitCapabilities() {
+        val data=grant("cutlist",7).put("cutlistOrg",owner.substringAfter(':'))
+        val creation=row("new-project","cutlist").put("state","draft")
+        val defaults=row("settings","defaults").put("state","draft")
+        fun access(now:Long=start)=policy(now,grants=mapOf("cutlist" to data))
+        // A directory grant and an older header without either capability
+        // preserve the stored work but cannot authorize its mutation.
+        assertFalse(access().allows(creation))
+        assertFalse(access().allows(defaults))
+        data.put("cutlistCreate",true)
+        assertTrue(access().allows(creation))
+        assertFalse(access().allows(defaults))
+        data.put("cutlistCreate",false).put("cutlistEdit",true)
+        assertFalse(access().allows(creation))
+        assertTrue(access().allows(defaults))
+        data.put("cutlistCreate",true).put("cutlistOrg","another-company")
+        assertFalse(access().allows(creation))
+        assertFalse(access().allows(defaults))
+        data.put("cutlistOrg",owner.substringAfter(':'))
+        assertFalse(access(start+7*OfflineGrant.DAY).allows(creation))
+        assertFalse(access(start+7*OfflineGrant.DAY).allows(defaults))
+        data.put("cutlistCreate","true").put("cutlistEdit","true")
+        assertFalse(access().allows(creation))
+        assertFalse(access().allows(defaults))
+    }
+
+    @Test fun revokedCutlistCommandsStaySavedWithoutBlockingOtherEligibleWork() {
+        val data=grant("cutlist",7).put("cutlistOrg",owner.substringAfter(':'))
+            .put("cutlistCreate",true).put("cutlistEdit",true)
+        val creation=row("new-project","cutlist")
+        val defaults=row("settings","defaults")
+        val other=row("quote","quote")
+        val rows=JSONArray().put(creation).put(defaults).put(other)
+        fun access()=policy(grants=mapOf("cutlist" to data))
+        assertSame(creation,DocumentSync.next(rows,canWrite=access()::allows))
+        data.put("cutlistCreate",false)
+        assertSame(defaults,DocumentSync.next(rows,canWrite=access()::allows))
+        data.put("cutlistEdit",false)
+        val before=rows.toString()
+        assertSame(other,DocumentSync.next(rows,canWrite=access()::allows))
+        assertEquals(before,rows.toString())
+        val merged=EditorAccess.merge(rows,JSONArray().put(other),access()::allows)
+        assertEquals(3,merged.length())
+        assertSame(creation,merged.getJSONObject(0))
+        assertSame(defaults,merged.getJSONObject(1))
+        assertThrows(IllegalArgumentException::class.java) {
+            EditorAccess.merge(rows,JSONArray().put(defaults),access()::allows)
+        }
+        data.put("cutlistCreate",true)
+        assertSame(creation,DocumentSync.next(rows,canWrite=access()::allows))
+    }
+
     @Test fun hiddenExpiredRowsSurviveVisibleChangesAndCannotBeOverwritten() {
         val expired=row("payment","finance").put("file",JSONObject().put("key","evidence"))
         val original=row("quote","quote")

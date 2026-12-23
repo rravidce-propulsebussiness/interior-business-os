@@ -82,6 +82,92 @@ class WorkspaceDbTest {
         }
     }
 
+    @Test fun failedRetirementKeepsBothDatabaseAndLegacyCopies() {
+        val path=File(app.noBackupFilesDir,"retirement-failure.sqlite")
+        val legacy=AtomicFile(File(app.noBackupFilesDir,"retirement-old"))
+        val old="old saved draft".toByteArray()
+        val current="current saved draft".toByteArray()
+        legacy.baseFile.writeBytes(old)
+        WorkspaceDb(app,path).use { db ->
+            db.write("edits",legacy,current)
+            val token=LocalWork.digest("edits")
+            db.writableDatabase.execSQL("""CREATE TRIGGER reject_retirement BEFORE INSERT ON documents
+                WHEN NEW.token='$token' AND NEW.part=-1 BEGIN SELECT RAISE(ABORT,'full'); END""")
+            assertThrows(android.database.sqlite.SQLiteException::class.java) { db.forget("edits",legacy) }
+            assertArrayEquals(old,legacy.readFully())
+            assertArrayEquals(current,db.read("edits",legacy){it})
+        }
+        WorkspaceDb(app,path).use { db ->
+            assertArrayEquals(old,legacy.readFully())
+            assertArrayEquals(current,db.read("edits",legacy){it})
+        }
+    }
+
+    @Test fun retirementSurvivesAnUnremovedLegacyBackupAndRejectsAnOlderAbsentWriter() {
+        val path=File(app.noBackupFilesDir,"retirement-restart.sqlite")
+        val legacy=AtomicFile(File(app.noBackupFilesDir,"retirement-source"))
+        val owner="00000000-0000-4000-8000-000000000001:00000000-0000-4000-8000-000000000002"
+        val key="editor:$owner:menu:module:leads"
+        val codec:(String,ByteArray)->ByteArray={ _,bytes -> bytes }
+        var deletedStamp=""
+        WorkspaceDb(app,path).use { db ->
+            assertEquals("",db.editorSnapshot(key,legacy,codec).stamp)
+            db.forget(key,legacy)
+            deletedStamp=db.editorSnapshot(key,legacy,codec).stamp
+            assertTrue(deletedStamp.isNotEmpty())
+            assertFalse(db.editorTransaction(mapOf(key to ""),mapOf(key to JSONObject().put("stale",true)),
+                {legacy},{true},codec))
+            assertEquals(deletedStamp,db.editorSnapshot(key,legacy,codec).stamp)
+        }
+        // A killed process or unsuccessful filesystem cleanup can leave an
+        // old base or backup. Neither may become current after the delete.
+        legacy.baseFile.writeText("{\"retired\":true}")
+        File(legacy.baseFile.path+".bak").writeText("{\"retiredBackup\":true}")
+        WorkspaceDb(app,path).use { db ->
+            val forbidden:(String,ByteArray)->ByteArray={ _,_ -> error("Retired data was decrypted") }
+            assertNull(db.read(key,legacy){error("Retired data was decrypted")})
+            assertEquals(0,db.readJson(key,legacy,0,10,forbidden).length())
+            assertEquals(0,db.header(key,legacy,true,forbidden).length())
+            assertEquals(0,db.moduleSnapshot(key,legacy,forbidden).value.length())
+            assertEquals(deletedStamp,db.editorSnapshot(key,legacy,forbidden).stamp)
+            assertTrue(db.editorTransaction(mapOf(key to deletedStamp),mapOf(key to JSONObject().put("new",true)),
+                {legacy},{true},codec))
+            assertTrue(db.readJson(key,legacy,0,10,codec).getBoolean("new"))
+            db.forget(key,legacy)
+            db.forget(key,legacy)
+            assertNull(db.read(key,legacy){it})
+            assertFalse(legacy.baseFile.exists())
+            assertFalse(File(legacy.baseFile.path+".bak").exists())
+        }
+    }
+
+    @Test fun emptyCiphertextAndMalformedDeletionMarkersNeverFallBackToLegacy() {
+        val path=File(app.noBackupFilesDir,"retirement-invalid.sqlite")
+        val legacy=AtomicFile(File(app.noBackupFilesDir,"retirement-corrupt"))
+        val key="editor:a:module:leads"
+        legacy.baseFile.writeText("{\"old\":true}")
+        WorkspaceDb(app,path).use { db ->
+            val sql=db.writableDatabase
+            val token=LocalWork.digest(key)
+            fun row(part:Int,bytes:ByteArray) {
+                sql.compileStatement("INSERT INTO documents VALUES (0,?,?,?)").use {
+                    it.bindString(1,token);it.bindLong(2,part.toLong());it.bindBlob(3,bytes);it.execute()
+                }
+            }
+            for(parts in listOf(listOf(0 to byteArrayOf()),listOf(-1 to byteArrayOf(1)),
+                listOf(-1 to byteArrayOf(),0 to byteArrayOf(1)))) {
+                sql.delete("documents",null,null)
+                for((part,bytes) in parts)row(part,bytes)
+                assertThrows(IllegalStateException::class.java) { db.read(key,legacy){it} }
+                assertThrows(IllegalStateException::class.java) { db.editorSnapshot(key,legacy){_,bytes->bytes} }
+                assertEquals("{\"old\":true}",legacy.baseFile.readText())
+            }
+            sql.delete("documents",null,null)
+            legacy.baseFile.writeBytes(byteArrayOf())
+            assertThrows(IllegalStateException::class.java) { db.editorSnapshot(key,legacy){_,bytes->bytes} }
+        }
+    }
+
     @Test fun acceptedReplyRetiresOnlyTheSentRowAndSurvivesRestart() {
         val path=File(app.noBackupFilesDir,"reply.sqlite")
         val old=AtomicFile(File(app.noBackupFilesDir,"old-queue"))

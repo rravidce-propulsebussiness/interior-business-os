@@ -145,6 +145,7 @@ type Command =
   | 'request_materials'
   | `op_${(typeof offlineOperations)[number]}`
   | 'create_lead'
+  | 'lead_category'
   | 'log_contact'
   | 'priority'
   | 'follow_up'

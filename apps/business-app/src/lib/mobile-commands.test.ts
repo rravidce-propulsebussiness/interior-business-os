@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   project: vi.fn(),
   operation: vi.fn(),
   quote: vi.fn(),
+  category: vi.fn(),
 }));
 vi.mock('@business-os/auth', () => ({ canAccess: state.permitted }));
 vi.mock('@business-os/auth/server', () => ({
@@ -55,6 +56,9 @@ vi.mock('@business-os/database/quotations', () => ({
 vi.mock('../app/dashboard/crm/leads/quick-add-action', () => ({
   createQuickLead: state.lead,
 }));
+vi.mock('../app/dashboard/crm/leads/[id]/lead-category-actions', () => ({
+  classifyLead: state.category,
+}));
 vi.mock('../app/dashboard/crm/leads/lead-update-actions', () => ({
   logLeadUpdate: state.lead,
   scheduleLeadFollowUp: state.lead,
@@ -98,6 +102,38 @@ beforeEach(() => {
   state.permitted.mockReturnValue(true);
   state.lead.mockResolvedValue({ ok: true });
   state.site.mockResolvedValue({ saved: true });
+  state.category.mockResolvedValue({ ok: true });
+});
+
+it('binds a category request to the exact lead, original version and current management grant', async () => {
+  const payload = { leadId: id, version: 7, category: 'interior' };
+  for (const permission of ['lead.view', 'lead.manage']) {
+    state.permitted.mockImplementation(
+      (_, access) => access.permission !== permission,
+    );
+    expect((await send('cmd_lead_category', payload)).status).toBe(403);
+  }
+  state.permitted.mockReturnValue(true);
+  for (const patch of [
+    { leadId: '11111111-1111-4111-8111-111111111111' },
+    { version: '7' },
+    { version: 0 },
+    { version: 2147483648 },
+    { category: 'unknown' },
+    { organizationId: 'other' },
+  ])
+    expect(
+      (await send('cmd_lead_category', { ...payload, ...patch })).status,
+    ).toBe(422);
+  expect(state.category).not.toHaveBeenCalled();
+  expect((await send('cmd_lead_category', payload)).status).toBe(200);
+  expect(state.category).toHaveBeenCalledExactlyOnceWith(payload);
+  for (const ok of [false, undefined, 'true']) {
+    state.category.mockResolvedValueOnce({ ok });
+    const response = await send('cmd_lead_category', payload);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ saved: false });
+  }
 });
 it.each([
   'cmd_create_lead',

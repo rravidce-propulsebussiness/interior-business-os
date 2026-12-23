@@ -29,6 +29,7 @@ export type LeadDetailQuote = {
   projectId: string | null;
 };
 export type LeadDetailProps = {
+  phoneCategoryState?: 'pending' | 'review';
   lead: Database['public']['Tables']['leads']['Row'];
   permissions: LeadDetailPermissions;
   state: Pick<
