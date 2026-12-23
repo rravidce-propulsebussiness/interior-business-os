@@ -19,6 +19,11 @@ const unavailable = async () => ({
   message: 'Open the connected workspace for this action.',
 });
 export {
+  unavailable as recordEmployeeAttendance,
+  unavailable as recordEmployeeSalary,
+  unavailable as reviewEmployeeProof,
+  unavailable as saveEmployeeProfile,
+  unavailable as saveEmployeeProof,
   unavailable as saveGstDocument,
   unavailable as duplicateConstructionPackage,
   unavailable as deleteConstructionPackage,

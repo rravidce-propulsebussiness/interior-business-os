@@ -1,3 +1,4 @@
+import { EmployeeWorkspace } from '@dash/employees/employee-workspace';
 import { ReceiptDrafts } from '@dash/finance/receipt-drafts';
 import { ExecutionView } from '@dash/operations/execution-view';
 import { OperationCommandView } from '@dash/operations/command-view';
@@ -329,6 +330,8 @@ function Screen({
       ) : (
         <RegisterView {...p} />
       );
+    case 'employees':
+      return <EmployeeWorkspace {...p} savedView canRecordSalary={false} />;
     case 'orders':
       return <OrdersView orders={p.orders} />;
     case 'rates':

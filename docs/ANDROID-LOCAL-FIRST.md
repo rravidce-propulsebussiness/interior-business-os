@@ -620,3 +620,12 @@ The destination must still pass its own route and access checks. A local Node
 exercise found 13 declared relationships and rejected malformed IDs. The
 packaged test follows a movement to its lot and returns through history.
 These read links do not authorize any stock or cost changes.
+
+## Employee directory and payroll overview
+
+The saved Employees route shares EmployeeWorkspace and the India payroll
+month calculation with the website. Team management access is required.
+Salary amounts require payment viewing access. The snapshot covers staff,
+attendance for the sync month and proof status without document downloads.
+Profile changes, attendance entry, verification and salary recording stay
+online. A packaged synthetic check covers search and restricted salary UI.

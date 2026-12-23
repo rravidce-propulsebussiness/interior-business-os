@@ -202,6 +202,36 @@ const fixtures = {
       },
     },
   ],
+  employees: [
+    '/employees',
+    {
+      employees: [
+        {
+          id: 'staff',
+          code: 'E001',
+          name: 'Example Supervisor',
+          department: 'Site Team',
+          role: 'Supervisor',
+          phone: '',
+          email: '',
+          address: '',
+          city: 'Hyderabad',
+          workLocation: 'Site',
+          dateOfBirth: null,
+          joiningDate: null,
+          emergencyName: '',
+          emergencyPhone: '',
+          salaryType: 'monthly',
+          salary: null,
+          status: 'active',
+          documents: [],
+        },
+      ],
+      attendance: [],
+      payrollMonth: '2026-12',
+      canViewSalary: false,
+    },
+  ],
   orders: ['/marketplace/orders', { orders: [] }],
   rates: ['/pricing/construction', { rates: [] }],
   ratecard: [
@@ -1188,6 +1218,14 @@ try {
         await page.getByText('Synthetic work', { exact: true }).waitFor();
         await page.getByText('＋ Add Work Update').click();
         await page.locator('.pv2-form:visible').first().waitFor();
+      }
+      if (name === 'employees') {
+        const search = page.getByLabel('Search employees');
+        await search.fill('Supervisor');
+        await page.getByText('Example Supervisor').first().waitFor();
+        await page.getByText('Restricted', { exact: true }).first().waitFor();
+        const add = page.getByRole('button', { name: /Add Employee/ });
+        assert.equal(await add.first().isDisabled(), true);
       }
       if (name === 'marketplace') {
         assert.equal(

@@ -66,6 +66,7 @@ const routes = {
   handover_records: '/dashboard/operations/handover_records',
   ratecard: '/dashboard/execution/boq/pricing',
   rates: '/dashboard/pricing/construction',
+  employees: '/dashboard/employees',
   orders: '/dashboard/marketplace/orders',
   packages: '/dashboard/quotations/packages',
   marketplace: '/dashboard/marketplace',
@@ -440,6 +441,52 @@ async function load(
         const result = await loadRegister(name, userId, organizationId);
         if (!result) return deny(403);
         return await serialize(result);
+      }
+      case 'employees': {
+        if (!has('team.manage')) return deny(403);
+        const { employeeRepository } =
+          await import('../../../dashboard/employees/service');
+        const { indiaMonth } =
+          await import('../../../dashboard/employees/india-month');
+        const payrollMonth = indiaMonth();
+        const repo = employeeRepository(client);
+        const [staff, attendance] = await Promise.all([
+          repo.list(organizationId),
+          repo.attendance(organizationId, payrollMonth),
+        ]);
+        const canViewSalary = has('payment.view');
+        const employees = staff.map((person) => ({
+          id: person.id,
+          code: person.code,
+          name: person.name,
+          role: person.role,
+          department: person.department,
+          phone: person.phone,
+          email: person.email,
+          address: person.address,
+          city: person.city,
+          workLocation: person.workLocation,
+          dateOfBirth: person.dateOfBirth,
+          joiningDate: person.joiningDate,
+          emergencyName: person.emergencyName,
+          emergencyPhone: person.emergencyPhone,
+          status: person.status,
+          salaryType: person.salaryType,
+          salary: canViewSalary ? person.salary : null,
+          documents: person.documents.map((doc) => ({
+            id: doc.id,
+            kind: doc.kind,
+            verification: doc.verification,
+            uploadedAt: doc.uploadedAt,
+            fileName: 'Protected document',
+          })),
+        }));
+        return await serialize({
+          employees,
+          attendance,
+          payrollMonth,
+          canViewSalary,
+        });
       }
       case 'orders': {
         const { loadOrders } =

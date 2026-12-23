@@ -14,6 +14,7 @@ internal object ModuleRuntime {
         "/dashboard/operations" to "operations",
         "/dashboard/execution/boq/pricing" to "ratecard",
         "/dashboard/pricing/construction" to "rates",
+        "/dashboard/employees" to "employees",
         "/dashboard/marketplace/orders" to "orders",
         "/dashboard/marketplace" to "marketplace",
         "/dashboard/quotations/packages" to "packages",

@@ -119,12 +119,14 @@ export function EmployeeWorkspace({
   payrollMonth,
   canViewSalary,
   canRecordSalary,
+  savedView = false,
 }: {
   employees: EmployeeRecord[];
   attendance: EmployeeAttendance[];
   payrollMonth: string;
   canViewSalary: boolean;
   canRecordSalary: boolean;
+  savedView?: boolean;
 }) {
   const router = useRouter();
   const detailRef = useRef<HTMLElement>(null);
@@ -388,16 +390,26 @@ export function EmployeeWorkspace({
           </span>
           <div>
             <h1>Employees</h1>
-            <p>Manage staff, site teams, payroll and identity records.</p>
+            <p>
+              {savedView
+                ? 'Saved staff and attendance. Changes and proof review require the connected workspace.'
+                : 'Manage staff, site teams, payroll and identity records.'}
+            </p>
           </div>
         </div>
         <div className="emp-heading-actions">
-          <button className="emp-outline" type="button" onClick={exportCsv}>
+          <button
+            className="emp-outline"
+            type="button"
+            disabled={savedView}
+            onClick={exportCsv}
+          >
             <OwnerIcon name="reports" size={16} /> Export
           </button>
           <button
             className="emp-primary"
             type="button"
+            disabled={savedView}
             onClick={() => {
               setEditor(blank());
               flash('');
@@ -661,6 +673,7 @@ export function EmployeeWorkspace({
                             choose(x.id);
                             setEditor(fromPerson(x));
                           }}
+                          disabled={savedView}
                           aria-label={'Edit ' + x.name}
                         >
                           ⋯
@@ -724,7 +737,7 @@ export function EmployeeWorkspace({
                     ? 'Clear filters to see other employees.'
                     : 'Add your first team member and keep their details together.'}
                 </p>
-                {!employees.length && (
+                {!savedView && !employees.length && (
                   <button
                     className="emp-primary"
                     onClick={() => setEditor(blank())}
@@ -822,7 +835,10 @@ export function EmployeeWorkspace({
                     <section className="emp-detail-section">
                       <header>
                         <h3>Personal Information</h3>
-                        <button onClick={() => setEditor(fromPerson(person))}>
+                        <button
+                          disabled={savedView}
+                          onClick={() => setEditor(fromPerson(person))}
+                        >
                           ✎ Edit
                         </button>
                       </header>
@@ -858,7 +874,10 @@ export function EmployeeWorkspace({
                     <section className="emp-detail-section">
                       <header>
                         <h3>Employment Details</h3>
-                        <button onClick={() => setEditor(fromPerson(person))}>
+                        <button
+                          disabled={savedView}
+                          onClick={() => setEditor(fromPerson(person))}
+                        >
                           ✎ Edit
                         </button>
                       </header>
@@ -934,23 +953,25 @@ export function EmployeeWorkspace({
                             {d.verification}
                           </span>
                         </div>
-                        <a
-                          href={
-                            '/dashboard/employees/documents/' +
-                            encodeURIComponent(d.id)
-                          }
-                        >
-                          Download
-                        </a>
+                        {!savedView && (
+                          <a
+                            href={
+                              '/dashboard/employees/documents/' +
+                              encodeURIComponent(d.id)
+                            }
+                          >
+                            Download
+                          </a>
+                        )}
                         <div className="emp-document-review">
                           <button
-                            disabled={pending}
+                            disabled={pending || savedView}
                             onClick={() => review(d.id, 'verified')}
                           >
                             ✓ Verify
                           </button>
                           <button
-                            disabled={pending}
+                            disabled={pending || savedView}
                             onClick={() => review(d.id, 'rejected')}
                           >
                             Reject
@@ -958,7 +979,12 @@ export function EmployeeWorkspace({
                         </div>
                       </article>
                     ))}
-                    <form onSubmit={uploadProof} className="emp-proof-upload">
+                    <form
+                      hidden={savedView}
+                      inert={savedView}
+                      onSubmit={uploadProof}
+                      className="emp-proof-upload"
+                    >
                       <input
                         type="hidden"
                         name="employeeId"
@@ -1026,7 +1052,7 @@ export function EmployeeWorkspace({
                           Number(person.salary) > 0 && (
                             <button
                               className="emp-primary emp-full"
-                              disabled={pending}
+                              disabled={pending || savedView}
                               onClick={makeSalary}
                             >
                               Record this month&apos;s salary
@@ -1053,6 +1079,7 @@ export function EmployeeWorkspace({
                       <h3>Attendance</h3>
                       <input
                         aria-label="Attendance month"
+                        disabled={savedView}
                         type="month"
                         value={payrollMonth}
                         onChange={(e) =>
@@ -1068,6 +1095,8 @@ export function EmployeeWorkspace({
                       day.
                     </p>
                     <form
+                      hidden={savedView}
+                      inert={savedView}
                       onSubmit={markAttendance}
                       className="emp-attendance-form"
                     >
@@ -1148,6 +1177,7 @@ export function EmployeeWorkspace({
                 <button
                   type="button"
                   className="emp-primary"
+                  disabled={savedView}
                   onClick={() => setEditor(fromPerson(person))}
                 >
                   ✎ Edit Employee
