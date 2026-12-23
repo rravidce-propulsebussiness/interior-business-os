@@ -257,7 +257,11 @@ export async function POST(request: Request) {
   }
   if (kind === 'project') return reply(await openOrCreateWonLeadProject(input));
   if (kind === 'workflow') {
-    if (typeof input.industry !== 'string' || !Array.isArray(input.rows))
+    if (
+      input.localPreparation === true ||
+      typeof input.industry !== 'string' ||
+      !Array.isArray(input.rows)
+    )
       return reply({ ok: false }, 422);
     const data = new FormData();
     data.set('industryKey', input.industry);

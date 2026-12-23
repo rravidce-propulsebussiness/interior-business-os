@@ -94,6 +94,9 @@ internal object RecordStore {
         header.put("module",data.optJSONObject("options")?.opt("module"))
         if(header.optString("module")=="finance")
             header.put("billingIndex",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("billingIndex"))
+        if(header.optString("module")=="settings")
+            header.put("workflowEdit",data.optJSONObject("options")?.optJSONObject("props")
+                ?.optJSONObject("workflowSettings")?.opt("canEdit")==true)
         if(ProjectWorkspaces.id(header.optString("module"))!=null) {
             header.put("projectAccess",data.optJSONObject("options")?.optJSONObject("props")?.optJSONObject("access"))
             for(field in listOf("dailyReportTarget","dailyReportPolicy","dailyReportProjectTitle"))header.put(field,data.optJSONObject("options")?.optJSONObject("props")?.opt(field)?:JSONObject.NULL)

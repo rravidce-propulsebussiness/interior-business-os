@@ -33,6 +33,7 @@ import { loadBoq } from '../../../dashboard/execution/boq/workspace-data';
 import { interiorWorkspaceData } from '../../../dashboard/execution/cutlist/data';
 import { sourceSchema } from '../../../dashboard/settings/source-profile';
 import { settingsSections } from '../../../dashboard/settings/sections';
+import { workflowSettingsSnapshot } from '../../../dashboard/settings/workflow-snapshot';
 import { loadFinanceOverview } from '../../../dashboard/finance/workspace-data';
 import { loadReportOverview } from '../../../dashboard/reports/workspace-data';
 
@@ -954,8 +955,16 @@ async function load(
           repository.propulseCompanyProfile(organizationId),
         ]);
         if (!org || org.id !== organizationId) return deny(403);
+        const workflows = await client.rpc(
+          'organization_industry_workflows_read' as never,
+          { p_org: organizationId } as never,
+        );
+        const workflowSettings = workflows.error
+          ? null
+          : workflowSettingsSnapshot(workflows.data, has('organization.manage'));
         return await serialize({
           sections,
+          ...(workflowSettings ? { workflowSettings } : {}),
           preferences: {
             currency: org.default_currency,
             timeZone: org.default_timezone,

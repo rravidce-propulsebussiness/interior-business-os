@@ -989,6 +989,12 @@ function WorkReview({ row }: { row: PhoneRow }) {
         Review {row.created ? new Date(row.created).toLocaleString() : ''}
       </summary>
       <Fields values={row.input} />
+      {row.kind === 'workflow' && row.input.localPreparation === true && (
+        <p>
+          Saved on phone only. Reopen Project Workflow to review these changes.
+          Publishing requires a verified company workflow revision.
+        </p>
+      )}
       {receipt && typeof row.input.contract_id === 'string' && (
         <a
           href={
@@ -1022,6 +1028,7 @@ function WorkReview({ row }: { row: PhoneRow }) {
         <img alt="Saved evidence" src={image} style={{ maxWidth: '100%' }} />
       )}
       {row.state === 'draft' &&
+        row.input.localPreparation !== true &&
         !receipt &&
         row.input.section !== 'attendance' &&
         !isProjectSchedule(row) &&

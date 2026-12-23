@@ -1542,6 +1542,26 @@ describe('encrypted Android editor queue', () => {
       { state: 'draft', input: { notes: 'Updated' } },
     ]);
   });
+  it('retains local workflow preparation without publishing', async () => {
+    const d = device();
+    const row: PhoneRow = {
+      key: 'workflow',
+      kind: 'workflow',
+      state: 'draft',
+      label: 'Payment stages',
+      input: { industry: 'construction', rows: [], localPreparation: true },
+    };
+    await saveWork(row);
+    d.online();
+    await expect(submitDraft(row.key)).rejects.toThrow('review only');
+    await syncEditors();
+    expect(await phoneRows()).toMatchObject([{ state: 'draft' }]);
+    d.seed([{ ...row, state: 'pending' }]);
+    await syncEditors();
+    expect(d.post).not.toHaveBeenCalled();
+    expect(await phoneRows()).toMatchObject([{ state: 'pending' }]);
+  });
+
   it('submits reviewed bundled drafts only with native connectivity', async () => {
     const d = device();
     const form = new FormData();

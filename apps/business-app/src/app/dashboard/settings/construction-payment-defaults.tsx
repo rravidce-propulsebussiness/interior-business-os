@@ -335,8 +335,10 @@ export function ConstructionPaymentDefaults({
   canEdit,
   initial,
   industries,
+  bundledPreparation = false,
 }: {
   canEdit: boolean;
+  bundledPreparation?: boolean;
   initial: Record<string, CompanyConstructionStage[]>;
   industries: { key: string; name: string }[];
 }) {
@@ -376,25 +378,34 @@ export function ConstructionPaymentDefaults({
         );
       },
       persist: async (industry, rows) => {
+        if (!canEdit) throw Error('Current workflow editing access is needed.');
+        if (bundledPreparation && !hasPhone())
+          throw Error('Phone storage is unavailable.');
         const form = new FormData();
         form.set('industryKey', industry);
         form.set('rows', JSON.stringify(rows));
-        if (hasPhone() && phoneOffline()) {
+        if (bundledPreparation || (hasPhone() && phoneOffline())) {
           await access((list) => {
             const item = list.find(
               (r) =>
                 r.kind === 'workflow' &&
                 r.input.industry === industry &&
-                r.state === 'draft',
+                r.state === 'draft' &&
+                (r.input.localPreparation === true) === bundledPreparation,
             );
-            if (item) item.input = { industry, rows };
+            const input = {
+              industry,
+              rows,
+              ...(bundledPreparation ? { localPreparation: true } : {}),
+            };
+            if (item) item.input = input;
             else
               list.push({
                 key: crypto.randomUUID(),
                 label: 'Payment stages · ' + industry,
                 kind: 'workflow',
                 state: 'draft',
-                input: { industry, rows },
+                input,
               });
           });
           return { ok: true, rows, message: 'Saved on phone' };
@@ -421,7 +432,7 @@ export function ConstructionPaymentDefaults({
   useEffect(() => {
     autosave.activate();
     let active = true;
-    if (hasPhone() && phoneOffline())
+    if (canEdit && hasPhone() && (bundledPreparation || phoneOffline()))
       void phoneRows()
         .then((list) => {
           if (!active) return;
@@ -429,11 +440,19 @@ export function ConstructionPaymentDefaults({
             if (
               r.kind === 'workflow' &&
               r.state === 'draft' &&
-              typeof r.input.industry === 'string'
+              typeof r.input.industry === 'string' &&
+              (r.input.localPreparation === true) === bundledPreparation
             ) {
               const stages = companyConstructionStages.safeParse(r.input.rows);
-              if (stages.success)
-                autosave.restore(r.input.industry, stages.data);
+              if (stages.success) {
+                const key = r.input.industry;
+                autosave.restore(key, stages.data);
+                setKnownIndustries((current) =>
+                  current.some((item) => item.key === key)
+                    ? current
+                    : [...current, { key, name: key }],
+                );
+              }
             }
         })
         .catch(() => {});
@@ -448,7 +467,7 @@ export function ConstructionPaymentDefaults({
       active = false;
       autosave.dispose();
     };
-  }, [autosave]);
+  }, [autosave, bundledPreparation, canEdit]);
 
   const stages = workflows[industryKey] ?? defaultStages(industryKey);
   const industryName =

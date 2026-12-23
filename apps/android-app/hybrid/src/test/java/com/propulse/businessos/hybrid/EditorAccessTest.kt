@@ -32,6 +32,25 @@ class EditorAccessTest {
     private fun row(key:String,kind:String,input:JSONObject=JSONObject())=JSONObject()
         .put("key",key).put("kind",kind).put("state","pending").put("input",input)
 
+    @Test fun workflowPreparationRequiresEditGrantAndCannotEnterDelivery() {
+        val data=grant("settings")
+        val draft=row("workflow","workflow",JSONObject().put("industry","construction")
+            .put("rows",JSONArray()).put("localPreparation",true)).put("state","draft")
+        val grants=mapOf("settings" to data)
+        fun access(now:Long=start)=policy(now,grants)
+        assertFalse(access().allows(draft))
+        data.put("workflowEdit",true)
+        assertTrue(access().allows(draft))
+        assertFalse(access(start+OfflineGrant.DAY).allows(draft))
+        assertFalse(policy(grants=grants,bundled=false).allows(draft))
+        draft.put("state","pending")
+        assertFalse(access().allows(draft))
+        assertFalse(DocumentSync.ready(draft))
+        draft.put("state","draft");data.put("workflowEdit",false)
+        val retained=EditorAccess.merge(JSONArray().put(draft),JSONArray(),access()::allows)
+        assertEquals(draft.toString(),retained.getJSONObject(0).toString())
+    }
+
     @Test fun attendanceDraftRequiresEmployeeMembershipAndCurrentAccess() {
         val draft=row("local","record",JSONObject().put("section","attendance").put("employeeId",lead))
             .put("state","draft")

@@ -86,6 +86,7 @@ import {
   SettingsDetail,
 } from '@dash/settings/settings-detail';
 import { SettingsHome } from '@dash/settings/settings-home';
+import { ConstructionPaymentDefaults } from '@dash/settings/construction-payment-defaults';
 import { SalaryView } from '@dash/finance/salary-view';
 import { ReceiptView } from '@dash/finance/receipt-view';
 import { filterFinanceRegister } from '@dash/finance/register';
@@ -562,13 +563,23 @@ function Screen({
       if (tab) {
         const allowed = p.sections.some((section) =>
           section.cards.some(
-            (card) => card.href === '/dashboard/settings?tab=' + tab,
+            (card) =>
+              card.href?.split('#')[0] === '/dashboard/settings?tab=' + tab,
           ),
         );
         return (
           <main id="main-content" className="us-shell">
             <SettingsHeading tab={tab} />
-            {allowed && (tab !== 'preferences' || p.preferences) ? (
+            {allowed && tab === 'payments' && p.workflowSettings ? (
+              <div className="wf-shell" id="company-payment-stages">
+                <ConstructionPaymentDefaults
+                  {...p.workflowSettings}
+                  bundledPreparation
+                />
+              </div>
+            ) : allowed &&
+              tab !== 'payments' &&
+              (tab !== 'preferences' || p.preferences) ? (
               <SettingsDetail tab={tab} preferences={p.preferences} />
             ) : (
               <p role="status">

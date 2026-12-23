@@ -12,6 +12,7 @@ const mock = vi.hoisted(() => ({
   requirePermission: vi.fn(),
   finance: vi.fn(),
   settingsOrg: vi.fn(),
+  workflows: vi.fn(),
   profile: vi.fn(),
   reference: vi.fn(),
   lead: vi.fn(),
@@ -54,6 +55,7 @@ vi.mock('@business-os/auth/server', () => ({
     },
     client: {
       auth: { getUser: mock.user },
+      rpc: mock.workflows,
       from: (table: string) =>
         table === 'organization_industries'
           ? {
@@ -152,6 +154,7 @@ beforeEach(() => {
   mock.user
     .mockReset()
     .mockResolvedValue({ data: { user: { id: 'user' } }, error: null });
+  mock.workflows.mockReset().mockResolvedValue({ data: {}, error: null });
   mock.company
     .mockReset()
     .mockResolvedValue({ data: { name: 'Company' }, error: null });
@@ -214,6 +217,29 @@ describe('APK module data', () => {
     });
     expect(JSON.stringify(body)).not.toContain('private');
     expect(mock.profile).toHaveBeenCalledWith('org');
+    expect(mock.workflows).toHaveBeenCalledWith(
+      'organization_industry_workflows_read',
+      { p_org: 'org' },
+    );
+    expect(body.options.props.workflowSettings).toMatchObject({
+      canEdit: true,
+      initial: {},
+      industries: [
+        { key: 'construction', name: 'Construction' },
+        { key: 'interior', name: 'Interior' },
+      ],
+    });
+    mock.permission.mockImplementation(
+      (_context, request) => request.permission === 'organization.view',
+    );
+    const viewer = await (await load()).json();
+    expect(viewer.options.props.workflowSettings.canEdit).toBe(false);
+    mock.workflows.mockResolvedValueOnce({
+      data: { construction: 'invalid template' },
+      error: null,
+    });
+    const invalid = await (await load()).json();
+    expect(invalid.options.props.workflowSettings).toBeUndefined();
     mock.settingsOrg.mockResolvedValueOnce({ id: 'other' });
     expect((await load()).status).toBe(403);
   });

@@ -2831,6 +2831,7 @@ export async function syncEditors() {
         (row) =>
           row.state === 'pending' &&
           !row.reviewedProcurement &&
+          row.input.localPreparation !== true &&
           !isProjectStageLifecycle(row) &&
           !isProjectMarketplaceRequest(row) &&
           !isProjectStageQc(row) &&
@@ -3201,6 +3202,8 @@ export async function submitDraft(key: string) {
     if (bundled && store.syncConnected !== true)
       throw Error('Turn on Sync and connect to submit.');
     const retained = rows.find((row) => row.key === key);
+    if (retained?.input.localPreparation === true)
+      throw Error('This workflow is saved on the phone for review only.');
     if (retained && isProjectDailyReport(retained))
       throw Error(
         'Review the retained daily report and its original receipt in the project.',

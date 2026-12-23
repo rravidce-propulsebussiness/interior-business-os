@@ -184,7 +184,10 @@ internal object EditorAccess {
                     "purchase_bill" -> permitted("expenses","/dashboard/finance")
                     else -> false
                 }
-                "workflow" -> permitted("settings","/dashboard/settings")
+                "workflow" -> if(bundled || input.opt("localPreparation")==true) {
+                    bundled && row.optString("state")=="draft" && grant("settings") &&
+                        module("settings").opt("workflowEdit")==true
+                } else hosted("/dashboard/settings")
                 "media" -> line(input.optString("connectionId"))
                 "record" -> when(input.optString("section")) {
                     "lead" -> permitted("leads","/dashboard/crm/leads")
