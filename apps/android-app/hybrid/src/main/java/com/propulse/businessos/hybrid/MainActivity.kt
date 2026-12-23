@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     @Volatile private var studioLease: String? = null
     @Volatile private var studioLead:LeadQuotation.Source?=null
     private var editorDocumentEpoch=0L
+    private val moduleReplies=ModuleReplyGate()
     private lateinit var web: WebView
     private lateinit var progress: ProgressBar
     private lateinit var errorPanel: LinearLayout
@@ -286,6 +287,7 @@ class MainActivity : ComponentActivity() {
                     if(raw.length>8192)return@addWebMessageListener
                     val query=if(raw.startsWith("{"))runCatching { JSONObject(raw) }.getOrNull() else null
                     val target=Uri.parse(query?.optString("url") ?: raw)
+                    val ticket=if(query?.optBoolean("remember")==true)null else moduleReplies.begin(editorDocumentEpoch)
                     val app=applicationContext
                     LocalWork.io.execute {
                         if(query!=null && query.optBoolean("remember")){
@@ -297,7 +299,9 @@ class MainActivity : ComponentActivity() {
                         }.getOrNull()
                         val answer=JSONObject().put("url",target.toString()).put("options",result).toString()
                         runOnUiThread {
-                            if (!isDestroyed && lease==moduleLease && lease==QuotationRuntime.key(app) && web.url==current.toString())
+                            if (!isDestroyed && !isFinishing && ticket!=null &&
+                                moduleReplies.current(ticket,editorDocumentEpoch) &&
+                                lease==moduleLease && lease==QuotationRuntime.key(app) && web.url==current.toString())
                                 runCatching { reply.postMessage(answer) }
                         }
                     }
@@ -1203,6 +1207,8 @@ class MainActivity : ComponentActivity() {
         if(!trusted(page) || !dashboard(page))return
         val studio=studioLease!=null
         val name=if(studio)QuotationRuntime.PATH else ModuleRuntime.module(page,true) ?: return
+        val ticket=moduleReplies.snapshot(editorDocumentEpoch)
+        val visibleEpoch=visibilityEpoch
         val app=applicationContext
         LocalWork.io.execute {
             var resumedVersion:String?=null
@@ -1246,7 +1252,9 @@ class MainActivity : ComponentActivity() {
                 valid
             }.getOrDefault(false)
             runOnUiThread {
-                if(!isDestroyed && foreground && web.url==address && (moduleLease ?: studioLease)==lease) {
+                if(!isDestroyed && !isFinishing && foreground && visibleEpoch==visibilityEpoch &&
+                    moduleReplies.current(ticket,editorDocumentEpoch) &&
+                    web.url==address && (moduleLease ?: studioLease)==lease && lease==QuotationRuntime.key(app)) {
                     if(!allowed) grantListener(name)
                     else if(!studio && resumedVersion!=null) {
                         // Permission updates may have arrived while onStop had
