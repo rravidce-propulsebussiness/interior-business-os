@@ -489,3 +489,9 @@ The bundled application renders the shared Documents, Team and Preferences secti
 The Leads change passed the packaged synthetic browser job 158308837998. Local tests for mobile modules, scheduled activities and GST history passed 34 cases before the Settings expansion. These runs do not establish physical device performance.
 
 API 34 emulator job [158308837520](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51250618335/job/158308837520) on 09c9b93 measured 174, 189 and 200 ms for the first 40 encrypted rows from 1,000 synthetic messages. It verified 196,673 attachment bytes and the draft revision on codes 38 and 39. That run predates the six-install extension. It measures storage reads on an emulator, not opening or rendering a conversation on a handset.
+
+## Reopening saved quotation PDFs
+
+The PDF authorization check uses the encrypted quotation revision inventory. The root quotation ID cannot substitute for an authorized draft or issued revision. Removal or expiry in a complete directory takes precedence over stale shared pages. Older page-shaped directories remain readable. The shared PDF helper's timestamp-only query resolves to the same saved quotation. Agreement, arbitrary query and token URLs remain excluded. This supports reopening previously cached PDFs within the existing size limit. New PDF rendering and annexure assembly still require the server.
+
+The extracted Settings view passed the packaged browser job [158312888829](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51251839489/job/158312888829) after separating the decorative arrow from the link label. Both source checks now include the shared view, with all nine focused Settings cases passing locally.

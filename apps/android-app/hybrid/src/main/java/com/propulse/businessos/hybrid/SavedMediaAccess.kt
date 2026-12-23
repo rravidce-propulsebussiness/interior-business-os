@@ -18,14 +18,15 @@ internal object SavedMediaAccess {
     fun allowed(uri:Uri,owner:String,now:Long,load:(String)->JSONObject):Boolean {
         if(owner.length!=73 || !OfflineRoutes.cacheMedia(uri.encodedPath.orEmpty(),uri.encodedQuery))return false
         val cached=mutableMapOf<String,JSONObject?>()
+        fun valid(data:JSONObject,name:String):Boolean {
+            val lease=data.optLong("leaseMs",OfflineGrant.DAY)
+            return data.optString("mobileScope")==owner && version.matches(data.optString("version")) &&
+                lease<=OfflineGrant.duration(name,Long.MAX_VALUE) && OfflineGrant.valid(data.optLong("verified"),lease,now)
+        }
         fun props(name:String):JSONObject?=cached.getOrPut(name) {
             val data=load(name)
-            val lease=data.optLong("leaseMs",OfflineGrant.DAY)
             val options=data.optJSONObject("options")
-            if(data.optString("mobileScope")!=owner || !version.matches(data.optString("version")) ||
-                lease>OfflineGrant.duration(name,Long.MAX_VALUE) ||
-                !OfflineGrant.valid(data.optLong("verified"),lease,now) || options?.optString("module")!=name)null
-            else options?.optJSONObject("props")
+            if(valid(data,name) && options?.optString("module")==name)options.optJSONObject("props") else null
         }
         fun workspaces(projectId:String):List<JSONObject> {
             if(rows(props("projects")?.optJSONArray("projects")).none { it.optString("id")==projectId })return emptyList()
@@ -46,8 +47,27 @@ internal object SavedMediaAccess {
             }
             path.size==4 && path[1]=="quotations" -> {
                 val id=path[2]
-                listOf("quotations","shared").any { module ->
-                    rows(props(module)?.optJSONObject("props")?.optJSONArray("quotes")).any { it.optString("id")==id }
+                // A complete directory supersedes every old page, even on expiry or removal.
+                val directory=load("quotations")
+                if(directory.optBoolean("directoryComplete")) {
+                    valid(directory,"quotations") && directory.optString("module")=="quotations" &&
+                        rows(directory.optJSONArray("directoryRevisionIds")).any {
+                            it.optString("id")==id && NativeCallUiPolicy.validConnection(it.optString("quotationId"))
+                        }
+                } else {
+                    val options=directory.optJSONObject("options")
+                    val legacy=options?.optJSONObject("props")
+                    if(legacy?.optBoolean("directoryComplete")==true) {
+                        valid(directory,"quotations") && options?.optString("module")=="quotations" &&
+                            legacy.optString("organizationId")==owner.substringAfter(':') &&
+                            runCatching { rows(QuotationWorkspaces.inventory(legacy.getJSONArray("records"),false))
+                                .any { it.optString("id")==id } }.getOrDefault(false)
+                    } else {
+                        fun listed(value:JSONObject?)=rows(value?.optJSONObject("props")?.optJSONArray("quotes"))
+                            .any { it.optString("id")==id }
+                        (valid(directory,"quotations") && options?.optString("module")=="quotations" &&
+                            listed(legacy)) || listed(props("shared"))
+                    }
                 }
             }
             path.size==4 && path[1]=="billing" -> {
@@ -88,8 +108,10 @@ internal object SavedMediaAccess {
             val key="$base:module:$name"
             val header=LocalWork.header(c,key)
             val lease=header.optLong("leaseMs",OfflineGrant.DAY)
-            if(header.optString("mobileScope")!=scope ||
-                !OfflineGrant.valid(header.optLong("verified"),lease,System.currentTimeMillis()))JSONObject()
+            if(name=="quotations" && header.optBoolean("directoryComplete") && header.has("directoryRevisionIds"))header
+            else if(header.optString("mobileScope")!=scope ||
+                !OfflineGrant.valid(header.optLong("verified"),lease,System.currentTimeMillis()))
+                if(name=="quotations" && header.optBoolean("directoryComplete"))header else JSONObject()
             else if(name.startsWith(ProjectWorkspaces.PREFIX) || path.getOrNull(1)=="projects" && name=="projects") {
                 val project=if(name.startsWith(ProjectWorkspaces.PREFIX))name.substringAfter(':') else path[2]
                 require(NativeCallUiPolicy.validConnection(project))

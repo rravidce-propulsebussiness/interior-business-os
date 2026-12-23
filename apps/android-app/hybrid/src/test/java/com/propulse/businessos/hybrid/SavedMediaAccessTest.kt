@@ -65,6 +65,30 @@ class SavedMediaAccessTest {
         assertTrue(allowed(path,projectDocuments(current)))
     }
 
+    @Test fun indexedRevisionsSupersedeStaleSharedPagesWithoutDecryptingTheDirectory() {
+        val path="/dashboard/quotations/$id/pdf?view=1&_pdf=1798000000000"
+        val stale=grant("shared",JSONObject().put("props",JSONObject().put("quotes",
+            JSONArray().put(JSONObject().put("id",id)).put(JSONObject().put("id",project)))))
+        fun revision(key:String,status:String)=JSONObject().put("row",JSONObject().put("id",key).put("status",status))
+            .put("revision",JSONObject().put("id",key).put("quotation_id",project))
+        val root=JSONObject().put("id",project).put("latest",revision(other,"draft"))
+            .put("hasIssued",true).put("issued",revision(id,"issued"))
+        val props=JSONObject().put("organizationId",org).put("directoryComplete",true).put("records",JSONArray().put(root))
+        val doc=grant("quotations",props,7)
+        assertTrue(allowed(path,mapOf("quotations" to doc)))
+        val (sealed,_)=RecordStore.split("editor:scope:menu:module:quotations",doc)
+        val header=RecordStore.moduleHeader(sealed,false){error("Unexpected record read")}
+        val saved=mapOf("quotations" to header,"shared" to stale)
+        assertTrue(allowed(path,mapOf("quotations" to header)))
+        assertTrue(allowed("/dashboard/quotations/$other/pdf",saved))
+        assertFalse(allowed("/dashboard/quotations/$project/pdf",saved))
+        assertFalse(allowed(path,saved+("quotations" to JSONObject(header.toString()).put("mobileScope","$other:$org"))))
+        assertFalse(allowed(path,saved+("quotations" to JSONObject(header.toString()).put("verified",issued-7*OfflineGrant.DAY))))
+        header.put("directoryRevisionIds",JSONArray())
+        assertFalse(allowed(path,saved))
+        assertFalse(allowed(path,saved+("quotations" to grant("quotations",props.put("records",JSONArray())))))
+    }
+
     @Test fun quotationPdfMembershipCannotBeReplacedByAnUnrelatedFinanceGrant() {
         val pdf="/dashboard/quotations/$id/pdf?version=3"
         val quotes=grant("quotations",JSONObject().put("props",JSONObject()
