@@ -58,6 +58,16 @@ class ModuleRuntimeTest {
         assertEquals(ids.toSet(),(batch+BillingWorkspaces.pending(all,batch.last())).toSet())
     }
 
+    @Test fun toolPickersOnlyAcceptKnownDirectoryPaths() {
+        val root="/execution/cutlist"
+        for(tool in listOf("cutlist","hardware","boards","labels")) {
+            assertEquals("cutlist",route("$root/$tool"))
+            assertNull(route("$root/$tool?project=unknown"))
+            assertNull(route("$root/$tool/extra"))
+        }
+        assertNull(route("$root/cabinets"))
+        assertNull(route("$root/recycle-bin"))
+    }
     @Test fun cutlistHandoffsRequireOneTypedSource() {
         val root="/execution/cutlist"
         val id="11111111-1111-4111-8111-111111111111"

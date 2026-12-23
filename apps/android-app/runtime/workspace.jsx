@@ -39,6 +39,7 @@ import { PendingLeads } from '@dash/crm/leads/pending-leads';
 import { Execution, Checks } from '@dash/projects/site-panels';
 import { ProjectsDirectory } from '@dash/projects/project-v2-list';
 import { BoqWorkspace } from '@dash/execution/boq-workspace';
+import { InteriorWorkspaceHome } from '@dash/execution/interior-workspace-home';
 import { InteriorBoqHome } from '@dash/execution/interior-boq-home';
 import { InteriorNewProject } from '@dash/execution/interior-new-project';
 import { InteriorProjectEditor } from '@dash/execution/interior-project-editor';
@@ -433,6 +434,16 @@ function Screen({
           </p>
         );
       }
+      if (!tool && ['cutlist', 'hardware', 'boards', 'labels'].includes(id))
+        return (
+          <div className="execution-workspace">
+            <InteriorWorkspaceHome
+              projects={p.projects}
+              canCreate={p.canCreate}
+              tool={id}
+            />
+          </div>
+        );
       const project = p.projects.find((x) => x.id === id);
       return (
         <div className="execution-workspace">

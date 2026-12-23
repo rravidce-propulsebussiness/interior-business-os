@@ -627,6 +627,8 @@ data[boardsUrl] = {
       {
         id: projectId,
         version: 1,
+        title: 'Factory sample',
+        updated_at: '2026-12-20T00:00:00Z',
         document: {
           projectName: 'Factory sample',
           selectedProjectId: '',
@@ -646,6 +648,17 @@ data[boardsUrl] = {
     ],
   },
 };
+const pickers = {
+  cutlist: 'Cutlist',
+  hardware: 'Hardware',
+  labels: 'Labels',
+  boards: 'Board Layout',
+};
+for (const key of Object.keys(pickers))
+  data[base + '/execution/cutlist/' + key] = {
+    ...data[boardsUrl],
+    props: { ...data[boardsUrl].props, canCreate: false },
+  };
 const handoffs = [
   ['/execution/cutlist?project=', customerId, 'Kitchen'],
   ['/execution/cutlist/new?source=', 'lead:' + customerId, 'Wardrobe'],
@@ -1137,16 +1150,45 @@ try {
             },
           };
         });
-        await page.evaluate((url) => {
+        for (const [key, title] of Object.entries(pickers)) {
+          const target = base + '/execution/cutlist/' + key;
+          await page.evaluate((url) => {
+            const a = document.createElement('a');
+            a.href = url;
+            document.body.append(a);
+            a.click();
+            a.remove();
+          }, target);
+          await page.waitForURL(target);
+          const hub = page.locator('.interior-hub:visible');
+          await hub
+            .getByRole('heading', { name: title, exact: true })
+            .waitFor();
+          assert.equal(
+            await hub.getByText('New Project', { exact: false }).count(),
+            0,
+          );
+          const field = hub.getByRole('searchbox');
+          await field.fill('missing');
+          assert.equal(await hub.locator('.interior-project-card').count(), 0);
+          await field.fill('FACTORY');
+          const open = hub.getByRole('link', {
+            name: 'Open ' + title,
+            exact: true,
+          });
+          assert.equal(
+            await open.getAttribute('href'),
+            '/dashboard/execution/cutlist/' + projectId + '/' + key,
+          );
+        }
+        await page.evaluate(() => {
           window.print = () => {
             window.boardPrintRequested = true;
           };
-          const a = document.createElement('a');
-          a.href = url;
-          document.body.append(a);
-          a.click();
-          a.remove();
-        }, boardsUrl);
+        });
+        await page
+          .getByRole('link', { name: 'Open Board Layout', exact: true })
+          .click();
         await page.waitForURL(boardsUrl);
         await page.getByRole('button', { name: 'Print board layout' }).click();
         await page.waitForFunction(() => window.boardPrintRequested);
@@ -1204,6 +1246,17 @@ try {
           ),
           false,
         );
+        for (const key of Object.keys(pickers).reverse()) {
+          await page.goBack();
+          await page.waitForURL(base + '/execution/cutlist/' + key);
+          assert.equal(
+            await page
+              .locator('.interior-hub:visible')
+              .getByRole('searchbox')
+              .inputValue(),
+            'FACTORY',
+          );
+        }
         await page.goBack();
         await page.waitForURL(base + path);
         for (const [prefix, id, projectName] of handoffs) {

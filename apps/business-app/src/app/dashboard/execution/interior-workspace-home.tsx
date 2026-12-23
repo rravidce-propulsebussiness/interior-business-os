@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type { InteriorSavedProject } from './interior-project';
 import { BOARD_SIZES, optimizeBoardLayout } from './board-optimizer';
 import { DEFAULT_CUTLIST_OPTIONS } from './interior-cutlist';
@@ -76,32 +76,35 @@ export function InteriorWorkspaceHome({
       .toLowerCase()
       .includes(search.toLowerCase()),
   );
-  const metrics = (p: InteriorSavedProject) => {
-    const panels = p.document.panels || [];
-    const options = p.document.buildOptions || DEFAULT_CUTLIST_OPTIONS;
-    const board =
-      BOARD_SIZES.find((b) => b.key === p.document.boardKey) || BOARD_SIZES[0]!;
-    return {
-      panels: panels.reduce((sum, panel) => sum + panel.quantity, 0),
-      boards: optimizeBoardLayout(
-        panels,
-        board,
-        options.trimAllowance,
-        options.sawKerf,
-        p.document.allowRotation ?? true,
-      ).length,
-    };
-  };
-  const totals = projects.reduce(
-    (total, p) => {
-      const next = metrics(p);
+  // Board optimization is independent of the search input.
+  const { statsByProject, totals } = useMemo(() => {
+    const metrics = (p: InteriorSavedProject) => {
+      const panels = p.document.panels || [];
+      const options = p.document.buildOptions || DEFAULT_CUTLIST_OPTIONS;
+      const board =
+        BOARD_SIZES.find((b) => b.key === p.document.boardKey) ||
+        BOARD_SIZES[0]!;
       return {
-        panels: total.panels + next.panels,
-        boards: total.boards + next.boards,
+        panels: panels.reduce((sum, panel) => sum + panel.quantity, 0),
+        boards: optimizeBoardLayout(
+          panels,
+          board,
+          options.trimAllowance,
+          options.sawKerf,
+          p.document.allowRotation ?? true,
+        ).length,
       };
-    },
-    { panels: 0, boards: 0 },
-  );
+    };
+    const statsByProject = new Map(
+      projects.map((project) => [project, metrics(project)] as const),
+    );
+    const totals = { panels: 0, boards: 0 };
+    for (const stats of statsByProject.values()) {
+      totals.panels += stats.panels;
+      totals.boards += stats.boards;
+    }
+    return { statsByProject, totals };
+  }, [projects]);
   const title = INTERIOR_TOOLS.find(([key]) => key === tool)?.[1];
   return (
     <main className="erp-page interior-hub">
@@ -161,7 +164,7 @@ export function InteriorWorkspaceHome({
       </div>
       <section className="interior-project-grid" aria-label="Cutlist projects">
         {filtered.map((project) => {
-          const stats = metrics(project);
+          const stats = statsByProject.get(project)!;
           return (
             <article className="interior-project-card" key={project.id}>
               <div className="interior-project-card-top">

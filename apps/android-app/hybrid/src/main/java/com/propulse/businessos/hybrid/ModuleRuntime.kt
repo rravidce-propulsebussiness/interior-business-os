@@ -23,7 +23,7 @@ internal object ModuleRuntime {
         "/dashboard/reports" to "reports", "/dashboard/settings" to "settings",
         "/dashboard/whatsapp" to "whatsapp"
     )
-    private val tools = Regex("/dashboard/execution/cutlist(/(settings|new|[a-fA-F0-9-]{36}/(cabinets|cutlist|hardware|boards|labels)))?")
+    private val tools = Regex("/dashboard/execution/cutlist(/(settings|new|cutlist|hardware|boards|labels|[a-fA-F0-9-]{36}/(cabinets|cutlist|hardware|boards|labels)))?")
     private val hash = Regex("[a-f0-9]{64}")
     fun enabled(c:Context) = c.resources.getBoolean(R.bool.business_os_local_first)
     fun module(uri:Uri,indexed:Boolean=false):String? {
