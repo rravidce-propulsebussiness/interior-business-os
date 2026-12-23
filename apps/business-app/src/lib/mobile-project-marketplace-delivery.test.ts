@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mock = vi.hoisted(() => ({
   services: vi.fn(),
   authenticate: vi.fn(),
@@ -6,6 +6,7 @@ const mock = vi.hoisted(() => ({
   context: vi.fn(),
   rpc: vi.fn(),
   revalidate: vi.fn(),
+  verifyQcEvidence: vi.fn(),
 }));
 vi.mock('next/cache', () => ({ revalidatePath: mock.revalidate }));
 vi.mock('@business-os/auth/server', () => ({
@@ -14,6 +15,10 @@ vi.mock('@business-os/auth/server', () => ({
 }));
 vi.mock('../app/dashboard/projects/[id]/site/actions', () => ({
   uploadProjectSiteMedia: vi.fn(),
+}));
+// Supplier requests must not access inspection-photo verification or its service client.
+vi.mock('../app/dashboard/projects/[id]/site/qc-evidence', () => ({
+  verifyProjectStageQcEvidence: mock.verifyQcEvidence,
 }));
 import { deliverProjectMarketplace } from '../app/api/mobile/editor/project-marketplace';
 import {
@@ -47,6 +52,10 @@ beforeEach(() => {
     error: null,
   });
 });
+afterEach(() => {
+  expect(mock.verifyQcEvidence).not.toHaveBeenCalled();
+});
+
 describe('durable supplier request delivery and read-only recovery', () => {
   it('sends the exact original snapshots and submission to the single fixed writer', async () => {
     const result = await deliverProjectMarketplace(
