@@ -56,6 +56,10 @@ const envelope = z.object({
     'operation-snag-receipt',
     'project-schedule',
     'project-schedule-receipt',
+    'project-curing',
+    'project-curing-receipt',
+    'project-material-request',
+    'project-material-request-receipt',
     'project-gate',
     'project-gate-receipt',
     'project-stage-lifecycle',
@@ -153,6 +157,36 @@ export async function POST(request: Request) {
       await deliverSite(input, null, {
         submissionId,
         ...(kind === 'project-schedule-receipt'
+          ? { receiptOnly: true as const }
+          : {}),
+      }),
+    );
+  }
+  if (kind === 'project-curing' || kind === 'project-curing-receipt') {
+    const receiptOnly = kind === 'project-curing-receipt';
+    if (
+      !submissionId ||
+      (input.operation !== 'curing' && input.operation !== 'plan') ||
+      (file && (receiptOnly || input.operation === 'plan'))
+    )
+      return reply({ ok: false }, 400);
+    return reply(
+      await deliverSite(input, receiptOnly ? null : file, {
+        submissionId,
+        ...(receiptOnly ? { receiptOnly: true as const } : {}),
+      }),
+    );
+  }
+  if (
+    kind === 'project-material-request' ||
+    kind === 'project-material-request-receipt'
+  ) {
+    if (!submissionId || file || input.operation !== 'materials')
+      return reply({ ok: false }, 400);
+    return reply(
+      await deliverSite(input, null, {
+        submissionId,
+        ...(kind === 'project-material-request-receipt'
           ? { receiptOnly: true as const }
           : {}),
       }),

@@ -24,6 +24,7 @@ vi.mock('../app/dashboard/projects/project-next-actions', () => ({
 vi.mock('../app/dashboard/projects/[id]/site/curing-actions', () => ({
   recordCuringRound: mock.other,
   createCuringPlan: mock.other,
+  lookupProjectCuringReceipt: mock.other,
 }));
 vi.mock('../app/dashboard/projects/[id]/site/stage-checklist-actions', () => ({
   saveProjectStageItem: mock.other,
@@ -33,6 +34,7 @@ vi.mock('../app/dashboard/projects/[id]/site/stage-checklist-actions', () => ({
 vi.mock('../app/dashboard/projects/[id]/site/work-item-actions', () => ({
   updateWorkItem: mock.other,
   requestWorkItemMaterials: mock.other,
+  lookupProjectWorkItemMaterialReceipt: mock.other,
 }));
 vi.mock('../app/dashboard/projects/project-design-actions', () => ({
   submitProjectDrawing: mock.other,

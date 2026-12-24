@@ -15,6 +15,7 @@ import {
 import {
   recordCuringRound,
   createCuringPlan,
+  lookupProjectCuringReceipt,
 } from '../../../dashboard/projects/[id]/site/curing-actions';
 import {
   saveProjectStageItem,
@@ -24,6 +25,7 @@ import {
 import {
   updateWorkItem,
   requestWorkItemMaterials,
+  lookupProjectWorkItemMaterialReceipt,
 } from '../../../dashboard/projects/[id]/site/work-item-actions';
 import { submitProjectDrawing } from '../../../dashboard/projects/project-design-actions';
 import {
@@ -266,7 +268,109 @@ export async function deliverSite(
   try {
     const receipt =
       delivery === undefined ? undefined : receiptDelivery.parse(delivery);
-    if (receipt && operation !== 'schedule') return invalid;
+    if (
+      receipt &&
+      !['schedule', 'curing', 'plan', 'materials'].includes(operation)
+    )
+      return invalid;
+    if (receipt && (operation === 'curing' || operation === 'plan')) {
+      if (receipt.receiptOnly && file) return invalid;
+      if (operation === 'plan' && file) return invalid;
+      const action = operation === 'curing' ? 'round_record' : 'plan_create';
+      const parsedInput =
+        operation === 'curing'
+          ? {
+              plan_id: z.uuid().parse(values.plan_id),
+              round_at: z.iso.datetime({ offset: true }).parse(values.round_at),
+              remarks: z.string().trim().min(3).max(1000).parse(values.remarks),
+            }
+          : (() => {
+              const times = String(values.round_times ?? '')
+                .split(/[\s,]+/)
+                .filter(Boolean);
+              const parsed = z
+                .object({
+                  stage_id: z.uuid(),
+                  activity_index: z.coerce
+                    .number()
+                    .int()
+                    .min(0)
+                    .max(1199)
+                    .optional(),
+                  title: z.string().trim().min(3).max(160),
+                  spec_reference: z.string().trim().min(3).max(300),
+                  starts_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+                  ends_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+                  grace_minutes: z.coerce.number().int().min(10).max(720),
+                  round_times: z
+                    .array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/))
+                    .min(1)
+                    .max(12),
+                })
+                .parse({
+                  stage_id: values.stage_id,
+                  activity_index: values.activity_index || undefined,
+                  title: values.title,
+                  spec_reference: values.spec_reference,
+                  starts_on: values.starts_on,
+                  ends_on: values.ends_on,
+                  grace_minutes: values.grace_minutes,
+                  round_times: times,
+                });
+              return { ...parsed, grace_minutes: String(parsed.grace_minutes) };
+            })();
+      const result = receipt.receiptOnly
+        ? await lookupProjectCuringReceipt(
+            projectId,
+            action,
+            parsedInput,
+            receipt.submissionId,
+          )
+        : operation === 'curing'
+          ? await recordCuringRound(projectId, form, receipt.submissionId)
+          : await createCuringPlan(projectId, form, receipt.submissionId);
+      if (result.saved !== true) return { ok: false, message: result.message };
+      const photoFailed =
+        !receipt.receiptOnly &&
+        operation === 'curing' &&
+        Boolean(file) &&
+        result.message !== 'Curing round recorded.';
+      return {
+        ok: !photoFailed,
+        operation,
+        projectId,
+        submissionId: receipt.submissionId,
+        ...(result.id ? { id: result.id } : {}),
+        ...(typeof result.late === 'boolean' ? { late: result.late } : {}),
+        message: result.message,
+      };
+    }
+    if (receipt && operation === 'materials') {
+      if (file) return invalid;
+      const exactTarget = { ...item.parse(target), projectId };
+      const result = receipt.receiptOnly
+        ? await lookupProjectWorkItemMaterialReceipt(
+            exactTarget,
+            form,
+            receipt.submissionId,
+          )
+        : await requestWorkItemMaterials(
+            exactTarget,
+            form,
+            receipt.submissionId,
+          );
+      if (result.saved !== true) return { ok: false, message: result.message };
+      return {
+        ok: true,
+        operation: 'materials',
+        projectId,
+        stageId: exactTarget.stageId,
+        index: exactTarget.index,
+        submissionId: receipt.submissionId,
+        ...(result.materialIds ? { materialIds: result.materialIds } : {}),
+        message: result.message,
+      };
+    }
     if (operation === 'schedule') {
       const item = schedule.parse(target);
       const exactTarget = { ...item, projectId };
