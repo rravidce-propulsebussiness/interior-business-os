@@ -66,6 +66,7 @@ const envelope = z.object({
     'project-role-receipt',
     'project-commercial',
     'project-commercial-receipt',
+    'notification-preferences',
     'team-admin',
     'team-admin-receipt',
     'project-gate',
@@ -257,6 +258,11 @@ export async function POST(request: Request) {
         ? await lookupProjectCommercialReceipt(input, submissionId)
         : await commitProjectCommercial(input, submissionId);
     return reply(result);
+  }
+  if (kind === 'notification-preferences') {
+    if (!submissionId || file) return reply({ ok: false }, 400);
+    const { applyPreferences } = await import('./notification-preferences');
+    return reply(await applyPreferences(owner, submissionId, input));
   }
   if (kind === 'team-admin' || kind === 'team-admin-receipt') {
     if (!submissionId || file) return reply({ ok: false }, 400);

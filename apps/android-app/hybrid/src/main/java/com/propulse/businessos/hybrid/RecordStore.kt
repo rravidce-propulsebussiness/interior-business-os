@@ -202,6 +202,7 @@ internal object RecordStore {
         }
         if(header.optString("module")=="settings") {
             val props=data.optJSONObject("options")?.optJSONObject("props")
+            header.put("notificationOwner",props?.optJSONObject("notificationSettings")?.optString("owner"))
             header.put("workflowEdit",props?.optJSONObject("workflowSettings")?.opt("canEdit")==true)
             header.put("companySettingsAccess",props?.optJSONObject("companySettingsAccess")).put("companySettingsOrganizationId",props?.opt("organizationId"))
             val groups=envelope.optJSONArray("groups")?:JSONArray()

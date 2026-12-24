@@ -296,6 +296,9 @@ internal object EditorAccess {
                     "lead" -> permitted("leads","/dashboard/crm/leads")
                     "operations" -> (!bundled || input.optJSONObject("values")?.optString("action") !in setOf(OperationWorkspaces.ACTION,OperationWorkspaces.NOTE,OperationWorkspaces.TASK_PROGRESS,"save_project_milestones")) &&
                         permitted("operations","/dashboard/operations")
+                    "notification_preferences" -> bundled && grant("settings") &&
+                        module("settings").opt("notificationOwner")==owner && input.opt("owner")==owner &&
+                        row.opt("state")=="draft" && !row.has("file") && input.optJSONObject("configuration")!=null
                     "branding" -> permitted("settings","/dashboard/settings")
                     "attendance" -> {
                         val id=input.optString("employeeId")

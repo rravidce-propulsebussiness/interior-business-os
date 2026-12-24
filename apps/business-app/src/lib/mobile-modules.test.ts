@@ -73,19 +73,38 @@ vi.mock('@business-os/auth/server', () => ({
       auth: { getUser: mock.user },
       rpc: mock.workflows,
       from: (table: string) =>
-        table === 'organization_industries'
+        table === 'notification_preferences'
           ? {
-              select: () => ({ eq: mock.industryLinks }),
-            }
-          : table === 'industries'
-            ? {
-                select: () => ({ in: () => ({ eq: mock.industries }) }),
-              }
-            : {
-                select: () => ({
-                  eq: () => ({ single: mock.company }),
+              select: () => ({
+                eq: (key: string, org: string) => ({
+                  eq: (key2: string, user: string) => ({
+                    maybeSingle: async () => ({
+                      data:
+                        key === 'organization_id' &&
+                        org === 'org' &&
+                        key2 === 'user_id' &&
+                        user === 'user'
+                          ? { configuration: { email: true }, version: 7 }
+                          : null,
+                      error: null,
+                    }),
+                  }),
                 }),
-              },
+              }),
+            }
+          : table === 'organization_industries'
+            ? {
+                select: () => ({ eq: mock.industryLinks }),
+              }
+            : table === 'industries'
+              ? {
+                  select: () => ({ in: () => ({ eq: mock.industries }) }),
+                }
+              : {
+                  select: () => ({
+                    eq: () => ({ single: mock.company }),
+                  }),
+                },
     },
   }),
 }));
@@ -280,6 +299,11 @@ describe('APK module data', () => {
     const result = await load();
     expect(result.status).toBe(200);
     const body = await result.json();
+    expect(body.options.props.notificationSettings).toMatchObject({
+      owner: 'user:org',
+      version: 7,
+      configuration: { email: true },
+    });
     expect(body.options.props.preferences).toEqual({
       currency: 'INR',
       timeZone: 'Asia/Kolkata',

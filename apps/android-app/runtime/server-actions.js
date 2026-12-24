@@ -157,3 +157,5 @@ export function setClientProjectAccess(input) {
 }
 export const submitOperationAdmin = unavailable;
 export const lookupOperationAdmin = unavailable;
+
+export { unavailable as markNotification, unavailable as savePreferences };

@@ -5198,7 +5198,7 @@ export function localCutlistPromoter() {
 }
 export function phoneDraftWriter() {
   const account = owner();
-  return (update: (rows: PhoneRow[]) => void) => {
+  return (update: (rows: PhoneRow[], store: Store) => void) => {
     if (!account || owner() !== account || !hasPhone())
       throw Error(unavailable);
     return access(update);

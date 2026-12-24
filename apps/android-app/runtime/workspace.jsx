@@ -230,6 +230,7 @@ import {
   SettingsHeading,
   SettingsDetail,
 } from '@dash/settings/settings-detail';
+import { PhonePreferencesPanel } from '@dash/notifications/phone-preferences-panel';
 import { SettingsHome } from '@dash/settings/settings-home';
 import { ConstructionPaymentDefaults } from '@dash/settings/construction-payment-defaults';
 import { CompanySettingsLegacyWorkflows } from '@dash/settings/company-settings-legacy-workflows';
@@ -1404,6 +1405,20 @@ function Screen({
     }
     case 'settings': {
       const settingsUrl = new URL(url);
+      const notifications =
+        p.notificationSettings?.owner === root.dataset.editorOwner
+          ? p.notificationSettings
+          : undefined;
+      const sections = notifications
+        ? p.sections.map((section) => ({
+            ...section,
+            cards: section.cards.map((card) =>
+              card.href === '/dashboard/notifications/preferences'
+                ? { ...card, href: '/dashboard/settings?tab=preferences' }
+                : card,
+            ),
+          }))
+        : p.sections;
       const tab = settingsUrl.searchParams.get('tab');
       const grant = companySettingsAccessSchema.safeParse(
         p.companySettingsAccess,
@@ -1430,7 +1445,7 @@ function Screen({
           grant.data.readSections.some(
             (section) => companySettingsSectionTab(section) === tab,
           );
-        const allowedCard = p.sections.some((section) =>
+        const allowedCard = sections.some((section) =>
           section.cards.some(
             (card) =>
               card.href?.split('#')[0] === '/dashboard/settings?tab=' + tab,
@@ -1464,7 +1479,15 @@ function Screen({
                   <CompanySettingsLegacyWorkflows />
                 </div>
               ) : (
-                <SettingsDetail tab={tab} preferences={p.preferences} />
+                <>
+                  <SettingsDetail tab={tab} preferences={p.preferences} />
+                  {tab === 'preferences' && notifications && (
+                    <PhonePreferencesPanel
+                      key={notifications.owner + ':' + notifications.version}
+                      source={notifications}
+                    />
+                  )}
+                </>
               )
             ) : (
               <p role="status">
@@ -1479,6 +1502,7 @@ function Screen({
         <main id="main-content" className="us-shell">
           <SettingsHome
             {...p}
+            sections={sections}
             initialSearch={viewState?.search}
             remember={(search) => remember(url, { search })}
           />

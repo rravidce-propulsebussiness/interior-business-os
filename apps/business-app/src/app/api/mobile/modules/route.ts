@@ -1,3 +1,4 @@
+import { preferenceSchema } from '@business-os/core/automation';
 import {
   recordChanges,
   recordInventory,
@@ -1424,6 +1425,17 @@ async function load(
         const workflowSettings = workflows.error
           ? null
           : workflowSettingsSnapshot(workflows.data, mayEdit);
+        const notifications = has('notification.manage_preferences')
+          ? await client
+              .from('notification_preferences')
+              .select('configuration,version')
+              .eq('organization_id', organizationId)
+              .eq('user_id', userId)
+              .maybeSingle()
+          : null;
+        const configuration = preferenceSchema.safeParse(
+          notifications?.data?.configuration ?? {},
+        );
         const settings = await loadCompanySettingsContext(organizationId);
         if (JSON.stringify(beforeSettings) !== JSON.stringify(settings))
           throw new Error(
@@ -1431,6 +1443,15 @@ async function load(
           );
         return await serialize({
           organizationId,
+          ...(notifications && !notifications.error && configuration.success
+            ? {
+                notificationSettings: {
+                  owner: mobileScope,
+                  version: notifications.data?.version ?? 0,
+                  configuration: configuration.data,
+                },
+              }
+            : {}),
           companySettingsAccess: settings.access,
           companySettingsSources: settings.sources,
           companySettingsTemplates: settings.templates,

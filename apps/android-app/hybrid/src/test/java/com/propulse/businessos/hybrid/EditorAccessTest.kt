@@ -32,6 +32,28 @@ class EditorAccessTest {
     private fun row(key:String,kind:String,input:JSONObject=JSONObject())=JSONObject()
         .put("key",key).put("kind",kind).put("state","pending").put("input",input)
 
+    @Test fun notificationDraftIsOnlyVisibleToTheCurrentGrantedMember() {
+        val settings=grant("settings")
+        val grants=mapOf("settings" to settings)
+        val input=JSONObject().put("section","notification_preferences").put("owner",owner)
+            .put("configuration",JSONObject().put("email",true))
+        val saved=row("prefs","record",input).put("state","draft")
+        fun allowed(now:Long=start)=policy(now,grants).allows(saved)
+        assertFalse(allowed())
+        settings.put("notificationOwner",owner)
+        assertTrue(allowed())
+        assertFalse(allowed(start+OfflineGrant.DAY))
+        assertFalse(policy(grants=grants,bundled=false).allows(saved))
+        saved.put("state","pending")
+        assertFalse(allowed())
+        assertFalse(DocumentSync.ready(saved))
+        saved.put("state","draft")
+        settings.put("notificationOwner","different")
+        assertFalse(allowed())
+        val retained=EditorAccess.merge(JSONArray().put(saved),JSONArray(),policy(grants=grants)::allows)
+        assertEquals(saved.toString(),retained.getJSONObject(0).toString())
+    }
+
     @Test fun workflowPreparationRequiresEditGrantAndCannotEnterDelivery() {
         val data=grant("settings")
         val draft=row("workflow","workflow",JSONObject().put("industry","construction")

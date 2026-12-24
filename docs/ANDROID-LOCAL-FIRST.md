@@ -2,6 +2,21 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Notification preferences — 24 December 2026
+
+The bundled Notifications card opens the existing preferences form inside
+Settings when the active user has notification management access. The module
+snapshot carries only that member's configuration and version. Local edits
+use an encrypted, owner-bound draft with generation and concurrent-copy
+checks. The phone keeps incomplete timezone input until explicit submission.
+
+Saving online requires Sync and current permission. A lost response triggers
+a read of the current configuration and version. Reconnecting does not
+submit a draft. A changed server version with different settings holds the
+phone copy for review. The canonical database writer checks the expected
+version again at the conflicting row, including concurrent first saves.
+Deploy the database migration before enabling the new client path.
+
 ## Interrupted site saves — 24 December 2026
 
 The background receipt scan now includes interrupted curing plans, rounds

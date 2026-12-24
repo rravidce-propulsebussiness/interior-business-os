@@ -20,6 +20,7 @@ import { checkCutlistLocal } from './check-cutlist-local.mjs';
 import { checkStageLifecycle } from './check-stage-lifecycle.mjs';
 import { checkProjectMarketplace } from './check-project-marketplace.mjs';
 import { checkProjectMaterial } from './check-project-material.mjs';
+import { checkNotificationPreferences } from './check-notification-preferences.mjs';
 import { checkCompanySettings } from './check-company-settings.mjs';
 import { checkProjectProcurement } from './check-project-procurement.mjs';
 import { checkProtectedOriginals } from './check-protected-originals.mjs';
@@ -1982,6 +1983,11 @@ try {
     await checkProjectProcurement({
       context,
       offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkNotificationPreferences({
+      context,
       dir,
       shell: data[base].shell,
     });
