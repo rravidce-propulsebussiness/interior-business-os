@@ -9,6 +9,10 @@ class ProviderSignInPolicyTest {
             "com.propulse.businessos.stable.test", "google"))
         assertTrue(ProviderSignInPolicy.usesBrowserGoogleForIsolatedQa(
             "com.propulse.businessos.stable.qa", "google"))
+        assertTrue(ProviderSignInPolicy.usesBrowserGoogleForIsolatedQa(
+            "com.propulse.businessos.stable.qa41", "google"))
+        assertFalse(ProviderSignInPolicy.usesBrowserGoogleForIsolatedQa(
+            "com.propulse.businessos.stable.qa41", "propulse"))
         assertFalse(ProviderSignInPolicy.usesBrowserGoogleForIsolatedQa(
             "com.propulse.businessos.stable.qa", "propulse"))
         for (pkg in listOf("com.propulse.businessos", "com.propulse.businessos.stable",
