@@ -107,4 +107,24 @@ class ProjectCuringCommandsTest {
         for(state in listOf("draft","pending","done"))
             assertFalse(SiteReceiptRecovery.ready(original.put("state",state)))
     }
+
+    @Test fun photoRecoveryRequiresExactRemoteContentAndUnchangedOriginal() {
+        val hash="a".repeat(64)
+        val original=JSONObject().put("kind","site").put("key",submission)
+            .put("state","review").put("input",roundInput())
+            .put("file",JSONObject().put("sha256",hash))
+        val saved=JSONObject(original.toString())
+        val rows=JSONArray().put(saved)
+        val lookup=SiteReceiptRecovery.lookup(owner,original)
+        assertEquals(hash,lookup.getString("photoSha256"))
+        assertEquals("project-curing-receipt",lookup.getString("kind"))
+        val proof=JSONObject().put("ok",true).put("submissionId",submission).put("operation","curing")
+            .put("projectId",project).put("id",entryId).put("message","Confirmed")
+        assertFalse(SiteReceiptRecovery.apply(rows,original,proof))
+        assertFalse(SiteReceiptRecovery.apply(rows,original,proof.put("photoSha256","b".repeat(64))))
+        assertTrue(saved.has("file"))
+        assertTrue(SiteReceiptRecovery.apply(rows,original,proof.put("photoSha256",hash)))
+        assertFalse(saved.has("file"))
+        assertEquals("done",saved.getString("state"))
+    }
 }

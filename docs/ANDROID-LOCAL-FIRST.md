@@ -5,11 +5,14 @@ This branch is a development build. Keep the published Original and Stable chann
 ## Interrupted site saves — 24 December 2026
 
 The background receipt scan now includes interrupted curing plans, rounds
-without attachments and work-item material requests in sending or review.
+and work-item material requests in sending or review.
 It uses the saved submission ID for a read-only check. Only a matching
 receipt for an unchanged, accessible row can resolve it. This path never
 submits a command. A round receipt alone cannot verify photo delivery, so
-attached photos stay out of this scan. Test process death and account
+the phone also requires the original SHA-256 digest. The server reads the
+confirmed gate in the actor's current project, checks plan and time, and
+compares the authorized media bytes with that digest. Missing or different
+images, older replies and files without a digest stay in review. Test process death and account
 changes on a phone before release.
 
 ## Curing and work-item material preparation — 24 December 2026

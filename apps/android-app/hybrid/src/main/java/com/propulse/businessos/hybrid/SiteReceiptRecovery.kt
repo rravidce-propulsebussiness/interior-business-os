@@ -9,11 +9,16 @@ import org.json.JSONObject
 internal object SiteReceiptRecovery {
     fun ready(row: JSONObject): Boolean {
         if (row.opt("kind") != "site" || row.optString("state") !in setOf("sending", "review") ||
-            row.has("file") || row.has("recovery") || row.has("projectCuring") ||
+            row.has("recovery") || row.has("projectCuring") ||
             row.has("projectMaterialRequest") || !NativeCallUiPolicy.validConnection(row.optString("key"))
         ) return false
         val input = row.optJSONObject("input") ?: return false
         if (input.has("localPreparation")) return false
+        if (row.has("file")) {
+            val file = row.optJSONObject("file") ?: return false
+            if (input.opt("operation") != "curing" || file.opt("sha256") !is String ||
+                !Regex("[0-9a-f]{64}").matches(file.getString("sha256"))) return false
+        }
         return when (input.optString("operation")) {
             "materials" -> ProjectMaterialRequestCommands.valid(input)
             "curing", "plan" -> ProjectCuringCommands.valid(input)
@@ -25,9 +30,11 @@ internal object SiteReceiptRecovery {
         require(ready(row))
         val input = row.getJSONObject("input")
         val key = row.getString("key")
-        return if (input.getString("operation") == "materials")
+        val envelope = if (input.getString("operation") == "materials")
             ProjectMaterialRequestCommands.envelope(owner, input, key, true)
         else ProjectCuringCommands.envelope(owner, input, key, true)
+        row.optJSONObject("file")?.let { envelope.put("photoSha256", it.getString("sha256")) }
+        return envelope
     }
 
     fun match(rows: JSONArray, original: JSONObject): JSONObject? {
@@ -42,9 +49,13 @@ internal object SiteReceiptRecovery {
         val saved = match(rows, original) ?: return false
         val input = saved.getJSONObject("input")
         val key = saved.getString("key")
+        val receipt = if (saved.has("file")) {
+            if (result.opt("photoSha256") != saved.getJSONObject("file").getString("sha256")) return false
+            JSONObject(result.toString()).also { it.remove("photoSha256") }
+        } else result
         val confirmed = if (input.getString("operation") == "materials")
-            ProjectMaterialRequestCommands.receipt(input, key, result)
-        else ProjectCuringCommands.receipt(input, key, result)
+            ProjectMaterialRequestCommands.receipt(input, key, receipt)
+        else ProjectCuringCommands.receipt(input, key, receipt)
         if (!confirmed || !DocumentSync.siteAcknowledged(saved, result)) return false
         DocumentSync.resolve(saved, result)
         saved.remove("error")

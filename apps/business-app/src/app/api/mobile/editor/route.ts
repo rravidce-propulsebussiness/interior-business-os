@@ -89,6 +89,10 @@ const envelope = z.object({
   ]),
   input: z.record(z.string(), z.unknown()),
   submissionId: z.uuid().optional(),
+  photoSha256: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   // Receipt lookup is a distinct kind, never an ignorable wire flag.
   receiptOnly: z.never().optional(),
 });
@@ -155,6 +159,12 @@ export async function POST(request: Request) {
   const { owner, kind, input, submissionId } = parsed.data;
   if (owner !== context.userId + ':' + context.organizationId)
     return reply({ ok: false }, 403);
+  const { photoSha256 } = parsed.data;
+  if (
+    photoSha256 &&
+    (kind !== 'project-curing-receipt' || input.operation !== 'curing')
+  )
+    return reply({ ok: false }, 400);
   // Distinct kinds are essential: older endpoints reject their enum values.
   // An unknown flag on legacy kind:'site' could otherwise be stripped and a
   // read-only receipt lookup accidentally dispatched as another mutation.
@@ -178,12 +188,20 @@ export async function POST(request: Request) {
       (file && (receiptOnly || input.operation === 'plan'))
     )
       return reply({ ok: false }, 400);
-    return reply(
-      await deliverSite(input, receiptOnly ? null : file, {
-        submissionId,
-        ...(receiptOnly ? { receiptOnly: true as const } : {}),
-      }),
+    const result = await deliverSite(input, receiptOnly ? null : file, {
+      submissionId,
+      ...(receiptOnly ? { receiptOnly: true as const } : {}),
+    });
+    if (!photoSha256 || !result.ok) return reply(result);
+    const { confirmCuringPhoto } = await import('./curing-photo');
+    const confirmed = await confirmCuringPhoto(
+      request,
+      context.organizationId,
+      input,
+      result,
+      photoSha256,
     );
+    return reply(confirmed ? { ...result, photoSha256 } : { ok: false });
   }
   if (
     kind === 'project-material-request' ||
