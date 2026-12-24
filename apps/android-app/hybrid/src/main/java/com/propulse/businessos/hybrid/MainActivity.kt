@@ -170,7 +170,7 @@ class MainActivity : ComponentActivity() {
             setBackgroundColor(Color.rgb(250, 250, 249))
             visibility = View.GONE
             addView(TextView(context).apply {
-                text = "This page hasn’t finished downloading. Open your dashboard or reconnect to retry."
+                text = "This page is not saved for offline use yet. Reconnect, open Dashboard, enable Sync, and keep the app open for its first download. Saved phone records remain available below."
                 gravity = android.view.Gravity.CENTER
                 textSize = 16f
             })
@@ -1428,14 +1428,31 @@ class MainActivity : ComponentActivity() {
         retryGet=allowSaved && request.method=="GET"
         progress.visibility=View.GONE
         showPageRecovery(request.url)
-        if(!retryGet || !dashboard(request.url) || savedRecoveryUrl==address)return
+        if(!dashboard(request.url) || savedRecoveryUrl==address)return
+        val wasOffline = !SavedWebsite.internet(this)
         LocalWork.io.execute {
             val available=SavedWebsite.hasPage(applicationContext,request.url)
+            val owner=ChatFiles.scope(applicationContext)
+            val session=LocalWork.session(applicationContext)
+            val cached=if(wasOffline && !available && owner.isNotEmpty() && session.isNotEmpty())
+                runCatching { LocalWork.read(applicationContext,"snapshot") }.getOrNull() else null
+            val authorized=OfflineRecoveryPolicy.savedWorkspace(
+                cached?.optString("scope"), cached?.optString("session"),
+                cached?.has("menu")==true, owner, session)
             runOnUiThread {
-                if(available && !isDestroyed && !isFinishing && failedUrl==address &&
-                    web.url==address && errorPanel.visibility==View.VISIBLE){
+                if(isDestroyed || isFinishing || failedUrl!=address ||
+                    web.url!=address || errorPanel.visibility!=View.VISIBLE)return@runOnUiThread
+                if(available && retryGet){
                     savedRecoveryUrl=address
                     web.loadUrl(address)
+                }else if(OfflineRecoveryPolicy.openNative(
+                        online=SavedWebsite.internet(this), dashboard=dashboard(request.url),
+                        savedHtml=false, sameSessionWorkspace=authorized, foreground=foreground) &&
+                    owner==ChatFiles.scope(applicationContext) && session==LocalWork.session(applicationContext)){
+                    startActivity(Intent(this,WorkspaceActivity::class.java)
+                        .putExtra("path",request.url.path))
+                    // Keep the original WebView page for the Back button.
+                    errorPanel.visibility=View.GONE
                 }
             }
         }
