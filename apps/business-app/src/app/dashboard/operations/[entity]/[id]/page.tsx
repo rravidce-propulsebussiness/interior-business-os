@@ -1,3 +1,4 @@
+import { loadOperationWorkOrderContext } from '../../operation-work-order-data';
 import { loadOperationSnagWorkspace } from '../../mobile-operation-snag-workspace';
 import { RecordView } from '../../register-view';
 import Link from 'next/link';
@@ -96,6 +97,18 @@ export default async function OperationDetail({
           )),
         }
       : undefined;
+  const workOrderWorkspace =
+    ['subcontractor_work_orders', 'work_measurements'].includes(entity) &&
+    text(row.project_id)
+      ? {
+          organizationId: s.context.organizationId,
+          projectId: text(row.project_id),
+          ...(await loadOperationWorkOrderContext(
+            s.context.organizationId,
+            text(row.project_id),
+          )),
+        }
+      : undefined;
   const actionLinks = Object.entries(operationDefinitions).filter(
     ([action, d]) =>
       operationSourceEntity(action) === entity &&
@@ -103,6 +116,7 @@ export default async function OperationDetail({
       entity !== 'project_snags' &&
       entity !== 'project_inspections' &&
       entity !== 'material_issue_requests' &&
+      !['subcontractor_work_orders', 'work_measurements'].includes(entity) &&
       entity !== 'handover_records' &&
       entity !== 'execution_plans' &&
       entity !== 'execution_plan_revisions' &&
@@ -126,6 +140,7 @@ export default async function OperationDetail({
       entity={entity}
       row={row}
       requestWorkspace={requestWorkspace}
+      workOrderWorkspace={workOrderWorkspace}
       handoverWorkspace={handoverWorkspace}
       planWorkspace={planWorkspace}
       structureWorkspace={structureWorkspace}

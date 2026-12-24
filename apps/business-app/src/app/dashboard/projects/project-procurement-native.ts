@@ -16,6 +16,7 @@ import {
   parseProjectProcurementTarget,
   parseProjectProcurementForm,
   projectProcurementCommand,
+  projectProcurementOriginal,
   projectProcurementReceiptMatches,
   sameProjectProcurementTarget,
   sameProjectProcurementForm,
@@ -153,7 +154,7 @@ export function decodeProjectProcurementView(
     v.canSave ||
     v.canSubmit ||
     v.canStartFresh ||
-    !projectProcurementCommand(identity, v.target, v.values) ||
+    !projectProcurementOriginal(identity, v.target, v.values) ||
     (v.status === 'done'
       ? !projectProcurementReceiptMatches(
           v.receipt,

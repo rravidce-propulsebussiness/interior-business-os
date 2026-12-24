@@ -456,6 +456,8 @@ try {
   );
   for (const action of actions) {
     const c = make(action);
+    if ('notes' in c.values)
+      c.values.notes = 'a'.repeat(9000) + '😀'.repeat(700);
     interoperable(context(entityOf(action)), undefined, c, true);
     const before = snapshot(),
       receipt = send(c),

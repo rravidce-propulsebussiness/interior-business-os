@@ -434,10 +434,26 @@ try {
     approved.receipt,
   );
   const rejection = create();
+  const unicodeReason = 'a'.repeat(9000) + '😀'.repeat(700);
+  const rejectionBefore = snapshot();
+  rejects(
+    rpc(
+      'request_reject',
+      source(rejection.receipt.result.id).target,
+      { reason: 'a'.repeat(10001) },
+      randomUUID(),
+    ),
+    '22023',
+  );
+  assert.deepEqual(snapshot(), rejectionBefore);
   const rejected = send('request_reject', rejection.receipt.result.id, {
-    reason: 'Requested material no longer required',
+    reason: unicodeReason,
   });
   assert.equal(rejected.receipt.result.status, 'rejected');
+  assert.equal(rejected.receipt.values.reason, unicodeReason);
+  passed(
+    'request rejection accepts canonical code points above 10000 UTF-16 units while preserving the exact raw original',
+  );
   passed(
     'all four transitions use canonical status quantity and version rules and preserve later receipt recovery',
   );

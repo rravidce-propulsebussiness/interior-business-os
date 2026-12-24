@@ -39,7 +39,7 @@ internal object CompanySettingsCancellation {
     data class Original(val target:CompanySettingsSources.Target,val slot:JSONObject,val row:JSONObject)
     fun original(data:JSONObject,row:JSONObject):Original {
         require(CompanySettingsCommands.marked(row) && CompanySettingsCommands.settings(row) &&
-            CompanySettingsCommands.valid(row.getJSONObject("input")) && uuid(row.getString("key")))
+            CompanySettingsCommands.original(row.getJSONObject("input")) && uuid(row.getString("key")))
         val target=CompanySettingsCommands.target(row.getJSONObject("input"))
         scope(data,data.getString("owner"),data.getString("menu"),target.organizationId,target.id)
         val slot=data.getJSONObject("slot");val submission=slot.getJSONObject("submission");val marker=row.getJSONObject("companySettings")
@@ -47,7 +47,7 @@ internal object CompanySettingsCancellation {
             marker.opt("format")==1 && marker.optString("sourceId")==target.id && marker.optString("epoch")==slot.getString("epoch") &&
             submission.optString("key")==row.getString("key") && submission.optString("phase") in states && submission.optString("phase")==row.optString("state") &&
             hash.matches(submission.getString("sourceToken")) && submission.optString("fingerprint")==EditorRecovery.fingerprint(slot.getJSONObject("values")) &&
-            EditorRecovery.fingerprint(CompanySettingsCommands.derive(target,slot.getJSONObject("values")))==EditorRecovery.fingerprint(row.getJSONObject("input")))
+            EditorRecovery.fingerprint(CompanySettingsCommands.original(target,slot.getJSONObject("values")))==EditorRecovery.fingerprint(row.getJSONObject("input")))
         require(CompanySettingsFiles.ready(slot,submission.getJSONObject("attachments")))
         if(row.getString("state")=="done")require(CompanySettingsCommands.receipt(row.getJSONObject("input"),row.getString("key"),row.getJSONObject("receipt")) &&
             EditorRecovery.fingerprint(row.getJSONObject("receipt"))==EditorRecovery.fingerprint(submission.getJSONObject("receipt")))

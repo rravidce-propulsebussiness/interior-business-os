@@ -469,6 +469,7 @@ try {
   const saveSource = source(first.target.planId),
     saveValues = {
       ...fields(saveSource),
+      customer_notes: 'a'.repeat(9000) + '😀'.repeat(700),
       results: fields(saveSource).results.reverse(),
       handover_date: '2026-12-23',
       warranty_start: '2026-12-23',
@@ -482,6 +483,9 @@ try {
   );
   const clearText = {
     ...fields(source(first.target.planId)),
+    results: fields(source(first.target.planId)).results.map((row, index) =>
+      index === 0 ? { ...row, note: '😀'.repeat(3000) } : row,
+    ),
     customer_notes: '',
     handover_date: '',
     warranty_start: '',
@@ -498,6 +502,10 @@ try {
     canClearDates: false,
   });
   assert.deepEqual(keptDates.receipt.values, clearText);
+  assert.equal(keptDates.receipt.values.results[0].note, '😀'.repeat(3000));
+  passed(
+    'handover business notes and checklist text use canonical code points within independent raw and byte envelopes',
+  );
   assert.equal(keptDates.receipt.result.planVersion, first.target.planVersion);
   const invalidSave = {
     operation: 'handover_save',

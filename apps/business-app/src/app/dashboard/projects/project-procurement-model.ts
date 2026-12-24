@@ -13,6 +13,7 @@ import {
   projectMaterialCashAccessSchema,
   projectMaterialCashTargetSchema,
   projectMaterialCashFormSchema,
+  projectMaterialCashOriginalSchema,
   projectMaterialCashSourceSchema,
   projectMaterialCashPolicySchema,
   validateProjectMaterialCashSubmission,
@@ -181,6 +182,23 @@ export function sameProjectProcurementPolicy(
     ? a === b
     : a.today === b.today && a.maxDate === b.maxDate;
 }
+export function projectProcurementOriginal(
+  identity: ProjectProcurementIdentity,
+  target: ProjectProcurementTarget,
+  values: ProjectProcurementForm,
+) {
+  if (identity.operation === 'material_order_permission')
+    return projectProcurementCommand(identity, target, values);
+  const parsed = projectMaterialCashOriginalSchema.safeParse({
+    operation: identity.operation,
+    projectId: identity.projectId,
+    target,
+    values,
+  });
+  return parsed.success && parsed.data.target.materialId === identity.recordId
+    ? parsed.data
+    : null;
+}
 export function projectProcurementCommand(
   identity: ProjectProcurementIdentity,
   target: ProjectProcurementTarget,
@@ -220,7 +238,7 @@ export function projectProcurementReceiptMatches(
   values: ProjectProcurementForm,
   submissionId: string,
 ): boolean {
-  const command = projectProcurementCommand(identity, target, values);
+  const command = projectProcurementOriginal(identity, target, values);
   return (
     !!command &&
     (command.operation === 'material_order_permission'

@@ -12,6 +12,7 @@ import {
 } from './r2-media';
 import {
   projectStageFieldCommandSchema,
+  projectStageFieldOriginalSchema,
   projectStageFieldDatabaseReceiptSchema,
   projectStageFieldTargetSchema,
   projectStageFieldFormSchema,
@@ -85,7 +86,11 @@ async function retainedField(
   readOnly: boolean,
 ): Promise<Result> {
   try {
-    const command = projectStageFieldCommandSchema.parse(input);
+    const command = (
+      readOnly
+        ? projectStageFieldOriginalSchema
+        : projectStageFieldCommandSchema
+    ).parse(input);
     const submission = uuid.parse(submissionId);
     const services = await serverServices();
     const actor = await services.authorization.requireAuthenticatedUser();

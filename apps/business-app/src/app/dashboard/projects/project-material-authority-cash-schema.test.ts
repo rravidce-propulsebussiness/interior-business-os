@@ -168,25 +168,25 @@ describe('raw procurement forms and canonical validation', () => {
       ).toBe(false);
     },
   );
-  it('uses UTF-16 limits consistently across native and database canonical validation', () => {
+  it('uses the deeper canonical code-point limits while raw retention stays in UTF-16 units', () => {
     expect(
       projectMaterialCashCommandSchema.safeParse(
-        cashCommand({ ...cashValues(), note: '😀'.repeat(750) }),
+        cashCommand({ ...cashValues(), note: '😀'.repeat(1500) }),
       ).success,
     ).toBe(true);
     expect(
       projectMaterialCashCommandSchema.safeParse(
-        cashCommand({ ...cashValues(), note: '😀'.repeat(751) }),
+        cashCommand({ ...cashValues(), note: '😀'.repeat(1501) }),
       ).success,
     ).toBe(false);
     expect(
       projectMaterialCashCommandSchema.safeParse(
-        cashCommand({ ...cashValues(), supplier: '😀'.repeat(100) }),
+        cashCommand({ ...cashValues(), supplier: '😀'.repeat(200) }),
       ).success,
     ).toBe(true);
     expect(
       projectMaterialCashCommandSchema.safeParse(
-        cashCommand({ ...cashValues(), supplier: '😀'.repeat(101) }),
+        cashCommand({ ...cashValues(), supplier: '😀'.repeat(201) }),
       ).success,
     ).toBe(false);
   });

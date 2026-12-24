@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retainedRawString } from '../../../lib/retained-raw-text';
 import {
   PROJECT_DAILY_REPORT_FIELDS,
   type ProjectDailyReportForm,
@@ -6,8 +7,8 @@ import {
 } from './project-daily-report-types';
 const uuid = z.uuid();
 const date = z.iso.date().refine((value) => !value.startsWith('0000'));
-const rawDateOrCount = z.string().max(128);
-const rawText = z.string().max(16000);
+const rawDateOrCount = retainedRawString(128);
+const rawText = retainedRawString(16000);
 export const projectDailyReportAccessSchema = z
   .object({
     schemaVersion: z.literal(1),

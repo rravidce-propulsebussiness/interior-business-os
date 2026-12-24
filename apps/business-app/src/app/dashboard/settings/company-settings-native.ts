@@ -10,6 +10,7 @@ import {
 } from './company-settings-schema';
 import {
   companySettingsCommand,
+  companySettingsOriginal,
   sameCompanySettingsForm,
   sameCompanySettingsTarget,
 } from './company-settings-model';
@@ -167,7 +168,7 @@ export function decodeCompanySettingsView(
     v.canSave ||
     v.canSubmit ||
     v.canStartFresh ||
-    !companySettingsCommand(v.organizationId, v.target, v.values) ||
+    !companySettingsOriginal(v.organizationId, v.target, v.values) ||
     Object.values(v.attachments).some(
       (item) => !item.complete || !item.preparedHash,
     ) ||

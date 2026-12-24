@@ -8,7 +8,7 @@ import {
   projectProcurementFormSchema,
 } from './project-procurement-native';
 import {
-  projectProcurementCommand,
+  projectProcurementOriginal,
   sameProjectProcurementTarget,
   sameProjectProcurementForm,
   projectProcurementKey,
@@ -40,7 +40,9 @@ const reviewSchema = identitySchema
     cancellation: z.uuid().optional(),
   })
   .strict()
-  .refine((view) => !!projectProcurementCommand(view, view.target, view.values))
+  .refine(
+    (view) => !!projectProcurementOriginal(view, view.target, view.values),
+  )
   .refine((view) => {
     if (view.status === 'cancelled')
       return !view.canCancel && Boolean(view.archive && view.cancellation);

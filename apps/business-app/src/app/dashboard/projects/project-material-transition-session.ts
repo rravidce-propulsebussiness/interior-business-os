@@ -6,6 +6,7 @@ import {
 } from './project-material-transition-schema';
 import {
   projectMaterialTransitionCommand,
+  projectMaterialTransitionOriginal,
   sameProjectMaterialTransitionForm,
   sameProjectMaterialTransitionTarget,
   type ProjectMaterialTransitionView,
@@ -68,7 +69,7 @@ export async function readProjectMaterialTransitionHistory(
       (x) =>
         x.target.materialId !== materialId ||
         (x.status !== 'draft' &&
-          !projectMaterialTransitionCommand(projectId, x.target, x.values)),
+          !projectMaterialTransitionOriginal(projectId, x.target, x.values)),
     )
   )
     throw Error(

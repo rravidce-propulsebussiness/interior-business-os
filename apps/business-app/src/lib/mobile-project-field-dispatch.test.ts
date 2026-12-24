@@ -197,3 +197,15 @@ describe('field transport dispatch preserves raw action-specific evidence', () =
     expect(mock.submit).not.toHaveBeenCalled();
   });
 });
+
+it('routes an old one-emoji field label only through exact read-only receipt lookup', async () => {
+  const c = command();
+  c.values.action = 'measure';
+  c.values.measurements = [{ label: '😀', value: '1', unit: 'mm' }];
+  expect((await deliverProjectField(c, submissionId)).ok).toBe(false);
+  expect(mock.submit).not.toHaveBeenCalled();
+  expect(mock.lookup).not.toHaveBeenCalled();
+  await deliverProjectField(c, submissionId, null, true);
+  expect(mock.lookup).toHaveBeenCalledExactlyOnceWith(c, submissionId);
+  expect(mock.submit).not.toHaveBeenCalled();
+});

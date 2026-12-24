@@ -6,11 +6,13 @@ import {
 import { photoDataUrl } from '../commercial/branding-image';
 import {
   companySettingsFormSchema,
+  companySettingsRawFormSchema,
   companySettingsFormSchemas,
   companySettingsSectionForKey,
 } from './company-settings-schema';
 import {
   companySettingsCommand,
+  companySettingsOriginal,
   sameCompanySettingsForm,
   sameCompanySettingsTarget,
 } from './company-settings-model';
@@ -90,7 +92,7 @@ export async function readCompanySettingsHistory(
         (item.target.section !== 'branding' &&
           Object.keys(item.attachments).length > 0) ||
         (item.status !== 'draft' &&
-          (!companySettingsCommand(organizationId, item.target, item.values) ||
+          (!companySettingsOriginal(organizationId, item.target, item.values) ||
             Object.values(item.attachments).some(
               (file) => !file.complete || !file.preparedHash,
             ))),
@@ -244,7 +246,7 @@ export async function openCompanySettingsSession(
   const save = async (values: CompanySettingsForm) => {
     const target = writable();
     const pinned = companySettingsFormSchemas[target.section].parse(
-      companySettingsFormSchema.parse(values),
+      companySettingsRawFormSchema.parse(values),
     );
     if (sameCompanySettingsForm(current.values, pinned)) return;
     const original = current.values ?? current.currentValues;

@@ -5,7 +5,7 @@ import { CompanySettingsFields } from './company-settings-fields';
 import { CompanySettingsImages } from './company-settings-images';
 import { requestCompanySettingsReview } from './company-settings-review';
 import {
-  companySettingsFormSchema,
+  companySettingsRawFormSchema,
   companySettingsSectionForKey,
   validateCompanySettingsSubmission,
 } from './company-settings-schema';
@@ -457,7 +457,9 @@ export function CompanySettingsEditor({
           !canEditCompanySettings(entry.session.view, current)
         )
           return;
-        const form = companySettingsFormSchema.parse(structuredClone(values));
+        const form = companySettingsRawFormSchema.parse(
+          structuredClone(values),
+        );
         entry.current = form;
         entry.pendingWrites++;
         entry.message = '';

@@ -1,4 +1,19 @@
 import {
+  operationWorkOrderActionSchema,
+  operationWorkOrderCommand,
+} from './operations/operation-work-order-model';
+import {
+  operationWorkOrderOriginalSchema,
+  operationWorkOrderTargetSchema,
+  operationWorkOrderSourceSchema,
+  operationWorkOrderChoicesSchema,
+  operationWorkOrderReceiptSchema,
+  operationWorkOrderReceiptMatches,
+  operationWorkOrderFields,
+} from './operations/operation-work-order-schema';
+import { operationWorkOrderTargetBelongs } from './operations/operation-work-order-native';
+import { operationWorkOrderLink } from './operations/operation-work-order-review';
+import {
   operationSnagActionSchema,
   operationSnagIdentitySchema,
   operationSnagReviewSchema,
@@ -32,14 +47,14 @@ import {
   companySettingsValidText,
 } from './settings/company-settings-schema';
 import { companySettingsAttachmentsSchema } from './settings/company-settings-native';
-import { companySettingsCommand } from './settings/company-settings-model';
+import { companySettingsOriginal } from './settings/company-settings-model';
 import { companySettingsSectionTab } from './settings/company-settings-review';
 import {
   projectMaterialTransitionFormSchema,
   projectMaterialTransitionTargetSchema,
   projectMaterialTransitionReceiptSchema,
 } from './projects/project-material-transition-schema';
-import { projectMaterialTransitionCommand } from './projects/project-material-transition-model';
+import { projectMaterialTransitionOriginal } from './projects/project-material-transition-model';
 import {
   projectProcurementOperationSchema,
   projectProcurementTargetSchema,
@@ -50,7 +65,7 @@ import {
 import {
   parseProjectProcurementForm,
   parseProjectProcurementTarget,
-  projectProcurementCommand,
+  projectProcurementOriginal,
   projectProcurementReceiptMatches,
 } from './projects/project-procurement-model';
 import {
@@ -353,9 +368,26 @@ export const protectedOriginalRefSchema = z.discriminatedUnion('family', [
     .strict(),
   z
     .object({
+      family: z.literal('legacy_work_order_record'),
+      sourceMenu: hash,
+      projectId: z.uuid(),
+      key: z.uuid(),
+    })
+    .strict(),
+  z
+    .object({
       family: z.literal('operation_request'),
       sourceMenu: hash,
       operation: operationRequestActionSchema,
+      projectId: z.uuid(),
+      recordId: z.uuid(),
+    })
+    .strict(),
+  z
+    .object({
+      family: z.literal('operation_work_order'),
+      sourceMenu: hash,
+      operation: operationWorkOrderActionSchema,
       projectId: z.uuid(),
       recordId: z.uuid(),
     })
@@ -398,6 +430,7 @@ export function isLegacyProtectedOriginal(
   ProtectedOriginalRef,
   {
     family:
+      | 'legacy_work_order_record'
       | 'legacy_request_creation'
       | 'legacy_handover_creation'
       | 'legacy_handover_record'
@@ -412,6 +445,7 @@ export function isLegacyProtectedOriginal(
   }
 > {
   return (
+    ref.family === 'legacy_work_order_record' ||
     ref.family === 'legacy_request_creation' ||
     ref.family === 'legacy_handover_creation' ||
     ref.family === 'legacy_handover_record' ||
@@ -434,6 +468,7 @@ const status = z.enum([
   'history',
 ]);
 const target = z.union([
+  operationWorkOrderTargetSchema,
   operationSnagTargetSchema,
   operationStockTargetSchema,
   operationInspectionTargetSchema,
@@ -446,6 +481,7 @@ const target = z.union([
   projectProcurementTargetSchema,
 ]);
 const values = z.union([
+  z.record(z.string(), z.string()),
   operationSnagCreateFormSchema,
   operationSnagAssignFormSchema,
   operationSnagTransitionFormSchema,
@@ -482,6 +518,7 @@ const values = z.union([
   projectProcurementFormSchema,
 ]);
 const receipt = z.union([
+  operationWorkOrderReceiptSchema,
   operationSnagReceiptSchema,
   operationStockReceiptSchema,
   operationInspectionReceiptSchema,
@@ -502,6 +539,7 @@ const record = z
     attachments: companySettingsAttachmentsSchema.nullable(),
     source: z
       .union([
+        operationWorkOrderSourceSchema,
         operationHandoverSourceSchema,
         operationPlanSourceSchema,
         operationStructureOriginalSourceSchema,
@@ -519,10 +557,47 @@ const record = z
       ])
       .nullable()
       .optional(),
+    choices: operationWorkOrderChoicesSchema.optional(),
     templates: operationHandoverTemplatesSchema.optional(),
     managers: operationPlanManagersSchema.optional(),
   })
   .strict();
+const legacyWorkOrderInput = z
+  .object({
+    section: z.enum(['operations', 'operation_create']),
+    projectId: z.uuid(),
+    values: z
+      .object({
+        action: operationWorkOrderActionSchema,
+        input: z.record(z.string(), z.union([z.string(), z.number()])),
+      })
+      .strict(),
+  })
+  .strict()
+  .refine((v) => {
+    const operation = v.values.action,
+      raw = v.values.input;
+    const allowed = new Set([
+      ...operationWorkOrderFields(operation).map((f) => f.key),
+      'id',
+      'version',
+      'project_id',
+    ]);
+    return (
+      Object.keys(raw).every((k) => allowed.has(k)) &&
+      (raw.project_id === undefined || raw.project_id === v.projectId) &&
+      (operation === 'work_order_create' ||
+        (z.uuid().safeParse(raw.id).success &&
+          Number.isInteger(raw.version) &&
+          Number(raw.version) > 0)) &&
+      Object.entries(raw).every(
+        ([k, value]) =>
+          k === 'version' ||
+          (typeof value === 'string' && value.length <= 32768),
+      ) &&
+      new TextEncoder().encode(JSON.stringify(v)).length <= 131072
+    );
+  });
 const legacyRequestInput = z
   .object({
     section: z.literal('operation_create'),
@@ -627,6 +702,7 @@ const legacySnagInput = z
   })
   .strict();
 const legacyInput = z.union([
+  legacyWorkOrderInput,
   legacySnagInput,
   legacyStockInput,
   legacyInspectionInput,
@@ -1208,6 +1284,24 @@ function validOriginal(
         : raw.section === 'operations')
     );
   }
+  if (ref.family === 'legacy_work_order_record')
+    return (
+      ['draft', 'pending', 'sending', 'review', 'done'].includes(state) &&
+      item.target === null &&
+      item.values === null &&
+      item.submissionId === ref.key &&
+      item.receipt === null &&
+      item.attachments === null &&
+      item.canRestore === false &&
+      item.canRequeue === false &&
+      item.legacyAcknowledgment !== undefined &&
+      item.source === undefined &&
+      item.choices === undefined &&
+      item.templates === undefined &&
+      item.managers === undefined &&
+      legacyWorkOrderInput.safeParse(item.legacyInput).success &&
+      item.legacyInput?.projectId === ref.projectId
+    );
   if (isLegacyProtectedOriginal(ref))
     return (
       (ref.family === 'legacy_request_creation'
@@ -1255,7 +1349,32 @@ function validOriginal(
     item.legacyAcknowledgment !== undefined
   )
     return false;
-  if (ref.family === 'operation_structure') {
+  if (ref.family !== 'operation_work_order' && item.choices !== undefined)
+    return false;
+  if (ref.family === 'operation_work_order') {
+    if (
+      item.source === undefined ||
+      item.choices === undefined ||
+      item.templates !== undefined ||
+      item.managers !== undefined
+    )
+      return false;
+    if (state === 'history') {
+      if (
+        item.source !== null ||
+        Object.values(item.choices).some((a) => a.length)
+      )
+        return false;
+    } else {
+      const source = operationWorkOrderSourceSchema.safeParse(item.source);
+      if (
+        !source.success ||
+        !exact(source.data.target, item.target) ||
+        (source.data.record && source.data.record.project_id !== ref.projectId)
+      )
+        return false;
+    }
+  } else if (ref.family === 'operation_structure') {
     if (
       item.source === undefined ||
       item.templates !== undefined ||
@@ -1366,7 +1485,7 @@ function validOriginal(
       return false;
     if (
       item.submissionId &&
-      (!companySettingsCommand(ref.organizationId, t.data, v.data) ||
+      (!companySettingsOriginal(ref.organizationId, t.data, v.data) ||
         Object.values(item.attachments ?? {}).some(
           (file) => !file.complete || !file.preparedHash,
         ))
@@ -1391,7 +1510,7 @@ function validOriginal(
       return false;
     if (
       item.submissionId &&
-      !projectMaterialTransitionCommand(ref.projectId, t.data, v.data)
+      !projectMaterialTransitionOriginal(ref.projectId, t.data, v.data)
     )
       return false;
     if (item.receipt) {
@@ -1436,6 +1555,42 @@ function validOriginal(
           item.receipt,
           command,
           item.submissionId,
+        ),
+      )
+    );
+  }
+  if (ref.family === 'operation_work_order') {
+    const original = operationWorkOrderOriginalSchema.safeParse({
+      operation: ref.operation,
+      projectId: ref.projectId,
+      target: item.target,
+      values: item.values,
+    });
+    if (
+      !original.success ||
+      !operationWorkOrderTargetBelongs(ref, original.data.target) ||
+      (state !== 'draft' && !item.submissionId)
+    )
+      return false;
+    const command = operationWorkOrderCommand(
+      ref.operation,
+      ref.projectId,
+      original.data.target,
+      original.data.values,
+      operationWorkOrderSourceSchema.parse(item.source),
+      operationWorkOrderChoicesSchema.parse(item.choices),
+    );
+    if (item.submissionId && !command) return false;
+    return (
+      !item.receipt ||
+      Boolean(
+        command &&
+        item.submissionId &&
+        operationWorkOrderReceiptMatches(
+          item.receipt,
+          command,
+          item.submissionId,
+          operationWorkOrderSourceSchema.parse(item.source),
         ),
       )
     );
@@ -1562,7 +1717,7 @@ function validOriginal(
   try {
     const v = parseProjectProcurementForm(ref.operation, item.values),
       t = parseProjectProcurementTarget(ref.operation, item.target);
-    if (item.submissionId && !projectProcurementCommand(ref, t, v))
+    if (item.submissionId && !projectProcurementOriginal(ref, t, v))
       return false;
     return (
       !item.receipt ||
@@ -1711,6 +1866,7 @@ export function sameProtectedOriginal(
     exact(before.review ?? null, after.review ?? null) &&
     exact(before.templates ?? null, after.templates ?? null) &&
     exact(before.managers ?? null, after.managers ?? null) &&
+    exact(before.choices ?? null, after.choices ?? null) &&
     exact(before.legacyInput ?? null, after.legacyInput ?? null) &&
     (!before.legacyAcknowledgment ||
       exact(before.legacyAcknowledgment, after.legacyAcknowledgment)) &&
@@ -1784,6 +1940,8 @@ export function protectedOriginalCurrentLink(
     );
   if (r.family === 'operation_handover')
     return operationHandoverLink(r.operation, r.projectId, r.recordId);
+  if (r.family === 'legacy_work_order_record')
+    return operationWorkOrderLink('work_order_create', r.projectId, null);
   if (r.family === 'legacy_request_creation')
     return operationRequestLink('request_create', r.projectId, null);
   if (r.family === 'operation_request')
@@ -1791,6 +1949,12 @@ export function protectedOriginalCurrentLink(
       r.operation,
       r.projectId,
       r.operation === 'request_create' ? null : r.recordId,
+    );
+  if (r.family === 'operation_work_order')
+    return operationWorkOrderLink(
+      r.operation,
+      r.projectId,
+      r.operation === 'work_order_create' ? null : r.recordId,
     );
   if (r.family === 'company_settings') {
     const section = companySettingsSectionForKey(r.key);

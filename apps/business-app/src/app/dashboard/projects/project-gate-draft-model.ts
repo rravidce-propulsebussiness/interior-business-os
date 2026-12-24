@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retainedRawString } from '../../../lib/retained-raw-text';
 import {
   PROJECT_GATE_KINDS,
   projectGateDescriptionLength,
@@ -10,8 +11,8 @@ import {
 const formSchema = z
   .object({
     kind: z.union([z.enum(PROJECT_GATE_KINDS), z.literal('')]),
-    description: z.string().max(16000),
-    notes: z.string().max(16000),
+    description: retainedRawString(16000),
+    notes: retainedRawString(16000),
   })
   .strict();
 export const projectGateAccessSchema = z

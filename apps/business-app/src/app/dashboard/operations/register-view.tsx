@@ -1,3 +1,5 @@
+import { OperationWorkOrderTransitions } from './operation-work-order-workspace';
+import type { OperationWorkOrderWorkspaceProps } from './operation-work-order-model';
 import type { OperationSnagContext } from './operation-snag-types';
 import { OperationSnagRecordWorkspace } from './operation-snag-workspace';
 import type { OperationInspectionWorkspaceProps } from './operation-inspection-model';
@@ -89,7 +91,7 @@ export function RegisterView({
                     index === 0 ? 'bos-btn-primary' : 'bos-btn-secondary'
                   } capitalize`}
                   key={action}
-                  href={`/dashboard/operations/command/${action}${projectQuery}`}
+                  href={`/dashboard/operations/command/${action}${['save_inventory_locations', 'save_vendor_execution_profiles', 'save_inspection_templates', 'save_handover_templates'].includes(action) ? '' : projectQuery}`}
                 >
                   <PremiumIcon name="plus" size={16} />
                   {d.label}
@@ -99,6 +101,20 @@ export function RegisterView({
           )
         }
       />
+      {[
+        'project_execution_members',
+        'inventory_locations',
+        'vendor_execution_profiles',
+        'inspection_templates',
+        'handover_templates',
+      ].includes(entity) && (
+        <Link
+          className="bos-btn bos-btn-secondary"
+          href="/dashboard/operations/administration-saved"
+        >
+          Saved administration preparations and receipts
+        </Link>
+      )}
       <Panel title="Records" description={`${result.total} records`} flush>
         {result.rows.length ? (
           <div className="bos-table-wrap">
@@ -182,6 +198,7 @@ export function RecordView({
   actions,
   children,
   requestWorkspace,
+  workOrderWorkspace,
   handoverWorkspace,
   planWorkspace,
   structureWorkspace,
@@ -193,6 +210,7 @@ export function RecordView({
   actions?: ReactNode;
   children?: ReactNode;
   requestWorkspace?: OperationRequestWorkspaceProps | null | undefined;
+  workOrderWorkspace?: OperationWorkOrderWorkspaceProps | null | undefined;
   handoverWorkspace?: OperationHandoverWorkspaceProps | null | undefined;
   planWorkspace?: OperationPlanWorkspaceProps | null | undefined;
   structureWorkspace?: OperationStructureWorkspaceProps | null | undefined;
@@ -283,6 +301,12 @@ export function RecordView({
         <OperationRequestTransitions
           requestWorkspace={requestWorkspace}
           requestId={text(row.id)}
+        />
+      )}
+      {['subcontractor_work_orders', 'work_measurements'].includes(entity) && (
+        <OperationWorkOrderTransitions
+          workOrderWorkspace={workOrderWorkspace}
+          targetId={text(row.id)}
         />
       )}
       {entity === 'handover_records' && (

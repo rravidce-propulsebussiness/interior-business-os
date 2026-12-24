@@ -12,7 +12,7 @@ internal object CompanySettingsCommands {
     fun settings(row:JSONObject)=row.optString("kind")=="record" && operation(row)
     fun legacy(row:JSONObject)=row.optString("kind")=="workflow" || row.optString("kind")=="record" && row.optJSONObject("input")?.optString("section")=="branding"
     fun genericAllowed(row:JSONObject,bundled:Boolean)=!marked(row) && !operation(row) && (!bundled || !legacy(row))
-    fun validateValues(section:String,values:JSONObject)=CompanySettingsValues.raw(section,values)
+    fun validateValues(section:String,values:JSONObject,historical:Boolean=false)=CompanySettingsValues.raw(section,values,historical)
     fun derive(target:CompanySettingsSources.Target,values:JSONObject):JSONObject {
         CompanySettingsSources.target(target.json());require(target.version<=CompanySettingsSources.MAX_WRITE_VERSION);CompanySettingsValues.canonical(target.section,values)
         if(target.section=="workflow" && target.key!="workflow:__new__")require(values.getString("industryKey")==target.key.removePrefix("workflow:"))
@@ -24,8 +24,25 @@ internal object CompanySettingsCommands {
     fun valid(input:JSONObject):Boolean=runCatching {
         require(fields(input)==setOf("operation","organizationId","target","values"));derive(target(input),input.getJSONObject("values"));true
     }.getOrDefault(false)
+    fun original(target:CompanySettingsSources.Target,values:JSONObject):JSONObject {
+        CompanySettingsSources.target(target.json());require(target.version<=CompanySettingsSources.MAX_WRITE_VERSION)
+        CompanySettingsValues.raw(target.section,values,historical=true)
+        fun scalar(value:Any?):Boolean=when(value) {
+            is String->ProjectStageQcSources.unicode(value)
+            is JSONObject->value.keys().asSequence().all {scalar(value.get(it))}
+            is JSONArray->(0 until value.length()).all {scalar(value.get(it))}
+            else->true
+        }
+        require(scalar(values))
+        if(target.section=="workflow")require(Regex("[a-z][a-z0-9-]{0,59}").matches(values.getString("industryKey")) && values.getJSONArray("rows").length()>0 &&
+            (target.key=="workflow:__new__" || values.getString("industryKey")==target.key.removePrefix("workflow:")))
+        return JSONObject().put("operation","settings_save").put("organizationId",target.organizationId).put("target",target.publicJson()).put("values",JSONObject(values.toString()))
+    }
+    fun original(input:JSONObject):Boolean=runCatching {
+        require(fields(input)==setOf("operation","organizationId","target","values"));original(target(input),input.getJSONObject("values"));true
+    }.getOrDefault(false)
     fun receipt(input:JSONObject,submission:String,result:JSONObject):Boolean=runCatching {
-        require(valid(input) && CompanySettingsSources.uuid(submission));val target=target(input);val values=input.getJSONObject("values");val saved=result.getJSONObject("result")
+        require(original(input) && CompanySettingsSources.uuid(submission));val target=target(input);val values=input.getJSONObject("values");val saved=result.getJSONObject("result")
         fields(result)==setOf("ok","operation","organizationId","submissionId","target","values","result") && result.opt("ok")==true &&
             result.optString("operation")=="settings_save" && result.optString("organizationId")==target.organizationId && result.optString("submissionId")==submission &&
             EditorRecovery.fingerprint(result.getJSONObject("target"))==EditorRecovery.fingerprint(target.publicJson()) &&
@@ -34,7 +51,7 @@ internal object CompanySettingsCommands {
             saved.optString("recordId")==if(target.section=="invoice_template")values.getString("templateId") else target.recordId
     }.getOrDefault(false)
     fun envelope(owner:String,input:JSONObject,submission:String,receiptOnly:Boolean):JSONObject {
-        require(owner.length==73 && CompanySettingsSources.uuid(owner.substringBefore(':')) && CompanySettingsSources.uuid(owner.substringAfter(':')) && valid(input) &&
+        require(owner.length==73 && CompanySettingsSources.uuid(owner.substringBefore(':')) && CompanySettingsSources.uuid(owner.substringAfter(':')) && (if(receiptOnly)original(input) else valid(input)) &&
             target(input).organizationId==owner.substringAfter(':') && CompanySettingsSources.uuid(submission))
         return JSONObject().put("owner",owner).put("kind",if(receiptOnly)"company-settings-receipt" else "company-settings").put("input",JSONObject(input.toString())).put("submissionId",submission)
     }
@@ -45,7 +62,7 @@ internal object CompanySettingsCommands {
         require((0 until rows.length()).map {rows.getJSONObject(it).getString("key")}.distinct().size==rows.length());var pending=false;var acknowledged=-1L
         for(i in 0 until rows.length()) {
             val row=rows.getJSONObject(i);if(row.optString("key")==exclude)continue
-            if(marked(row))require(settings(row) && valid(row.getJSONObject("input")))
+            if(marked(row))require(settings(row) && original(row.getJSONObject("input")))
             if(!settings(row))continue
             val other=runCatching {target(row.getJSONObject("input"))}.getOrNull();val phase=row.optString("state")
             if(other==null) {if(phase!="done")pending=true;continue}

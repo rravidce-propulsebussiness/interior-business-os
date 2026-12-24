@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retainedRawString } from '../../../lib/retained-raw-text';
 import {
   projectMaterialTransitionTargetSchema,
   projectMaterialTransitionDecimal,
@@ -38,11 +39,11 @@ export const projectMaterialCashTargetSchema =
   );
 export const projectMaterialCashFormSchema = z
   .object({
-    supplier: z.string().max(16000),
-    amount: z.string().max(128),
-    paid_date: z.string().max(128),
-    reference: z.string().max(16000),
-    note: z.string().max(16000),
+    supplier: retainedRawString(16000),
+    amount: retainedRawString(128),
+    paid_date: retainedRawString(128),
+    reference: retainedRawString(16000),
+    note: retainedRawString(16000),
   })
   .strict();
 export function newProjectMaterialCashForm(): ProjectMaterialCashForm {
@@ -80,14 +81,14 @@ export function projectMaterialCashStaticValid(
     new TextEncoder().encode(JSON.stringify(values)).byteLength + 9 <= 131072 &&
     projectMaterialTransitionDecimal(values.amount, 2, false) !== null &&
     date.safeParse(values.paid_date).success &&
-    values.supplier.trim().length >= 2 &&
-    values.supplier.trim().length <= 200 &&
-    values.reference.trim().length <= 200 &&
-    values.note.trim().length >= 3 &&
-    values.note.trim().length <= 1500
+    Array.from(values.supplier.trim()).length >= 2 &&
+    Array.from(values.supplier.trim()).length <= 200 &&
+    Array.from(values.reference.trim()).length <= 200 &&
+    Array.from(values.note.trim()).length >= 3 &&
+    Array.from(values.note.trim()).length <= 1500
   );
 }
-export const projectMaterialCashCommandSchema = z
+export const projectMaterialCashOriginalSchema = z
   .object({
     operation: z.literal('material_homeowner_cash'),
     projectId: uuid,
@@ -98,7 +99,13 @@ export const projectMaterialCashCommandSchema = z
   .refine(
     (c) =>
       c.target.version <= PROJECT_MATERIAL_CASH_MAX_VERSION &&
-      projectMaterialCashStaticValid(c.values),
+      PROJECT_MATERIAL_CASH_FIELDS.every((k) => validText(c.values[k])) &&
+      new TextEncoder().encode(JSON.stringify(c.values)).byteLength + 9 <=
+        131072,
+  );
+export const projectMaterialCashCommandSchema =
+  projectMaterialCashOriginalSchema.refine((c) =>
+    projectMaterialCashStaticValid(c.values),
   );
 export function validateProjectMaterialCashSubmission(
   projectId: string,
@@ -159,7 +166,7 @@ export const projectMaterialCashReceiptSchema = z
   .strict()
   .refine((r) => {
     if (
-      !projectMaterialCashCommandSchema.safeParse({
+      !projectMaterialCashOriginalSchema.safeParse({
         operation: r.operation,
         projectId: r.projectId,
         target: r.target,
@@ -168,6 +175,7 @@ export const projectMaterialCashReceiptSchema = z
       r.materialId !== r.target.materialId
     )
       return false;
+    if (!projectMaterialCashStaticValid(r.values)) return false;
     const expected = projectMaterialCashExpected(r.values);
     return (Object.keys(expected) as (keyof ProjectMaterialCashResult)[]).every(
       (k) => r.result[k] === expected[k],

@@ -65,23 +65,24 @@ internal object ProjectStageFieldCommands {
         if(target.kind=="activity")return if(action=="done")"completed" else "pending"
         return when(action) {"start","resume"->"in_progress";"pause"->"on_hold";"complete"->"completed";"skip"->"skipped";"reopen","add_optional"->"pending";else->target.status}
     }
+    private fun points(value:String)=value.codePointCount(0,value.length)
     fun payload(target:ProjectStageFieldSources.Target,values:JSONObject):JSONObject {
         validateValues(values);val action=values.getString("action");require(action in ProjectStageFieldSources.actionsForKind(target.kind))
         require(rawStrings(values).all(ProjectStageFieldSources::unicode) && jsonbSize(values)<=262144) {"Review invalid characters or oversized retained field text."}
         if(target.kind!="work") {
-            require(values.getString("note").length<=2000 && (target.kind!="check" || action!="done" || !values.isNull("photo"))) {"A passed field check needs an explicitly selected photograph."}
+            require(points(values.getString("note"))<=2000 && (target.kind!="check" || action!="done" || !values.isNull("photo"))) {"A passed field check needs an explicitly selected photograph."}
             return JSONObject().put("note",values.getString("note"))
         }
         val payload=JSONObject()
         if(action in setOf("start","pause","resume","measure","complete","reopen")) {
-            val note=trim(values.getString("note"));require(note.length<=2000);if(note.isNotEmpty())payload.put("note",note)
+            val note=trim(values.getString("note"));require(points(note)<=2000);if(note.isNotEmpty())payload.put("note",note)
         }
         if(action in setOf("measure","complete")) {
             val all=values.getJSONArray("measurements");val rows=JSONArray()
             for(i in 0 until all.length()) {
                 val original=all.getJSONObject(i);val value=trim(original.getString("value"));if(value.isEmpty())continue
                 val label=trim(original.getString("label"));val unit=original.getString("unit")
-                require(label.length in 2..80 && value.matches(Regex("-?[0-9]{1,7}(\\.[0-9]{1,3})?")) && unit in ProjectStageFieldSources.units)
+                require(points(label) in 2..80 && value.matches(Regex("-?[0-9]{1,7}(\\.[0-9]{1,3})?")) && unit in ProjectStageFieldSources.units)
                 rows.put(JSONObject().put("label",label).put("value",value).put("unit",unit))
             }
             require(action!="measure" || rows.length()>0);if(rows.length()>0)payload.put("measurements",rows)
@@ -94,17 +95,17 @@ internal object ProjectStageFieldCommands {
         }
         if(action=="assign") {
             val user=values.getString("userId");require(user.isEmpty() || ProjectStageFieldSources.uuid(user))
-            val crew=trim(values.getString("crew"));require(crew.length<=120);payload.put("user_id",user.ifEmpty {null}?:JSONObject.NULL).put("crew",crew)
+            val crew=trim(values.getString("crew"));require(points(crew)<=120);payload.put("user_id",user.ifEmpty {null}?:JSONObject.NULL).put("crew",crew)
         }
         if(action in setOf("skip","add_optional")) {
-            val reason=trim(values.getString("reason"));require(reason.length in 10..1000);payload.put("reason",reason)
+            val reason=trim(values.getString("reason"));require(points(reason) in 10..1000);payload.put("reason",reason)
         }
         if(action=="skip") {
             val change=trim(values.getString("changeOrderId"));require(change.isEmpty() || ProjectStageFieldSources.uuid(change));require(target.index>=1000 || change.isNotEmpty())
             if(change.isNotEmpty())payload.put("change_order_id",change)
         }
         if(action=="add_optional") {
-            val title=trim(values.getString("title"));require(title.length in 3..200);payload.put("title",title)
+            val title=trim(values.getString("title"));require(points(title) in 3..200);payload.put("title",title)
         }
         require(jsonbSize(payload)<=8000) {"The selected work action exceeds the canonical 8 KB input limit."};return payload
     }
@@ -112,6 +113,16 @@ internal object ProjectStageFieldCommands {
         ProjectStageFieldSources.target(target.json());require(target.version<=ProjectStageFieldSources.MAX_WRITE_VERSION);payload(target,values)
         return JSONObject().put("operation","stage_field").put("projectId",target.projectId).put("target",target.publicJson()).put("values",JSONObject(values.toString()))
     }
+    /** Read-only original shape, independent of corrected canonical text limits. */
+    fun original(target:ProjectStageFieldSources.Target,values:JSONObject):JSONObject {
+        ProjectStageFieldSources.target(target.json());validateValues(values)
+        require(target.version<=ProjectStageFieldSources.MAX_WRITE_VERSION && values.getString("action") in ProjectStageFieldSources.actionsForKind(target.kind) &&
+            rawStrings(values).all(ProjectStageFieldSources::unicode) && jsonbSize(values)<=262144)
+        return JSONObject().put("operation","stage_field").put("projectId",target.projectId).put("target",target.publicJson()).put("values",JSONObject(values.toString()))
+    }
+    fun original(input:JSONObject):Boolean=runCatching {
+        require(fields(input)==setOf("operation","projectId","target","values"));original(target(input),input.getJSONObject("values"));true
+    }.getOrDefault(false)
     fun target(input:JSONObject):ProjectStageFieldSources.Target {
         require(input.optString("operation")=="stage_field");return ProjectStageFieldSources.selected(input.getString("projectId"),input.getJSONObject("target"))
     }
@@ -119,7 +130,7 @@ internal object ProjectStageFieldCommands {
         require(fields(input)==setOf("operation","projectId","target","values"));derive(target(input),input.getJSONObject("values"));true
     }.getOrDefault(false)
     fun receipt(input:JSONObject,submission:String,result:JSONObject):Boolean=runCatching {
-        require(valid(input) && ProjectStageFieldSources.uuid(submission));val target=target(input);val values=input.getJSONObject("values");val action=values.getString("action")
+        require(original(input) && ProjectStageFieldSources.uuid(submission));val target=target(input);val values=input.getJSONObject("values");val action=values.getString("action")
         require(fields(result)==setOf("ok","operation","projectId","stageId","kind","index","submissionId","target","values","recordId","resultIndex","status","photoId") &&
             result.opt("ok")==true && result.optString("operation")=="stage_field" && result.optString("projectId")==target.projectId && result.optString("stageId")==target.stageId &&
             result.optString("kind")==target.kind && ProjectStageFieldSources.index(result.opt("index"),target.kind) && result.getInt("index")==target.index &&
@@ -136,7 +147,7 @@ internal object ProjectStageFieldCommands {
         }
     }.getOrDefault(false)
     fun envelope(owner:String,input:JSONObject,submission:String,receiptOnly:Boolean):JSONObject {
-        require(owner.length==73 && ProjectStageFieldSources.uuid(owner.substringBefore(':')) && ProjectStageFieldSources.uuid(owner.substringAfter(':')) && valid(input) && ProjectStageFieldSources.uuid(submission))
+        require(owner.length==73 && ProjectStageFieldSources.uuid(owner.substringBefore(':')) && ProjectStageFieldSources.uuid(owner.substringAfter(':')) && (if(receiptOnly)original(input) else valid(input)) && ProjectStageFieldSources.uuid(submission))
         return JSONObject().put("owner",owner).put("kind",if(receiptOnly)"project-stage-field-receipt" else "project-stage-field").put("input",JSONObject(input.toString())).put("submissionId",submission)
     }
     fun same(a:ProjectStageFieldSources.Target,b:ProjectStageFieldSources.Target)=a.projectId==b.projectId && a.stageId==b.stageId && a.kind==b.kind && a.index==b.index
@@ -146,7 +157,7 @@ internal object ProjectStageFieldCommands {
         require((0 until rows.length()).map {rows.getJSONObject(it).getString("key")}.distinct().size==rows.length());var pending=false;var acknowledged=-1L
         for(i in 0 until rows.length()) {
             val row=rows.getJSONObject(i);if(row.optString("key")==exclude)continue
-            if(marked(row))require(field(row) && valid(row.getJSONObject("input")))
+            if(marked(row))require(field(row) && original(row.getJSONObject("input")))
             if(row.optString("kind")!="site")continue;val input=row.optJSONObject("input")?:continue;val phase=row.optString("state")
             if(field(row) && !ProjectStageFieldSources.uuid(input.optString("projectId"))) {if(phase!="done")pending=true;continue}
             if(input.optString("projectId")!=target.projectId)continue

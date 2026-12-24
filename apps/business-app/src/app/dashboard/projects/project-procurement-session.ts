@@ -11,6 +11,7 @@ import {
 import {
   parseProjectProcurementForm,
   projectProcurementCommand,
+  projectProcurementOriginal,
   projectProcurementKey,
   projectProcurementReceiptMatches,
   sameProjectProcurementForm,
@@ -68,7 +69,7 @@ export async function readProjectProcurementHistory(
         return item.submissionId !== null || item.receipt !== null;
       if (
         !item.submissionId ||
-        !projectProcurementCommand(identity, item.target, item.values)
+        !projectProcurementOriginal(identity, item.target, item.values)
       )
         return true;
       return item.status === 'done'

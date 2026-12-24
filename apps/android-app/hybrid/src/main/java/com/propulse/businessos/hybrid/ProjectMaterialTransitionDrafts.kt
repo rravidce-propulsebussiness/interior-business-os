@@ -37,7 +37,7 @@ internal object ProjectMaterialTransitionDrafts {
         ProjectMaterialTransitionCommands.validateValues(value.getJSONObject("values"))
         if(value.has("submission"))value.getJSONObject("submission").let {
             require(it.optString("phase") in phases && ProjectMaterialTransitionSources.uuid(it.optString("key")))
-            ProjectMaterialTransitionCommands.derive(target,value.getJSONObject("values"))
+            ProjectMaterialTransitionCommands.original(target,value.getJSONObject("values"))
         }
         return value
     }
@@ -62,7 +62,7 @@ internal object ProjectMaterialTransitionDrafts {
     }
     private fun receipt(value:JSONObject):Boolean=runCatching {
         val target=ProjectMaterialTransitionSources.target(value.getJSONObject("target"));val submitted=value.getJSONObject("submission")
-        submitted.getString("phase")=="done" && ProjectMaterialTransitionCommands.receipt(ProjectMaterialTransitionCommands.derive(target,value.getJSONObject("values")),
+        submitted.getString("phase")=="done" && ProjectMaterialTransitionCommands.receipt(ProjectMaterialTransitionCommands.original(target,value.getJSONObject("values")),
             submitted.getString("key"),submitted.getJSONObject("receipt"))
     }.getOrDefault(false)
     fun canStart(data:JSONObject,grant:ProjectMaterialTransitionSources.Grant,evidence:ProjectMaterialTransitionCommands.Evidence,fresh:Boolean):Boolean=runCatching {
@@ -179,7 +179,7 @@ internal object ProjectMaterialTransitionDrafts {
     }
     private fun protectedRow(row:JSONObject):Boolean=runCatching {
         ProjectMaterialTransitionCommands.marked(row) && ProjectMaterialTransitionCommands.transition(row) && !row.has("recovery") &&
-            ProjectMaterialTransitionSources.uuid(row.optString("key")) && ProjectMaterialTransitionCommands.valid(row.getJSONObject("input")) &&
+            ProjectMaterialTransitionSources.uuid(row.optString("key")) && ProjectMaterialTransitionCommands.original(row.getJSONObject("input")) &&
             row.getJSONObject("projectMaterialTransition").let {it.opt("format")==1 && ProjectMaterialTransitionSources.uuid(it.optString("epoch")) &&
                 it.optString("sourceId")==ProjectMaterialTransitionCommands.target(row.getJSONObject("input")).id}
     }.getOrDefault(false)
@@ -191,7 +191,7 @@ internal object ProjectMaterialTransitionDrafts {
         val submission=value.getJSONObject("submission");val marker=row.getJSONObject("projectMaterialTransition")
         require(marker.getString("sourceId")==target.id && marker.getString("epoch")==value.getString("epoch") && submission.getString("key")==row.getString("key") &&
             hash.matches(submission.getString("sourceToken")) && submission.getString("fingerprint")==EditorRecovery.fingerprint(value.getJSONObject("values")) &&
-            EditorRecovery.fingerprint(ProjectMaterialTransitionCommands.derive(target,value.getJSONObject("values")))==EditorRecovery.fingerprint(row.getJSONObject("input")))
+            EditorRecovery.fingerprint(ProjectMaterialTransitionCommands.original(target,value.getJSONObject("values")))==EditorRecovery.fingerprint(row.getJSONObject("input")))
         if(marker.has("receiptVersion") || submission.has("receiptVersion"))require(marker.opt("receiptVersion")==1 && submission.opt("receiptVersion")==1)
         return value
     }
@@ -202,7 +202,7 @@ internal object ProjectMaterialTransitionDrafts {
         require(ready(row) && ProjectMaterialTransitionCancellation.neverDispatched(data,row))
         val value=original(next,row);val submission=value.getJSONObject("submission");require(submission.getString("phase")=="pending" && !submission.has("receiptVersion") && !submission.has("receipt"))
         val target=ProjectMaterialTransitionCommands.target(row.getJSONObject("input"));val evidence=evidence(data,queue,target,operation)
-        val held=!lineage.allows(target.version) || !grant.writable || grant.target!=target || !grant.accepts(value.getJSONObject("values")) || evidence.pending || evidence.acknowledgedVersion>=target.version
+        val held=!ProjectMaterialTransitionCommands.valid(row.getJSONObject("input")) || !lineage.allows(target.version) || !grant.writable || grant.target!=target || !grant.accepts(value.getJSONObject("values")) || evidence.pending || evidence.acknowledgedVersion>=target.version
         val phase=if(held)"review" else "sending";row.put("state",phase)
         if(held)row.put("error",UNSENT_REVIEW_MESSAGE) else {
             row.put("claim",claim);row.getJSONObject("projectMaterialTransition").put("receiptVersion",1);submission.put("receiptVersion",1)
@@ -428,7 +428,7 @@ internal object ProjectMaterialTransitionDrafts {
         val target=ProjectMaterialTransitionCommands.target(row.getJSONObject("input"));val data=document(owner,menu,target,LocalWork.editorSnapshot(c,key(owner,menu,target)).value)
         val value=original(data,row);val grant=ProjectMaterialTransitionSources.read(c,owner,menu,target.projectId,target.id).grant;val evidence=evidence(data,queue,target,operation)
         val lineage=ProtectedOriginals.evidence(c,owner,menu,target)
-        lineage.allows(target.version) && lineage.current(c) && grant.writable && grant.target==target && grant.accepts(value.getJSONObject("values")) &&
+        ProjectMaterialTransitionCommands.valid(row.getJSONObject("input")) && lineage.allows(target.version) && lineage.current(c) && grant.writable && grant.target==target && grant.accepts(value.getJSONObject("values")) &&
             !evidence.pending && evidence.acknowledgedVersion<target.version
     }.getOrDefault(false)
     private data class ReceiptContext(val data:JSONObject,val queue:JSONObject,val target:ProjectMaterialTransitionSources.Target,

@@ -1,3 +1,13 @@
+import { operationWorkOrderActionSchema } from '../../operation-work-order-model';
+import { loadOperationWorkOrderContext } from '../../operation-work-order-data';
+import { OperationWorkOrderProjectChooser } from '../../operation-work-order-project-chooser';
+import {
+  operationAdminActionSchema,
+  operationAdminScopeSchema,
+  operationAdminUuid,
+} from '../../operation-admin-model';
+import { loadOperationAdmin } from '../../operation-admin-actions';
+import { OperationAdminWorkspace } from '../../operation-admin-workspace';
 import {
   operationSnagActionSchema,
   operationSnagUuidSchema,
@@ -70,6 +80,33 @@ export default async function CommandPage({
     q = await searchParams,
     definition = operationDefinitions[action];
   if (!definition) notFound();
+  const adminAction = operationAdminActionSchema.safeParse(action);
+  if (adminAction.success) {
+    if (
+      Object.entries(q).some(
+        ([key, value]) =>
+          !['id', 'project', 'draft'].includes(key) ||
+          typeof value !== 'string',
+      ) ||
+      (q.draft !== undefined && !operationAdminUuid.safeParse(q.draft).success)
+    )
+      notFound();
+    const scope = operationAdminScopeSchema.safeParse({
+      operation: adminAction.data,
+      recordId: q.id ?? null,
+      projectId: q.project ?? null,
+    });
+    if (!scope.success) notFound();
+    let context;
+    try {
+      context = await loadOperationAdmin(scope.data);
+    } catch {
+      notFound();
+    }
+    return (
+      <OperationAdminWorkspace context={context} draftId={q.draft ?? null} />
+    );
+  }
   const stockAction = operationStockActionSchema.safeParse(action);
   if (stockAction.success) {
     const organization = await activeOrganization();
@@ -676,6 +713,93 @@ export default async function CommandPage({
         initial={{ project_id: projectId, ...(q.id ? { id: q.id } : {}) }}
         project={projectId}
         requestWorkspace={{
+          organizationId: organization.organizationId,
+          projectId: projectId!,
+          ...context,
+        }}
+      />
+    );
+  }
+  const workOrderAction = operationWorkOrderActionSchema.safeParse(action);
+  if (workOrderAction.success) {
+    const organization = await activeOrganization();
+    if (
+      !organization ||
+      Object.entries(q).some(
+        ([key, value]) =>
+          !['id', 'project', 'query', 'page'].includes(key) ||
+          typeof value !== 'string',
+      )
+    )
+      notFound();
+    const { client } = await pageServices();
+    const operations = createOperationsRepository(
+      client,
+      organization.organizationId,
+    );
+    if (workOrderAction.data === 'work_order_create' && !q.project) {
+      if (
+        q.id ||
+        (q.query?.length ?? 0) > 100 ||
+        (q.page && !/^[1-9][0-9]{0,3}$/.test(q.page))
+      )
+        notFound();
+      const page = Number(q.page ?? '1'),
+        query = q.query ?? '';
+      const options = await operations.options(
+        'projects',
+        undefined,
+        query,
+        page,
+      );
+      return (
+        <OperationWorkOrderProjectChooser
+          projects={options.rows}
+          query={query}
+          page={page}
+          hasMore={options.has_more}
+        />
+      );
+    }
+
+    if (
+      q.query ||
+      q.page ||
+      (workOrderAction.data === 'work_order_create'
+        ? q.id !== undefined
+        : !z.uuid().safeParse(q.id).success)
+    )
+      notFound();
+    let projectId = q.project;
+    if (!projectId && q.id) {
+      const row = (
+        await operations.search(
+          workOrderAction.data.startsWith('measurement_')
+            ? 'work_measurements'
+            : 'subcontractor_work_orders',
+          { id: q.id },
+        )
+      ).rows[0];
+      projectId = text(row?.project_id);
+    }
+    if (!z.uuid().safeParse(projectId).success) notFound();
+    const context = await loadOperationWorkOrderContext(
+      organization.organizationId,
+      projectId!,
+    );
+    if (
+      !context.access.view ||
+      (context.access.complete &&
+        q.id &&
+        !context.sources.some((source) => source.target.targetId === q.id))
+    )
+      notFound();
+    return (
+      <OperationCommandView
+        action={workOrderAction.data}
+        initial={{ project_id: projectId, ...(q.id ? { id: q.id } : {}) }}
+        project={projectId}
+        workOrderWorkspace={{
           organizationId: organization.organizationId,
           projectId: projectId!,
           ...context,

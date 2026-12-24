@@ -36,6 +36,8 @@ const envelope = z.object({
     'crm',
     'project',
     'operation',
+    'operation-work-order',
+    'operation-work-order-receipt',
     'operation-request',
     'operation-request-receipt',
     'operation-handover',
@@ -48,6 +50,8 @@ const envelope = z.object({
     'operation-inspection-receipt',
     'operation-stock',
     'operation-stock-receipt',
+    'operation-admin',
+    'operation-admin-receipt',
     'operation-snag',
     'operation-snag-receipt',
     'project-schedule',
@@ -435,6 +439,17 @@ export async function POST(request: Request) {
       ),
     );
   }
+  if (kind === 'operation-admin' || kind === 'operation-admin-receipt') {
+    if (!submissionId || file) return reply({ ok: false }, 400);
+    const { deliverOperationAdmin } = await import('./operation-admin');
+    return reply(
+      await deliverOperationAdmin(
+        input,
+        submissionId,
+        kind === 'operation-admin-receipt',
+      ),
+    );
+  }
   if (kind === 'operation-snag' || kind === 'operation-snag-receipt') {
     if (
       !submissionId ||
@@ -456,6 +471,35 @@ export async function POST(request: Request) {
         input,
         submissionId,
         kind === 'operation-snag-receipt',
+      ),
+    );
+  }
+  if (
+    kind === 'operation-work-order' ||
+    kind === 'operation-work-order-receipt'
+  ) {
+    if (
+      !submissionId ||
+      file ||
+      ![
+        'work_order_create',
+        'work_order_issue',
+        'work_order_cancel',
+        'work_order_progress',
+        'work_order_measure',
+        'measurement_verify',
+        'measurement_reject',
+        'measurement_certify',
+      ].includes(String(input.operation))
+    )
+      return reply({ ok: false }, 400);
+    const { deliverOperationWorkOrder } =
+      await import('./operation-work-order');
+    return reply(
+      await deliverOperationWorkOrder(
+        input,
+        submissionId,
+        kind === 'operation-work-order-receipt',
       ),
     );
   }

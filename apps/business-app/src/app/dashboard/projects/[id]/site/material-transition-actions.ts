@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
 import {
   projectMaterialTransitionCommandSchema,
+  projectMaterialTransitionOriginalSchema,
   projectMaterialTransitionDatabaseReceiptSchema,
   projectMaterialTransitionReceiptSchema,
   projectMaterialTransitionValuesValid,
@@ -54,7 +55,11 @@ async function deliver(
   readOnly: boolean,
 ): Promise<Result> {
   try {
-    const command = projectMaterialTransitionCommandSchema.parse(input);
+    const command = (
+      readOnly
+        ? projectMaterialTransitionOriginalSchema
+        : projectMaterialTransitionCommandSchema
+    ).parse(input);
     const submission = z.uuid().parse(submissionId);
     const services = await serverServices();
     await services.authorization.requireAuthenticatedUser();

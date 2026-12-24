@@ -10,7 +10,7 @@ import {
   projectStageFieldUsesPhoto,
 } from './project-stage-field-schema';
 import {
-  projectStageFieldCommand,
+  projectStageFieldOriginal,
   sameProjectStageFieldTarget,
   sameProjectStageFieldForm,
 } from './project-stage-field-model';
@@ -48,7 +48,7 @@ const reviewSchema = identitySchema
       view.stageId === view.target.stageId &&
       view.kind === view.target.kind &&
       view.index === view.target.index &&
-      !!projectStageFieldCommand(view.projectId, view.target, view.values) &&
+      !!projectStageFieldOriginal(view.projectId, view.target, view.values) &&
       validProjectStageFieldAttachment(
         view.values.photo,
         view.attachment,

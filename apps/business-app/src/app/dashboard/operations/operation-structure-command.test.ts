@@ -315,3 +315,23 @@ it('retains multibyte original text while enforcing the actual canonical UTF-8 b
   );
   expect(value.values.description).toHaveLength(10000);
 });
+
+it.each([
+  'save_work_packages',
+  'save_project_milestones',
+  'save_project_tasks',
+] as const)(
+  'keeps the canonical code-point note limit for %s within the separate byte envelope',
+  (operation) => {
+    const original = command(operation);
+    if (!('notes' in original.values)) throw Error('fixture');
+    const mixed = 'a'.repeat(9000) + '😀'.repeat(700);
+    original.values.notes = mixed;
+    expect(operationStructureCommandSchema.parse(original)).toEqual(original);
+    expect(operationStructureCanonicalInput(original).notes).toBe(mixed);
+    original.values.notes = 'a'.repeat(10001);
+    expect(operationStructureCommandSchema.safeParse(original).success).toBe(
+      false,
+    );
+  },
+);

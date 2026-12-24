@@ -3,7 +3,10 @@ import {
   lookupCompanySettings,
   submitCompanySettings,
 } from '../../../dashboard/settings/company-settings-actions';
-import { companySettingsCommandSchema } from '../../../dashboard/settings/company-settings-schema';
+import {
+  companySettingsCommandSchema,
+  companySettingsOriginalSchema,
+} from '../../../dashboard/settings/company-settings-schema';
 import type { CompanySettingsReceipt } from '../../../dashboard/settings/company-settings-types';
 export async function deliverCompanySettings(
   input: unknown,
@@ -11,7 +14,9 @@ export async function deliverCompanySettings(
   lookup = false,
 ): Promise<CompanySettingsReceipt | { ok: false; message: string }> {
   try {
-    const command = companySettingsCommandSchema.parse(input);
+    const command = (
+      lookup ? companySettingsOriginalSchema : companySettingsCommandSchema
+    ).parse(input);
     const submission = z.uuid().parse(submissionId);
     return z.boolean().parse(lookup)
       ? await lookupCompanySettings(command, submission)

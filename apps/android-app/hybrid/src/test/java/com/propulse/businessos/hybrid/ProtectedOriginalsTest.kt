@@ -40,6 +40,7 @@ internal object OriginalFixture {
         is ProtectedOriginals.Inspection,is ProtectedOriginals.LegacyInspection -> error("Inspection fixtures have dedicated original tests")
         is ProtectedOriginals.Snag,is ProtectedOriginals.LegacySnag -> error("Snag fixtures have dedicated original tests")
         is ProtectedOriginals.Structure,is ProtectedOriginals.LegacyStructure -> error("Structure fixtures have dedicated original tests")
+            is ProtectedOriginals.WorkOrder,is ProtectedOriginals.LegacyWorkOrder -> error("Work order fixtures have dedicated original tests")
     }
     fun stamps(case:Case):Map<String,String> {
         val base="${EditorRecovery.store(owner,activeMenu)}:quotation-options:module:"
@@ -54,6 +55,7 @@ internal object OriginalFixture {
             is ProtectedOriginals.Inspection,is ProtectedOriginals.LegacyInspection -> error("Inspection fixtures have dedicated original tests")
             is ProtectedOriginals.Snag,is ProtectedOriginals.LegacySnag -> error("Snag fixtures have dedicated original tests")
             is ProtectedOriginals.Structure,is ProtectedOriginals.LegacyStructure -> error("Structure fixtures have dedicated original tests")
+            is ProtectedOriginals.WorkOrder,is ProtectedOriginals.LegacyWorkOrder -> error("Work order fixtures have dedicated original tests")
         }
         return result
     }

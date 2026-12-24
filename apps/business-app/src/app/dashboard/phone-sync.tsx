@@ -112,6 +112,17 @@ import {
   OperationRequestCancellationHistory,
 } from './operations/operation-request-cancellation-review';
 import {
+  OperationWorkOrderSavedCommands,
+  OperationWorkOrderRetainedRow,
+  LegacyOperationWorkOrderRetainedRow,
+  isOperationWorkOrderRow,
+  isLegacyOperationWorkOrderRow,
+} from './operations/operation-work-order-saved';
+import {
+  OperationWorkOrderCancellationControl,
+  OperationWorkOrderCancellationHistory,
+} from './operations/operation-work-order-cancellation-review';
+import {
   OperationHandoverSavedCommands,
   OperationHandoverRetainedRow,
   LegacyOperationHandoverRetainedRow,
@@ -221,6 +232,9 @@ export function PhoneSync({
     useState(false);
   const [requestSavedAvailable, setRequestSavedAvailable] = useState(false);
   const [requestCancellationAvailable, setRequestCancellationAvailable] =
+    useState(false);
+  const [workOrderSavedAvailable, setWorkOrderSavedAvailable] = useState(false);
+  const [workOrderCancellationAvailable, setWorkOrderCancellationAvailable] =
     useState(false);
   const [handoverSavedAvailable, setHandoverSavedAvailable] = useState(false);
   const [handoverCancellationAvailable, setHandoverCancellationAvailable] =
@@ -363,6 +377,14 @@ export function PhoneSync({
               store.operationPlanCancellations === 1 &&
                 store.operationPlanCancellationAvailable === true,
             );
+            setWorkOrderSavedAvailable(
+              store.operationWorkOrderDrafts === 1 &&
+                store.operationWorkOrderSavedAvailable === true,
+            );
+            setWorkOrderCancellationAvailable(
+              store.operationWorkOrderCancellations === 1 &&
+                store.operationWorkOrderCancellationAvailable === true,
+            );
             setHandoverSavedAvailable(
               store.operationHandoverDrafts === 1 &&
                 store.operationHandoverSavedAvailable === true,
@@ -395,7 +417,9 @@ export function PhoneSync({
             setSettingsCancellationAvailable(false);
             setProtectedOriginalsAvailable(false);
             setRequestSavedAvailable(false);
+            setWorkOrderSavedAvailable(false);
             setRequestCancellationAvailable(false);
+            setWorkOrderCancellationAvailable(false);
             setStructureSavedAvailable(false);
             setStructureCancellationAvailable(false);
             setInspectionSavedAvailable(false);
@@ -437,6 +461,7 @@ export function PhoneSync({
     if (
       r.state === 'done' &&
       !isLegacyOperationRequestRow(r) &&
+      !isLegacyOperationWorkOrderRow(r) &&
       !isLegacyOperationHandoverRow(r) &&
       !isLegacyOperationPlanRow(r) &&
       !isLegacyOperationStructureRow(r) &&
@@ -448,7 +473,9 @@ export function PhoneSync({
     if (path === '/dashboard' || path === '/dashboard/settings') return true;
     if (
       isOperationRequestRow(r) ||
+      isOperationWorkOrderRow(r) ||
       isLegacyOperationRequestRow(r) ||
+      isLegacyOperationWorkOrderRow(r) ||
       isOperationHandoverRow(r) ||
       isLegacyOperationHandoverRow(r) ||
       isOperationPlanRow(r) ||
@@ -567,7 +594,10 @@ export function PhoneSync({
   const requestPath =
     marketplacePath || path.startsWith('/dashboard/operations');
   const showRequestSaved = requestSavedAvailable && requestPath;
+  const showWorkOrderSaved = workOrderSavedAvailable && requestPath;
   const showRequestCancellations = requestCancellationAvailable && requestPath;
+  const showWorkOrderCancellations =
+    workOrderCancellationAvailable && requestPath;
   const showProtectedOriginals = protectedOriginalsAvailable && requestPath;
   const showStructureSaved = structureSavedAvailable && requestPath;
   const showStructureCancellations =
@@ -598,7 +628,9 @@ export function PhoneSync({
     !showHandoverSaved &&
     !showHandoverCancellations &&
     !showRequestSaved &&
+    !showWorkOrderSaved &&
     !showRequestCancellations &&
+    !showWorkOrderCancellations &&
     !showProtectedOriginals &&
     !showSettingsSaved &&
     !showSettingsCancellations &&
@@ -689,6 +721,14 @@ export function PhoneSync({
       {showRequestCancellations && (
         <OperationRequestCancellationHistory
           key={'request-cancelled:' + path}
+        />
+      )}
+      {showWorkOrderSaved && (
+        <OperationWorkOrderSavedCommands key={'work-order-saved:' + path} />
+      )}
+      {showWorkOrderCancellations && (
+        <OperationWorkOrderCancellationHistory
+          key={'work-order-cancelled:' + path}
         />
       )}
       {showSettingsSaved && (
@@ -783,7 +823,9 @@ export function PhoneSync({
                     : row.error || 'Pending sync'}
               {row.recovery &&
                 !isOperationRequestRow(row) &&
+                !isOperationWorkOrderRow(row) &&
                 !isLegacyOperationRequestRow(row) &&
+                !isLegacyOperationWorkOrderRow(row) &&
                 !isOperationHandoverRow(row) &&
                 !isLegacyOperationHandoverRow(row) &&
                 !isOperationPlanRow(row) &&
@@ -957,6 +999,15 @@ export function PhoneSync({
               )}
               {isLegacyOperationRequestRow(row) && (
                 <LegacyOperationRequestRetainedRow row={row} />
+              )}{' '}
+              {isOperationWorkOrderRow(row) && (
+                <>
+                  <OperationWorkOrderRetainedRow row={row} />
+                  <OperationWorkOrderCancellationControl row={row} />
+                </>
+              )}
+              {isLegacyOperationWorkOrderRow(row) && (
+                <LegacyOperationWorkOrderRetainedRow row={row} />
               )}
               {isProjectMaterialTransition(row) &&
                 (row.input.operation === 'material_transition' ? (
@@ -1591,7 +1642,9 @@ export function WorkReview({ row }: { row: PhoneRow }) {
         !isProjectDailyReport(row) &&
         !isCompanySettings(row) &&
         !isOperationRequestRow(row) &&
+        !isOperationWorkOrderRow(row) &&
         !isLegacyOperationRequestRow(row) &&
+        !isLegacyOperationWorkOrderRow(row) &&
         !isOperationHandoverRow(row) &&
         !isLegacyOperationHandoverRow(row) &&
         !isOperationPlanRow(row) &&
@@ -1650,7 +1703,9 @@ export function WorkReview({ row }: { row: PhoneRow }) {
         !isProjectDailyReport(row) &&
         !isCompanySettings(row) &&
         !isOperationRequestRow(row) &&
+        !isOperationWorkOrderRow(row) &&
         !isLegacyOperationRequestRow(row) &&
+        !isLegacyOperationWorkOrderRow(row) &&
         !isOperationHandoverRow(row) &&
         !isLegacyOperationHandoverRow(row) &&
         !isOperationPlanRow(row) &&

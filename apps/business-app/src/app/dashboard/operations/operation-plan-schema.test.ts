@@ -105,7 +105,7 @@ describe('retained execution plan schema', () => {
     c.values.planned_end = '';
     expect(operationPlanCommandSchema.parse(c).values).toEqual(c.values);
   });
-  it('counts PostgreSQL canonical JSONB bytes and UTF16 note limits separately from raw retention', () => {
+  it('counts PostgreSQL canonical JSONB bytes and code-point note limits separately from raw retention', () => {
     const c = planCommand('plan_revise');
     if (c.operation !== 'plan_revise') throw Error();
     c.values.notes = '界'.repeat(7000);

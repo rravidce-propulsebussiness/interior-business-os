@@ -30,6 +30,8 @@ import { checkOperationStructure } from './check-operation-structure.mjs';
 import { checkOperationInspection } from './check-operation-inspection.mjs';
 import { checkOperationStock } from './check-operation-stock.mjs';
 import { checkOperationSnag } from './check-operation-snag.mjs';
+import { checkOperationAdmin } from './check-operation-admin.mjs';
+import { checkOperationWorkOrder } from './check-operation-work-order.mjs';
 import { checkProjectStageQc } from './check-project-stage-qc.mjs';
 import { checkProjectDailyReport } from './check-project-daily-report.mjs';
 import { checkProjectStageField } from './check-project-stage-field.mjs';
@@ -1948,6 +1950,18 @@ try {
       shell: data[base].shell,
     });
     await checkOperationStock({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkOperationAdmin({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkOperationWorkOrder({
       context,
       offline,
       dir,

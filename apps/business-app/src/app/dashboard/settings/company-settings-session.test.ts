@@ -390,3 +390,50 @@ describe('retained settings session', () => {
     ).rejects.toThrow('could not be confirmed');
   });
 });
+
+it('reopens historical astral Settings values exactly while refusing a new raw save beyond the native unit budget', async () => {
+  const view = nativeView();
+  const values = { ...settingsForms.branding, defaultTerms: '😀'.repeat(9000) };
+  view.values = values;
+  view.currentValues = structuredClone(values);
+  view.canSubmit = false;
+  const channel = native(view);
+  const session = await openCompanySettingsSession(
+    settingsOrg,
+    'branding',
+    channel,
+  );
+  expect(session.view.values).toEqual(values);
+  await expect(session.save(values)).rejects.toThrow('phone text limit');
+  expect(
+    channel.exchange.mock.calls.map(([request]) => request.action),
+  ).toEqual(['read']);
+  expect(session.view.values).toEqual(values);
+});
+it('decodes an exact completed historical Settings original without reclassifying it as a new preparation', () => {
+  const view = nativeView();
+  const values = { ...settingsForms.branding, defaultTerms: '😀'.repeat(9000) };
+  view.values = values;
+  view.currentValues = structuredClone(values);
+  view.status = 'done';
+  view.canSave = false;
+  view.canSubmit = false;
+  view.submissionId = settingsSubmission;
+  view.receipt = {
+    ...settingsCommand('branding'),
+    values,
+    ok: true,
+    submissionId: settingsSubmission,
+    result: {
+      saved: true,
+      recordId: view.target.recordId,
+      version: view.target.version + 1,
+    },
+  };
+  expect(
+    decodeCompanySettingsView(view, {
+      organizationId: settingsOrg,
+      key: 'branding',
+    }),
+  ).toEqual(view);
+});

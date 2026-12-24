@@ -34,10 +34,10 @@ internal object CompanySettingsDrafts {
         if(!data.has("slot"))return null
         val value=data.getJSONObject("slot");val target=CompanySettingsSources.target(value.getJSONObject("target"))
         require(belongs(data,target) && CompanySettingsSources.uuid(value.optString("epoch")))
-        CompanySettingsCommands.validateValues(target.section,value.getJSONObject("values"));CompanySettingsFiles.bindings(value)
+        CompanySettingsCommands.validateValues(target.section,value.getJSONObject("values"),historical=true);CompanySettingsFiles.bindings(value)
         if(value.has("submission"))value.getJSONObject("submission").let {
             require(it.optString("phase") in phases && CompanySettingsSources.uuid(it.optString("key")))
-            CompanySettingsCommands.derive(target,value.getJSONObject("values"));require(CompanySettingsFiles.ready(value,it.getJSONObject("attachments")))
+            CompanySettingsCommands.original(target,value.getJSONObject("values"));require(CompanySettingsFiles.ready(value,it.getJSONObject("attachments")))
         }
         return value
     }
@@ -62,7 +62,7 @@ internal object CompanySettingsDrafts {
     }
     fun receipt(value:JSONObject):Boolean=runCatching {
         val target=CompanySettingsSources.target(value.getJSONObject("target"));val submitted=value.getJSONObject("submission")
-        submitted.getString("phase")=="done" && CompanySettingsCommands.receipt(CompanySettingsCommands.derive(target,value.getJSONObject("values")),
+        submitted.getString("phase")=="done" && CompanySettingsCommands.receipt(CompanySettingsCommands.original(target,value.getJSONObject("values")),
             submitted.getString("key"),submitted.getJSONObject("receipt"))
     }.getOrDefault(false)
     fun canStart(data:JSONObject,grant:CompanySettingsSources.Grant,evidence:CompanySettingsCommands.Evidence,fresh:Boolean):Boolean=runCatching {
@@ -130,7 +130,7 @@ internal object CompanySettingsDrafts {
     fun restart(storage:String,requested:CompanySettingsSources.Target,data:JSONObject,grant:CompanySettingsSources.Grant,evidence:CompanySettingsCommands.Evidence,
                 expected:String,request:String,values:JSONObject,fresh:Boolean,lineage:ProtectedOriginals.Evidence=ProtectedOriginals.Evidence()):Restart {
         require(CompanySettingsSources.uuid(request) && requested==grant.target && grant.writable && !evidence.pending && evidence.acknowledgedVersion<requested.version && lineage.allows(requested.version))
-        CompanySettingsCommands.validateValues(requested.section,values);val seed=requireNotNull(grant.seed())
+        CompanySettingsCommands.validateValues(requested.section,values,historical=true);val seed=requireNotNull(grant.seed())
         require(EditorRecovery.fingerprint(values)==EditorRecovery.fingerprint(seed)) {"A new review starts from the exact current setting defaults. Earlier raw inputs remain archived."}
         val original=requireNotNull(slot(data));val mode=if(fresh)"fresh" else "acknowledged";val prior=original.optJSONObject("restart")
         if(prior?.optString("request")==request) {
@@ -180,7 +180,7 @@ internal object CompanySettingsDrafts {
     }
     private fun protectedRow(row:JSONObject):Boolean=runCatching {
         CompanySettingsCommands.marked(row) && CompanySettingsCommands.settings(row) && !row.has("recovery") &&
-            CompanySettingsSources.uuid(row.optString("key")) && CompanySettingsCommands.valid(row.getJSONObject("input")) &&
+            CompanySettingsSources.uuid(row.optString("key")) && CompanySettingsCommands.original(row.getJSONObject("input")) &&
             row.getJSONObject("companySettings").let {it.opt("format")==1 && CompanySettingsSources.uuid(it.optString("epoch")) &&
                 it.optString("sourceId")==CompanySettingsCommands.target(row.getJSONObject("input")).id}
     }.getOrDefault(false)
@@ -192,7 +192,7 @@ internal object CompanySettingsDrafts {
         val submission=value.getJSONObject("submission");val marker=row.getJSONObject("companySettings")
         require(marker.getString("sourceId")==target.id && marker.getString("epoch")==value.getString("epoch") && submission.getString("key")==row.getString("key") &&
             hash.matches(submission.getString("sourceToken")) && submission.getString("fingerprint")==EditorRecovery.fingerprint(value.getJSONObject("values")) &&
-            EditorRecovery.fingerprint(CompanySettingsCommands.derive(target,value.getJSONObject("values")))==EditorRecovery.fingerprint(row.getJSONObject("input")))
+            EditorRecovery.fingerprint(CompanySettingsCommands.original(target,value.getJSONObject("values")))==EditorRecovery.fingerprint(row.getJSONObject("input")))
         if(marker.has("receiptVersion") || submission.has("receiptVersion"))require(marker.opt("receiptVersion")==1 && submission.opt("receiptVersion")==1)
         return value
     }
@@ -203,7 +203,7 @@ internal object CompanySettingsDrafts {
         require(ready(row) && CompanySettingsCancellation.neverDispatched(data,row))
         val value=original(next,row);val submission=value.getJSONObject("submission");require(submission.getString("phase")=="pending" && !submission.has("receiptVersion") && !submission.has("receipt"))
         val target=CompanySettingsCommands.target(row.getJSONObject("input"));val evidence=evidence(data,queue,target,operation)
-        val held=!lineage.allows(target.version) || !grant.writable || grant.target!=target || !CompanySettingsFiles.ready(value,files) || !grant.accepts(value.getJSONObject("values")) || evidence.pending || evidence.acknowledgedVersion>=target.version
+        val held=!CompanySettingsCommands.valid(row.getJSONObject("input")) || !lineage.allows(target.version) || !grant.writable || grant.target!=target || !CompanySettingsFiles.ready(value,files) || !grant.accepts(value.getJSONObject("values")) || evidence.pending || evidence.acknowledgedVersion>=target.version
         val phase=if(held)"review" else "sending";row.put("state",phase)
         if(held)row.put("error",UNSENT_REVIEW_MESSAGE) else {
             row.put("claim",claim);row.getJSONObject("companySettings").put("receiptVersion",1);submission.put("receiptVersion",1)
@@ -452,7 +452,7 @@ internal object CompanySettingsDrafts {
         val target=CompanySettingsCommands.target(row.getJSONObject("input"));val data=document(owner,menu,target,LocalWork.editorSnapshot(c,key(owner,menu,target)).value)
         val value=original(data,row);val grant=CompanySettingsSources.read(c,owner,menu,target.organizationId,target.id).grant;val evidence=evidence(data,queue,target,operation)
         val lineage=ProtectedOriginals.evidence(c,owner,menu,target)
-        lineage.allows(target.version) && lineage.current(c) && grant.writable && grant.target==target && CompanySettingsFiles.ready(value,CompanySettingsFiles.read(c,owner,menu,value,true).descriptors) && grant.accepts(value.getJSONObject("values")) &&
+        CompanySettingsCommands.valid(row.getJSONObject("input")) && lineage.allows(target.version) && lineage.current(c) && grant.writable && grant.target==target && CompanySettingsFiles.ready(value,CompanySettingsFiles.read(c,owner,menu,value,true).descriptors) && grant.accepts(value.getJSONObject("values")) &&
             !evidence.pending && evidence.acknowledgedVersion<target.version
     }.getOrDefault(false)
     private data class ReceiptContext(val data:JSONObject,val queue:JSONObject,val target:CompanySettingsSources.Target,

@@ -174,7 +174,7 @@ describe('retained handover originals and current submission review', () => {
     c.values.commercial_review = '\t\t\t';
     expect(operationHandoverCommandSchema.safeParse(c).success).toBe(true);
   });
-  it('limits raw retention separately from the semantic UTF-16 and envelope limits', () => {
+  it('limits raw retention separately from the semantic code-point and envelope limits', () => {
     const c = handoverSave();
     c.values.results[0]!.note = 'x'.repeat(3001);
     expect(operationHandoverOriginalSchema.safeParse(c).success).toBe(true);

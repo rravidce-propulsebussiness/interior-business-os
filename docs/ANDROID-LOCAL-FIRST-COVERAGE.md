@@ -1,5 +1,29 @@
 # Android local-first coverage and release evidence
 
+## Work orders, administration and Unicode continuation
+
+Eight work-order/measurement actions and five Operations administration actions
+now retain raw preparations, exact canonical receipts and explicit recovery.
+The separate real PostgreSQL suites passed, including all action transitions,
+private cost and permission isolation, competing submissions, immutable originals,
+canonical rollback and explicit source-capacity holds. The merged changed web
+suites passed 29 files / 597 tests. Administration's actual packaged scenario
+passed online and offline; the merged native and complete packaged matrix remain
+pending at this checkpoint.
+
+New canonical text uses the existing writer's code-point boundaries. Historical
+originals remain readable and eligible for exact receipt lookup through separate
+shape validation, including under independent current read grants. Raw drafts
+preserve their UTF-16 input. This preserves evidence without authorizing a new
+write that fails current business rules.
+
+Exact limits and verification are recorded in
+[work orders](ANDROID-LOCAL-FIRST-WORK-ORDERS.md),
+[administration](ANDROID-LOCAL-FIRST-ADMINISTRATION.md) and
+[Unicode compatibility](ANDROID-LOCAL-FIRST-UNICODE.md). These local results do
+not close organization/team administration, curing, normalized storage, other
+module feeds, physical-device or production-signer gates.
+
 ## Retained snags
 
 Creation, assignment, progress, review, verification, closure and reopening now

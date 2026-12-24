@@ -120,9 +120,13 @@ describe('retained field action contract', () => {
       raw.note,
     );
   });
-  it('uses UTF16 action bounds and canonical 8 KB payload limit', () => {
+  it('uses code-point action bounds and the independent canonical 8 KB payload limit', () => {
+    const exact = 'a'.repeat(1500) + '🙂'.repeat(500);
+    expect(
+      projectStageFieldPayload(target, { ...form(), note: exact }),
+    ).toEqual({ note: exact });
     expect(() =>
-      projectStageFieldPayload(target, { ...form(), note: '🙂'.repeat(1001) }),
+      projectStageFieldPayload(target, { ...form(), note: exact + 'a' }),
     ).toThrow();
     const rows = Array.from({ length: 20 }, (_, i) => ({
       label: '界'.repeat(79) + i,
@@ -253,4 +257,28 @@ describe('retained field action contract', () => {
           .success,
       ).toBe(false);
   });
+});
+
+it('matches the canonical measurement label minimum and maximum in code points', () => {
+  for (const label of ['😀😀', '😀'.repeat(80)]) {
+    const raw = {
+      ...form(),
+      action: 'measure' as const,
+      measurements: [{ label, value: '1', unit: 'mm' }],
+    };
+    expect(projectStageFieldPayload(target, raw)).toMatchObject({
+      measurements: [{ label, value: '1', unit: 'mm' }],
+    });
+    expect(projectStageFieldCommandSchema.parse(command(raw)).values).toEqual(
+      raw,
+    );
+  }
+  for (const label of ['a', '😀', '😀'.repeat(80) + 'a'])
+    expect(() =>
+      projectStageFieldPayload(target, {
+        ...form(),
+        action: 'measure',
+        measurements: [{ label, value: '1', unit: 'mm' }],
+      }),
+    ).toThrow();
 });

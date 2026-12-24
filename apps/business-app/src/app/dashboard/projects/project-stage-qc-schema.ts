@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retainedRawString } from '../../../lib/retained-raw-text';
 import {
   PROJECT_STAGE_QC_DECISIONS,
   PROJECT_STAGE_QC_MAX_VERSION,
@@ -94,7 +95,7 @@ export const projectStageQcEvidenceSchema = z.discriminatedUnion('kind', [
 export const projectStageQcFormSchema = z
   .object({
     decision: z.union([z.literal(''), z.enum(PROJECT_STAGE_QC_DECISIONS)]),
-    notes: z.string().max(16000),
+    notes: retainedRawString(16000),
     onsite: z.boolean(),
     photo: projectStageQcEvidenceSchema.nullable(),
   })

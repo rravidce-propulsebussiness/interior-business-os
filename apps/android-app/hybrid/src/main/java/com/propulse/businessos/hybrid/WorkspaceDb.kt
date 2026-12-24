@@ -156,6 +156,20 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         }
         return EditorSnapshot(value,LocalWork.digest(bytes))
     }
+    @Synchronized fun operationWorkOrder(id:String,legacy:AtomicFile,sourceId:String?,body:Boolean,
+                                      open:(String,ByteArray)->ByteArray):EditorSnapshot {
+        require(id.startsWith("editor:") && OperationWorkOrderWorkspaces.id(id.substringAfterLast(":module:"))!=null)
+        val bytes=editorBytes(readableDatabase,id,legacy)?:return EditorSnapshot(JSONObject(),"")
+        if(bytes.isEmpty())return EditorSnapshot(JSONObject(),LocalWork.digest(bytes))
+        val value=RecordStore.operationWorkOrder(JSONObject(String(open(id,bytes),Charsets.UTF_8)),sourceId,body) {revision ->
+            readableDatabase.rawQuery("SELECT payload FROM item_versions WHERE family=? AND parent=? AND revision=?",
+                arrayOf(bucket(id).toString(),LocalWork.digest(id),revision)).use {
+                check(it.moveToFirst()) {"Offline material request source missing"}
+                open("$id:item:$revision",it.getBlob(0))
+            }
+        }
+        return EditorSnapshot(value,LocalWork.digest(bytes))
+    }
 
     @Synchronized fun operationInspection(id:String,legacy:AtomicFile,sourceId:String,values:JSONObject?,
                                       open:(String,ByteArray)->ByteArray):EditorSnapshot {

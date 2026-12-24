@@ -180,12 +180,12 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         request("$origin/api/mobile/lead-alerts?since=$since",null,4000,owner)
     fun uploadDocument(owner:String,kind:String,input:JSONObject,file:SiteUpload?=null,eligible:()->Boolean={true}):JSONObject {
         val row=JSONObject().put("kind",kind).put("input",input)
-        fun current()=eligible() && OperationSnagCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && OperationStockCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && OperationInspectionCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && OperationStructureCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && OperationPlanCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && OperationHandoverCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && OperationRequestCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectProcurementCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && CompanySettingsCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectStageFieldCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectMaterialTransitionCommands.genericAllowed(row,ModuleRuntime.enabled(app))
+        fun current()=eligible() && !OperationAdminSources.legacy(row) && OperationSnagCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && OperationStockCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && OperationInspectionCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && OperationStructureCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && OperationPlanCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && OperationHandoverCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && OperationWorkOrderCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && OperationRequestCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectProcurementCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && CompanySettingsCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectStageFieldCommands.genericAllowed(row,ModuleRuntime.enabled(app)) && ProjectMaterialTransitionCommands.genericAllowed(row,ModuleRuntime.enabled(app))
         require(current()) {"Field work uses its retained form and original receipt controls. Earlier commands remain saved."}
         return request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner,upload=file,currentGuard=::current)
     }
     fun operationCreation(owner:String,row:JSONObject,claim:String,eligible:()->Boolean):JSONObject {
-        require(OperationCreation.dispatchable(row,claim) && OperationHandoverCommands.genericAllowed(row,true) && OperationRequestCommands.genericAllowed(row,true))
+        require(OperationCreation.dispatchable(row,claim) && OperationHandoverCommands.genericAllowed(row,true) && OperationWorkOrderCommands.genericAllowed(row,true) && OperationRequestCommands.genericAllowed(row,true))
         val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)
         fun current()=source.owner==owner && source.current(app) && ModuleRuntime.enabled(app) &&
             PhoneSync.enabled(app,owner) && eligible()
@@ -231,6 +231,13 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         return request(endpoint,OperationRequestCommands.envelope(owner,input,submissionId,receiptOnly),
             if(receiptOnly)15000 else 90000,owner,currentGuard=::current)
     }
+    fun operationWorkOrder(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,eligible:()->Boolean={true}):JSONObject {
+        val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)
+        fun current()=ModuleRuntime.enabled(app) && source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
+        require(current()) {"Workspace or Sync changed. The exact original work order inputs remain saved."}
+        return request(endpoint,OperationWorkOrderCommands.envelope(owner,input,submissionId,receiptOnly),
+            if(receiptOnly)15000 else 90000,owner,currentGuard=::current)
+    }
     fun operationStock(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,eligible:()->Boolean={true}):JSONObject {
         val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)
         fun current()=ModuleRuntime.enabled(app) && source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
@@ -244,6 +251,14 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         require(current()) {"Workspace or Sync changed. The exact original inspection fields remain saved."}
         return request(endpoint,OperationInspectionCommands.envelope(owner,input,submissionId,receiptOnly),
             if(receiptOnly)15000 else 90000,owner,currentGuard=::current)
+    }
+    fun operationAdmin(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,eligible:()->Boolean={true}):JSONObject {
+        require(OperationAdminSources.validId(submissionId))
+        val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)
+        fun current()=ModuleRuntime.enabled(app) && source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
+        require(current()) {"Workspace or Sync changed. The administration original remains saved."}
+        val body=OperationAdminSources.envelope(owner,input,submissionId,receiptOnly)
+        return request(endpoint,body,if(receiptOnly)15000 else 90000,owner,currentGuard=::current)
     }
     fun operationSnag(owner:String,input:JSONObject,submissionId:String,receiptOnly:Boolean=false,eligible:()->Boolean={true}):JSONObject {
         val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)

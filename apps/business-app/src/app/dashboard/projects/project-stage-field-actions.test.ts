@@ -409,3 +409,23 @@ describe('canonical retained field server delivery', () => {
     expect(mock.proof).not.toHaveBeenCalled();
   });
 });
+
+it('authenticates exact old field lookup without applying the corrected minimum or dispatching', async () => {
+  command.values.action = 'measure';
+  command.values.measurements = [{ label: '😀', value: '1', unit: 'mm' }];
+  expect((await submitProjectStageField(command, submissionId)).ok).toBe(false);
+  expect(mock.rpc).not.toHaveBeenCalled();
+  mock.rpc.mockResolvedValue({ data: null, error: null });
+  expect((await lookupProjectStageField(command, submissionId)).ok).toBe(false);
+  expect(mock.rpc).toHaveBeenCalledExactlyOnceWith(
+    'project_stage_field_receipt_read',
+    {
+      p_org: organizationId,
+      p_project: projectId,
+      p_target: command.target,
+      p_values: command.values,
+      p_submission: submissionId,
+    },
+  );
+  expect(mock.put).not.toHaveBeenCalled();
+});

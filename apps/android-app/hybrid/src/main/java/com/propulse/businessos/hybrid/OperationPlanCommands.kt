@@ -37,9 +37,9 @@ internal object OperationPlanCommands {
         validateValues(t.operation,v);require(t.version<=OperationPlanSources.MAX_VERSION && canonicalBytes(t,v)<=20000)
         when(t.operation) {
             OperationPlanSources.CREATE->{require(OperationPlanSources.rawUuid(v.getString("contract_id")) && v.getString("contract_id").lowercase()==t.contractId && (v.getString("manager_id").isEmpty() || OperationPlanSources.rawUuid(v.getString("manager_id"))))
-                val start=v.getString("planned_start");val end=v.getString("planned_end");require((start.isEmpty() || date(start)) && (end.isEmpty() || date(end)) && (start.isEmpty() || end.isEmpty() || start<=end) && scalar(v.getString("notes")) && v.getString("notes").length<=10000)}
-            OperationPlanSources.REVISE->require(scalar(v.getString("notes")) && v.getString("notes").length<=10000)
-            OperationPlanSources.STATUS->{val reason=v.getString("reason");require(v.getString("status") in OperationPlanSources.nextStatuses && scalar(reason) && reason.length<=10000 && nonblank(reason));if(v.getString("status") in setOf("on_hold","cancelled"))require(reason.trim(' ').let {it.codePointCount(0,it.length)}>=3)}
+                val start=v.getString("planned_start");val end=v.getString("planned_end");require((start.isEmpty() || date(start)) && (end.isEmpty() || date(end)) && (start.isEmpty() || end.isEmpty() || start<=end) && scalar(v.getString("notes")) && v.getString("notes").let {it.codePointCount(0,it.length)}<=10000)}
+            OperationPlanSources.REVISE->require(scalar(v.getString("notes")) && v.getString("notes").let {it.codePointCount(0,it.length)}<=10000)
+            OperationPlanSources.STATUS->{val reason=v.getString("reason");require(v.getString("status") in OperationPlanSources.nextStatuses && scalar(reason) && reason.codePointCount(0,reason.length)<=10000 && nonblank(reason));if(v.getString("status") in setOf("on_hold","cancelled"))require(reason.trim(' ').let {it.codePointCount(0,it.length)}>=3)}
         }
     }
     fun derive(t:OperationPlanSources.Target,v:JSONObject):JSONObject {OperationPlanSources.target(t.json());static(t,v);return JSONObject().put("operation",t.operation).put("projectId",t.projectId).put("target",t.publicJson()).put("values",copy(v))}

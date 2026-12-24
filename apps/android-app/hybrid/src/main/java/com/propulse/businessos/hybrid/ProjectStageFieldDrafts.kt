@@ -43,7 +43,7 @@ internal object ProjectStageFieldDrafts {
         } else require(!value.has("attachment"))
         if(value.has("submission"))value.getJSONObject("submission").let {
             require(it.optString("phase") in phases && ProjectStageFieldSources.uuid(it.optString("key")))
-            ProjectStageFieldCommands.derive(target,value.getJSONObject("values"))
+            ProjectStageFieldCommands.original(target,value.getJSONObject("values"))
             if(value.has("attachment"))require(ProjectStageFieldFiles.descriptorMatches(value,it.getJSONObject("attachment")) && (!ProjectStageFieldCommands.usesPhoto(value) || it.getJSONObject("attachment").opt("complete")==true))
             else require(!it.has("attachment"))
         }
@@ -70,7 +70,7 @@ internal object ProjectStageFieldDrafts {
     }
     private fun receipt(value:JSONObject):Boolean=runCatching {
         val target=ProjectStageFieldSources.target(value.getJSONObject("target"));val submitted=value.getJSONObject("submission")
-        submitted.getString("phase")=="done" && ProjectStageFieldCommands.receipt(ProjectStageFieldCommands.derive(target,value.getJSONObject("values")),
+        submitted.getString("phase")=="done" && ProjectStageFieldCommands.receipt(ProjectStageFieldCommands.original(target,value.getJSONObject("values")),
             submitted.getString("key"),submitted.getJSONObject("receipt"))
     }.getOrDefault(false)
     fun canStart(data:JSONObject,grant:ProjectStageFieldSources.Grant,evidence:ProjectStageFieldCommands.Evidence,fresh:Boolean):Boolean=runCatching {
@@ -214,7 +214,7 @@ internal object ProjectStageFieldDrafts {
     }
     private fun protectedRow(row:JSONObject):Boolean=runCatching {
         ProjectStageFieldCommands.marked(row) && ProjectStageFieldCommands.field(row) && !row.has("recovery") &&
-            ProjectStageFieldSources.uuid(row.optString("key")) && ProjectStageFieldCommands.valid(row.getJSONObject("input")) &&
+            ProjectStageFieldSources.uuid(row.optString("key")) && ProjectStageFieldCommands.original(row.getJSONObject("input")) &&
             row.getJSONObject("projectStageField").let {it.opt("format")==1 && ProjectStageFieldSources.uuid(it.optString("epoch")) &&
                 it.optString("sourceId")==ProjectStageFieldCommands.target(row.getJSONObject("input")).id}
     }.getOrDefault(false)
@@ -226,7 +226,7 @@ internal object ProjectStageFieldDrafts {
         val submission=value.getJSONObject("submission");val marker=row.getJSONObject("projectStageField")
         require(marker.getString("sourceId")==target.id && marker.getString("epoch")==value.getString("epoch") && submission.getString("key")==row.getString("key") &&
             hash.matches(submission.getString("sourceToken")) && submission.getString("fingerprint")==EditorRecovery.fingerprint(value.getJSONObject("values")) &&
-            EditorRecovery.fingerprint(ProjectStageFieldCommands.derive(target,value.getJSONObject("values")))==EditorRecovery.fingerprint(row.getJSONObject("input")))
+            EditorRecovery.fingerprint(ProjectStageFieldCommands.original(target,value.getJSONObject("values")))==EditorRecovery.fingerprint(row.getJSONObject("input")))
         if(marker.has("receiptVersion") || submission.has("receiptVersion"))require(marker.opt("receiptVersion")==1 && submission.opt("receiptVersion")==1)
         if(value.has("attachment"))require(ProjectStageFieldFiles.descriptorMatches(value,marker.getJSONObject("attachment")) &&
             (!ProjectStageFieldCommands.usesPhoto(value) || marker.getJSONObject("attachment").opt("complete")==true) && EditorRecovery.fingerprint(marker.getJSONObject("attachment"))==EditorRecovery.fingerprint(submission.getJSONObject("attachment")))
@@ -240,7 +240,7 @@ internal object ProjectStageFieldDrafts {
         require(ready(row) && ProjectStageFieldCancellation.neverDispatched(data,row))
         val value=original(next,row);val submission=value.getJSONObject("submission");require(submission.getString("phase")=="pending" && !submission.has("receiptVersion") && !submission.has("receipt"))
         val target=ProjectStageFieldCommands.target(row.getJSONObject("input"));val evidence=evidence(data,queue,target,operation)
-        val held=!authorized(value,grant,file) || evidence.pending || evidence.acknowledgedVersion>=target.version
+        val held=!ProjectStageFieldCommands.valid(row.getJSONObject("input")) || !authorized(value,grant,file) || evidence.pending || evidence.acknowledgedVersion>=target.version
         val phase=if(held)"review" else "sending";row.put("state",phase)
         if(held)row.put("error",UNSENT_REVIEW_MESSAGE) else {
             row.put("claim",claim);row.getJSONObject("projectStageField").put("receiptVersion",1);submission.put("receiptVersion",1)
@@ -453,7 +453,7 @@ internal object ProjectStageFieldDrafts {
         val row=rows(queue.optJSONArray("rows")).single {it.optString("key")==operation};require(receiptReady(row) && row.optString("state")=="sending" && row.optString("claim")==claim)
         val target=ProjectStageFieldCommands.target(row.getJSONObject("input"));val read=read(c,owner,menu,target.projectId,target.stageId,target.kind,target.index)
         val value=original(read.data,row);val file=if(ProjectStageFieldCommands.usesPhoto(value))ProjectStageFieldFiles.read(c,owner,menu,value) else null;val evidence=evidence(read.data,queue,target,operation)
-        authorized(value,read.proof.grant,file?.descriptor) && !evidence.pending && evidence.acknowledgedVersion<target.version && stable(c,owner,menu,read,file?.expected?:emptyMap())
+        ProjectStageFieldCommands.valid(row.getJSONObject("input")) && authorized(value,read.proof.grant,file?.descriptor) && !evidence.pending && evidence.acknowledgedVersion<target.version && stable(c,owner,menu,read,file?.expected?:emptyMap())
     }.getOrDefault(false)
     fun upload(c:Context,owner:String,menu:String,operation:String,claim:String):SiteUpload? {
         require(dispatchable(c,owner,menu,operation,claim));val queue=LocalWork.editorSnapshot(c,EditorRecovery.store(owner,menu)).value

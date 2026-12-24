@@ -55,6 +55,8 @@ export {
   unavailable as removeManualBoq,
   unavailable as runCrmCommand,
   unavailable as operationCommand,
+  unavailable as submitOperationWorkOrder,
+  unavailable as lookupOperationWorkOrder,
   unavailable as submitOperationRequest,
   unavailable as lookupOperationRequest,
   unavailable as siteCommand,
@@ -152,3 +154,5 @@ export function setClientProjectAccess(input) {
     () => document.getElementById('workspace')?.dataset.editorOwner,
   );
 }
+export const submitOperationAdmin = unavailable;
+export const lookupOperationAdmin = unavailable;

@@ -10,7 +10,7 @@ import {
 } from './company-settings-schema';
 import { companySettingsAttachmentsSchema } from './company-settings-native';
 import {
-  companySettingsCommand,
+  companySettingsOriginal,
   sameCompanySettingsTarget,
   sameCompanySettingsForm,
 } from './company-settings-model';
@@ -45,7 +45,7 @@ const reviewSchema = identitySchema
       Object.values(view.attachments).every(
         (file) => file.complete && file.preparedHash !== null,
       ) &&
-      !!companySettingsCommand(view.organizationId, view.target, view.values),
+      !!companySettingsOriginal(view.organizationId, view.target, view.values),
   )
   .refine((view) => {
     if (view.status === 'cancelled')

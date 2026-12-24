@@ -3,7 +3,10 @@ import {
   lookupProjectMaterialTransition,
   submitProjectMaterialTransition,
 } from '../../../dashboard/projects/[id]/site/material-transition-actions';
-import { projectMaterialTransitionCommandSchema } from '../../../dashboard/projects/project-material-transition-schema';
+import {
+  projectMaterialTransitionCommandSchema,
+  projectMaterialTransitionOriginalSchema,
+} from '../../../dashboard/projects/project-material-transition-schema';
 import type { ProjectMaterialTransitionReceipt } from '../../../dashboard/projects/project-material-transition-types';
 
 export async function deliverProjectMaterial(
@@ -12,7 +15,11 @@ export async function deliverProjectMaterial(
   lookup = false,
 ): Promise<ProjectMaterialTransitionReceipt | { ok: false; message: string }> {
   try {
-    const command = projectMaterialTransitionCommandSchema.parse(input);
+    const command = (
+      z.boolean().parse(lookup)
+        ? projectMaterialTransitionOriginalSchema
+        : projectMaterialTransitionCommandSchema
+    ).parse(input);
     const submission = z.uuid().parse(submissionId);
     return z.boolean().parse(lookup)
       ? await lookupProjectMaterialTransition(command, submission)

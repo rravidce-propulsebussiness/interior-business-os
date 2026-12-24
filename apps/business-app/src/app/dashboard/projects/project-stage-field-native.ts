@@ -18,6 +18,7 @@ import {
 } from './project-stage-field-types';
 import {
   projectStageFieldCommand,
+  projectStageFieldOriginal,
   sameProjectStageFieldEvidence,
   sameProjectStageFieldForm,
   sameProjectStageFieldPhoto,
@@ -203,7 +204,9 @@ export function decodeProjectStageFieldView(
   )
     throw Error(projectStageFieldUnavailable);
   const command = view.values
-    ? projectStageFieldCommand(view.projectId, view.target, view.values)
+    ? (view.status === 'draft'
+        ? projectStageFieldCommand
+        : projectStageFieldOriginal)(view.projectId, view.target, view.values)
     : null;
   if (view.status === 'draft') {
     if (

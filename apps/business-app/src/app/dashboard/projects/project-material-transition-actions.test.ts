@@ -297,3 +297,26 @@ describe('material context completeness and visible projection coherence', () =>
     ).toThrow();
   });
 });
+
+it('authenticates old material lookup with exact short Unicode values and never dispatches it', async () => {
+  const c = command();
+  c.values.reference = '😀😀';
+  expect((await submitProjectMaterialTransition(c, submissionId)).ok).toBe(
+    false,
+  );
+  expect(mock.rpc).not.toHaveBeenCalled();
+  mock.rpc.mockResolvedValue({ data: null, error: null });
+  expect((await lookupProjectMaterialTransition(c, submissionId)).ok).toBe(
+    false,
+  );
+  expect(mock.rpc).toHaveBeenCalledExactlyOnceWith(
+    'project_material_transition_receipt_read',
+    {
+      p_org: organizationId,
+      p_project: projectId,
+      p_target: c.target,
+      p_values: c.values,
+      p_submission: submissionId,
+    },
+  );
+});

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retainedRawString } from '../../../lib/retained-raw-text';
 import {
   operationStockActionSchema,
   operationStockBytes,
@@ -24,8 +25,8 @@ import {
   type OperationStockJson,
 } from './operation-stock-types';
 
-const short = z.string().max(OPERATION_STOCK_RAW_SHORT),
-  long = z.string().max(OPERATION_STOCK_RAW_TEXT);
+const short = retainedRawString(OPERATION_STOCK_RAW_SHORT),
+  long = retainedRawString(OPERATION_STOCK_RAW_TEXT);
 const common = { project_id: short, reason: long };
 const references = {
   area_id: short,

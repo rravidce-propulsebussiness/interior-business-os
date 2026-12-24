@@ -24,15 +24,16 @@ class ProjectStageFieldCommandsTest {
         assertThrows(Exception::class.java){ProjectStageFieldCommands.derive(f.target(),f.copy(raw).put("action","assign"))}
         assertThrows(Exception::class.java){ProjectStageFieldCommands.derive(f.target(),f.copy(raw).put("action","add_optional"))}
     }
-    @Test fun canonicalMeasurementsFollowJavascriptTrimUtf16AndExactDecimalGrammar() {
+    @Test fun canonicalMeasurementsFollowJavascriptTrimCodePointsAndExactDecimalGrammar() {
         fun row(label:String="\ufeff Span \u202f",value:String="\u00a0-00012.300\u3000",unit:String="m")=JSONObject().put("label",label).put("value",value).put("unit",unit)
         val raw=f.values("measure").put("measurements",JSONArray().put(row()).put(row("irrelevant","\u2003","unknown")))
         val result=ProjectStageFieldCommands.payload(f.target(),raw).getJSONArray("measurements")
         assertEquals(1,result.length());assertEquals("Span",result.getJSONObject(0).getString("label"));assertEquals("-00012.300",result.getJSONObject(0).getString("value"))
         for(value in listOf("+1","1e2","1.",".1","12345678","1.0000","1\u0085","1\u180e"))
             assertThrows(Exception::class.java){ProjectStageFieldCommands.derive(f.target(),f.copy(raw).put("measurements",JSONArray().put(row(value=value))))}
-        assertEquals("😀".repeat(40),ProjectStageFieldCommands.payload(f.target(),f.copy(raw).put("measurements",JSONArray().put(row(label="😀".repeat(40))))).getJSONArray("measurements").getJSONObject(0).getString("label"))
-        assertThrows(Exception::class.java){ProjectStageFieldCommands.payload(f.target(),f.copy(raw).put("measurements",JSONArray().put(row(label="😀".repeat(41)))))}
+        assertEquals("😀".repeat(80),ProjectStageFieldCommands.payload(f.target(),f.copy(raw).put("measurements",JSONArray().put(row(label="😀".repeat(80))))).getJSONArray("measurements").getJSONObject(0).getString("label"))
+        assertThrows(Exception::class.java){ProjectStageFieldCommands.payload(f.target(),f.copy(raw).put("measurements",JSONArray().put(row(label="😀".repeat(81)))))}
+        assertThrows(Exception::class.java){ProjectStageFieldCommands.payload(f.target(),f.copy(raw).put("measurements",JSONArray().put(row(label="😀"))))}
         assertThrows(Exception::class.java){ProjectStageFieldCommands.payload(f.target(),f.values("measure"))}
     }
     @Test fun assignmentSkipAndOptionalWorkApplyOnlyTheirCanonicalFields() {

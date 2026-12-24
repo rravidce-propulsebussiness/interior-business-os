@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retainedRawString } from '../../../lib/retained-raw-text';
 import { parseOperationCommand } from '@business-os/core/operations-command';
 import {
   OPERATION_STRUCTURE_MAX_ORIGINAL_BYTES,
@@ -8,8 +9,8 @@ import {
 
 const uuid = z.uuid().refine((value) => value === value.toLowerCase());
 const integer = z.number().int().min(0).max(2147483647);
-const short = z.string().max(128);
-const long = z.string().max(16000);
+const short = retainedRawString(128);
+const long = retainedRawString(16000);
 const scalar = (value: string) =>
   Array.from(value).every((character) => {
     const code = character.codePointAt(0)!;

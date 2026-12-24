@@ -90,6 +90,8 @@ internal object LocalWork {
         WorkspaceDb.open(c).companySettings(id,file(c,id),sourceId,body,::decrypt)
     fun operationRequest(c:Context,id:String,sourceId:String?,body:Boolean=false)=
         WorkspaceDb.open(c).operationRequest(id,file(c,id),sourceId,body,::decrypt)
+    fun operationWorkOrder(c:Context,id:String,sourceId:String?,body:Boolean=false)=
+        WorkspaceDb.open(c).operationWorkOrder(id,file(c,id),sourceId,body,::decrypt)
     fun operationPlan(c:Context,id:String,sourceId:String?,body:Boolean=false)=
         WorkspaceDb.open(c).operationPlan(id,file(c,id),sourceId,body,::decrypt)
     fun operationInspection(c:Context,id:String,sourceId:String,values:JSONObject?=null)=

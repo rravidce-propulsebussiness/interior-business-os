@@ -1,4 +1,6 @@
 'use client';
+import { operationWorkOrderSourceSchema } from './operations/operation-work-order-schema';
+import { OperationWorkOrderSourceSummary } from './operations/operation-work-order-fields';
 import { operationSnagReviewSchema } from './operations/operation-snag-schema';
 import { OperationSnagSourceSummary } from './operations/operation-snag-fields';
 
@@ -72,8 +74,13 @@ function OriginalContents({
     | 'review'
     | 'templates'
     | 'managers'
+    | 'choices'
   >;
 }) {
+  const workOrder =
+    family === 'operation_work_order'
+      ? operationWorkOrderSourceSchema.safeParse(item.source)
+      : null;
   const snag =
     family === 'operation_snag' && item.review !== null
       ? operationSnagReviewSchema.safeParse(item.review)
@@ -100,6 +107,15 @@ function OriginalContents({
       : null;
   return (
     <>
+      {workOrder?.success && (
+        <>
+          <OperationWorkOrderSourceSummary source={workOrder.data} />
+          <details>
+            <summary>Original reviewed choices</summary>
+            <RawValues value={item.choices} />
+          </details>
+        </>
+      )}
       {family === 'operation_snag' && (
         <OperationSnagSourceSummary
           source={snag?.success ? snag.data : null}

@@ -66,6 +66,59 @@ select pg_temp.settings_fail($q$select pg_temp.settings_send(pg_temp.settings_ta
 select pg_temp.settings_fail($q$select pg_temp.settings_send(pg_temp.settings_target('draft_branding'),'{"apply":false}',gen_random_uuid())$q$,'22023','draft branding requires explicit user confirmation');
 select pg_temp.settings_assert(pg_temp.settings_snapshot()=current_setting('test.settings_before')::jsonb,
  'invalid settings leave business rows generations audit and receipts unchanged');
+-- Reconstruct the previous writer only inside this rolled-back fixture to
+-- produce a real historical acknowledgment, then restore today's guarded body.
+-- The original receipt must stay readable without admitting a new raw save.
+savepoint unicode_history;
+do $unicode$ declare t jsonb;v jsonb;k uuid=gen_random_uuid();receipt jsonb;snapshot jsonb;current_definition text;
+ guard text=E' if not private.company_settings_raw_units(p_values) then\n  raise exception ''This new settings preparation exceeds the phone text limit; the original remains readable'' using errcode=''22023'';\n end if;\n';
+begin
+ current_definition=pg_get_functiondef('public.company_settings_commit(uuid,uuid,jsonb,jsonb)'::regprocedure);
+ if (length(current_definition)-length(replace(current_definition,guard,'')))/length(guard)<>1 then raise exception 'Historical Settings fixture needs one exact new-write raw-unit guard';end if;
+ t=pg_temp.settings_target('branding');v=pg_temp.settings_values('branding')||jsonb_build_object('defaultTerms',repeat('😀',9000));
+ execute replace(current_definition,guard,'');
+ receipt=pg_temp.settings_send(t,v,k);
+ execute current_definition;
+ snapshot=pg_temp.settings_snapshot();
+ perform pg_temp.settings_assert(pg_temp.settings_source('branding')->'values'->>'defaultTerms'=repeat('😀',9000)
+  and pg_temp.settings_lookup(t,v,k)=receipt and pg_temp.settings_send(t,v,k)=receipt and pg_temp.settings_snapshot()=snapshot,
+  'historical astral branding source and exact original receipt remain readable without another canonical write');
+ begin
+  perform pg_temp.settings_send(pg_temp.settings_target('branding'),v,gen_random_uuid());
+  raise exception 'New oversized raw settings were admitted';
+ exception when sqlstate '22023' then null;end;
+ perform pg_temp.settings_assert(pg_temp.settings_snapshot()=snapshot,
+  'a new raw settings save over 16000 UTF-16 units is held without changing the source or receipt');
+ v=v||jsonb_build_object('defaultTerms',repeat('😀',8000));
+ t=pg_temp.settings_target('branding');receipt=pg_temp.settings_send(t,v,gen_random_uuid());
+ perform pg_temp.settings_assert(receipt->'values'=v and pg_temp.settings_source('branding')->'values'->>'defaultTerms'=repeat('😀',8000),
+  'an exact 16000-unit astral raw form reaches its canonical writer without normalization');
+ v=v||jsonb_build_object('defaultTerms',repeat('😀',8000)||'a');
+ begin
+  perform pg_temp.settings_send(pg_temp.settings_target('branding'),v,gen_random_uuid());
+  raise exception 'One extra raw UTF-16 unit was admitted';
+ exception when sqlstate '22023' then null;end;
+ t=pg_temp.settings_target('workflow');v=jsonb_set(pg_temp.settings_values('workflow'),'{rows,0,name}',to_jsonb('😀'::text));k=gen_random_uuid();snapshot=pg_temp.settings_snapshot();
+ perform pg_temp.settings_assert(pg_temp.settings_lookup(t,v,k) is null and pg_temp.settings_snapshot()=snapshot,
+  'an attempted old workflow name below the canonical minimum remains available to exact read-only lookup');
+ begin
+  perform pg_temp.settings_send(t,v,k);
+  raise exception 'New workflow below the code-point minimum was admitted';
+ exception when sqlstate '22023' then null;end;
+ perform pg_temp.settings_assert(pg_temp.settings_snapshot()=snapshot,
+  'corrected workflow minimum rejects a new command without claiming an original receipt');
+ v=pg_temp.settings_values('workflow');v=jsonb_set(v,'{rows,0,name}',to_jsonb(repeat('😀',100)));
+ v=jsonb_set(v,'{rows,0,description}',to_jsonb(repeat('😀',300)));
+ v=jsonb_set(v,'{rows,0,items,0,title}',to_jsonb(repeat('😀',180)));
+ v=jsonb_set(v,'{rows,0,items,0,guideText}',to_jsonb(repeat('😀',1800)));
+ receipt=pg_temp.settings_send(pg_temp.settings_target('workflow'),v,gen_random_uuid());
+ perform pg_temp.settings_assert(receipt->'values'=v,
+  'workflow semantic names and guide text retain their established code-point boundaries');
+end$unicode$;
+rollback to unicode_history;
+select pg_temp.settings_assert(pg_temp.settings_snapshot()=current_setting('test.settings_before')::jsonb,
+ 'Unicode compatibility fixtures leave all original settings and receipts unchanged');
+
 do $$declare section text;t jsonb;v jsonb;k uuid;receipt jsonb;snapshot jsonb;expected_id uuid;
 begin
  foreach section in array array['company','branding','billing','invoice_template','workflow','draft_branding'] loop

@@ -138,3 +138,14 @@ describe('material dispatch retains exact action-specific inputs', () => {
     },
   );
 });
+
+it('keeps an attempted short Unicode material original readable while refusing new dispatch', async () => {
+  const c = command('approve');
+  c.values.decision_note = '😀😀';
+  expect((await deliverProjectMaterial(c, submissionId)).ok).toBe(false);
+  expect(mock.submit).not.toHaveBeenCalled();
+  expect(mock.lookup).not.toHaveBeenCalled();
+  await deliverProjectMaterial(c, submissionId, true);
+  expect(mock.lookup).toHaveBeenCalledExactlyOnceWith(c, submissionId);
+  expect(mock.submit).not.toHaveBeenCalled();
+});

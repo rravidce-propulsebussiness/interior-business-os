@@ -73,7 +73,7 @@ internal object OperationStructureCommands {
         if(target.operation in OperationStructureSources.saves)require(values.getString("project_id")==target.projectId && values.getString("plan_id")==target.planId) {"The project and plan must match the original source."}
         if(target.recordId!=null)input.put("id",target.recordId).put("version",target.recordVersion)
         for(key in refs)if(input.has(key))require(OperationStructureSources.rawUuid(input.getString(key)))
-        for(key in long)if(input.has(key))require(input.getString(key).length<=10000)
+        for(key in long)if(input.has(key))require(input.getString(key).let {it.codePointCount(0,it.length)}<=10000)
         if(values.has("weight"))require(weight.matches(values.getString("weight")) && !Regex("0(?:\\.0+)?").matches(values.getString("weight"))) {"Enter a positive exact weight with at most six decimal places."}
         for(key in listOf("name","title"))if(input.has(key)) {
             required(input,key);val text=input.getString(key).trim(' ');require(text.codePointCount(0,text.length)<=200)

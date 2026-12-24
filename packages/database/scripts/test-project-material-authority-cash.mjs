@@ -465,6 +465,59 @@ try {
     'delegation preserves the canonical inactive site-role precedence on reactivation',
   );
 
+  const unicodeCashId = make(),
+    unicodeTarget = cashTarget(unicodeCashId);
+  const unicodeCash = cashValues({
+    supplier: '\u00a0' + '😀'.repeat(200) + '\ufeff',
+    reference: '😀'.repeat(200),
+    note: '😀'.repeat(1500),
+  });
+  const unicodeBefore = snapshot();
+  for (const [field, text] of [
+    ['supplier', '😀'],
+    ['supplier', '😀'.repeat(201)],
+    ['reference', '😀'.repeat(201)],
+    ['note', '😀😀'],
+    ['note', '😀'.repeat(1501)],
+  ]) {
+    const values = { ...unicodeCash, [field]: text },
+      key = randomUUID();
+    assert.equal(json(cashSend(unicodeTarget, values, key, true)), null);
+    rejects(cashSend(unicodeTarget, values, key), '22023');
+    assert.deepEqual(snapshot(), unicodeBefore);
+  }
+  const unicodeKey = randomUUID(),
+    unicodeReceipt = json(cashSend(unicodeTarget, unicodeCash, unicodeKey));
+  assert.deepEqual(unicodeReceipt.values, unicodeCash);
+  assert.equal(unicodeReceipt.result.supplier, '😀'.repeat(200));
+  assert.equal(unicodeReceipt.result.reference, '😀'.repeat(200));
+  assert.equal(unicodeReceipt.result.note, '😀'.repeat(1500));
+  assert.deepEqual(
+    JSON.parse(
+      run(
+        `select jsonb_build_object('supplier',homeowner_paid_to,'reference',homeowner_paid_reference,'note',homeowner_paid_note) from private.site_material_needs where id=${literal(unicodeCashId)}`,
+      ),
+    ),
+    {
+      supplier: '😀'.repeat(200),
+      reference: '😀'.repeat(200),
+      note: '😀'.repeat(1500),
+    },
+  );
+  const unicodeAccepted = snapshot();
+  assert.deepEqual(
+    json(cashSend(unicodeTarget, unicodeCash, unicodeKey, true)),
+    unicodeReceipt,
+  );
+  assert.deepEqual(
+    json(cashSend(unicodeTarget, unicodeCash, unicodeKey)),
+    unicodeReceipt,
+  );
+  assert.deepEqual(snapshot(), unicodeAccepted);
+  passed(
+    'cash evidence canonical code-point limits match physical records while exact originals and unknown receipt lookups remain unchanged',
+  );
+
   const cashId = make(),
     ct = cashTarget(cashId),
     cv = cashValues(),

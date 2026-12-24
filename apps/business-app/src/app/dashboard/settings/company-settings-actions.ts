@@ -4,6 +4,7 @@ import { activeOrganization, serverServices } from '@business-os/auth/server';
 import { z } from 'zod';
 import {
   companySettingsCommandSchema,
+  companySettingsOriginalSchema,
   companySettingsDatabaseReceiptSchema,
 } from './company-settings-schema';
 import type { CompanySettingsReceipt } from './company-settings-types';
@@ -14,7 +15,9 @@ async function settingsReceipt(
   lookup: boolean,
 ): Promise<Result> {
   try {
-    const command = companySettingsCommandSchema.parse(input);
+    const command = (
+      lookup ? companySettingsOriginalSchema : companySettingsCommandSchema
+    ).parse(input);
     const submission = z.uuid().parse(submissionId);
     const services = await serverServices();
     await services.authorization.requireAuthenticatedUser();

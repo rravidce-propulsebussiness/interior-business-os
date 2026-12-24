@@ -8,7 +8,7 @@ import {
   projectMaterialTransitionFormSchema,
 } from './project-material-transition-schema';
 import {
-  projectMaterialTransitionCommand,
+  projectMaterialTransitionOriginal,
   sameProjectMaterialTransitionTarget,
   sameProjectMaterialTransitionForm,
 } from './project-material-transition-model';
@@ -33,7 +33,7 @@ const reviewSchema = identitySchema
   .refine(
     (view) =>
       view.materialId === view.target.materialId &&
-      !!projectMaterialTransitionCommand(
+      !!projectMaterialTransitionOriginal(
         view.projectId,
         view.target,
         view.values,

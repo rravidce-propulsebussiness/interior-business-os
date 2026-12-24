@@ -39,6 +39,11 @@ const invalid = {
   message: 'Check the original entry and your current permissions.',
 };
 const retainedOperations = new Set([
+  'save_project_execution_members',
+  'save_inventory_locations',
+  'save_vendor_execution_profiles',
+  'save_inspection_templates',
+  'save_handover_templates',
   'request_create',
   'request_submit',
   'request_approve',
@@ -99,6 +104,7 @@ export async function deliverRecord(
       'operation_inspection',
       'operation_stock',
       'operation_snag',
+      'operation_admin',
     ].includes(String(input.section)) ||
     (['operation_create', 'operations'].includes(String(input.section)) &&
       hasRetainedOperation(input.values))

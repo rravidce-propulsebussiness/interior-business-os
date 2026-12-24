@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   companySettingsAccessSchema,
   companySettingsCommandSchema,
+  companySettingsOriginalSchema,
   companySettingsFormSchema,
   companySettingsSourceSchema,
   companySettingsSourceIndexSchema,
@@ -201,6 +202,19 @@ export function companySettingsCommand(
   values: CompanySettingsForm,
 ) {
   const result = companySettingsCommandSchema.safeParse({
+    operation: 'settings_save',
+    organizationId,
+    target,
+    values,
+  });
+  return result.success ? result.data : null;
+}
+export function companySettingsOriginal(
+  organizationId: string,
+  target: CompanySettingsTarget,
+  values: CompanySettingsForm,
+) {
+  const result = companySettingsOriginalSchema.safeParse({
     operation: 'settings_save',
     organizationId,
     target,

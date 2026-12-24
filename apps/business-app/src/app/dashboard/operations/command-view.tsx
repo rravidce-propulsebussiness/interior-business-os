@@ -1,3 +1,4 @@
+import type { OperationWorkOrderWorkspaceProps } from './operation-work-order-model';
 import type { OperationSnagContext } from './operation-snag-types';
 import type { OperationStockContext } from './operation-stock-types';
 import type { OperationInspectionWorkspaceProps } from './operation-inspection-model';
@@ -23,6 +24,7 @@ export function OperationCommandView({
   access,
   phoneCreation = false,
   requestWorkspace,
+  workOrderWorkspace,
   handoverWorkspace,
   planWorkspace,
   structureWorkspace,
@@ -37,6 +39,7 @@ export function OperationCommandView({
   project?: string | undefined;
   access?: OperationCommandAccess | undefined;
   requestWorkspace?: OperationRequestWorkspaceProps | null | undefined;
+  workOrderWorkspace?: OperationWorkOrderWorkspaceProps | null | undefined;
   handoverWorkspace?: OperationHandoverWorkspaceProps | null | undefined;
   planWorkspace?: OperationPlanWorkspaceProps | null | undefined;
   structureWorkspace?: OperationStructureWorkspaceProps | null | undefined;
@@ -123,6 +126,7 @@ export function OperationCommandView({
           access={access}
           phoneCreation={phoneCreation}
           requestWorkspace={requestWorkspace}
+          workOrderWorkspace={workOrderWorkspace}
           handoverWorkspace={handoverWorkspace}
           planWorkspace={planWorkspace}
           structureWorkspace={structureWorkspace}

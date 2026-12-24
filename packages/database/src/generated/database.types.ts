@@ -13369,6 +13369,41 @@ export interface Database {
         Args: { p_organization_id: string; p_page?: number; p_status?: string };
         Returns: Json;
       };
+      operation_admin_access_context: {
+        Args: { p_org: string };
+        Returns: Json;
+      };
+      operation_admin_commit: {
+        Args: {
+          p_org: string;
+          p_action: string;
+          p_project: string | null;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_admin_context: {
+        Args: {
+          p_org: string;
+          p_action: string;
+          p_project?: string | null;
+          p_record?: string | null;
+        };
+        Returns: Json;
+      };
+      operation_admin_receipt_read: {
+        Args: {
+          p_org: string;
+          p_action: string;
+          p_project: string | null;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       operation_handover_commit: {
         Args: {
           p_org: string;
@@ -13541,6 +13576,32 @@ export interface Database {
         Returns: Json;
       };
       operation_structure_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_work_order_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_work_order_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      operation_work_order_receipt_read: {
         Args: {
           p_org: string;
           p_project: string;

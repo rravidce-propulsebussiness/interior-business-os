@@ -31,6 +31,7 @@ class ProtectedOriginalsHistoryTest {
             is ProtectedOriginals.Inspection,is ProtectedOriginals.LegacyInspection -> error("Inspection fixtures have dedicated original tests")
             is ProtectedOriginals.Snag,is ProtectedOriginals.LegacySnag -> error("Snag fixtures have dedicated original tests")
             is ProtectedOriginals.Structure,is ProtectedOriginals.LegacyStructure -> error("Structure fixtures have dedicated original tests")
+            is ProtectedOriginals.WorkOrder,is ProtectedOriginals.LegacyWorkOrder -> error("Work order fixtures have dedicated original tests")
         }
         val data=copy(case.data).put("archives",JSONObject().put(id,meta));data.remove("slot")
         return Archive(id,data,meta,result)
@@ -78,6 +79,7 @@ class ProtectedOriginalsHistoryTest {
                 is ProtectedOriginals.Inspection,is ProtectedOriginals.LegacyInspection -> error("Inspection fixtures have dedicated original tests")
                 is ProtectedOriginals.Snag,is ProtectedOriginals.LegacySnag -> error("Snag fixtures have dedicated original tests")
                 is ProtectedOriginals.Structure,is ProtectedOriginals.LegacyStructure -> error("Structure fixtures have dedicated original tests")
+            is ProtectedOriginals.WorkOrder,is ProtectedOriginals.LegacyWorkOrder -> error("Work order fixtures have dedicated original tests")
             }
             val shown=ProtectedOriginals.history(case.ref,result.data,result.id,result.meta,result.value)
             assertEquals("cancelled",shown.getString("status"));assertEquals(f.operation,shown.getString("submissionId"));assertTrue(shown.isNull("receipt"))

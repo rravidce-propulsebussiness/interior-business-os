@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retainedRawString } from '../../../lib/retained-raw-text';
 import {
   operationInspectionBytes,
   operationInspectionCreateTargetSchema,
@@ -20,8 +21,8 @@ import {
   type OperationInspectionJson,
 } from './operation-inspection-types';
 
-const short = z.string().max(OPERATION_INSPECTION_RAW_SHORT);
-const long = z.string().max(OPERATION_INSPECTION_RAW_TEXT);
+const short = retainedRawString(OPERATION_INSPECTION_RAW_SHORT);
+const long = retainedRawString(OPERATION_INSPECTION_RAW_TEXT);
 export const operationInspectionCreateFormSchema = z
   .object({
     project_id: short,

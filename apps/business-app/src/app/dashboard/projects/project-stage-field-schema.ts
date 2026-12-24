@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retainedRawString } from '../../../lib/retained-raw-text';
 import {
   projectStageQcEvidenceSchema,
   projectStageQcPhotoSchema,
@@ -105,21 +106,21 @@ export const projectStageFieldTargetSchema = z
   });
 export const projectStageFieldMeasurementSchema = z
   .object({
-    label: z.string().max(320),
-    value: z.string().max(128),
-    unit: z.string().max(128),
+    label: retainedRawString(320),
+    value: retainedRawString(128),
+    unit: retainedRawString(128),
   })
   .strict();
 export const projectStageFieldFormSchema = z
   .object({
     action: z.union([z.literal(''), projectStageFieldActionSchema]),
-    note: z.string().max(16000),
+    note: retainedRawString(16000),
     measurements: z.array(projectStageFieldMeasurementSchema).max(20),
-    userId: z.string().max(128),
-    crew: z.string().max(16000),
-    reason: z.string().max(16000),
-    changeOrderId: z.string().max(128),
-    title: z.string().max(16000),
+    userId: retainedRawString(128),
+    crew: retainedRawString(16000),
+    reason: retainedRawString(16000),
+    changeOrderId: retainedRawString(128),
+    title: retainedRawString(16000),
     photo: projectStageQcEvidenceSchema.nullable(),
   })
   .strict();
@@ -213,7 +214,7 @@ export function projectStageFieldPayload(
       'The retained text cannot be sent yet. Review invalid characters or oversized raw fields.',
     );
   if (target.kind !== 'work') {
-    if (input.note.length > 2000)
+    if (Array.from(input.note).length > 2000)
       throw Error('Keep the field note within 2,000 characters.');
     if (target.kind === 'check' && action === 'done' && input.photo === null)
       throw Error(
@@ -228,7 +229,7 @@ export function projectStageFieldPayload(
     )
   ) {
     const note = input.note.trim();
-    if (note.length > 2000)
+    if (Array.from(note).length > 2000)
       throw Error('Keep the work note within 2,000 characters.');
     if (note) payload.note = note;
   }
@@ -258,12 +259,13 @@ export function projectStageFieldPayload(
   if (action === 'assign') {
     payload.user_id = input.userId === '' ? null : uuid.parse(input.userId);
     const crew = input.crew.trim();
-    if (crew.length > 120) throw Error('Keep the crew within 120 characters.');
+    if (Array.from(crew).length > 120)
+      throw Error('Keep the crew within 120 characters.');
     payload.crew = crew;
   }
   if (action === 'skip' || action === 'add_optional') {
     const reason = input.reason.trim();
-    if (reason.length < 10 || reason.length > 1000)
+    if (Array.from(reason).length < 10 || Array.from(reason).length > 1000)
       throw Error('Explain the change in 10 to 1,000 characters.');
     payload.reason = reason;
   }
@@ -277,7 +279,7 @@ export function projectStageFieldPayload(
   }
   if (action === 'add_optional') {
     const name = input.title.trim();
-    if (name.length < 3 || name.length > 200)
+    if (Array.from(name).length < 3 || Array.from(name).length > 200)
       throw Error('Enter the optional work title in 3 to 200 characters.');
     payload.title = name;
   }
@@ -293,7 +295,9 @@ export function projectStageFieldPayload(
     );
   return payload;
 }
-export const projectStageFieldCommandSchema = z
+/** Historical originals keep their exact raw shape even when a corrected
+ * canonical minimum prevents a new dispatch. Receipt lookup is read-only. */
+export const projectStageFieldOriginalSchema = z
   .object({
     operation: z.literal('stage_field'),
     projectId: uuid,
@@ -303,12 +307,29 @@ export const projectStageFieldCommandSchema = z
     }),
   })
   .strict()
-  .superRefine((command, context) => {
-    if (command.target.version > PROJECT_STAGE_FIELD_MAX_VERSION)
-      context.addIssue({
-        code: 'custom',
-        message: 'The source revision cannot accept another field command.',
-      });
+  .refine(
+    (command) =>
+      command.target.version <= PROJECT_STAGE_FIELD_MAX_VERSION &&
+      projectStageFieldActionsForKind(command.target.kind).includes(
+        command.values.action,
+      ) &&
+      [
+        command.values.note,
+        command.values.userId,
+        command.values.crew,
+        command.values.reason,
+        command.values.changeOrderId,
+        command.values.title,
+        ...command.values.measurements.flatMap((row) => [
+          row.label,
+          row.value,
+          row.unit,
+        ]),
+      ].every(validUnicode) &&
+      projectStageFieldJsonbSize(command.values) <= 262144,
+  );
+export const projectStageFieldCommandSchema =
+  projectStageFieldOriginalSchema.superRefine((command, context) => {
     try {
       projectStageFieldPayload(command.target, command.values);
     } catch (error) {
@@ -436,7 +457,7 @@ export const projectStageFieldReceiptSchema = z
   })
   .strict()
   .superRefine((receipt, context) => {
-    const command = projectStageFieldCommandSchema.safeParse({
+    const command = projectStageFieldOriginalSchema.safeParse({
       operation: 'stage_field',
       projectId: receipt.projectId,
       target: receipt.target,

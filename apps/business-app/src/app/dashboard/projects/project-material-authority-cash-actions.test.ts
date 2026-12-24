@@ -504,3 +504,26 @@ describe('complete scoped procurement contexts', () => {
     ).toThrow();
   });
 });
+
+it('authenticates exact old cash lookup below a corrected Unicode minimum without mutation', async () => {
+  const c = {
+    operation: 'material_homeowner_cash',
+    projectId,
+    target: cashTarget,
+    values: { ...cashValues(), supplier: '😀' },
+  };
+  expect((await submitProjectMaterialCash(c, submissionId)).ok).toBe(false);
+  expect(mock.rpc).not.toHaveBeenCalled();
+  mock.rpc.mockResolvedValue({ data: null, error: null });
+  expect((await lookupProjectMaterialCash(c, submissionId)).ok).toBe(false);
+  expect(mock.rpc).toHaveBeenCalledExactlyOnceWith(
+    'project_material_cash_receipt_read',
+    {
+      p_org: organizationId,
+      p_project: projectId,
+      p_target: c.target,
+      p_values: c.values,
+      p_submission: submissionId,
+    },
+  );
+});

@@ -9,6 +9,11 @@ type Context = NonNullable<Parameters<typeof canAccess>[0]>;
 // Keep the historical form definitions readable while retiring generic delivery
 // for commands that now have immutable retained originals and exact receipts.
 const retainedOperations = new Set<string>([
+  'save_project_execution_members',
+  'save_inventory_locations',
+  'save_vendor_execution_profiles',
+  'save_inspection_templates',
+  'save_handover_templates',
   'handover_save',
   'save_work_packages',
   'save_project_milestones',

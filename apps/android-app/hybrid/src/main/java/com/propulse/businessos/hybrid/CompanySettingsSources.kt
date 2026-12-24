@@ -50,7 +50,7 @@ internal object CompanySettingsSources {
         val target=structuralTarget(value.getJSONObject("target"));require(value.opt("submit") is Boolean)
         val blockers=value.getJSONArray("blockers");require(blockers.length()<=20 && (0 until blockers.length()).all {blockers.opt(it) is String && blockers.getString(it).length in 1..1000 && ProjectStageQcSources.unicode(blockers.getString(it))})
         if(indexed)require(hash.matches(value.optString("valuesHash"))) else {
-            CompanySettingsValues.raw(target.section,value.getJSONObject("values"))
+            CompanySettingsValues.raw(target.section,value.getJSONObject("values"),historical=true)
             if(target.section=="workflow")require(value.getJSONObject("values").getString("industryKey")==if(target.key=="workflow:__new__")"" else target.key.removePrefix("workflow:"))
         }
         require(!value.getBoolean("submit") || blockers.length()==0 && target.version<=MAX_WRITE_VERSION)

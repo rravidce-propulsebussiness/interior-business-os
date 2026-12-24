@@ -125,3 +125,14 @@ it('recovers an old cash receipt without applying a new current date policy', as
   expect(mock.cashRead).toHaveBeenCalledExactlyOnceWith(c, submissionId);
   expect(mock.cashSave).not.toHaveBeenCalled();
 });
+
+it('keeps an attempted short Unicode cash supplier available only to original receipt lookup', async () => {
+  const c = structuredClone(cashInput);
+  c.values.supplier = '😀';
+  expect((await deliverProjectProcurement(c, submissionId)).ok).toBe(false);
+  expect(mock.cashSave).not.toHaveBeenCalled();
+  expect(mock.cashRead).not.toHaveBeenCalled();
+  await deliverProjectProcurement(c, submissionId, true);
+  expect(mock.cashRead).toHaveBeenCalledExactlyOnceWith(c, submissionId);
+  expect(mock.cashSave).not.toHaveBeenCalled();
+});

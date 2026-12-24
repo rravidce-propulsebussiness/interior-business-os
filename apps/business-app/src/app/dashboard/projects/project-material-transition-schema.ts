@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retainedRawString } from '../../../lib/retained-raw-text';
 import { PROJECT_MARKETPLACE_MATERIAL_UNITS } from './project-marketplace-request-types';
 import {
   PROJECT_MATERIAL_TRANSITION_ACTIONS,
@@ -95,12 +96,12 @@ export const projectMaterialTransitionTargetSchema =
 export const projectMaterialTransitionFormSchema = z
   .object({
     action: z.union([z.literal(''), projectMaterialTransitionActionSchema]),
-    decision_note: z.string().max(16000),
-    reference: z.string().max(16000),
-    delivery_date: z.string().max(128),
-    delivery_window: z.string().max(128),
-    order_amount: z.string().max(128),
-    received_quantity: z.string().max(128),
+    decision_note: retainedRawString(16000),
+    reference: retainedRawString(16000),
+    delivery_date: retainedRawString(128),
+    delivery_window: retainedRawString(128),
+    order_amount: retainedRawString(128),
+    received_quantity: retainedRawString(128),
   })
   .strict();
 export const projectMaterialTransitionSourceSchema =
@@ -174,12 +175,15 @@ export function projectMaterialTransitionValuesValid(
   const action = value.action;
   if (action === 'approve' || action === 'reject') {
     const note = value.decision_note.trim();
-    return note === '' || (note.length >= 3 && note.length <= 1000);
+    return (
+      note === '' ||
+      (Array.from(note).length >= 3 && Array.from(note).length <= 1000)
+    );
   }
   if (action === 'place_outside_order')
     return (
-      value.reference.trim().length >= 3 &&
-      value.reference.trim().length <= 500 &&
+      Array.from(value.reference.trim()).length >= 3 &&
+      Array.from(value.reference.trim()).length <= 500 &&
       date.safeParse(value.delivery_date).success &&
       (PROJECT_MATERIAL_TRANSITION_WINDOWS as readonly string[]).includes(
         value.delivery_window,
@@ -224,7 +228,9 @@ export function projectMaterialTransitionStaticValid(
     target.marketplaceOrderId === null
   );
 }
-export const projectMaterialTransitionCommandSchema = z
+/** Exact historical originals remain readable independently of new-write
+ * business validation, including earlier Unicode minimum mismatches. */
+export const projectMaterialTransitionOriginalSchema = z
   .object({
     operation: z.literal('material_transition'),
     projectId: uuid,
@@ -237,7 +243,13 @@ export const projectMaterialTransitionCommandSchema = z
   .refine(
     (c) =>
       c.target.version <= PROJECT_MATERIAL_TRANSITION_MAX_VERSION &&
-      projectMaterialTransitionStaticValid(c.target, c.values),
+      PROJECT_MATERIAL_TRANSITION_FIELDS.every((k) => validText(c.values[k])) &&
+      new TextEncoder().encode(JSON.stringify(c.values)).byteLength + 13 <=
+        131072,
+  );
+export const projectMaterialTransitionCommandSchema =
+  projectMaterialTransitionOriginalSchema.refine((c) =>
+    projectMaterialTransitionStaticValid(c.target, c.values),
   );
 export function validateProjectMaterialTransitionSubmission(
   projectId: string,
@@ -354,7 +366,7 @@ export const projectMaterialTransitionReceiptSchema = z
   })
   .strict()
   .refine((r) => {
-    const command = projectMaterialTransitionCommandSchema.safeParse({
+    const command = projectMaterialTransitionOriginalSchema.safeParse({
       operation: r.operation,
       projectId: r.projectId,
       target: r.target,

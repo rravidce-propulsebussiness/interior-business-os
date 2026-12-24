@@ -2,6 +2,42 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Work orders, administration and retained Unicode — 24 December 2026
+
+All eight work-order/measurement actions and five Operations administration
+actions now have shared retained preparation, canonical receipts and explicit
+recovery. Work-order verification preserves private cost authority, cumulative
+measurement rounding and exact child/parent version effects. Administration
+retains owner-bound originals across menu changes, with independent read recovery
+and explicit clearing of optional text or an unused location's project.
+
+The complete isolated work-order and administration database contracts pass,
+including competing sessions and canonical rollback checks. The combined changed
+web suites pass 29 files / 597 tests. The combined actual packaged forms pass all
+eight work-order and five administration scenarios both online and offline, with
+the original per-navigation timeouts unchanged. Generated types match the live
+combined catalog, app typechecking passes, and production plus test Kotlin
+compilation passes. The focused native run passed 48 suites / 246 tests with no
+failures, errors or skips. Cumulative CI remains a separate gate; these checks
+are not signed-release evidence.
+See [work-order evidence and limits](ANDROID-LOCAL-FIRST-WORK-ORDERS.md) and
+[administration evidence and limits](ANDROID-LOCAL-FIRST-ADMINISTRATION.md).
+
+Raw storage budgets now consistently count UTF-16 units, while new canonical
+field/material/cash submissions match the existing PostgreSQL code-point rules.
+Historical originals use shape-only readers and keep their exact values even
+when today's submission rules differ. Dispatch still requires current canonical
+validation. See [Unicode behavior and verification](ANDROID-LOCAL-FIRST-UNICODE.md).
+
+Repeated project invalidations now avoid rewriting an unchanged pending entry.
+The isolated 6,001-invalidation regression produces two physical pending-row
+mutations while preserving creation promotion, immediate constraints and rollback.
+The published coalescing checkpoint `3c2c450b` passed all seven PR workflows.
+Its [Foundation run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51545409900)
+passed 544 files / 7,827 tests, 42 browser scenarios and eight recovery scenarios;
+93 configured browser cases were skipped. The dependency audit also passed.
+That CI does not cover the later work-order, administration or Unicode source.
+
 ## Client project sharing — 24 December 2026
 
 The shared project drawer now supports connected grants, revocation and
@@ -50,8 +86,8 @@ with the existing website and Android runtime. Snag changes interlock with plan
 readiness and handover approval, and refresh construction readiness after exact
 acknowledgement. Cumulative transaction, native and packaged-runtime verification
 is tracked in [snag behavior, verification and limits](ANDROID-LOCAL-FIRST-SNAGS.md).
-Work orders, operation administration and the other
-[production blockers](ANDROID-LOCAL-FIRST-BLOCKERS.md) remain separate work.
+The later work-order and administration implementations have their own evidence
+above. Other [production blockers](ANDROID-LOCAL-FIRST-BLOCKERS.md) remain open.
 
 ## Retained stock movements
 

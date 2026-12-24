@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retainedRawString } from '../../../lib/retained-raw-text';
 import {
   PROJECT_MATERIAL_ORDER_PERMISSION_ROLES,
   PROJECT_MATERIAL_ORDER_PERMISSION_MAX_VERSION,
@@ -50,8 +51,8 @@ export const projectMaterialOrderPermissionMemberSchema = z
   .strict();
 export const projectMaterialOrderPermissionFormSchema = z
   .object({
-    user_id: z.string().max(128),
-    allowed: z.string().max(128),
+    user_id: retainedRawString(128),
+    allowed: retainedRawString(128),
   })
   .strict();
 export function newProjectMaterialOrderPermissionForm(): ProjectMaterialOrderPermissionForm {

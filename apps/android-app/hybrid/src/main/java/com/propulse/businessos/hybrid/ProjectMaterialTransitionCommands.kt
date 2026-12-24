@@ -26,15 +26,16 @@ internal object ProjectMaterialTransitionCommands {
         require((if(zero)amount.signum()>=0 else amount.signum()>0) && amount<=BigInteger("100000000")*scale)
         val pair=amount.divideAndRemainder(scale);pair[0].toString()+"."+pair[1].toString().padStart(places,'0')
     }.getOrNull()
+    private fun points(value:String)=value.codePointCount(0,value.length)
     fun derive(target:ProjectMaterialTransitionSources.Target,values:JSONObject):JSONObject {
         ProjectMaterialTransitionSources.target(target.json());validateValues(values)
         val action=values.getString("action");require(action in ProjectMaterialTransitionSources.actions && target.version<=ProjectMaterialTransitionSources.MAX_WRITE_VERSION &&
             rawFields.all {ProjectStageQcSources.unicode(values.getString(it))} && ProjectStageFieldCommands.jsonbSize(values)<=131072)
         val state=target.state
         when(action) {
-            "approve","reject" -> {val note=trim(values.getString("decision_note"));require(state.status=="requested" && (note.isEmpty() || note.length in 3..1000))}
+            "approve","reject" -> {val note=trim(values.getString("decision_note"));require(state.status=="requested" && (note.isEmpty() || points(note) in 3..1000))}
             "place_outside_order" -> require(state.status=="approved" && !(state.marketplaceOrderId!=null && state.marketplaceStatus in setOf("requested","accepted")) &&
-                trim(values.getString("reference")).length in 3..500 && ProjectMaterialTransitionSources.date(values.getString("delivery_date")) &&
+                points(trim(values.getString("reference"))) in 3..500 && ProjectMaterialTransitionSources.date(values.getString("delivery_date")) &&
                 values.getString("delivery_window") in ProjectMaterialTransitionSources.windows && (trim(values.getString("order_amount")).isEmpty() || decimal(values.getString("order_amount"),2,true)!=null))
             "update_eta" -> require(state.status=="ordered" && ProjectMaterialTransitionSources.date(values.getString("delivery_date")) && values.getString("delivery_window") in ProjectMaterialTransitionSources.windows)
             "confirm_received" -> require(state.status=="ordered" && (trim(values.getString("received_quantity")).isEmpty() || decimal(values.getString("received_quantity"),3,false)!=null))
@@ -42,8 +43,17 @@ internal object ProjectMaterialTransitionCommands {
         }
         return JSONObject().put("operation","material_transition").put("projectId",target.projectId).put("target",target.publicJson()).put("values",JSONObject(values.toString()))
     }
+    fun original(target:ProjectMaterialTransitionSources.Target,values:JSONObject):JSONObject {
+        ProjectMaterialTransitionSources.target(target.json());validateValues(values)
+        require(target.version<=ProjectMaterialTransitionSources.MAX_WRITE_VERSION && values.getString("action") in ProjectMaterialTransitionSources.actions &&
+            rawFields.all {ProjectStageQcSources.unicode(values.getString(it))} && ProjectStageFieldCommands.jsonbSize(values)<=131072)
+        return JSONObject().put("operation","material_transition").put("projectId",target.projectId).put("target",target.publicJson()).put("values",JSONObject(values.toString()))
+    }
+    fun original(input:JSONObject):Boolean=runCatching {
+        require(fields(input)==setOf("operation","projectId","target","values"));original(target(input),input.getJSONObject("values"));true
+    }.getOrDefault(false)
     fun expected(target:ProjectMaterialTransitionSources.Target,values:JSONObject):ProjectMaterialTransitionSources.State {
-        derive(target,values);val before=target.state
+        original(target,values);val before=target.state
         return when(values.getString("action")) {
             "approve","reject" -> before.copy(status=if(values.getString("action")=="approve")"approved" else "rejected",source="undecided",reference="",
                 decisionNote=trim(values.getString("decision_note")).ifEmpty {before.decisionNote})
@@ -63,7 +73,7 @@ internal object ProjectMaterialTransitionCommands {
         EditorRecovery.fingerprint(derive(target(input),input.getJSONObject("values")))==EditorRecovery.fingerprint(input)
     }.getOrDefault(false)
     fun receipt(input:JSONObject,submission:String,result:JSONObject):Boolean=runCatching {
-        require(valid(input) && ProjectMaterialTransitionSources.uuid(submission));val target=target(input);val values=input.getJSONObject("values")
+        require(original(input) && ProjectMaterialTransitionSources.uuid(submission));val target=target(input);val values=input.getJSONObject("values")
         fields(result)==setOf("ok","operation","projectId","materialId","submissionId","target","values","result") && result.opt("ok")==true &&
             result.optString("operation")=="material_transition" && result.optString("projectId")==target.projectId && result.optString("materialId")==target.id && result.optString("submissionId")==submission &&
             EditorRecovery.fingerprint(result.getJSONObject("target"))==EditorRecovery.fingerprint(target.publicJson()) &&
@@ -71,7 +81,7 @@ internal object ProjectMaterialTransitionCommands {
             ProjectMaterialTransitionSources.state(result.getJSONObject("result"))==expected(target,values)
     }.getOrDefault(false)
     fun envelope(owner:String,input:JSONObject,submission:String,receiptOnly:Boolean):JSONObject {
-        require(owner.length==73 && ProjectMaterialTransitionSources.uuid(owner.substringBefore(':')) && ProjectMaterialTransitionSources.uuid(owner.substringAfter(':')) && valid(input) && ProjectMaterialTransitionSources.uuid(submission))
+        require(owner.length==73 && ProjectMaterialTransitionSources.uuid(owner.substringBefore(':')) && ProjectMaterialTransitionSources.uuid(owner.substringAfter(':')) && (if(receiptOnly)original(input) else valid(input)) && ProjectMaterialTransitionSources.uuid(submission))
         return JSONObject().put("owner",owner).put("kind",if(receiptOnly)"project-material-transition-receipt" else "project-material-transition")
             .put("input",JSONObject(input.toString())).put("submissionId",submission)
     }
@@ -84,7 +94,7 @@ internal object ProjectMaterialTransitionCommands {
         var pending=false;var acknowledged=-1L
         for(i in 0 until rows.length()) {
             val row=rows.getJSONObject(i);if(row.optString("key")==exclude)continue
-            if(marked(row))require(transition(row) && valid(row.getJSONObject("input")))
+            if(marked(row))require(transition(row) && original(row.getJSONObject("input")))
             if(row.optString("kind")!="site")continue
             val input=row.optJSONObject("input")?:continue;val phase=row.optString("state")
             if(transition(row) && !ProjectMaterialTransitionSources.uuid(input.optString("projectId"))) {if(phase!="done")pending=true;continue}

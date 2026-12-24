@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   projectStageFieldCommandSchema,
+  projectStageFieldOriginalSchema,
   projectStageFieldSourceSchema,
   projectStageFieldUsesPhoto,
 } from './project-stage-field-schema';
@@ -301,6 +302,19 @@ export function projectStageFieldCommand(
   values: ProjectStageFieldForm,
 ): ProjectStageFieldCommand | null {
   const parsed = projectStageFieldCommandSchema.safeParse({
+    operation: 'stage_field',
+    projectId,
+    target,
+    values,
+  });
+  return parsed.success ? parsed.data : null;
+}
+export function projectStageFieldOriginal(
+  projectId: string,
+  target: ProjectStageFieldTarget,
+  values: ProjectStageFieldForm,
+): ProjectStageFieldCommand | null {
+  const parsed = projectStageFieldOriginalSchema.safeParse({
     operation: 'stage_field',
     projectId,
     target,

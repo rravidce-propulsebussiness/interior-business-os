@@ -570,10 +570,11 @@ try {
     current('revision', approval.target.revisionId).savedSnapshot,
     approvalSource.review,
   );
+  const unicodeNotes = 'a'.repeat(9000) + '😀'.repeat(700);
   const revise = {
       operation: 'plan_revise',
       target: current('plan', approval.target.planId).target,
-      values: { notes: '  Original next revision  ' },
+      values: { notes: unicodeNotes },
       key: randomUUID(),
     },
     reviseProof = send(revise);
@@ -599,8 +600,9 @@ try {
   passed(
     'revise creates a new draft while approval preserves plan version and every previous approved snapshot version',
   );
-  const status = make('plan_status'),
-    statusBefore = snapshot(),
+  const status = make('plan_status');
+  status.values.reason = unicodeNotes;
+  const statusBefore = snapshot(),
     statusProof = send(status),
     statusAfter = snapshot();
   assert.equal(statusProof.result.planVersion, status.target.planVersion + 1);
@@ -619,7 +621,7 @@ try {
     manager_id: owner.toUpperCase(),
     planned_start: '0001-01-01',
     planned_end: '9999-12-31',
-    notes: '  Exact \n dated notes 😀  ',
+    notes: '  \n' + unicodeNotes + '  ',
   };
   const datedProof = send(dated),
     datedRow = snapshot().plans.find((p) => p.id === datedProof.result.planId);
@@ -628,6 +630,11 @@ try {
   assert.equal(datedRow.planned_start, '0001-01-01');
   assert.equal(datedRow.planned_end, '9999-12-31');
   assert.equal(datedRow.notes, dated.values.notes);
+  assert.equal(reviseProof.values.notes, unicodeNotes);
+  assert.equal(statusProof.values.reason, unicodeNotes);
+  passed(
+    'plan create revision and status keep canonical code-point limits separate from raw UTF-16 and byte envelopes',
+  );
   passed(
     'raw notes UUID spelling blank optional choices and complete Gregorian dates survive canonical conversion exactly',
   );

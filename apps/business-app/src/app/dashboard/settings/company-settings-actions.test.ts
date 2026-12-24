@@ -164,3 +164,39 @@ it.each([false, true])(
     expect(mocks.rpc).toHaveBeenCalledTimes(1);
   },
 );
+
+it('reads exact historical astral branding receipts without permitting a new oversized raw dispatch', async () => {
+  const command = settingsCommand('branding');
+  command.values = {
+    ...command.values,
+    defaultTerms: '😀'.repeat(9000),
+  } as typeof command.values;
+  const receipt = {
+    ...settingsDatabaseReceipt('branding'),
+    values: command.values,
+  };
+  mocks.rpc.mockResolvedValue({ data: receipt, error: null });
+  expect(
+    await deliverCompanySettings(command, settingsSubmission, true),
+  ).toEqual({
+    ok: true,
+    ...command,
+    submissionId: settingsSubmission,
+    result: receipt.result,
+  });
+  expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith(
+    'company_settings_receipt_read',
+    {
+      p_org: settingsOrg,
+      p_submission: settingsSubmission,
+      p_target: command.target,
+      p_values: command.values,
+    },
+  );
+  mocks.rpc.mockClear();
+  expect(
+    (await deliverCompanySettings(command, settingsSubmission, false)).ok,
+  ).toBe(false);
+  expect(mocks.rpc).not.toHaveBeenCalled();
+  expect(mocks.refresh).not.toHaveBeenCalled();
+});

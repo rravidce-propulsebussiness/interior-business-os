@@ -48,11 +48,17 @@ const routes = {
   'operation-request-workspaces':
     '/dashboard/operations/material_issue_requests',
   'operation-request-projects': '/dashboard/operations/material_issue_requests',
+  'operation-work-order-workspaces':
+    '/dashboard/operations/subcontractor_work_orders',
+  'operation-work-order-projects':
+    '/dashboard/operations/subcontractor_work_orders',
   'operation-handover-workspaces': '/dashboard/operations/handover_records',
   'operation-handover-projects': '/dashboard/operations/handover_records',
   'operation-inspection-workspaces':
     '/dashboard/operations/project_inspections',
   'operation-inspection-projects': '/dashboard/operations/project_inspections',
+  'operation-admin': '/dashboard/operations',
+  'operation-admin-saved': '/dashboard/operations/administration-saved',
   'operation-snag-workspaces': '/dashboard/operations/project_snags',
   'operation-snag-scopes': '/dashboard/operations/project_snags',
   'operation-stock-workspaces': '/dashboard/operations/inventory_transactions',
@@ -202,12 +208,20 @@ async function load(
     /^operation-request-workspaces:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
       requested,
     );
+  const operationWorkOrder =
+    /^operation-work-order-workspaces:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
+      requested,
+    );
   const operationHandover =
     /^operation-handover-workspaces:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
       requested,
     );
   const operationInspection =
     /^operation-inspection-workspaces:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
+      requested,
+    );
+  const operationAdmin =
+    /^operation-admin:(save_project_execution_members|save_inventory_locations|save_vendor_execution_profiles|save_inspection_templates|save_handover_templates):(new|[a-f0-9-]{36}):(company|[a-f0-9-]{36})$/.exec(
       requested,
     );
   const operationSnag =
@@ -235,35 +249,39 @@ async function load(
       requested,
     );
   const name = (
-    operationSnag
-      ? 'operation-snag-workspaces'
-      : operationStock
-        ? 'operation-stock-workspaces'
-        : stockBalances
-          ? 'operation-stock-balances'
-          : billing
-            ? 'billing-workspaces'
-            : project
-              ? 'project-workspaces'
-              : lead
-                ? 'lead-workspaces'
-                : quotation
-                  ? 'quotation-workspaces'
-                  : operation
-                    ? 'operation-workspaces'
-                    : operationRequest
-                      ? 'operation-request-workspaces'
-                      : operationInspection
-                        ? 'operation-inspection-workspaces'
-                        : operationHandover
-                          ? 'operation-handover-workspaces'
-                          : operationPlan
-                            ? 'operation-plan-workspaces'
-                            : operationStructure
-                              ? 'operation-structure-workspaces'
-                              : structureProjects
-                                ? 'operation-structure-projects'
-                                : requested
+    operationAdmin
+      ? 'operation-admin'
+      : operationSnag
+        ? 'operation-snag-workspaces'
+        : operationStock
+          ? 'operation-stock-workspaces'
+          : stockBalances
+            ? 'operation-stock-balances'
+            : billing
+              ? 'billing-workspaces'
+              : project
+                ? 'project-workspaces'
+                : lead
+                  ? 'lead-workspaces'
+                  : quotation
+                    ? 'quotation-workspaces'
+                    : operation
+                      ? 'operation-workspaces'
+                      : operationWorkOrder
+                        ? 'operation-work-order-workspaces'
+                        : operationRequest
+                          ? 'operation-request-workspaces'
+                          : operationInspection
+                            ? 'operation-inspection-workspaces'
+                            : operationHandover
+                              ? 'operation-handover-workspaces'
+                              : operationPlan
+                                ? 'operation-plan-workspaces'
+                                : operationStructure
+                                  ? 'operation-structure-workspaces'
+                                  : structureProjects
+                                    ? 'operation-structure-projects'
+                                    : requested
   ) as keyof typeof routes;
   if (!Object.hasOwn(routes, name)) return deny(400);
   if (
@@ -307,6 +325,20 @@ async function load(
     return deny(400);
   if (
     (operationRequest || name === 'operation-request-projects') &&
+    (q.getAll('module').length !== 1 ||
+      q.getAll('version').length > 1 ||
+      Array.from(q.keys()).some(
+        (key) => key !== 'module' && key !== 'version',
+      ) ||
+      (q.has('version') &&
+        q.get('version') !== '' &&
+        !/^[a-f0-9]{64}$/.test(q.get('version')!)))
+  )
+    return deny(400);
+  if (name === 'operation-work-order-workspaces' && !operationWorkOrder)
+    return deny(400);
+  if (
+    (operationWorkOrder || name === 'operation-work-order-projects') &&
     (q.getAll('module').length !== 1 ||
       q.getAll('version').length > 1 ||
       Array.from(q.keys()).some(
@@ -367,6 +399,17 @@ async function load(
     (q.getAll('module').length !== 1 ||
       q.getAll('version').length > 1 ||
       Array.from(q.keys()).some((key) => key !== 'module' && key !== 'version'))
+  )
+    return deny(400);
+  if (name === 'operation-admin' && !operationAdmin) return deny(400);
+  if (
+    (operationAdmin || name === 'operation-admin-saved') &&
+    (q.getAll('module').length !== 1 ||
+      q.getAll('version').length > 1 ||
+      Array.from(q.keys()).some((k) => k !== 'module' && k !== 'version') ||
+      (q.has('version') &&
+        q.get('version') !== '' &&
+        !/^[a-f0-9]{64}$/.test(q.get('version')!)))
   )
     return deny(400);
   if (name === 'operation-snag-workspaces' && !operationSnag) return deny(400);
@@ -445,6 +488,8 @@ async function load(
     if (
       // Scoped structure and inspection reads prove current entity/project
       // access independently of execution or dashboard navigation.
+      !operationAdmin &&
+      name !== 'operation-admin-saved' &&
       !operationStructure &&
       !structureProjects &&
       !operationInspection &&
@@ -468,7 +513,9 @@ async function load(
               item.children?.some(
                 (child) => child.href === '/dashboard/operations',
               ))) ||
-          ((operationRequest !== null ||
+          ((operationWorkOrder !== null ||
+            name === 'operation-work-order-projects' ||
+            operationRequest !== null ||
             name === 'operation-request-projects' ||
             operationHandover !== null ||
             name === 'operation-handover-projects' ||
@@ -750,6 +797,25 @@ async function load(
         );
         return props ? await serialize(props) : deny(403);
       }
+      case 'operation-work-order-workspaces': {
+        const { loadOperationWorkOrderWorkspace } =
+          await import('../../../dashboard/operations/mobile-operation-work-order-workspace');
+        const props = await loadOperationWorkOrderWorkspace(
+          userId,
+          organizationId,
+          operationWorkOrder![1]!,
+        );
+        return props ? await serialize(props) : deny(403);
+      }
+      case 'operation-work-order-projects': {
+        const { loadOperationWorkOrderProjects } =
+          await import('../../../dashboard/operations/mobile-operation-work-order-workspace');
+        const props = await loadOperationWorkOrderProjects(
+          userId,
+          organizationId,
+        );
+        return props ? await serialize(props) : deny(403);
+      }
       case 'operation-handover-workspaces': {
         const { loadOperationHandoverWorkspace } =
           await import('../../../dashboard/operations/mobile-operation-handover-workspace');
@@ -816,6 +882,40 @@ async function load(
           organizationId,
         );
         return props ? await serialize(props) : deny(403);
+      }
+      case 'operation-admin-saved': {
+        const { operationAdminAccessSchema } =
+          await import('../../../dashboard/operations/operation-admin-model');
+        const { data, error } = await client.rpc(
+          'operation_admin_access_context',
+          { p_org: organizationId },
+        );
+        const result = operationAdminAccessSchema.safeParse(data);
+        if (
+          error ||
+          !result.success ||
+          result.data.actorId !== userId ||
+          result.data.organizationId !== organizationId
+        )
+          return deny(403);
+        return await serialize(result.data);
+      }
+      case 'operation-admin': {
+        const { loadOperationAdmin } =
+          await import('../../../dashboard/operations/operation-admin-actions');
+        const { operationAdminScopeSchema } =
+          await import('../../../dashboard/operations/operation-admin-model');
+        const scope = operationAdminScopeSchema.safeParse({
+          operation: operationAdmin![1],
+          recordId: operationAdmin![2] === 'new' ? null : operationAdmin![2],
+          projectId:
+            operationAdmin![3] === 'company' ? null : operationAdmin![3],
+        });
+        if (!scope.success) return deny(400);
+        const props = await loadOperationAdmin(scope.data);
+        if (props.actorId !== userId || props.organizationId !== organizationId)
+          return deny(403);
+        return await serialize(props);
       }
       case 'operation-snag-workspaces': {
         const { loadOperationSnagWorkspace } =

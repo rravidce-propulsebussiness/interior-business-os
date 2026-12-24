@@ -42,8 +42,8 @@ internal object OperationHandoverCommands {
             require(OperationHandoverSources.rawUuid(values.getString("plan_id")) && values.getString("plan_id").lowercase()==target.planId && OperationHandoverSources.rawUuid(values.getString("template_id")));return
         }
         val rows=results(values);require(rows.isNotEmpty() && rows.map {it.getString("key")}.distinct().size==rows.size)
-        for(item in rows)require(item.getString("key").isNotEmpty() && ProjectStageQcSources.unicode(item.getString("key")) && item.getString("result") in OperationHandoverSources.results && ProjectStageQcSources.unicode(item.getString("note")) && item.getString("note").length<=3000)
-        for(key in OperationHandoverSources.notes)require(ProjectStageQcSources.unicode(values.getString(key)) && values.getString(key).length<=10000)
+        for(item in rows)require(item.getString("key").isNotEmpty() && ProjectStageQcSources.unicode(item.getString("key")) && item.getString("result") in OperationHandoverSources.results && ProjectStageQcSources.unicode(item.getString("note")) && item.getString("note").let {it.codePointCount(0,it.length)}<=3000)
+        for(key in OperationHandoverSources.notes)require(ProjectStageQcSources.unicode(values.getString(key)) && values.getString(key).let {it.codePointCount(0,it.length)}<=10000)
         for(key in OperationHandoverSources.dates)require(values.getString(key).let {it.isEmpty() || date(it)})
         val start=values.getString("warranty_start");val end=values.getString("warranty_end");require(start.isEmpty() || end.isEmpty() || start<=end)
         if(target.operation==OperationHandoverSources.APPROVE)require(target.planVersion<=OperationHandoverSources.MAX_VERSION && rows.none {it.getString("result")=="fail"} && listOf("commercial_review","materials_review").all {count(values.getString(it))>=3})

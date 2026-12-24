@@ -1,4 +1,7 @@
 'use client';
+import type { OperationWorkOrderWorkspaceProps } from './operation-work-order-model';
+import { operationWorkOrderActionSchema } from './operation-work-order-model';
+import { OperationWorkOrderEntry } from './operation-work-order-workspace';
 import type { OperationSnagContext } from './operation-snag-types';
 import { operationSnagActionSchema } from './operation-snag-schema';
 import { OperationSnagEntry } from './operation-snag-workspace';
@@ -332,6 +335,7 @@ export function OperationForm(props: {
   project?: string | undefined;
   access?: OperationCommandAccess | undefined;
   requestWorkspace?: OperationRequestWorkspaceProps | null | undefined;
+  workOrderWorkspace?: OperationWorkOrderWorkspaceProps | null | undefined;
   handoverWorkspace?: OperationHandoverWorkspaceProps | null | undefined;
   planWorkspace?: OperationPlanWorkspaceProps | null | undefined;
   structureWorkspace?: OperationStructureWorkspaceProps | null | undefined;
@@ -482,6 +486,22 @@ export function OperationForm(props: {
           typeof props.initial?.id === 'string' ? props.initial.id : null
         }
         requestWorkspace={props.requestWorkspace}
+      />
+    );
+  if (operationWorkOrderActionSchema.safeParse(props.action).success)
+    return (
+      <OperationWorkOrderEntry
+        action={props.action}
+        projectId={
+          props.project ??
+          (typeof props.initial?.project_id === 'string'
+            ? props.initial.project_id
+            : undefined)
+        }
+        targetId={
+          typeof props.initial?.id === 'string' ? props.initial.id : null
+        }
+        workOrderWorkspace={props.workOrderWorkspace}
       />
     );
   return <LegacyOperationForm {...props} />;

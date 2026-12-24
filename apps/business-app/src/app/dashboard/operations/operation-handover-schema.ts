@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retainedRawString } from '../../../lib/retained-raw-text';
 import {
   OPERATION_HANDOVER_ACTIONS,
   OPERATION_HANDOVER_PLAN_STATUSES,
@@ -16,8 +17,8 @@ import {
   type OperationHandoverReceipt,
 } from './operation-handover-types';
 const uuid = z.uuid().refine((v) => v === v.toLowerCase());
-const short = z.string().max(128);
-const note = z.string().max(16000);
+const short = retainedRawString(128);
+const note = retainedRawString(16000);
 const unique = <T>(rows: readonly T[], key: (v: T) => string) =>
   new Set(rows.map(key)).size === rows.length;
 const trimSpaces = (v: string) => v.replace(/^ +| +$/g, '');
@@ -62,9 +63,9 @@ export const operationHandoverFormSchema = z
       .array(
         z
           .object({
-            key: z.string().max(200),
+            key: retainedRawString(200),
             result: short,
-            note: z.string().max(6000),
+            note: retainedRawString(6000),
           })
           .strict(),
       )
@@ -132,7 +133,7 @@ export function operationHandoverStaticValid(c: OperationHandoverCommand) {
         r.key.length < 1 ||
         !OPERATION_HANDOVER_RESULTS.some((result) => result === r.result) ||
         !scalar(r.note) ||
-        r.note.length > 3000,
+        Array.from(r.note).length > 3000,
     )
   )
     return false;
@@ -143,7 +144,7 @@ export function operationHandoverStaticValid(c: OperationHandoverCommand) {
       v.acknowledgement,
       v.commercial_review,
       v.materials_review,
-    ].some((s) => !scalar(s) || s.length > 10000)
+    ].some((s) => !scalar(s) || Array.from(s).length > 10000)
   )
     return false;
   if (
@@ -192,7 +193,7 @@ const check = z
   .strict();
 const sourceItem = check.extend({
   result: z.enum(OPERATION_HANDOVER_RESULTS),
-  note: z.string().max(6000),
+  note: retainedRawString(6000),
 });
 export const operationHandoverTemplateSchema = z
   .object({

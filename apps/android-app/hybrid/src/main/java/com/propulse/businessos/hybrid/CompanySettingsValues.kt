@@ -17,8 +17,9 @@ internal object CompanySettingsValues {
     private val categories=setOf("Residential Construction","Commercial Construction","Interior Design & Execution","Renovation / Remodeling","Real Estate Services","Structural Consulting","Project Management","Other Services")
     private val kinds=setOf("work","design","material","check","test","qc","payment")
     fun fields(value:JSONObject)=value.keys().asSequence().toSet()
-    private fun strings(value:JSONObject,names:Collection<String>,small:Set<String> = emptySet()) {
-        for(name in names)require(value.opt(name) is String && value.getString(name).length<=if(name in small)128 else 16000)
+    private fun units(value:String,historical:Boolean)=if(historical)value.codePointCount(0,value.length) else value.length
+    private fun strings(value:JSONObject,names:Collection<String>,small:Set<String> = emptySet(),historical:Boolean=false) {
+        for(name in names)require(value.opt(name) is String && units(value.getString(name),historical)<=if(name in small)128 else 16000)
     }
     private fun bools(value:JSONObject,vararg names:String) {for(name in names)require(value.opt(name) is Boolean)}
     private fun textTree(value:Any?,valid:(String)->Boolean):Boolean=when(value) {
@@ -28,33 +29,33 @@ internal object CompanySettingsValues {
         null,JSONObject.NULL,is Boolean,is Int,is Long,is Double -> true
         else -> false
     }
-    fun raw(section:String,value:JSONObject) {
+    fun raw(section:String,value:JSONObject,historical:Boolean=false) {
         when(section) {
             "company" -> {
-                require(fields(value)==company.toSet()+"categories");strings(value,company,setOf("pan","cin","pin","bankAccount","bankIfsc"))
-                val all=value.getJSONArray("categories");require(all.length()<=8 && (0 until all.length()).all {all.opt(it) is String && all.getString(it).length<=200})
+                require(fields(value)==company.toSet()+"categories");strings(value,company,setOf("pan","cin","pin","bankAccount","bankIfsc"),historical=historical)
+                val all=value.getJSONArray("categories");require(all.length()<=8 && (0 until all.length()).all {all.opt(it) is String && units(all.getString(it),historical)<=200})
             }
             "branding" -> {
-                require(fields(value)==branding.toSet()+setOf("showQuantity","showUnitRate","showSpecifications"));strings(value,branding-imageLimits.keys,setOf("prefix","validityDays","accent"))
+                require(fields(value)==branding.toSet()+setOf("showQuantity","showUnitRate","showSpecifications"));strings(value,branding-imageLimits.keys,setOf("prefix","validityDays","accent"),historical=historical)
                 bools(value,"showQuantity","showUnitRate","showSpecifications")
                 val rawLimits=listOf(240000,120000,80000,90000)
-                imageLimits.keys.forEachIndexed {i,name->require(value.opt(name) is String && value.getString(name).length<=rawLimits[i])}
+                imageLimits.keys.forEachIndexed {i,name->require(value.opt(name) is String && units(value.getString(name),historical)<=rawLimits[i])}
             }
-            "billing" -> {require(fields(value)==billing.toSet());strings(value,billing,setOf("stateCode","gstin"))}
+            "billing" -> {require(fields(value)==billing.toSet());strings(value,billing,setOf("stateCode","gstin"),historical=historical)}
             "invoice_template" -> {
-                require(fields(value)==invoice.toSet()+setOf("showUnit","showDiscount"));strings(value,invoice,setOf("templateId","layout","accent","blankRows","mode"));bools(value,"showUnit","showDiscount")
+                require(fields(value)==invoice.toSet()+setOf("showUnit","showDiscount"));strings(value,invoice,setOf("templateId","layout","accent","blankRows","mode"),historical=historical);bools(value,"showUnit","showDiscount")
                 require(value.getString("mode") in setOf("preset","custom"))
             }
             "workflow" -> {
-                require(fields(value)==setOf("industryKey","rows"));strings(value,listOf("industryKey"),setOf("industryKey"));val rows=value.getJSONArray("rows");require(rows.length()<=30);var count=0
+                require(fields(value)==setOf("industryKey","rows"));strings(value,listOf("industryKey"),setOf("industryKey"),historical=historical);val rows=value.getJSONArray("rows");require(rows.length()<=30);var count=0
                 for(i in 0 until rows.length()) {
                     val row=rows.getJSONObject(i);require(fields(row)==setOf("id","name","description","percent","repeatsPerFloor","days","items"))
-                    strings(row,listOf("id","name","description","days"),setOf("id","days"));bools(row,"repeatsPerFloor")
-                    require(row.isNull("percent") || row.opt("percent") is String && row.getString("percent").length<=128)
+                    strings(row,listOf("id","name","description","days"),setOf("id","days"),historical=historical);bools(row,"repeatsPerFloor")
+                    require(row.isNull("percent") || row.opt("percent") is String && units(row.getString("percent"),historical)<=128)
                     val items=row.getJSONArray("items");require(items.length()<=100);count+=items.length()
                     for(j in 0 until items.length()) {
                         val item=items.getJSONObject(j);require(fields(item)==setOf("id","kind","title","days","guideText","guideVideoUrl"))
-                        strings(item,listOf("id","kind","title","days","guideText","guideVideoUrl"),setOf("id","kind","days"))
+                        strings(item,listOf("id","kind","title","days","guideText","guideVideoUrl"),setOf("id","kind","days"),historical=historical)
                     }
                 }
                 require(count<=400)
@@ -131,8 +132,8 @@ internal object CompanySettingsValues {
         }
         return ProjectStageFieldCommands.jsonbSize(value)
     }
-    fun canonical(section:String,input:JSONObject):Any {
-        raw(section,input);require(textTree(input,ProjectStageQcSources::unicode)) {"Review invalid settings characters before queuing this original."}
+    fun canonical(section:String,input:JSONObject,historical:Boolean=false):Any {
+        raw(section,input,historical);require(textTree(input,ProjectStageQcSources::unicode)) {"Review invalid settings characters before queuing this original."}
         val v=JSONObject(input.toString())
         when(section) {
             "company" -> {
@@ -172,13 +173,13 @@ internal object CompanySettingsValues {
                 val rows=v.getJSONArray("rows");require(rows.length() in 1..30);val ids=mutableSetOf<String>();val itemIds=mutableSetOf<String>()
                 for(i in 0 until rows.length()) {
                     val row=rows.getJSONObject(i);require(Regex("[a-z][a-z0-9-]{0,59}").matches(row.getString("id")) && ids.add(row.getString("id")))
-                    for((key,range) in mapOf("name" to 2..100,"description" to 0..300))row.put(key,ProjectStageFieldCommands.trim(row.getString(key)).also {require(it.length in range)})
+                    for((key,range) in mapOf("name" to 2..100,"description" to 0..300))row.put(key,ProjectStageFieldCommands.trim(row.getString(key)).also {require(it.codePointCount(0,it.length) in range)})
                     row.put("days",days(row.getString("days")))
                     if(row.isNull("percent"))row.remove("percent") else row.put("percent",jsNumber(row.getString("percent")).also {require(it.isFinite() && it>0 && it<=100)})
                     val items=row.getJSONArray("items");val titles=mutableSetOf<String>();var checked=false
                     for(j in 0 until items.length()) {
                         val item=items.getJSONObject(j);require(Regex("[A-Za-z0-9_-]{1,80}").matches(item.getString("id")) && itemIds.add(item.getString("id")) && item.getString("kind") in kinds)
-                        for((key,range) in mapOf("title" to 2..180,"guideText" to 0..1800,"guideVideoUrl" to 0..1000))item.put(key,ProjectStageFieldCommands.trim(item.getString(key)).also {require(it.length in range)})
+                        for((key,range) in mapOf("title" to 2..180,"guideText" to 0..1800,"guideVideoUrl" to 0..1000))item.put(key,ProjectStageFieldCommands.trim(item.getString(key)).also {require(it.codePointCount(0,it.length) in range)})
                         item.put("days",days(item.getString("days")));require(titles.add(item.getString("kind")+":"+item.getString("title").lowercase(Locale.ROOT)))
                         require(item.getString("guideVideoUrl").isEmpty() || item.getString("guideVideoUrl").startsWith("https://",ignoreCase=true))
                         if(item.getString("kind") in setOf("check","test"))checked=true

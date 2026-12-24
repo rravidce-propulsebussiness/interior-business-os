@@ -34,7 +34,7 @@ internal object ProjectStageFieldCancellation {
     data class Original(val target:ProjectStageFieldSources.Target,val slot:JSONObject,val row:JSONObject)
     fun original(data:JSONObject,row:JSONObject):Original {
         require(ProjectStageFieldCommands.marked(row) && ProjectStageFieldCommands.field(row) &&
-            ProjectStageFieldCommands.valid(row.getJSONObject("input")) && uuid(row.getString("key")))
+            ProjectStageFieldCommands.original(row.getJSONObject("input")) && uuid(row.getString("key")))
         val target=ProjectStageFieldCommands.target(row.getJSONObject("input"))
         scope(data,data.getString("owner"),data.getString("menu"),target.projectId,target.stageId,target.kind,target.index)
         val slot=data.getJSONObject("slot");val submission=slot.getJSONObject("submission");val marker=row.getJSONObject("projectStageField")
@@ -42,7 +42,7 @@ internal object ProjectStageFieldCancellation {
             marker.opt("format")==1 && marker.optString("sourceId")==target.id && marker.optString("epoch")==slot.getString("epoch") &&
             submission.optString("key")==row.getString("key") && submission.optString("phase") in states && submission.optString("phase")==row.optString("state") &&
             hash.matches(submission.getString("sourceToken")) && submission.optString("fingerprint")==EditorRecovery.fingerprint(slot.getJSONObject("values")) &&
-            EditorRecovery.fingerprint(ProjectStageFieldCommands.derive(target,slot.getJSONObject("values")))==EditorRecovery.fingerprint(row.getJSONObject("input")))
+            EditorRecovery.fingerprint(ProjectStageFieldCommands.original(target,slot.getJSONObject("values")))==EditorRecovery.fingerprint(row.getJSONObject("input")))
         if(row.getString("state")=="done")require(ProjectStageFieldCommands.receipt(row.getJSONObject("input"),row.getString("key"),row.getJSONObject("receipt")) &&
             EditorRecovery.fingerprint(row.getJSONObject("receipt"))==EditorRecovery.fingerprint(submission.getJSONObject("receipt")))
         ProjectStageFieldDrafts.original(data,row)

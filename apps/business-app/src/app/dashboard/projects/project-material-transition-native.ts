@@ -9,6 +9,7 @@ import {
 } from './project-material-transition-schema';
 import {
   projectMaterialTransitionCommand,
+  projectMaterialTransitionOriginal,
   sameProjectMaterialTransitionTarget,
   sameProjectMaterialTransitionForm,
   type ProjectMaterialTransitionView,
@@ -104,7 +105,7 @@ export function decodeProjectMaterialTransitionView(
     v.canSave ||
     v.canSubmit ||
     v.canStartFresh ||
-    !projectMaterialTransitionCommand(v.projectId, v.target, v.values) ||
+    !projectMaterialTransitionOriginal(v.projectId, v.target, v.values) ||
     (v.status === 'done'
       ? !v.receipt ||
         v.receipt.projectId !== v.projectId ||

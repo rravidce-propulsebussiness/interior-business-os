@@ -51,6 +51,40 @@ select pg_temp.f_send(pg_temp.f_target(),pg_temp.f_values('reopen'),gen_random_u
 select pg_temp.f_fail($q$select pg_temp.f_send(pg_temp.f_target(),jsonb_set(pg_temp.f_values('skip'),'{reason}','"Requested removal of contracted work"'),gen_random_uuid())$q$,'22023','contracted work still requires an approved active-contract change order');
 rollback to all_actions;
 
+savepoint unicode_canonical;
+do $unicode$
+declare t jsonb;v jsonb;original jsonb;k uuid=gen_random_uuid();before jsonb;
+begin
+ t=pg_temp.f_target();before=pg_temp.f_snapshot();
+ v=jsonb_set(pg_temp.f_values('measure'),'{measurements}',jsonb_build_array(jsonb_build_object('label','😀','value','1','unit','mm')));
+ perform pg_temp.f_assert(pg_temp.f_lookup(t,v,k) is null and pg_temp.f_snapshot()=before,
+  'an attempted old one-emoji field label can look up its exact original without reserving or dispatching');
+ perform pg_temp.f_fail(format('select pg_temp.f_send(%L::jsonb,%L::jsonb,%L::uuid)',t,v,k),'22023','a new field label requires two code points, independent of UTF16 units');
+ perform pg_temp.f_assert(pg_temp.f_snapshot()=before,'corrected field minimum rejection leaves no canonical event or receipt');
+ v=jsonb_set(v,'{measurements}',jsonb_build_array(jsonb_build_object('label',chr(160)||repeat('😀',80)||chr(65279),'value','1','unit','mm')));
+ v=jsonb_set(v,'{note}',to_jsonb(repeat('a',1500)||repeat('😀',500)));
+ original=pg_temp.f_send(t,v,k);
+ perform pg_temp.f_assert(original->'values'=v and
+  (select measurements->0->>'label'=repeat('😀',80) and length(notes)=2000 from private.project_stage_activity_progress where stage_id=pg_temp.f_stage() and activity_index=0),
+  'canonical writer accepts an eighty-code-point measurement and two-thousand-code-point note while exact raw receipt remains unchanged');
+ before=pg_temp.f_snapshot();
+ perform pg_temp.f_assert(pg_temp.f_lookup(t,v,k)=original and pg_temp.f_send(t,v,k)=original and pg_temp.f_snapshot()=before,
+  'Unicode field receipt lookup and retry preserve exact raw values without another canonical write');
+ perform pg_temp.f_fail(format('select pg_temp.f_send(pg_temp.f_target(),%L::jsonb,gen_random_uuid())',jsonb_set(v,'{measurements,0,label}',to_jsonb(repeat('😀',81)))),'22023','one code point over the measurement label maximum rejects');
+ perform pg_temp.f_fail(format('select pg_temp.f_send(pg_temp.f_target(),%L::jsonb,gen_random_uuid())',jsonb_set(pg_temp.f_values(),'{note}',to_jsonb(repeat('😀',2000)))),'22023','the field eight-KB canonical envelope remains independent of code-point text bounds');
+ original=pg_temp.f_send(pg_temp.f_target(),jsonb_set(pg_temp.f_values('assign'),'{crew}',to_jsonb(repeat('😀',120))),gen_random_uuid());
+ perform pg_temp.f_assert((select assigned_crew=repeat('😀',120) from private.project_stage_activity_progress where stage_id=pg_temp.f_stage() and activity_index=0),'canonical crew accepts one-hundred-twenty code points');
+ v=jsonb_set(jsonb_set(pg_temp.f_values('add_optional'),'{title}',to_jsonb(repeat('😀',200))),'{reason}',to_jsonb(repeat('😀',1000)));
+ original=pg_temp.f_send(pg_temp.f_target(),v,gen_random_uuid());
+ perform pg_temp.f_assert(original->'values'=v and pg_temp.f_target('work',(original->>'result_index')::integer)->>'title'=repeat('😀',200),
+  'canonical optional title and reason accept their code-point maxima without rewriting original raw fields');
+ v=jsonb_set(pg_temp.f_values('done'),'{note}',to_jsonb(repeat('😀',2000)));
+ original=pg_temp.f_send(pg_temp.f_target('activity'),v,gen_random_uuid());
+ perform pg_temp.f_assert(original->'values'=v and (select notes=repeat('😀',2000) from private.project_stage_activity_progress where stage_id=pg_temp.f_stage() and activity_index=0),
+  'the canonical activity note accepts two thousand code points independently of the work payload byte cap');
+end$unicode$;
+rollback to unicode_canonical;
+
 savepoint checklist;
 select pg_temp.f_fail($q$select pg_temp.f_send(pg_temp.f_target('check'),pg_temp.f_values('done'),gen_random_uuid())$q$,'22023','passing field check requires explicit photo selection despite previous evidence');
 select pg_temp.f_assert(pg_temp.f_send(pg_temp.f_target('check'),pg_temp.f_values('failed'),gen_random_uuid())->>'status'='failed','failed field check updates its canonical linked record');

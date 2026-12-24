@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   companySettingsCommandSchema,
+  companySettingsOriginalSchema,
+  companySettingsRawFormSchema,
   companySettingsDatabaseReceiptSchema,
   companySettingsFormSchemas,
   companySettingsJsonbBytes,
@@ -190,4 +192,74 @@ describe('retained company settings protocol', () => {
       }).success,
     ).toBe(false);
   });
+});
+
+it('keeps historic code-point sources and receipts readable while new raw preparations use UTF-16 units', () => {
+  const historical = {
+    ...settingsForms.branding,
+    defaultTerms: '😀'.repeat(9000),
+  };
+  const command = { ...settingsCommand('branding'), values: historical };
+  const source = { ...settingsSource('branding'), values: historical };
+  const receipt = {
+    ...settingsDatabaseReceipt('branding'),
+    values: historical,
+  };
+  expect(historical.defaultTerms.length).toBe(18000);
+  expect(companySettingsOriginalSchema.parse(command)).toEqual(command);
+  expect(companySettingsSourceSchema.parse(source)).toEqual(source);
+  expect(companySettingsDatabaseReceiptSchema.parse(receipt)).toEqual(receipt);
+  expect(companySettingsCommandSchema.safeParse(command).success).toBe(false);
+  expect(companySettingsRawFormSchema.safeParse(historical).success).toBe(
+    false,
+  );
+  expect(() => prepareCompanySettingsValues('branding', historical)).toThrow();
+  expect(prepareCompanySettingsValues('branding', historical, true)).toEqual(
+    historical,
+  );
+  const exact = { ...historical, defaultTerms: '😀'.repeat(8000) };
+  expect(companySettingsRawFormSchema.parse(exact)).toEqual(exact);
+  expect(
+    companySettingsCommandSchema.parse({ ...command, values: exact }).values,
+  ).toEqual(exact);
+  expect(
+    companySettingsRawFormSchema.safeParse({
+      ...exact,
+      defaultTerms: exact.defaultTerms + 'a',
+    }).success,
+  ).toBe(false);
+});
+it('keeps workflow name and guide semantics in code points after preserving exact raw strings', () => {
+  const raw = structuredClone(settingsForms.workflow);
+  raw.rows[0]!.name = '😀'.repeat(100);
+  raw.rows[0]!.description = '😀'.repeat(300);
+  raw.rows[0]!.items[0]!.title = '😀'.repeat(180);
+  raw.rows[0]!.items[0]!.guideText = '😀'.repeat(1800);
+  expect(prepareCompanySettingsValues('workflow', raw)).toMatchObject([
+    {
+      name: raw.rows[0]!.name,
+      description: raw.rows[0]!.description,
+      items: [
+        {
+          title: raw.rows[0]!.items[0]!.title,
+          guideText: raw.rows[0]!.items[0]!.guideText,
+        },
+        {},
+      ],
+    },
+  ]);
+  const over = structuredClone(raw);
+  over.rows[0]!.name += 'a';
+  expect(() => prepareCompanySettingsValues('workflow', over)).toThrow();
+  expect(raw.rows[0]!.name).toBe('😀'.repeat(100));
+});
+
+it('keeps an already attempted workflow original below a corrected minimum readable without permitting a new command', () => {
+  const input = settingsCommand('workflow');
+  const values = structuredClone(settingsForms.workflow);
+  values.rows[0]!.name = '😀';
+  const original = { ...input, values };
+  expect(companySettingsOriginalSchema.parse(original)).toEqual(original);
+  expect(companySettingsCommandSchema.safeParse(original).success).toBe(false);
+  expect(values.rows[0]!.name).toBe('😀');
 });

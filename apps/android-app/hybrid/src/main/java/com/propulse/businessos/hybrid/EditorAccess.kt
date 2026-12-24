@@ -67,7 +67,10 @@ internal object EditorAccess {
             val planProject=OperationPlanWorkspaces.id(name)
             val handoverProject=OperationHandoverWorkspaces.id(name)
             val requestProject=OperationRequestWorkspaces.id(name)
+            val workOrderProject=OperationWorkOrderWorkspaces.id(name)
             data.optString("module")==name && valid(data,name) &&
+                (name!=OperationAdminSources.RECOVERY || runCatching {OperationAdminSources.recovery(data.getJSONObject("operationAdminRecovery"),owner);true}.getOrDefault(false)) &&
+                (!name.startsWith(OperationAdminSources.PREFIX) || OperationAdminSources.module(name)!=null && data.optString("operationAdminOrganizationId")==owner.substringAfter(':') && data.optString("operationAdminActorId")==owner.substringBefore(':') && data.optJSONObject("operationAdminAccess")?.opt("view")==true) &&
                 (!name.startsWith(OperationStockWorkspaces.PREFIX) || stockScope!=null && OperationStockSources.readable(data,owner,stockScope,now)) &&
                 (!name.startsWith(OperationStockBalances.PREFIX) || stockBalance!=null && OperationStockBalances.readable(data,owner,stockBalance,now)) &&
                 (!name.startsWith(OperationInspectionWorkspaces.PREFIX) || inspectionProject!=null && OperationInspectionSources.readable(data,owner,inspectionProject,now)) &&
@@ -76,6 +79,7 @@ internal object EditorAccess {
                 (!name.startsWith(OperationPlanWorkspaces.PREFIX) || planProject!=null && OperationPlanSources.readable(data,owner,planProject,now)) &&
                 (!name.startsWith(OperationHandoverWorkspaces.PREFIX) || handoverProject!=null && OperationHandoverSources.readable(data,owner,handoverProject,now)) &&
                 (!name.startsWith(OperationRequestWorkspaces.PREFIX) || requestProject!=null && OperationRequestSources.readable(data,owner,requestProject,now)) &&
+                (!name.startsWith(OperationWorkOrderWorkspaces.PREFIX) || workOrderProject!=null && OperationWorkOrderSources.readable(data,owner,workOrderProject,now)) &&
                 (!name.startsWith(ProjectWorkspaces.PREFIX) || project!=null && projectMember(project)) &&
                 (!name.startsWith(LeadWorkspaces.PREFIX) || lead!=null && leadMember(lead) &&
                     LeadWorkspaces.permits(data,Uri.parse("/dashboard/crm/leads/$lead"),owner)) &&
@@ -136,6 +140,11 @@ internal object EditorAccess {
                 return bundled && OperationRequestSources.uuid(project) && grant(OperationRequestWorkspaces.PREFIX+project) &&
                     (!OperationRequestCommands.marked(row) || OperationRequestCommands.valid(input) && runCatching {OperationRequestCommands.target(row)}.isSuccess)
             }
+            if(OperationWorkOrderCommands.marked(row) || OperationWorkOrderCommands.request(row) || bundled && OperationWorkOrderCommands.legacy(row)) {
+                val project=input.optString("projectId")
+                return bundled && OperationWorkOrderSources.uuid(project) && grant(OperationWorkOrderWorkspaces.PREFIX+project) &&
+                    (!OperationWorkOrderCommands.legacy(row) || OperationWorkOrderLegacyOriginals.proven(row)) && (!OperationWorkOrderCommands.marked(row) || OperationWorkOrderCommands.valid(input) && runCatching {OperationWorkOrderCommands.target(row)}.isSuccess)
+            }
             if(OperationPlanCommands.legacy(row))return bundled && planLegacy(row)
             if(OperationSnagCommands.marked(row) || OperationSnagCommands.snag(row)) {
                 val target=runCatching {OperationSnagCommands.target(row)}.getOrNull()?:return false
@@ -155,6 +164,11 @@ internal object EditorAccess {
                 return bundled && OperationRequestSources.uuid(project) && grant(OperationRequestWorkspaces.PREFIX+project) &&
                     (!OperationRequestCommands.marked(row) || OperationRequestCommands.valid(input) && runCatching {OperationRequestCommands.target(row)}.isSuccess)
             }
+            if(OperationWorkOrderCommands.marked(row) || OperationWorkOrderCommands.request(row) || bundled && OperationWorkOrderCommands.legacy(row)) {
+                val project=input.optString("projectId")
+                return bundled && OperationWorkOrderSources.uuid(project) && grant(OperationWorkOrderWorkspaces.PREFIX+project) &&
+                    (!OperationWorkOrderCommands.legacy(row) || OperationWorkOrderLegacyOriginals.proven(row)) && (!OperationWorkOrderCommands.marked(row) || OperationWorkOrderCommands.valid(input) && runCatching {OperationWorkOrderCommands.target(row)}.isSuccess)
+            }
             if(OperationPlanCommands.legacy(row))return bundled && planLegacy(row)
             if(OperationPlanCommands.marked(row) || OperationPlanCommands.plan(row)) {
                 val project=input.optString("projectId")
@@ -166,7 +180,7 @@ internal object EditorAccess {
                 return bundled && OperationHandoverSources.uuid(project) && grant(OperationHandoverWorkspaces.PREFIX+project) &&
                     (!OperationHandoverCommands.marked(row) || OperationHandoverCommands.original(input) && runCatching {OperationHandoverCommands.target(row)}.isSuccess)
             }
-            if(CompanySettingsCommands.marked(row))return bundled && CompanySettingsCommands.settings(row) && CompanySettingsCommands.valid(input) &&
+            if(CompanySettingsCommands.marked(row))return bundled && CompanySettingsCommands.settings(row) && CompanySettingsCommands.original(input) &&
                 grant("settings") && CompanySettingsSources.readable(module("settings"),owner,input.optString("organizationId"),CompanySettingsCommands.target(input).id,now)
             if(CompanySettingsCommands.operation(row))return false
             if(bundled && CompanySettingsCommands.legacy(row))return grant("settings") &&
@@ -225,16 +239,16 @@ internal object EditorAccess {
                     val project=input.optString("projectId")
                     NativeCallUiPolicy.validConnection(project) && projectMember(project) &&
                         if(ProjectProcurementCommands.marked(row)) {
-                            ProjectProcurementCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
+                            ProjectProcurementCommands.original(input) && grant(ProjectWorkspaces.PREFIX+project) &&
                                 ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
                         } else if(ReviewedProcurement.marked(row)) {
                             ReviewedProcurement.valid(row) && grant(ProjectWorkspaces.PREFIX+project) &&
                                 ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
                         } else if(ProjectMaterialTransitionCommands.marked(row)) {
-                            ProjectMaterialTransitionCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
+                            ProjectMaterialTransitionCommands.original(input) && grant(ProjectWorkspaces.PREFIX+project) &&
                                 ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
                         } else if(ProjectStageFieldCommands.marked(row)) {
-                            ProjectStageFieldCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
+                            ProjectStageFieldCommands.original(input) && grant(ProjectWorkspaces.PREFIX+project) &&
                                 ProjectScheduleSources.readable(module(ProjectWorkspaces.PREFIX+project),owner,project,now,true)
                         } else if(ProjectDailyReportCommands.marked(row)) {
                             ProjectDailyReportCommands.valid(input) && grant(ProjectWorkspaces.PREFIX+project) &&
@@ -314,9 +328,10 @@ internal object EditorAccess {
             if(bundled && name==OperationPlanWorkspaces.CHOOSER)return OperationPlanWorkspaces.directoryReadable(module(OperationPlanWorkspaces.DIRECTORY),owner,now)
             if(bundled && name==OperationHandoverWorkspaces.CHOOSER)return OperationHandoverWorkspaces.directoryReadable(module(OperationHandoverWorkspaces.DIRECTORY),owner,now)
             if(bundled && name==OperationRequestWorkspaces.CHOOSER)return OperationRequestWorkspaces.directoryReadable(module(OperationRequestWorkspaces.DIRECTORY),owner,now)
+            if(bundled && name==OperationWorkOrderWorkspaces.CHOOSER)return OperationWorkOrderWorkspaces.directoryReadable(module(OperationWorkOrderWorkspaces.DIRECTORY),owner,now)
             if(bundled && name!=null)return grant(name) && (OperationWorkspaces.id(name)==null || OperationWorkspaces.permits(module(name),uri,owner))
             val path=uri.encodedPath.orEmpty()
-            if(bundled && (OperationSnagWorkspaces.routeFamily(uri) || OperationStockWorkspaces.routeFamily(uri) || uri.encodedPath==OperationStockBalances.PATH || OperationInspectionWorkspaces.routeFamily(uri) || OperationStructureWorkspaces.routeFamily(uri) || OperationWorkspaces.routeFamily(uri) || OperationRequestWorkspaces.routeFamily(uri) || OperationPlanWorkspaces.routeFamily(uri) || OperationHandoverWorkspaces.routeFamily(uri)))return false
+            if(bundled && (uri.encodedPath==OperationAdminSources.RECOVERY_PATH || OperationAdminSources.routeFamily(uri) || OperationSnagWorkspaces.routeFamily(uri) || OperationStockWorkspaces.routeFamily(uri) || uri.encodedPath==OperationStockBalances.PATH || OperationInspectionWorkspaces.routeFamily(uri) || OperationStructureWorkspaces.routeFamily(uri) || OperationWorkspaces.routeFamily(uri) || OperationWorkOrderWorkspaces.routeFamily(uri) || OperationRequestWorkspaces.routeFamily(uri) || OperationPlanWorkspaces.routeFamily(uri) || OperationHandoverWorkspaces.routeFamily(uri)))return false
             if(!path.startsWith("/dashboard/") && path!="/dashboard")return false
             if(path=="/dashboard")return if(bundled)grant("dashboard") else hosted(path)
             val roots=listOf("/dashboard/catalog","/dashboard/settings","/dashboard/finance",

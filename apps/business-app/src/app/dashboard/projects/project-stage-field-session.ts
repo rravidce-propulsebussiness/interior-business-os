@@ -5,6 +5,7 @@ import {
 } from '../phone-editor';
 import {
   projectStageFieldCommand,
+  projectStageFieldOriginal,
   sameProjectStageFieldEvidence,
   sameProjectStageFieldForm,
   sameProjectStageFieldPhoto,
@@ -95,7 +96,7 @@ export async function readProjectStageFieldHistory(
         copy.target.kind !== kind ||
         copy.target.index !== index ||
         (copy.status !== 'draft' &&
-          !projectStageFieldCommand(projectId, copy.target, copy.values)),
+          !projectStageFieldOriginal(projectId, copy.target, copy.values)),
     ) ||
     new Set(parsed.data.history.items.map((copy) => copy.id)).size !==
       parsed.data.history.items.length

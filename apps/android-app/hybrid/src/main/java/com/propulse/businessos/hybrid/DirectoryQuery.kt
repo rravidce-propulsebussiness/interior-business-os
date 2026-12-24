@@ -66,6 +66,12 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
                 if(path.size==4 && path.take(3)==listOf("options","props","choices") && path.last() in setOf("stores","sites","materials"))
                     return runCatching {OperationRequestSources.choiceInventory(path.last(),rows)}.getOrNull()
             }
+            if(module==OperationWorkOrderWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return runCatching {OperationWorkOrderWorkspaces.projectInventory(rows)}.getOrNull()
+            if(OperationWorkOrderWorkspaces.id(module)!=null) {
+                if(path==listOf("options","props","sources"))return runCatching {OperationWorkOrderSources.inventory(rows)}.getOrNull()
+                if(path.size==4 && path.take(3)==listOf("options","props","choices") && path.last() in setOf("plans","vendors","areas"))
+                    return runCatching {OperationWorkOrderSources.choiceInventory(path.last(),rows)}.getOrNull()
+            }
             if(module=="settings" && path==listOf("options","props","companySettingsSources"))return runCatching {CompanySettingsSources.inventory(rows)}.getOrNull()
             if(module=="settings" && path==listOf("options","props","companySettingsTemplates"))return runCatching {CompanySettingsSources.templates(rows)}.getOrNull()
             if(module in OperationWorkspaces.entities && path==listOf("options","props","records"))
@@ -175,6 +181,8 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
         fun eq(field:String,value:String)=all.filter { index.getJSONObject(it).optString(field)==value }
         if(name==OperationRequestWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return all
         OperationRequestWorkspaces.id(name)?.let {return all}
+        if(name==OperationWorkOrderWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return all
+        OperationWorkOrderWorkspaces.id(name)?.let {return all}
         if(name==OperationStockWorkspaces.DIRECTORY && path==listOf("options","props","scopes"))return all
         if(name==OperationInspectionWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return all
         if(name==OperationSnagWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return all

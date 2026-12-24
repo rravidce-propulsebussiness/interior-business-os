@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retainedRawString } from '../../../lib/retained-raw-text';
 import {
   OPERATION_REQUEST_ACTIONS,
   OPERATION_REQUEST_STATUSES,
@@ -14,8 +15,8 @@ import {
 } from './operation-request-types';
 
 const uuid = z.uuid();
-const rawShort = z.string().max(128);
-const rawReason = z.string().max(16000);
+const rawShort = retainedRawString(128);
+const rawReason = retainedRawString(16000);
 const unique = <T>(rows: readonly T[], key: (row: T) => string) =>
   new Set(rows.map(key)).size === rows.length;
 /** PostgreSQL accepts Unicode scalar values, but unfinished local text stays raw. */
@@ -129,7 +130,7 @@ export function operationRequestStaticValid(command: OperationRequestCommand) {
     const count = Array.from(spaceTrim(values.reason)).length;
     if (
       !scalarText(values.reason) ||
-      values.reason.length > 10000 ||
+      Array.from(values.reason).length > 10000 ||
       count < 3 ||
       (command.operation === 'request_create' && count > 3000)
     )

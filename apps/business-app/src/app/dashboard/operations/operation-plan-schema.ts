@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { retainedRawString } from '../../../lib/retained-raw-text';
 import {
   OPERATION_PLAN_ACTIONS,
   OPERATION_PLAN_STATUSES,
@@ -21,8 +22,8 @@ import {
 } from './operation-plan-types';
 const uuid = z.uuid().refine((v) => v === v.toLowerCase());
 const integer = z.number().int().positive().max(2147483647);
-const rawShort = z.string().max(128),
-  rawLong = z.string().max(16000);
+const rawShort = retainedRawString(128),
+  rawLong = retainedRawString(16000);
 const scalar = (v: string) =>
   Array.from(v).every((c) => {
     const n = c.codePointAt(0)!;
@@ -190,16 +191,16 @@ export function operationPlanStaticValid(c: OperationPlanCommand) {
         !v.planned_end ||
         v.planned_start <= v.planned_end) &&
       scalar(v.notes) &&
-      v.notes.length <= 10000
+      Array.from(v.notes).length <= 10000
     );
   }
   if (c.operation === 'plan_revise')
-    return scalar(c.values.notes) && c.values.notes.length <= 10000;
+    return scalar(c.values.notes) && Array.from(c.values.notes).length <= 10000;
   if (c.operation === 'plan_status')
     return (
       OPERATION_PLAN_NEXT_STATUSES.some((s) => s === c.values.status) &&
       scalar(c.values.reason) &&
-      c.values.reason.length <= 10000 &&
+      Array.from(c.values.reason).length <= 10000 &&
       c.values.reason.trim().length > 0 &&
       (!['on_hold', 'cancelled'].includes(c.values.status) ||
         Array.from(trimSpaces(c.values.reason)).length >= 3)

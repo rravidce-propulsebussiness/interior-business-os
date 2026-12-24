@@ -37,7 +37,7 @@ internal object ProjectProcurementDrafts {
         ProjectProcurementCommands.validateValues(target.operation,value.getJSONObject("values"))
         if(value.has("submission"))value.getJSONObject("submission").let {
             require(it.optString("phase") in phases && ProjectProcurementSources.uuid(it.optString("key")))
-            ProjectProcurementCommands.derive(target,value.getJSONObject("values"))
+            ProjectProcurementCommands.original(target,value.getJSONObject("values"))
         }
         return value
     }
@@ -62,7 +62,7 @@ internal object ProjectProcurementDrafts {
     }
     private fun receipt(value:JSONObject):Boolean=runCatching {
         val target=ProjectProcurementSources.target(value.getJSONObject("target"));val submitted=value.getJSONObject("submission")
-        submitted.getString("phase")=="done" && ProjectProcurementCommands.receipt(ProjectProcurementCommands.derive(target,value.getJSONObject("values")),
+        submitted.getString("phase")=="done" && ProjectProcurementCommands.receipt(ProjectProcurementCommands.original(target,value.getJSONObject("values")),
             submitted.getString("key"),submitted.getJSONObject("receipt"))
     }.getOrDefault(false)
     fun canStart(data:JSONObject,grant:ProjectProcurementSources.Grant,evidence:ProjectProcurementCommands.Evidence,fresh:Boolean):Boolean=runCatching {
@@ -180,7 +180,7 @@ internal object ProjectProcurementDrafts {
     }
     private fun protectedRow(row:JSONObject):Boolean=runCatching {
         ProjectProcurementCommands.marked(row) && ProjectProcurementCommands.transition(row) && !row.has("recovery") &&
-            ProjectProcurementSources.uuid(row.optString("key")) && ProjectProcurementCommands.valid(row.getJSONObject("input")) &&
+            ProjectProcurementSources.uuid(row.optString("key")) && ProjectProcurementCommands.original(row.getJSONObject("input")) &&
             row.getJSONObject("projectProcurement").let {it.opt("format")==1 && ProjectProcurementSources.uuid(it.optString("epoch")) &&
                 it.optString("sourceId")==ProjectProcurementCommands.target(row.getJSONObject("input")).id}
     }.getOrDefault(false)
@@ -192,7 +192,7 @@ internal object ProjectProcurementDrafts {
         val submission=value.getJSONObject("submission");val marker=row.getJSONObject("projectProcurement")
         require(marker.getString("sourceId")==target.id && marker.getString("epoch")==value.getString("epoch") && submission.getString("key")==row.getString("key") &&
             hash.matches(submission.getString("sourceToken")) && submission.getString("fingerprint")==EditorRecovery.fingerprint(value.getJSONObject("values")) &&
-            EditorRecovery.fingerprint(ProjectProcurementCommands.derive(target,value.getJSONObject("values")))==EditorRecovery.fingerprint(row.getJSONObject("input")))
+            EditorRecovery.fingerprint(ProjectProcurementCommands.original(target,value.getJSONObject("values")))==EditorRecovery.fingerprint(row.getJSONObject("input")))
         if(marker.has("receiptVersion") || submission.has("receiptVersion"))require(marker.opt("receiptVersion")==1 && submission.opt("receiptVersion")==1)
         return value
     }
@@ -203,7 +203,7 @@ internal object ProjectProcurementDrafts {
         require(ready(row) && ProjectProcurementCancellation.neverDispatched(data,row))
         val value=original(next,row);val submission=value.getJSONObject("submission");require(submission.getString("phase")=="pending" && !submission.has("receiptVersion") && !submission.has("receipt"))
         val target=ProjectProcurementCommands.target(row.getJSONObject("input"));val evidence=evidence(data,queue,target,operation)
-        val held=!lineage.allows(target.version) || !grant.writable || grant.target!=target || !grant.accepts(value.getJSONObject("values")) || evidence.pending || evidence.acknowledgedVersion>=target.version
+        val held=!ProjectProcurementCommands.valid(row.getJSONObject("input")) || !lineage.allows(target.version) || !grant.writable || grant.target!=target || !grant.accepts(value.getJSONObject("values")) || evidence.pending || evidence.acknowledgedVersion>=target.version
         val phase=if(held)"review" else "sending";row.put("state",phase)
         if(held)row.put("error",UNSENT_REVIEW_MESSAGE) else {
             row.put("claim",claim);row.getJSONObject("projectProcurement").put("receiptVersion",1);submission.put("receiptVersion",1)
@@ -430,7 +430,7 @@ internal object ProjectProcurementDrafts {
         val target=ProjectProcurementCommands.target(row.getJSONObject("input"));val data=document(owner,menu,target,LocalWork.editorSnapshot(c,key(owner,menu,target)).value)
         val value=original(data,row);val grant=ProjectProcurementSources.read(c,owner,menu,target.projectId,target.id).grant;val evidence=evidence(data,queue,target,operation)
         val lineage=ProtectedOriginals.evidence(c,owner,menu,target)
-        lineage.allows(target.version) && lineage.current(c) && grant.writable && grant.target==target && grant.accepts(value.getJSONObject("values")) &&
+        ProjectProcurementCommands.valid(row.getJSONObject("input")) && lineage.allows(target.version) && lineage.current(c) && grant.writable && grant.target==target && grant.accepts(value.getJSONObject("values")) &&
             !evidence.pending && evidence.acknowledgedVersion<target.version
     }.getOrDefault(false)
     private data class ReceiptContext(val data:JSONObject,val queue:JSONObject,val target:ProjectProcurementSources.Target,

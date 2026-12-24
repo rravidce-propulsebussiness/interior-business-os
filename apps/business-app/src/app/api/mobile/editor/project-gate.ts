@@ -1,6 +1,7 @@
 import { revalidatePath } from 'next/cache';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
 import { z } from 'zod';
+import { retainedRawString } from '../../../../lib/retained-raw-text';
 import {
   PROJECT_GATE_KINDS,
   projectGateDescriptionLength,
@@ -17,17 +18,13 @@ const command = z
       .object({
         kind: z.enum(PROJECT_GATE_KINDS),
         // Validate the canonical description without changing the retained input.
-        description: z
-          .string()
-          .max(16000)
-          .refine((value) => {
-            const length = projectGateDescriptionLength(value);
-            return length >= 3 && length <= 1500;
-          }),
-        notes: z
-          .string()
-          .max(16000)
-          .refine((value) => Array.from(value).length <= 3000),
+        description: retainedRawString(16000).refine((value) => {
+          const length = projectGateDescriptionLength(value);
+          return length >= 3 && length <= 1500;
+        }),
+        notes: retainedRawString(16000).refine(
+          (value) => Array.from(value).length <= 3000,
+        ),
       })
       .strict()
       .refine(projectGateInputFits),

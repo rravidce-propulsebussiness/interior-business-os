@@ -5,6 +5,7 @@ import {
 } from '../../../dashboard/projects/[id]/site/field-actions';
 import {
   projectStageFieldCommandSchema,
+  projectStageFieldOriginalSchema,
   projectStageFieldUsesPhoto,
 } from '../../../dashboard/projects/project-stage-field-schema';
 import type { ProjectStageFieldReceipt } from '../../../dashboard/projects/project-stage-field-types';
@@ -18,7 +19,11 @@ export async function deliverProjectField(
   lookup = false,
 ): Promise<ProjectStageFieldReceipt | { ok: false; message: string }> {
   try {
-    const command = projectStageFieldCommandSchema.parse(input);
+    const command = (
+      z.boolean().parse(lookup)
+        ? projectStageFieldOriginalSchema
+        : projectStageFieldCommandSchema
+    ).parse(input);
     const submission = z.uuid().parse(submissionId);
     const readOnly = z.boolean().parse(lookup);
     if (readOnly) {

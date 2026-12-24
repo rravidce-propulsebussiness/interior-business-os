@@ -8,7 +8,10 @@ import {
   submitProjectMaterialCash,
 } from '../../../dashboard/projects/[id]/site/material-cash-actions';
 import { projectMaterialOrderPermissionCommandSchema } from '../../../dashboard/projects/project-material-order-permission-schema';
-import { projectMaterialCashCommandSchema } from '../../../dashboard/projects/project-material-cash-schema';
+import {
+  projectMaterialCashCommandSchema,
+  projectMaterialCashOriginalSchema,
+} from '../../../dashboard/projects/project-material-cash-schema';
 import type { ProjectMaterialOrderPermissionReceipt } from '../../../dashboard/projects/project-material-order-permission-types';
 import type { ProjectMaterialCashReceipt } from '../../../dashboard/projects/project-material-cash-types';
 
@@ -29,7 +32,9 @@ export async function deliverProjectProcurement(
     const command = z
       .union([
         projectMaterialOrderPermissionCommandSchema,
-        projectMaterialCashCommandSchema,
+        readOnly
+          ? projectMaterialCashOriginalSchema
+          : projectMaterialCashCommandSchema,
       ])
       .parse(input);
     if (command.operation === 'material_order_permission')

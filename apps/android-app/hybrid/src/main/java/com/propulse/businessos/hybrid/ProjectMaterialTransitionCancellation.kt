@@ -39,7 +39,7 @@ internal object ProjectMaterialTransitionCancellation {
     data class Original(val target:ProjectMaterialTransitionSources.Target,val slot:JSONObject,val row:JSONObject)
     fun original(data:JSONObject,row:JSONObject):Original {
         require(ProjectMaterialTransitionCommands.marked(row) && ProjectMaterialTransitionCommands.transition(row) &&
-            ProjectMaterialTransitionCommands.valid(row.getJSONObject("input")) && uuid(row.getString("key")))
+            ProjectMaterialTransitionCommands.original(row.getJSONObject("input")) && uuid(row.getString("key")))
         val target=ProjectMaterialTransitionCommands.target(row.getJSONObject("input"))
         scope(data,data.getString("owner"),data.getString("menu"),target.projectId,target.materialId)
         val slot=data.getJSONObject("slot");val submission=slot.getJSONObject("submission");val marker=row.getJSONObject("projectMaterialTransition")
@@ -47,7 +47,7 @@ internal object ProjectMaterialTransitionCancellation {
             marker.opt("format")==1 && marker.optString("sourceId")==target.materialId && marker.optString("epoch")==slot.getString("epoch") &&
             submission.optString("key")==row.getString("key") && submission.optString("phase") in states && submission.optString("phase")==row.optString("state") &&
             hash.matches(submission.getString("sourceToken")) && submission.optString("fingerprint")==EditorRecovery.fingerprint(slot.getJSONObject("values")) &&
-            EditorRecovery.fingerprint(ProjectMaterialTransitionCommands.derive(target,slot.getJSONObject("values")))==EditorRecovery.fingerprint(row.getJSONObject("input")))
+            EditorRecovery.fingerprint(ProjectMaterialTransitionCommands.original(target,slot.getJSONObject("values")))==EditorRecovery.fingerprint(row.getJSONObject("input")))
         if(row.getString("state")=="done")require(ProjectMaterialTransitionCommands.receipt(row.getJSONObject("input"),row.getString("key"),row.getJSONObject("receipt")) &&
             EditorRecovery.fingerprint(row.getJSONObject("receipt"))==EditorRecovery.fingerprint(submission.getJSONObject("receipt")))
         return Original(target,slot,row)

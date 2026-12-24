@@ -1,3 +1,11 @@
+import { OperationAdminRecovery } from '@dash/operations/operation-admin-recovery';
+import { OperationAdminWorkspace } from '@dash/operations/operation-admin-workspace';
+import {
+  operationAdminAccessSchema,
+  operationAdminContextSchema,
+  operationAdminModule,
+  operationAdminRoute,
+} from '@dash/operations/operation-admin-model';
 import { OperationSnagWorkspace } from '@dash/operations/operation-snag-workspace';
 import { OperationSnagProjectChooser } from '@dash/operations/operation-snag-project-chooser';
 import {
@@ -53,6 +61,18 @@ import {
   sameOperationRequestAuthority,
   operationRequestReviewUrl,
 } from '@dash/operations/operation-request-review';
+import { OperationWorkOrderWorkspace } from '@dash/operations/operation-work-order-workspace';
+import { OperationWorkOrderProjectChooser } from '@dash/operations/operation-work-order-project-chooser';
+import {
+  operationWorkOrderIndex,
+  selectOperationWorkOrder,
+  sameOperationWorkOrderTarget,
+} from '@dash/operations/operation-work-order-model';
+import { operationWorkOrderTargetSchema } from '@dash/operations/operation-work-order-schema';
+import {
+  sameOperationWorkOrderAuthority,
+  operationWorkOrderReviewUrl,
+} from '@dash/operations/operation-work-order-review';
 import { OperationHandoverWorkspace } from '@dash/operations/operation-handover-workspace';
 import { OperationHandoverProjectChooser } from '@dash/operations/operation-handover-project-chooser';
 import {
@@ -319,6 +339,15 @@ function operationRequestContext(entry) {
   delete context.requestId;
   return operationRequestIndex(context);
 }
+function operationWorkOrderContext(entry) {
+  if (!entry?.props) return null;
+  if (entry.props.workOrderWorkspace !== undefined)
+    return operationWorkOrderIndex(entry.props.workOrderWorkspace);
+  const context = { ...entry.props };
+  delete context.action;
+  delete context.targetId;
+  return operationWorkOrderIndex(context);
+}
 function operationHandoverContext(entry) {
   if (!entry?.props) return null;
   if (entry.props.handoverWorkspace !== undefined)
@@ -533,6 +562,23 @@ function Screen({
       </main>
     );
   }
+  if (name === 'operation-work-order-project-chooser') {
+    const route = new URL(url);
+    if (
+      route.pathname !== '/dashboard/operations/command/work_order_create' ||
+      route.search ||
+      route.hash ||
+      p.local !== true
+    )
+      return (
+        <p role="alert">Choose a project from the current saved directory.</p>
+      );
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationWorkOrderProjectChooser {...p} />
+      </main>
+    );
+  }
   if (name.startsWith('operation-request-workspaces:')) {
     const context = operationRequestContext({ props: p });
     if (
@@ -551,6 +597,28 @@ function Screen({
           {...context}
           action={p.action}
           requestId={p.requestId}
+        />
+      </main>
+    );
+  }
+  if (name.startsWith('operation-work-order-workspaces:')) {
+    const context = operationWorkOrderContext({ props: p });
+    if (
+      !context ||
+      name !== 'operation-work-order-workspaces:' + context.projectId ||
+      !operationWorkOrderReviewUrl(url, p.action, context.projectId, p.targetId)
+    )
+      return (
+        <p role="alert">
+          Refresh the saved work orders and measurements for this project.
+        </p>
+      );
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationWorkOrderWorkspace
+          {...context}
+          action={p.action}
+          targetId={p.targetId}
         />
       </main>
     );
@@ -742,6 +810,50 @@ function Screen({
           {...context}
           action={p.action}
           identity={p.identity}
+        />
+      </main>
+    );
+  }
+  if (name === 'operation-admin-saved') {
+    const access = operationAdminAccessSchema.safeParse(p),
+      route = new URL(url);
+    if (
+      !access.success ||
+      route.pathname !== '/dashboard/operations/administration-saved' ||
+      route.search ||
+      route.hash
+    )
+      return <p role="alert">Refresh current administration read access.</p>;
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationAdminRecovery
+          owner={`${access.data.actorId}:${access.data.organizationId}`}
+        />
+      </main>
+    );
+  }
+  if (name.startsWith('operation-admin:')) {
+    const parsed = operationAdminContextSchema.safeParse(p.context),
+      route = operationAdminRoute(url);
+    if (
+      !parsed.success ||
+      !route ||
+      name !== operationAdminModule(route.scope) ||
+      route.scope.operation !== parsed.data.operation ||
+      route.scope.recordId !== parsed.data.target.recordId ||
+      route.scope.projectId !== parsed.data.projectId ||
+      route.draftId !== p.draftId
+    )
+      return (
+        <p role="alert">
+          Refresh the saved administration source with current access.
+        </p>
+      );
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationAdminWorkspace
+          context={parsed.data}
+          draftId={route.draftId}
         />
       </main>
     );
@@ -994,6 +1106,7 @@ function Screen({
             choices={p.creation.choices}
             project={p.creation.projectId}
             requestWorkspace={p.requestWorkspace}
+            workOrderWorkspace={p.workOrderWorkspace}
             handoverWorkspace={p.handoverWorkspace}
             planWorkspace={p.planWorkspace}
             phoneCreation
@@ -1948,6 +2061,45 @@ if (bridge && initial.module !== 'whatsapp') {
         : null;
     return retainedRead ? { target: request.target, retained: true } : null;
   }
+  function workOrderSelection(entry, request, retainedRead = false) {
+    const index = operationWorkOrderContext(entry);
+    if (
+      !index ||
+      !index.access.view ||
+      !index.access.complete ||
+      index.projectId !== request.projectId ||
+      index.organizationId !== request.organizationId ||
+      !operationWorkOrderTargetSchema.safeParse(request.target).success ||
+      request.target.targetId !== request.targetId ||
+      !operationWorkOrderReviewUrl(
+        active,
+        request.operation,
+        request.projectId,
+        request.targetId,
+      ) ||
+      (['subcontractor_work_orders', 'work_measurements'].includes(entry.module)
+        ? entry.props?.row?.id !== request.targetId ||
+          entry.props?.row?.project_id !== request.projectId
+        : entry.module !==
+            'operation-work-order-workspaces:' + request.projectId ||
+          entry.props.action !== request.operation ||
+          entry.props.targetId !== request.targetId)
+    )
+      return null;
+    const selected = selectOperationWorkOrder(
+      index,
+      request.operation,
+      request.targetId,
+    );
+    if (selected)
+      return sameOperationWorkOrderTarget(
+        selected.source.target,
+        request.target,
+      )
+        ? selected
+        : null;
+    return retainedRead ? { target: request.target, retained: true } : null;
+  }
   function handoverSelection(entry, request, retainedRead = false) {
     const index = operationHandoverContext(entry);
     if (
@@ -2585,6 +2737,32 @@ if (bridge && initial.module !== 'whatsapp') {
       complete: request.complete,
     });
   });
+  window.addEventListener('business-operation-work-order-review', (event) => {
+    const request = event.detail;
+    const entry = pages.get(active);
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      typeof request.complete !== 'function' ||
+      !workOrderSelection(entry, request, true)
+    )
+      return;
+    event.preventDefault();
+    navigate(active, false, false, false, undefined, {
+      kind: 'operation-work-order',
+      operation: request.operation,
+      projectId: request.projectId,
+      targetId: request.targetId,
+      organizationId: request.organizationId,
+      target: structuredClone(request.target),
+      moduleVersion: entry.version,
+      module: entry.module,
+      complete: request.complete,
+    });
+  });
   window.addEventListener('business-operation-handover-review', (event) => {
     const request = event.detail;
     const entry = pages.get(active);
@@ -2935,6 +3113,7 @@ if (bridge && initial.module !== 'whatsapp') {
     const reviewed = waiting.review;
     const settingsReview = reviewed?.kind === 'company-settings';
     const requestReview = reviewed?.kind === 'operation-request';
+    const workOrderReview = reviewed?.kind === 'operation-work-order';
     const handoverReview = reviewed?.kind === 'operation-handover';
     const planReview = reviewed?.kind === 'operation-plan';
     const stockReview = reviewed?.kind === 'operation-stock';
@@ -3003,6 +3182,18 @@ if (bridge && initial.module !== 'whatsapp') {
         options,
         reviewed.operation,
         reviewed.requestId,
+      ) ||
+        options.module !== reviewed.module)
+    )
+      return waiting.fallback(true);
+    if (
+      workOrderReview &&
+      !options.unchanged &&
+      (!sameOperationWorkOrderAuthority(
+        cached,
+        options,
+        reviewed.operation,
+        reviewed.targetId,
       ) ||
         options.module !== reviewed.module)
     )
@@ -3108,42 +3299,47 @@ if (bridge && initial.module !== 'whatsapp') {
                   reviewed.organizationId ||
                 operationRequestContext(options)?.projectId !==
                   reviewed.projectId
-              : handoverReview
-                ? operationHandoverContext(options)?.organizationId !==
+              : workOrderReview
+                ? operationWorkOrderContext(options)?.organizationId !==
                     reviewed.organizationId ||
-                  operationHandoverContext(options)?.projectId !==
+                  operationWorkOrderContext(options)?.projectId !==
                     reviewed.projectId
-                : planReview
-                  ? operationPlanContext(options)?.organizationId !==
+                : handoverReview
+                  ? operationHandoverContext(options)?.organizationId !==
                       reviewed.organizationId ||
-                    operationPlanContext(options)?.projectId !==
+                    operationHandoverContext(options)?.projectId !==
                       reviewed.projectId
-                  : inspectionReview
-                    ? operationInspectionContext(options)?.organizationId !==
+                  : planReview
+                    ? operationPlanContext(options)?.organizationId !==
                         reviewed.organizationId ||
-                      operationInspectionContext(options)?.projectId !==
+                      operationPlanContext(options)?.projectId !==
                         reviewed.projectId
-                    : structureReview
-                      ? operationStructureContext(options)?.organizationId !==
+                    : inspectionReview
+                      ? operationInspectionContext(options)?.organizationId !==
                           reviewed.organizationId ||
-                        operationStructureContext(options)?.projectId !==
-                          reviewed.projectId ||
-                        operationStructureContext(options)?.entity !==
-                          structureEntities[reviewed.operation]
-                      : projectReview
-                        ? options.module !==
-                            'project-workspaces:' + reviewedProjectId ||
-                          options.props?.id !== reviewedProjectId ||
-                          options.props?.data?.project?.id !==
-                            reviewedProjectId ||
-                          options.props?.data?.org !== reviewed.organizationId
-                        : options.module !==
-                            'operation-workspaces:' +
-                              reviewed.action +
-                              ':' +
-                              reviewed.id ||
-                          options.props?.action !== reviewed.action ||
-                          options.props?.sourceId !== reviewed.id)
+                        operationInspectionContext(options)?.projectId !==
+                          reviewed.projectId
+                      : structureReview
+                        ? operationStructureContext(options)?.organizationId !==
+                            reviewed.organizationId ||
+                          operationStructureContext(options)?.projectId !==
+                            reviewed.projectId ||
+                          operationStructureContext(options)?.entity !==
+                            structureEntities[reviewed.operation]
+                        : projectReview
+                          ? options.module !==
+                              'project-workspaces:' + reviewedProjectId ||
+                            options.props?.id !== reviewedProjectId ||
+                            options.props?.data?.project?.id !==
+                              reviewedProjectId ||
+                            options.props?.data?.org !== reviewed.organizationId
+                          : options.module !==
+                              'operation-workspaces:' +
+                                reviewed.action +
+                                ':' +
+                                reviewed.id ||
+                            options.props?.action !== reviewed.action ||
+                            options.props?.sourceId !== reviewed.id)
     )
       return waiting.fallback(true);
     if (
@@ -3219,6 +3415,63 @@ if (bridge && initial.module !== 'whatsapp') {
           props:
             cached.props.requestWorkspace !== undefined
               ? { ...cached.props, requestWorkspace: projectedContext }
+              : { ...cached.props, ...projectedContext },
+          retainedProjectBody:
+            cached.retainedProjectBody === true || !options.unchanged,
+        };
+        render(url, projected, { review: true, remount: false });
+        reviewed.complete(
+          !changed && Boolean(selected),
+          changed
+            ? 'The request source changed. Review the current source again.'
+            : !selected
+              ? 'Current request access could not be confirmed. Original values remain saved.'
+              : undefined,
+        );
+        return;
+      }
+      if (workOrderReview) {
+        const original = operationWorkOrderContext(cached);
+        const current = operationWorkOrderContext(next);
+        const changed = next.version !== reviewed.moduleVersion;
+        const selected = workOrderSelection(next, reviewed, true);
+        const creation =
+          reviewed.targetId === null ? current.creation : original.creation;
+        const sources =
+          reviewed.targetId === null
+            ? original.sources
+            : [
+                ...original.sources.filter(
+                  (source) => source.target.targetId !== reviewed.targetId,
+                ),
+                ...current.sources.filter(
+                  (source) => source.target.targetId === reviewed.targetId,
+                ),
+              ].sort((a, b) =>
+                a.target.targetId.localeCompare(b.target.targetId),
+              );
+        const projectedContext = {
+          ...original,
+          access: {
+            ...current.access,
+            submit: Boolean(
+              creation?.actions.length ||
+              sources.some((source) => source.actions.length),
+            ),
+          },
+          creation,
+          sources,
+          choices: current.choices,
+          reason: current.reason,
+        };
+        const projected = {
+          ...cached,
+          version: next.version,
+          verified: next.verified,
+          expires: next.expires,
+          props:
+            cached.props.workOrderWorkspace !== undefined
+              ? { ...cached.props, workOrderWorkspace: projectedContext }
               : { ...cached.props, ...projectedContext },
           retainedProjectBody:
             cached.retainedProjectBody === true || !options.unchanged,

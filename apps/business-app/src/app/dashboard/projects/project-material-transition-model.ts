@@ -5,6 +5,7 @@ import {
   projectMaterialTransitionTargetSchema,
   projectMaterialTransitionPolicySchema,
   projectMaterialTransitionFormSchema,
+  projectMaterialTransitionOriginalSchema,
   validateProjectMaterialTransitionSubmission,
 } from './project-material-transition-schema';
 import {
@@ -195,6 +196,19 @@ export function canEditProjectMaterialTransition(
       selection.currentValues,
     )
   );
+}
+export function projectMaterialTransitionOriginal(
+  projectId: string,
+  target: ProjectMaterialTransitionTarget,
+  values: ProjectMaterialTransitionForm,
+): ProjectMaterialTransitionCommand | null {
+  const parsed = projectMaterialTransitionOriginalSchema.safeParse({
+    operation: 'material_transition',
+    projectId,
+    target,
+    values,
+  });
+  return parsed.success ? parsed.data : null;
 }
 export function projectMaterialTransitionCommand(
   projectId: string,

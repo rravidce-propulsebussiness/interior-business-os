@@ -194,6 +194,13 @@ export type PhoneRow = {
     epoch: string;
     receiptVersion?: 1;
   };
+  operationWorkOrder?: {
+    format: 1;
+    sourceId: string;
+    recordId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
   operationHandover?: {
     format: 1;
     sourceId: string;
@@ -358,9 +365,13 @@ type Store = {
   projectProcurementSavedAvailable?: boolean;
   projectProcurementCancellationAvailable?: boolean;
   operationRequestDrafts?: number;
+  operationWorkOrderDrafts?: number;
   operationRequestCancellations?: number;
+  operationWorkOrderCancellations?: number;
   operationRequestSavedAvailable?: boolean;
+  operationWorkOrderSavedAvailable?: boolean;
   operationRequestCancellationAvailable?: boolean;
+  operationWorkOrderCancellationAvailable?: boolean;
   operationHandoverDrafts?: number;
   operationHandoverCancellations?: number;
   operationHandoverSavedAvailable?: boolean;
@@ -377,6 +388,7 @@ type Store = {
   operationInspectionCancellations?: number;
   operationInspectionSavedAvailable?: boolean;
   operationInspectionCancellationAvailable?: boolean;
+  operationAdminDrafts?: number;
   operationSnagDrafts?: number;
   operationSnagCancellations?: number;
   operationSnagSavedAvailable?: boolean;
@@ -477,7 +489,9 @@ type Store = {
   projectProcurementDraft?: unknown;
   projectProcurementCancellation?: unknown;
   operationRequestDraft?: unknown;
+  operationWorkOrderDraft?: unknown;
   operationRequestCancellation?: unknown;
+  operationWorkOrderCancellation?: unknown;
   operationHandoverDraft?: unknown;
   operationHandoverCancellation?: unknown;
   operationPlanDraft?: unknown;
@@ -486,6 +500,7 @@ type Store = {
   operationStructureCancellation?: unknown;
   operationInspectionDraft?: unknown;
   operationInspectionCancellation?: unknown;
+  operationAdminDraft?: unknown;
   operationSnagDraft?: unknown;
   operationSnagCancellation?: unknown;
   operationStockDraft?: unknown;
@@ -586,7 +601,9 @@ type Exchange = (
     | { projectProcurementDraft: Input }
     | { projectProcurementCancellation: Input }
     | { operationRequestDraft: Input }
+    | { operationWorkOrderDraft: Input }
     | { operationRequestCancellation: Input }
+    | { operationWorkOrderCancellation: Input }
     | { operationHandoverDraft: Input }
     | { operationHandoverCancellation: Input }
     | { operationPlanDraft: Input }
@@ -595,6 +612,7 @@ type Exchange = (
     | { operationStructureCancellation: Input }
     | { operationInspectionDraft: Input }
     | { operationInspectionCancellation: Input }
+    | { operationAdminDraft: Input }
     | { operationSnagDraft: Input }
     | { operationSnagCancellation: Input }
     | { operationStockDraft: Input }
@@ -1231,6 +1249,67 @@ export function openOperationRequestCancellationChannel() {
   return openOperationRequestNativeChannel('cancellation');
 }
 
+function openOperationWorkOrderNativeChannel(mode: 'draft' | 'cancellation'): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  let pinnedGeneration: string | undefined;
+  const capability = (state: Store) =>
+    mode === 'draft'
+      ? state.operationWorkOrderDrafts
+      : state.operationWorkOrderCancellations;
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error('The account changed. Reopen the saved work order.');
+  };
+  return {
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        if (
+          capability(state) !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to use saved work orders. Earlier work orders remain saved.',
+          );
+        if (pinnedGeneration && state.generation !== pinnedGeneration)
+          throw Error('The workspace changed. Reopen the saved work order.');
+        pinnedGeneration = state.generation;
+        const reply = await send(
+          mode === 'draft'
+            ? { operationWorkOrderDraft: pinned }
+            : { operationWorkOrderCancellation: pinned },
+        );
+        current();
+        if (reply.generation !== pinnedGeneration || capability(reply) !== 1)
+          throw Error('The workspace changed. Reopen the saved work order.');
+        return mode === 'draft'
+          ? reply.operationWorkOrderDraft
+          : reply.operationWorkOrderCancellation;
+      });
+    },
+  };
+}
+/** Native storage owns work order identity, original drafts and one-shot delivery.
+ * These channels never send a command over HTTP or replay an uncertain one. */
+export function openOperationWorkOrderChannel() {
+  return openOperationWorkOrderNativeChannel('draft');
+}
+export function openOperationWorkOrderCancellationChannel() {
+  return openOperationWorkOrderNativeChannel('cancellation');
+}
+
 function openOperationHandoverNativeChannel(mode: 'draft' | 'cancellation'): {
   exchange: (request: Record<string, unknown>) => Promise<unknown>;
 } {
@@ -1503,6 +1582,77 @@ export function openOperationInspectionCancellationChannel() {
   return openOperationInspectionNativeChannel('cancellation');
 }
 
+export function openOperationAdminChannel(): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+  assertCurrent: () => void;
+  confirmCurrent: () => Promise<void>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  let pinnedGeneration: string | undefined;
+  const authorization = nativeAuthorization();
+  const revocations = authorization.revocations;
+  const capability = (state: Store) => state.operationAdminDrafts;
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error('The account changed. Reopen the saved administration form.');
+    if (
+      authorization.revocations !== revocations ||
+      (pinnedGeneration !== undefined &&
+        authorization.generations.get(bridge) !== pinnedGeneration)
+    )
+      throw Error(
+        'The workspace changed. Reopen the saved administration form.',
+      );
+  };
+  return {
+    assertCurrent: current,
+    confirmCurrent: () =>
+      transact(async (send) => {
+        current();
+        if (!pinnedGeneration) throw Error(unavailable);
+        const state = await send();
+        current();
+        if (state.generation !== pinnedGeneration || capability(state) !== 1)
+          throw Error(
+            'The workspace changed. Reopen the saved administration form.',
+          );
+      }),
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        if (
+          capability(state) !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to use saved administration forms. Earlier administration forms remain saved.',
+          );
+        if (pinnedGeneration && state.generation !== pinnedGeneration)
+          throw Error(
+            'The workspace changed. Reopen the saved administration form.',
+          );
+        pinnedGeneration = state.generation;
+        const reply = await send({ operationAdminDraft: pinned });
+        current();
+        if (reply.generation !== pinnedGeneration || capability(reply) !== 1)
+          throw Error(
+            'The workspace changed. Reopen the saved administration form.',
+          );
+        return reply.operationAdminDraft;
+      });
+    },
+  };
+}
 function openOperationSnagNativeChannel(mode: 'draft' | 'cancellation'): {
   exchange: (request: Record<string, unknown>) => Promise<unknown>;
   assertCurrent: () => void;
@@ -3362,6 +3512,11 @@ export function access(
           .filter(isOperationRequest)
           .map((row) => [row.key, JSON.stringify(row)]),
       );
+      const workOrders = new Map(
+        store.rows
+          .filter(isOperationWorkOrder)
+          .map((row) => [row.key, JSON.stringify(row)]),
+      );
       const handovers = new Map(
         store.rows
           .filter(isOperationHandover)
@@ -3412,6 +3567,21 @@ export function access(
       )
         throw Error(
           'Material requests remain in their dedicated review. Original inputs cannot use generic editing or cleanup.',
+        );
+      if (
+        store.rows.filter(isOperationWorkOrder).length !== workOrders.size ||
+        store.rows.some(
+          (row) =>
+            (workOrders.has(row.key) || isOperationWorkOrder(row)) &&
+            workOrders.get(row.key) !== JSON.stringify(row),
+        ) ||
+        [...workOrders.keys()].some(
+          (key) => !store.rows.some((row) => row.key === key),
+        ) ||
+        (file && workOrders.has(file.key))
+      )
+        throw Error(
+          'Work orders remain in their dedicated review. Original inputs cannot use generic editing or cleanup.',
         );
       if (
         store.rows.filter(isOperationHandover).length !== handovers.size ||
@@ -3899,6 +4069,26 @@ export function isOperationRequest(row: PhoneRow): boolean {
     'request_cancel',
   ]);
 }
+export function isOperationWorkOrder(row: PhoneRow): boolean {
+  if (row.operationWorkOrder !== undefined) return true;
+  const command =
+    row.kind === 'operation' || row.kind === 'site'
+      ? row.input
+      : row.kind === 'record' &&
+          ['operations', 'operation_create'].includes(String(row.input.section))
+        ? row.input.values
+        : undefined;
+  return hasRetainedOperationAction(command, [
+    'work_order_create',
+    'work_order_issue',
+    'work_order_cancel',
+    'work_order_progress',
+    'work_order_measure',
+    'measurement_verify',
+    'measurement_reject',
+    'measurement_certify',
+  ]);
+}
 
 export function isOperationHandover(row: PhoneRow): boolean {
   if (row.operationHandover !== undefined) return true;
@@ -4070,6 +4260,10 @@ export async function removeReviewed(key: string) {
       throw Error(
         'The original material request remains retained. Review its receipt or proven-unsent cancellation.',
       );
+    if (rows.some((row) => row.key === key && isOperationWorkOrder(row)))
+      throw Error(
+        'The original work order remains retained. Review its receipt or proven-unsent cancellation.',
+      );
     if (rows.some((row) => row.key === key && isOperationHandover(row)))
       throw Error(
         'The original handover remains retained. Review its receipt or proven-unsent cancellation.',
@@ -4197,6 +4391,7 @@ export async function syncEditors() {
           !isProjectStageField(row) &&
           !isProjectMaterialTransition(row) &&
           !isProjectProcurement(row) &&
+          !isOperationWorkOrder(row) &&
           !isOperationRequest(row) &&
           !isOperationHandover(row) &&
           !isOperationPlan(row) &&
@@ -4379,6 +4574,7 @@ export async function syncEditors() {
             r.state === 'done' &&
             !parents.has(r.key) &&
             !isCompanySettings(r) &&
+            !isOperationWorkOrder(r) &&
             !isOperationRequest(r) &&
             !isOperationHandover(r) &&
             !isOperationPlan(r) &&
@@ -4515,6 +4711,10 @@ export async function saveWork(row: PhoneRow, file?: File) {
     throw Error(
       'Use the saved material request form and its exact current source. Earlier requests remain held.',
     );
+  if (isOperationWorkOrder(row))
+    throw Error(
+      'Use the saved work order form and its exact current source. Earlier originals remain held.',
+    );
   if (isOperationHandover(row))
     throw Error(
       'Use the saved handover form and its exact current source. Earlier handovers remain held.',
@@ -4633,6 +4833,10 @@ export async function submitDraft(key: string, reviewed?: string) {
     if (retained && isOperationRequest(retained))
       throw Error(
         'Review the saved material request and its original receipt in Operations.',
+      );
+    if (retained && isOperationWorkOrder(retained))
+      throw Error(
+        'Review the saved work order and its original receipt in Operations.',
       );
     if (retained && isOperationHandover(retained))
       throw Error(

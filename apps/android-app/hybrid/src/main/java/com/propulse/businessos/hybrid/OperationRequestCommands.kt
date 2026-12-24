@@ -38,7 +38,7 @@ internal object OperationRequestCommands {
     private fun static(operation:String,values:JSONObject) {
         validateValues(operation,values)
         if(values.has("reason")) {
-            val reason=values.getString("reason");require(ProjectStageQcSources.unicode(reason) && reason.length<=10000 && count(reason)>=3 && (operation!=OperationRequestSources.CREATE || count(reason)<=3000))
+            val reason=values.getString("reason");require(ProjectStageQcSources.unicode(reason) && reason.codePointCount(0,reason.length)<=10000 && count(reason)>=3 && (operation!=OperationRequestSources.CREATE || count(reason)<=3000))
         }
         if(operation==OperationRequestSources.CREATE) {
             require(OperationRequestSources.rawUuid(values.getString("source_location_id")) && OperationRequestSources.rawUuid(values.getString("destination_location_id")) &&

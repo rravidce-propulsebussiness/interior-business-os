@@ -118,6 +118,10 @@ if (!initializeOnly) {
     await import('./test-operation-stock.mjs');
   if (process.env.OPERATION_SNAG_HARNESS_RUNNING !== '1')
     await import('./test-operation-snags.mjs');
+  if (process.env.OPERATION_WORK_ORDER_HARNESS_RUNNING !== '1')
+    await import('./test-operation-work-orders.mjs');
+  if (process.env.OPERATION_ADMIN_HARNESS_RUNNING !== '1')
+    await import('./test-operation-admin.mjs');
 } else {
   console.log(
     'Fresh schema/seed initialization only; no regression PASS is claimed.',

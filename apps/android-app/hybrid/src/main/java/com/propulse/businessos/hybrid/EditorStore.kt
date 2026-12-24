@@ -25,7 +25,7 @@ internal object EditorStore {
             }
             val key="editor:$scope:$menu"
             val generation=EditorRecovery.generation(key)
-            if(request.has("protectedOriginal") || request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("localCutlistDraft") || request.has("projectStageLifecycleDraft") || request.has("projectStageLifecycleCancellation") ||
+            if(request.has("operationAdminDraft") || request.has("protectedOriginal") || request.has("rows") || request.has("contactDraft") || request.has("part") || request.has("localCutlistDraft") || request.has("projectStageLifecycleDraft") || request.has("projectStageLifecycleCancellation") ||
                 request.has("projectMarketplaceRequestDraft") || request.has("projectMarketplaceRequestCancellation") ||
                 request.has("projectStageQcDraft") || request.has("projectStageQcAttachment") || request.has("projectStageQcCancellation") ||
                 request.has("companySettingsDraft") || request.has("companySettingsAttachment") || request.has("companySettingsCancellation") ||
@@ -33,6 +33,7 @@ internal object EditorStore {
                 request.has("projectProcurementDraft") || request.has("projectProcurementCancellation") ||
                 request.has("operationSnagDraft") || request.has("operationSnagCancellation") || request.has("operationStockDraft") || request.has("operationStockCancellation") || request.has("operationInspectionDraft") || request.has("operationInspectionCancellation") || request.has("operationStructureDraft") || request.has("operationStructureCancellation") || request.has("operationPlanDraft") || request.has("operationPlanCancellation") || request.has("operationHandoverDraft") || request.has("operationHandoverCancellation") ||
                 request.has("operationRequestDraft") || request.has("operationRequestCancellation") ||
+                request.has("operationWorkOrderDraft") || request.has("operationWorkOrderCancellation") ||
                 request.has("projectDailyReportDraft") || request.has("projectDailyReportCancellation") ||
                 request.has("projectStageFieldDraft") || request.has("projectStageFieldAttachment") || request.has("projectStageFieldCancellation") ||
                 request.has("projectGateCommand") || request.optJSONObject("projectGateDraft")?.optString("action") in setOf("save","submit","startAnother","writeNext") ||
@@ -41,13 +42,14 @@ internal object EditorStore {
                 request.has("conditionsCommand") || request.has("quotationCommand") || request.optJSONObject("quotationDraft")?.optString("action") in setOf("save","submit","start") ||
                 request.optJSONObject("recovery")?.optString("action") in setOf("restore","release","contact_restore"))
                 require(request.optString("generation")==generation) { "Workspace changed. Reopen before saving." }
-            for(envelope in listOf("operationSnagDraft","operationSnagCancellation","operationStockDraft","operationStockCancellation","operationInspectionDraft","operationInspectionCancellation","operationStructureDraft","operationStructureCancellation","operationRequestDraft","operationRequestCancellation","operationHandoverDraft","operationHandoverCancellation","operationPlanDraft","operationPlanCancellation"))if(request.has(envelope))
+            for(envelope in listOf("operationAdminDraft","operationWorkOrderDraft","operationWorkOrderCancellation","operationSnagDraft","operationSnagCancellation","operationStockDraft","operationStockCancellation","operationInspectionDraft","operationInspectionCancellation","operationStructureDraft","operationStructureCancellation","operationRequestDraft","operationRequestCancellation","operationHandoverDraft","operationHandoverCancellation","operationPlanDraft","operationPlanCancellation"))if(request.has(envelope))
                 require(request.keys().asSequence().toSet()==setOf("id","owner","generation",envelope))
             if(request.has("protectedOriginal"))require(request.keys().asSequence().toSet()==setOf("id","owner","generation","protectedOriginal"))
             if(request.optJSONObject("projectScheduleCommand")?.optString("action") in setOf("prepareReceipt","reconcile"))
                 require(PhoneSync.enabled(c,scope)) { "Turn on Sync to check the original planning receipt. Saved dates and notes remain on this phone." }
             if(request.has("projectGateCommand"))require(PhoneSync.enabled(c,scope)) {"Turn on Sync to submit or check the original gate entry. Its text remains on this phone."}
             val policy=access()
+            result.put("operationAdminDrafts",if(ModuleRuntime.enabled(c))1 else 0)
             result.put("generation",generation).put("protectedOriginals",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("protectedOriginalsAvailable",ModuleRuntime.enabled(c) && ProtectedOriginals.available(c,scope,menu))
                 .put("localCutlistDrafts",if(ModuleRuntime.enabled(c))1 else 0)
@@ -68,6 +70,7 @@ internal object EditorStore {
                 .put("operationPlanDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationHandoverDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationRequestDrafts",if(ModuleRuntime.enabled(c))1 else 0)
+                .put("operationWorkOrderDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationStockCancellations",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationInspectionCancellations",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationSnagCancellations",if(ModuleRuntime.enabled(c))1 else 0)
@@ -75,6 +78,7 @@ internal object EditorStore {
                 .put("operationPlanCancellations",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationHandoverCancellations",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationRequestCancellations",if(ModuleRuntime.enabled(c))1 else 0)
+                .put("operationWorkOrderCancellations",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("projectProcurementDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("projectProcurementCancellations",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("projectMaterialTransitionDrafts",if(ModuleRuntime.enabled(c))1 else 0)
@@ -98,6 +102,7 @@ internal object EditorStore {
                 request.optJSONObject("operationPlanDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.optJSONObject("operationHandoverDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.optJSONObject("operationRequestDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
+                request.optJSONObject("operationWorkOrderDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.optJSONObject("projectDailyReportDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.optJSONObject("projectStageFieldDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.optJSONObject("projectStageFieldAttachment")?.optString("action") in setOf("begin","part","seal") ||
@@ -119,6 +124,7 @@ internal object EditorStore {
                 .put("operationPlanSavedAvailable",OperationPlanDrafts.available(stored))
                 .put("operationHandoverSavedAvailable",OperationHandoverDrafts.available(stored))
                 .put("operationRequestSavedAvailable",OperationRequestDrafts.available(stored))
+                .put("operationWorkOrderSavedAvailable",OperationWorkOrderDrafts.available(stored))
                 .put("operationStockCancellationAvailable",OperationStockCancellation.available(stored))
                 .put("operationInspectionCancellationAvailable",OperationInspectionCancellation.available(stored))
                 .put("operationSnagCancellationAvailable",OperationSnagCancellation.available(stored))
@@ -126,6 +132,7 @@ internal object EditorStore {
                 .put("operationPlanCancellationAvailable",OperationPlanCancellation.available(stored))
                 .put("operationHandoverCancellationAvailable",OperationHandoverCancellation.available(stored))
                 .put("operationRequestCancellationAvailable",OperationRequestCancellation.available(stored))
+                .put("operationWorkOrderCancellationAvailable",OperationWorkOrderCancellation.available(stored))
                 .put("projectProcurementSavedAvailable",ProjectProcurementDrafts.available(stored))
                 .put("projectProcurementCancellationAvailable",ProjectProcurementCancellation.available(stored))
                 .put("projectMaterialTransitionSavedAvailable",ProjectMaterialTransitionDrafts.available(stored))
@@ -171,9 +178,16 @@ internal object EditorStore {
                 val reply=OperationRequestCancellation.handle(c,scope,menu,page,request.getJSONObject("operationRequestCancellation"))
                 result.put("operationRequestCancellation",reply)
                 if(reply.optString("status")=="cancelled")result.put("operationRequestCancellationAvailable",true)
+            }else if(request.has("operationWorkOrderCancellation")) {
+                val reply=OperationWorkOrderCancellation.handle(c,scope,menu,page,request.getJSONObject("operationWorkOrderCancellation"))
+                result.put("operationWorkOrderCancellation",reply)
+                if(reply.optString("status")=="cancelled")result.put("operationWorkOrderCancellationAvailable",true)
             }else if(request.has("operationRequestDraft")) {
                 result.put("operationRequestDraft",OperationRequestDrafts.handle(c,scope,menu,page,request.getJSONObject("operationRequestDraft")))
                 if(request.getJSONObject("operationRequestDraft").optString("action") in setOf("save","submit","start","startFresh"))result.put("operationRequestSavedAvailable",true)
+            }else if(request.has("operationWorkOrderDraft")) {
+                result.put("operationWorkOrderDraft",OperationWorkOrderDrafts.handle(c,scope,menu,page,request.getJSONObject("operationWorkOrderDraft")))
+                if(request.getJSONObject("operationWorkOrderDraft").optString("action") in setOf("save","submit","start","startFresh"))result.put("operationWorkOrderSavedAvailable",true)
             }else if(request.has("operationStockCancellation")) {
                 val reply=OperationStockCancellation.handle(c,scope,menu,page,request.getJSONObject("operationStockCancellation"))
                 result.put("operationStockCancellation",reply)
@@ -188,6 +202,8 @@ internal object EditorStore {
             }else if(request.has("operationInspectionDraft")) {
                 result.put("operationInspectionDraft",OperationInspectionDrafts.handle(c,scope,menu,page,request.getJSONObject("operationInspectionDraft")))
                 if(request.getJSONObject("operationInspectionDraft").optString("action") in setOf("save","submit","start","review"))result.put("operationInspectionSavedAvailable",true)
+            }else if(request.has("operationAdminDraft")) {
+                result.put("operationAdminDraft",OperationAdminDrafts.handle(c,scope,menu,page,request.getJSONObject("operationAdminDraft")))
             }else if(request.has("operationSnagCancellation")) {
                 val reply=OperationSnagCancellation.handle(c,scope,menu,page,request.getJSONObject("operationSnagCancellation"))
                 result.put("operationSnagCancellation",reply)

@@ -302,6 +302,59 @@ try {
   };
   const resultOf = (output) =>
     JSON.parse(output.output.split(/\r?\n/).find((x) => x.startsWith('{')));
+  const unicodeId = make(),
+    unicodeTarget = source(unicodeId).target;
+  const unicodeBefore = snapshot();
+  for (const decision_note of ['😀😀', '😀'.repeat(1001)]) {
+    const values = raw('approve', { decision_note }),
+      key = randomUUID();
+    assert.equal(json(send(unicodeTarget, values, key, true)), null);
+    rejects(send(unicodeTarget, values, key), '22023');
+    assert.deepEqual(snapshot(), unicodeBefore);
+  }
+  const unicodeValues = raw('approve', {
+    decision_note: '\u00a0' + '😀'.repeat(1000) + '\ufeff',
+  });
+  const unicodeKey = randomUUID(),
+    unicodeReceipt = json(send(unicodeTarget, unicodeValues, unicodeKey));
+  assert.deepEqual(unicodeReceipt.values, unicodeValues);
+  assert.equal(unicodeReceipt.result.decisionNote, '😀'.repeat(1000));
+  assert.equal(source(unicodeId).target.decisionNote, '😀'.repeat(1000));
+  assert.deepEqual(
+    json(send(unicodeTarget, unicodeValues, unicodeKey, true)),
+    unicodeReceipt,
+  );
+  const unicodeOrder = outside(unicodeId, {
+    reference: '\u00a0' + '😀'.repeat(500) + '\ufeff',
+  });
+  const orderBefore = snapshot();
+  for (const reference of ['😀😀', '😀'.repeat(501)]) {
+    const values = { ...unicodeOrder.values, reference },
+      key = randomUUID();
+    assert.equal(json(send(unicodeOrder.target, values, key, true)), null);
+    rejects(send(unicodeOrder.target, values, key), '22023');
+    assert.deepEqual(snapshot(), orderBefore);
+  }
+  const unicodeOrderKey = randomUUID(),
+    unicodeOrderReceipt = json(
+      send(unicodeOrder.target, unicodeOrder.values, unicodeOrderKey),
+    );
+  assert.deepEqual(unicodeOrderReceipt.values, unicodeOrder.values);
+  assert.equal(source(unicodeId).target.reference, '😀'.repeat(500));
+  const orderAccepted = snapshot();
+  assert.deepEqual(
+    json(send(unicodeOrder.target, unicodeOrder.values, unicodeOrderKey, true)),
+    unicodeOrderReceipt,
+  );
+  assert.deepEqual(
+    json(send(unicodeOrder.target, unicodeOrder.values, unicodeOrderKey)),
+    unicodeOrderReceipt,
+  );
+  assert.deepEqual(snapshot(), orderAccepted);
+  passed(
+    'material decisions and outside-order references use canonical code points; old short originals can look up receipts without mutation',
+  );
+
   const first = make(),
     firstSource = source(first),
     key = randomUUID(),

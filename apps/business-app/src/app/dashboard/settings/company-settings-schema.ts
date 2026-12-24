@@ -240,6 +240,55 @@ export const companySettingsFormSchema = z
     (value) =>
       companySettingsJsonbBytes(value) <= COMPANY_SETTINGS_MAX_RAW_BYTES,
   );
+/** Saved sources and original receipts retain the earlier code-point envelope.
+ * New preparation uses the phone/browser UTF-16 budget. A long historical value
+ * remains readable; this check never truncates or rewrites it into a new save. */
+export function companySettingsRawUnits(value: unknown, key = ''): boolean {
+  if (typeof value === 'string') {
+    const images: Record<string, number> = {
+      logoDataUri: 240000,
+      coverImageDataUri: 120000,
+      detailImageDataUri: 80000,
+      materialsImageDataUri: 90000,
+    };
+    const small = new Set([
+      'pan',
+      'cin',
+      'pin',
+      'bankAccount',
+      'bankIfsc',
+      'prefix',
+      'validityDays',
+      'accent',
+      'stateCode',
+      'gstin',
+      'templateId',
+      'mode',
+      'layout',
+      'blankRows',
+      'industryKey',
+      'id',
+      'kind',
+      'days',
+      'percent',
+    ]);
+    const limit =
+      images[key] ??
+      (key === 'categories' ? 200 : small.has(key) ? 128 : 16000);
+    return value.length <= limit;
+  }
+  if (Array.isArray(value))
+    return value.every((item) => companySettingsRawUnits(item, key));
+  if (value !== null && typeof value === 'object')
+    return Object.entries(value).every(([name, item]) =>
+      companySettingsRawUnits(item, name),
+    );
+  return true;
+}
+export const companySettingsRawFormSchema = companySettingsFormSchema.refine(
+  companySettingsRawUnits,
+  'This preparation exceeds the phone text limit. Its earlier saved original remains readable.',
+);
 function checked<T>(schema: z.ZodType<T>, value: unknown): T {
   return schema.parse(value);
 }
@@ -248,8 +297,10 @@ function checked<T>(schema: z.ZodType<T>, value: unknown): T {
 export function prepareCompanySettingsValues(
   section: CompanySettingsSection,
   input: unknown,
+  historical = false,
 ): unknown {
   const values = companySettingsFormSchemas[section].parse(input);
+  if (!historical) companySettingsRawFormSchema.parse(values);
   if (
     !validJson(values) ||
     companySettingsJsonbBytes(values) > COMPANY_SETTINGS_MAX_RAW_BYTES
@@ -441,10 +492,15 @@ function sameSection(
     values: unknown;
   },
   submit: boolean,
+  historical = false,
 ): boolean {
   try {
     if (submit)
-      prepareCompanySettingsValues(value.target.section, value.values);
+      prepareCompanySettingsValues(
+        value.target.section,
+        value.values,
+        historical,
+      );
     else companySettingsFormSchemas[value.target.section].parse(value.values);
     if (value.target.section === 'workflow') {
       const form = companySettingsWorkflowFormSchema.parse(value.values);
@@ -542,6 +598,36 @@ function validResult(value: {
     value.result.version === value.target.version + 1
   );
 }
+/** Read the exact historical request envelope without re-running today's
+ * canonical business rules. Only a new command uses sameSection(..., true). */
+function originalSection(value: {
+  target: { section: CompanySettingsSection; key: string };
+  values: unknown;
+}): boolean {
+  const parsed = companySettingsFormSchemas[value.target.section].safeParse(
+    value.values,
+  );
+  if (
+    !parsed.success ||
+    !validJson(parsed.data) ||
+    companySettingsJsonbBytes(parsed.data) > COMPANY_SETTINGS_MAX_RAW_BYTES
+  )
+    return false;
+  if (value.target.section !== 'workflow') return true;
+  const form = companySettingsWorkflowFormSchema.parse(parsed.data);
+  return (
+    /^[a-z][a-z0-9-]{0,59}$/.test(form.industryKey) &&
+    form.rows.length > 0 &&
+    (value.target.key === 'workflow:__new__' ||
+      value.target.key === 'workflow:' + form.industryKey)
+  );
+}
+export const companySettingsOriginalSchema = command.refine(
+  (value) =>
+    validParent(value) &&
+    value.target.version <= COMPANY_SETTINGS_MAX_VERSION &&
+    originalSection(value),
+);
 export const companySettingsCommandSchema = command.refine(
   (value) =>
     validParent(value) &&
@@ -564,7 +650,7 @@ export const companySettingsReceiptSchema = command
   .strict()
   .refine(
     (value) =>
-      sameSection(value, true) &&
+      originalSection(value) &&
       value.target.version <= COMPANY_SETTINGS_MAX_VERSION &&
       validParent(value) &&
       validResult(value),
@@ -580,7 +666,7 @@ export const companySettingsDatabaseReceiptSchema = z
   .strict()
   .refine(
     (value) =>
-      sameSection(value, true) &&
+      originalSection(value) &&
       value.target.version <= COMPANY_SETTINGS_MAX_VERSION &&
       validParent({
         organizationId: value.organization_id,
@@ -592,7 +678,9 @@ export function validateCompanySettingsSubmission(
   section: CompanySettingsSection,
   input: unknown,
 ): CompanySettingsForm {
-  const rawValues = companySettingsFormSchemas[section].parse(input);
+  const rawValues = companySettingsFormSchemas[section].parse(
+    companySettingsRawFormSchema.parse(input),
+  );
   prepareCompanySettingsValues(section, rawValues);
   return rawValues;
 }
