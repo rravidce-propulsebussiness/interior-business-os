@@ -19,6 +19,13 @@ internal object ProviderSignInPolicy {
     fun usesBrowserGoogleForIsolatedQa(packageName: String, provider: String): Boolean =
         packageName == "com.propulse.businessos.stable.test" && provider == "google"
 
+    /** Handle trusted login taps even when WebView omits gesture metadata. */
+    fun shouldLaunchFromWebView(
+        hasGesture: Boolean,
+        fromTrustedLoginScreen: Boolean,
+        isRedirect: Boolean,
+    ): Boolean = !isRedirect && (hasGesture || fromTrustedLoginScreen)
+
     fun choose(
         preferredBrowser: String?,
         installedProviders: List<String>,
