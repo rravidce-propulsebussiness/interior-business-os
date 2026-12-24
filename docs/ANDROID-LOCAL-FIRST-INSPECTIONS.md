@@ -5,6 +5,77 @@ commit `2d86c748`. The website and packaged Android runtime share the same forma
 inspection forms. The existing inspection writers remain authoritative. Local
 preparation, a queued original and a confirmed canonical result are distinct states.
 
+## Dependency invalidation and database collation — 24 December 2026
+
+Foundation at `9377696` reached the retained near-limit fixture and timed out
+while the inspection dependency trigger sorted the complete old and new template
+rows. The fixture changes a historical template name by adding 450,000 leading
+spaces. PostgreSQL's [JSONB comparison implementation](https://doxygen.postgresql.org/jsonb__util_8c_source.html)
+uses the database collation for strings. The official PostgreSQL 17 Debian
+[image configuration](https://github.com/docker-library/postgres/blob/master/17/bookworm/Dockerfile)
+uses `en_US.utf8`; the earlier local harness used `C`.
+
+An isolated PostgreSQL 17.12 collector probe on this runner measured:
+
+| Collector input                 | `C` locale | `en_US.utf8` locale |
+| ------------------------------- | ---------: | ------------------: |
+| Full rows, 10,000 spaces        |   0.179 ms |          482.301 ms |
+| Full rows, 25,000 spaces        |   0.695 ms |        4,687.578 ms |
+| Full rows, 40,000 spaces        |   1.575 ms |       15,150.294 ms |
+| UUID identities, 450,000 spaces |   3.438 ms |           22.048 ms |
+
+These are individual collector measurements, not end-to-end transaction timings.
+Migration `20261224014500` projects the six UUID fields used by inspection
+invalidation before deduplication and ordering. Organization, project, record,
+user, membership and predecessor moves retain both old and new identities.
+Same-identity payload edits invalidate the dependency once. The private epoch
+remains an opaque change token, separate from the physical inspection version.
+Profile status and label changes retain their independent invalidation decisions
+with exact binary text comparison.
+
+Correcting the inspection collector exposed the administration collector on the
+same template update. It materialized a distinct set of complete old/new rows,
+although its downstream organization and profile-membership lookups consume only
+`id` and `organization_id`. The same migration projects those two UUIDs before
+deduplication, preserving the affected-organization union, affected actions and
+organization lock order. An `EXPLAIN ANALYZE` update against the actual trigger
+stack in the retained `en_US.utf8` test database measured:
+
+| Actual template update                    | Administration trigger | Inspection trigger | Total execution |
+| ----------------------------------------- | ---------------------: | -----------------: | --------------: |
+| 10,000 spaces, inspection projection only |             284.498 ms |           2.374 ms |      288.894 ms |
+| 10,000 spaces, both projections           |               3.538 ms |           1.425 ms |        6.533 ms |
+| 450,000 spaces, both projections          |              11.699 ms |           7.127 ms |       58.907 ms |
+
+A subsequent replay used the unchanged 450,000-space fixture and its original
+context/receipt assertions, with diagnostic notices between phases. Completed
+template creation was recorded at `09:58:27.316268 UTC`, the padded update at
+`09:58:27.377087 UTC`, and the completed receipt at `09:58:28.118563 UTC` on
+24 December 2026. The interval between the first and last notices was 0.802
+seconds; it excludes initial template creation and the final rollback/output.
+This focused transaction completed and rolled back successfully. It does not by
+itself replace the full inspection harness or its rollback-snapshot assertions.
+
+The additional trigger fixture checks insert, delete, payload-only updates,
+organization/project/record/user moves, membership authority and both predecessor
+leaves against the real epoch writers. It also checks administration template,
+organization and profile identities, all affected membership scopes and the exact
+450,000-space payload update. Its outer transaction rolls back, and the inspection
+harness verifies the prior snapshot, including administration epochs, afterward. The existing
+450,000-space context/receipt fixture and its 270-second statement / 300-second
+client deadlines remain unchanged.
+
+The subsequent full inspection harness passed against a fresh PostgreSQL 17.12
+database initialized with `en_US.utf8`. It reported 30 PASS groups, including the
+catalog check and the new dependency group, and all 15 new identity assertions.
+All 31 real competing-session cases completed with 27 observed lock waits and no
+deadlocks. The original near-budget case returned a complete 910,148-byte context
+and exact 451,947-byte receipt; the final Owner reset, future-project creation and
+rollback snapshots also passed. The run exported 88 SQL/TypeScript interoperability
+fixtures and removed its own test database successfully. This was the complete
+inspection harness with fresh schema/seed initialization; it was not a rerun of
+the separate repository-wide canonical verifier or the hosted Foundation workflow.
+
 ## Actions and existing business rules
 
 | Action               | Retained preparation and canonical effect                                                                                                                                                                    |

@@ -118,6 +118,31 @@ class CutlistLocalDraftsTest {
         assertTrue((0 until trimmed.length()).any {trimmed.getJSONObject(it).getString("key")==parent})
     }
 
+    @Test fun visiblePanelChangesPreserveHiddenOriginalsAndBothNewFamilyGuards() {
+        val original=source();val form=draft(original);val update=changed(form)
+        val hidden=source().put("key",other).put("label","Another project's retained creation")
+        fun legacy(key:String,action:String):JSONObject {
+            return JSONObject().put("key",key).put("kind","record").put("state","pending")
+                .put("input",JSONObject().put("section","operations").put("values",JSONObject().put("action",action)))
+        }
+        val administration=legacy("88888888-8888-4888-8888-888888888888","save_inventory_locations")
+        val workOrder=legacy("99999999-9999-4999-8999-999999999999","work_order_create")
+        val saved=rows(hidden,administration,original,workOrder,form)
+        val before=saved.toString()
+        fun visible(row:JSONObject)=row.optString("key") in setOf(parent,child)
+        val merged=CutlistLocalDrafts.merge(saved,rows(copy(original),update),::visible,true)
+        assertEquals(before,saved.toString())
+        assertEquals(5,merged.length())
+        val byId=(0 until merged.length()).map {merged.getJSONObject(it)}.associateBy {it.getString("key")}
+        for(row in listOf(hidden,administration,original,workOrder))assertEquals(row.toString(),byId.getValue(row.getString("key")).toString())
+        assertEquals(update.toString(),byId.getValue(child).toString())
+        denied {CutlistLocalDrafts.merge(saved,rows(original,update,copy(hidden)),::visible,true)}
+        for(retained in listOf(administration,workOrder)) {
+            denied {CutlistLocalDrafts.merge(saved,rows(original,update,copy(retained).put("label","Rewritten original")),{true},true)}
+            denied {CutlistLocalDrafts.merge(rows(original,form),rows(original,update,copy(retained)),{true},true)}
+        }
+    }
+
     @Test fun explicitPromotionKeepsExactRawControlsAndPanelsAndDoesNotQueueAnotherRequest() {
         val form=changed(draft()).also {it.getJSONObject("input").put("editToken",token)}
         val saved=rows(done(),form);val before=saved.toString()

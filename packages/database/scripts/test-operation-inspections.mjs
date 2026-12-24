@@ -431,10 +431,22 @@ try {
     'receipts',(select coalesce(jsonb_agg(to_jsonb(x) order by submission_id),'[]') from private.operation_inspection_receipts x where organization_id=${literal(org)}),
     'sources',(select coalesce(jsonb_agg(to_jsonb(x) order by kind,id),'[]') from private.operation_inspection_sources x where organization_id=${literal(org)}),
     'companySources',(select coalesce(jsonb_agg(to_jsonb(x) order by kind,id),'[]') from private.operation_inspection_company_sources x where organization_id=${literal(org)}),
+    'adminSources',(select coalesce(jsonb_agg(to_jsonb(x) order by action),'[]') from private.operation_admin_epochs x where organization_id=${literal(org)}),
     'sequences',(select coalesce(jsonb_agg(to_jsonb(x) order by kind,year),'[]') from private.finance_sequences x where organization_id=${literal(org)}),
     'events',(select count(*) from public.project_execution_events where organization_id=${literal(org)}),
     'financial',jsonb_build_object('payments',(select count(*) from public.payments where organization_id=${literal(org)}),'receipts',(select count(*) from public.receipts where organization_id=${literal(org)}),'invoices',(select count(*) from public.invoices where organization_id=${literal(org)}),'stock',(select count(*) from public.inventory_transactions where organization_id=${literal(org)})))`),
     );
+  const identityBefore = snapshot();
+  run(
+    readFileSync(
+      file('tests/operation-inspection-source-identities.sql'),
+      'utf8',
+    ),
+  );
+  assert.deepEqual(snapshot(), identityBefore);
+  passed(
+    'bounded inspection and administration dependency identities preserve old and new moves and roll every probe epoch back exactly',
+  );
   const initial = snapshot(),
     creation = prepare('inspection_create');
   await interoperable(creation.originalContext, undefined, creation);

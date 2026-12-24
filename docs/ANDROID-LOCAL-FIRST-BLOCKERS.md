@@ -9,6 +9,24 @@ action inventory, not a release approval. Existing
 website rules and canonical writers remain authoritative. Synthetic fixture and
 isolated package tests do not prove a signed upgrade on a customer's phone.
 
+## Live origin diagnostic — 24 December 2026
+
+The Chromium workflow on `4af0dc2` passed its local application job, but its
+[live diagnostic](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51561703140)
+received HTTP 403 from the public homepage, health endpoint and unauthenticated
+calling-route validation. The required response assertions remain unchanged.
+The next run records the server, content type, Cloudflare request/mitigation
+headers and a bounded public error-page title; it never logs response bodies,
+cookies or challenge scripts.
+
+The connected Cloudflare zone is active and its apex/www records are proxied.
+Read-only inspection found no zone IP access rules or custom/managed firewall
+entrypoint rulesets, and Bot Fight Mode is off. Browser Integrity Check is on
+and the zone security level is medium. These settings alone do not identify
+which layer produced the observed 403. No DNS, routing or security setting was
+changed. A fresh live check must establish the actual response and any needed
+origin or edge correction before production acceptance.
+
 Earlier execution-plan checkpoint `6893db5f` passed the complete
 [push Foundation run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51433220431)
 and the six other PR workflows, including native builds/tests/lint, unsigned
