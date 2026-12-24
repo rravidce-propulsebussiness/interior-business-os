@@ -14804,6 +14804,24 @@ export interface Database {
         Args: { p_org: string; p_proof: string };
         Returns: Json;
       };
+      team_admin_commit: {
+        Args: {
+          p_org: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      team_admin_receipt_read: {
+        Args: {
+          p_org: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       website_asset_manage: {
         Args: {
           p_organization_id: string;
