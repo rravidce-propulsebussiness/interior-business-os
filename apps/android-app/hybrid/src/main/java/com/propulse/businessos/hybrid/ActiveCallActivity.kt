@@ -223,14 +223,13 @@ class ActiveCallActivity : Activity() {
 
     private fun requestMicrophoneOrStart() {
         if (!canContinue()) return
-        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        val missing = CallPermissions.missingToRequest(this)
         if (missing.isEmpty()) startCall()
         else {
             microphonePrompt = true
             screen.identity(caller, "Ready to call", "Allow microphone and call notifications to continue.")
             screen.primary()
+            CallPermissions.markPromptedIfNeeded(this, missing)
             requestPermissions(missing.toTypedArray(), MICROPHONE_REQUEST)
         }
     }
@@ -252,7 +251,7 @@ class ActiveCallActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, results)
         if (requestCode != MICROPHONE_REQUEST) return
         microphonePrompt = false
-        if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) {
+        if (CallPermissions.requiredGranted(permissions, results) { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
             if (visible) startCall() else startOnResume = true
         } else {
             autoStart = false

@@ -1805,9 +1805,7 @@ class MainActivity : ComponentActivity() {
         }
         val answerPage = web.url.orEmpty()
         val answerSession = LocalWork.session(this)
-        val permissions = mutableListOf(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= 33) permissions.add(Manifest.permission.POST_NOTIFICATIONS)
-        val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        val missing = CallPermissions.missingToRequest(this)
         fun begin() {
             val current = Uri.parse(web.url.orEmpty())
             if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) ||
@@ -1835,6 +1833,7 @@ class MainActivity : ComponentActivity() {
             callPermissionReply = { granted ->
                 if (granted) begin() else respond(JSONObject().put("error", "Microphone and notification permissions are required"))
             }
+            CallPermissions.markPromptedIfNeeded(this, missing)
             requestPermissions(missing.toTypedArray(), CALL_PERMISSION_REQUEST)
         }
     }
@@ -1862,7 +1861,7 @@ class MainActivity : ComponentActivity() {
         if (requestCode == CALL_PERMISSION_REQUEST) {
             val callback = callPermissionReply
             callPermissionReply = null
-            callback?.invoke(results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED })
+            callback?.invoke(CallPermissions.requiredGranted(permissions, results) { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED })
         } else if (requestCode == NOTIFICATION_REQUEST) {
             val callback = notificationPermissionReply
             notificationPermissionReply = null
