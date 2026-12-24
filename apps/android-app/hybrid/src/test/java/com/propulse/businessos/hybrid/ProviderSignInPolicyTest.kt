@@ -15,6 +15,17 @@ class ProviderSignInPolicyTest {
             "com.propulse.businessos.stable.test", "propulse"))
     }
 
+    @Test fun legitimateWebViewLoginDoesNotRequireGestureMetadata() {
+        assertTrue(ProviderSignInPolicy.shouldLaunchFromWebView(
+            hasGesture = false, fromTrustedLoginScreen = true, isRedirect = false))
+        assertTrue(ProviderSignInPolicy.shouldLaunchFromWebView(
+            hasGesture = true, fromTrustedLoginScreen = false, isRedirect = false))
+        assertFalse(ProviderSignInPolicy.shouldLaunchFromWebView(
+            hasGesture = false, fromTrustedLoginScreen = false, isRedirect = false))
+        assertFalse(ProviderSignInPolicy.shouldLaunchFromWebView(
+            hasGesture = true, fromTrustedLoginScreen = true, isRedirect = true))
+    }
+
     @Test fun capableAuthTabStartsWithoutOsLinkHandling() {
         var queriedLinks = false
         val route = ProviderSignInPolicy.choose("browser.auth", emptyList(), false,
