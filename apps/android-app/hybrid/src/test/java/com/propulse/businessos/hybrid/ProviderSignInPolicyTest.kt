@@ -7,6 +7,10 @@ class ProviderSignInPolicyTest {
     @Test fun isolatedQaGoogleReusesExistingWebOAuthWithoutChangingReleaseSignIn() {
         assertTrue(ProviderSignInPolicy.usesBrowserGoogleForIsolatedQa(
             "com.propulse.businessos.stable.test", "google"))
+        assertTrue(ProviderSignInPolicy.usesBrowserGoogleForIsolatedQa(
+            "com.propulse.businessos.stable.qa", "google"))
+        assertFalse(ProviderSignInPolicy.usesBrowserGoogleForIsolatedQa(
+            "com.propulse.businessos.stable.qa", "propulse"))
         for (pkg in listOf("com.propulse.businessos", "com.propulse.businessos.stable",
             "com.propulse.businessos.validation", "com.propulse.businessos.test")) {
             assertFalse(ProviderSignInPolicy.usesBrowserGoogleForIsolatedQa(pkg, "google"))
