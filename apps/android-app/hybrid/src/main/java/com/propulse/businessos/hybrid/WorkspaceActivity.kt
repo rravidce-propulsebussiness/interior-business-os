@@ -14,9 +14,15 @@ import androidx.activity.OnBackPressedCallback
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 
 class WorkspaceActivity : ComponentActivity() {
     companion object { val nextPage = AtomicReference<String?>(null) }
+    private val updateScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val updates by lazy { StableUpdates(this, updateScope) }
     private lateinit var list: LinearLayout
     private lateinit var status: TextView
     private lateinit var heading: TextView
@@ -126,6 +132,11 @@ class WorkspaceActivity : ComponentActivity() {
         pendingEdits(false)
         sync()
         connectivity.registerDefaultNetworkCallback(onConnected)
+        if (updates.supported) updates.check(false)
+    }
+    override fun onDestroy() {
+        updateScope.cancel()
+        super.onDestroy()
     }
     override fun onPause(){
         resumed=false
@@ -142,10 +153,11 @@ class WorkspaceActivity : ComponentActivity() {
     }
     private lateinit var tabs:LinearLayout
     private fun tools(){
-        val menu=data.optJSONArray("menu") ?: return full("/dashboard")
-        val active=(0 until menu.length()).map {menu.getJSONObject(it)}.find{it.getString("label")==section}
+        val menu=data.optJSONArray("menu")
+        val active=(0 until (menu?.length() ?: 0)).map {menu!!.getJSONObject(it)}.find{it.getString("label")==section}
         val actions=linkedMapOf<String,()->Unit>()
         actions["Sync now"]={sync()}
+        if (updates.supported) actions[updates.label] = { updates.check(true) }
         if(section.isNotBlank()){
             val current=section
             val scope=data.getString("scope")
