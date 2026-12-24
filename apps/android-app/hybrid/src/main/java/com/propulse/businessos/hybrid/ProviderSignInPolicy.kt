@@ -10,6 +10,15 @@ internal object ProviderSignInPolicy {
         object AppLinksRequired : Route()
     }
 
+    /**
+     * The isolated QA APK is deliberately signed with an ephemeral debug key.
+     * It is not registered as a Google Android OAuth client, so reuse the
+     * existing production Google/Supabase *web* OAuth flow instead of starting
+     * Android Credential Manager. Never change the original or stable app.
+     */
+    fun usesBrowserGoogleForIsolatedQa(packageName: String, provider: String): Boolean =
+        packageName == "com.propulse.businessos.stable.test" && provider == "google"
+
     fun choose(
         preferredBrowser: String?,
         installedProviders: List<String>,
