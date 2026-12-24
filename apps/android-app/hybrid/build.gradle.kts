@@ -34,6 +34,10 @@ if(localFirst || recoveryFrom!=null) {
 }
 val original = providers.gradleProperty("businessOsOriginal").orElse("false").get().toBooleanStrict()
 val qaSeparate = providers.gradleProperty("businessOsSeparateQa").orElse("false").get().toBooleanStrict()
+val qa41 = providers.gradleProperty("businessOsQa41").orElse("false").get().toBooleanStrict()
+require(!qa41 || (qaSeparate && !original && localFirst && releaseCode >= 41)) {
+    "QA41 must be a separate local-first debug package, never a release upgrade."
+}
 require(!qaSeparate || (!compileOnly && !original && localFirst && releaseCode >= 40)) {
     "Separate QA mode must only build a local-first Stable debug APK at version 40+."
 }
@@ -146,8 +150,8 @@ android {
     buildTypes {
         debug {
             if (!compileOnly) {
-                applicationIdSuffix = if (qaSeparate) ".qa" else ".test"
-                resValue("string", "business_os_app_name", if (qaSeparate) "Business OS 2.0 QA" else "Business OS Test")
+                applicationIdSuffix = if (qa41) ".qa41" else if (qaSeparate) ".qa" else ".test"
+                resValue("string", "business_os_app_name", if (qa41) "Business OS 2.0 QA 41" else if (qaSeparate) "Business OS 2.0 QA" else "Business OS Test")
             }
         }
         release {
