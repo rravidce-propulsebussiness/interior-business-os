@@ -9,9 +9,10 @@ describe('optional dashboard reads', () => {
   });
 
   it('does not fail the dashboard when an optional provider rejects', async () => {
-    await expect(
-      optionalRead(Promise.reject(new Error('Optional service unavailable')), 100),
-    ).resolves.toBeNull();
+    const failingRead = Promise.reject(
+      new Error('Optional service unavailable'),
+    );
+    await expect(optionalRead(failingRead, 100)).resolves.toBeNull();
   });
 
   it('ends a stalled optional read without waiting indefinitely', async () => {
@@ -33,6 +34,7 @@ describe('optional dashboard reads', () => {
     await expect(value).resolves.toBeNull();
     finish('too late');
     await Promise.resolve();
-    await expect(optionalRead(Promise.resolve('fresh'), 25)).resolves.toBe('fresh');
+    const fresh = await optionalRead(Promise.resolve('fresh'), 25);
+    expect(fresh).toBe('fresh');
   });
 });
