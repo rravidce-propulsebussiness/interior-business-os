@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProviderSignInPolicyTest {
+    @Test fun isolatedQaGoogleReusesExistingWebOAuthWithoutChangingReleaseSignIn() {
+        assertTrue(ProviderSignInPolicy.usesBrowserGoogleForIsolatedQa(
+            "com.propulse.businessos.stable.test", "google"))
+        for (pkg in listOf("com.propulse.businessos", "com.propulse.businessos.stable",
+            "com.propulse.businessos.validation", "com.propulse.businessos.test")) {
+            assertFalse(ProviderSignInPolicy.usesBrowserGoogleForIsolatedQa(pkg, "google"))
+        }
+        assertFalse(ProviderSignInPolicy.usesBrowserGoogleForIsolatedQa(
+            "com.propulse.businessos.stable.test", "propulse"))
+    }
+
     @Test fun capableAuthTabStartsWithoutOsLinkHandling() {
         var queriedLinks = false
         val route = ProviderSignInPolicy.choose("browser.auth", emptyList(), false,
