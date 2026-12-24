@@ -35,7 +35,7 @@ export async function openPreferences(source: Snapshot) {
   const previous = draft(rows);
   if (previous && previous.input.owner !== owner) throw Error(stale);
   const key = previous?.key ?? crypto.randomUUID();
-  let expected = JSON.stringify(previous);
+  let expected: string | undefined = JSON.stringify(previous);
   let version = source.version;
   let initial = source.configuration;
   let conflict = false;
