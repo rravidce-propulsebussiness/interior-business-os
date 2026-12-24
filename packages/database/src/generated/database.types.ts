@@ -14018,6 +14018,26 @@ export interface Database {
         };
         Returns: undefined;
       };
+      project_commercial_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_commercial_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       project_curing_command: {
         Args: {
           p_org: string;
