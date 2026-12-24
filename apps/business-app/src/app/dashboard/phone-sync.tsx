@@ -1589,6 +1589,12 @@ export function WorkReview({ row }: { row: PhoneRow }) {
           before starting another if its delivery is not confirmed.
         </p>
       )}
+      {row.kind === 'site' && row.input.localPreparation === true && (
+        <p>
+          Draft saved on this phone. Reopen the original project form to finish
+          it.
+        </p>
+      )}
       {row.kind === 'workflow' && row.input.localPreparation === true && (
         <p>
           Saved on phone only. Reopen Project Workflow to review these changes.
@@ -1690,6 +1696,13 @@ export function WorkReview({ row }: { row: PhoneRow }) {
         </p>
       )}
       {row.state !== 'pending' &&
+        !(
+          row.kind === 'site' &&
+          ['materials', 'plan', 'curing'].includes(
+            String(row.input.operation),
+          ) &&
+          row.state !== 'done'
+        ) &&
         (row.input.section !== 'operation_create' || row.state === 'done') &&
         !row.recovery &&
         !isProjectSchedule(row) &&

@@ -1,3 +1,4 @@
+import { openSitePreparation } from './projects/project-site-preparation';
 import { attendanceSession } from './employees/attendance-drafts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { phoneSite } from './phone-site';
@@ -5181,4 +5182,132 @@ describe('Won lead project link acknowledgments', () => {
       expect(rows[1]?.state).toBe('pending');
     },
   );
+});
+
+describe('bundled site drafts', () => {
+  const projectId = crypto.randomUUID();
+  const plan = { operation: 'plan', projectId } as const;
+  const round = {
+    operation: 'curing',
+    projectId,
+    planId: crypto.randomUUID(),
+    roundAt: '2026-12-24T07:00:00+05:30',
+  } as const;
+  const material = {
+    operation: 'materials',
+    projectId,
+    stageId: crypto.randomUUID(),
+    index: 0,
+    workTitle: 'Footing',
+  } as const;
+
+  it('retains raw edits across reopen and queues one original without sending', async () => {
+    const d = device();
+    d.bundled(false);
+    const editor = await openSitePreparation(plan);
+    const raw = {
+      title: '  Concrete  ',
+      spec_reference: '',
+      stage_id: crypto.randomUUID(),
+      starts_on: '2026-12-24',
+    };
+    await Promise.all([
+      editor.write({ title: 'first' }, false),
+      editor.write(raw, false),
+    ]);
+    const reopened = await openSitePreparation(plan);
+    expect(reopened.initial).toEqual(raw);
+    expect(reopened.key).toBe(editor.key);
+    expect((await phoneRows())[0]?.state).toBe('draft');
+    await expect(submitDraft(editor.key)).rejects.toThrow();
+    const values = {
+      ...raw,
+      spec_reference: 'Clause 9',
+      ends_on: '2027-04-23',
+      round_times: '07:00,12:00,17:00',
+      grace_minutes: '60',
+    };
+    await reopened.write(values, true);
+    await expect(reopened.write(values, true)).rejects.toThrow();
+    await expect(openSitePreparation(plan)).rejects.toThrow('already saved');
+    expect(
+      (await phoneRows()).map((row) => [row.key, row.state, row.input]),
+    ).toEqual([
+      [
+        editor.key,
+        'pending',
+        { operation: 'plan', projectId, target: {}, values },
+      ],
+    ]);
+    expect(d.post).not.toHaveBeenCalled();
+  });
+  it('isolates work indices and rejects stale edits or a renamed work item', async () => {
+    const d = device();
+    d.bundled(false);
+    const a = await openSitePreparation(material);
+    const b = await openSitePreparation(material);
+    const lines = JSON.stringify([
+      { quantity: '1.', item: '  sand ', source: 'manual' },
+    ]);
+    await a.write({ lines }, false);
+    await expect(b.write({ lines: '[]' }, false)).rejects.toThrow('changed');
+    await expect(
+      openSitePreparation({ ...material, workTitle: 'Roof' }),
+    ).rejects.toThrow('changed');
+    expect(
+      (await openSitePreparation({ ...material, index: 1 })).initial,
+    ).toBeUndefined();
+    const restored = await openSitePreparation(material);
+    expect(restored.initial).toEqual({ lines });
+    const items = JSON.stringify([
+      { item: 'sand', quantity: '1', unit: 'kg', required_date: '2026-12-26' },
+    ]);
+    await restored.write({ items }, true);
+    expect((await phoneRows())[0]?.input).toEqual({
+      operation: 'materials',
+      projectId,
+      target: { stageId: material.stageId, index: 0 },
+      values: { items },
+    });
+  });
+  it('reopens verified photo bytes independently of remarks and retains them on queue', async () => {
+    const d = device(0, true);
+    d.bundled(false);
+    const editor = await openSitePreparation(round);
+    await editor.write(
+      { remarks: '' },
+      false,
+      new File(['photo'], 'curing.jpg', { type: 'image/jpeg' }),
+    );
+    await editor.write({ remarks: '  wet ' }, false);
+    const restored = await openSitePreparation(round);
+    expect(restored.photoName).toBe('curing.jpg');
+    expect(restored.initial?.remarks).toBe('  wet ');
+    expect(
+      (
+        await openSitePreparation({
+          ...round,
+          roundAt: '2026-12-24T12:00:00+05:30',
+        })
+      ).initial,
+    ).toBeUndefined();
+    await restored.write({ remarks: '  wet ' }, true);
+    const row = (await phoneRows())[0]!;
+    expect(row.key).toBe(editor.key);
+    expect(await (await readAttachment(row)).text()).toBe('photo');
+    expect(row.input.values).toEqual({
+      plan_id: round.planId,
+      round_at: round.roundAt,
+      remarks: '  wet ',
+    });
+  });
+  it('preserves the existing copy when the storage generation changes', async () => {
+    const d = device();
+    d.bundled(false);
+    const editor = await openSitePreparation(plan);
+    await editor.write({ title: 'first' }, false);
+    d.changeBeforeWrite();
+    await expect(editor.write({ title: 'second' }, false)).rejects.toThrow();
+    expect((await phoneRows())[0]?.input.values).toEqual({ title: 'first' });
+  });
 });

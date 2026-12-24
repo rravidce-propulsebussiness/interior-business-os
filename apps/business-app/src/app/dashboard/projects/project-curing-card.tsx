@@ -1,4 +1,5 @@
 'use client';
+import { useSitePreparation } from './use-site-preparation';
 import { phoneSite } from '../phone-site';
 import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -35,6 +36,12 @@ function RoundForm({
   projectId: string;
   round: CuringRoundView;
 }) {
+  const draft = useSitePreparation({
+    operation: 'curing',
+    projectId,
+    planId: round.planId,
+    roundAt: round.roundAt,
+  });
   const router = useRouter();
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
@@ -52,12 +59,24 @@ function RoundForm({
   return (
     <form
       className="pf-curing-form"
-      onChange={resetSubmission}
+      key={draft.key}
+      onChange={(event) => {
+        resetSubmission();
+        if (!draft.bundled) return;
+        const form = new FormData(event.currentTarget);
+        const input = event.target as HTMLInputElement;
+        const file = input.name === 'file' ? input.files?.[0] : undefined;
+        draft.save({ remarks: String(form.get('remarks') ?? '') }, file);
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
         form.set('plan_id', round.planId);
         form.set('round_at', round.roundAt);
+        if (draft.bundled) {
+          start(() => draft.submit(form));
+          return;
+        }
         setMessage(null);
         const submissionId = currentSubmission();
         start(async () => {
@@ -73,6 +92,8 @@ function RoundForm({
     >
       <input
         name="remarks"
+        defaultValue={draft.initial?.remarks ?? ''}
+        disabled={draft.disabled || pending}
         required
         minLength={3}
         maxLength={1000}
@@ -85,16 +106,19 @@ function RoundForm({
         <input
           type="file"
           name="file"
+          disabled={draft.disabled || pending}
           accept="image/jpeg,image/png,image/webp"
           capture="environment"
         />
       </label>
       <button
         className="pf-btn pf-btn-primary pf-wide pf-big"
-        disabled={pending}
+        disabled={pending || draft.disabled}
       >
         {pending ? 'Saving…' : 'Record round'}
       </button>
+      {draft.photo && <p>Saved photo: {draft.photo}</p>}
+      {draft.notice && <p role="status">{draft.notice}</p>}
       {message && (
         <p role="status" className={'pf-msg ' + (message.ok ? 'ok' : 'bad')}>
           {message.text}
@@ -191,6 +215,10 @@ export function CuringPlanForm({
   stages: { id: string; label: string }[];
   today: string;
 }) {
+  const draft = useSitePreparation({ operation: 'plan', projectId });
+  const staleStage =
+    draft.initial?.stage_id &&
+    !stages.some((stage) => stage.id === draft.initial?.stage_id);
   const router = useRouter();
   const [pending, start] = useTransition();
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
@@ -211,10 +239,25 @@ export function CuringPlanForm({
   return (
     <form
       className="pf-panel pf-grid-form"
-      onChange={resetSubmission}
+      key={draft.key}
+      onChange={(event) => {
+        resetSubmission();
+        if (!draft.bundled) return;
+        const form = new FormData(event.currentTarget);
+        draft.save({
+          stage_id: String(form.get('stage_id') ?? ''),
+          title: String(form.get('title') ?? ''),
+          spec_reference: String(form.get('spec_reference') ?? ''),
+          starts_on: today,
+        });
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
+        if (draft.bundled) {
+          start(() => draft.submit(form));
+          return;
+        }
         setMessage(null);
         const submissionId = currentSubmission();
         start(async () => {
@@ -230,7 +273,17 @@ export function CuringPlanForm({
     >
       <label className="pf-field">
         <span>Stage</span>
-        <select name="stage_id" required>
+        <select
+          name="stage_id"
+          required
+          disabled={draft.disabled || pending}
+          defaultValue={staleStage ? '' : draft.initial?.stage_id}
+        >
+          {staleStage && (
+            <option value="" disabled>
+              Saved stage unavailable
+            </option>
+          )}
           {stages.map((s) => (
             <option key={s.id} value={s.id}>
               {s.label}
@@ -242,6 +295,8 @@ export function CuringPlanForm({
         <span>Title</span>
         <input
           name="title"
+          defaultValue={draft.initial?.title ?? ''}
+          disabled={draft.disabled || pending}
           required
           minLength={3}
           maxLength={160}
@@ -252,6 +307,8 @@ export function CuringPlanForm({
         <span>Approved specification</span>
         <input
           name="spec_reference"
+          defaultValue={draft.initial?.spec_reference ?? ''}
+          disabled={draft.disabled || pending}
           required
           minLength={3}
           maxLength={300}
@@ -262,7 +319,16 @@ export function CuringPlanForm({
       <input type="hidden" name="ends_on" value={recurringEnd} />
       <input type="hidden" name="round_times" value="07:00,12:00,17:00" />
       <input type="hidden" name="grace_minutes" value="60" />
-      <button className="pf-btn pf-btn-primary" disabled={pending}>
+      {draft.notice && <p role="status">{draft.notice}</p>}
+      {draft.initial?.starts_on && draft.initial.starts_on !== today && (
+        <p>
+          Saved on {draft.initial.starts_on}. The new routine starts on {today}.
+        </p>
+      )}
+      <button
+        className="pf-btn pf-btn-primary"
+        disabled={pending || draft.disabled}
+      >
         {pending ? 'Saving…' : 'Start daily curing routine'}
       </button>
       {message && (

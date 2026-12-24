@@ -572,6 +572,102 @@ export async function checkProjectWorkspace({ context, offline, dir, shell }) {
     offline ? 'offline' : 'online',
     'shared project sections, aliases and Back with one document; unchanged/changed/denied resume; denied payment route and renderer guard',
   );
+  // Use fresh renderers and only the saved row snapshot between openings.
+  const openDraftPage = async (rows) => {
+    const editor = await context.newPage();
+    editor.setDefaultTimeout(8000);
+    editor.on('pageerror', (error) => errors.push(error.message));
+    const detail = structuredClone(projectDetail);
+    detail.data.flow.curing = {
+      canRecord: true,
+      canPlan: true,
+      supervisor: true,
+      missedTotal: 0,
+      plans: [],
+      rounds: [],
+    };
+    await editor.route('**/*', (route) =>
+      route.request().url() === rootUrl && route.request().method() === 'GET'
+        ? route.fulfill({
+            contentType: 'text/html',
+            body: html(options(detail, rootUrl)),
+          })
+        : assets(route),
+    );
+    await editor.addInitScript((saved) => {
+      window.siteRows = saved;
+      let version = 0;
+      window.BusinessEditorStore = {
+        onmessage: null,
+        postMessage(raw) {
+          const request = JSON.parse(raw);
+          const valid =
+            request.owner === 'fixture' &&
+            (!request.rows ||
+              (request.version === version &&
+                request.generation === 'site-generation'));
+          if (valid && request.rows) {
+            window.siteRows = request.rows;
+            version++;
+          }
+          queueMicrotask(() =>
+            this.onmessage?.({
+              data: JSON.stringify({
+                id: request.id,
+                ok: valid,
+                rows: window.siteRows,
+                version,
+                generation: 'site-generation',
+                syncConnected: false,
+              }),
+            }),
+          );
+        },
+      };
+    }, rows);
+    await editor.goto(rootUrl);
+    await editor
+      .getByText('Set up daily curing rounds', { exact: true })
+      .click();
+    await editor.locator('.pmt-curing input[name=title]:enabled').waitFor();
+    return editor;
+  };
+  const first = await openDraftPage([]);
+  await first.locator('.pmt-curing input[name=title]').fill('  Slab wet  ');
+  await first
+    .locator('.pmt-curing')
+    .getByText('Draft saved on phone.', { exact: true })
+    .waitFor();
+  const saved = await first.evaluate(() => window.siteRows);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].state, 'draft');
+  assert.equal(saved[0].input.values.title, '  Slab wet  ');
+  await first.close();
+  const second = await openDraftPage(saved);
+  assert.equal(
+    await second.locator('.pmt-curing input[name=title]').inputValue(),
+    '  Slab wet  ',
+  );
+  await second
+    .locator('.pmt-curing input[name=spec_reference]')
+    .fill('BOQ clause 7');
+  await second
+    .getByRole('button', { name: 'Start daily curing routine', exact: true })
+    .click();
+  await second
+    .getByText('Saved on phone. Pending sync and server confirmation.', {
+      exact: true,
+    })
+    .waitFor();
+  const queued = await second.evaluate(() => window.siteRows);
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0].key, saved[0].key);
+  assert.equal(queued[0].state, 'pending');
+  assert.equal(queued[0].input.values.spec_reference, 'BOQ clause 7');
+  assert.equal(queued[0].input.localPreparation, undefined);
+  await second.close();
+  assert.deepEqual(mutations, []);
+  assert.deepEqual(errors, []);
   await guarded.close();
   await page.close();
 }

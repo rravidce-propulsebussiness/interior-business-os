@@ -2,6 +2,25 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Curing and work-item material preparation — 24 December 2026
+
+Bundled curing plans, round remarks and work-item material lines use the
+existing encrypted phone editor. The forms restore unfinished values before
+editing. A selected round photo is staged separately and verified on reopen.
+Explicit submission converts the same draft UUID into a pending site command.
+The command keeps the original receipt protocol. Draft changes do not send
+network requests. Conflicting copies, changed work titles, changed storage
+generations and unresolved submissions block replacement.
+
+A local Node adapter ran four simulated phone-store cases covering reopen,
+single-row submission, concurrent editors, work indices, retained photo bytes
+and generation changes. Strict TypeScript passed for the storage module.
+Packaged and native integration results must be verified on this commit.
+The project has one open plan draft at a time. An unresolved same-target entry
+requires review. A fully interrupted photo import still requires re-selection.
+Physical process termination and delivery against a deployed backend remain
+release checks.
+
 ## Curing and work-item material delivery — 24 December 2026
 
 Both foreground and background senders now use the saved site queue UUID for the curing and material receipt endpoints. Acknowledgment requires the project, submission, operation and saved record identity. Material requests also require a matching stage, work index and distinct returned IDs for every line. After a transport interruption without an attachment, the sender can perform one read-only receipt lookup. It does not resend the mutation. A curing photo needs direct confirmation because the round receipt alone cannot establish file delivery. Unconfirmed entries remain available for review.
