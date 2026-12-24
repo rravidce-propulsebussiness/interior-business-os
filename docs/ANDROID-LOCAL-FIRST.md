@@ -2,6 +2,21 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Large inspection fixture and teardown — 24 December 2026
+
+At `2bfadf37`, six workflows passed. [Foundation](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51524335410)
+stopped in database verification. The last successful inspection assertion
+preceded the busy-database error by 125 seconds. Cleanup hid the original
+failure. The near-limit fixture now has a 270-second statement deadline
+and a 300-second client deadline. Other queries keep their previous limits.
+
+Only the newly created local inspection database can be force-dropped.
+Cleanup reports a secondary failure without replacing the original exception.
+Five simulated lifecycle checks passed locally, including rejection of a
+different database name. PostgreSQL verification on this revision is required.
+The retained padding, byte limits and competing transaction assertions remain
+unchanged.
+
 ## Retained snag preparation and closure
 
 All seven snag actions now share retained raw forms, independent creation

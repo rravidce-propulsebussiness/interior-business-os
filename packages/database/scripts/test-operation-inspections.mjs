@@ -29,15 +29,16 @@ const args = (url) => [
   '-d',
   url,
 ];
-const run = (sql, url = connection) => {
+const run = (sql, url = connection, timeout = 120000) => {
   const result = spawnSync(bin, args(url), {
     input: sql,
     encoding: 'utf8',
-    timeout: 120000,
+    timeout,
     maxBuffer: 16 * 1024 * 1024,
   });
-  if (result.error || result.status !== 0)
-    throw new Error(result.stderr || String(result.error));
+  if (result.error) throw result.error;
+  if (result.status !== 0)
+    throw new Error(result.stderr || 'psql exited without a result');
   if (result.stderr) process.stderr.write(result.stderr);
   return result.stdout.trim();
 };
@@ -163,6 +164,7 @@ async function waiting(waiter, holder) {
   }
 }
 const passed = (label) => console.log('PASS: ' + label);
+let suiteFailed = false;
 run('create database "' + database + '"', base);
 try {
   const initialized = spawnSync(
@@ -1602,8 +1604,11 @@ try {
     'f',
   );
   const nearBudgetBefore = snapshot();
+  // This fixture processes the full padded source. Let PostgreSQL cancel
+  // the statement before the client deadline so the backend can roll back.
   const nearBudget = JSON.parse(
-    run(`begin;set local request.jwt.claim.sub=${literal(owner)};
+    run(
+      `begin;set local statement_timeout='270s';set local request.jwt.claim.sub=${literal(owner)};
     create temporary table inspection_budget_evidence(payload jsonb) on commit drop;
     do $budget_fixture$ declare big_template uuid;big_project uuid;inspection uuid;c jsonb;r jsonb;target jsonb;raw jsonb;receipt jsonb;submission uuid=gen_random_uuid();begin
       big_template=public.operations_save(${literal(org)},'inspection_templates','{"name":"Near-budget historical template","checklist":[{"key":"near_budget","label":"Near-budget checkpoint","required":true}]}'::jsonb);
@@ -1619,7 +1624,10 @@ try {
       insert into inspection_budget_evidence values(jsonb_build_object('scenario','near_budget_physical_padding','rolledBackFixture',true,'org',${literal(org)},'project',big_project,'actor',${literal(owner)},'context',c,'receipt',receipt,
         'diagnostics',jsonb_build_object('contextJsonbBytes',octet_length(c::text),'receiptJsonbBytes',octet_length(receipt::text),'rawJsonbBytes',octet_length(raw::text),'templateNameCodepoints',(select length(name) from public.inspection_templates where id=big_template),'contextByteLimit',1048576,'retainedByteLimit',2097152),
         'original',jsonb_build_object('operation','inspection_save','projectId',big_project,'target',target,'values',raw)));
-    end$budget_fixture$;set constraints all immediate;select payload from inspection_budget_evidence;rollback;`),
+    end$budget_fixture$;set constraints all immediate;select payload from inspection_budget_evidence;rollback;`,
+      connection,
+      300000,
+    ),
   );
   const nearBudgetContext = parseOperationInspectionContext(
     nearBudget.context,
@@ -1775,16 +1783,22 @@ try {
       ' observed lock waits completed without deadlocks',
   );
   exportEvidence();
+} catch (error) {
+  suiteFailed = true;
+  throw error;
 } finally {
-  rmSync(schemaDirectory, { recursive: true, force: true });
-  for (const state of children) state.child.kill('SIGTERM');
-  await Promise.allSettled([...children].map((state) => state.done));
-  assert.match(database, /^operation_inspection_[0-9a-f]{32}$/);
-  run(
-    'select pg_terminate_backend(pid) from pg_stat_activity where datname=' +
-      literal(database) +
-      ' and pid<>pg_backend_pid()',
-    base,
-  );
-  run('drop database "' + database + '"', base);
+  try {
+    for (const state of children) state.child.kill('SIGTERM');
+    await Promise.allSettled([...children].map((state) => state.done));
+    // Only the fresh, UUID-scoped database created above may be dropped.
+    assert.match(database, /^operation_inspection_[0-9a-f]{32}$/);
+    run('drop database "' + database + '" with (force)', base);
+  } catch (cleanupError) {
+    if (!suiteFailed) throw cleanupError;
+    process.stderr.write(
+      'Inspection cleanup also failed: ' + String(cleanupError) + '\n',
+    );
+  } finally {
+    rmSync(schemaDirectory, { recursive: true, force: true });
+  }
 }
