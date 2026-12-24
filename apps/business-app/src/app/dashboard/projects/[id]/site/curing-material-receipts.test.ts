@@ -20,6 +20,7 @@ vi.mock('../../project-stage-field-data', () => ({
 }));
 
 import {
+  attachCuringRoundPhoto,
   createCuringPlan,
   lookupProjectCuringReceipt,
   recordCuringRound,
@@ -176,5 +177,34 @@ describe('curing and work-item material receipt actions', () => {
       'project_work_item_material_receipt_read',
       expect.objectContaining({ p_submission: submission }),
     );
+  });
+
+  it('recovers curing round photo independently without re-recording the round', async () => {
+    const gateId = '99999999-9999-4999-8999-999999999999';
+    const mediaId = '88888888-8888-4888-8888-888888888888';
+    uploadProjectSiteMedia.mockResolvedValueOnce({ saved: true, mediaId });
+    rpc.mockResolvedValueOnce({ data: { id: gateId }, error: null });
+
+    const form = new FormData();
+    form.set(
+      'file',
+      new File([new Uint8Array([0xff, 0xd8, 0xff])], 'curing.jpg', {
+        type: 'image/jpeg',
+      }),
+    );
+    form.set('round_at', '2026-12-24T09:00:00+05:30');
+    const result = await attachCuringRoundPhoto(project, gateId, form);
+    expect(result).toEqual({
+      saved: true,
+      id: gateId,
+      message: 'Curing round photo attached.',
+    });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith('project_curing_command', {
+      p_org: org,
+      p_project: project,
+      p_action: 'round_photo',
+      p_input: { gate_id: gateId, photo_id: mediaId },
+    });
   });
 });

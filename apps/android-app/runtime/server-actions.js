@@ -84,6 +84,7 @@ export {
   unavailable as saveConstructionStageExecution,
   unavailable as createCuringPlan,
   unavailable as recordCuringRound,
+  unavailable as attachCuringRoundPhoto,
   unavailable as uploadProjectSiteMedia,
   unavailable as recordHomeownerDirectSupplierCashPayment,
   unavailable as saveProjectMaterials,

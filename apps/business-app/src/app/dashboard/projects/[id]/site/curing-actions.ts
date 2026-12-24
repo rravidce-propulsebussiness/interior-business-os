@@ -250,3 +250,71 @@ export async function lookupProjectCuringReceipt(
     };
   }
 }
+
+/**
+ * Independent photo-only recovery for a curing round whose canonical
+ * site_gate record is already saved. Never re-records the curing round.
+ */
+export async function attachCuringRoundPhoto(
+  projectId: string,
+  gateId: string,
+  form: FormData,
+): Promise<Result> {
+  try {
+    const validGateId = uuid.parse(gateId);
+    const file = form.get('file');
+    if (
+      !(file instanceof File) ||
+      file.size <= 0 ||
+      !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
+    ) {
+      throw new Error('Choose a JPEG, PNG or WebP photo to attach.');
+    }
+    const { client, org } = await context(projectId);
+    const rawRoundAt = String(form.get('round_at') ?? '').slice(0, 16);
+    const media = new FormData();
+    media.set('file', file);
+    media.set('category', 'curing');
+    media.set(
+      'caption',
+      rawRoundAt ? 'Curing round ' + rawRoundAt : 'Curing round photo',
+    );
+    const uploaded = await uploadProjectSiteMedia(projectId, media);
+    if (!uploaded.saved || !uploaded.mediaId) {
+      return {
+        saved: false,
+        id: validGateId,
+        message: 'Photo upload failed: ' + uploaded.message,
+      };
+    }
+    const attached = await client.rpc(
+      'project_curing_command' as never,
+      {
+        p_org: org,
+        p_project: projectId,
+        p_action: 'round_photo',
+        p_input: { gate_id: validGateId, photo_id: uploaded.mediaId },
+      } as never,
+    );
+    if (attached.error) {
+      return {
+        saved: false,
+        id: validGateId,
+        message:
+          'Photo uploaded, but could not be attached: ' +
+          attached.error.message,
+      };
+    }
+    refresh(projectId);
+    return {
+      saved: true,
+      id: validGateId,
+      message: 'Curing round photo attached.',
+    };
+  } catch (error) {
+    return {
+      saved: false,
+      message: message(error, 'Unable to attach curing photo'),
+    };
+  }
+}

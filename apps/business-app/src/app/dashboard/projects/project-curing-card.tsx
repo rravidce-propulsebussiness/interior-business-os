@@ -4,6 +4,7 @@ import { phoneSite } from '../phone-site';
 import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  attachCuringRoundPhoto,
   createCuringPlan,
   recordCuringRound,
 } from './[id]/site/curing-actions';
@@ -47,6 +48,9 @@ function RoundForm({
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
+  const [photoRecoveryGateId, setPhotoRecoveryGateId] = useState<string | null>(
+    null,
+  );
   // Keep one submission ID across retries of the same unchanged input; reset on edit or acceptance.
   const submissionRef = useRef<string | null>(null);
   const resetSubmission = () => {
@@ -76,6 +80,22 @@ function RoundForm({
         const form = new FormData(event.currentTarget);
         form.set('plan_id', round.planId);
         form.set('round_at', round.roundAt);
+        if (photoRecoveryGateId) {
+          setMessage(null);
+          start(async () => {
+            const attached = await attachCuringRoundPhoto(
+              projectId,
+              photoRecoveryGateId,
+              form,
+            );
+            setMessage({ ok: attached.saved, text: attached.message });
+            if (attached.saved) {
+              setPhotoRecoveryGateId(null);
+              router.refresh();
+            }
+          });
+          return;
+        }
         if (draft.bundled) {
           start(() => draft.submit(form));
           return;
@@ -85,8 +105,22 @@ function RoundForm({
         start(async () => {
           const result = await (phoneSite('curing', projectId, form) ??
             recordCuringRound(projectId, form, submissionId));
-          setMessage({ ok: result.saved, text: result.message });
+          const needsPhotoRetry =
+            result.saved &&
+            Boolean(result.id) &&
+            result.message.startsWith('Round recorded, but the photo');
+          setMessage({
+            ok: result.saved && !needsPhotoRetry,
+            text: result.message,
+          });
+          if (needsPhotoRetry && result.id) {
+            setPhotoRecoveryGateId(result.id);
+            resetSubmission();
+            router.refresh();
+            return;
+          }
           if (result.saved) {
+            setPhotoRecoveryGateId(null);
             resetSubmission();
             router.refresh();
           }
@@ -96,7 +130,7 @@ function RoundForm({
       <input
         name="remarks"
         defaultValue={draft.initial?.remarks ?? ''}
-        disabled={draft.disabled || pending}
+        disabled={draft.disabled || pending || Boolean(photoRecoveryGateId)}
         required
         minLength={3}
         maxLength={1000}
@@ -118,7 +152,11 @@ function RoundForm({
         className="pf-btn pf-btn-primary pf-wide pf-big"
         disabled={pending || draft.disabled}
       >
-        {pending ? 'Saving…' : 'Record round'}
+        {pending
+          ? 'Saving…'
+          : photoRecoveryGateId
+            ? 'Retry photo upload'
+            : 'Record round'}
       </button>
       {draft.photo && <p>Saved photo: {draft.photo}</p>}
       {draft.notice && <p role="status">{draft.notice}</p>}
