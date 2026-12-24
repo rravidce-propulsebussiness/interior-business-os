@@ -1,10 +1,6 @@
 package com.propulse.businessos.hybrid
 
-/**
- * Recover only owner-bound native snapshots when an uncached dashboard fails
- * offline. Login pages, other accounts and already-saved website pages never
- * get replaced by a stale native workspace.
- */
+/** Never display cached workspace records for a different login or company. */
 internal object OfflineRecoveryPolicy {
     fun savedWorkspace(
         snapshotScope: String?,
