@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
     @Volatile private var moduleLease: String? = null
     @Volatile private var studioLease: String? = null
     @Volatile private var studioLead:LeadQuotation.Source?=null
-    private var editorDocumentEpoch=0L
+    @Volatile private var editorDocumentEpoch=0L
     private val moduleReplies=ModuleReplyGate()
     private lateinit var web: WebView
     private lateinit var progress: ProgressBar
@@ -294,6 +294,10 @@ class MainActivity : ComponentActivity() {
                             if(trusted(target) && dashboard(target))runCatching { ModuleRuntime.remember(app,target,lease,query) }
                             return@execute
                         }
+                        // A newer tap may have superseded this queued SQLite read.
+                        // Preserve remember writes, but do not delay the current route
+                        // by decrypting or projecting an obsolete module.
+                        if(ticket==null || !moduleReplies.current(ticket,editorDocumentEpoch) || lease!=moduleLease)return@execute
                         val result=runCatching {
                             if (trusted(target) && dashboard(target)) ModuleRuntime.read(app,target,lease,query?.optString("version").orEmpty()) else null
                         }.getOrNull()

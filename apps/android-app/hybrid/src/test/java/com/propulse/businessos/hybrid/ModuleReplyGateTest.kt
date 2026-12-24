@@ -15,6 +15,26 @@ class ModuleReplyGateTest {
         assertTrue(gate.current(latestA,10))
     }
 
+    @Test fun queuedWorkerReadCanDiscardSupersededNavigation() {
+        val gate=ModuleReplyGate()
+        val executor=java.util.concurrent.Executors.newSingleThreadExecutor()
+        val release=java.util.concurrent.CountDownLatch(1)
+        try {
+            val older=gate.begin(10)
+            val obsolete=executor.submit<Boolean> {
+                check(release.await(5,java.util.concurrent.TimeUnit.SECONDS))
+                gate.current(older,10)
+            }
+            val latest=gate.begin(10)
+            release.countDown()
+            assertFalse(obsolete.get(5,java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue(executor.submit<Boolean> {gate.current(latest,10)}.get(5,java.util.concurrent.TimeUnit.SECONDS))
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
+    }
+
     @Test fun sameUrlReloadCannotReceiveAnEarlierReply() {
         val gate=ModuleReplyGate()
         val before=gate.begin(10)

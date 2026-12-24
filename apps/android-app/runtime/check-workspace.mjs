@@ -872,6 +872,7 @@ try {
       return r.abort();
     });
     await page.addInitScript((values) => {
+      window.moduleReadCount = 0;
       window.BusinessModules = {
         postMessage(raw) {
           const request = raw.startsWith('{') ? JSON.parse(raw) : { url: raw };
@@ -896,6 +897,7 @@ try {
               };
             return;
           }
+          window.moduleReadCount++;
           const options =
             version && entry?.version === version
               ? { version, verified: entry.verified, unchanged: true }
@@ -910,6 +912,24 @@ try {
     }, data);
     await page.goto(base);
     page.setDefaultTimeout(2500);
+    // Rapid repeated taps must produce one local read and one history entry,
+    // with no extra document load, regardless of connectivity.
+    const reads = await page.evaluate(() => window.moduleReadCount);
+    const target = base + '/quotations/packages';
+    await page.evaluate((url) => {
+      for (let i = 0; i < 10; i++)
+        window.dispatchEvent(
+          new CustomEvent('business-route', {
+            cancelable: true,
+            detail: { url, replace: false },
+          }),
+        );
+    }, target);
+    await page.waitForURL(target);
+    assert.equal(await page.evaluate(() => window.moduleReadCount), reads + 1);
+    assert.equal(documents, 1);
+    await page.goBack();
+    await page.waitForURL(base);
     for (const [name, [path]] of Object.entries(fixtures)) {
       if (name === 'boq') {
         await page.evaluate(

@@ -2508,6 +2508,20 @@ if (bridge && initial.module !== 'whatsapp') {
     resumeVersion,
     review = null,
   ) {
+    // Repeated taps must not queue the same encrypted read or restart its
+    // fallback timer. Reviews, history traversal and resume still revalidate.
+    if (
+      !resume &&
+      !review &&
+      !pop &&
+      waiting &&
+      !waiting.resume &&
+      !waiting.review &&
+      !waiting.pop &&
+      waiting.url === url &&
+      waiting.replace === replace
+    )
+      return;
     if (!resume) persist();
     waiting?.review?.complete(
       false,
