@@ -1,4 +1,5 @@
 import { whatsappAccess } from '@/lib/whatsapp-access';
+import { optionalRead } from './optional-read';
 import { PhoneSync } from './phone-sync';
 import { WhatsAppAlerts } from './whatsapp-alerts';
 import type { ReactNode } from 'react';
@@ -36,7 +37,7 @@ export default async function DashboardLayout({
   }
   const navigation = ownerWorkspaceNavigation(context);
   const wa = context
-    ? await whatsappAccess(context.organizationId).catch(() => null)
+    ? await optionalRead(whatsappAccess(context.organizationId))
     : null;
   if (wa?.line || wa?.manager) {
     const existing = navigation.find(
