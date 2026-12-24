@@ -64,6 +64,8 @@ const envelope = z.object({
     'project-agreement-receipt',
     'project-role',
     'project-role-receipt',
+    'project-commercial',
+    'project-commercial-receipt',
     'team-admin',
     'team-admin-receipt',
     'project-gate',
@@ -227,6 +229,16 @@ export async function POST(request: Request) {
         ...(receiptOnly ? { receiptOnly: true as const } : {}),
       }),
     );
+  }
+  if (kind === 'project-commercial' || kind === 'project-commercial-receipt') {
+    if (!submissionId || file) return reply({ ok: false }, 400);
+    const { commitProjectCommercial, lookupProjectCommercialReceipt } =
+      await import('../../../dashboard/projects/project-commercial-receipt-actions');
+    const result =
+      kind === 'project-commercial-receipt'
+        ? await lookupProjectCommercialReceipt(input, submissionId)
+        : await commitProjectCommercial(input, submissionId);
+    return reply(result);
   }
   if (kind === 'team-admin' || kind === 'team-admin-receipt') {
     if (!submissionId || file) return reply({ ok: false }, 400);
