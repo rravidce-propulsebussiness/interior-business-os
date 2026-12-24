@@ -269,6 +269,16 @@ scope and the fresh post-reset project. The final 128-entry SQL export contains
 12,892,697 bytes and has SHA-256
 `82756f779bc3bbd5ae91a71d30c077b36a80080a29c8dfcbb4fcd04221241be3`.
 
+The first published stock head `95b8bd54` reached the full Android test runner:
+1,261 native tests ran, with one failure in
+`realLegacyCmdStockStoreRetainsPendingBytesAcrossReopen`. The fixture saved the
+real global `edits` store but attempted to reopen it with `editorSnapshot`, whose
+production contract deliberately accepts only `editor:` keys. The correction
+uses `readJson`, the same global-record read path as `LocalWork.read`, while
+retaining the original whole-envelope, payload-byte and stored-status assertions.
+No production code or storage guard changes. The corrected source still needs a
+passing hosted Android run; the failed run supplies no signed release evidence.
+
 Published-source CI must execute the full SDK build, native
 SQLite tests, packaged controls and cumulative gates against the stock commit.
 Local fixture runs and a synthetic browser bridge do not prove physical-device
