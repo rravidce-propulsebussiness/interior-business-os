@@ -30,6 +30,7 @@ internal object RecordStore {
     }
 
     fun split(id: String, value: JSONObject): Pair<JSONObject,Map<String,ByteArray>> {
+        if(OperationStockIndex.applies(id))return OperationStockIndex.split(id,value)
         if(OperationInspectionIndex.applies(id))return OperationInspectionIndex.split(id,value)
         val doc = JSONObject(value.toString())
         val groups = JSONArray()
@@ -119,6 +120,22 @@ internal object RecordStore {
             if(rows!=null)runCatching {require(group==null || group.getJSONArray("order").length()==rows.length());OperationRequestWorkspaces.projectInventory(rows)}
                 .getOrNull()?.let {header.put("requestProjectMembers",it)}
         }
+        if(header.optString("module")==OperationStockWorkspaces.DIRECTORY) {
+            val props=data.getJSONObject("options").getJSONObject("props")
+            header.put("stockScopeOrganizationId",props.get("organizationId")).put("stockScopeActorId",props.get("actorId")).put("stockScopeAccess",props.getJSONObject("access"))
+            val groups=envelope.optJSONArray("groups")?:JSONArray()
+            val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {val path=it.getJSONArray("path");(0 until path.length()).map(path::getString)==listOf("options","props","scopes")}
+            val rows=if(group!=null)group.getJSONArray("directory") else props.getJSONArray("scopes")
+            require(group==null || group.getJSONArray("order").length()==rows.length())
+            header.put("stockScopeMembers",OperationStockWorkspaces.scopeInventory(rows))
+        }
+        OperationStockBalances.id(header.optString("module"))?.let {page->
+            val props=data.getJSONObject("options").getJSONObject("props")
+            header.put("stockBalanceOrganizationId",props.get("organizationId")).put("stockBalanceActorId",props.get("actorId"))
+                .put("stockBalanceProjectId",props.get("projectId")).put("stockBalanceAccess",props.getJSONObject("access"))
+                .put("stockBalancePage",props.getJSONObject("result").get("page"))
+            require(page.page==header.getInt("stockBalancePage") && OperationStockSources.exact(props.get("projectId"),page.projectId?:JSONObject.NULL))
+        }
         if(header.optString("module")==OperationInspectionWorkspaces.DIRECTORY) {
             val props=data.optJSONObject("options")?.optJSONObject("props")
             header.put("inspectionProjectOrganizationId",props?.opt("organizationId")).put("inspectionProjectAccess",props?.optJSONObject("access"))
@@ -127,6 +144,7 @@ internal object RecordStore {
             rows?.let {require(group==null || group.getJSONArray("order").length()==it.length());header.put("inspectionProjectMembers",OperationInspectionWorkspaces.projectInventory(it))}
         }
         if(OperationInspectionWorkspaces.id(header.optString("module"))!=null)OperationInspectionIndex.header(envelope,header)
+        if(OperationStockSources.moduleIdentity(header.optString("module"))!=null)OperationStockIndex.header(envelope,header)
         if(OperationStructureWorkspaces.directoryEntity(header.optString("module"))!=null) {
             val props=data.optJSONObject("options")?.optJSONObject("props")
             header.put("structureProjectOrganizationId",props?.opt("organizationId")).put("structureProjectEntity",props?.opt("entity")).put("structureProjectAccess",props?.optJSONObject("access"))
@@ -430,6 +448,10 @@ internal object RecordStore {
         val header=moduleHeader(envelope,false,load)
         return OperationInspectionIndex.open(envelope,header,sourceId,values,load)
     }
+    fun operationStock(envelope:JSONObject,sourceId:String,values:JSONObject?,load:(String)->ByteArray):JSONObject {
+        val header=moduleHeader(envelope,false,load)
+        return OperationStockIndex.open(envelope,header,sourceId,values,load)
+    }
     fun operationStructure(envelope:JSONObject,sourceId:String?,body:Boolean,load:(String)->ByteArray):JSONObject {
         val header=moduleHeader(envelope,false,load);val module=requireNotNull(OperationStructureWorkspaces.id(header.optString("module")))
         if(sourceId==null || !body)return header
@@ -541,6 +563,7 @@ internal object RecordStore {
 
     fun join(envelope: JSONObject, offset: Int, limit: Int, load: (String) -> ByteArray, query:DirectoryQuery?=null): JSONObject {
         require(offset >= 0 && limit > 0)
+        if(OperationStockIndex.present(envelope))return OperationStockIndex.join(envelope,load)
         if(OperationInspectionIndex.present(envelope))return OperationInspectionIndex.join(envelope,load)
         if (envelope.optString("format") != MARK) {
             query?.prepare(envelope.optJSONObject("options")?.optJSONObject("props"))

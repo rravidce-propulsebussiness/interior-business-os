@@ -16,6 +16,14 @@ const m = vi.hoisted(() => ({
   options: vi.fn(),
   services: vi.fn(),
 }));
+const stockBoundary = vi.hoisted(() => ({
+  load: vi.fn(() => {
+    throw Error('Unrelated route invoked stock source');
+  }),
+}));
+vi.mock('./mobile-operation-stock-workspace', () => ({
+  loadOperationStockWorkspace: stockBoundary.load,
+}));
 vi.mock('@business-os/auth/server', () => ({
   activeOrganization: m.organization,
   pageServices: async () => ({ client: {} }),

@@ -1,4 +1,7 @@
 'use client';
+import type { OperationStockContext } from './operation-stock-types';
+import { operationStockActionSchema } from './operation-stock-schema';
+import { OperationStockEntry } from './operation-stock-workspace';
 import type { OperationInspectionWorkspaceProps } from './operation-inspection-model';
 import { operationInspectionActionSchema } from './operation-inspection-schema';
 import { OperationInspectionEntry } from './operation-inspection-workspace';
@@ -330,7 +333,30 @@ export function OperationForm(props: {
   planWorkspace?: OperationPlanWorkspaceProps | null | undefined;
   structureWorkspace?: OperationStructureWorkspaceProps | null | undefined;
   inspectionWorkspace?: OperationInspectionWorkspaceProps | null | undefined;
+  stockWorkspace?: OperationStockContext | null | undefined;
 }) {
+  if (operationStockActionSchema.safeParse(props.action).success)
+    return (
+      <OperationStockEntry
+        action={props.action}
+        projectId={
+          props.stockWorkspace
+            ? props.stockWorkspace.projectId
+            : props.initial?.project_id === null
+              ? null
+              : (props.project ??
+                (typeof props.initial?.project_id === 'string'
+                  ? props.initial.project_id
+                  : undefined))
+        }
+        draftId={
+          typeof props.initial?.draft_id === 'string'
+            ? props.initial.draft_id
+            : null
+        }
+        stockWorkspace={props.stockWorkspace}
+      />
+    );
   if (operationInspectionActionSchema.safeParse(props.action).success)
     return (
       <OperationInspectionEntry

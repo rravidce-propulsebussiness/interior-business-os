@@ -1,3 +1,11 @@
+import { canUseOperations } from '../../access';
+import {
+  operationStockActionSchema,
+  operationStockUuidSchema,
+} from '../../operation-stock-schema';
+import { OPERATION_STOCK_COMPANY_ACTIONS } from '../../operation-stock-types';
+import { loadOperationStockWorkspace } from '../../mobile-operation-stock-workspace';
+import { OperationStockScopeChooser } from '../../operation-stock-scope-chooser';
 import { headers } from 'next/headers';
 import { z } from 'zod';
 import { activeOrganization, pageServices } from '@business-os/auth/server';
@@ -43,6 +51,7 @@ export default async function CommandPage({
   searchParams: Promise<{
     id?: string;
     project?: string;
+    scope?: string;
     plan?: string;
     contract?: string;
     draft?: string;
@@ -55,6 +64,86 @@ export default async function CommandPage({
     q = await searchParams,
     definition = operationDefinitions[action];
   if (!definition) notFound();
+  const stockAction = operationStockActionSchema.safeParse(action);
+  if (stockAction.success) {
+    const organization = await activeOrganization();
+    if (
+      !organization ||
+      !canUseOperations(organization, 'inventory.view') ||
+      Object.entries(q).some(
+        ([key, value]) =>
+          !['project', 'scope', 'draft', 'query', 'page'].includes(key) ||
+          typeof value !== 'string',
+      )
+    )
+      notFound();
+    if (
+      q.project === undefined &&
+      q.scope === undefined &&
+      q.draft === undefined
+    ) {
+      if (
+        (q.query?.length ?? 0) > 100 ||
+        (q.page !== undefined && !/^(?:[1-9][0-9]{0,3}|10000)$/.test(q.page))
+      )
+        notFound();
+      const page = Number(q.page ?? '1');
+      const query = q.query ?? '';
+      const { client } = await pageServices();
+      const options = canUseOperations(organization, 'execution.view')
+        ? await createOperationsRepository(
+            client,
+            organization.organizationId,
+          ).options('projects', undefined, query, page)
+        : { rows: [], has_more: false };
+      return (
+        <OperationStockScopeChooser
+          action={stockAction.data}
+          projects={options.rows}
+          companyAvailable={canUseOperations(
+            organization,
+            'inventory.view_all',
+          )}
+          query={query}
+          page={page}
+          hasMore={options.has_more}
+        />
+      );
+    }
+    if (
+      q.query !== undefined ||
+      q.page !== undefined ||
+      (q.project !== undefined && q.scope !== undefined) ||
+      (q.scope !== undefined &&
+        (q.scope !== 'company' ||
+          !(OPERATION_STOCK_COMPANY_ACTIONS as readonly string[]).includes(
+            stockAction.data,
+          ))) ||
+      (q.scope === undefined &&
+        !operationStockUuidSchema.safeParse(q.project).success) ||
+      (q.draft !== undefined &&
+        !operationStockUuidSchema.safeParse(q.draft).success)
+    )
+      notFound();
+    const projectId = q.scope === 'company' ? null : q.project!;
+    const context = await loadOperationStockWorkspace(
+      organization.userId,
+      organization.organizationId,
+      projectId,
+    );
+    if (!context) notFound();
+    return (
+      <OperationCommandView
+        action={stockAction.data}
+        project={projectId ?? undefined}
+        initial={{
+          project_id: projectId,
+          ...(q.draft ? { draft_id: q.draft } : {}),
+        }}
+        stockWorkspace={context}
+      />
+    );
+  }
   const inspectionAction = operationInspectionActionSchema.safeParse(action);
   if (inspectionAction.success) {
     const organization = await activeOrganization();

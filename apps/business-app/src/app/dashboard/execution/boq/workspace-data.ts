@@ -118,11 +118,11 @@ export async function loadBoq({
       : Promise.resolve({ data: [], error: null }),
     projectIds.length
       ? (
-          db.rpc.bind(db) as unknown as (
+          db.rpc as unknown as (
             name: string,
             args: Record<string, unknown>,
           ) => Promise<{ data: unknown; error: unknown }>
-        )('boq_effective_project_quotes', {
+        ).bind(db)('boq_effective_project_quotes', {
           p_org: s.org,
           p_project_ids: projectIds,
         })

@@ -1,3 +1,4 @@
+import { operationDefinitions } from '@business-os/core/operations-command';
 import type { Section } from './sections';
 import { operationsPermissions } from '@business-os/core/operations';
 import { operationsServices } from './service';
@@ -32,6 +33,19 @@ export async function loadRegister(
     entity,
     records,
     directoryComplete: true,
+    ...(entity === 'inventory_transactions'
+      ? {
+          actions: {
+            stock: Object.entries(operationDefinitions)
+              .filter(
+                ([, definition]) =>
+                  definition.group === 'stock' &&
+                  canUseOperations(fresh, definition.permission),
+              )
+              .map(([action]) => action),
+          },
+        }
+      : {}),
     ...(entity === 'project_milestones'
       ? {
           actions: {

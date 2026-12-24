@@ -16,6 +16,16 @@ const retainedOperations = new Set<string>([
   'inspection_create',
   'inspection_save',
   'inspection_approve',
+  'stock_purchase_receipt',
+  'stock_transfer',
+  'stock_issue_to_site',
+  'stock_return_from_site',
+  'stock_consumption',
+  'stock_scrap',
+  'stock_damage',
+  'stock_adjustment',
+  'stock_count',
+  'stock_reversal',
 ]);
 
 // The phone uses this list to avoid offering writes to a read-only member.
@@ -82,8 +92,6 @@ export function mobileCommands(context: Context, labels: Set<string>) {
     }
     if (canUseOperations(context, 'task.manage')) allowed.cmd_task = site;
     if (canUseOperations(context, 'snag.create')) allowed.cmd_snag = site;
-    if (canUseOperations(context, 'inventory.consume'))
-      allowed.cmd_stock = site;
   }
   return allowed;
 }
@@ -204,15 +212,11 @@ export async function deliverMobileCommand(
         await import('../app/dashboard/crm/leads/lead-activity-actions');
       return (await scheduleLeadActivity(data)).ok;
     }
+    case 'cmd_stock':
+      return false;
     case 'cmd_task':
-    case 'cmd_snag':
-    case 'cmd_stock': {
+    case 'cmd_snag': {
       if (!('kind' in data) || data.kind !== kind.slice(4)) return false;
-      if (
-        kind === 'cmd_stock' &&
-        (!('idempotency_key' in data) || data.idempotency_key !== id)
-      )
-        return false;
       const { siteCommand } =
         await import('../app/dashboard/operations/actions');
       return (await siteCommand(data)).saved;

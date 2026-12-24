@@ -225,6 +225,14 @@ export type PhoneRow = {
     epoch: string;
     receiptVersion?: 1;
   };
+  operationStock?: {
+    format: 1;
+    sourceId: string;
+    mode: 'creation';
+    recordId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
   projectSchedule?: {
     format: 1;
     sourceId: string;
@@ -361,6 +369,10 @@ type Store = {
   operationInspectionCancellations?: number;
   operationInspectionSavedAvailable?: boolean;
   operationInspectionCancellationAvailable?: boolean;
+  operationStockDrafts?: number;
+  operationStockCancellations?: number;
+  operationStockSavedAvailable?: boolean;
+  operationStockCancellationAvailable?: boolean;
   protectedOriginals?: number;
   protectedOriginalsAvailable?: boolean;
   companySettingsDrafts?: number;
@@ -462,6 +474,8 @@ type Store = {
   operationStructureCancellation?: unknown;
   operationInspectionDraft?: unknown;
   operationInspectionCancellation?: unknown;
+  operationStockDraft?: unknown;
+  operationStockCancellation?: unknown;
   protectedOriginal?: unknown;
   companySettingsDraft?: unknown;
   companySettingsAttachment?: unknown;
@@ -567,6 +581,8 @@ type Exchange = (
     | { operationStructureCancellation: Input }
     | { operationInspectionDraft: Input }
     | { operationInspectionCancellation: Input }
+    | { operationStockDraft: Input }
+    | { operationStockCancellation: Input }
     | { protectedOriginal: Input }
     | { companySettingsDraft: Input }
     | { companySettingsAttachment: Input }
@@ -1469,6 +1485,93 @@ export function openOperationInspectionChannel() {
 }
 export function openOperationInspectionCancellationChannel() {
   return openOperationInspectionNativeChannel('cancellation');
+}
+
+function openOperationStockNativeChannel(mode: 'draft' | 'cancellation'): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+  assertCurrent: () => void;
+  confirmCurrent: () => Promise<void>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  let pinnedGeneration: string | undefined;
+  const authorization = nativeAuthorization();
+  const revocations = authorization.revocations;
+  const capability = (state: Store) =>
+    mode === 'draft'
+      ? state.operationStockDrafts
+      : state.operationStockCancellations;
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error('The account changed. Reopen the saved stock movement.');
+    if (
+      authorization.revocations !== revocations ||
+      (pinnedGeneration !== undefined &&
+        authorization.generations.get(bridge) !== pinnedGeneration)
+    )
+      throw Error('The workspace changed. Reopen the saved stock movement.');
+  };
+  return {
+    assertCurrent: current,
+    confirmCurrent: () =>
+      transact(async (send) => {
+        current();
+        if (!pinnedGeneration) throw Error(unavailable);
+        const state = await send();
+        current();
+        if (state.generation !== pinnedGeneration || capability(state) !== 1)
+          throw Error(
+            'The workspace changed. Reopen the saved stock movement.',
+          );
+      }),
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        if (
+          capability(state) !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to use saved stock movements. Earlier stock movements remain saved.',
+          );
+        if (pinnedGeneration && state.generation !== pinnedGeneration)
+          throw Error(
+            'The workspace changed. Reopen the saved stock movement.',
+          );
+        pinnedGeneration = state.generation;
+        const reply = await send(
+          mode === 'draft'
+            ? { operationStockDraft: pinned }
+            : { operationStockCancellation: pinned },
+        );
+        current();
+        if (reply.generation !== pinnedGeneration || capability(reply) !== 1)
+          throw Error(
+            'The workspace changed. Reopen the saved stock movement.',
+          );
+        return mode === 'draft'
+          ? reply.operationStockDraft
+          : reply.operationStockCancellation;
+      });
+    },
+  };
+}
+/** Native storage owns stock movement identity, original drafts and one-shot delivery.
+ * These channels never send a command over HTTP or replay an uncertain one. */
+export function openOperationStockChannel() {
+  return openOperationStockNativeChannel('draft');
+}
+export function openOperationStockCancellationChannel() {
+  return openOperationStockNativeChannel('cancellation');
 }
 
 /** Older protected originals stay in their original native storage. This
@@ -3182,6 +3285,11 @@ export function access(
           .filter(isOperationInspection)
           .map((row) => [row.key, JSON.stringify(row)]),
       );
+      const stocks = new Map(
+        store.rows
+          .filter(isOperationStock)
+          .map((row) => [row.key, JSON.stringify(row)]),
+      );
       const settings = new Map(
         store.rows
           .filter(isCompanySettings)
@@ -3262,6 +3370,21 @@ export function access(
       )
         throw Error(
           'Inspection work remains in its dedicated review. Original inputs cannot use generic editing or cleanup.',
+        );
+      if (
+        store.rows.filter(isOperationStock).length !== stocks.size ||
+        store.rows.some(
+          (row) =>
+            (stocks.has(row.key) || isOperationStock(row)) &&
+            stocks.get(row.key) !== JSON.stringify(row),
+        ) ||
+        [...stocks.keys()].some(
+          (key) => !store.rows.some((row) => row.key === key),
+        ) ||
+        (file && stocks.has(file.key))
+      )
+        throw Error(
+          'Stock movement work remains in its dedicated review. Original inputs cannot use generic editing or cleanup.',
         );
       if (
         store.rows.filter(isCompanySettings).length !== settings.size ||
@@ -3744,6 +3867,40 @@ export function isOperationInspection(row: PhoneRow): boolean {
   ]);
 }
 
+export function isOperationStock(row: PhoneRow): boolean {
+  if (row.operationStock !== undefined) return true;
+  if (row.kind === 'record' && row.input.section === 'operation_stock')
+    return true;
+  const command =
+    row.kind === 'operation' || row.kind === 'site'
+      ? row.input
+      : row.kind === 'record' &&
+          ['operations', 'operation_create', 'operation_stock'].includes(
+            String(row.input.section),
+          )
+        ? row.input.values
+        : undefined;
+  if (
+    command &&
+    typeof command === 'object' &&
+    !Array.isArray(command) &&
+    (command as Input).kind === 'stock'
+  )
+    return true;
+  return hasRetainedOperationAction(command, [
+    'stock_purchase_receipt',
+    'stock_transfer',
+    'stock_issue_to_site',
+    'stock_return_from_site',
+    'stock_consumption',
+    'stock_scrap',
+    'stock_damage',
+    'stock_adjustment',
+    'stock_count',
+    'stock_reversal',
+  ]);
+}
+
 export function isLegacyCompanySettings(row: PhoneRow): boolean {
   return (
     row.kind === 'workflow' ||
@@ -3776,6 +3933,10 @@ export async function removeReviewed(key: string) {
     if (rows.some((row) => row.key === key && isOperationStructure(row)))
       throw Error(
         'The original plan structure remains retained. Review its receipt or proven-unsent cancellation.',
+      );
+    if (rows.some((row) => row.key === key && isOperationStock(row)))
+      throw Error(
+        'The original stock movement remains retained. Review its receipt or proven-unsent cancellation.',
       );
     if (rows.some((row) => row.key === key && isOperationInspection(row)))
       throw Error(
@@ -3889,6 +4050,7 @@ export async function syncEditors() {
           !isOperationPlan(row) &&
           !isOperationStructure(row) &&
           !isOperationInspection(row) &&
+          !isOperationStock(row) &&
           !isProjectDailyReport(row) &&
           !isCompanySettings(row) &&
           // The native dispatcher owns new cutlist creation. A renderer cannot
@@ -4068,7 +4230,8 @@ export async function syncEditors() {
             !isOperationHandover(r) &&
             !isOperationPlan(r) &&
             !isOperationStructure(r) &&
-            !isOperationInspection(r),
+            !isOperationInspection(r) &&
+            !isOperationStock(r),
         );
         for (const expired of done.slice(0, -10))
           rows.splice(rows.indexOf(expired), 1);
@@ -4214,6 +4377,10 @@ export async function saveWork(row: PhoneRow, file?: File) {
     throw Error(
       'Use the saved inspection form and its exact current source. Earlier inspection commands remain held.',
     );
+  if (isOperationStock(row))
+    throw Error(
+      'Use the saved stock movement form and its exact current source. Earlier stock movement commands remain held.',
+    );
   if (isProjectProcurement(row))
     throw Error(
       'Use the retained procurement editor and its exact current authority. Earlier permission and cash records remain held.',
@@ -4324,6 +4491,10 @@ export async function submitDraft(key: string, reviewed?: string) {
     if (retained && isOperationInspection(retained))
       throw Error(
         'Review the saved inspection and its original receipt in Operations.',
+      );
+    if (retained && isOperationStock(retained))
+      throw Error(
+        'Review the saved stock movement and its original receipt in Operations.',
       );
     if (retained?.input.localPreparation === true)
       throw Error('This workflow is saved on the phone for review only.');

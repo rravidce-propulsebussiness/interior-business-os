@@ -52,6 +52,18 @@ vi.mock('./operation-request-actions', () => ({
   submitOperationRequest: vi.fn(),
   lookupOperationRequest: vi.fn(),
 }));
+const stockBoundary = vi.hoisted(() => ({
+  submit: vi.fn(() => {
+    throw Error('Unrelated render invoked stock submission');
+  }),
+  lookup: vi.fn(() => {
+    throw Error('Unrelated render invoked stock lookup');
+  }),
+}));
+vi.mock('./operation-stock-actions', () => ({
+  submitOperationStock: stockBoundary.submit,
+  lookupOperationStock: stockBoundary.lookup,
+}));
 vi.mock('./operation-inspection-actions', () => ({
   submitOperationInspection: mocks.inspectionSubmit,
   lookupOperationInspection: mocks.inspectionLookup,

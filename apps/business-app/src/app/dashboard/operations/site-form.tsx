@@ -4,6 +4,8 @@ import { useRouter } from 'next/navigation';
 import { queueOnPhone } from '../../../lib/mobile-form';
 import { siteCommand } from './actions';
 import { TaskProgressForm } from './task-progress-form';
+import { OperationStockUsage } from './operation-stock-usage';
+import type { OperationStockContext } from './operation-stock-types';
 type Props =
   | {
       kind: 'task';
@@ -13,49 +15,35 @@ type Props =
       progress: string;
     }
   | { kind: 'snag'; project: string }
-  | { kind: 'stock'; project: string; location: string; lot: string };
+  | {
+      kind: 'stock';
+      project: string;
+      location: string;
+      lot: string;
+      stockWorkspace?: OperationStockContext | null | undefined;
+    };
 export function SiteForm(props: Props) {
   if (props.kind === 'task') return <TaskProgressForm {...props} />;
+  if (props.kind === 'stock') return <OperationStockUsage {...props} />;
   return <OtherSiteForm {...props} />;
 }
-function OtherSiteForm(props: Exclude<Props, { kind: 'task' }>) {
+function OtherSiteForm(props: Extract<Props, { kind: 'snag' }>) {
   const [pending, start] = useTransition(),
     [message, setMessage] = useState(''),
-    [retryKey, setRetryKey] = useState<string | null>(null),
     router = useRouter();
   return (
     <form
       className="flex max-w-xl flex-wrap items-end gap-3 rounded-md border p-3"
       action={(form) => {
         start(async () => {
-          let input: unknown;
-          let requestId: string | undefined;
-          if (props.kind === 'snag')
-            input = {
-              kind: 'snag',
-              project_id: props.project,
-              title: form.get('title'),
-              description: form.get('description'),
-              priority: form.get('priority'),
-            };
-          else {
-            const key = retryKey ?? crypto.randomUUID();
-            requestId = key;
-            setRetryKey(key);
-            input = {
-              kind: 'stock',
-              operation: form.get('operation'),
-              project_id: props.project,
-              source_location_id: props.location,
-              lot_id: props.lot,
-              quantity: form.get('quantity'),
-              reason: form.get('reason'),
-              idempotency_key: key,
-            };
-          }
-          const phone = queueOnPhone(props.kind, input, requestId, () =>
-            setRetryKey(null),
-          );
+          const input = {
+            kind: 'snag',
+            project_id: props.project,
+            title: form.get('title'),
+            description: form.get('description'),
+            priority: form.get('priority'),
+          };
+          const phone = queueOnPhone(props.kind, input);
           if (phone) {
             setMessage(await phone);
             return;
@@ -63,7 +51,6 @@ function OtherSiteForm(props: Exclude<Props, { kind: 'task' }>) {
           const result = await siteCommand(input);
           setMessage(result.message);
           if (result.saved) {
-            setRetryKey(null);
             router.refresh();
           }
         });
@@ -97,39 +84,6 @@ function OtherSiteForm(props: Exclude<Props, { kind: 'task' }>) {
             </select>
           </label>
         </>
-      )}
-      {props.kind === 'stock' && (
-        <>
-          <label className="text-sm">
-            Record
-            <select className="block rounded border p-2" name="operation">
-              {['consumption', 'scrap', 'damage'].map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
-          </label>
-          <label className="text-sm">
-            Quantity
-            <input
-              className="block w-32 rounded border p-2"
-              name="quantity"
-              inputMode="decimal"
-              required
-              pattern="[0-9]+(\.[0-9]{1,6})?"
-            />
-          </label>
-        </>
-      )}
-      {props.kind !== 'snag' && (
-        <label className="w-full text-sm">
-          Reason
-          <input
-            name="reason"
-            className="block w-full rounded border p-2"
-            maxLength={3000}
-            required={props.kind === 'stock'}
-          />
-        </label>
       )}
       <button
         disabled={pending}

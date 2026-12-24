@@ -7,8 +7,9 @@ import java.util.UUID
 /** Durable acknowledgements request fresh target/register/project snapshots.
  * They never renew a lease and an older fetch cannot clear a newer hint. */
 internal object OperationRefresh {
+    private val stockRegisters=setOf("inventory_transactions","inventory_lots","inventory_movements","inventory_counts","inventory_lot_costs")
     private fun known(name:String)=name in OperationWorkspaces.entities+OperationCreation.entities+setOf("operations","projects","leads","settings","execution_plans","execution_plan_revisions") ||
-        OperationInspectionWorkspaces.id(name)!=null || OperationStructureWorkspaces.id(name)!=null || OperationPlanWorkspaces.id(name)!=null || OperationHandoverWorkspaces.id(name)!=null || OperationRequestWorkspaces.id(name)!=null || OperationWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null || LeadWorkspaces.id(name)!=null
+        OperationStockWorkspaces.id(name)!=null || OperationStockBalances.id(name)!=null || name in stockRegisters || OperationInspectionWorkspaces.id(name)!=null || OperationStructureWorkspaces.id(name)!=null || OperationPlanWorkspaces.id(name)!=null || OperationHandoverWorkspaces.id(name)!=null || OperationRequestWorkspaces.id(name)!=null || OperationWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null || LeadWorkspaces.id(name)!=null
     private fun checked(value:JSONObject):JSONObject {
         require(value.length()<=30006)
         for(name in value.keys())require(known(name) && NativeCallUiPolicy.validConnection(value.getString(name)))
@@ -44,6 +45,14 @@ internal object OperationRefresh {
         for(name in listOf("projects","operations","execution_plans","execution_plan_revisions",OperationPlanWorkspaces.PREFIX+project))next.put(name,token)
         return checked(next)
     }
+    fun recordStock(value:JSONObject,project:String?,token:String,modules:List<String> = emptyList()):JSONObject {
+        require((project==null || OperationStockSources.uuid(project)) && OperationStockSources.uuid(token))
+        require(modules.size<=5000 && modules.all {OperationStockWorkspaces.id(it)!=null || OperationStockBalances.id(it)!=null})
+        val next=JSONObject(checked(value).toString())
+        for(name in stockRegisters+setOf("operations",OperationStockSources.module(project))+modules)next.put(name,token)
+        if(project!=null)for(name in listOf("material_issue_requests",OperationRequestWorkspaces.PREFIX+project))next.put(name,token)
+        return checked(next)
+    }
     fun recordInspection(value:JSONObject,project:String,token:String):JSONObject {
         require(OperationInspectionSources.uuid(project) && OperationInspectionSources.uuid(token))
         val next=recordHandover(recordPlan(value,project,token),project,token)
@@ -71,6 +80,8 @@ internal object OperationRefresh {
     fun projects(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(ProjectWorkspaces::id).toList()
     fun structures(value:JSONObject,entity:String)=checked(value).keys().asSequence().mapNotNull(OperationStructureWorkspaces::id).filter {it.first==entity}.map {it.second}.toList()
     fun plans(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationPlanWorkspaces::id).toList()
+    fun stocks(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationStockWorkspaces::id).toList()
+    fun stockBalances(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationStockBalances::id).toList()
     fun inspections(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationInspectionWorkspaces::id).toList()
     fun handovers(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationHandoverWorkspaces::id).toList()
     fun requests(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationRequestWorkspaces::id).toList()
@@ -118,6 +129,14 @@ internal object OperationRefresh {
     @Synchronized fun changedPlan(c:Context,owner:String,base:String,project:String) {
         if(!current(c,owner,base))return
         val next=recordPlan(LocalWork.read(c,key(base)),project,UUID.randomUUID().toString())
+        if(current(c,owner,base))LocalWork.save(c,key(base),next)
+    }
+    @Synchronized fun changedStock(c:Context,owner:String,base:String,project:String?) {
+        if(!current(c,owner,base))return
+        val menu=base.removePrefix("editor:$owner:").removeSuffix(":quotation-options")
+        val retained=OperationStockWorkspaces.retainedScopes(owner,menu,LocalWork.read(c,"editor:$owner:menu-history")) {LocalWork.editorSnapshot(c,it).value}.map(OperationStockSources::module)
+        val modules=(OperationStockWorkspaces.cachedModules(c,base)+retained).distinct()
+        val next=recordStock(LocalWork.read(c,key(base)),project,UUID.randomUUID().toString(),modules)
         if(current(c,owner,base))LocalWork.save(c,key(base),next)
     }
     @Synchronized fun changedInspection(c:Context,owner:String,base:String,project:String) {

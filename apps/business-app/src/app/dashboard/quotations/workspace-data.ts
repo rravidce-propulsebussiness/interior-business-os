@@ -258,10 +258,12 @@ export async function loadQuotationDirectory(): Promise<{
   const finalEligibility: Record<string, boolean> = {};
   let sharingAvailable = true;
   let finalStatusAvailable = true;
-  const rpc = s.client.rpc.bind(s.client) as unknown as (
-    name: string,
-    args: Record<string, unknown>,
-  ) => Promise<RpcReply>;
+  const rpc = (
+    s.client.rpc as unknown as (
+      name: string,
+      args: Record<string, unknown>,
+    ) => Promise<RpcReply>
+  ).bind(s.client);
   const tasks: Array<() => Promise<void>> = [];
   const schedule = (
     ids: string[],

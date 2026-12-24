@@ -1,3 +1,25 @@
+import { operationDefinitions } from '@business-os/core/operations-command';
+import { OperationStockWorkspace } from '@dash/operations/operation-stock-workspace';
+import { OperationStockScopeChooser } from '@dash/operations/operation-stock-scope-chooser';
+import { StockBalancesView } from '@dash/operations/stock-balance-view';
+import { operationStockIndex } from '@dash/operations/operation-stock-model';
+import { OPERATION_STOCK_COMPANY_ACTIONS } from '@dash/operations/operation-stock-types';
+import {
+  operationStockActionSchema,
+  operationStockIdentitySchema,
+  operationStockTargetSchema,
+  operationStockUuidSchema,
+  operationStockKindSchema,
+} from '@dash/operations/operation-stock-schema';
+import {
+  operationStockBalancesSchema,
+  operationStockBalanceRoute,
+} from '@dash/operations/operation-stock-navigation';
+import {
+  operationStockReviewUrl,
+  sameOperationStockAuthority,
+  projectOperationStockReview,
+} from '@dash/operations/operation-stock-review';
 import { studioTarget } from './quotation-start.mjs';
 import { EmployeeWorkspace } from '@dash/employees/employee-workspace';
 import { ReceiptDrafts } from '@dash/finance/receipt-drafts';
@@ -300,6 +322,21 @@ function operationPlanContext(entry) {
   delete context.recordId;
   return operationPlanIndex(context);
 }
+function operationStockContext(entry) {
+  if (!entry?.props) return null;
+  if (entry.props.stockWorkspace !== undefined)
+    return operationStockIndex(entry.props.stockWorkspace);
+  const context = { ...entry.props };
+  delete context.action;
+  delete context.identity;
+  delete context.seed;
+  return operationStockIndex(context);
+}
+function operationStockModule(projectId) {
+  return (
+    'operation-stock-workspaces:' + (projectId === null ? 'company' : projectId)
+  );
+}
 function operationInspectionContext(entry) {
   if (!entry?.props) return null;
   if (entry.props.inspectionWorkspace !== undefined)
@@ -593,6 +630,98 @@ function Screen({
       </main>
     );
   }
+  if (name === 'operation-stock-scope-chooser') {
+    const route = new URL(url);
+    if (
+      !operationStockActionSchema.safeParse(p.action).success ||
+      route.pathname !== '/dashboard/operations/command/' + p.action ||
+      route.search ||
+      route.hash ||
+      p.local !== true ||
+      typeof p.companyAvailable !== 'boolean'
+    )
+      return (
+        <p role="alert">Choose a scope from the current stock directory.</p>
+      );
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationStockScopeChooser {...p} />
+      </main>
+    );
+  }
+  if (name.startsWith('operation-stock-balances:')) {
+    const { stockWorkspace, ...pageProps } = p;
+    const page = operationStockBalancesSchema.safeParse(pageProps),
+      route = operationStockBalanceRoute(url);
+    if (
+      !page.success ||
+      !route ||
+      route.module !== name ||
+      page.data.projectId !== route.projectId ||
+      page.data.result.page !== route.page
+    )
+      return (
+        <p role="alert">
+          Refresh this stock balance page with current inventory access.
+        </p>
+      );
+    const context = operationStockContext({ props: { stockWorkspace } });
+    const scoped =
+      context &&
+      context.access.view &&
+      context.projectId === page.data.projectId &&
+      context.organizationId === page.data.organizationId &&
+      context.actorId === page.data.actorId
+        ? context
+        : null;
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <StockBalancesView
+          project={page.data.projectId ?? undefined}
+          result={page.data.result}
+          canConsume={page.data.canConsume}
+          stockWorkspace={scoped}
+        />
+      </main>
+    );
+  }
+  if (name.startsWith('operation-stock-workspaces:')) {
+    const context = operationStockContext({ props: p }),
+      route = new URL(url);
+    const scopeName = context?.projectId === null ? 'scope' : 'project';
+    const scopeValue =
+      context?.projectId === null ? 'company' : context?.projectId;
+    const picker =
+      p.identity === null &&
+      operationStockActionSchema.safeParse(p.action).success &&
+      (context?.projectId !== null ||
+        OPERATION_STOCK_COMPANY_ACTIONS.includes(p.action)) &&
+      route.pathname === '/dashboard/operations/command/' + p.action &&
+      !route.hash &&
+      [...route.searchParams.entries()].length === 1 &&
+      route.searchParams.getAll(scopeName).length === 1 &&
+      route.searchParams.get(scopeName) === scopeValue;
+    const identity = operationStockIdentitySchema.safeParse(p.identity);
+    if (
+      !context ||
+      name !== operationStockModule(context.projectId) ||
+      (!picker &&
+        (!identity.success ||
+          identity.data.operation !== p.action ||
+          identity.data.projectId !== context.projectId ||
+          !operationStockReviewUrl(url, identity.data)))
+    )
+      return <p role="alert">Refresh the saved stock source for this scope.</p>;
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationStockWorkspace
+          {...context}
+          action={p.action}
+          identity={p.identity}
+        />
+      </main>
+    );
+  }
   if (name === 'operation-inspection-project-chooser') {
     const route = new URL(url);
     if (
@@ -829,7 +958,41 @@ function Screen({
         <RecordView
           {...p}
           actions={
-            name === 'project_milestones' && p.milestoneProgress === true ? (
+            name === 'inventory_transactions' &&
+            operationStockUuidSchema.safeParse(p.row.id).success &&
+            operationStockKindSchema.safeParse(p.row.kind).success ? (
+              <nav className="bos-inline-actions" aria-label="Record actions">
+                <Link
+                  className="bos-btn bos-btn-secondary"
+                  href={
+                    '/dashboard/operations/documents/' +
+                    (p.row.kind === 'issue_to_site'
+                      ? 'material_issue'
+                      : 'inventory_movement') +
+                    '/' +
+                    p.row.id +
+                    '/preview'
+                  }
+                >
+                  Preview document
+                </Link>
+                <Link
+                  className="bos-btn bos-btn-secondary"
+                  href={
+                    '/dashboard/operations/documents/' +
+                    (p.row.kind === 'issue_to_site'
+                      ? 'material_issue'
+                      : 'inventory_movement') +
+                    '/' +
+                    p.row.id +
+                    '/pdf'
+                  }
+                >
+                  Download PDF
+                </Link>
+              </nav>
+            ) : name === 'project_milestones' &&
+              p.milestoneProgress === true ? (
               <nav className="bos-inline-actions" aria-label="Record actions">
                 <Link
                   className="bos-btn bos-btn-secondary capitalize"
@@ -863,7 +1026,19 @@ function Screen({
           }
         />
       ) : (
-        <RegisterView {...p} />
+        <RegisterView
+          {...p}
+          createActions={
+            name === 'inventory_transactions' && Array.isArray(p.actions?.stock)
+              ? [...new Set(p.actions.stock)]
+                  .filter(
+                    (action) =>
+                      operationStockActionSchema.safeParse(action).success,
+                  )
+                  .map((action) => [action, operationDefinitions[action]])
+              : p.createActions
+          }
+        />
       );
     case 'employees':
       return <EmployeeWorkspace {...p} savedView canRecordSalary={false} />;
@@ -1782,6 +1957,48 @@ if (bridge && initial.module !== 'whatsapp') {
         : null;
     return retainedRead ? { target: request.target, retained: true } : null;
   }
+  function stockSelection(entry, request) {
+    const index = operationStockContext(entry),
+      identity = operationStockIdentitySchema.safeParse({
+        operation: request.operation,
+        projectId: request.projectId,
+        mode: request.mode,
+        recordId: request.recordId,
+      });
+    if (
+      !identity.success ||
+      !index?.access.view ||
+      index.projectId !== request.projectId ||
+      index.organizationId !== request.organizationId ||
+      (request.target !== null &&
+        (!operationStockTargetSchema.safeParse(request.target).success ||
+          request.target.selection.operation !== identity.data.operation)) ||
+      !operationStockReviewUrl(active, identity.data)
+    )
+      return null;
+    if (entry.module?.startsWith('operation-stock-balances:')) {
+      const route = operationStockBalanceRoute(active);
+      if (
+        !route ||
+        route.module !== entry.module ||
+        route.projectId !== identity.data.projectId ||
+        entry.props.projectId !== identity.data.projectId ||
+        entry.props.actorId !== index.actorId ||
+        entry.props.organizationId !== index.organizationId ||
+        entry.props.canConsume !== true
+      )
+        return null;
+    } else if (
+      entry.module !== operationStockModule(identity.data.projectId) ||
+      entry.props.action !== identity.data.operation ||
+      !operationStockIdentitySchema.safeParse(entry.props.identity).success ||
+      ['operation', 'projectId', 'mode', 'recordId'].some(
+        (key) => entry.props.identity[key] !== identity.data[key],
+      )
+    )
+      return null;
+    return { identity: identity.data, index };
+  }
   function inspectionSelection(entry, request) {
     const index = operationInspectionContext(entry),
       identity = operationInspectionIdentitySchema.safeParse({
@@ -2311,6 +2528,33 @@ if (bridge && initial.module !== 'whatsapp') {
       complete: request.complete,
     });
   });
+  window.addEventListener('business-operation-stock-review', (event) => {
+    const request = event.detail,
+      entry = pages.get(active);
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      typeof request.complete !== 'function' ||
+      !stockSelection(entry, request)
+    )
+      return;
+    event.preventDefault();
+    navigate(active, false, false, false, undefined, {
+      kind: 'operation-stock',
+      operation: request.operation,
+      projectId: request.projectId,
+      mode: request.mode,
+      recordId: request.recordId,
+      organizationId: request.organizationId,
+      target: structuredClone(request.target),
+      moduleVersion: entry.version,
+      module: entry.module,
+      complete: request.complete,
+    });
+  });
   window.addEventListener('business-operation-inspection-review', (event) => {
     const request = event.detail,
       entry = pages.get(active);
@@ -2557,6 +2801,22 @@ if (bridge && initial.module !== 'whatsapp') {
     const requestReview = reviewed?.kind === 'operation-request';
     const handoverReview = reviewed?.kind === 'operation-handover';
     const planReview = reviewed?.kind === 'operation-plan';
+    const stockReview = reviewed?.kind === 'operation-stock';
+    const stockIdentity = stockReview
+      ? {
+          operation: reviewed.operation,
+          projectId: reviewed.projectId,
+          mode: reviewed.mode,
+          recordId: reviewed.recordId,
+        }
+      : null;
+    if (
+      stockReview &&
+      !options.unchanged &&
+      (!sameOperationStockAuthority(cached, options, stockIdentity) ||
+        options.module !== reviewed.module)
+    )
+      return waiting.fallback(true);
     const inspectionReview = reviewed?.kind === 'operation-inspection';
     const inspectionIdentity = inspectionReview
       ? {
@@ -2683,44 +2943,50 @@ if (bridge && initial.module !== 'whatsapp') {
       (settingsReview
         ? options.module !== 'settings' ||
           options.props?.organizationId !== reviewed.organizationId
-        : requestReview
-          ? operationRequestContext(options)?.organizationId !==
+        : stockReview
+          ? operationStockContext(options)?.organizationId !==
               reviewed.organizationId ||
-            operationRequestContext(options)?.projectId !== reviewed.projectId
-          : handoverReview
-            ? operationHandoverContext(options)?.organizationId !==
+            operationStockContext(options)?.projectId !== reviewed.projectId
+          : requestReview
+            ? operationRequestContext(options)?.organizationId !==
                 reviewed.organizationId ||
-              operationHandoverContext(options)?.projectId !==
-                reviewed.projectId
-            : planReview
-              ? operationPlanContext(options)?.organizationId !==
+              operationRequestContext(options)?.projectId !== reviewed.projectId
+            : handoverReview
+              ? operationHandoverContext(options)?.organizationId !==
                   reviewed.organizationId ||
-                operationPlanContext(options)?.projectId !== reviewed.projectId
-              : inspectionReview
-                ? operationInspectionContext(options)?.organizationId !==
+                operationHandoverContext(options)?.projectId !==
+                  reviewed.projectId
+              : planReview
+                ? operationPlanContext(options)?.organizationId !==
                     reviewed.organizationId ||
-                  operationInspectionContext(options)?.projectId !==
+                  operationPlanContext(options)?.projectId !==
                     reviewed.projectId
-                : structureReview
-                  ? operationStructureContext(options)?.organizationId !==
+                : inspectionReview
+                  ? operationInspectionContext(options)?.organizationId !==
                       reviewed.organizationId ||
-                    operationStructureContext(options)?.projectId !==
-                      reviewed.projectId ||
-                    operationStructureContext(options)?.entity !==
-                      structureEntities[reviewed.operation]
-                  : projectReview
-                    ? options.module !==
-                        'project-workspaces:' + reviewedProjectId ||
-                      options.props?.id !== reviewedProjectId ||
-                      options.props?.data?.project?.id !== reviewedProjectId ||
-                      options.props?.data?.org !== reviewed.organizationId
-                    : options.module !==
-                        'operation-workspaces:' +
-                          reviewed.action +
-                          ':' +
-                          reviewed.id ||
-                      options.props?.action !== reviewed.action ||
-                      options.props?.sourceId !== reviewed.id)
+                    operationInspectionContext(options)?.projectId !==
+                      reviewed.projectId
+                  : structureReview
+                    ? operationStructureContext(options)?.organizationId !==
+                        reviewed.organizationId ||
+                      operationStructureContext(options)?.projectId !==
+                        reviewed.projectId ||
+                      operationStructureContext(options)?.entity !==
+                        structureEntities[reviewed.operation]
+                    : projectReview
+                      ? options.module !==
+                          'project-workspaces:' + reviewedProjectId ||
+                        options.props?.id !== reviewedProjectId ||
+                        options.props?.data?.project?.id !==
+                          reviewedProjectId ||
+                        options.props?.data?.org !== reviewed.organizationId
+                      : options.module !==
+                          'operation-workspaces:' +
+                            reviewed.action +
+                            ':' +
+                            reviewed.id ||
+                        options.props?.action !== reviewed.action ||
+                        options.props?.sourceId !== reviewed.id)
     )
       return waiting.fallback(true);
     if (
@@ -2946,6 +3212,46 @@ if (bridge && initial.module !== 'whatsapp') {
             ? 'The execution plan source changed. Review the current source again.'
             : !selected
               ? 'Current execution plan access could not be confirmed. Original values remain saved.'
+              : undefined,
+        );
+        return;
+      }
+      if (stockReview) {
+        const original = operationStockContext(cached),
+          current = operationStockContext(next),
+          selected = stockSelection(next, reviewed);
+        const projectedContext = projectOperationStockReview(
+          original,
+          current,
+          stockIdentity,
+        );
+        if (!projectedContext || !operationStockIndex(projectedContext)) {
+          reviewed.complete(
+            false,
+            'The selected stock source could not be confirmed. Original fields and earlier reviews remain saved.',
+          );
+          return;
+        }
+        const projected = {
+          ...cached,
+          version: next.version,
+          verified: next.verified,
+          expires: next.expires,
+          props:
+            cached.props.stockWorkspace !== undefined
+              ? { ...cached.props, stockWorkspace: projectedContext }
+              : { ...cached.props, ...projectedContext },
+          retainedProjectBody:
+            cached.retainedProjectBody === true || !options.unchanged,
+        };
+        render(url, projected, { review: true, remount: false });
+        const changed = next.version !== reviewed.moduleVersion;
+        reviewed.complete(
+          !changed && Boolean(selected),
+          changed
+            ? 'The selected stock source changed. Review the current source before capturing it.'
+            : !selected
+              ? 'Current inventory read access could not be confirmed. Original fields remain saved.'
               : undefined,
         );
         return;

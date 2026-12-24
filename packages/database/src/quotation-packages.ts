@@ -20,10 +20,12 @@ export function createQuotationPackagesRepository(
   client: SupabaseClient<Database>,
 ) {
   // The RPCs arrive in the next migration; cast until database types are regenerated.
-  const rpc = client.rpc.bind(client) as unknown as (
-    name: string,
-    args: Record<string, unknown>,
-  ) => Promise<{ data: unknown; error: { code?: string } | null }>;
+  const rpc = (
+    client.rpc as unknown as (
+      name: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { code?: string } | null }>
+  ).bind(client);
   async function invoke<T>(
     name: string,
     args: Record<string, unknown>,

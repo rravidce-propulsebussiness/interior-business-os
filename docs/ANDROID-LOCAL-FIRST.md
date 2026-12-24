@@ -2,6 +2,27 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Retained stock movements
+
+All ten inventory actions now have dedicated shared forms, independent saved
+preparations, selected-source review and exact original receipts. Transfer,
+adjustment, count and reversal also support the canonical nullable company
+scope. Known zero balances remain distinct from never-observed lot/location
+pairs. Counts preserve zero-difference observations, and reversals retain their
+complete physical movement set and original document labels.
+
+The existing canonical writer remains authoritative. Its private effect
+verification records only the current transaction's bounded row changes, including
+private cost/count and linked-request effects. Stock balance pages retain their
+independent read permission and existing 25-row pagination. Inline site usage
+shares the dedicated forms while preserving each selected row and any saved
+fields that require the full workspace. Cancellation closes a preparation;
+another movement uses a new identity. Typed, staged legacy and original global
+`cmd_stock` records remain distinct recovery paths.
+
+See [stock behavior, verification and limits](ANDROID-LOCAL-FIRST-STOCK.md)
+and the [remaining production blockers](ANDROID-LOCAL-FIRST-BLOCKERS.md).
+
 ## Retained formal inspection continuation
 
 Formal inspection create/save/approve and predecessor-based reinspection now use
@@ -12,7 +33,11 @@ never-dispatched cancellation and typed/provable legacy recovery preserve each
 original. Inspection, plan and handover readiness changes have separate interlocks
 and scoped refresh acknowledgments. Cumulative application tests, real PostgreSQL
 transactions and native interoperability pass locally; the dedicated packaged
-scenario passes online and offline. Exact-source CI and production gates remain.
+scenario passes online and offline. The repaired inspection commit `9681dd09`
+subsequently passed all seven hosted workflows, including 6,929 Foundation tests,
+42 browser scenarios and eight account-recovery scenarios. Its browser
+configuration skipped 93 scenarios. Physical-device and existing production
+signer gates remain; the later stock source requires its own CI.
 See
 [inspection behavior, verification and limits](ANDROID-LOCAL-FIRST-INSPECTIONS.md)
 and the [remaining production blockers](ANDROID-LOCAL-FIRST-BLOCKERS.md).
@@ -109,9 +134,9 @@ Discovery depends on known owner lineage and native source indexes. Unindexed
 legacy provenance is not reconstructed. The interlock scans at most 64 earlier
 menu generations; excessive, malformed or incomplete evidence holds a new
 submission until the recovery evidence can be confirmed. The original reader
-checkpoint covered three typed families. The current implementation covers eight:
+checkpoint covered three typed families. The current implementation covers nine:
 Settings, material transition, procurement, material request, handover, execution
-plan, structure and formal inspection, plus their specifically supported legacy identities. Complete
+plan, structure, formal inspection and stock, plus their specifically supported legacy identities. Complete
 unbounded recovery, the normalized domain journal and remaining feeds are still
 unfinished.
 

@@ -1,3 +1,4 @@
+import type { OperationStockContext } from './operation-stock-types';
 import type { OperationInspectionWorkspaceProps } from './operation-inspection-model';
 import Link from 'next/link';
 import { operationDefinitions } from '@business-os/core/operations-command';
@@ -25,6 +26,7 @@ export function OperationCommandView({
   planWorkspace,
   structureWorkspace,
   inspectionWorkspace,
+  stockWorkspace,
 }: {
   action: string;
   phoneCreation?: boolean;
@@ -37,6 +39,7 @@ export function OperationCommandView({
   planWorkspace?: OperationPlanWorkspaceProps | null | undefined;
   structureWorkspace?: OperationStructureWorkspaceProps | null | undefined;
   inspectionWorkspace?: OperationInspectionWorkspaceProps | null | undefined;
+  stockWorkspace?: OperationStockContext | null | undefined;
 }) {
   const definition = operationDefinitions[action];
   if (!definition || (access && access.permissions?.view !== true))
@@ -121,6 +124,7 @@ export function OperationCommandView({
           planWorkspace={planWorkspace}
           structureWorkspace={structureWorkspace}
           inspectionWorkspace={inspectionWorkspace}
+          stockWorkspace={stockWorkspace}
         />
       )}
     </section>

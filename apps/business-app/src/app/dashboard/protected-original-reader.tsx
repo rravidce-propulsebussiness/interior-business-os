@@ -25,6 +25,8 @@ import { OperationStructureSourceSummary } from './operations/operation-structur
 
 import { operationInspectionReviewSchema } from './operations/operation-inspection-schema';
 import { OperationInspectionSourceSummary } from './operations/operation-inspection-fields';
+import { operationStockReviewSchema } from './operations/operation-stock-schema';
+import { OperationStockSourceSummary } from './operations/operation-stock-fields';
 
 const explain = (error: unknown) =>
   error instanceof Error ? error.message : protectedOriginalUnavailable;
@@ -70,6 +72,10 @@ function OriginalContents({
     | 'managers'
   >;
 }) {
+  const stock =
+    family === 'operation_stock' && item.review !== null
+      ? operationStockReviewSchema.safeParse(item.review)
+      : null;
   const inspection =
     family === 'operation_inspection' && item.review !== null
       ? operationInspectionReviewSchema.safeParse(item.review)
@@ -88,6 +94,12 @@ function OriginalContents({
       : null;
   return (
     <>
+      {family === 'operation_stock' && (
+        <OperationStockSourceSummary
+          source={stock?.success ? stock.data : null}
+          original
+        />
+      )}
       {family === 'operation_inspection' && (
         <OperationInspectionSourceSummary
           source={inspection?.success ? inspection.data : null}
@@ -235,7 +247,9 @@ export function ProtectedOriginalPanel({
                   : view.ref.family === 'legacy_inspection_creation' ||
                       view.ref.family === 'legacy_inspection_record'
                     ? 'Original legacy inspection input'
-                    : 'Original legacy handover input'}
+                    : view.ref.family === 'legacy_stock_record'
+                      ? 'Original legacy stock input'
+                      : 'Original legacy handover input'}
           </h5>
           <RawValues value={view.legacyInput ?? null} />
           <p>
@@ -258,7 +272,9 @@ export function ProtectedOriginalPanel({
                   : view.ref.family === 'legacy_inspection_creation' ||
                       view.ref.family === 'legacy_inspection_record'
                     ? 'inspection'
-                    : 'handover'}{' '}
+                    : view.ref.family === 'legacy_stock_record'
+                      ? 'stock'
+                      : 'handover'}{' '}
             receipt.
           </p>
           {view.legacyAcknowledgment && (

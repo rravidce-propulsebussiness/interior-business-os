@@ -34,6 +34,7 @@ class WorkspaceActivity : ComponentActivity() {
     }
     private var session=""
     private var dialog: AlertDialog?=null
+    private var stockOriginal:OperationStockLegacyEdits.Inspection?=null
     private var inspectionOriginal:OperationInspectionLegacyEdits.Inspection?=null
     private var structureInspection:OperationStructureLegacyEdits.Inspection?=null
     private var planInspection:OperationPlanLegacyEdits.Inspection?=null
@@ -127,6 +128,7 @@ class WorkspaceActivity : ComponentActivity() {
     }
     override fun onPause(){
         resumed=false
+        if(stockOriginal!=null){stockOriginal=null;dialog?.dismiss()}
         if(inspectionOriginal!=null){inspectionOriginal=null;dialog?.dismiss()}
         if(structureInspection!=null){structureInspection=null;dialog?.dismiss()}
         if(planInspection!=null){planInspection=null;dialog?.dismiss()}
@@ -386,6 +388,7 @@ class WorkspaceActivity : ComponentActivity() {
         val scope=data.getString("scope")
         val pending=pendingFor(original)
         val edit=pending?.getJSONObject("body")?:original
+        if(OperationStockCommands.legacyEdit(edit.optString("kind"))){inspectLegacyStock(edit);return}
         if(OperationInspectionCommands.legacyEdit(edit.optString("kind"))){inspectLegacyInspection(edit);return}
         if(OperationStructureCommands.legacyEdit(edit.optString("kind"))){inspectLegacyStructure(edit);return}
         if(OperationPlanCommands.legacyEdit(edit.optString("kind"))){inspectLegacyPlan(edit);return}
@@ -516,6 +519,25 @@ class WorkspaceActivity : ComponentActivity() {
                 .setNegativeButton("Keep",null).setPositiveButton("Discard"){_,_->commit(true)}.show()
         }
     }
+    private fun inspectLegacyStock(edit:JSONObject){
+        val owner=data.optString("scope");val key=owner+":"+Edits.key(edit)
+        LocalWork.io.execute {
+            val result=runCatching {OperationStockLegacyEdits.inspect(applicationContext,owner,key)}
+            runOnUiThread {
+                if(!resumed || isDestroyed || ChatFiles.scope(this)!=owner)return@runOnUiThread
+                val proof=result.getOrNull()?:return@runOnUiThread toast("Original stock movement retained. Its current inventory scope must be verified before inspection.")
+                if(LocalWork.session(this)!=proof.session || System.currentTimeMillis()>=proof.expires || getSharedPreferences("mobile_identity",MODE_PRIVATE).getString("menu",null)!=proof.menu)return@runOnUiThread
+                stockOriginal=proof
+                val original=proof.original
+                dialog=AlertDialog.Builder(this).setTitle("Earlier stock movement · read-only")
+                    .setMessage("Stored legacy evidence · outcome unconfirmed. This copy cannot be submitted, removed or converted to a new receipt.\n\n"+
+                        "Scope: "+(proof.project?:"Company")+"\nKind: "+original.kind+"\nSaved identity: "+original.id+"\nOriginal token: "+original.token+
+                        "\nStored status: "+original.raw.optString("error","No legacy acknowledgement stored")+"\n\nOriginal payload:\n"+original.payload)
+                    .setNegativeButton("Close",null).show().also {view->view.setOnDismissListener {if(stockOriginal===proof)stockOriginal=null}}
+                guardLegacyStock(proof)
+            }
+        }
+    }
     private fun inspectLegacyInspection(edit:JSONObject){
         val owner=data.optString("scope");val key=owner+":"+Edits.key(edit)
         LocalWork.io.execute {
@@ -592,6 +614,19 @@ class WorkspaceActivity : ComponentActivity() {
             }
         }
     }
+    private fun guardLegacyStock(proof:OperationStockLegacyEdits.Inspection){
+        list.postDelayed({
+            if(resumed && stockOriginal===proof)LocalWork.io.execute {
+                val allowed=OperationStockLegacyEdits.current(applicationContext,proof)
+                runOnUiThread {
+                    if(stockOriginal===proof) {
+                        if(!resumed || !allowed){stockOriginal=null;dialog?.dismiss()}
+                        else guardLegacyStock(proof)
+                    }
+                }
+            }
+        },1000)
+    }
     private fun guardLegacyInspection(proof:OperationInspectionLegacyEdits.Inspection){
         list.postDelayed({
             if(resumed && inspectionOriginal===proof)LocalWork.io.execute {
@@ -646,6 +681,10 @@ class WorkspaceActivity : ComponentActivity() {
     }
     private fun pendingCard(item:JSONObject){
         val edit=item.getJSONObject("body")
+        if(OperationStockCommands.legacyEdit(edit.optString("kind"))) {
+            card("Earlier stock movement · held","Open the original after current inventory scope access is verified"){inspectLegacyStock(edit)}
+            return
+        }
         if(OperationInspectionCommands.legacyEdit(edit.optString("kind"))) {
             card("Earlier inspection save · held","Open the original after current entity and project access is verified"){inspectLegacyInspection(edit)}
             return

@@ -138,3 +138,5 @@ export const lookupOperationStructure = unavailable;
 
 export const submitOperationInspection = unavailable;
 export const lookupOperationInspection = unavailable;
+export const submitOperationStock = unavailable;
+export const lookupOperationStock = unavailable;

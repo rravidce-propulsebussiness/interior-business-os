@@ -318,10 +318,12 @@ export async function loadLeads({
     await orderedBatches(pages, async (pageRows) => {
       // One tenant-authorized batch query keeps table and mobile quote badges
       // synchronized without creating 25 per-lead database requests.
-      const rpc = s.client.rpc.bind(s.client) as unknown as (
-        name: string,
-        params: { p_organization_id: string; p_lead_ids: string[] },
-      ) => Promise<{ data: unknown; error: unknown }>;
+      const rpc = (
+        s.client.rpc as unknown as (
+          name: string,
+          params: { p_organization_id: string; p_lead_ids: string[] },
+        ) => Promise<{ data: unknown; error: unknown }>
+      ).bind(s.client);
       const linked = await rpc('lead_quotation_summary', {
         p_organization_id: s.org,
         p_lead_ids: pageRows.map((row) => row.id),

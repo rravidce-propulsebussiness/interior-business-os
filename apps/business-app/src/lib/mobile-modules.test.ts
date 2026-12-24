@@ -38,6 +38,9 @@ const mock = vi.hoisted(() => ({
   operationStructureProjects: vi.fn(),
   operationInspectionDetail: vi.fn(),
   operationInspectionProjects: vi.fn(),
+  operationStockDetail: vi.fn(),
+  operationStockScopes: vi.fn(),
+  operationStockBalances: vi.fn(),
   feedBegin: vi.fn(),
   feedFinish: vi.fn(),
   feedLease: vi.fn(),
@@ -145,6 +148,11 @@ vi.mock(
     loadOperationInspectionProjects: mock.operationInspectionProjects,
   }),
 );
+vi.mock('../app/dashboard/operations/mobile-operation-stock-workspace', () => ({
+  loadOperationStockWorkspace: mock.operationStockDetail,
+  loadOperationStockScopes: mock.operationStockScopes,
+  loadOperationStockBalances: mock.operationStockBalances,
+}));
 vi.mock('../app/dashboard/execution/boq/workspace-data', () => ({
   loadBoq: vi.fn(),
 }));
@@ -799,6 +807,166 @@ describe('APK module data', () => {
     const first = await (await request(name)).json();
     const readOnly = { ...props, access: { ...props.access, submit: false } };
     mock.operationHandoverDetail.mockResolvedValue(readOnly);
+    const second = await (
+      await request(name + '&version=' + first.version)
+    ).json();
+    expect(second.version).not.toBe(first.version);
+    expect(second.options.props.access.submit).toBe(false);
+    mock.fresh.mockResolvedValueOnce({
+      userId: 'user',
+      organizationId: 'org',
+      roles: [{ id: 'new-role' }],
+    });
+    expect((await request(name + '&version=' + second.version)).status).toBe(
+      403,
+    );
+  });
+  it.each(['11111111-1111-4111-8111-111111111111', 'company'])(
+    'reads scoped stock %s with independent source permission',
+    async (scope) => {
+      mock.nav.mockReturnValue([]);
+      const name = 'operation-stock-workspaces:' + scope,
+        projectId = scope === 'company' ? null : scope;
+      const props = {
+        organizationId: 'org',
+        actorId: 'user',
+        projectId,
+        scope: { kind: projectId ? 'project' : 'company', projectId },
+        access: {
+          schemaVersion: 1,
+          complete: false,
+          view: true,
+          submit: false,
+        },
+        bases: [],
+        choices: {},
+        reason: 'Current authoring sources unavailable.',
+      };
+      mock.operationStockDetail.mockResolvedValue(props);
+      const response = await request(name);
+      expect(response.status).toBe(200);
+      expect((await response.json()).options).toMatchObject({
+        module: name,
+        props,
+        shell: { currentHref: '/dashboard/operations/inventory_transactions' },
+      });
+      expect(mock.operationStockDetail).toHaveBeenCalledExactlyOnceWith(
+        'user',
+        'org',
+        projectId,
+      );
+      expect((await request('projects')).status).toBe(403);
+      expect(mock.operationDetail).not.toHaveBeenCalled();
+      mock.operationStockDetail.mockResolvedValue(null);
+      expect((await request(name)).status).toBe(403);
+    },
+  );
+  it('keeps explicit stock scope navigation behind its own current loader', async () => {
+    mock.nav.mockReturnValue([]);
+    const props = {
+      organizationId: 'org',
+      actorId: 'user',
+      access: { schemaVersion: 1, complete: true, view: true },
+      scopes: [
+        { scope: { kind: 'company', projectId: null }, label: 'Company stock' },
+      ],
+    };
+    mock.operationStockScopes.mockResolvedValue(props);
+    const response = await request('operation-stock-scopes');
+    expect(response.status).toBe(200);
+    expect((await response.json()).options.props).toEqual(props);
+    expect(mock.operationStockScopes).toHaveBeenCalledExactlyOnceWith(
+      'user',
+      'org',
+    );
+    expect(mock.operationStockDetail).not.toHaveBeenCalled();
+    mock.operationStockScopes.mockResolvedValue(null);
+    expect((await request('operation-stock-scopes')).status).toBe(403);
+  });
+  it.each([
+    ['all', 1],
+    ['11111111-1111-4111-8111-111111111111', 10000],
+  ] as const)(
+    'reads canonical stock balances %s page %s without converting the page to a source grant',
+    async (scope, page) => {
+      mock.nav.mockReturnValue([]);
+      const name = 'operation-stock-balances:' + scope + ':' + page,
+        projectId = scope === 'all' ? null : scope;
+      const props = {
+        organizationId: 'org',
+        actorId: 'user',
+        projectId,
+        access: { schemaVersion: 1, complete: true, view: true },
+        result: { rows: [], total: 0, page },
+        canConsume: false,
+      };
+      mock.operationStockBalances.mockResolvedValue(props);
+      const response = await request(name);
+      expect(response.status).toBe(200);
+      expect((await response.json()).options).toMatchObject({
+        module: name,
+        props,
+        shell: { currentHref: '/dashboard/operations/stock' },
+      });
+      expect(mock.operationStockBalances).toHaveBeenCalledExactlyOnceWith(
+        'user',
+        'org',
+        projectId,
+        page,
+      );
+      expect(mock.operationStockDetail).not.toHaveBeenCalled();
+      mock.operationStockBalances.mockResolvedValue(null);
+      expect((await request(name)).status).toBe(403);
+    },
+  );
+  it('rejects ambiguous stock module selectors, malformed pagination and foreign owners before any loader', async () => {
+    const name =
+      'operation-stock-workspaces:11111111-1111-4111-8111-111111111111';
+    for (const invalid of [
+      'operation-stock-workspaces',
+      'operation-stock-workspaces:all',
+      'operation-stock-workspaces:AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA',
+      name + ':stock_transfer',
+      name + '&scope=company',
+      name + '&project=anything',
+      name + '&module=' + name,
+      name + '&version=bad',
+      name + '&version=&version=',
+      'operation-stock-scopes&project=anything',
+      'operation-stock-scopes&module=operation-stock-scopes',
+      'operation-stock-balances',
+      'operation-stock-balances:company:1',
+      'operation-stock-balances:all:0',
+      'operation-stock-balances:all:01',
+      'operation-stock-balances:all:10001',
+      'operation-stock-balances:all:1&page=2',
+      'operation-stock-balances:all:1&module=' + name,
+    ])
+      expect((await request(invalid)).status).toBe(400);
+    expect((await request(name, 'user:other')).status).toBe(403);
+    expect(
+      (await request(name, 'user:org', 'https://foreign.test')).status,
+    ).toBe(403);
+    expect(mock.operationStockDetail).not.toHaveBeenCalled();
+    expect(mock.operationStockScopes).not.toHaveBeenCalled();
+    expect(mock.operationStockBalances).not.toHaveBeenCalled();
+  });
+  it('fingerprints independent stock source authority and closes after membership changes', async () => {
+    mock.nav.mockReturnValue([]);
+    const name = 'operation-stock-workspaces:company',
+      props = {
+        organizationId: 'org',
+        actorId: 'user',
+        projectId: null,
+        access: { schemaVersion: 1, complete: true, view: true, submit: true },
+        bases: [],
+      };
+    mock.operationStockDetail.mockResolvedValue(props);
+    const first = await (await request(name)).json();
+    mock.operationStockDetail.mockResolvedValue({
+      ...props,
+      access: { ...props.access, submit: false },
+    });
     const second = await (
       await request(name + '&version=' + first.version)
     ).json();

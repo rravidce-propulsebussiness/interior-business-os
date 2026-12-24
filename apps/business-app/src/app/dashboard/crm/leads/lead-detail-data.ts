@@ -208,10 +208,12 @@ export async function loadLeadDetail(
 
   let quotes: LeadDetailQuote[] = [];
   if (canViewQuote) {
-    const rpc = s.client.rpc.bind(s.client) as unknown as (
-      name: string,
-      args: Record<string, string>,
-    ) => Promise<{ data: unknown; error: unknown }>;
+    const rpc = (
+      s.client.rpc as unknown as (
+        name: string,
+        args: Record<string, string>,
+      ) => Promise<{ data: unknown; error: unknown }>
+    ).bind(s.client);
     const response = await rpc('lead_quotation_list', {
       p_organization_id: s.org,
       p_lead_id: id,

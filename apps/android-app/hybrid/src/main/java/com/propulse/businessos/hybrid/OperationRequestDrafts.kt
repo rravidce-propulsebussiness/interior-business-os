@@ -96,9 +96,13 @@ internal object OperationRequestDrafts {
             ProtectedOriginals.EvidenceScan(found,expected)
         } catch(_:Exception) {ProtectedOriginals.EvidenceScan(found.merge(ProtectedOriginals.Evidence(pending=true)),expected)}
     }
+    private data class LocalEvidence(val evidence:ProtectedOriginals.Evidence,val expected:Map<String,String>,val stock:OperationStockInterlocks.Guard) {fun current(c:Context)=stock.current(c)}
     private fun localEvidence(c:Context,owner:String,menu:String,data:JSONObject,queue:JSONObject,target:OperationRequestSources.Target,
-                              exclude:String?=slot(data)?.optJSONObject("submission")?.optString("key")):ProtectedOriginals.EvidenceScan =
-        queueEvidence(owner,menu,queue,target,exclude,candidate(data,target)) {key->LocalWork.editorSnapshot(c,key).let {ProtectedOriginals.Observation(it.value,it.stamp)}}
+                              exclude:String?=slot(data)?.optJSONObject("submission")?.optString("key")):LocalEvidence {
+        val local=queueEvidence(owner,menu,queue,target,exclude,candidate(data,target)) {key->LocalWork.editorSnapshot(c,key).let {ProtectedOriginals.Observation(it.value,it.stamp)}}
+        val stock=OperationStockInterlocks.read(c,owner,menu,OperationStockInterlocks.Request(target))
+        return LocalEvidence(local.evidence.merge(stock.evidence),stamps(local.expected,stock.expected),stock)
+    }
     private fun ProtectedOriginals.Evidence.request()=OperationRequestCommands.Evidence(pending,acknowledgedVersion)
     private fun selectedTarget(data:JSONObject,grant:OperationRequestSources.Grant)=slot(data)?.let {OperationRequestSources.target(it.getJSONObject("target"))}
         ?:requireNotNull(grant.target) {"This request source is not currently available. No earlier material request draft was found."}
@@ -411,7 +415,7 @@ internal object OperationRequestDrafts {
         val requested=OperationRequestSources.selected(operation,project,record,request.getJSONObject("target"));require(requested.id==material && permitted())
         val local=localEvidence(c,owner,menu,data,queue.value,requested)
         val lineage=if(action in setOf("start","startFresh","submit"))ProtectedOriginals.evidence(c,owner,menu,requested,candidate(data,requested)) else null
-        fun mutationCurrent()=permitted() && (lineage?.current(c)!=false)
+        fun mutationCurrent()=permitted() && local.current(c) && (lineage?.current(c)!=false)
         val expected=request.getString("token");val stamps=stamps(mapOf(storage to before.stamp,queueKey to queue.stamp),proof.expected,local.expected,lineage?.expected?:emptyMap())
         if(action=="save") {
             val next=save(storage,requested,data,grant,local.evidence.request(),expected,request.getJSONObject("values"));val saved=retain(queue.value,project,material)
@@ -470,7 +474,7 @@ internal object OperationRequestDrafts {
         val lineage=ProtectedOriginals.evidence(c,owner,menu,target,candidate(data,target));val claim=UUID.randomUUID().toString();val next=claim(data,queue.value,operation,claim,proof.grant,lineage.evidence,local.evidence.request())
         require(LocalWork.editorTransaction(c,stamps(mapOf(storage to before.stamp,queueKey to queue.stamp),proof.expected,local.expected,lineage.expected),mapOf(storage to next.data,queueKey to next.queue)) {
             val current=OperationRequestSources.read(c,owner,menu,target.projectId,target.id)
-            PhoneSync.enabled(c,owner) && lineage.current(c) && current.grant==proof.grant && current.expected==proof.expected
+            PhoneSync.enabled(c,owner) && lineage.current(c) && local.current(c) && current.grant==proof.grant && current.expected==proof.expected
         })
         return if(next.claimed)JSONObject().put("row",next.row).put("claim",claim) else JSONObject().put("held",true)
     }
@@ -489,7 +493,7 @@ internal object OperationRequestDrafts {
         val value=original(data,row);val grant=OperationRequestSources.read(c,owner,menu,target.projectId,target.id).grant
         val local=localEvidence(c,owner,menu,data,queue,target,operation);val evidence=local.evidence
         val lineage=ProtectedOriginals.evidence(c,owner,menu,target,candidate(data,target))
-        lineage.allows(target.version) && lineage.current(c) && local.expected.all {(key,stamp)->LocalWork.editorSnapshot(c,key).stamp==stamp} && grant.writable && grant.target==target && sameSource(value,grant) && grant.accepts(value.getJSONObject("values")) &&
+        lineage.allows(target.version) && lineage.current(c) && local.current(c) && local.expected.all {(key,stamp)->LocalWork.editorSnapshot(c,key).stamp==stamp} && grant.writable && grant.target==target && sameSource(value,grant) && grant.accepts(value.getJSONObject("values")) &&
             !evidence.pending && evidence.acknowledgedVersion<target.version
     }.getOrDefault(false)
     private data class ReceiptContext(val data:JSONObject,val queue:JSONObject,val target:OperationRequestSources.Target,

@@ -46,13 +46,15 @@ export type ProtectedEmployeeDocument = {
   verification: string;
 };
 export function employeeRepository(client: Client) {
-  const rpc = client.rpc.bind(client) as unknown as (
-    name: string,
-    args: Record<string, unknown>,
-  ) => Promise<{
-    data: unknown;
-    error: { code?: string; message?: string } | null;
-  }>;
+  const rpc = (
+    client.rpc as unknown as (
+      name: string,
+      args: Record<string, unknown>,
+    ) => Promise<{
+      data: unknown;
+      error: { code?: string; message?: string } | null;
+    }>
+  ).bind(client);
   async function call<T>(
     name: string,
     args: Record<string, unknown>,

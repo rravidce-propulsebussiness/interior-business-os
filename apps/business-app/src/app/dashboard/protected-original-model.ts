@@ -128,6 +128,29 @@ import {
 } from './operations/operation-inspection-command';
 import { OPERATION_INSPECTION_MAX_RETAINED_BYTES } from './operations/operation-inspection-types';
 import { operationInspectionCurrentLink } from './operations/operation-inspection-review';
+import {
+  operationStockActionSchema,
+  operationStockIdentitySchema,
+  operationStockReviewSchema,
+  operationStockSourceSchema,
+  operationStockTargetSchema,
+  operationStockBytes,
+  operationStockUuidSchema,
+} from './operations/operation-stock-schema';
+import {
+  operationStockSubmission,
+  operationStockReceiptSchema,
+  operationStockReceiptMatches,
+} from './operations/operation-stock-model';
+import {
+  operationStockFormSchemas,
+  parseOperationStockForm,
+} from './operations/operation-stock-command';
+import {
+  OPERATION_STOCK_COMPANY_ACTIONS,
+  OPERATION_STOCK_MAX_RETAINED_BYTES,
+} from './operations/operation-stock-types';
+import { operationStockCurrentLink } from './operations/operation-stock-review';
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const text = z.string().max(2000).refine(companySettingsValidText);
@@ -137,6 +160,33 @@ export const protectedOriginalCursorSchema = z
   .max(200)
   .refine(companySettingsValidText);
 export const protectedOriginalRefSchema = z.discriminatedUnion('family', [
+  z
+    .object({
+      family: z.literal('operation_stock'),
+      sourceMenu: hash,
+      operation: operationStockActionSchema,
+      projectId: operationStockUuidSchema.nullable(),
+      mode: z.literal('creation'),
+      recordId: operationStockUuidSchema,
+    })
+    .strict()
+    .refine(
+      (ref) =>
+        operationStockIdentitySchema.safeParse({
+          operation: ref.operation,
+          projectId: ref.projectId,
+          mode: ref.mode,
+          recordId: ref.recordId,
+        }).success,
+    ),
+  z
+    .object({
+      family: z.literal('legacy_stock_record'),
+      sourceMenu: hash,
+      projectId: operationStockUuidSchema.nullable(),
+      key: operationStockUuidSchema,
+    })
+    .strict(),
   z
     .object({
       family: z.literal('operation_inspection'),
@@ -306,7 +356,8 @@ export function isLegacyProtectedOriginal(
       | 'legacy_structure_creation'
       | 'legacy_structure_record'
       | 'legacy_inspection_creation'
-      | 'legacy_inspection_record';
+      | 'legacy_inspection_record'
+      | 'legacy_stock_record';
   }
 > {
   return (
@@ -318,7 +369,8 @@ export function isLegacyProtectedOriginal(
     ref.family === 'legacy_structure_creation' ||
     ref.family === 'legacy_structure_record' ||
     ref.family === 'legacy_inspection_creation' ||
-    ref.family === 'legacy_inspection_record'
+    ref.family === 'legacy_inspection_record' ||
+    ref.family === 'legacy_stock_record'
   );
 }
 const status = z.enum([
@@ -330,6 +382,7 @@ const status = z.enum([
   'history',
 ]);
 const target = z.union([
+  operationStockTargetSchema,
   operationInspectionTargetSchema,
   operationStructureTargetSchema,
   operationPlanTargetSchema,
@@ -340,6 +393,17 @@ const target = z.union([
   projectProcurementTargetSchema,
 ]);
 const values = z.union([
+  operationStockFormSchemas.stock_purchase_receipt,
+  operationStockFormSchemas.stock_transfer,
+  operationStockFormSchemas.stock_issue_to_site,
+  operationStockFormSchemas.stock_return_from_site,
+  operationStockFormSchemas.stock_consumption,
+  operationStockFormSchemas.stock_scrap,
+  operationStockFormSchemas.stock_damage,
+  operationStockFormSchemas.stock_adjustment,
+  operationStockFormSchemas.stock_count,
+  operationStockFormSchemas.stock_reversal,
+
   operationInspectionCreateFormSchema,
   operationInspectionSaveFormSchema,
   operationInspectionApproveFormSchema,
@@ -362,6 +426,7 @@ const values = z.union([
   projectProcurementFormSchema,
 ]);
 const receipt = z.union([
+  operationStockReceiptSchema,
   operationInspectionReceiptSchema,
   operationStructureReceiptSchema,
   operationPlanReceiptSchema,
@@ -384,10 +449,14 @@ const record = z
         operationPlanSourceSchema,
         operationStructureOriginalSourceSchema,
         operationInspectionSourceSchema,
+        operationStockSourceSchema,
       ])
       .nullable()
       .optional(),
-    review: operationInspectionReviewSchema.nullable().optional(),
+    review: z
+      .union([operationInspectionReviewSchema, operationStockReviewSchema])
+      .nullable()
+      .optional(),
     templates: operationHandoverTemplatesSchema.optional(),
     managers: operationPlanManagersSchema.optional(),
   })
@@ -464,7 +533,20 @@ const legacyInspectionInput = z
       .strict(),
   })
   .strict();
+const legacyStockInput = z
+  .object({
+    section: z.literal('operations'),
+    projectId: operationStockUuidSchema.nullable().optional(),
+    values: z
+      .object({
+        action: operationStockActionSchema,
+        input: z.record(z.string(), z.json()),
+      })
+      .strict(),
+  })
+  .strict();
 const legacyInput = z.union([
+  legacyStockInput,
   legacyInspectionInput,
   legacyStructureInput,
   legacyPlanInput,
@@ -592,10 +674,44 @@ async function verifyInspectionReceipt(
   const prepared = operationInspectionSubmission(
     identity,
     raw,
-    item.review ?? null,
+    item.review ? operationInspectionReviewSchema.parse(item.review) : null,
   );
   if (
     !(await operationInspectionReceiptMatches(
+      item.receipt,
+      prepared.command,
+      item.submissionId,
+      prepared.source,
+    ))
+  )
+    throw Error(protectedOriginalUnavailable);
+}
+
+function stockIdentity(
+  ref: Extract<ProtectedOriginalRef, { family: 'operation_stock' }>,
+) {
+  return operationStockIdentitySchema.parse({
+    operation: ref.operation,
+    projectId: ref.projectId,
+    mode: ref.mode,
+    recordId: ref.recordId,
+  });
+}
+async function verifyStockReceipt(
+  ref: ProtectedOriginalRef,
+  item: z.infer<typeof record>,
+) {
+  if (ref.family !== 'operation_stock' || !item.receipt) return;
+  const identity = stockIdentity(ref),
+    raw = parseOperationStockForm(identity.operation, item.values);
+  if (!raw || !item.submissionId) throw Error(protectedOriginalUnavailable);
+  const prepared = operationStockSubmission(
+    identity,
+    raw,
+    item.review ? operationStockReviewSchema.parse(item.review) : null,
+  );
+  if (
+    !(await operationStockReceiptMatches(
       item.receipt,
       prepared.command,
       item.submissionId,
@@ -617,8 +733,114 @@ function validOriginal(
     >,
   state: ProtectedOriginalView['status'] | 'cancelled',
 ): boolean {
-  if (ref.family !== 'operation_inspection' && item.review !== undefined)
+  if (
+    !['operation_inspection', 'operation_stock'].includes(ref.family) &&
+    item.review !== undefined
+  )
     return false;
+  if (ref.family === 'legacy_stock_record') {
+    const parsed = legacyStockInput.safeParse(item.legacyInput);
+    if (!parsed.success) return false;
+    const raw = parsed.data,
+      project = raw.values.input.project_id,
+      canonicalProject =
+        typeof project === 'string' &&
+        operationStockUuidSchema.safeParse(project.toLowerCase()).success
+          ? project.toLowerCase()
+          : null,
+      commandKey = raw.values.input.idempotency_key;
+    return (
+      ['draft', 'pending', 'sending', 'review', 'done'].includes(state) &&
+      item.target === null &&
+      item.values === null &&
+      item.submissionId === ref.key &&
+      item.receipt === null &&
+      item.attachments === null &&
+      item.canRestore === false &&
+      item.canRequeue === false &&
+      item.legacyAcknowledgment !== undefined &&
+      item.source === undefined &&
+      item.templates === undefined &&
+      item.managers === undefined &&
+      typeof commandKey === 'string' &&
+      operationStockUuidSchema.safeParse(commandKey.toLowerCase()).success &&
+      (raw.projectId === undefined || raw.projectId === ref.projectId) &&
+      (ref.projectId === null
+        ? (project === undefined || project === null) &&
+          (OPERATION_STOCK_COMPANY_ACTIONS as readonly string[]).includes(
+            raw.values.action,
+          )
+        : canonicalProject === ref.projectId)
+    );
+  }
+  if (ref.family === 'operation_stock') {
+    if (
+      item.review === undefined ||
+      item.source === undefined ||
+      item.templates !== undefined ||
+      item.managers !== undefined ||
+      item.attachments !== null ||
+      item.legacyInput !== undefined ||
+      item.legacyAcknowledgment !== undefined ||
+      item.canRestore !== undefined ||
+      item.canRequeue !== undefined ||
+      operationStockBytes(item) > OPERATION_STOCK_MAX_RETAINED_BYTES
+    )
+      return false;
+    if (state === 'history')
+      return (
+        item.target === null &&
+        item.values === null &&
+        item.source === null &&
+        item.review === null &&
+        item.submissionId === null &&
+        item.receipt === null
+      );
+    const identity = stockIdentity(ref),
+      raw = parseOperationStockForm(identity.operation, item.values),
+      review =
+        item.review === null
+          ? null
+          : operationStockReviewSchema.safeParse(item.review);
+    if (
+      !raw ||
+      (review &&
+        (!review.success ||
+          review.data.operation !== identity.operation ||
+          review.data.projectId !== identity.projectId))
+    )
+      return false;
+    let prepared: ReturnType<typeof operationStockSubmission> | null = null;
+    try {
+      prepared = operationStockSubmission(
+        identity,
+        raw,
+        review?.success ? review.data : null,
+      );
+    } catch {
+      /* Unfinished exact raw preparation remains readable. */
+    }
+    if (
+      !exact(item.target, prepared?.command.target ?? null) ||
+      !exact(item.source, prepared?.source ?? null)
+    )
+      return false;
+    if (state === 'draft')
+      return item.submissionId === null && item.receipt === null;
+    if (state === 'cancelled')
+      return item.receipt === null && (!item.submissionId || !!prepared);
+    if (!prepared || !item.submissionId) return false;
+    if (state !== 'done') return item.receipt === null;
+    const result = operationStockReceiptSchema.safeParse(item.receipt);
+    return (
+      result.success &&
+      result.data.submissionId === item.submissionId &&
+      result.data.operation === identity.operation &&
+      result.data.projectId === identity.projectId &&
+      exact(result.data.target, prepared.command.target) &&
+      exact(result.data.values, raw)
+    );
+  }
   if (
     ref.family === 'legacy_inspection_creation' ||
     ref.family === 'legacy_inspection_record'
@@ -690,20 +912,29 @@ function validOriginal(
         item.receipt === null
       );
     const identity = inspectionIdentity(ref);
+    if (
+      item.review !== null &&
+      !operationInspectionReviewSchema.safeParse(item.review).success
+    )
+      return false;
+    const review =
+      item.review === null
+        ? null
+        : operationInspectionReviewSchema.parse(item.review);
     const raw = parseOperationInspectionRaw(identity.operation, item.values);
     if (
       !raw ||
       (item.review &&
-        (item.review.operation !== identity.operation ||
-          item.review.projectId !== identity.projectId ||
-          (item.review.operation !== 'inspection_create' &&
-            !operationInspectionTargetBelongs(identity, item.review.target))))
+        (review!.operation !== identity.operation ||
+          review!.projectId !== identity.projectId ||
+          (review!.operation !== 'inspection_create' &&
+            !operationInspectionTargetBelongs(identity, review!.target))))
     )
       return false;
     let prepared: ReturnType<typeof operationInspectionSubmission> | null =
       null;
     try {
-      prepared = operationInspectionSubmission(identity, raw, item.review);
+      prepared = operationInspectionSubmission(identity, raw, review);
     } catch {
       /* Unfinished raw preparation remains readable. */
     }
@@ -1195,14 +1426,17 @@ function decodeProtectedOriginalHistoryShape(
     throw Error(protectedOriginalUnavailable);
   return p.data.history;
 }
-/** Synchronous consumers cannot expose a done inspection before its document witness is checked. */
+/** Synchronous consumers cannot expose a completed stock or inspection before its document witness is checked. */
 export function decodeProtectedOriginalView(
   reply: unknown,
   ref: ProtectedOriginalRef,
   receiptRequest = false,
 ): ProtectedOriginalView {
   const view = decodeProtectedOriginalViewShape(reply, ref, receiptRequest);
-  if (ref.family === 'operation_inspection' && view.receipt)
+  if (
+    ['operation_inspection', 'operation_stock'].includes(ref.family) &&
+    view.receipt
+  )
     throw Error(protectedOriginalUnavailable);
   return view;
 }
@@ -1213,6 +1447,7 @@ export async function decodeProtectedOriginalViewVerified(
 ): Promise<ProtectedOriginalView> {
   const view = decodeProtectedOriginalViewShape(reply, ref, receiptRequest);
   await verifyInspectionReceipt(ref, view);
+  await verifyStockReceipt(ref, view);
   return view;
 }
 export function decodeProtectedOriginalHistory(
@@ -1221,7 +1456,7 @@ export function decodeProtectedOriginalHistory(
 ): ProtectedOriginalHistoryPage {
   const page = decodeProtectedOriginalHistoryShape(reply, ref);
   if (
-    ref.family === 'operation_inspection' &&
+    ['operation_inspection', 'operation_stock'].includes(ref.family) &&
     page.items.some((item) => item.receipt)
   )
     throw Error(protectedOriginalUnavailable);
@@ -1232,7 +1467,10 @@ export async function decodeProtectedOriginalHistoryVerified(
   ref: ProtectedOriginalRef,
 ): Promise<ProtectedOriginalHistoryPage> {
   const page = decodeProtectedOriginalHistoryShape(reply, ref);
-  for (const item of page.items) await verifyInspectionReceipt(ref, item);
+  for (const item of page.items) {
+    await verifyInspectionReceipt(ref, item);
+    await verifyStockReceipt(ref, item);
+  }
   return page;
 }
 /** A receipt can advance the original's status, but cannot replace any input. */
@@ -1272,6 +1510,12 @@ export function protectedOriginalCurrentLink(
   ref: ProtectedOriginalRef,
 ): string {
   const r = protectedOriginalRefSchema.parse(ref);
+  if (r.family === 'operation_stock')
+    return operationStockCurrentLink(stockIdentity(r));
+  if (r.family === 'legacy_stock_record')
+    return r.projectId === null
+      ? '/dashboard/operations/command/stock_transfer?scope=company'
+      : '/dashboard/operations/stock?project=' + r.projectId;
   if (r.family === 'operation_inspection')
     return operationInspectionCurrentLink(inspectionIdentity(r));
   if (

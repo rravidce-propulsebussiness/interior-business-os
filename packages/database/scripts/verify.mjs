@@ -114,6 +114,8 @@ if (!initializeOnly) {
   // while the ordinary verifier executes it exactly once.
   if (process.env.OPERATION_INSPECTION_HARNESS_RUNNING !== '1')
     await import('./test-operation-inspections.mjs');
+  if (process.env.OPERATION_STOCK_HARNESS_RUNNING !== '1')
+    await import('./test-operation-stock.mjs');
 } else {
   console.log(
     'Fresh schema/seed initialization only; no regression PASS is claimed.',

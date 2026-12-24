@@ -53,6 +53,9 @@ const routes = {
   'operation-inspection-workspaces':
     '/dashboard/operations/project_inspections',
   'operation-inspection-projects': '/dashboard/operations/project_inspections',
+  'operation-stock-workspaces': '/dashboard/operations/inventory_transactions',
+  'operation-stock-scopes': '/dashboard/operations/inventory_transactions',
+  'operation-stock-balances': '/dashboard/operations/stock',
   'operation-plan-workspaces': '/dashboard/operations/execution_plans',
   'operation-plan-projects': '/dashboard/operations/execution_plans',
   'operation-structure-workspaces': '/dashboard/operations',
@@ -205,6 +208,14 @@ async function load(
     /^operation-inspection-workspaces:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
       requested,
     );
+  const operationStock =
+    /^operation-stock-workspaces:(company|[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
+      requested,
+    );
+  const stockBalances =
+    /^operation-stock-balances:(all|[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}):([1-9][0-9]{0,3}|10000)$/.exec(
+      requested,
+    );
   const operationPlan =
     /^operation-plan-workspaces:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
       requested,
@@ -218,29 +229,33 @@ async function load(
       requested,
     );
   const name = (
-    billing
-      ? 'billing-workspaces'
-      : project
-        ? 'project-workspaces'
-        : lead
-          ? 'lead-workspaces'
-          : quotation
-            ? 'quotation-workspaces'
-            : operation
-              ? 'operation-workspaces'
-              : operationRequest
-                ? 'operation-request-workspaces'
-                : operationInspection
-                  ? 'operation-inspection-workspaces'
-                  : operationHandover
-                    ? 'operation-handover-workspaces'
-                    : operationPlan
-                      ? 'operation-plan-workspaces'
-                      : operationStructure
-                        ? 'operation-structure-workspaces'
-                        : structureProjects
-                          ? 'operation-structure-projects'
-                          : requested
+    operationStock
+      ? 'operation-stock-workspaces'
+      : stockBalances
+        ? 'operation-stock-balances'
+        : billing
+          ? 'billing-workspaces'
+          : project
+            ? 'project-workspaces'
+            : lead
+              ? 'lead-workspaces'
+              : quotation
+                ? 'quotation-workspaces'
+                : operation
+                  ? 'operation-workspaces'
+                  : operationRequest
+                    ? 'operation-request-workspaces'
+                    : operationInspection
+                      ? 'operation-inspection-workspaces'
+                      : operationHandover
+                        ? 'operation-handover-workspaces'
+                        : operationPlan
+                          ? 'operation-plan-workspaces'
+                          : operationStructure
+                            ? 'operation-structure-workspaces'
+                            : structureProjects
+                              ? 'operation-structure-projects'
+                              : requested
   ) as keyof typeof routes;
   if (!Object.hasOwn(routes, name)) return deny(400);
   if (
@@ -298,6 +313,23 @@ async function load(
     return deny(400);
   if (
     (operationHandover || name === 'operation-handover-projects') &&
+    (q.getAll('module').length !== 1 ||
+      q.getAll('version').length > 1 ||
+      Array.from(q.keys()).some(
+        (key) => key !== 'module' && key !== 'version',
+      ) ||
+      (q.has('version') &&
+        q.get('version') !== '' &&
+        !/^[a-f0-9]{64}$/.test(q.get('version')!)))
+  )
+    return deny(400);
+  if (
+    (name === 'operation-stock-workspaces' && !operationStock) ||
+    (name === 'operation-stock-balances' && !stockBalances)
+  )
+    return deny(400);
+  if (
+    (operationStock || stockBalances || name === 'operation-stock-scopes') &&
     (q.getAll('module').length !== 1 ||
       q.getAll('version').length > 1 ||
       Array.from(q.keys()).some(
@@ -389,6 +421,9 @@ async function load(
       !structureProjects &&
       !operationInspection &&
       name !== 'operation-inspection-projects' &&
+      !operationStock &&
+      !stockBalances &&
+      name !== 'operation-stock-scopes' &&
       !navigation.some(
         (item) =>
           (currentHref === '/dashboard/projects' &&
@@ -701,6 +736,35 @@ async function load(
         const props = await loadOperationHandoverProjects(
           userId,
           organizationId,
+        );
+        return props ? await serialize(props) : deny(403);
+      }
+      case 'operation-stock-workspaces': {
+        const { loadOperationStockWorkspace } =
+          await import('../../../dashboard/operations/mobile-operation-stock-workspace');
+        const scope = operationStock![1]!;
+        const props = await loadOperationStockWorkspace(
+          userId,
+          organizationId,
+          scope === 'company' ? null : scope,
+        );
+        return props ? await serialize(props) : deny(403);
+      }
+      case 'operation-stock-scopes': {
+        const { loadOperationStockScopes } =
+          await import('../../../dashboard/operations/mobile-operation-stock-workspace');
+        const props = await loadOperationStockScopes(userId, organizationId);
+        return props ? await serialize(props) : deny(403);
+      }
+      case 'operation-stock-balances': {
+        const { loadOperationStockBalances } =
+          await import('../../../dashboard/operations/mobile-operation-stock-workspace');
+        const scope = stockBalances![1]!;
+        const props = await loadOperationStockBalances(
+          userId,
+          organizationId,
+          scope === 'all' ? null : scope,
+          Number(stockBalances![2]!),
         );
         return props ? await serialize(props) : deny(403);
       }

@@ -13473,6 +13473,32 @@ export interface Database {
         };
         Returns: Json;
       };
+      operation_stock_commit: {
+        Args: {
+          p_org: string;
+          p_project: string | null;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_stock_context: {
+        Args: { p_org: string; p_project: string | null };
+        Returns: Json;
+      };
+      operation_stock_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string | null;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       operation_structure_commit: {
         Args: {
           p_org: string;

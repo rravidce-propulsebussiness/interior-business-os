@@ -60,6 +60,16 @@ const retainedOperations = new Set([
   'inspection_create',
   'inspection_save',
   'inspection_approve',
+  'stock_purchase_receipt',
+  'stock_transfer',
+  'stock_issue_to_site',
+  'stock_return_from_site',
+  'stock_consumption',
+  'stock_scrap',
+  'stock_damage',
+  'stock_adjustment',
+  'stock_count',
+  'stock_reversal',
 ]);
 function hasRetainedOperation(value: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -80,6 +90,7 @@ export async function deliverRecord(
       'operation_plan',
       'operation_structure',
       'operation_inspection',
+      'operation_stock',
     ].includes(String(input.section)) ||
     (['operation_create', 'operations'].includes(String(input.section)) &&
       hasRetainedOperation(input.values))

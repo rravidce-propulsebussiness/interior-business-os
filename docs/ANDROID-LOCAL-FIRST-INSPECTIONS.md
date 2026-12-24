@@ -201,11 +201,20 @@ complete module, verifies its expected storage keys, and uses an explicitly
 unavailable typed module for the later authority-change check. The interrupted
 SQLite write and compare-and-swap assertions remain in place. The modified test
 compiled locally, and production split/read/cancellation checks accepted both
-module states; the full SQLite execution must pass on the repaired hosted head.
-The Business app, hybrid emulator, calling, broadcast and BOQ workflows passed
-on the inspection checkpoint. Foundation validation was still running when this
-repair was prepared. No production signing or release readiness is inferred from
-these checks.
+module states. The repaired source `9681dd09` subsequently passed its complete
+[Android APK workflow](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51510581617),
+including native unit/SQLite tests, application build/lint, debug signature and
+16 KiB ZIP-alignment checks, unsigned release APKs/bundles and offline signing
+inputs. Production signing and signed-release verification were skipped. Its
+[hybrid emulator workflow](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51510581646)
+and Business app, calling, broadcast and BOQ workflows also passed. Foundation
+subsequently passed on the same commit in
+[run 51510581624](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51510581624):
+6,929 tests across 505 files, 42 browser scenarios, eight account-recovery
+scenarios, the ERP permissions job and dependency audit. Its browser configuration
+explicitly skipped 93 scenarios. All seven workflows are therefore successful
+for the repaired inspection source. These results do not cover later stock
+changes or establish production signing or physical-device release readiness.
 The existing known-lineage/64-generation recovery limit remains. Stock and other
 remaining operation actions, template/organization/team administration, project
 agreement/payment workflows, curing/generic preparation, normalized domain storage

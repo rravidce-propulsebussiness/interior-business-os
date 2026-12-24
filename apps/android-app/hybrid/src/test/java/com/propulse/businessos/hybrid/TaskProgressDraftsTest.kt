@@ -161,8 +161,8 @@ class TaskProgressDraftsTest {
         for(kind in listOf("cmd_task","cmd_op_task_progress")) {
             assertFalse(PhoneForms.legacyCommandAllowed(kind,true));assertTrue(PhoneForms.legacyCommandAllowed(kind,false))
         }
-        for(kind in listOf("cmd_snag","cmd_stock"))
-            assertTrue(PhoneForms.legacyCommandAllowed(kind,true))
+        assertTrue(PhoneForms.legacyCommandAllowed("cmd_snag",true))
+        assertFalse(PhoneForms.legacyCommandAllowed("cmd_stock",true));assertFalse(PhoneForms.legacyCommandAllowed("cmd_stock",false))
         for(kind in listOf("cmd_op_save_project_tasks","cmd_op_dependency_add","cmd_op_dependency_remove")) {
             assertFalse(PhoneForms.legacyCommandAllowed(kind,true));assertFalse(PhoneForms.legacyCommandAllowed(kind,false))
         }

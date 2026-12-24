@@ -147,7 +147,7 @@ it.each([
   expect((await send(kind, payload)).status).toBe(200);
   expect(state.lead).toHaveBeenCalledExactlyOnceWith(payload);
 });
-it.each(['snag', 'task', 'stock'])('checks the %s operation', async (kind) => {
+it.each(['snag', 'task'])('checks the %s operation', async (kind) => {
   const payload = { kind, idempotency_key: id };
   const response = await send('cmd_' + kind, payload, { section: 'Projects' });
   expect(response.status).toBe(200);
@@ -166,7 +166,7 @@ it('rechecks scope, grants, command type and stock identity', async () => {
   expect((await send('cmd_publish', {})).status).toBe(403);
   for (const kind of ['task', 'stock']) {
     const response = await send('cmd_stock', { kind }, project);
-    expect(response.status).toBe(422);
+    expect(response.status).toBe(403);
   }
   state.permitted.mockReturnValue(false);
   expect((await send('cmd_priority', {})).status).toBe(403);
@@ -353,4 +353,63 @@ it('clones only the exact issued revision of the authorized quotation', async ()
     revision_id: id,
     version: 7,
   });
+});
+
+it('retains legacy inline stock commands without generic replay or receipt invention', async () => {
+  const payload = {
+      kind: 'stock',
+      project_id: id,
+      lot_id: id,
+      source_location_id: id,
+      idempotency_key: id,
+      quantity: '0002.500000',
+      reason: '  Exact saved text  ',
+    },
+    before = structuredClone(payload);
+  expect(
+    (await send('cmd_stock', payload, { section: 'Projects' })).status,
+  ).toBe(403);
+  expect(
+    await deliverMobileCommand('cmd_stock', id, {
+      payload: JSON.stringify(payload),
+    }),
+  ).toBe(false);
+  expect(payload).toEqual(before);
+  expect(state.site).not.toHaveBeenCalled();
+  expect(state.operation).not.toHaveBeenCalled();
+});
+
+it.each([
+  'stock_purchase_receipt',
+  'stock_transfer',
+  'stock_issue_to_site',
+  'stock_return_from_site',
+  'stock_consumption',
+  'stock_scrap',
+  'stock_damage',
+  'stock_adjustment',
+  'stock_count',
+  'stock_reversal',
+])('holds generic %s originals without requeueing stock', async (action) => {
+  const payload = {
+      action,
+      input: {
+        project_id: id,
+        idempotency_key: id,
+        quantity: '0002.500000',
+        reason: '  Original movement reason  ',
+      },
+    },
+    before = structuredClone(payload);
+  expect(
+    (await send('cmd_op_' + action, payload, { section: 'Projects' })).status,
+  ).toBe(403);
+  expect(
+    await deliverMobileCommand('cmd_op_' + action, id, {
+      payload: JSON.stringify(payload),
+    }),
+  ).toBe(false);
+  expect(state.site).not.toHaveBeenCalled();
+  expect(state.operation).not.toHaveBeenCalled();
+  expect(payload).toEqual(before);
 });

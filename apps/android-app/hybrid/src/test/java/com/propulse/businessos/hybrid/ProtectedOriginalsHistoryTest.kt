@@ -27,6 +27,7 @@ class ProtectedOriginalsHistoryTest {
             is ProtectedOriginals.Procurement -> ProjectProcurementSources.target(slot.getJSONObject("target")).let {meta.put("version",it.version).put("context",it.context).put("item",it.item)}
             is ProtectedOriginals.Plan,is ProtectedOriginals.LegacyPlan -> error("Plan fixtures have dedicated original tests")
             is ProtectedOriginals.Request,is ProtectedOriginals.LegacyRequest,is ProtectedOriginals.Handover,is ProtectedOriginals.LegacyHandover -> error("Request and handover fixtures have dedicated original tests")
+            is ProtectedOriginals.Stock,is ProtectedOriginals.LegacyStock -> error("Stock fixtures have dedicated original tests")
             is ProtectedOriginals.Inspection,is ProtectedOriginals.LegacyInspection -> error("Inspection fixtures have dedicated original tests")
             is ProtectedOriginals.Structure,is ProtectedOriginals.LegacyStructure -> error("Structure fixtures have dedicated original tests")
         }
@@ -72,6 +73,7 @@ class ProtectedOriginalsHistoryTest {
                 }
                 is ProtectedOriginals.Plan,is ProtectedOriginals.LegacyPlan -> error("Plan fixtures have dedicated original tests")
                 is ProtectedOriginals.Request,is ProtectedOriginals.LegacyRequest,is ProtectedOriginals.Handover,is ProtectedOriginals.LegacyHandover -> error("Request and handover fixtures have dedicated original tests")
+                is ProtectedOriginals.Stock,is ProtectedOriginals.LegacyStock -> error("Stock fixtures have dedicated original tests")
                 is ProtectedOriginals.Inspection,is ProtectedOriginals.LegacyInspection -> error("Inspection fixtures have dedicated original tests")
                 is ProtectedOriginals.Structure,is ProtectedOriginals.LegacyStructure -> error("Structure fixtures have dedicated original tests")
             }
