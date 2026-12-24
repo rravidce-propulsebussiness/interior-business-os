@@ -141,10 +141,12 @@ describe('Android Digital Asset Links', () => {
     vi.stubEnv('APP_ORIGIN', 'https://sghomesinterior.in');
     vi.stubEnv('ANDROID_STABLE_TEST_SHA256_FINGERPRINTS', undefined);
     const statements = await GET(request()).json();
-    expect(statements.some(
-      (entry: { target: { package_name: string } }) =>
-        entry.target.package_name === 'com.propulse.businessos.stable.test',
-    )).toBe(false);
+    expect(
+      statements.some(
+        (entry: { target: { package_name: string } }) =>
+          entry.target.package_name === 'com.propulse.businessos.stable.test',
+      ),
+    ).toBe(false);
   });
 
   it('associates only the exact, explicitly configured test signer', async () => {
@@ -152,7 +154,10 @@ describe('Android Digital Asset Links', () => {
     vi.stubEnv('ANDROID_TWA_SHA256_FINGERPRINTS', '');
     vi.stubEnv('ANDROID_HYBRID_SHA256_FINGERPRINTS', '');
     vi.stubEnv('ANDROID_STABLE_SHA256_FINGERPRINTS', '');
-    vi.stubEnv('ANDROID_STABLE_TEST_SHA256_FINGERPRINTS', fingerprint.toLowerCase());
+    vi.stubEnv(
+      'ANDROID_STABLE_TEST_SHA256_FINGERPRINTS',
+      fingerprint.toLowerCase(),
+    );
     const response = GET(request());
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual([
