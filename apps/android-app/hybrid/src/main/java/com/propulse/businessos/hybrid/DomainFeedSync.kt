@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import kotlin.math.min
 
 /**
@@ -19,7 +20,15 @@ internal object DomainFeedSync {
     private const val MAX_PENDING_IDS = 10_000
     private const val BASE_BACKOFF_MS = 1_000L
     private const val MAX_BACKOFF_MS = 300_000L
+    private val lock = Any()
     private val orderedDomains = listOf("lead", "quotation", "customer", "project", "invoice", "payment")
+    private val moduleDomains = mapOf(
+        "leads" to listOf("lead"),
+        "quotations" to listOf("quotation"),
+        "projects" to listOf("customer", "project"),
+        "finance" to listOf("invoice"),
+        "payments" to listOf("payment")
+    )
 
     fun storageKey(owner: String): String = "domain-feed:$owner"
 
@@ -128,7 +137,78 @@ internal object DomainFeedSync {
         LocalWork.save(c, storageKey(owner), root)
     }
 
-    fun snapshot(c: Context, owner: String): JSONObject = readRoot(c, owner)
+    private fun sha256Hex(value: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+        val out = StringBuilder(bytes.size * 2)
+        for (b in bytes) {
+            val v = b.toInt() and 0xff
+            out.append("0123456789abcdef"[v ushr 4])
+            out.append("0123456789abcdef"[v and 0x0f])
+        }
+        return out.toString()
+    }
+
+    fun pendingUpsertIds(root: JSONObject, domain: String): List<String> =
+        root.optJSONObject("domains")?.optJSONObject(domain)?.optJSONArray("upserts")?.let(::toSet)?.toList().orEmpty()
+
+    fun pendingDeleteIds(root: JSONObject, domain: String): List<String> =
+        root.optJSONObject("domains")?.optJSONObject(domain)?.optJSONArray("deletes")?.let(::toSet)?.toList().orEmpty()
+
+    /**
+     * Returns a deterministic token when any domain feeding [module] has pending
+     * upserts, deletes, or a resync flag; returns null when already caught up.
+     */
+    fun pendingTokenForModule(root: JSONObject, module: String): String? {
+        val mapped = moduleDomains[module] ?: return null
+        val domains = root.optJSONObject("domains") ?: return null
+        var dirty = false
+        val parts = StringBuilder()
+        for (domain in mapped) {
+            val entry = domains.optJSONObject(domain) ?: continue
+            val resync = entry.optBoolean("resyncRequired", false)
+            val upserts = toSet(entry.optJSONArray("upserts")).sorted()
+            val deletes = toSet(entry.optJSONArray("deletes")).sorted()
+            if (resync || upserts.isNotEmpty() || deletes.isNotEmpty()) dirty = true
+            parts.append(domain)
+                .append('|').append(entry.optString("afterRevision", "0"))
+                .append('|').append(if (entry.isNull("generation")) "" else entry.optString("generation"))
+                .append('|').append(if (resync) "1" else "0")
+                .append('|').append(upserts.joinToString(","))
+                .append('|').append(deletes.joinToString(","))
+                .append('\n')
+        }
+        return if (dirty) sha256Hex(parts.toString()) else null
+    }
+
+    /**
+     * Pure acknowledgement step: clears pending deltas/resync flags for [module]
+     * only if the current token still matches [expected], so newer deltas fetched
+     * concurrently are never discarded. Cursors and backoff state are preserved.
+     */
+    fun acknowledgeModule(root: JSONObject, module: String, expected: String): JSONObject? {
+        val mapped = moduleDomains[module] ?: return null
+        if (pendingTokenForModule(root, module) != expected) return null
+        val next = JSONObject(root.toString())
+        val domains = next.optJSONObject("domains") ?: return null
+        for (domain in mapped) {
+            val entry = domains.optJSONObject(domain) ?: continue
+            entry.put("resyncRequired", false)
+            entry.put("upserts", JSONArray())
+            entry.put("deletes", JSONArray())
+        }
+        return next
+    }
+
+    fun snapshot(c: Context, owner: String): JSONObject = synchronized(lock) { readRoot(c, owner) }
+
+    fun acknowledgeModule(c: Context, owner: String, module: String, expected: String?) {
+        if (expected == null || owner.length != 73) return
+        synchronized(lock) {
+            val current = readRoot(c, owner)
+            val next = acknowledgeModule(current, module, expected) ?: return
+            saveRoot(c, owner, next)
+        }
+    }
 
     fun refresh(c: Context, current: () -> Boolean, nowMs: Long = System.currentTimeMillis()) {
         val owner = ChatFiles.scope(c)
@@ -136,12 +216,11 @@ internal object DomainFeedSync {
         val origin = c.getString(R.string.business_os_origin).trimEnd('/')
         val cookie = CookieManager.getInstance().getCookie("$origin/api/mobile/changes").orEmpty()
         if (cookie.isBlank()) return
-        val root = readRoot(c, owner)
-        val domains = root.getJSONObject("domains")
-        var dirty = false
         for (domain in orderedDomains) {
             if (!current()) break
-            var entry = domains.optJSONObject(domain) ?: emptyDomainState(domain)
+            var entry = synchronized(lock) {
+                readRoot(c, owner).getJSONObject("domains").optJSONObject(domain) ?: emptyDomainState(domain)
+            }
             if (entry.optLong("nextRetryAt", 0L) > nowMs) continue
             var pages = 0
             while (pages < MAX_PAGES_PER_DOMAIN && current()) {
@@ -152,34 +231,46 @@ internal object DomainFeedSync {
                     return
                 }
                 if (status !in 200..299 || body == null) {
-                    entry = recordFailure(entry, domain, nowMs)
-                    domains.put(domain, entry)
-                    dirty = true
+                    synchronized(lock) {
+                        val root = readRoot(c, owner)
+                        val latest = root.getJSONObject("domains").optJSONObject(domain) ?: emptyDomainState(domain)
+                        val failed = recordFailure(latest, domain, nowMs)
+                        root.getJSONObject("domains").put(domain, failed)
+                        if (current()) saveRoot(c, owner, root)
+                    }
                     break
                 }
                 val parsed = runCatching { JSONObject(body) }.getOrNull()
                 if (parsed == null) {
-                    entry = recordFailure(entry, domain, nowMs)
-                    domains.put(domain, entry)
-                    dirty = true
+                    synchronized(lock) {
+                        val root = readRoot(c, owner)
+                        val latest = root.getJSONObject("domains").optJSONObject(domain) ?: emptyDomainState(domain)
+                        val failed = recordFailure(latest, domain, nowMs)
+                        root.getJSONObject("domains").put(domain, failed)
+                        if (current()) saveRoot(c, owner, root)
+                    }
                     break
                 }
-                val outcome = runCatching { applyPage(entry, domain, parsed, owner) }.getOrNull()
-                if (outcome == null) {
-                    entry = recordFailure(entry, domain, nowMs)
-                    domains.put(domain, entry)
-                    dirty = true
-                    break
+                val outcome = synchronized(lock) {
+                    val root = readRoot(c, owner)
+                    val latest = root.getJSONObject("domains").optJSONObject(domain) ?: emptyDomainState(domain)
+                    val applied = runCatching { applyPage(latest, domain, parsed, owner) }.getOrNull()
+                    if (applied == null) {
+                        val failed = recordFailure(latest, domain, nowMs)
+                        root.getJSONObject("domains").put(domain, failed)
+                        if (current()) saveRoot(c, owner, root)
+                        null
+                    } else {
+                        root.getJSONObject("domains").put(domain, applied.state)
+                        if (current()) saveRoot(c, owner, root)
+                        applied
+                    }
                 }
+                if (outcome == null) break
                 entry = outcome.state
-                domains.put(domain, entry)
-                dirty = true
                 if (!outcome.hasMore || outcome.resync) break
                 pages++
             }
-        }
-        if (dirty && current()) {
-            saveRoot(c, owner, root)
         }
     }
 

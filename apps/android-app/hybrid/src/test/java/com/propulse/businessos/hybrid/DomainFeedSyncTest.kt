@@ -77,4 +77,31 @@ class DomainFeedSyncTest {
         assertEquals(1_000L,DomainFeedSync.backoffMs(0))
         assertEquals(300_000L,DomainFeedSync.backoffMs(20))
     }
+
+    @Test fun moduleTokenAndAcknowledgePreserveConcurrentUpdatesAndCursors() {
+        val d1=JSONArray().put(JSONObject().put("recordId",r1).put("revision","2").put("action","upsert"))
+        val customerState=DomainFeedSync.applyPage(JSONObject(),"customer",page("customer",head="2",changes=d1),scope).state
+        val root=JSONObject().put("owner",scope).put("domains",JSONObject().put("customer",customerState))
+
+        assertNull(DomainFeedSync.pendingTokenForModule(root,"leads"))
+        val token=DomainFeedSync.pendingTokenForModule(root,"projects")
+        assertNotNull(token)
+        assertEquals(listOf(r1),DomainFeedSync.pendingUpsertIds(root,"customer"))
+
+        // Concurrent newer delta changes the token; stale ack must not drop it.
+        val d2=JSONArray().put(JSONObject().put("recordId",r2).put("revision","3").put("action","delete"))
+        val newerProject=DomainFeedSync.applyPage(JSONObject(),"project",page("project",head="3",changes=d2),scope).state
+        val concurrentRoot=JSONObject(root.toString()).apply {
+            getJSONObject("domains").put("project",newerProject)
+        }
+        assertNull(DomainFeedSync.acknowledgeModule(concurrentRoot,"projects",token!!))
+
+        val freshToken=DomainFeedSync.pendingTokenForModule(concurrentRoot,"projects")!!
+        val acked=DomainFeedSync.acknowledgeModule(concurrentRoot,"projects",freshToken)!!
+        assertNull(DomainFeedSync.pendingTokenForModule(acked,"projects"))
+        // Cursor revisions and generations survive acknowledgement.
+        assertEquals("2",acked.getJSONObject("domains").getJSONObject("customer").getString("afterRevision"))
+        assertEquals("3",acked.getJSONObject("domains").getJSONObject("project").getString("afterRevision"))
+        assertEquals(gen,acked.getJSONObject("domains").getJSONObject("project").getString("generation"))
+    }
 }

@@ -54,9 +54,9 @@ internal object HybridSync {
                 PhoneBook.refresh(app)
                 ReplyPump.kick(app)
                 SavedWebsite.update(app, page, agent, ::current) { changed ->
+                    runCatching { DomainFeedSync.refresh(app, ::current) }
                     runCatching { QuotationRuntime.refresh(app, ::current) }
                     runCatching { ModuleRuntime.refresh(app, ::current, priority) }
-                    runCatching { DomainFeedSync.refresh(app, ::current) }
                     running.set(false)
                     done(changed)
                 }

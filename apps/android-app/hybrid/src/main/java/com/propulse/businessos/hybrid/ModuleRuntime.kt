@@ -407,6 +407,7 @@ internal object ModuleRuntime {
         val allowed=available(snapshot.getJSONArray("menu"))
         val changes=runCatching { QuotationRefresh.snapshot(c,owner,base) }.getOrDefault(JSONObject())
         val operationChanges=runCatching {OperationRefresh.snapshot(c,owner,base)}.getOrDefault(JSONObject())
+        val domainChanges=runCatching { DomainFeedSync.snapshot(c,owner) }.getOrDefault(JSONObject())
         val attempted=mutableSetOf<String>()
         val refreshed=mutableSetOf<String>()
         fun refreshOne(name:String,force:Boolean=false) {
@@ -414,19 +415,21 @@ internal object ModuleRuntime {
             val key = "$base:module:$name"
             val hint=QuotationRefresh.token(changes,name)
             val operationHint=OperationRefresh.token(operationChanges,name)
+            val domainHint=DomainFeedSync.pendingTokenForModule(domainChanges,name)
             fun acknowledged() {
                 if(!current())return
                 refreshed.add(name)
                 if(OperationStockWorkspaces.id(name)!=null || OperationStockBalances.id(name)!=null)runCatching {OperationStockWorkspaces.remember(c,base,name,::current)}
                 runCatching { QuotationRefresh.acknowledge(c,owner,base,name,hint) }
                 runCatching {OperationRefresh.acknowledge(c,owner,base,name,operationHint)}
+                runCatching { DomainFeedSync.acknowledgeModule(c,owner,name,domainHint) }
             }
             var observed:JSONObject?=null
             try {
                 val prior = LocalWork.header(c,key)
                 observed=prior
                 val now = System.currentTimeMillis()
-                if (!force && hint==null && operationHint==null && now-prior.optLong("verified") in 0L..120000L) return
+                if (!force && hint==null && operationHint==null && domainHint==null && now-prior.optLong("verified") in 0L..120000L) return
                 attempted.add(name)
                 val version = prior.optString("version").takeIf { hash.matches(it) && prior.optString("module")==name && prior.optString("mobileScope")==owner } ?: ""
                 if (!current()) return
@@ -648,7 +651,8 @@ internal object ModuleRuntime {
                     finally { OfflineGrant.invalidated?.invoke(name) }
                 }
             }
-            for(id in BillingWorkspaces.pending(index,cursor.optString("after"))) {
+            val domainInvoiceIds=DomainFeedSync.pendingUpsertIds(domainChanges,"invoice").filter {index.has(it)}
+            for(id in (domainInvoiceIds+BillingWorkspaces.pending(index,cursor.optString("after"))).distinct().take(12)) {
                 if(!current())return
                 refreshOne(BillingWorkspaces.PREFIX+id)
                 cursor.put("after",id)
@@ -661,7 +665,8 @@ internal object ModuleRuntime {
             val savedCursor=LocalWork.read(c,cursorKey)
             val cursor=savedCursor.optString("after")
             val members=ProjectWorkspaces.pending(projects,"",250).toSet()
-            val priorityIds=OperationRefresh.projects(operationChanges).filter {it in members}
+            val domainProjectIds=DomainFeedSync.pendingUpsertIds(domainChanges,"project")
+            val priorityIds=(OperationRefresh.projects(operationChanges)+domainProjectIds).filter {it in members}
             for(id in (priorityIds+ProjectWorkspaces.pending(projects,cursor)).distinct().take(12)) {
                 if(!current())return
                 refreshOne(ProjectWorkspaces.PREFIX+id)
@@ -846,7 +851,8 @@ internal object ModuleRuntime {
                 val name=LeadWorkspaces.PREFIX+id
                 OperationRefresh.acknowledge(c,owner,base,name,OperationRefresh.token(operationChanges,name))
             }
-            val priorityIds=changed.filter {it in members}
+            val domainLeadIds=DomainFeedSync.pendingUpsertIds(domainChanges,"lead")
+            val priorityIds=(changed+domainLeadIds).filter {it in members}
             for(id in (priorityIds+LeadWorkspaces.pending(leads,savedCursor.optString("after"))).distinct().take(12)) {
                 if(!current())return
                 refreshOne(LeadWorkspaces.PREFIX+id)
@@ -864,7 +870,8 @@ internal object ModuleRuntime {
                 val name=QuotationWorkspaces.PREFIX+id
                 QuotationRefresh.acknowledge(c,owner,base,name,QuotationRefresh.token(changes,name))
             }
-            val priorityIds=changed.filter {it in candidates && QuotationWorkspaces.PREFIX+it !in attempted}
+            val domainQuoteIds=DomainFeedSync.pendingUpsertIds(domainChanges,"quotation")
+            val priorityIds=(changed+domainQuoteIds).filter {it in candidates && QuotationWorkspaces.PREFIX+it !in attempted}
             val background=QuotationWorkspaces.pending(rows,savedCursor.optString("after"))
             for(id in (priorityIds+background).distinct().take(12)) {
                 if(!current())return
