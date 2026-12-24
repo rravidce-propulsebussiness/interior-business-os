@@ -1,4 +1,5 @@
 import { notFound, redirect } from 'next/navigation';
+import { optionalRead } from './optional-read';
 import {
   pageServices,
   activeOrganization,
@@ -51,15 +52,8 @@ function emailDisplayName(email: string): string {
   return identifier.map((word) => titleCase(word)).join(' ') || 'there';
 }
 
-async function optional<T>(value: PromiseLike<T>): Promise<T | null> {
-  try {
-    return await value;
-  } catch {
-    // A disabled or temporarily unavailable feature should not crash the
-    // entire company dashboard. No data is represented as unavailable.
-    return null;
-  }
-}
+// Optional data must not indefinitely block an authenticated workspace.
+const optional = optionalRead;
 
 export default async function Dashboard({
   searchParams,
