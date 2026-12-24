@@ -17,7 +17,7 @@ internal object ProviderSignInPolicy {
      * Android Credential Manager. Never change the original or stable app.
      */
     fun usesBrowserGoogleForIsolatedQa(packageName: String, provider: String): Boolean =
-        packageName == "com.propulse.businessos.stable.test" && provider == "google"
+        packageName in setOf("com.propulse.businessos.stable.test", "com.propulse.businessos.stable.qa") && provider == "google"
 
     /** Handle trusted login taps even when WebView omits gesture metadata. */
     fun shouldLaunchFromWebView(
