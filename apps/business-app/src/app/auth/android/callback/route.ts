@@ -4,6 +4,7 @@
 export const dynamic = 'force-dynamic';
 
 const callbackPath = '/auth/android/callback';
+const callbackHost = 'sghomesinterior.in';
 const testPackage = 'com.propulse.businessos.stable.test';
 const codePattern = /^[A-Za-z0-9._~-]{1,1024}$/;
 
@@ -12,6 +13,8 @@ export function GET(request: Request) {
   const params = [...url.searchParams.entries()];
   const code =
     url.protocol === 'https:' &&
+    url.hostname === callbackHost &&
+    (url.port === '' || url.port === '443') &&
     url.pathname === callbackPath &&
     params.length === 1 &&
     params[0][0] === 'code' &&
@@ -23,7 +26,7 @@ export function GET(request: Request) {
   // intent resolves to the existing HTTPS callback and does not carry tokens,
   // a session, a custom scheme, or any browser-controlled target package.
   const intent = code
-    ? `intent://${url.host}${callbackPath}?code=${encodeURIComponent(code)}#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=${testPackage};end`
+    ? `intent://${callbackHost}${callbackPath}?code=${encodeURIComponent(code)}#Intent;scheme=https;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;package=${testPackage};end`
     : null;
   const html = intent
     ? `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Return to Business OS</title><main><h1>Finish signing in</h1><p>Google has returned to the browser. To finish signing in to the isolated Business OS 2.0 test app, tap below.</p><p><a href="${intent}">Open Business OS 2.0 Test</a></p><p>If you have not installed the test app, return to your previous login screen. Do not share this page's address.</p></main></html>`
