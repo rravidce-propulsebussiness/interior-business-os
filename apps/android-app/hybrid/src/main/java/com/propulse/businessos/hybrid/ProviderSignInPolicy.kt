@@ -10,6 +10,17 @@ internal object ProviderSignInPolicy {
         object AppLinksRequired : Route()
     }
 
+    /**
+     * WebView may report hasGesture=false even for a real tap. Permit the
+     * exact same-origin OAuth link from a trusted login screen, without
+     * starting authentication from HTTP redirects or untrusted pages.
+     */
+    fun shouldLaunchFromWebView(
+        hasGesture: Boolean,
+        fromTrustedLoginScreen: Boolean,
+        isRedirect: Boolean,
+    ): Boolean = !isRedirect && (hasGesture || fromTrustedLoginScreen)
+
     fun choose(
         preferredBrowser: String?,
         installedProviders: List<String>,
