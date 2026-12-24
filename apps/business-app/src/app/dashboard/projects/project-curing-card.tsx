@@ -64,8 +64,11 @@ function RoundForm({
         resetSubmission();
         if (!draft.bundled) return;
         const form = new FormData(event.currentTarget);
-        const input = event.target as HTMLInputElement;
-        const file = input.name === 'file' ? input.files?.[0] : undefined;
+        const input: EventTarget = event.target;
+        const file =
+          input instanceof HTMLInputElement && input.name === 'file'
+            ? input.files?.[0]
+            : undefined;
         draft.save({ remarks: String(form.get('remarks') ?? '') }, file);
       }}
       onSubmit={(event) => {
