@@ -184,6 +184,13 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         require(current()) {"Field work uses its retained form and original receipt controls. Earlier commands remain saved."}
         return request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner,upload=file,currentGuard=::current)
     }
+    fun lookupSiteCommand(owner:String,row:JSONObject,eligible:()->Boolean):JSONObject {
+        val endpoint="$origin/api/mobile/editor"
+        val source=WorkspaceDownload.capture(app,endpoint)
+        fun current()=source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
+        require(current())
+        return request(endpoint,SiteReceiptRecovery.lookup(owner,row),15000,owner,currentGuard=::current)
+    }
     fun submitSiteCommand(owner:String,row:JSONObject,file:SiteUpload?,eligible:()->Boolean):JSONObject {
         val endpoint="$origin/api/mobile/editor"
         val source=WorkspaceDownload.capture(app,endpoint)

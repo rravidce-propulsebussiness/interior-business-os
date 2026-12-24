@@ -7,9 +7,9 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    # The full database, browser and recovery gates exceeded the previous
-    # 30-minute budget. Keep them in this required job with bounded headroom.
-    timeout-minutes: 45
+    # Run 51580854207 reached recovery after 43 minutes. Keep all database,
+    # browser and recovery assertions in this required job.
+    timeout-minutes: 65
     services:
       postgres:
         image: postgres:17

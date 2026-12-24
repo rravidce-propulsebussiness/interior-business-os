@@ -80,4 +80,31 @@ class ProjectCuringCommandsTest {
         val retained=ProjectCuringCommands.guard(prior,JSONArray(),bundled=true)
         assertTrue(submission in retained)
     }
+
+    @Test fun interruptedSiteLookupCannotConsumeAPhotoOrChangedDraft() {
+        val original=JSONObject().put("kind","site").put("key",submission)
+            .put("state","sending").put("input",roundInput()).put("claim","lost")
+        val saved=JSONObject(original.toString())
+        val rows=JSONArray().put(saved)
+        assertEquals(1,DocumentSync.receiptCandidates(rows).size)
+        assertEquals("project-curing-receipt", SiteReceiptRecovery.lookup(owner,original).getString("kind"))
+        val proof=JSONObject().put("ok",true).put("submissionId",submission).put("operation","curing")
+            .put("projectId",project).put("id",entryId).put("message","Confirmed")
+        saved.put("file",JSONObject())
+        assertTrue(DocumentSync.receiptCandidates(rows).isEmpty())
+        assertFalse(SiteReceiptRecovery.apply(rows,original,proof))
+        saved.remove("file")
+        saved.put("claim","newer")
+        assertFalse(SiteReceiptRecovery.apply(rows,original,proof))
+        saved.put("claim","lost")
+        assertFalse(SiteReceiptRecovery.apply(rows,original,proof.put("projectId",stage)))
+        assertEquals("sending",saved.getString("state"))
+        assertTrue(SiteReceiptRecovery.apply(rows,original,proof.put("projectId",project)))
+        assertFalse(saved.has("claim"))
+        assertFalse(SiteReceiptRecovery.apply(rows,original,proof))
+        original.put("input",planInput())
+        assertTrue(SiteReceiptRecovery.ready(original))
+        for(state in listOf("draft","pending","done"))
+            assertFalse(SiteReceiptRecovery.ready(original.put("state",state)))
+    }
 }

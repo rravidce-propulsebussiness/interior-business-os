@@ -164,7 +164,7 @@ internal object DocumentSync {
 
     fun receiptCandidates(rows:JSONArray,after:String="",limit:Int=4):List<JSONObject> {
         require(limit in 1..4)
-        val eligible=(0 until rows.length()).map {rows.getJSONObject(it)}.filter {OperationSnagDrafts.receiptReady(it) || OperationStockDrafts.receiptReady(it) || OperationInspectionDrafts.receiptReady(it) || OperationStructureDrafts.receiptReady(it) || OperationPlanDrafts.receiptReady(it) || OperationHandoverDrafts.receiptReady(it) || OperationWorkOrderDrafts.receiptReady(it) || OperationRequestDrafts.receiptReady(it) || CompanySettingsDrafts.receiptReady(it) || ProjectScheduleDrafts.receiptReady(it) || ProjectGateDrafts.receiptReady(it) || ProjectStageLifecycleDrafts.receiptReady(it) || ProjectProcurementDrafts.receiptReady(it) || ProjectMaterialTransitionDrafts.receiptReady(it) || ProjectMarketplaceRequestDrafts.receiptReady(it) || ProjectStageQcDrafts.receiptReady(it) || ProjectStageFieldDrafts.receiptReady(it) || ProjectDailyReportDrafts.receiptReady(it)}.sortedBy {it.getString("key")}
+        val eligible=(0 until rows.length()).map {rows.getJSONObject(it)}.filter { SiteReceiptRecovery.ready(it) || OperationSnagDrafts.receiptReady(it) || OperationStockDrafts.receiptReady(it) || OperationInspectionDrafts.receiptReady(it) || OperationStructureDrafts.receiptReady(it) || OperationPlanDrafts.receiptReady(it) || OperationHandoverDrafts.receiptReady(it) || OperationWorkOrderDrafts.receiptReady(it) || OperationRequestDrafts.receiptReady(it) || CompanySettingsDrafts.receiptReady(it) || ProjectScheduleDrafts.receiptReady(it) || ProjectGateDrafts.receiptReady(it) || ProjectStageLifecycleDrafts.receiptReady(it) || ProjectProcurementDrafts.receiptReady(it) || ProjectMaterialTransitionDrafts.receiptReady(it) || ProjectMarketplaceRequestDrafts.receiptReady(it) || ProjectStageQcDrafts.receiptReady(it) || ProjectStageFieldDrafts.receiptReady(it) || ProjectDailyReportDrafts.receiptReady(it)}.sortedBy {it.getString("key")}
         if(eligible.isEmpty())return emptyList()
         val start=(eligible.indexOfFirst {it.getString("key")==after}+1)%eligible.size
         return (0 until minOf(limit,eligible.size)).map {eligible[(start+it)%eligible.size]}
@@ -479,6 +479,27 @@ internal object DocumentSync {
                 else dueReceipts(key,LocalWork.read(c,key).optJSONArray("rows")?:JSONArray())
             }.get()
             for(candidate in receipts) {
+                if(SiteReceiptRecovery.ready(candidate)){
+                    fun permitted()=active() && !visible && current() && PhoneSync.enabled(c,owner) && SavedWebsite.connected(c)
+                    if(!permitted())return false
+                    val proof=runCatching {
+                        api.lookupSiteCommand(owner,candidate) {
+                            permitted() && LocalWork.io.submit<Boolean> {
+                                val rows=LocalWork.read(c,key).optJSONArray("rows")?:JSONArray()
+                                val saved=SiteReceiptRecovery.match(rows,candidate)
+                                saved!=null && current() && eligible(c,owner,menu,saved)
+                            }.get()
+                        }
+                    }.getOrNull()?:continue
+                    if(!permitted())return false
+                    if(mutate { rows ->
+                        permitted() && eligible(c,owner,menu,candidate) && SiteReceiptRecovery.apply(rows,candidate,proof)
+                    }){
+                        changed=true
+                        ModuleRuntime.projectScheduleChanged(c,owner,menu,candidate.getJSONObject("input").getString("projectId"))
+                    }
+                    continue
+                }
                 val operation=candidate.getString("key");val gate=ProjectGateCommands.marked(candidate);val lifecycle=ProjectStageLifecycleCommands.marked(candidate)
                 val snag=OperationSnagCommands.marked(candidate);val stock=OperationStockCommands.marked(candidate);val inspection=OperationInspectionCommands.marked(candidate);val structure=OperationStructureCommands.marked(candidate);val plan=OperationPlanCommands.marked(candidate);val handover=OperationHandoverCommands.marked(candidate);val workOrder=OperationWorkOrderCommands.marked(candidate);val request=OperationRequestCommands.marked(candidate);val settings=CompanySettingsCommands.marked(candidate);val procurement=ProjectProcurementCommands.marked(candidate);val material=ProjectMaterialTransitionCommands.marked(candidate);val marketplace=ProjectMarketplaceRequestCommands.marked(candidate);val qc=ProjectStageQcCommands.marked(candidate);val daily=ProjectDailyReportCommands.marked(candidate);val field=ProjectStageFieldCommands.marked(candidate)
                 if(!active() || visible || !current() || !PhoneSync.enabled(c,owner) || !SavedWebsite.connected(c))return false

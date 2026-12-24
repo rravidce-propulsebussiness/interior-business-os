@@ -79,4 +79,21 @@ class ProjectMaterialRequestCommandsTest {
             ProjectMaterialRequestCommands.guard(JSONArray().put(marked),JSONArray().put(JSONObject(marked.toString()).put("state","done")),bundled=true)
         }
     }
+
+    @Test fun reviewedMaterialNeedsExactLineReceiptsAfterRestart() {
+        val original=JSONObject().put("key",submission).put("state","review").put("kind","site")
+            .put("input",requestInput()).put("error","Lost reply")
+        val saved=JSONObject(original.toString())
+        val rows=JSONArray().put(saved)
+        val lookup=SiteReceiptRecovery.lookup(owner,original)
+        assertEquals("project-material-request-receipt",lookup.getString("kind"))
+        val index=requestInput().getJSONObject("target").getInt("index")
+        val proof=JSONObject().put("ok",true).put("submissionId",submission).put("operation","materials")
+            .put("projectId",project).put("stageId",stage).put("index",index).put("message","Confirmed")
+        assertFalse(SiteReceiptRecovery.apply(rows,original,proof))
+        assertEquals("review",saved.getString("state"))
+        assertTrue(SiteReceiptRecovery.apply(rows,original,proof.put("materialIds",JSONArray().put(matId))))
+        assertEquals("done",saved.getString("state"))
+        assertFalse(saved.has("error"))
+    }
 }

@@ -2,6 +2,16 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Interrupted site saves — 24 December 2026
+
+The background receipt scan now includes interrupted curing plans, rounds
+without attachments and work-item material requests in sending or review.
+It uses the saved submission ID for a read-only check. Only a matching
+receipt for an unchanged, accessible row can resolve it. This path never
+submits a command. A round receipt alone cannot verify photo delivery, so
+attached photos stay out of this scan. Test process death and account
+changes on a phone before release.
+
 ## Curing and work-item material preparation — 24 December 2026
 
 Bundled curing plans, round remarks and work-item material lines use the
