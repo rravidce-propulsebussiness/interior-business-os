@@ -287,8 +287,12 @@ seven corrected-source workflows passed. The
 [Foundation workflow](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51517284791)
 reached 7,417 passing tests and one failure in the older handover concurrency
 harness: its direct-task readiness case timed out waiting on the organization
-row before its expected conflict. The exact holder/waiter lock sequence is under
-investigation in the next continuation. This failed cumulative gate and the
+row before its expected conflict. The next Snag continuation reproduced that
+foreign-key lock wait and established correct production behavior: a committed
+task change rejects stale approval with `40001`, while rollback permits the exact
+approval. Its harness-only correction observes the wait, releases the holder,
+and checks the exact outcome; the separate immediate row-lock guards remain.
+No stock implementation or canonical SQL change is required. This failed cumulative gate and the
 unsigned artifacts do not establish production-signer or physical-device
 evidence.
 

@@ -11,10 +11,14 @@ legacy originals and reciprocal plan/handover interlocks are implemented.
 
 Verification for this continuation is tracked separately from its stock parent
 in [snag behavior, verification and limits](ANDROID-LOCAL-FIRST-SNAGS.md).
-Focused application checks and integrated local Kotlin compilation have passed;
-the cumulative application, actual database/native interoperability, mounted
-runtime and exact published-source gates remain in progress. This is not a
-physical-device or production-signer approval.
+The cumulative local application run passed 7,786 tests with 38 configured
+integration skips. TypeScript, lint, all three production builds and complete
+packaged studio/workspace runs passed. The Snag database suite passed 19 behavior
+groups, 20 real competing-session cases and exact Kotlin/web matching for all
+46 SQL receipts. The focused packaged scenario passed online and offline with
+132 bridge requests in each mode. Published-source SDK/SQLite and cumulative
+workflow gates remain required. This is not a physical-device or
+production-signer approval.
 
 ## Retained stock movements
 

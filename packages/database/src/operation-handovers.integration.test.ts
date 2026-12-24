@@ -42,7 +42,7 @@ it.skipIf(!process.env.TEST_DATABASE_URL)(
       'physical plan state races serialize approval and cannot acknowledge a plan that did not advance',
       'creation catalog races invalidate stale choices while existing handovers retain their own frozen checklist source',
       'inverse project plan and handover maintenance locks hold safely without lock inversion or partial effects',
-      'direct task readiness writers cannot invert locks and an unchanged rolled back source can be delivered afterward',
+      'direct task readiness updates serialize approval with no early receipt and exact commit or rollback outcomes',
       'foreign scopes anonymous access direct proof edits and incomplete reservations cannot forge original handover receipts',
       'over-capacity templates and frozen checklists close the entire source instead of returning truncated editable handovers',
     ])

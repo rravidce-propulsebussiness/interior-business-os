@@ -243,9 +243,28 @@ fixture's read path and its evidence notes. Six of its seven workflows passed,
 including the full Android APK and emulator workflows. Foundation reached
 7,417 passing tests and one failure: an older Handover competing-session case
 waited on the organization row and timed out instead of reaching its expected
-conflict. That cross-family lock sequence is being investigated before publishing
-this continuation. The failed parent gate is not a passing release result, and
-its hosted CI does not validate this later Snag source.
+conflict. Real PostgreSQL diagnostics established that task automation inserts
+and repeated source-row changes can retain an organization foreign-key
+`KEY SHARE` lock. The canonical approval correctly waits at its organization
+barrier. Committing the task change then rejects the stale approval with exactly
+`40001`; rolling it back lets the original approval succeed. A holder that
+upgrades its own organization lock also completes without a cycle.
+
+The harness now observes that exact wait and releases the deliberate holder
+before checking the outcome. It requires no early receipt, unchanged committed
+business data while held, and the exact approved receipt and duplicate replay
+after rollback. The separate immediate project/plan/handover `NOWAIT` cases stay
+intact. This correction changes only test coordination and its expected test
+label; no SQL lock, writer, receipt policy, error code or timeout is changed.
+The full corrected Handover harness passed against the unchanged final Snag
+migrations: 28 behavior groups plus its summary, 41 real competing-session cases,
+38 observed lock waits and no deadlocks. Its 16,984-byte log has SHA-256
+`fafe3bf0f21dae908bafdf24ed0eceef9b31e0135e0836dfc19b11d038b6b45c`.
+The corrected harness has SHA-256
+`c22ee0137df613071cb5bdb3b70ef7d21beefa27d413ed7b6093e73339ac4a80`.
+The failed parent gate is not a passing release result, and its hosted CI does
+not validate this later Snag source. This source still requires its own hosted
+cumulative gates.
 
 This validation exposed an older cross-family text-unit discrepancy. Its
 correction is being developed in a separate continuation, with raw UTF-16

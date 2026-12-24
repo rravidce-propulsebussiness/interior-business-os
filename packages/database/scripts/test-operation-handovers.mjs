@@ -1323,7 +1323,8 @@ try {
     'inverse project plan and handover maintenance locks hold safely without lock inversion or partial effects',
   );
   for (const ending of ['commit', 'rollback']) {
-    const c = make('handover_approve');
+    const c = make('handover_approve'),
+      before = snapshot();
     const holder = session(
       `reset role;update public.project_tasks set status='in_progress',completion_percentage=50 where id=${literal(taskId)}`,
       'direct task readiness ' + ending,
@@ -1333,16 +1334,38 @@ try {
     await holder.ready();
     const waiter = session(
       mutation(c),
-      'guarded approval during inverse task change',
+      'approval during direct task readiness change',
     );
-    outcome(await waiter.done, '40001');
+    // Task outbox inserts and repeated source-row changes can retain an
+    // organization FK KEY SHARE lock. Approval correctly waits at its first
+    // organization lock, before reaching the later project NOWAIT guard.
+    // Release the real blocker before inspecting the fresh canonical outcome.
+    await waiting(waiter, holder);
+    assert.equal(json(mutation(c, true)), null);
+    assert.deepEqual(snapshot(), before);
     holder.finish(ending);
     outcome(await holder.done);
+    const delivered = await waiter.done;
+    outcome(delivered, ending === 'commit' ? '40001' : undefined);
     competingCases++;
-    assert.equal(json(mutation(c, true)), null);
-    if (ending === 'rollback')
-      assert.equal(json(mutation(c)).result.status, 'approved');
-    else {
+    if (ending === 'rollback') {
+      const receipt = resultOf(delivered),
+        after = snapshot();
+      assert.deepEqual(receipt.target, c.target);
+      assert.deepEqual(receipt.values, c.values);
+      assert.equal(receipt.operation, c.operation);
+      assert.equal(receipt.submission_id, c.key);
+      assert.equal(receipt.result.id, c.target.handoverId);
+      assert.equal(receipt.result.version, c.target.version + 1);
+      assert.equal(receipt.result.planId, c.target.planId);
+      assert.equal(receipt.result.planVersion, c.target.planVersion + 1);
+      assert.equal(receipt.result.status, 'approved');
+      assert.equal(receipt.result.planStatus, 'handed_over');
+      assert.deepEqual(json(mutation(c, true)), receipt);
+      assert.deepEqual(json(mutation(c)), receipt);
+      assert.deepEqual(snapshot(), after);
+    } else {
+      assert.equal(json(mutation(c, true)), null);
       rejects(mutation(c));
       run(
         `update public.project_tasks set status='done',completion_percentage=100 where id=${literal(taskId)}`,
@@ -1350,7 +1373,7 @@ try {
     }
   }
   passed(
-    'direct task readiness writers cannot invert locks and an unchanged rolled back source can be delivered afterward',
+    'direct task readiness updates serialize approval with no early receipt and exact commit or rollback outcomes',
   );
   const deniedBefore = snapshot();
   rejects('select * from private.operation_handover_receipts', '42501');

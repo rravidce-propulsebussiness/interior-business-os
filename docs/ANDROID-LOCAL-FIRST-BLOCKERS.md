@@ -31,9 +31,13 @@ audit. The browser configuration skipped 93 scenarios. Stock correction
 `3eefc242` passed six workflows, including full Android native tests, lint,
 unsigned packaging and emulator checks. Its Foundation run reached 7,417 passing
 tests and one failure in the older handover direct-task readiness race: a company
-row wait timed out before the harness's expected conflict. That lock sequence
-must be resolved and reverified; the failed cumulative run is not release
-approval.
+row wait timed out before the harness's expected conflict. Real lock diagnostics
+proved that committing the competing task change rejects stale approval, while
+rolling it back permits the exact original approval. The next Snag continuation
+corrects only the harness's premature wait: it observes the blocker, releases it,
+and verifies the precise outcome. SQL locking and the independent immediate
+conflict checks remain unchanged. The corrected source must pass its own
+cumulative gates; the failed parent run is not release approval.
 Physical-device and existing production-signer gates remain open for every
 development checkpoint.
 
