@@ -50,7 +50,7 @@ internal object EditorStore {
             if(request.has("projectGateCommand"))require(PhoneSync.enabled(c,scope)) {"Turn on Sync to submit or check the original gate entry. Its text remains on this phone."}
             val policy=access()
             result.put("operationAdminDrafts",if(ModuleRuntime.enabled(c))1 else 0)
-            result.put("generation",generation).put("protectedOriginals",if(ModuleRuntime.enabled(c))1 else 0)
+            result.put("generation",generation).put("attachmentIntegrity",true).put("protectedOriginals",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("protectedOriginalsAvailable",ModuleRuntime.enabled(c) && ProtectedOriginals.available(c,scope,menu))
                 .put("localCutlistDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("projectStageLifecycleDrafts",if(ModuleRuntime.enabled(c))1 else 0)
@@ -399,7 +399,7 @@ internal object EditorStore {
                     ContactDrafts.creation(key,stored,newQuotes.single(),request.getString("contactToken"))
                 } else null
                 val historicalContact=stored.optBoolean("contactRecovered")
-                EditorFiles.validate(c,key,rows)
+                EditorFiles.validate(c,key,rows,prior) { rowAllowed(it,policy) }
                 QuotationEdits.validateChanges(c,scope,menu,prior,rows)
                 fun mergeRows()=CutlistLocalDrafts.merge(prior,rows,access()::allows,ModuleRuntime.enabled(c)) {source,receipt->
                     CutlistLocalDrafts.currentProject(c,scope,menu,receipt.getString("remote"),receipt.getJSONObject("input").getLong("version"),

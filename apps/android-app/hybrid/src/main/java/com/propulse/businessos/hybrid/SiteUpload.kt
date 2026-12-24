@@ -34,6 +34,7 @@ internal class SiteUpload(private val file:JSONObject, private val part:(Int)->B
 
     fun write(data:JSONObject,stream:OutputStream,current:()->Boolean) {
         check(current())
+        val digest=if(file.has("sha256"))java.security.MessageDigest.getInstance("SHA-256") else null
         stream.write(start(data))
         var remaining=size
         var i=0
@@ -42,6 +43,9 @@ internal class SiteUpload(private val file:JSONObject, private val part:(Int)->B
             val bytes=part(i++)
             require(bytes.size==minOf(EditorFiles.CHUNK,remaining))
             check(current())
+            digest?.update(bytes)
+            if(remaining==bytes.size && digest!=null)
+                require(digest.digest().joinToString(""){"%02x".format(it)}==file.getString("sha256"))
             stream.write(bytes)
             remaining-=bytes.size
         }

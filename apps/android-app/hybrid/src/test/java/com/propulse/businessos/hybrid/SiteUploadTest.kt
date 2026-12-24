@@ -105,4 +105,20 @@ class SiteUploadTest {
         assertThrows(Exception::class.java) {upload.write(JSONObject(data.toString()).put("kind","project-stage-qc-receipt"),ByteArrayOutputStream()){true}}
         assertEquals(1,reads)
     }
+
+    @Test fun damagedEvidenceCannotFinishTheMultipartRequest(){
+        val bytes=byteArrayOf(1,2,3)
+        val hash=LocalWork.digest(bytes)
+        val meta=JSONObject().put("size",3).put("name","site.jpg").put("sha256",hash)
+        val data=JSONObject().put("kind","site")
+        val upload=SiteUpload(meta){bytes}
+        EditorFiles.verify(3,hash){bytes}
+        upload.write(data,ByteArrayOutputStream()){true}
+        bytes[1]=9
+        assertThrows(IllegalArgumentException::class.java){EditorFiles.verify(3,hash){bytes}}
+        assertThrows(IllegalArgumentException::class.java){EditorFiles.verify(3,hash){ByteArray(2)}}
+        val output=ByteArrayOutputStream()
+        assertThrows(IllegalArgumentException::class.java){upload.write(data,output){true}}
+        assertTrue(output.size()<upload.length(data))
+    }
 }

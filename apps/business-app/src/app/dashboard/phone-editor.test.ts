@@ -38,7 +38,7 @@ import {
 import type { ProjectScheduleTarget } from './projects/project-schedule-types';
 
 afterEach(() => vi.unstubAllGlobals());
-function device(lostPartReplies = 0) {
+function device(lostPartReplies = 0, attachmentIntegrity = false) {
   let rows: PhoneRow[] = [];
   const blocks = new Map<string, string>();
   let version = 0;
@@ -90,6 +90,7 @@ function device(lostPartReplies = 0) {
             ok: true,
             id: input.id,
             generation,
+            attachmentIntegrity,
             syncConnected: nativeConnected,
             reviewedProcurement: procurementCapability,
             rows,
@@ -142,6 +143,13 @@ function device(lostPartReplies = 0) {
         reply({
           data: blocks.get(key),
           written: !!input.data,
+          ...(attachmentIntegrity && input.data
+            ? {
+                stagedBytes: Array.from(blocks.entries())
+                  .filter(([id]) => id.startsWith(input.part + ':'))
+                  .reduce((sum, [, value]) => sum + atob(value).length, 0),
+              }
+            : {}),
         });
         return;
       }
@@ -272,6 +280,7 @@ function device(lostPartReplies = 0) {
   });
   vi.stubGlobal('fetch', post);
   return {
+    blocks,
     post,
     requests,
     recovery,
@@ -1432,6 +1441,54 @@ describe('encrypted Android editor queue', () => {
     await syncEditors();
     expect(d.post).toHaveBeenCalledTimes(1);
     expect((await phoneRows())[0]?.state).toBe('review');
+  });
+
+  it('shares identical evidence only within the same project and rejects damaged bytes', async () => {
+    const d = device(0, true);
+    const add = (projectId: string, caption: string, body: string) =>
+      saveWork(
+        {
+          key: crypto.randomUUID(),
+          kind: 'site',
+          state: 'pending',
+          label: 'Photo',
+          input: { projectId, operation: 'upload', caption },
+        },
+        new File([body], 'photo.jpg'),
+      );
+    await add('a', 'one', 'abc');
+    await add('a', 'two', 'abc');
+    await add('b', 'one', 'abc');
+    await add('a', 'one', 'xyz');
+    await expect(add('a', 'one', 'abc')).rejects.toThrow('Already saved');
+    const rows = await phoneRows();
+    expect(rows).toHaveLength(4);
+    expect(d.blocks.size).toBe(3);
+    expect(rows[0]!.file!.key).toBe(rows[1]!.file!.key);
+    expect(rows[0]!.file!.key).not.toBe(rows[2]!.file!.key);
+    expect((await readAttachment(rows[3]!)).size).toBe(3);
+    d.blocks.set(rows[0]!.file!.key + ':0', btoa('bad'));
+    await expect(readAttachment(rows[0]!)).rejects.toThrow(
+      'verification failed',
+    );
+    expect(d.post).not.toHaveBeenCalled();
+  });
+
+  it('resumes a reselected supplier bill after an interrupted staging operation', async () => {
+    const d = device(0, true);
+    const file = new File([new Uint8Array(400000)], 'bill.pdf');
+    await storeBill('bill', 'purchase_bill', {}, {}, file);
+    const row = (await phoneRows())[0]!;
+    const key = row.file!.key;
+    d.seed([]);
+    d.blocks.delete(key + ':2');
+    d.requests.length = 0;
+    await storeBill('bill', 'purchase_bill', {}, {}, file);
+    expect(d.requests.filter((r) => r.part).map((r) => r.index)).toEqual([
+      0, 2,
+    ]);
+    expect((await phoneRows())[0]!.file!.key).toBe(key);
+    expect((await readAttachment(row)).size).toBe(file.size);
   });
 
   it('replays only the identical attachment part after a lost local reply', async () => {

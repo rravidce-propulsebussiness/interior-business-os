@@ -2,6 +2,12 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Encrypted attachment recovery — 24 December 2026
+
+On a compatible bridge, reselecting the same site, bill or chat file reuses a scoped storage address derived from the storage generation, business context and SHA-256. Operation IDs remain separate. A matching first chunk allows the bridge to report a saved offset. Android verifies the complete encrypted staging contents before accepting a new reference. Visible rows can share identical bytes within that scope. Collection retains them while another row still refers to them. Same-name, same-size files with different contents remain distinct. Earlier bridges and existing attachments without a digest retain their previous format.
+
+Local editor tests passed 133 cases, including interrupted staging, damaged bytes, distinct projects and duplicate saves. This recovers local staging after reselecting the source file. It does not resume a partial server upload or confirm provider delivery. Device process termination, storage pressure, signed migration and release checks remain required.
+
 ## CI repairs, curing/material receipts and production status — 24 December 2026
 
 Commit `4af0dc2` fixed the three CI failures on `93776960`:

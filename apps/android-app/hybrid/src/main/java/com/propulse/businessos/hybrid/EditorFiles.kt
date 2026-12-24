@@ -47,7 +47,7 @@ internal object EditorFiles {
             require(data.size==minOf(CHUNK,size-i*CHUNK))
             require(LocalWork.bytes(c,name)?.contentEquals(data)==true)
             require(authorized())
-            result.put("written",true)
+            result.put("written",true).put("stagedBytes",size)
             return
         }
         require(size==i*CHUNK && size+data.size<=MAX)
@@ -62,7 +62,31 @@ internal object EditorFiles {
         LocalWork.save(c,"$key:uploads",index)
         result.put("written",true)
     }
-    fun validate(c:Context,key:String,rows:JSONArray){
+    fun verify(size:Int,expected:String,read:(Int)->ByteArray) {
+        require(size in 1..MAX && expected.matches(Regex("[0-9a-f]{64}")))
+        val digest=java.security.MessageDigest.getInstance("SHA-256")
+        for(i in 0 until parts(size)){
+            val bytes=read(i)
+            require(bytes.size==minOf(CHUNK,size-i*CHUNK))
+            digest.update(bytes)
+        }
+        require(digest.digest().joinToString(""){"%02x".format(it)}==expected) {
+            "Attachment verification failed. The saved bytes were retained."
+        }
+    }
+
+    fun validate(c:Context,key:String,rows:JSONArray,prior:JSONArray=JSONArray(),allowed:(JSONObject)->Boolean={false}){
+        val existing=ids(prior)
+        val visible=mutableSetOf<String>()
+        val known=mutableMapOf<String,String>()
+        for(i in 0 until prior.length()){
+            val row=prior.getJSONObject(i)
+            val file=row.optJSONObject("file")?:continue
+            if(allowed(row)){
+                visible.add(file.optString("key",row.getString("key")))
+                known[row.getString("key")]=file.toString()
+            }
+        }
         val index=LocalWork.read(c,"$key:uploads")
         for(i in 0 until rows.length()){
             val row=rows.getJSONObject(i)
@@ -70,7 +94,12 @@ internal object EditorFiles {
             val id=file.optString("key",row.getString("key"))
             val size=file.getInt("size")
             require(uuid.matches(id) && size in 1..MAX && index.getJSONObject(id).getInt("size")==size)
-            require((0 until parts(size)).all{LocalWork.exists(c,"$key:file:$id:$it")})
+            require(id !in existing || id in visible)
+            if(file.has("sha256") && known[row.getString("key")]!=file.toString()){
+                verify(size,file.getString("sha256")) { part ->
+                    requireNotNull(LocalWork.bytes(c,"$key:file:$id:$part"))
+                }
+            } else require((0 until parts(size)).all{LocalWork.exists(c,"$key:file:$id:$it")})
         }
     }
     fun collect(c:Context,key:String,old:JSONArray?,rows:JSONArray){

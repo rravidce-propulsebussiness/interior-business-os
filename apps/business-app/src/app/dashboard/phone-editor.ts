@@ -175,7 +175,13 @@ export type PhoneRow = {
     | 'project'
     | 'record'
     | 'workflow';
-  file?: { key?: string; name: string; type: string; size: number };
+  file?: {
+    key?: string;
+    name: string;
+    type: string;
+    size: number;
+    sha256?: string;
+  };
   created?: number;
   label: string;
   input: Input;
@@ -334,6 +340,7 @@ type QuotationCommandReply = {
   revisionId?: string;
 };
 type Store = {
+  attachmentIntegrity?: boolean;
   syncConnected?: boolean;
   reviewedProcurement?: number;
   rows: PhoneRow[];
@@ -624,7 +631,9 @@ type Exchange = (
     | { projectDailyReportDraft: Input }
     | { projectDailyReportCancellation: Input }
     | { localCutlistDraft: Input; version: number },
-) => Promise<Store & { data?: string; written?: boolean }>;
+) => Promise<
+  Store & { data?: string; written?: boolean; stagedBytes?: number }
+>;
 function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
   const account = owner();
   const run = transaction.then(async () => {
@@ -3499,9 +3508,21 @@ export async function recoverContact(
   }
 }
 const chunk = 192 * 1024;
+async function attachmentHash(bytes: ArrayBuffer) {
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
 export function access(
   update?: (rows: PhoneRow[], store: Store) => void,
-  file?: { key: string; blob: File },
+  file?: {
+    key: string;
+    blob: File;
+    descriptor?: NonNullable<PhoneRow['file']>;
+    scope?: unknown[];
+  },
   contact?: { token: () => string; written: (token: string) => void },
 ): Promise<PhoneRow[]> {
   return transact(async (send) => {
@@ -3552,6 +3573,34 @@ export function access(
           .filter(isCompanySettings)
           .map((row) => [row.key, JSON.stringify(row)]),
       );
+      let shared = false;
+      if (file?.descriptor && store.attachmentIntegrity && store.generation) {
+        const { descriptor, blob } = file;
+        if (!blob.size || blob.size > 16 * 1024 * 1024)
+          throw Error('Invalid attachment size.');
+        descriptor.sha256 = await attachmentHash(await blob.arrayBuffer());
+        // A repeatable address allows re-selection after process death.
+        // Keep the operation ID independent of the attachment address.
+        const seed = JSON.stringify([
+          store.generation,
+          file.scope,
+          descriptor.sha256,
+        ]);
+        const hex = await attachmentHash(new TextEncoder().encode(seed).buffer);
+        descriptor.key = [
+          hex.slice(0, 8),
+          hex.slice(8, 12),
+          '4' + hex.slice(13, 16),
+          '8' + hex.slice(17, 20),
+          hex.slice(20, 32),
+        ].join('-');
+        shared = store.rows.some(
+          (r) =>
+            r.file?.key === descriptor.key &&
+            r.file?.sha256 === descriptor.sha256 &&
+            r.file?.size === blob.size,
+        );
+      }
       update(store.rows, store);
       if (
         store.rows.filter(isOperationRequest).length !== requests.size ||
@@ -3688,10 +3737,13 @@ export function access(
         throw Error(
           'Company settings and earlier saved settings are held in their dedicated review. Original values and images cannot use generic editing or cleanup.',
         );
-      if (file) {
-        const { key, blob } = file;
+      if (file && !shared) {
+        const { blob } = file;
+        const key = file.descriptor?.key ?? file.key;
         const storeOwner = owner();
-        for (let start = 0; start < blob.size; start += chunk) {
+        let offset = 0;
+        while (offset < blob.size) {
+          const start = offset;
           const bytes = new Uint8Array(
             await blob.slice(start, start + chunk).arrayBuffer(),
           );
@@ -3712,6 +3764,18 @@ export function access(
           });
           if (result.written !== true)
             throw Error('Update the Android app to save attachments.');
+          offset = start + bytes.length;
+          if (file.descriptor?.sha256 && result.stagedBytes !== undefined) {
+            const saved = result.stagedBytes;
+            if (
+              !Number.isSafeInteger(saved) ||
+              saved < offset ||
+              saved > blob.size ||
+              (saved !== blob.size && saved % chunk !== 0)
+            )
+              throw Error('Invalid attachment checkpoint.');
+            offset = saved;
+          }
         }
       }
       const result = await send({
@@ -3743,6 +3807,13 @@ export function readAttachment(row: PhoneRow) {
     }
     const file = new File(buffers, row.file.name, { type: row.file.type });
     if (file.size !== row.file.size) throw Error('Incomplete attachment');
+    if (
+      row.file.sha256 &&
+      (await attachmentHash(await file.arrayBuffer())) !== row.file.sha256
+    )
+      throw Error(
+        'Attachment verification failed. The saved copy was retained.',
+      );
     return file;
   });
 }
@@ -4613,21 +4684,15 @@ export async function storeBill(
 ) {
   const billVersion = crypto.randomUUID();
   const blobKey = crypto.randomUUID();
+  const descriptor = file
+    ? { key: blobKey, name: file.name, type: file.type, size: file.size }
+    : undefined;
   await access(
     (rows) => {
       const row: PhoneRow = {
         key,
         kind: 'bill',
-        ...(file
-          ? {
-              file: {
-                key: blobKey,
-                name: file.name,
-                type: file.type,
-                size: file.size,
-              },
-            }
-          : {}),
+        ...(descriptor ? { file: descriptor } : {}),
         state: 'draft',
         label:
           (kind === 'sales_invoice' ? 'Sales invoice' : 'Supplier bill') +
@@ -4655,7 +4720,9 @@ export async function storeBill(
         Object.assign(old, row);
       } else throw Error('Draft changed');
     },
-    file ? { key: blobKey, blob: file } : undefined,
+    file && descriptor
+      ? { key: blobKey, blob: file, descriptor, scope: ['bill', key] }
+      : undefined,
   );
   return billVersion;
 }
@@ -4786,7 +4853,19 @@ export async function saveWork(row: PhoneRow, file?: File) {
         throw Error('Already saved on this phone. Review the existing entry.');
       rows.push(row);
     },
-    file ? { key: row.key, blob: file } : undefined,
+    file && row.file
+      ? {
+          key: row.key,
+          blob: file,
+          descriptor: row.file,
+          scope: [
+            row.kind,
+            row.input.projectId,
+            row.input.connectionId,
+            row.input.to,
+          ],
+        }
+      : undefined,
   );
   if (
     !phoneOffline() &&
