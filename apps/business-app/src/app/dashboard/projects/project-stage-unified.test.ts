@@ -23,7 +23,7 @@ describe('One work item owns its progress and material workflow', () => {
     expect(activity).toContain('canRequest');
     expect(activity).toContain('item.openMaterials');
     expect(request).toContain(
-      'requestWorkItemMaterials({ projectId, stageId, index }, form)',
+      'requestWorkItemMaterials(\n          { projectId, stageId, index },\n          form,\n          submissionId,\n        )',
     );
     expect(request).not.toContain('createPurchaseOrder');
     expect(request).not.toContain('recordPayment');

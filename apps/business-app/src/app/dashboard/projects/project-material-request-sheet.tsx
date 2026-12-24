@@ -1,6 +1,6 @@
 'use client';
 import { phoneSite } from '../phone-site';
-import { useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import { requestWorkItemMaterials } from './[id]/site/work-item-actions';
 import type { BoqItem } from './project-v2-data';
 
@@ -73,8 +73,19 @@ export function MaterialRequestSheet({
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
-  const update = (i: number, patch: Partial<Line>) =>
+  // Reuse one submission ID for exact retries; reset whenever input changes or commits.
+  const submissionRef = useRef<string | null>(null);
+  const resetSubmission = () => {
+    submissionRef.current = null;
+  };
+  const currentSubmission = () => {
+    submissionRef.current ??= crypto.randomUUID();
+    return submissionRef.current;
+  };
+  const update = (i: number, patch: Partial<Line>) => {
+    resetSubmission();
     setLines((rows) => rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  };
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
     const form = new FormData();
@@ -99,13 +110,20 @@ export function MaterialRequestSheet({
       ),
     );
     setMessage(null);
+    const submissionId = currentSubmission();
     start(async () => {
       const result = await (phoneSite('materials', projectId, form, {
         stageId,
         index,
-      }) ?? requestWorkItemMaterials({ projectId, stageId, index }, form));
+      }) ??
+        requestWorkItemMaterials(
+          { projectId, stageId, index },
+          form,
+          submissionId,
+        ));
       setMessage({ ok: result.saved, text: result.message });
       if (result.saved) {
+        resetSubmission();
         setLines([fresh()]);
         onDone();
       }
@@ -208,7 +226,10 @@ export function MaterialRequestSheet({
             <button
               type="button"
               className="pf-link"
-              onClick={() => setLines((rows) => rows.filter((_, j) => j !== i))}
+              onClick={() => {
+                resetSubmission();
+                setLines((rows) => rows.filter((_, j) => j !== i));
+              }}
             >
               Remove
             </button>
@@ -220,7 +241,10 @@ export function MaterialRequestSheet({
           <button
             type="button"
             className="pf-btn"
-            onClick={() => setLines((rows) => [...rows, fresh()])}
+            onClick={() => {
+              resetSubmission();
+              setLines((rows) => [...rows, fresh()]);
+            }}
           >
             ＋ Another item
           </button>

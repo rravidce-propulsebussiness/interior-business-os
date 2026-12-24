@@ -1,6 +1,6 @@
 'use client';
 import { phoneSite } from '../phone-site';
-import { useState, useTransition } from 'react';
+import { useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   createCuringPlan,
@@ -40,20 +40,34 @@ function RoundForm({
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
+  // Keep one submission ID across retries of the same unchanged input; reset on edit or acceptance.
+  const submissionRef = useRef<string | null>(null);
+  const resetSubmission = () => {
+    submissionRef.current = null;
+  };
+  const currentSubmission = () => {
+    submissionRef.current ??= crypto.randomUUID();
+    return submissionRef.current;
+  };
   return (
     <form
       className="pf-curing-form"
+      onChange={resetSubmission}
       onSubmit={(event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
         form.set('plan_id', round.planId);
         form.set('round_at', round.roundAt);
         setMessage(null);
+        const submissionId = currentSubmission();
         start(async () => {
           const result = await (phoneSite('curing', projectId, form) ??
-            recordCuringRound(projectId, form));
+            recordCuringRound(projectId, form, submissionId));
           setMessage({ ok: result.saved, text: result.message });
-          if (result.saved) router.refresh();
+          if (result.saved) {
+            resetSubmission();
+            router.refresh();
+          }
         });
       }}
     >
@@ -182,6 +196,14 @@ export function CuringPlanForm({
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
+  const submissionRef = useRef<string | null>(null);
+  const resetSubmission = () => {
+    submissionRef.current = null;
+  };
+  const currentSubmission = () => {
+    submissionRef.current ??= crypto.randomUUID();
+    return submissionRef.current;
+  };
   // Match private.project_curing_plans CHECK (ends_on <= starts_on + 120).
   const recurringUntil = new Date(today + 'T00:00:00.000Z');
   recurringUntil.setUTCDate(recurringUntil.getUTCDate() + 120);
@@ -189,15 +211,20 @@ export function CuringPlanForm({
   return (
     <form
       className="pf-panel pf-grid-form"
+      onChange={resetSubmission}
       onSubmit={(event) => {
         event.preventDefault();
         const form = new FormData(event.currentTarget);
         setMessage(null);
+        const submissionId = currentSubmission();
         start(async () => {
           const result = await (phoneSite('plan', projectId, form) ??
-            createCuringPlan(projectId, form));
+            createCuringPlan(projectId, form, submissionId));
           setMessage({ ok: result.saved, text: result.message });
-          if (result.saved) router.refresh();
+          if (result.saved) {
+            resetSubmission();
+            router.refresh();
+          }
         });
       }}
     >
