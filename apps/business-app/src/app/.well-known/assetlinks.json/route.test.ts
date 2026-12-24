@@ -181,5 +181,4 @@ describe('Android Digital Asset Links', () => {
     vi.stubEnv('ANDROID_STABLE_TEST_SHA256_FINGERPRINTS', 'not-a-fingerprint');
     expect(GET(request()).status).toBe(404);
   });
-
 });
