@@ -8,6 +8,7 @@ on:
       - apps/android-app/hybrid/src/main/java/com/propulse/businessos/hybrid/MainActivity.kt
       - apps/android-app/hybrid/src/main/java/com/propulse/businessos/hybrid/ProviderSignInPolicy.kt
       - apps/android-app/hybrid/src/test/java/com/propulse/businessos/hybrid/ProviderSignInPolicyTest.kt
+      - apps/android-app/hybrid/build.gradle.kts
 permissions:
   contents: read
 jobs:
@@ -64,7 +65,7 @@ jobs:
       - name: Build and test isolated local-first Android APK
         run: |
           gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" \
-            -PbusinessOsVersionCode=39 -PbusinessOsLocalFirst=true \
+            -PbusinessOsVersionCode=40 -PbusinessOsLocalFirst=true -PbusinessOsSeparateQa=true \
             :hybrid:assembleDebug :hybrid:testDebugUnitTest :hybrid:lintDebug
       - name: Verify actual test package, runtime, and APK signature
         run: |
@@ -74,13 +75,13 @@ jobs:
           test -s "$apk"
           "$tools/zipalign" -c -P 16 4 "$apk"
           "$tools/apksigner" verify --verbose --print-certs "$apk"
-          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.propulse.businessos.stable.test' versionCode='39'"
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.propulse.businessos.stable.qa' versionCode='40'"
           actual=$(unzip -p "$apk" assets/business-os-build.txt)
-          test "$actual" = 'com.propulse.businessos.stable|39|workspace'
+          test "$actual" = 'com.propulse.businessos.stable|40|workspace'
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: business-os-2-workspace-test-v39
+          name: business-os-2-workspace-separate-qa-v40
           path: apps/android-app/hybrid/build/outputs/apk/debug/hybrid-debug.apk
           retention-days: 7
           if-no-files-found: error
