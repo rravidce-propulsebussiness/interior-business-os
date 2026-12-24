@@ -16,17 +16,6 @@ class OfflineRecoveryPolicyTest {
         assertFalse(OfflineRecoveryPolicy.savedWorkspace(owner, session, true, owner, ""))
     }
 
-    @Test fun cachedWorkspaceRequiresMatchingOwnerAndSession() {
-        val owner = "a".repeat(73)
-        val session = "b".repeat(64)
-        assertTrue(OfflineRecoveryPolicy.savedWorkspace(owner, session, true, owner, session))
-        assertFalse(OfflineRecoveryPolicy.savedWorkspace(owner, "old", true, owner, session))
-        assertFalse(OfflineRecoveryPolicy.savedWorkspace("different", session, true, owner, session))
-        assertFalse(OfflineRecoveryPolicy.savedWorkspace(owner, session, false, owner, session))
-        assertFalse(OfflineRecoveryPolicy.savedWorkspace(owner, session, true, "", session))
-        assertFalse(OfflineRecoveryPolicy.savedWorkspace(owner, session, true, owner, ""))
-    }
-
     @Test fun offlineMissingDashboardOpensSavedNativeWorkspace() {
         assertTrue(OfflineRecoveryPolicy.openNative(
             online = false, dashboard = true, savedHtml = false,
