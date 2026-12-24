@@ -324,7 +324,12 @@ class MainActivity : ComponentActivity() {
                 val uri = request.url
                 if (trusted(uri)) {
                     if (uri.path == "/auth/google" || uri.path == "/auth/propulse") {
-                        if (request.hasGesture()) startProviderSignIn(uri)
+                        val from = Uri.parse(view.url.orEmpty())
+                        val loginScreen = trusted(from) &&
+                            from.path in setOf("/login", "/client/login")
+                        if (ProviderSignInPolicy.shouldLaunchFromWebView(
+                                request.hasGesture(), loginScreen, request.isRedirect
+                            )) startProviderSignIn(uri)
                         return true
                     }
                     return false
