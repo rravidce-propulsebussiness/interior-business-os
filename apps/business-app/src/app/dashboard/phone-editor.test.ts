@@ -1520,6 +1520,90 @@ describe('encrypted Android editor queue', () => {
     }
   });
 
+  it('reconciles a lost curing reply with one lookup and never reposts', async () => {
+    const d = device();
+    const projectId = crypto.randomUUID();
+    await phoneSite('plan', projectId, new FormData());
+    const submissionId = (await phoneRows())[0]!.key;
+    d.post
+      .mockRejectedValueOnce(Error('connection lost'))
+      .mockResolvedValueOnce(
+        Response.json({
+          ok: true,
+          operation: 'plan',
+          projectId,
+          submissionId,
+          id: crypto.randomUUID(),
+        }),
+      );
+    d.online();
+    await syncEditors();
+    await syncEditors();
+    expect(
+      d.post.mock.calls.map(([, r]) => JSON.parse(String(r.body)).kind),
+    ).toEqual(['project-curing', 'project-curing-receipt']);
+    for (const [, r] of d.post.mock.calls)
+      expect(JSON.parse(String(r.body)).submissionId).toBe(submissionId);
+    expect((await phoneRows())[0]!.state).toBe('done');
+  });
+
+  it('requires a material receipt for the exact work item and every line', async () => {
+    for (const variant of [
+      'valid',
+      'missing',
+      'duplicate',
+      'wrong target',
+      'wrong submission',
+    ]) {
+      const d = device();
+      const projectId = crypto.randomUUID(),
+        stageId = crypto.randomUUID(),
+        id = crypto.randomUUID();
+      const form = new FormData();
+      form.set('items', JSON.stringify([{ quantity: '1' }, { quantity: '2' }]));
+      await phoneSite('materials', projectId, form, { stageId, index: 1 });
+      const submissionId = (await phoneRows())[0]!.key;
+      d.post.mockResolvedValueOnce(
+        Response.json({
+          ok: true,
+          operation: 'materials',
+          projectId,
+          stageId,
+          index: variant === 'wrong target' ? 2 : 1,
+          submissionId:
+            variant === 'wrong submission' ? crypto.randomUUID() : submissionId,
+          materialIds:
+            variant === 'missing'
+              ? [id]
+              : [id, variant === 'duplicate' ? id : crypto.randomUUID()],
+        }),
+      );
+      d.online();
+      await syncEditors();
+      expect(JSON.parse(String(d.post.mock.calls[0]![1].body)).kind).toBe(
+        'project-material-request',
+      );
+      expect((await phoneRows())[0]!.state).toBe(
+        variant === 'valid' ? 'done' : 'review',
+      );
+    }
+  });
+
+  it('keeps an unconfirmed curing photograph without a receipt-only retry', async () => {
+    const d = device();
+    const form = new FormData();
+    form.set('file', new File(['proof'], 'photo.jpg'));
+    await phoneSite('curing', crypto.randomUUID(), form);
+    d.post.mockRejectedValueOnce(Error('response lost'));
+    d.online();
+    await syncEditors();
+    await syncEditors();
+    expect(d.post).toHaveBeenCalledTimes(1);
+    const row = (await phoneRows())[0]!;
+    expect(row.state).toBe('review');
+    expect(await (await readAttachment(row)).text()).toBe('proof');
+  });
+
   it('restores multi-part evidence locally and removes the attachment after confirmation', async () => {
     const d = device();
     const form = new FormData();

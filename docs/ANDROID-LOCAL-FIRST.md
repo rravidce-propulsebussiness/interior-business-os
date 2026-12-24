@@ -2,6 +2,14 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Curing and work-item material delivery — 24 December 2026
+
+Both foreground and background senders now use the saved site queue UUID for the curing and material receipt endpoints. Acknowledgment requires the project, submission, operation and saved record identity. Material requests also require a matching stage, work index and distinct returned IDs for every line. After a transport interruption without an attachment, the sender can perform one read-only receipt lookup. It does not resend the mutation. A curing photo needs direct confirmation because the round receipt alone cannot establish file delivery. Unconfirmed entries remain available for review.
+
+The local editor suite passed 136 cases, including a lost plan reply, missing or duplicate material IDs, mismatched targets and retained photos. These changes cover delivery from the existing queue. Independent raw form recovery, reconciliation after process death and device validation remain open. Deploy the receipt migration and compatible API before any production phone rollout.
+
+The [live Chromium check](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51581856591) on 89bdbb6 passed the homepage, login, health endpoint and unauthenticated calling validation. The earlier HTTP 403 did not recur in that run.
+
 ## Encrypted attachment recovery — 24 December 2026
 
 On a compatible bridge, reselecting the same site, bill or chat file reuses a scoped storage address derived from the storage generation, business context and SHA-256. Operation IDs remain separate. A matching first chunk allows the bridge to report a saved offset. Android verifies the complete encrypted staging contents before accepting a new reference. Visible rows can share identical bytes within that scope. Collection retains them while another row still refers to them. Same-name, same-size files with different contents remain distinct. Earlier bridges and existing attachments without a digest retain their previous format.

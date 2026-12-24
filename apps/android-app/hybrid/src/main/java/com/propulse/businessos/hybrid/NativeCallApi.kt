@@ -184,6 +184,29 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         require(current()) {"Field work uses its retained form and original receipt controls. Earlier commands remain saved."}
         return request("$origin/api/mobile/editor",JSONObject().put("owner",owner).put("kind",kind).put("input",input),90000,owner,upload=file,currentGuard=::current)
     }
+    fun submitSiteCommand(owner:String,row:JSONObject,file:SiteUpload?,eligible:()->Boolean):JSONObject {
+        val endpoint="$origin/api/mobile/editor"
+        val source=WorkspaceDownload.capture(app,endpoint)
+        val kind=requireNotNull(DocumentSync.siteReceiptKind(row))
+        val input=row.getJSONObject("input")
+        val id=row.getString("key")
+        require(NativeCallUiPolicy.validConnection(id) && row.opt("state")=="sending")
+        require(file==null || input.opt("operation")=="curing")
+        fun current()=source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
+        fun send(lookup:Boolean):JSONObject {
+            require(current())
+            val envelope=JSONObject().put("owner",owner).put("kind",if(lookup)"$kind-receipt" else kind)
+                .put("submissionId",id).put("input",input)
+            return request(endpoint,envelope,90000,owner,upload=file,currentGuard=::current)
+        }
+        val result=try { send(false) } catch(error:java.io.IOException) {
+            // A receipt for the round alone cannot establish photo delivery.
+            if(file!=null)throw error
+            send(true)
+        }
+        return if(DocumentSync.siteAcknowledged(row,result))result else JSONObject().put("ok",false)
+    }
+
     fun operationCreation(owner:String,row:JSONObject,claim:String,eligible:()->Boolean):JSONObject {
         require(OperationCreation.dispatchable(row,claim) && OperationHandoverCommands.genericAllowed(row,true) && OperationWorkOrderCommands.genericAllowed(row,true) && OperationRequestCommands.genericAllowed(row,true))
         val endpoint="$origin/api/mobile/editor";val source=WorkspaceDownload.capture(app,endpoint)

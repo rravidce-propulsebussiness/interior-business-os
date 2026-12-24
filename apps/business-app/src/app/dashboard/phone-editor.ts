@@ -4439,6 +4439,104 @@ export async function removeReviewed(key: string) {
   });
 }
 let running = false;
+function siteReceiptKind(row: PhoneRow) {
+  if (row.kind !== 'site') return;
+  switch (row.input.operation) {
+    case 'plan':
+    case 'curing':
+      return 'project-curing';
+    case 'materials':
+      return 'project-material-request';
+  }
+}
+
+function siteAcknowledged(row: PhoneRow, response: unknown) {
+  if (!response || typeof response !== 'object') return false;
+  const r = response as Record<string, unknown>;
+  if (
+    r.ok !== true ||
+    r.submissionId !== row.key ||
+    r.operation !== row.input.operation ||
+    r.projectId !== row.input.projectId ||
+    typeof r.projectId !== 'string' ||
+    !gateUuid.test(r.projectId)
+  )
+    return false;
+  if (r.operation !== 'materials')
+    return typeof r.id === 'string' && gateUuid.test(r.id);
+  const target = row.input.target as Record<string, unknown> | undefined;
+  if (
+    !target ||
+    typeof r.stageId !== 'string' ||
+    !gateUuid.test(r.stageId) ||
+    r.stageId !== target.stageId ||
+    !Number.isSafeInteger(r.index) ||
+    r.index !== target.index
+  )
+    return false;
+  const ids = r.materialIds;
+  try {
+    const items: unknown = JSON.parse(
+      String((row.input.values as Input).items),
+    );
+    return (
+      Array.isArray(items) &&
+      items.length > 0 &&
+      Array.isArray(ids) &&
+      ids.length === items.length &&
+      new Set(ids).size === ids.length &&
+      ids.every((id: unknown) => typeof id === 'string' && gateUuid.test(id))
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function sendSiteCommand(
+  account: string,
+  row: PhoneRow,
+  file: File | null,
+) {
+  const kind = siteReceiptKind(row);
+  if (!kind || !gateUuid.test(row.key)) return { ok: false };
+  const send = async (lookup: boolean) => {
+    if (phoneOffline() || owner() !== account) throw Error('Workspace changed');
+    const envelope = JSON.stringify({
+      owner: account,
+      kind: lookup ? kind + '-receipt' : kind,
+      input: row.input,
+      submissionId: row.key,
+    });
+    const form = new FormData();
+    if (file) {
+      form.set('envelope', envelope);
+      form.set('file', file);
+    }
+    const response = await fetch('/api/mobile/editor', {
+      method: 'POST',
+      cache: 'no-store',
+      redirect: 'error',
+      headers: {
+        ...(!file ? { 'Content-Type': 'application/json' } : {}),
+        'X-Business-Editor': '1',
+      },
+      body: file ? form : envelope,
+      signal: AbortSignal.timeout(90000),
+    });
+    if (response.status >= 500) throw Error('Unconfirmed response');
+    if (!response.ok) return { ok: false };
+    const value: unknown = await response.json();
+    return { ok: siteAcknowledged(row, value) };
+  };
+  try {
+    return await send(false);
+  } catch {
+    // The round receipt cannot prove that the photograph was saved.
+    if (file) return { ok: false };
+    return send(true);
+  }
+}
+
 export async function syncEditors() {
   if (running || !hasPhone() || phoneOffline()) return;
   running = true;
@@ -4563,6 +4661,8 @@ export async function syncEditors() {
         if (row.kind === 'media') {
           if (!file) throw Error('Attachment missing');
           result = await deliverAttachment(account, row, file);
+        } else if (siteReceiptKind(row)) {
+          result = await sendSiteCommand(account, row, file);
         } else {
           const envelope = JSON.stringify({
             owner: account,

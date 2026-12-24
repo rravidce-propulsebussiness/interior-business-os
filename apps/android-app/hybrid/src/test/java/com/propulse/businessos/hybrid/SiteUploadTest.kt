@@ -121,4 +121,26 @@ class SiteUploadTest {
         assertThrows(IllegalArgumentException::class.java){upload.write(data,output){true}}
         assertTrue(output.size()<upload.length(data))
     }
+
+    @Test fun exactCuringAndMaterialReceiptsOnly(){
+        val command=row(one,"curing")
+        val result=JSONObject().put("operation","curing").put("projectId",one).put("submissionId",one).put("id",two).put("ok",true)
+        assertTrue(DocumentSync.siteAcknowledged(command,result))
+        DocumentSync.resolve(command,result.put("submissionId",two))
+        assertEquals("review",command.getString("state"))
+        assertTrue(command.has("file"))
+        val material=row(one,"materials")
+        material.remove("file")
+        material.getJSONObject("input").put("target",JSONObject().put("stageId",two).put("index",0))
+            .put("values",JSONObject().put("items","[{},{}]"))
+        result.put("submissionId",one).put("operation","materials").put("stageId",two).put("index",0)
+        val ids=JSONArray().put(one)
+        result.put("materialIds",ids)
+        assertFalse(DocumentSync.siteAcknowledged(material,result))
+        ids.put(one)
+        assertFalse(DocumentSync.siteAcknowledged(material,result))
+        ids.put(1,two)
+        assertTrue(DocumentSync.siteAcknowledged(material,result))
+        assertFalse(DocumentSync.siteAcknowledged(material,result.put("index",1)))
+    }
 }

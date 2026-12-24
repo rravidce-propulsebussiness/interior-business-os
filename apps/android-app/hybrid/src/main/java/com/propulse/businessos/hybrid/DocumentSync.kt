@@ -16,11 +16,43 @@ internal object DocumentSync {
     private val receiptWake=StageReceiptWake {work->Edits.network.execute(work)}
     private val supported=setOf("boq","cutlist","defaults","quote","sft","crm")
     private val policyKinds=setOf("record","cutlist","defaults")
-    private fun needsPolicy(row:JSONObject)=row.optString("kind") in policyKinds || ReviewedProcurement.marked(row)
+    private fun needsPolicy(row:JSONObject)=siteReceiptKind(row)!=null || row.optString("kind") in policyKinds || ReviewedProcurement.marked(row)
     private fun eligible(c:Context,owner:String,menu:String,row:JSONObject):Boolean =
         (!(ReviewedProcurement.marked(row) || OperationCreation.marked(row) || OperationSnagCommands.marked(row) || OperationStockCommands.marked(row) || OperationInspectionCommands.marked(row) || OperationStructureCommands.marked(row) || OperationPlanCommands.marked(row) || OperationHandoverCommands.marked(row) || OperationWorkOrderCommands.marked(row) || OperationRequestCommands.marked(row)) || ModuleRuntime.enabled(c)) &&
             (!needsPolicy(row) || PhoneSync.enabled(c,owner) && EditorAccess.policy(c,owner,menu).allows(row))
     private val automatic=setOf("gate_add","upload","survey","schedule","curing","plan","drawing","materials")
+    fun siteReceiptKind(row:JSONObject):String? {
+        if(row.optString("kind")!="site")return null
+        return when(row.optJSONObject("input")?.optString("operation")){
+            "plan","curing" -> "project-curing"
+            "materials" -> "project-material-request"
+            else -> null
+        }
+    }
+
+    fun siteAcknowledged(row:JSONObject,result:JSONObject):Boolean {
+        val input=row.optJSONObject("input")?:return false
+        val project=input.optString("projectId")
+        if(result.opt("ok")!=true || !NativeCallUiPolicy.validConnection(project) ||
+            !NativeCallUiPolicy.validConnection(row.optString("key")) ||
+            result.opt("projectId")!=project || result.opt("submissionId")!=row.opt("key") ||
+            result.opt("operation")!=input.opt("operation"))return false
+        return when(siteReceiptKind(row)){
+            "project-curing" -> NativeCallUiPolicy.validConnection(result.optString("id"))
+            "project-material-request" -> {
+                val target=input.optJSONObject("target")?:return false
+                val ids=result.optJSONArray("materialIds")?:return false
+                val items=runCatching { JSONArray(input.getJSONObject("values").getString("items")) }.getOrNull()?:return false
+                val unique=mutableSetOf<String>()
+                NativeCallUiPolicy.validConnection(target.optString("stageId")) &&
+                    result.opt("stageId")==target.opt("stageId") && target.opt("index") is Int &&
+                    result.opt("index")==target.opt("index") && ids.length()>0 && ids.length()==items.length() &&
+                    (0 until ids.length()).all { i -> NativeCallUiPolicy.validConnection(ids.optString(i)) && unique.add(ids.optString(i)) }
+            }
+            else -> false
+        }
+    }
+
     fun ready(row:JSONObject):Boolean {
         if(row.has("recovery"))return false
         if(CutlistLocalDrafts.marked(row))return false
@@ -399,7 +431,8 @@ internal object DocumentSync {
             else -> result.optString("id")
         }
         row.remove("claim")
-        if(result.opt("ok")!=true || remote.isBlank() || remote=="null"){
+        if(result.opt("ok")!=true || remote.isBlank() || remote=="null" ||
+            (siteReceiptKind(row)!=null && !siteAcknowledged(row,result))){
             row.put("state","review").put("error",result.optString("message").ifBlank {
                 "Sync unconfirmed. Check the online record before retrying."
             })
@@ -1043,6 +1076,15 @@ internal object DocumentSync {
                                 EditorRecovery.fingerprint(retained)==EditorRecovery.fingerprint(row) &&
                                 eligible(c,owner,menu,retained)
                         }.get()
+                    } else if(siteReceiptKind(row)!=null)api.submitSiteCommand(owner,row,SiteUpload.from(c,key,row)){
+                        active() && !visible && current() && PhoneSync.enabled(c,owner) && LocalWork.io.submit<Boolean> {
+                            val rows=LocalWork.read(c,key).optJSONArray("rows")?:JSONArray()
+                            val retained=(0 until rows.length()).map {rows.getJSONObject(it)}
+                                .singleOrNull {it.optString("key")==row.getString("key")}
+                            current() && retained!=null && retained.opt("claim")==token &&
+                                EditorRecovery.fingerprint(retained)==EditorRecovery.fingerprint(row) &&
+                                eligible(c,owner,menu,retained)
+                        }.get()
                     } else api.uploadDocument(owner,row.getString("kind"),row.getJSONObject("input"),SiteUpload.from(c,key,row))
                 }.getOrDefault(JSONObject()) else null
                 if(!mutate { rows->
@@ -1063,7 +1105,7 @@ internal object DocumentSync {
                     if(OperationCreation.marked(row))ModuleRuntime.operationCreated(c,owner,menu,
                         JSONObject(row.toString()).put("remote",result.getString("id")))
                     if(row.optString("kind")=="sft")ModuleRuntime.quotationChanged(c,owner,menu,row.getJSONObject("input").getString("id"))
-                    if(ReviewedProcurement.marked(row))ModuleRuntime.projectScheduleChanged(c,owner,menu,row.getJSONObject("input").getString("projectId"))
+                    if(ReviewedProcurement.marked(row) || siteReceiptKind(row)!=null && siteAcknowledged(row,result))ModuleRuntime.projectScheduleChanged(c,owner,menu,row.getJSONObject("input").getString("projectId"))
                 } else return true
             }
             return true

@@ -19,7 +19,9 @@ internal class SiteUpload(private val file:JSONObject, private val part:(Int)->B
 
     private fun start(data:JSONObject):ByteArray {
         val kind=data.getString("kind")
-        require(kind in setOf("site","project-stage-qc") && data.toString().length<=256000)
+        require(kind in setOf("site","project-stage-qc","project-curing") && data.toString().length<=256000)
+        if(kind=="project-curing")require(data.getJSONObject("input").opt("operation")=="curing" &&
+            NativeCallUiPolicy.validConnection(data.optString("submissionId")))
         if(kind=="project-stage-qc") {
             val input=data.getJSONObject("input");require(ProjectStageQcCommands.valid(input))
             val photo=input.getJSONObject("values").getJSONObject("photo")
