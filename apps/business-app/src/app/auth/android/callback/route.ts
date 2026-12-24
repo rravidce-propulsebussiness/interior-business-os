@@ -11,15 +11,15 @@ const codePattern = /^[A-Za-z0-9._~-]{1,1024}$/;
 export function GET(request: Request) {
   const url = new URL(request.url);
   const params = [...url.searchParams.entries()];
+  const soleParam = params.length === 1 ? params[0] : undefined;
   const code =
     url.protocol === 'https:' &&
     url.hostname === callbackHost &&
     (url.port === '' || url.port === '443') &&
     url.pathname === callbackPath &&
-    params.length === 1 &&
-    params[0][0] === 'code' &&
-    codePattern.test(params[0][1])
-      ? params[0][1]
+    soleParam?.[0] === 'code' &&
+    codePattern.test(soleParam[1])
+      ? soleParam[1]
       : null;
 
   // A Chrome intent link is activated only by an explicit user gesture. The
