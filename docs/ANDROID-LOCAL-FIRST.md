@@ -2,6 +2,24 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Client project sharing — 24 December 2026
+
+The shared project drawer now supports connected grants, revocation and
+restoration in the Android bundle. It checks the native Sync and connectivity
+state, requires the current user and company, and posts the selected customer,
+project, email and decision to the authenticated client access route.
+The route checks the current project projection and invokes the website's
+existing permission writer. Only a matching successful response updates
+the displayed list. A timeout or a mismatched response requires a fresh review.
+The request ID correlates the reply and does not provide a durable receipt.
+No grant is automatically queued or replayed.
+
+Three isolated transport tests passed locally. The browser fixture exercises
+blocked submissions, stale responses, grants and revocations with synthetic
+records. It still needs packaged verification. The email stays in the mounted
+form on failure. Recovery of that unsent email after process death and a live
+device refresh of the permission list remain unverified.
+
 ## Large inspection fixture and teardown — 24 December 2026
 
 At `2bfadf37`, six workflows passed. [Foundation](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51524335410)

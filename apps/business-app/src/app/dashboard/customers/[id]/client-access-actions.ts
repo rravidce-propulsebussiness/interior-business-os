@@ -11,7 +11,10 @@ const requestSchema = z.object({
   active: z.boolean(),
 });
 
-export async function setClientProjectAccess(input: unknown): Promise<{
+export async function setClientProjectAccess(
+  input: unknown,
+  expectedScope?: string,
+): Promise<{
   ok: boolean;
   message: string;
 }> {
@@ -22,6 +25,14 @@ export async function setClientProjectAccess(input: unknown): Promise<{
     const organization = await activeOrganization();
     if (!organization)
       return { ok: false, message: 'Select your business first.' };
+    if (
+      expectedScope !== undefined &&
+      expectedScope !== organization.userId + ':' + organization.organizationId
+    )
+      return {
+        ok: false,
+        message: 'Reopen the project in the current business.',
+      };
     const rpc = (
       services.client.rpc as unknown as (
         name: string,

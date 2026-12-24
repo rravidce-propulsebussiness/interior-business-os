@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { phoneState } from '@dash/phone-editor';
+import { changeClientAccess } from './client-access.mjs';
 export function useRealtimeRefresh({ scope, refresh }) {
   useEffect(() => {
     if (!scope) return;
@@ -65,7 +67,6 @@ export {
   unavailable as saveCommercial,
   unavailable as saveCrm,
   unavailable as classifyLead,
-  unavailable as setClientProjectAccess,
   unavailable as removeProjectKeepQuotations,
   unavailable as linkSavedQuotationToProject,
   unavailable as saveMaterialDelivery,
@@ -143,3 +144,11 @@ export const lookupOperationStock = unavailable;
 
 export const submitOperationSnag = unavailable;
 export const lookupOperationSnag = unavailable;
+
+export function setClientProjectAccess(input) {
+  return changeClientAccess(
+    input,
+    phoneState,
+    () => document.getElementById('workspace')?.dataset.editorOwner,
+  );
+}

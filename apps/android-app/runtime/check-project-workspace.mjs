@@ -110,6 +110,7 @@ export async function checkProjectWorkspace({ context, offline, dir, shell }) {
               id: request.id,
               ok: !write,
               rows: [],
+              syncConnected: window.clientAccessConnected === true,
               version: 0,
             }),
           }),
@@ -165,6 +166,91 @@ export async function checkProjectWorkspace({ context, offline, dir, shell }) {
   );
   assert.equal(await active.locator('#client-portal-access select').count(), 0);
   await active.getByLabel('Client email').fill('unsubmitted@example.test');
+  const portal = active.locator('#client-portal-access');
+  await portal
+    .getByRole('button', { name: 'Share project', exact: true })
+    .click();
+  await portal
+    .getByText(
+      'Turn on Sync and connect to change client access. No request was sent.',
+      { exact: true },
+    )
+    .waitFor();
+  assert.equal(
+    await portal.getByLabel('Client email').inputValue(),
+    'unsubmitted@example.test',
+  );
+  assert.equal(
+    await portal.getByRole('button', { name: 'Revoke access' }).count(),
+    0,
+  );
+  assert.deepEqual(mutations, []);
+  if (!offline) {
+    const requests = [];
+    await page.route(
+      'https://local.test/api/mobile/client-access',
+      async (route) => {
+        const req = route.request();
+        const command = req.postDataJSON();
+        requests.push({
+          command,
+          scope: req.headers()['x-workspace-scope'],
+          method: req.method(),
+        });
+        return route.fulfill({
+          json: {
+            ...command,
+            ok: true,
+            message: 'Fixture access confirmed',
+            requestId: requests.length === 1 ? 'stale' : command.requestId,
+          },
+        });
+      },
+    );
+    await page.evaluate(() => {
+      window.clientAccessConnected = true;
+    });
+    const share = portal.getByRole('button', {
+      name: 'Share project',
+      exact: true,
+    });
+    const revoke = portal.getByRole('button', {
+      name: 'Revoke access',
+      exact: true,
+    });
+    await share.click();
+    await portal
+      .getByText(
+        'Client access was not confirmed. Refresh the project before trying again.',
+        { exact: true },
+      )
+      .waitFor();
+    assert.equal(await revoke.count(), 0);
+    assert.equal(requests.length, 1);
+    await share.click();
+    await revoke.click();
+    await portal
+      .getByRole('button', { name: 'Restore access', exact: true })
+      .waitFor();
+    assert.deepEqual(
+      requests.map(({ command }) => command.active),
+      [true, true, false],
+    );
+    assert.equal(
+      new Set(requests.map(({ command }) => command.requestId)).size,
+      3,
+    );
+    for (const { command, scope, method } of requests) {
+      assert.equal(scope, 'fixture');
+      assert.equal(method, 'POST');
+      assert.equal(command.projectId, projectId);
+      assert.equal(command.customerId, projectDetail.clientAccess.customerId);
+      assert.equal(command.email, 'unsubmitted@example.test');
+    }
+    await page.evaluate(() => {
+      window.clientAccessConnected = false;
+    });
+  }
   await page
     .getByRole('button', { name: 'Open navigation', exact: true })
     .click();
