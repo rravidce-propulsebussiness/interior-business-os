@@ -60,6 +60,12 @@ vi.mock('./operation-inspection-data', () => ({
 vi.mock('./operation-request-data', () => ({
   loadOperationRequestContext: vi.fn(),
 }));
+vi.mock('./operation-work-order-data', () => ({
+  loadOperationWorkOrderContext: vi.fn(),
+}));
+vi.mock('./operation-admin-actions', () => ({
+  loadOperationAdmin: vi.fn(),
+}));
 vi.mock('./milestone-command-data', () => ({ loadMilestoneCommand: vi.fn() }));
 vi.mock('./site-note-command-data', () => ({ loadSiteNoteCommand: vi.fn() }));
 vi.mock('./task-progress-command-data', () => ({

@@ -87,6 +87,25 @@ vi.mock('./operation-snag-actions', () => ({
   submitOperationSnag: snagBoundary.submit,
   lookupOperationSnag: snagBoundary.lookup,
 }));
+vi.mock('./operation-work-order-actions', () => ({
+  submitOperationWorkOrder: () => {
+    throw Error('Unrelated render invoked work-order submission');
+  },
+  lookupOperationWorkOrder: () => {
+    throw Error('Unrelated render invoked work-order lookup');
+  },
+}));
+vi.mock('./operation-admin-actions', () => ({
+  loadOperationAdmin: () => {
+    throw Error('Unrelated render invoked administration load');
+  },
+  submitOperationAdmin: () => {
+    throw Error('Unrelated render invoked administration submission');
+  },
+  lookupOperationAdmin: () => {
+    throw Error('Unrelated render invoked administration lookup');
+  },
+}));
 vi.mock('./operation-inspection-actions', () => ({
   submitOperationInspection: mocks.inspectionSubmit,
   lookupOperationInspection: mocks.inspectionLookup,

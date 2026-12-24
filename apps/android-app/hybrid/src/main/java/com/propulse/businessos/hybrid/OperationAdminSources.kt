@@ -18,7 +18,7 @@ internal object OperationAdminSources {
     fun merge(prior:JSONArray,incoming:JSONArray,allows:(JSONObject)->Boolean,bundled:Boolean):JSONArray {
         val old=(0 until prior.length()).map {prior.getJSONObject(it)}.filter(::legacy).associateBy {it.getString("key")}
         for(i in 0 until incoming.length()){val row=incoming.getJSONObject(i);if(legacy(row)||old.containsKey(row.optString("key")))require(old[row.optString("key")]?.let {exact(it,row)}==true){"Earlier administration originals remain read-only."}}
-        val next=OperationSnagCommands.merge(prior,incoming,allows,bundled);val present=(0 until next.length()).map {next.getJSONObject(it).optString("key")}.toSet();for((id,row) in old)if(id !in present)next.put(copy(row));require(next.length()<=250);return next
+        val next=OperationWorkOrderCommands.merge(prior,incoming,allows,bundled);val present=(0 until next.length()).map {next.getJSONObject(it).optString("key")}.toSet();for((id,row) in old)if(id !in present)next.put(copy(row));require(next.length()<=250);return next
     }
     fun integer(value:Any?,minimum:Long=0,maximum:Long=2147483646):Long {require(value is Number);val n=value.toLong();require(value.toDouble().isFinite() && value.toDouble()==n.toDouble() && n in minimum..maximum);return n}
     private val hash=Regex("[a-f0-9]{64}")

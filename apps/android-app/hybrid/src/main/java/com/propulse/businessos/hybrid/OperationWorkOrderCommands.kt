@@ -101,7 +101,7 @@ internal object OperationWorkOrderCommands {
                     "Work orders use their retained original preparation and receipt controls."
                 }
         }
-        val merged=ProjectProcurementCommands.merge(prior,incoming,allows,bundled)
+        val merged=OperationSnagCommands.merge(prior,incoming,allows,bundled)
         val ids=(0 until merged.length()).map {merged.getJSONObject(it).getString("key")}.toSet()
         for(row in old.values)
             if(protectedRow(row) && (row.optString("state")!="done" || legacy(row)) && row.getString("key") !in ids)
