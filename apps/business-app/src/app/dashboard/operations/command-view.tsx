@@ -1,3 +1,4 @@
+import type { OperationInspectionWorkspaceProps } from './operation-inspection-model';
 import Link from 'next/link';
 import { operationDefinitions } from '@business-os/core/operations-command';
 import { record, records, text } from '../execution/presentation';
@@ -23,6 +24,7 @@ export function OperationCommandView({
   handoverWorkspace,
   planWorkspace,
   structureWorkspace,
+  inspectionWorkspace,
 }: {
   action: string;
   phoneCreation?: boolean;
@@ -34,6 +36,7 @@ export function OperationCommandView({
   handoverWorkspace?: OperationHandoverWorkspaceProps | null | undefined;
   planWorkspace?: OperationPlanWorkspaceProps | null | undefined;
   structureWorkspace?: OperationStructureWorkspaceProps | null | undefined;
+  inspectionWorkspace?: OperationInspectionWorkspaceProps | null | undefined;
 }) {
   const definition = operationDefinitions[action];
   if (!definition || (access && access.permissions?.view !== true))
@@ -117,6 +120,7 @@ export function OperationCommandView({
           handoverWorkspace={handoverWorkspace}
           planWorkspace={planWorkspace}
           structureWorkspace={structureWorkspace}
+          inspectionWorkspace={inspectionWorkspace}
         />
       )}
     </section>

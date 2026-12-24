@@ -23,6 +23,9 @@ import { OperationPlanSourceSummary } from './operations/operation-plan-fields';
 import { operationStructureOriginalSourceSchema } from './operations/operation-structure-model';
 import { OperationStructureSourceSummary } from './operations/operation-structure-fields';
 
+import { operationInspectionReviewSchema } from './operations/operation-inspection-schema';
+import { OperationInspectionSourceSummary } from './operations/operation-inspection-fields';
+
 const explain = (error: unknown) =>
   error instanceof Error ? error.message : protectedOriginalUnavailable;
 function RawValues({ value }: { value: unknown }) {
@@ -62,10 +65,15 @@ function OriginalContents({
     | 'submissionId'
     | 'receipt'
     | 'source'
+    | 'review'
     | 'templates'
     | 'managers'
   >;
 }) {
+  const inspection =
+    family === 'operation_inspection' && item.review !== null
+      ? operationInspectionReviewSchema.safeParse(item.review)
+      : null;
   const handover =
     family === 'operation_handover'
       ? operationHandoverSourceSchema.safeParse(item.source)
@@ -80,6 +88,12 @@ function OriginalContents({
       : null;
   return (
     <>
+      {family === 'operation_inspection' && (
+        <OperationInspectionSourceSummary
+          source={inspection?.success ? inspection.data : null}
+          original
+        />
+      )}
       {structure?.success && (
         <OperationStructureSourceSummary source={structure.data} original />
       )}
@@ -218,7 +232,10 @@ export function ProtectedOriginalPanel({
                 : view.ref.family === 'legacy_structure_creation' ||
                     view.ref.family === 'legacy_structure_record'
                   ? 'Original legacy structure input'
-                  : 'Original legacy handover input'}
+                  : view.ref.family === 'legacy_inspection_creation' ||
+                      view.ref.family === 'legacy_inspection_record'
+                    ? 'Original legacy inspection input'
+                    : 'Original legacy handover input'}
           </h5>
           <RawValues value={view.legacyInput ?? null} />
           <p>
@@ -238,7 +255,10 @@ export function ProtectedOriginalPanel({
                 : view.ref.family === 'legacy_structure_creation' ||
                     view.ref.family === 'legacy_structure_record'
                   ? 'structure'
-                  : 'handover'}{' '}
+                  : view.ref.family === 'legacy_inspection_creation' ||
+                      view.ref.family === 'legacy_inspection_record'
+                    ? 'inspection'
+                    : 'handover'}{' '}
             receipt.
           </p>
           {view.legacyAcknowledgment && (

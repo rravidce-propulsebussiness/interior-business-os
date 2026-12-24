@@ -36,6 +36,8 @@ const mock = vi.hoisted(() => ({
   operationPlanProjects: vi.fn(),
   operationStructureDetail: vi.fn(),
   operationStructureProjects: vi.fn(),
+  operationInspectionDetail: vi.fn(),
+  operationInspectionProjects: vi.fn(),
   feedBegin: vi.fn(),
   feedFinish: vi.fn(),
   feedLease: vi.fn(),
@@ -134,6 +136,13 @@ vi.mock(
   () => ({
     loadOperationStructureWorkspace: mock.operationStructureDetail,
     loadOperationStructureProjects: mock.operationStructureProjects,
+  }),
+);
+vi.mock(
+  '../app/dashboard/operations/mobile-operation-inspection-workspace',
+  () => ({
+    loadOperationInspectionWorkspace: mock.operationInspectionDetail,
+    loadOperationInspectionProjects: mock.operationInspectionProjects,
   }),
 );
 vi.mock('../app/dashboard/execution/boq/workspace-data', () => ({
@@ -790,6 +799,119 @@ describe('APK module data', () => {
     const first = await (await request(name)).json();
     const readOnly = { ...props, access: { ...props.access, submit: false } };
     mock.operationHandoverDetail.mockResolvedValue(readOnly);
+    const second = await (
+      await request(name + '&version=' + first.version)
+    ).json();
+    expect(second.version).not.toBe(first.version);
+    expect(second.options.props.access.submit).toBe(false);
+    mock.fresh.mockResolvedValueOnce({
+      userId: 'user',
+      organizationId: 'org',
+      roles: [{ id: 'new-role' }],
+    });
+    expect((await request(name + '&version=' + second.version)).status).toBe(
+      403,
+    );
+  });
+  it('uses independent inspection read authority without granting broader project or execution navigation', async () => {
+    mock.nav.mockReturnValue([]);
+    const id = '11111111-1111-4111-8111-111111111111',
+      name = 'operation-inspection-workspaces:' + id;
+    const props = {
+      organizationId: 'org',
+      projectId: id,
+      actorId: 'user',
+      access: { schemaVersion: 1, complete: false, view: true, submit: false },
+      creation: null,
+      records: [],
+      choices: {
+        templates: null,
+        predecessors: null,
+        areas: null,
+        packages: null,
+        inspectors: null,
+      },
+      reason: 'Current authoring inventory unavailable.',
+    };
+    mock.operationInspectionDetail.mockResolvedValue(props);
+    const response = await request(name);
+    expect(response.status).toBe(200);
+    expect((await response.json()).options).toMatchObject({
+      module: name,
+      props,
+      shell: { currentHref: '/dashboard/operations/project_inspections' },
+    });
+    expect(mock.operationInspectionDetail).toHaveBeenCalledExactlyOnceWith(
+      'user',
+      'org',
+      id,
+    );
+    expect((await request('projects')).status).toBe(403);
+    expect(mock.operationDetail).not.toHaveBeenCalled();
+    mock.operationInspectionDetail.mockResolvedValue(null);
+    expect((await request(name)).status).toBe(403);
+  });
+  it('keeps the inspection project directory behind its own current loader without inheriting a broad navigation grant', async () => {
+    mock.nav.mockReturnValue([]);
+    const props = {
+      organizationId: 'org',
+      access: { schemaVersion: 1, complete: true, view: true },
+      projects: [
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          label: 'Current project',
+        },
+      ],
+    };
+    mock.operationInspectionProjects.mockResolvedValue(props);
+    expect(
+      (await (await request('operation-inspection-projects')).json()).options
+        .props,
+    ).toEqual(props);
+    expect(mock.operationInspectionProjects).toHaveBeenCalledExactlyOnceWith(
+      'user',
+      'org',
+    );
+    mock.operationInspectionProjects.mockResolvedValue(null);
+    expect((await request('operation-inspection-projects')).status).toBe(403);
+  });
+  it('rejects ambiguous inspection modules and foreign owners before either independent loader', async () => {
+    const name =
+      'operation-inspection-workspaces:11111111-1111-4111-8111-111111111111';
+    for (const invalid of [
+      'operation-inspection-workspaces',
+      'operation-inspection-workspaces:AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA',
+      name + ':inspection_save',
+      name + '&project=anything',
+      name + '&module=' + name,
+      name + '&version=bad',
+      name + '&version=&version=',
+      'operation-inspection-projects&project=anything',
+      'operation-inspection-projects&module=operation-inspection-projects',
+    ])
+      expect((await request(invalid)).status).toBe(400);
+    expect((await request(name, 'user:other')).status).toBe(403);
+    expect(
+      (await request(name, 'user:org', 'https://foreign.test')).status,
+    ).toBe(403);
+    expect(mock.operationInspectionDetail).not.toHaveBeenCalled();
+    expect(mock.operationInspectionProjects).not.toHaveBeenCalled();
+  });
+  it('does not renew inspection read after membership changes and fingerprints current action authority', async () => {
+    mock.nav.mockReturnValue([]);
+    const name =
+      'operation-inspection-workspaces:11111111-1111-4111-8111-111111111111';
+    const props = {
+      organizationId: 'org',
+      access: { schemaVersion: 1, complete: true, view: true, submit: true },
+      records: [],
+    };
+    mock.operationInspectionDetail.mockResolvedValue(props);
+    const first = await (await request(name)).json();
+    mock.operationInspectionDetail.mockResolvedValue({
+      ...props,
+      access: { ...props.access, submit: false },
+    });
     const second = await (
       await request(name + '&version=' + first.version)
     ).json();

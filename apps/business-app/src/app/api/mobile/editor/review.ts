@@ -57,6 +57,9 @@ const retainedOperations = new Set([
   'save_project_tasks',
   'dependency_add',
   'dependency_remove',
+  'inspection_create',
+  'inspection_save',
+  'inspection_approve',
 ]);
 function hasRetainedOperation(value: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -72,9 +75,12 @@ export async function deliverRecord(
   // Generic originals carry no replacement typed receipt identity. Recognize
   // either action alias so a conflicting alias cannot release retained work.
   if (
-    ['operation_handover', 'operation_plan', 'operation_structure'].includes(
-      String(input.section),
-    ) ||
+    [
+      'operation_handover',
+      'operation_plan',
+      'operation_structure',
+      'operation_inspection',
+    ].includes(String(input.section)) ||
     (['operation_create', 'operations'].includes(String(input.section)) &&
       hasRetainedOperation(input.values))
   )

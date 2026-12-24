@@ -42,6 +42,22 @@ import {
   sameOperationPlanAuthority,
   operationPlanReviewUrl,
 } from '@dash/operations/operation-plan-review';
+import { OperationInspectionWorkspace } from '@dash/operations/operation-inspection-workspace';
+import { OperationInspectionProjectChooser } from '@dash/operations/operation-inspection-project-chooser';
+import {
+  operationInspectionIndex,
+  operationInspectionTargetBelongs,
+} from '@dash/operations/operation-inspection-model';
+import {
+  operationInspectionIdentitySchema,
+  operationInspectionTargetSchema,
+  operationInspectionUuidSchema,
+} from '@dash/operations/operation-inspection-schema';
+import {
+  operationInspectionReviewUrl,
+  sameOperationInspectionAuthority,
+  projectOperationInspectionReview,
+} from '@dash/operations/operation-inspection-review';
 import { OperationStructureWorkspace } from '@dash/operations/operation-structure-workspace';
 import { OperationStructureProjectChooser } from '@dash/operations/operation-structure-project-chooser';
 import {
@@ -283,6 +299,16 @@ function operationPlanContext(entry) {
   delete context.action;
   delete context.recordId;
   return operationPlanIndex(context);
+}
+function operationInspectionContext(entry) {
+  if (!entry?.props) return null;
+  if (entry.props.inspectionWorkspace !== undefined)
+    return operationInspectionIndex(entry.props.inspectionWorkspace);
+  const context = { ...entry.props };
+  delete context.action;
+  delete context.identity;
+  delete context.predecessorId;
+  return operationInspectionIndex(context);
 }
 function operationStructureContext(entry) {
   if (!entry?.props) return null;
@@ -563,6 +589,67 @@ function Screen({
           {...context}
           action={p.action}
           recordId={p.recordId}
+        />
+      </main>
+    );
+  }
+  if (name === 'operation-inspection-project-chooser') {
+    const route = new URL(url);
+    if (
+      p.action !== 'inspection_create' ||
+      route.pathname !== '/dashboard/operations/command/inspection_create' ||
+      route.search ||
+      route.hash ||
+      p.local !== true
+    )
+      return (
+        <p role="alert">
+          Choose a project from the current inspection directory.
+        </p>
+      );
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationInspectionProjectChooser {...p} />
+      </main>
+    );
+  }
+  if (name.startsWith('operation-inspection-workspaces:')) {
+    const context = operationInspectionContext({ props: p }),
+      route = new URL(url);
+    const predecessor = route.searchParams.get('predecessor');
+    const picker =
+      p.action === 'inspection_create' &&
+      p.identity === null &&
+      route.pathname === '/dashboard/operations/command/inspection_create' &&
+      !route.hash &&
+      route.searchParams.getAll('project').length === 1 &&
+      route.searchParams.get('project') === context?.projectId &&
+      (predecessor === null
+        ? [...route.searchParams.keys()].length === 1
+        : [...route.searchParams.keys()].length === 2 &&
+          route.searchParams.getAll('predecessor').length === 1 &&
+          operationInspectionUuidSchema.safeParse(predecessor).success);
+    const identity = operationInspectionIdentitySchema.safeParse(p.identity);
+    if (
+      !context ||
+      name !== 'operation-inspection-workspaces:' + context.projectId ||
+      (p.predecessorId ?? null) !== predecessor ||
+      (!picker &&
+        (!identity.success ||
+          identity.data.operation !== p.action ||
+          identity.data.projectId !== context.projectId ||
+          !operationInspectionReviewUrl(url, identity.data)))
+    )
+      return (
+        <p role="alert">Refresh the saved inspections for this project.</p>
+      );
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationInspectionWorkspace
+          {...context}
+          action={p.action}
+          identity={p.identity}
+          predecessorId={p.predecessorId ?? null}
         />
       </main>
     );
@@ -1695,6 +1782,38 @@ if (bridge && initial.module !== 'whatsapp') {
         : null;
     return retainedRead ? { target: request.target, retained: true } : null;
   }
+  function inspectionSelection(entry, request) {
+    const index = operationInspectionContext(entry),
+      identity = operationInspectionIdentitySchema.safeParse({
+        operation: request.operation,
+        projectId: request.projectId,
+        mode: request.mode,
+        recordId: request.recordId,
+      });
+    if (
+      !identity.success ||
+      !index?.access.view ||
+      index.projectId !== request.projectId ||
+      index.organizationId !== request.organizationId ||
+      (request.target !== null &&
+        (!operationInspectionTargetSchema.safeParse(request.target).success ||
+          !operationInspectionTargetBelongs(identity.data, request.target))) ||
+      !operationInspectionReviewUrl(active, identity.data) ||
+      (identity.data.mode === 'record' && entry.module === 'project_inspections'
+        ? entry.props?.row?.id !== identity.data.recordId ||
+          entry.props?.row?.project_id !== identity.data.projectId
+        : entry.module !==
+            'operation-inspection-workspaces:' + identity.data.projectId ||
+          entry.props.action !== identity.data.operation ||
+          !operationInspectionIdentitySchema.safeParse(entry.props.identity)
+            .success ||
+          ['operation', 'projectId', 'mode', 'recordId'].some(
+            (key) => entry.props.identity[key] !== identity.data[key],
+          ))
+    )
+      return null;
+    return { identity: identity.data, index };
+  }
   function structureSelection(entry, request, retainedRead = false) {
     const index = operationStructureContext(entry);
     const identity = operationStructureIdentitySchema.safeParse({
@@ -2192,6 +2311,33 @@ if (bridge && initial.module !== 'whatsapp') {
       complete: request.complete,
     });
   });
+  window.addEventListener('business-operation-inspection-review', (event) => {
+    const request = event.detail,
+      entry = pages.get(active);
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      typeof request.complete !== 'function' ||
+      !inspectionSelection(entry, request)
+    )
+      return;
+    event.preventDefault();
+    navigate(active, false, false, false, undefined, {
+      kind: 'operation-inspection',
+      operation: request.operation,
+      projectId: request.projectId,
+      mode: request.mode,
+      recordId: request.recordId,
+      organizationId: request.organizationId,
+      target: structuredClone(request.target),
+      moduleVersion: entry.version,
+      module: entry.module,
+      complete: request.complete,
+    });
+  });
   window.addEventListener('business-operation-structure-review', (event) => {
     const request = event.detail;
     const entry = pages.get(active);
@@ -2411,6 +2557,22 @@ if (bridge && initial.module !== 'whatsapp') {
     const requestReview = reviewed?.kind === 'operation-request';
     const handoverReview = reviewed?.kind === 'operation-handover';
     const planReview = reviewed?.kind === 'operation-plan';
+    const inspectionReview = reviewed?.kind === 'operation-inspection';
+    const inspectionIdentity = inspectionReview
+      ? {
+          operation: reviewed.operation,
+          projectId: reviewed.projectId,
+          mode: reviewed.mode,
+          recordId: reviewed.recordId,
+        }
+      : null;
+    if (
+      inspectionReview &&
+      !options.unchanged &&
+      (!sameOperationInspectionAuthority(cached, options, inspectionIdentity) ||
+        options.module !== reviewed.module)
+    )
+      return waiting.fallback(true);
     const structureReview = reviewed?.kind === 'operation-structure';
     const structureIdentity = structureReview
       ? {
@@ -2534,26 +2696,31 @@ if (bridge && initial.module !== 'whatsapp') {
               ? operationPlanContext(options)?.organizationId !==
                   reviewed.organizationId ||
                 operationPlanContext(options)?.projectId !== reviewed.projectId
-              : structureReview
-                ? operationStructureContext(options)?.organizationId !==
+              : inspectionReview
+                ? operationInspectionContext(options)?.organizationId !==
                     reviewed.organizationId ||
-                  operationStructureContext(options)?.projectId !==
-                    reviewed.projectId ||
-                  operationStructureContext(options)?.entity !==
-                    structureEntities[reviewed.operation]
-                : projectReview
-                  ? options.module !==
-                      'project-workspaces:' + reviewedProjectId ||
-                    options.props?.id !== reviewedProjectId ||
-                    options.props?.data?.project?.id !== reviewedProjectId ||
-                    options.props?.data?.org !== reviewed.organizationId
-                  : options.module !==
-                      'operation-workspaces:' +
-                        reviewed.action +
-                        ':' +
-                        reviewed.id ||
-                    options.props?.action !== reviewed.action ||
-                    options.props?.sourceId !== reviewed.id)
+                  operationInspectionContext(options)?.projectId !==
+                    reviewed.projectId
+                : structureReview
+                  ? operationStructureContext(options)?.organizationId !==
+                      reviewed.organizationId ||
+                    operationStructureContext(options)?.projectId !==
+                      reviewed.projectId ||
+                    operationStructureContext(options)?.entity !==
+                      structureEntities[reviewed.operation]
+                  : projectReview
+                    ? options.module !==
+                        'project-workspaces:' + reviewedProjectId ||
+                      options.props?.id !== reviewedProjectId ||
+                      options.props?.data?.project?.id !== reviewedProjectId ||
+                      options.props?.data?.org !== reviewed.organizationId
+                    : options.module !==
+                        'operation-workspaces:' +
+                          reviewed.action +
+                          ':' +
+                          reviewed.id ||
+                      options.props?.action !== reviewed.action ||
+                      options.props?.sourceId !== reviewed.id)
     )
       return waiting.fallback(true);
     if (
@@ -2779,6 +2946,46 @@ if (bridge && initial.module !== 'whatsapp') {
             ? 'The execution plan source changed. Review the current source again.'
             : !selected
               ? 'Current execution plan access could not be confirmed. Original values remain saved.'
+              : undefined,
+        );
+        return;
+      }
+      if (inspectionReview) {
+        const original = operationInspectionContext(cached),
+          current = operationInspectionContext(next),
+          selected = inspectionSelection(next, reviewed);
+        const projectedContext = projectOperationInspectionReview(
+          original,
+          current,
+          inspectionIdentity,
+        );
+        if (!projectedContext || !operationInspectionIndex(projectedContext)) {
+          reviewed.complete(
+            false,
+            'The selected inspection source could not be confirmed. Original fields and earlier reviews remain saved.',
+          );
+          return;
+        }
+        const projected = {
+          ...cached,
+          version: next.version,
+          verified: next.verified,
+          expires: next.expires,
+          props:
+            cached.props.inspectionWorkspace !== undefined
+              ? { ...cached.props, inspectionWorkspace: projectedContext }
+              : { ...cached.props, ...projectedContext },
+          retainedProjectBody:
+            cached.retainedProjectBody === true || !options.unchanged,
+        };
+        render(url, projected, { review: true, remount: false });
+        const changed = next.version !== reviewed.moduleVersion;
+        reviewed.complete(
+          !changed && Boolean(selected),
+          changed
+            ? 'The selected inspection source changed. Review the current source before capturing it.'
+            : !selected
+              ? 'Current inspection read access could not be confirmed. Original fields remain saved.'
               : undefined,
         );
         return;

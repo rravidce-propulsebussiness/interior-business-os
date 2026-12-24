@@ -42,6 +42,7 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
         }
 
         fun index(module:String,path:List<String>,rows:JSONArray):JSONArray? {
+            if(module==OperationInspectionWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return runCatching {OperationInspectionWorkspaces.projectInventory(rows)}.getOrNull()
             if(OperationStructureWorkspaces.directoryEntity(module)!=null && path==listOf("options","props","projects"))return runCatching {OperationStructureWorkspaces.projectInventory(rows)}.getOrNull()
             if(OperationStructureWorkspaces.id(module)!=null) {
                 if(path==listOf("options","props","creations") || path==listOf("options","props","sources"))return runCatching {OperationStructureSources.inventory(rows,path.last()=="creations")}.getOrNull()
@@ -172,6 +173,7 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
         fun eq(field:String,value:String)=all.filter { index.getJSONObject(it).optString(field)==value }
         if(name==OperationRequestWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return all
         OperationRequestWorkspaces.id(name)?.let {return all}
+        if(name==OperationInspectionWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return all
         if(OperationStructureWorkspaces.directoryEntity(name)!=null && path==listOf("options","props","projects"))return all
         OperationStructureWorkspaces.id(name)?.let {return all}
         if(name==OperationPlanWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return all

@@ -157,6 +157,20 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         return EditorSnapshot(value,LocalWork.digest(bytes))
     }
 
+    @Synchronized fun operationInspection(id:String,legacy:AtomicFile,sourceId:String,values:JSONObject?,
+                                      open:(String,ByteArray)->ByteArray):EditorSnapshot {
+        require(id.startsWith("editor:") && OperationInspectionWorkspaces.id(id.substringAfterLast(":module:"))!=null)
+        val bytes=editorBytes(readableDatabase,id,legacy)?:return EditorSnapshot(JSONObject(),"")
+        if(bytes.isEmpty())return EditorSnapshot(JSONObject(),LocalWork.digest(bytes))
+        val value=RecordStore.operationInspection(JSONObject(String(open(id,bytes),Charsets.UTF_8)),sourceId,values) {revision ->
+            readableDatabase.rawQuery("SELECT payload FROM item_versions WHERE family=? AND parent=? AND revision=?",
+                arrayOf(bucket(id).toString(),LocalWork.digest(id),revision)).use {
+                check(it.moveToFirst()) {"Offline inspection source missing"}
+                open("$id:item:$revision",it.getBlob(0))
+            }
+        }
+        return EditorSnapshot(value,LocalWork.digest(bytes))
+    }
     @Synchronized fun operationStructure(id:String,legacy:AtomicFile,sourceId:String?,body:Boolean,
                                       open:(String,ByteArray)->ByteArray):EditorSnapshot {
         require(id.startsWith("editor:") && OperationStructureWorkspaces.id(id.substringAfterLast(":module:"))!=null)
@@ -232,7 +246,7 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
             }
             for((id,value) in values) {
                 val (envelope,rows)=RecordStore.split(id,value)
-                val bytes=seal(id,envelope.toString().toByteArray())
+                val bytes=seal(id,JsonUtf8.bytes(envelope))
                 val key=LocalWork.digest(id)
                 db.delete("documents","bucket=? AND token=?",arrayOf(bucket(id).toString(),key))
                 db.compileStatement("INSERT INTO documents VALUES (?,?,?,?)").use { statement ->
@@ -307,7 +321,7 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         val remaining=org.json.JSONArray()
         for(i in 0 until rows.length())if(i!=index)remaining.put(rows.getJSONObject(i))
         val (envelope,records)=RecordStore.split("queue",JSONObject().put("rows",remaining))
-        replace("queue",seal("queue",envelope.toString().toByteArray())) { db ->
+        replace("queue",seal("queue",JsonUtf8.bytes(envelope))) { db ->
             RecordStore.replace(db,bucket("queue"),"queue",records,seal)
             db.compileStatement("INSERT INTO documents(bucket,token,part,payload) VALUES (?,?,0,?)").use {
                 it.bindLong(1,bucket(key).toLong())
@@ -322,7 +336,7 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
     @Synchronized fun saveJson(id: String, legacy: AtomicFile, value: JSONObject,
                                seal: (String,ByteArray) -> ByteArray) {
         val (envelope, rows) = RecordStore.split(id,value)
-        val bytes = seal(id,envelope.toString().toByteArray())
+        val bytes = seal(id,JsonUtf8.bytes(envelope))
         replace(id,bytes) { db -> RecordStore.replace(db,bucket(id),id,rows,seal) }
     }
 
@@ -365,7 +379,7 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
             }
         }?:return null
         RecordStore.data(plan.envelope).put("verified",issued).put("leaseMs",duration)
-        val sealed=seal(id,plan.envelope.toString().toByteArray())
+        val sealed=seal(id,JsonUtf8.bytes(plan.envelope))
         if(!current())return false
         replace(id,sealed) { db ->
             check(current()) { "Workspace access changed" }
@@ -388,7 +402,7 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         if(!ModuleFeed.same(expected,actual))return false
         val data=RecordStore.data(envelope).put("verified",issued).put("leaseMs",duration)
         if(response!=null)ModuleFeed.acceptCheckpoint(data,response)
-        val sealed=seal(id,envelope.toString().toByteArray())
+        val sealed=seal(id,JsonUtf8.bytes(envelope))
         if(!current())return false
         replace(id,sealed) { check(current()) {"Workspace access changed"} /* Retain all indexed rows. */ }
         return true
@@ -404,7 +418,7 @@ internal class WorkspaceDb(c: Context, path: File = File(c.noBackupFilesDir, "bu
         if(!ModuleFeed.same(expected,actual))return false
         val next=JSONObject(value.toString()).put("verified",issued).put("leaseMs",duration)
         val (envelope,rows)=RecordStore.split(id,next)
-        val sealed=seal(id,envelope.toString().toByteArray())
+        val sealed=seal(id,JsonUtf8.bytes(envelope))
         if(!current())return false
         replace(id,sealed) {db->
             check(current()) {"Workspace access changed"}

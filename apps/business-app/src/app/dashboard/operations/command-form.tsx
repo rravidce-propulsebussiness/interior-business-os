@@ -1,4 +1,7 @@
 'use client';
+import type { OperationInspectionWorkspaceProps } from './operation-inspection-model';
+import { operationInspectionActionSchema } from './operation-inspection-schema';
+import { OperationInspectionEntry } from './operation-inspection-workspace';
 import { stageRecord, phoneOffline, hasPhone, saveWork } from '../phone-editor';
 import { useEffect, useId, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -326,7 +329,34 @@ export function OperationForm(props: {
   handoverWorkspace?: OperationHandoverWorkspaceProps | null | undefined;
   planWorkspace?: OperationPlanWorkspaceProps | null | undefined;
   structureWorkspace?: OperationStructureWorkspaceProps | null | undefined;
+  inspectionWorkspace?: OperationInspectionWorkspaceProps | null | undefined;
 }) {
+  if (operationInspectionActionSchema.safeParse(props.action).success)
+    return (
+      <OperationInspectionEntry
+        action={props.action}
+        projectId={
+          props.project ??
+          (typeof props.initial?.project_id === 'string'
+            ? props.initial.project_id
+            : undefined)
+        }
+        recordId={
+          typeof props.initial?.id === 'string' ? props.initial.id : null
+        }
+        draftId={
+          typeof props.initial?.draft_id === 'string'
+            ? props.initial.draft_id
+            : null
+        }
+        predecessorId={
+          typeof props.initial?.predecessor_id === 'string'
+            ? props.initial.predecessor_id
+            : null
+        }
+        inspectionWorkspace={props.inspectionWorkspace}
+      />
+    );
   if (operationStructureActionSchema.safeParse(props.action).success)
     return (
       <OperationStructureEntry

@@ -1,3 +1,5 @@
+import type { OperationInspectionWorkspaceProps } from './operation-inspection-model';
+import { OperationInspectionRecordWorkspace } from './operation-inspection-workspace';
 import { registerFields, relatedRecord } from './register-fields';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
@@ -181,6 +183,7 @@ export function RecordView({
   handoverWorkspace,
   planWorkspace,
   structureWorkspace,
+  inspectionWorkspace,
 }: {
   entity: string;
   row: Row;
@@ -190,6 +193,7 @@ export function RecordView({
   handoverWorkspace?: OperationHandoverWorkspaceProps | null | undefined;
   planWorkspace?: OperationPlanWorkspaceProps | null | undefined;
   structureWorkspace?: OperationStructureWorkspaceProps | null | undefined;
+  inspectionWorkspace?: OperationInspectionWorkspaceProps | null | undefined;
 }) {
   const fields = [
     ...registerFields(entity),
@@ -258,6 +262,13 @@ export function RecordView({
         }
       />
       {actions}
+      {entity === 'project_inspections' && (
+        <OperationInspectionRecordWorkspace
+          inspectionWorkspace={inspectionWorkspace}
+          projectId={text(row.project_id)}
+          recordId={text(row.id)}
+        />
+      )}
       {entity === 'material_issue_requests' && (
         <OperationRequestTransitions
           requestWorkspace={requestWorkspace}

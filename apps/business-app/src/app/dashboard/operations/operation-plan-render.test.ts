@@ -37,6 +37,8 @@ const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   submit: vi.fn(),
   lookup: vi.fn(),
+  inspectionSubmit: vi.fn(),
+  inspectionLookup: vi.fn(),
   phone: true,
 }));
 vi.mock('../phone-draft-mode', () => ({ usesPhoneDraft: () => mocks.phone }));
@@ -61,6 +63,10 @@ vi.mock('./operation-request-actions', () => ({
   submitOperationRequest: vi.fn(),
   lookupOperationRequest: vi.fn(),
 }));
+vi.mock('./operation-inspection-actions', () => ({
+  submitOperationInspection: mocks.inspectionSubmit,
+  lookupOperationInspection: mocks.inspectionLookup,
+}));
 vi.mock('./actions', () => ({
   operationCommand: vi.fn(),
   operationChoices: vi.fn(),
@@ -73,6 +79,8 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
 }));
 afterEach(() => {
+  expect(mocks.inspectionSubmit).not.toHaveBeenCalled();
+  expect(mocks.inspectionLookup).not.toHaveBeenCalled();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   mocks.phone = true;

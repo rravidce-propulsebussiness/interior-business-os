@@ -50,6 +50,9 @@ const routes = {
   'operation-request-projects': '/dashboard/operations/material_issue_requests',
   'operation-handover-workspaces': '/dashboard/operations/handover_records',
   'operation-handover-projects': '/dashboard/operations/handover_records',
+  'operation-inspection-workspaces':
+    '/dashboard/operations/project_inspections',
+  'operation-inspection-projects': '/dashboard/operations/project_inspections',
   'operation-plan-workspaces': '/dashboard/operations/execution_plans',
   'operation-plan-projects': '/dashboard/operations/execution_plans',
   'operation-structure-workspaces': '/dashboard/operations',
@@ -198,6 +201,10 @@ async function load(
     /^operation-handover-workspaces:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
       requested,
     );
+  const operationInspection =
+    /^operation-inspection-workspaces:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
+      requested,
+    );
   const operationPlan =
     /^operation-plan-workspaces:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
       requested,
@@ -223,15 +230,17 @@ async function load(
               ? 'operation-workspaces'
               : operationRequest
                 ? 'operation-request-workspaces'
-                : operationHandover
-                  ? 'operation-handover-workspaces'
-                  : operationPlan
-                    ? 'operation-plan-workspaces'
-                    : operationStructure
-                      ? 'operation-structure-workspaces'
-                      : structureProjects
-                        ? 'operation-structure-projects'
-                        : requested
+                : operationInspection
+                  ? 'operation-inspection-workspaces'
+                  : operationHandover
+                    ? 'operation-handover-workspaces'
+                    : operationPlan
+                      ? 'operation-plan-workspaces'
+                      : operationStructure
+                        ? 'operation-structure-workspaces'
+                        : structureProjects
+                          ? 'operation-structure-projects'
+                          : requested
   ) as keyof typeof routes;
   if (!Object.hasOwn(routes, name)) return deny(400);
   if (
@@ -289,6 +298,20 @@ async function load(
     return deny(400);
   if (
     (operationHandover || name === 'operation-handover-projects') &&
+    (q.getAll('module').length !== 1 ||
+      q.getAll('version').length > 1 ||
+      Array.from(q.keys()).some(
+        (key) => key !== 'module' && key !== 'version',
+      ) ||
+      (q.has('version') &&
+        q.get('version') !== '' &&
+        !/^[a-f0-9]{64}$/.test(q.get('version')!)))
+  )
+    return deny(400);
+  if (name === 'operation-inspection-workspaces' && !operationInspection)
+    return deny(400);
+  if (
+    (operationInspection || name === 'operation-inspection-projects') &&
     (q.getAll('module').length !== 1 ||
       q.getAll('version').length > 1 ||
       Array.from(q.keys()).some(
@@ -360,10 +383,12 @@ async function load(
       ? `/dashboard/operations/${operation[1] === 'milestone_progress' ? 'project_milestones' : 'project_tasks'}`
       : null;
     if (
-      // Structure modules prove their entity/project read independently. A
-      // task or milestone original does not inherit execution-plan navigation.
+      // Scoped structure and inspection reads prove current entity/project
+      // access independently of execution or dashboard navigation.
       !operationStructure &&
       !structureProjects &&
+      !operationInspection &&
+      name !== 'operation-inspection-projects' &&
       !navigation.some(
         (item) =>
           (currentHref === '/dashboard/projects' &&
@@ -674,6 +699,25 @@ async function load(
         const { loadOperationHandoverProjects } =
           await import('../../../dashboard/operations/mobile-operation-handover-workspace');
         const props = await loadOperationHandoverProjects(
+          userId,
+          organizationId,
+        );
+        return props ? await serialize(props) : deny(403);
+      }
+      case 'operation-inspection-workspaces': {
+        const { loadOperationInspectionWorkspace } =
+          await import('../../../dashboard/operations/mobile-operation-inspection-workspace');
+        const props = await loadOperationInspectionWorkspace(
+          userId,
+          organizationId,
+          operationInspection![1]!,
+        );
+        return props ? await serialize(props) : deny(403);
+      }
+      case 'operation-inspection-projects': {
+        const { loadOperationInspectionProjects } =
+          await import('../../../dashboard/operations/mobile-operation-inspection-workspace');
+        const props = await loadOperationInspectionProjects(
           userId,
           organizationId,
         );

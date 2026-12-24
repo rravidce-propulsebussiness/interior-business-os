@@ -217,6 +217,14 @@ export type PhoneRow = {
     epoch: string;
     receiptVersion?: 1;
   };
+  operationInspection?: {
+    format: 1;
+    sourceId: string;
+    mode: 'creation' | 'record';
+    recordId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
   projectSchedule?: {
     format: 1;
     sourceId: string;
@@ -349,6 +357,10 @@ type Store = {
   operationStructureCancellations?: number;
   operationStructureSavedAvailable?: boolean;
   operationStructureCancellationAvailable?: boolean;
+  operationInspectionDrafts?: number;
+  operationInspectionCancellations?: number;
+  operationInspectionSavedAvailable?: boolean;
+  operationInspectionCancellationAvailable?: boolean;
   protectedOriginals?: number;
   protectedOriginalsAvailable?: boolean;
   companySettingsDrafts?: number;
@@ -448,6 +460,8 @@ type Store = {
   operationPlanCancellation?: unknown;
   operationStructureDraft?: unknown;
   operationStructureCancellation?: unknown;
+  operationInspectionDraft?: unknown;
+  operationInspectionCancellation?: unknown;
   protectedOriginal?: unknown;
   companySettingsDraft?: unknown;
   companySettingsAttachment?: unknown;
@@ -497,6 +511,23 @@ const unavailable =
   'Phone storage unavailable. Connect once and reopen the dashboard.';
 class StorageTimeout extends Error {}
 let transaction = Promise.resolve();
+type NativeAuthorization = {
+  revocations: number;
+  generations: WeakMap<Bridge, string>;
+};
+const nativeAuthorizations = new WeakMap<object, NativeAuthorization>();
+function nativeAuthorization() {
+  let state = nativeAuthorizations.get(window);
+  if (!state) {
+    state = { revocations: 0, generations: new WeakMap() };
+    nativeAuthorizations.set(window, state);
+    const current = state;
+    window.addEventListener?.('business-access-revoked', () => {
+      current.revocations += 1;
+    });
+  }
+  return state;
+}
 type Exchange = (
   data?:
     | Store
@@ -534,6 +565,8 @@ type Exchange = (
     | { operationPlanCancellation: Input }
     | { operationStructureDraft: Input }
     | { operationStructureCancellation: Input }
+    | { operationInspectionDraft: Input }
+    | { operationInspectionCancellation: Input }
     | { protectedOriginal: Input }
     | { companySettingsDraft: Input }
     | { companySettingsAttachment: Input }
@@ -572,8 +605,10 @@ function transact<T>(task: (send: Exchange) => Promise<T>): Promise<T> {
               ),
             );
           else {
-            if (typeof result.generation === 'string')
+            if (typeof result.generation === 'string') {
               generation = result.generation;
+              nativeAuthorization().generations.set(bridge, result.generation);
+            }
             resolve(result);
           }
         };
@@ -1355,24 +1390,128 @@ export function openOperationStructureCancellationChannel() {
   return openOperationStructureNativeChannel('cancellation');
 }
 
-/** Older protected originals stay in their original native storage. This
- * channel only inspects them or explicitly requests their read-only receipt.
- * A current-generation change requires a new reader and fresh authorization. */
-export function openProtectedOriginalChannel(): {
+function openOperationInspectionNativeChannel(mode: 'draft' | 'cancellation'): {
   exchange: (request: Record<string, unknown>) => Promise<unknown>;
+  assertCurrent: () => void;
+  confirmCurrent: () => Promise<void>;
 } {
   const account = owner();
   const bridge = (window as Device).BusinessEditorStore;
   if (!account || !bridge) throw Error(unavailable);
   let pinnedGeneration: string | undefined;
+  const authorization = nativeAuthorization();
+  const revocations = authorization.revocations;
+  const capability = (state: Store) =>
+    mode === 'draft'
+      ? state.operationInspectionDrafts
+      : state.operationInspectionCancellations;
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error('The account changed. Reopen the saved inspection.');
+    if (
+      authorization.revocations !== revocations ||
+      (pinnedGeneration !== undefined &&
+        authorization.generations.get(bridge) !== pinnedGeneration)
+    )
+      throw Error('The workspace changed. Reopen the saved inspection.');
+  };
+  return {
+    assertCurrent: current,
+    confirmCurrent: () =>
+      transact(async (send) => {
+        current();
+        if (!pinnedGeneration) throw Error(unavailable);
+        const state = await send();
+        current();
+        if (state.generation !== pinnedGeneration || capability(state) !== 1)
+          throw Error('The workspace changed. Reopen the saved inspection.');
+      }),
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        if (
+          capability(state) !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to use saved inspections. Earlier inspections remain saved.',
+          );
+        if (pinnedGeneration && state.generation !== pinnedGeneration)
+          throw Error('The workspace changed. Reopen the saved inspection.');
+        pinnedGeneration = state.generation;
+        const reply = await send(
+          mode === 'draft'
+            ? { operationInspectionDraft: pinned }
+            : { operationInspectionCancellation: pinned },
+        );
+        current();
+        if (reply.generation !== pinnedGeneration || capability(reply) !== 1)
+          throw Error('The workspace changed. Reopen the saved inspection.');
+        return mode === 'draft'
+          ? reply.operationInspectionDraft
+          : reply.operationInspectionCancellation;
+      });
+    },
+  };
+}
+/** Native storage owns inspection identity, original drafts and one-shot delivery.
+ * These channels never send a command over HTTP or replay an uncertain one. */
+export function openOperationInspectionChannel() {
+  return openOperationInspectionNativeChannel('draft');
+}
+export function openOperationInspectionCancellationChannel() {
+  return openOperationInspectionNativeChannel('cancellation');
+}
+
+/** Older protected originals stay in their original native storage. This
+ * channel only inspects them or explicitly requests their read-only receipt.
+ * A current-generation change requires a new reader and fresh authorization. */
+export function openProtectedOriginalChannel(): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+  assertCurrent: () => void;
+  confirmCurrent: () => Promise<void>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  let pinnedGeneration: string | undefined;
+  const authorization = nativeAuthorization();
+  const revocations = authorization.revocations;
   const current = () => {
     if (
       owner() !== account ||
       (window as Device).BusinessEditorStore !== bridge
     )
       throw Error('The account changed. Reopen the original saved work.');
+    if (
+      authorization.revocations !== revocations ||
+      (pinnedGeneration !== undefined &&
+        authorization.generations.get(bridge) !== pinnedGeneration)
+    )
+      throw Error('The workspace changed. Reopen the original saved work.');
   };
   return {
+    assertCurrent: current,
+    confirmCurrent: () =>
+      transact(async (send) => {
+        current();
+        if (!pinnedGeneration) throw Error(unavailable);
+        const state = await send();
+        current();
+        if (
+          state.generation !== pinnedGeneration ||
+          state.protectedOriginals !== 1
+        )
+          throw Error('The workspace changed. Reopen the original saved work.');
+      }),
     exchange: async (request) => {
       current();
       const pinned = structuredClone(request);
@@ -3038,6 +3177,11 @@ export function access(
           .filter(isOperationStructure)
           .map((row) => [row.key, JSON.stringify(row)]),
       );
+      const inspections = new Map(
+        store.rows
+          .filter(isOperationInspection)
+          .map((row) => [row.key, JSON.stringify(row)]),
+      );
       const settings = new Map(
         store.rows
           .filter(isCompanySettings)
@@ -3103,6 +3247,21 @@ export function access(
       )
         throw Error(
           'Plan structure remains in its dedicated review. Original inputs cannot use generic editing or cleanup.',
+        );
+      if (
+        store.rows.filter(isOperationInspection).length !== inspections.size ||
+        store.rows.some(
+          (row) =>
+            (inspections.has(row.key) || isOperationInspection(row)) &&
+            inspections.get(row.key) !== JSON.stringify(row),
+        ) ||
+        [...inspections.keys()].some(
+          (key) => !store.rows.some((row) => row.key === key),
+        ) ||
+        (file && inspections.has(file.key))
+      )
+        throw Error(
+          'Inspection work remains in its dedicated review. Original inputs cannot use generic editing or cleanup.',
         );
       if (
         store.rows.filter(isCompanySettings).length !== settings.size ||
@@ -3565,6 +3724,26 @@ export function isOperationStructure(row: PhoneRow): boolean {
   ]);
 }
 
+export function isOperationInspection(row: PhoneRow): boolean {
+  if (row.operationInspection !== undefined) return true;
+  if (row.kind === 'record' && row.input.section === 'operation_inspection')
+    return true;
+  const command =
+    row.kind === 'operation' || row.kind === 'site'
+      ? row.input
+      : row.kind === 'record' &&
+          ['operations', 'operation_create', 'operation_inspection'].includes(
+            String(row.input.section),
+          )
+        ? row.input.values
+        : undefined;
+  return hasRetainedOperationAction(command, [
+    'inspection_create',
+    'inspection_save',
+    'inspection_approve',
+  ]);
+}
+
 export function isLegacyCompanySettings(row: PhoneRow): boolean {
   return (
     row.kind === 'workflow' ||
@@ -3597,6 +3776,10 @@ export async function removeReviewed(key: string) {
     if (rows.some((row) => row.key === key && isOperationStructure(row)))
       throw Error(
         'The original plan structure remains retained. Review its receipt or proven-unsent cancellation.',
+      );
+    if (rows.some((row) => row.key === key && isOperationInspection(row)))
+      throw Error(
+        'The original inspection remains retained. Review its receipt or proven-unsent cancellation.',
       );
     if (rows.some((row) => row.key === key && isProjectProcurement(row)))
       throw Error(
@@ -3705,6 +3888,7 @@ export async function syncEditors() {
           !isOperationHandover(row) &&
           !isOperationPlan(row) &&
           !isOperationStructure(row) &&
+          !isOperationInspection(row) &&
           !isProjectDailyReport(row) &&
           !isCompanySettings(row) &&
           // The native dispatcher owns new cutlist creation. A renderer cannot
@@ -3883,7 +4067,8 @@ export async function syncEditors() {
             !isOperationRequest(r) &&
             !isOperationHandover(r) &&
             !isOperationPlan(r) &&
-            !isOperationStructure(r),
+            !isOperationStructure(r) &&
+            !isOperationInspection(r),
         );
         for (const expired of done.slice(0, -10))
           rows.splice(rows.indexOf(expired), 1);
@@ -4025,6 +4210,10 @@ export async function saveWork(row: PhoneRow, file?: File) {
     throw Error(
       'Use the saved plan structure form and its exact current source. Earlier structure commands remain held.',
     );
+  if (isOperationInspection(row))
+    throw Error(
+      'Use the saved inspection form and its exact current source. Earlier inspection commands remain held.',
+    );
   if (isProjectProcurement(row))
     throw Error(
       'Use the retained procurement editor and its exact current authority. Earlier permission and cash records remain held.',
@@ -4131,6 +4320,10 @@ export async function submitDraft(key: string, reviewed?: string) {
     if (retained && isOperationStructure(retained))
       throw Error(
         'Review the saved plan structure and its original receipt in Operations.',
+      );
+    if (retained && isOperationInspection(retained))
+      throw Error(
+        'Review the saved inspection and its original receipt in Operations.',
       );
     if (retained?.input.localPreparation === true)
       throw Error('This workflow is saved on the phone for review only.');

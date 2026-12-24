@@ -22,7 +22,7 @@ internal object PhoneForms {
     private val projects=setOf("cmd_report_add","cmd_check_add","cmd_request_materials")
     private val site=setOf("cmd_task","cmd_snag","cmd_stock")
     private val uuid=Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
-    internal fun legacyCommandAllowed(kind:String,bundled:Boolean)=!OperationStructureCommands.legacyEdit(kind) && !OperationPlanCommands.legacyEdit(kind) && !OperationHandoverCommands.legacyEdit(kind) && (!bundled || kind !in setOf(
+    internal fun legacyCommandAllowed(kind:String,bundled:Boolean)=!OperationInspectionCommands.legacyEdit(kind) && !OperationStructureCommands.legacyEdit(kind) && !OperationPlanCommands.legacyEdit(kind) && !OperationHandoverCommands.legacyEdit(kind) && (!bundled || kind !in setOf(
         "organization_quotation_settings","cmd_op_milestone_progress","cmd_op_save_project_milestones","cmd_op_site_note","cmd_task","cmd_op_task_progress","cmd_report_add"))
 
     // A recent-list descriptor cannot override the current detailed record's

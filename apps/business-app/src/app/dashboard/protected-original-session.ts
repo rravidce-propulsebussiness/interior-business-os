@@ -1,8 +1,8 @@
 import { openProtectedOriginalChannel } from './phone-editor';
 import {
-  decodeProtectedOriginalHistory,
+  decodeProtectedOriginalHistoryVerified,
   decodeProtectedOriginalPage,
-  decodeProtectedOriginalView,
+  decodeProtectedOriginalViewVerified,
   protectedOriginalCursorSchema,
   protectedOriginalRefKey,
   protectedOriginalRefSchema,
@@ -12,7 +12,11 @@ import {
   type ProtectedOriginalView,
 } from './protected-original-model';
 
-type Channel = { exchange(request: Record<string, unknown>): Promise<unknown> };
+type Channel = {
+  exchange(request: Record<string, unknown>): Promise<unknown>;
+  assertCurrent?: () => void;
+  confirmCurrent?: () => Promise<void>;
+};
 
 function reader(channel: Channel) {
   let closed = false;
@@ -23,10 +27,11 @@ function reader(channel: Channel) {
     },
     check() {
       if (closed) throw Error(protectedOriginalUnavailable);
+      channel.assertCurrent?.();
     },
     async send<T>(
       request: Record<string, unknown>,
-      decode: (reply: unknown) => T,
+      decode: (reply: unknown) => T | Promise<T>,
     ): Promise<T> {
       const exact = structuredClone(request);
       const task = serial.then(async () => {
@@ -34,7 +39,13 @@ function reader(channel: Channel) {
         try {
           const reply = await channel.exchange(exact);
           if (closed) throw Error(protectedOriginalUnavailable);
-          return decode(reply);
+          channel.assertCurrent?.();
+          const decoded = await decode(reply);
+          if (closed) throw Error(protectedOriginalUnavailable);
+          await channel.confirmCurrent?.();
+          if (closed) throw Error(protectedOriginalUnavailable);
+          channel.assertCurrent?.();
+          return decoded;
         } catch (error) {
           closed = true;
           throw error;
@@ -113,14 +124,18 @@ export async function openProtectedOriginalSession(
   const transport = reader(channel),
     pages = pagination();
   let current = await transport.send({ action: 'read', ref }, (reply) =>
-    decodeProtectedOriginalView(reply, ref),
+    decodeProtectedOriginalViewVerified(reply, ref),
   );
   let receiptBusy = false;
-  const accept = (
+  const accept = async (
     reply: unknown,
     receiptRequest = false,
-  ): ProtectedOriginalView => {
-    const next = decodeProtectedOriginalView(reply, ref, receiptRequest);
+  ): Promise<ProtectedOriginalView> => {
+    const next = await decodeProtectedOriginalViewVerified(
+      reply,
+      ref,
+      receiptRequest,
+    );
     if (!sameProtectedOriginal(current, next))
       throw Error(protectedOriginalUnavailable);
     current = next;
@@ -138,8 +153,8 @@ export async function openProtectedOriginalSession(
     history(cursor?: string) {
       return transport.send(
         { action: 'history', ref, ...pages.request(cursor) },
-        (reply) => {
-          const page = decodeProtectedOriginalHistory(reply, ref);
+        async (reply) => {
+          const page = await decodeProtectedOriginalHistoryVerified(reply, ref);
           pages.accept(
             cursor,
             page,

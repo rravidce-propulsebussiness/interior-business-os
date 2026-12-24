@@ -32,6 +32,7 @@ console.log(psql(['-f', file('tests/single-project-flow.sql')]));
 console.log(psql(['-f', file('tests/quote-project-timeline.sql')]));
 console.log(psql(['-f', file('tests/execution.sql')]));
 await import('./test-operations.mjs');
+await import('./test-operation-inspections.mjs');
 
 await import('./test-website.mjs');
 await import('./test-brochure.mjs');

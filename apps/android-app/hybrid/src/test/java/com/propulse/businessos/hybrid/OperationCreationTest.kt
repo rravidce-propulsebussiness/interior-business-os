@@ -22,13 +22,14 @@ class OperationCreationTest {
         .put("input",JSONObject().put("section","operation_create").put("projectId",project)
             .put("values",JSONObject().put("action",action).put("input",JSONObject()
                 .put("project_id",project).put("title","Prepare site"))))
+    private fun retained(value:JSONObject=row())=value.put("operationCreation",EditorRecovery.fingerprint(JSONObject().put("key",value.getString("key")).put("input",value.getJSONObject("input"))))
     private fun rows(vararg items:JSONObject)=JSONArray(items.toList())
     private fun result()=JSONObject().put("ok",true).put("action",action).put("projectId",project)
         .put("entity","project_inspections").put("id",remote)
 
     @Test fun routeUsesOnlyKnownCreationAndOneProject() {
         val path="https://example.test/dashboard/operations/command/$action?project=$project"
-        assertEquals("operations",ModuleRuntime.module(Uri.parse(path),true))
+        assertEquals(OperationInspectionSources.module(project),ModuleRuntime.module(Uri.parse(path),true))
         for(suffix in listOf("&project=$project","&id=$remote","#other"))
             assertNull(OperationCreation.route(Uri.parse(path+suffix)))
         assertNull(OperationCreation.route(Uri.parse(path.replace(action,"handover_approve"))))
@@ -43,10 +44,11 @@ class OperationCreationTest {
         assertThrows(IllegalArgumentException::class.java) {
             OperationCreation.admit(rows(),rows(original),true){false}
         }
-        OperationCreation.admit(rows(),rows(original),true){OperationCreation.allowed(header,it)}
-        assertTrue(DocumentSync.ready(original))
+        assertThrows(IllegalArgumentException::class.java) {OperationCreation.admit(rows(),rows(original),true){OperationCreation.allowed(header,it)}}
+        retained(original);assertTrue(OperationCreation.original(original));OperationCreation.admit(rows(original),rows(original),true){true}
+        assertFalse(DocumentSync.ready(original))
         val sending=JSONObject(original.toString()).put("state","sending").put("claim",claim)
-        assertTrue(OperationCreation.dispatchable(sending,claim))
+        assertFalse(OperationCreation.dispatchable(sending,claim))
         assertFalse(OperationCreation.dispatchable(sending,remote))
         assertThrows(IllegalArgumentException::class.java) {
             OperationCreation.admit(rows(sending),rows(),true){true}
@@ -56,32 +58,32 @@ class OperationCreationTest {
         assertFalse(OperationCreation.dispatchable(altered,claim))
     }
 
-    @Test fun distinctOfflineInspectionsQueueWithoutReplayingAnUnconfirmedCreation() {
-        val first=row()
-        OperationCreation.admit(rows(),rows(first),true){true}
+    @Test fun retainedLegacyInspectionsKeepDistinctOriginalsWithoutGenericReplay() {
+        val first=retained()
         val second=row().put("key",remote)
         second.getJSONObject("input").getJSONObject("values").getJSONObject("input").put("title","Order materials")
-        OperationCreation.admit(rows(first),rows(first,second),true){true}
-        assertEquals(key,DocumentSync.next(rows(first,second))?.getString("key"))
+        assertThrows(IllegalArgumentException::class.java) {OperationCreation.admit(rows(first),rows(first,second),true){true}}
+        retained(second);OperationCreation.admit(rows(first,second),rows(first,second),true){true}
+        assertNull(DocumentSync.next(rows(first,second)))
         first.put("state","review")
         assertNull(DocumentSync.next(rows(first,second)))
         first.put("state","done")
-        assertEquals(remote,DocumentSync.next(rows(first,second))?.getString("key"))
+        assertNull(DocumentSync.next(rows(first,second)));assertTrue(OperationCreation.original(first));assertTrue(OperationCreation.original(second))
     }
 
-    @Test fun exactPositiveReplyRetainsOriginalAndAmbiguousReplyCannotReplay() {
-        val original=row()
-        OperationCreation.admit(rows(),rows(original),true){true}
+    @Test fun legacyAcknowledgmentRemainsStoredEvidenceWithoutTypedReceiptOrReplay() {
+        val original=retained()
         val sending=JSONObject(original.toString()).put("state","sending").put("claim",claim)
         val uncertain=JSONObject(sending.toString())
-        DocumentSync.resolve(uncertain,result().put("entity","handover_records"))
+        assertThrows(IllegalArgumentException::class.java) {DocumentSync.resolve(uncertain,result())}
+        OperationCreation.resolve(uncertain,result().put("entity","handover_records"))
         assertEquals("review",uncertain.getString("state"))
         assertFalse(DocumentSync.ready(uncertain))
         val duplicate=row().put("key",remote)
         assertThrows(IllegalArgumentException::class.java) {
             OperationCreation.admit(rows(uncertain),rows(uncertain,duplicate),true){true}
         }
-        DocumentSync.resolve(sending,result())
+        OperationCreation.resolve(sending,result());assertFalse(OperationInspectionDrafts.receiptReady(sending));assertFalse(OperationInspectionCommands.receiptEnvelope("$project:$project",sending.getJSONObject("input"),key,result()))
         assertEquals("done",sending.getString("state"))
         assertEquals(remote,sending.getString("remote"))
         assertEquals(original.getJSONObject("input").toString(),sending.getJSONObject("input").toString())

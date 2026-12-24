@@ -27,6 +27,7 @@ import { checkOperationRequest } from './check-operation-request.mjs';
 import { checkOperationHandover } from './check-operation-handover.mjs';
 import { checkOperationPlan } from './check-operation-plan.mjs';
 import { checkOperationStructure } from './check-operation-structure.mjs';
+import { checkOperationInspection } from './check-operation-inspection.mjs';
 import { checkProjectStageQc } from './check-project-stage-qc.mjs';
 import { checkProjectDailyReport } from './check-project-daily-report.mjs';
 import { checkProjectStageField } from './check-project-stage-field.mjs';
@@ -1933,6 +1934,12 @@ try {
       shell: data[base].shell,
     });
     await checkOperationStructure({
+      context,
+      offline,
+      dir,
+      shell: data[base].shell,
+    });
+    await checkOperationInspection({
       context,
       offline,
       dir,

@@ -25,6 +25,9 @@ internal object ModuleRecords {
     }
 
     fun apply(id:String,prior:JSONObject,next:JSONObject,load:(String)->ByteArray):Plan? {
+        // Inspection transport deltas reconstruct their bounded complete context
+        // before splitting physical rows and selected-fragment bodies.
+        if(OperationInspectionIndex.applies(id))return null
         if(prior.optString("format")!=FORMAT || next.optJSONArray("batches")==null)return null
         val old=RecordStore.moduleHeader(prior,true,load)
         require(old.getString("mobileScope")==next.getString("mobileScope"))
@@ -96,6 +99,7 @@ internal object ModuleRecords {
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","lifecycleSources") -> runCatching {
                                         ProjectStageLifecycleSources.metadata(it)
                                     }.isSuccess
+                                    module==OperationInspectionWorkspaces.DIRECTORY && fullPath==listOf("options","props","projects") -> runCatching {OperationInspectionWorkspaces.projectInventory(JSONArray().put(it))}.isSuccess
                                     OperationStructureWorkspaces.directoryEntity(module)!=null && fullPath==listOf("options","props","projects") -> runCatching {OperationStructureWorkspaces.projectInventory(JSONArray().put(it))}.isSuccess
                                     OperationStructureWorkspaces.id(module)!=null && fullPath in listOf(listOf("options","props","creations"),listOf("options","props","sources")) -> runCatching {OperationStructureSources.metadata(it,true)}.isSuccess
                                     OperationStructureWorkspaces.id(module)!=null && fullPath.size==4 && fullPath.take(3)==listOf("options","props","choices") && fullPath.last() in OperationStructureSources.categories -> runCatching {OperationStructureSources.choiceInventory(fullPath.last(),JSONArray().put(it))}.isSuccess

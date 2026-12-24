@@ -111,7 +111,7 @@ normal local skip is separate from the executed PostgreSQL evidence below.
 | Actual SQL/TypeScript compatibility | All 42 contexts and 25 exact receipts passed the application parser and matcher.                                                                                                                                                             |
 | Actual SQL/Kotlin compatibility     | 42 contexts, 817 indexed source/action grants, 25 receipts and nine captured commands passed, including two actors, complete read-only recovery, incomplete capacity contexts, padded Unicode titles and historical text above 20,000 units. |
 | Native retained lifecycle           | 81 structure cases and 512 earlier retained cases passed; affected plan and five receipt-wake scheduler checks were repeated after their final changes. Overlapping reruns are not added to these totals.                                    |
-| Android SQLite cases                | Four new Robolectric cases compile locally. Their execution requires the exact-source APK CI job; they are not physical-device instrumentation.                                                                                              |
+| Android SQLite cases                | All four new Robolectric storage cases executed and passed in the `ce93f473` APK run. That run failed unrelated structure test-runner/expectation cases, repaired in `2d86c748`. These are not physical-device instrumentation.              |
 | Application gates                   | Repository format, lint and workspace TypeScript checks and all three production application builds passed.                                                                                                                                  |
 | Credential checks                   | 128 browser JavaScript files and 220 shared/provider source files passed the client checks; the complete scan of 8,232 source/artifact text files found no configured secret values or selected credential patterns.                         |
 
@@ -132,8 +132,27 @@ The complete packaged studio and workspace regression suites also passed online
 and offline, covering the retained families, project/lead screens, quotation
 studio, cutlist, task/milestone work and WhatsApp fixture flows.
 
-The final source still requires its own hosted CI and physical-device/release
-gates. Prior checkpoint CI evidence is recorded separately below.
+Published structure source `ef14e197` passed its complete
+[Foundation run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51500615306):
+6,631 tests across 488 files, 42 browser scenarios with 93 configured skips,
+eight recovery scenarios and the production dependency audit. Its Android APK job
+exposed outdated sealed-family test fixtures. Repair `ce93f473` passed compilation
+and the four new storage cases, then exposed missing Robolectric runners in ten
+new test classes and a stale scoped-module expectation. Commit `2d86c748` fixes
+those test boundaries without changing production behavior or removing assertions.
+Its complete
+[Android APK run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51503621112)
+passed native compilation/unit/lint, debug verification, unsigned release
+APK/bundle checks and offline signing-input preparation. Production signing and
+signed-release verification were skipped. The
+[Hybrid run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51503621160)
+passed both packaged application and isolated emulator storage/upgrade jobs.
+The repaired source also passed its complete
+[Foundation run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51503621209):
+6,631 tests across 488 files, 42 browser scenarios with 93 configured skips,
+eight recovery scenarios, the production dependency audit and the ERP permissions
+job. All seven PR workflows passed on `2d86c748`. Physical-device and
+production-signer gates remain. Prior checkpoint evidence is recorded below.
 
 The preceding published source `6893db5f` passed its complete
 [push Foundation run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51433220431):
@@ -163,7 +182,8 @@ complete directory or authorizing a partial mutation.
 
 Recovery still depends on known owner lineage and stored source indexes. The
 64-generation evidence bound and unprovable legacy provenance remain explicit
-limitations. Independent inspections, stock movements, remaining closure and
+limitations. Formal inspections are implemented in their own later continuation;
+stock movements, remaining closure and
 administration actions, normalized domain storage and other module feeds are
 separate unfinished work. Physical-device interruption, storage pressure,
 performance, long-history and retained-data upgrades using the existing Original

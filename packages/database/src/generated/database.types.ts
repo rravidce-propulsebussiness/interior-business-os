@@ -13395,6 +13395,32 @@ export interface Database {
         };
         Returns: Json;
       };
+      operation_inspection_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      operation_inspection_context: {
+        Args: { p_org: string; p_project: string };
+        Returns: Json;
+      };
+      operation_inspection_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_operation: string;
+          p_target: Json;
+          p_values: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       operation_plan_commit: {
         Args: {
           p_org: string;

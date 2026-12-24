@@ -44,6 +44,8 @@ const envelope = z.object({
     'operation-plan-receipt',
     'operation-structure',
     'operation-structure-receipt',
+    'operation-inspection',
+    'operation-inspection-receipt',
     'project-schedule',
     'project-schedule-receipt',
     'project-gate',
@@ -377,6 +379,28 @@ export async function POST(request: Request) {
         input,
         submissionId,
         kind === 'operation-structure-receipt',
+      ),
+    );
+  }
+  if (
+    kind === 'operation-inspection' ||
+    kind === 'operation-inspection-receipt'
+  ) {
+    if (
+      !submissionId ||
+      file ||
+      !['inspection_create', 'inspection_save', 'inspection_approve'].includes(
+        String(input.operation),
+      )
+    )
+      return reply({ ok: false }, 400);
+    const { deliverOperationInspection } =
+      await import('./operation-inspection');
+    return reply(
+      await deliverOperationInspection(
+        input,
+        submissionId,
+        kind === 'operation-inspection-receipt',
       ),
     );
   }

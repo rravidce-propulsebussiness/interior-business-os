@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CommandPage from './command/[action]/page';
 import OperationDetail from './[entity]/[id]/page';
 import { OperationCommandView } from './command-view';
@@ -21,6 +21,7 @@ const m = vi.hoisted(() => ({
   search: vi.fn(),
   options: vi.fn(),
   services: vi.fn(),
+  inspectionLoad: vi.fn(),
 }));
 vi.mock('@business-os/auth/server', () => ({
   activeOrganization: m.organization,
@@ -36,6 +37,9 @@ vi.mock('./operation-structure-data', () => ({
 vi.mock('./operation-plan-data', () => ({ loadOperationPlanContext: vi.fn() }));
 vi.mock('./operation-handover-data', () => ({
   loadOperationHandoverContext: vi.fn(),
+}));
+vi.mock('./operation-inspection-data', () => ({
+  loadOperationInspectionContext: m.inspectionLoad,
 }));
 vi.mock('./operation-request-data', () => ({
   loadOperationRequestContext: vi.fn(),
@@ -66,6 +70,9 @@ type CommandProps = {
   initial: Record<string, string>;
   structureWorkspace: ReturnType<typeof structureWorkspace>;
 };
+afterEach(() => {
+  expect(m.inspectionLoad).not.toHaveBeenCalled();
+});
 beforeEach(() => {
   vi.clearAllMocks();
   m.organization.mockResolvedValue({ organizationId: structureOrg });

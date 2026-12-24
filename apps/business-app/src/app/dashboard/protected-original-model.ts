@@ -105,6 +105,30 @@ import {
 } from './operations/operation-structure-command';
 import { operationStructureCurrentLink } from './operations/operation-structure-review';
 
+import {
+  operationInspectionActionSchema,
+  operationInspectionIdentitySchema,
+  operationInspectionReviewSchema,
+  operationInspectionSourceSchema,
+  operationInspectionTargetSchema,
+  operationInspectionBytes,
+  operationInspectionUuidSchema,
+} from './operations/operation-inspection-schema';
+import {
+  operationInspectionSubmission,
+  operationInspectionTargetBelongs,
+  operationInspectionReceiptSchema,
+  operationInspectionReceiptMatches,
+  parseOperationInspectionRaw,
+} from './operations/operation-inspection-model';
+import {
+  operationInspectionCreateFormSchema,
+  operationInspectionSaveFormSchema,
+  operationInspectionApproveFormSchema,
+} from './operations/operation-inspection-command';
+import { OPERATION_INSPECTION_MAX_RETAINED_BYTES } from './operations/operation-inspection-types';
+import { operationInspectionCurrentLink } from './operations/operation-inspection-review';
+
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 const text = z.string().max(2000).refine(companySettingsValidText);
 export const protectedOriginalCursorSchema = z
@@ -113,6 +137,41 @@ export const protectedOriginalCursorSchema = z
   .max(200)
   .refine(companySettingsValidText);
 export const protectedOriginalRefSchema = z.discriminatedUnion('family', [
+  z
+    .object({
+      family: z.literal('operation_inspection'),
+      sourceMenu: hash,
+      operation: operationInspectionActionSchema,
+      projectId: operationInspectionUuidSchema,
+      mode: z.enum(['creation', 'record']),
+      recordId: operationInspectionUuidSchema,
+    })
+    .strict()
+    .refine(
+      (ref) =>
+        operationInspectionIdentitySchema.safeParse({
+          operation: ref.operation,
+          projectId: ref.projectId,
+          mode: ref.mode,
+          recordId: ref.recordId,
+        }).success,
+    ),
+  z
+    .object({
+      family: z.literal('legacy_inspection_creation'),
+      sourceMenu: hash,
+      projectId: operationInspectionUuidSchema,
+      key: operationInspectionUuidSchema,
+    })
+    .strict(),
+  z
+    .object({
+      family: z.literal('legacy_inspection_record'),
+      sourceMenu: hash,
+      projectId: operationInspectionUuidSchema,
+      key: operationInspectionUuidSchema,
+    })
+    .strict(),
   operationStructureIdentitySchema
     .safeExtend({ family: z.literal('operation_structure'), sourceMenu: hash })
     .strict(),
@@ -245,7 +304,9 @@ export function isLegacyProtectedOriginal(
       | 'legacy_plan_creation'
       | 'legacy_plan_record'
       | 'legacy_structure_creation'
-      | 'legacy_structure_record';
+      | 'legacy_structure_record'
+      | 'legacy_inspection_creation'
+      | 'legacy_inspection_record';
   }
 > {
   return (
@@ -255,7 +316,9 @@ export function isLegacyProtectedOriginal(
     ref.family === 'legacy_plan_creation' ||
     ref.family === 'legacy_plan_record' ||
     ref.family === 'legacy_structure_creation' ||
-    ref.family === 'legacy_structure_record'
+    ref.family === 'legacy_structure_record' ||
+    ref.family === 'legacy_inspection_creation' ||
+    ref.family === 'legacy_inspection_record'
   );
 }
 const status = z.enum([
@@ -267,6 +330,7 @@ const status = z.enum([
   'history',
 ]);
 const target = z.union([
+  operationInspectionTargetSchema,
   operationStructureTargetSchema,
   operationPlanTargetSchema,
   operationHandoverTargetSchema,
@@ -276,6 +340,9 @@ const target = z.union([
   projectProcurementTargetSchema,
 ]);
 const values = z.union([
+  operationInspectionCreateFormSchema,
+  operationInspectionSaveFormSchema,
+  operationInspectionApproveFormSchema,
   operationStructureWorkFormSchema,
   operationStructureMilestoneFormSchema,
   operationStructureTaskFormSchema,
@@ -295,6 +362,7 @@ const values = z.union([
   projectProcurementFormSchema,
 ]);
 const receipt = z.union([
+  operationInspectionReceiptSchema,
   operationStructureReceiptSchema,
   operationPlanReceiptSchema,
   operationHandoverReceiptSchema,
@@ -315,9 +383,11 @@ const record = z
         operationHandoverSourceSchema,
         operationPlanSourceSchema,
         operationStructureOriginalSourceSchema,
+        operationInspectionSourceSchema,
       ])
       .nullable()
       .optional(),
+    review: operationInspectionReviewSchema.nullable().optional(),
     templates: operationHandoverTemplatesSchema.optional(),
     managers: operationPlanManagersSchema.optional(),
   })
@@ -382,7 +452,20 @@ const legacyStructureInput = z
       .strict(),
   })
   .strict();
+const legacyInspectionInput = z
+  .object({
+    section: z.enum(['operation_create', 'operations']),
+    projectId: operationInspectionUuidSchema.optional(),
+    values: z
+      .object({
+        action: operationInspectionActionSchema,
+        input: z.record(z.string(), z.json()),
+      })
+      .strict(),
+  })
+  .strict();
 const legacyInput = z.union([
+  legacyInspectionInput,
   legacyStructureInput,
   legacyPlanInput,
   legacyRequestInput,
@@ -445,7 +528,7 @@ const historyItemSchema = record
   .extend({
     id: hash,
     status: z.enum(['draft', 'done', 'cancelled']),
-    target,
+    target: target.nullable(),
     values,
   })
   .strict();
@@ -488,6 +571,40 @@ function exact(a: unknown, b: unknown): boolean {
   return protectedOriginalFingerprint(a) === protectedOriginalFingerprint(b);
 }
 
+function inspectionIdentity(
+  ref: Extract<ProtectedOriginalRef, { family: 'operation_inspection' }>,
+) {
+  return operationInspectionIdentitySchema.parse({
+    operation: ref.operation,
+    projectId: ref.projectId,
+    mode: ref.mode,
+    recordId: ref.recordId,
+  });
+}
+async function verifyInspectionReceipt(
+  ref: ProtectedOriginalRef,
+  item: z.infer<typeof record>,
+) {
+  if (ref.family !== 'operation_inspection' || !item.receipt) return;
+  const identity = inspectionIdentity(ref),
+    raw = parseOperationInspectionRaw(identity.operation, item.values);
+  if (!raw || !item.submissionId) throw Error(protectedOriginalUnavailable);
+  const prepared = operationInspectionSubmission(
+    identity,
+    raw,
+    item.review ?? null,
+  );
+  if (
+    !(await operationInspectionReceiptMatches(
+      item.receipt,
+      prepared.command,
+      item.submissionId,
+      prepared.source,
+    ))
+  )
+    throw Error(protectedOriginalUnavailable);
+}
+
 /** Validate the captured source and original command, never today's write policy. */
 function validOriginal(
   ref: ProtectedOriginalRef,
@@ -500,6 +617,117 @@ function validOriginal(
     >,
   state: ProtectedOriginalView['status'] | 'cancelled',
 ): boolean {
+  if (ref.family !== 'operation_inspection' && item.review !== undefined)
+    return false;
+  if (
+    ref.family === 'legacy_inspection_creation' ||
+    ref.family === 'legacy_inspection_record'
+  ) {
+    const input = legacyInspectionInput.safeParse(item.legacyInput);
+    if (!input.success) return false;
+    const raw = input.data,
+      project = raw.values.input.project_id,
+      absentProject =
+        project === undefined ||
+        (raw.values.action === 'inspection_create' && project === null),
+      canonicalProject =
+        typeof project === 'string' &&
+        operationInspectionUuidSchema.safeParse(project.toLowerCase()).success
+          ? project.toLowerCase()
+          : null,
+      recordId = raw.values.input.id,
+      provenRecord =
+        ref.family === 'legacy_inspection_record' &&
+        raw.projectId === undefined &&
+        project === undefined &&
+        ['inspection_save', 'inspection_approve'].includes(raw.values.action) &&
+        typeof recordId === 'string' &&
+        operationInspectionUuidSchema.safeParse(recordId.toLowerCase()).success;
+    return (
+      ['draft', 'pending', 'sending', 'review', 'done'].includes(state) &&
+      item.target === null &&
+      item.values === null &&
+      item.submissionId === ref.key &&
+      item.receipt === null &&
+      item.attachments === null &&
+      item.canRestore === false &&
+      item.canRequeue === false &&
+      item.legacyAcknowledgment !== undefined &&
+      item.source === undefined &&
+      item.templates === undefined &&
+      item.managers === undefined &&
+      (raw.projectId === ref.projectId ||
+        (raw.projectId === undefined && canonicalProject === ref.projectId) ||
+        provenRecord) &&
+      (absentProject || canonicalProject === ref.projectId) &&
+      (ref.family === 'legacy_inspection_creation'
+        ? raw.section === 'operation_create' &&
+          raw.values.action === 'inspection_create'
+        : raw.section === 'operations')
+    );
+  }
+  if (ref.family === 'operation_inspection') {
+    if (
+      item.review === undefined ||
+      item.source === undefined ||
+      item.templates !== undefined ||
+      item.managers !== undefined ||
+      item.attachments !== null ||
+      item.legacyInput !== undefined ||
+      item.legacyAcknowledgment !== undefined ||
+      item.canRestore !== undefined ||
+      item.canRequeue !== undefined ||
+      operationInspectionBytes(item) > OPERATION_INSPECTION_MAX_RETAINED_BYTES
+    )
+      return false;
+    if (state === 'history')
+      return (
+        item.target === null &&
+        item.values === null &&
+        item.source === null &&
+        item.review === null &&
+        item.submissionId === null &&
+        item.receipt === null
+      );
+    const identity = inspectionIdentity(ref);
+    const raw = parseOperationInspectionRaw(identity.operation, item.values);
+    if (
+      !raw ||
+      (item.review &&
+        (item.review.operation !== identity.operation ||
+          item.review.projectId !== identity.projectId ||
+          (item.review.operation !== 'inspection_create' &&
+            !operationInspectionTargetBelongs(identity, item.review.target))))
+    )
+      return false;
+    let prepared: ReturnType<typeof operationInspectionSubmission> | null =
+      null;
+    try {
+      prepared = operationInspectionSubmission(identity, raw, item.review);
+    } catch {
+      /* Unfinished raw preparation remains readable. */
+    }
+    if (
+      !exact(item.target, prepared?.command.target ?? null) ||
+      !exact(item.source, prepared?.source ?? null)
+    )
+      return false;
+    if (state === 'draft')
+      return item.submissionId === null && item.receipt === null;
+    if (state === 'cancelled')
+      return item.receipt === null && (!item.submissionId || !!prepared);
+    if (!prepared || !item.submissionId) return false;
+    if (state !== 'done') return item.receipt === null;
+    const result = operationInspectionReceiptSchema.safeParse(item.receipt);
+    return (
+      result.success &&
+      result.data.submissionId === item.submissionId &&
+      result.data.operation === identity.operation &&
+      result.data.projectId === identity.projectId &&
+      exact(result.data.target, prepared.command.target) &&
+      exact(result.data.values, raw)
+    );
+  }
   if (
     ref.family === 'legacy_structure_creation' ||
     ref.family === 'legacy_structure_record'
@@ -926,7 +1154,7 @@ export function decodeProtectedOriginalPage(
     throw Error(protectedOriginalUnavailable);
   return p.data.saved;
 }
-export function decodeProtectedOriginalView(
+function decodeProtectedOriginalViewShape(
   reply: unknown,
   ref: ProtectedOriginalRef,
   receiptRequest = false,
@@ -949,7 +1177,7 @@ export function decodeProtectedOriginalView(
     throw Error(protectedOriginalUnavailable);
   return p.data;
 }
-export function decodeProtectedOriginalHistory(
+function decodeProtectedOriginalHistoryShape(
   reply: unknown,
   ref: ProtectedOriginalRef,
 ): ProtectedOriginalHistoryPage {
@@ -967,6 +1195,46 @@ export function decodeProtectedOriginalHistory(
     throw Error(protectedOriginalUnavailable);
   return p.data.history;
 }
+/** Synchronous consumers cannot expose a done inspection before its document witness is checked. */
+export function decodeProtectedOriginalView(
+  reply: unknown,
+  ref: ProtectedOriginalRef,
+  receiptRequest = false,
+): ProtectedOriginalView {
+  const view = decodeProtectedOriginalViewShape(reply, ref, receiptRequest);
+  if (ref.family === 'operation_inspection' && view.receipt)
+    throw Error(protectedOriginalUnavailable);
+  return view;
+}
+export async function decodeProtectedOriginalViewVerified(
+  reply: unknown,
+  ref: ProtectedOriginalRef,
+  receiptRequest = false,
+): Promise<ProtectedOriginalView> {
+  const view = decodeProtectedOriginalViewShape(reply, ref, receiptRequest);
+  await verifyInspectionReceipt(ref, view);
+  return view;
+}
+export function decodeProtectedOriginalHistory(
+  reply: unknown,
+  ref: ProtectedOriginalRef,
+): ProtectedOriginalHistoryPage {
+  const page = decodeProtectedOriginalHistoryShape(reply, ref);
+  if (
+    ref.family === 'operation_inspection' &&
+    page.items.some((item) => item.receipt)
+  )
+    throw Error(protectedOriginalUnavailable);
+  return page;
+}
+export async function decodeProtectedOriginalHistoryVerified(
+  reply: unknown,
+  ref: ProtectedOriginalRef,
+): Promise<ProtectedOriginalHistoryPage> {
+  const page = decodeProtectedOriginalHistoryShape(reply, ref);
+  for (const item of page.items) await verifyInspectionReceipt(ref, item);
+  return page;
+}
 /** A receipt can advance the original's status, but cannot replace any input. */
 export function sameProtectedOriginal(
   before: ProtectedOriginalView,
@@ -978,6 +1246,7 @@ export function sameProtectedOriginal(
     exact(before.target, after.target) &&
     exact(before.values, after.values) &&
     exact(before.source ?? null, after.source ?? null) &&
+    exact(before.review ?? null, after.review ?? null) &&
     exact(before.templates ?? null, after.templates ?? null) &&
     exact(before.managers ?? null, after.managers ?? null) &&
     exact(before.legacyInput ?? null, after.legacyInput ?? null) &&
@@ -1003,6 +1272,15 @@ export function protectedOriginalCurrentLink(
   ref: ProtectedOriginalRef,
 ): string {
   const r = protectedOriginalRefSchema.parse(ref);
+  if (r.family === 'operation_inspection')
+    return operationInspectionCurrentLink(inspectionIdentity(r));
+  if (
+    r.family === 'legacy_inspection_creation' ||
+    r.family === 'legacy_inspection_record'
+  )
+    return (
+      '/dashboard/operations/command/inspection_create?project=' + r.projectId
+    );
   if (r.family === 'operation_structure')
     return operationStructureCurrentLink({
       operation: r.operation,

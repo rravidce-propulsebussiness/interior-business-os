@@ -96,14 +96,15 @@ internal object OperationHandoverDrafts {
             ProtectedOriginals.EvidenceScan(found,expected)
         } catch(_:Exception) {ProtectedOriginals.EvidenceScan(found.merge(ProtectedOriginals.Evidence(pending=true)),expected)}
     }
-    data class LocalEvidence(val evidence:ProtectedOriginals.Evidence,val expected:Map<String,String>,val owner:String,val legacyStamp:String) {
-        fun current(c:Context)=runCatching {EditorRecovery.fingerprint(OperationHandoverCommands.legacyEdits(owner,LocalWork.read(c,"edits")))==legacyStamp}.getOrDefault(false)
+    data class LocalEvidence(val evidence:ProtectedOriginals.Evidence,val expected:Map<String,String>,val owner:String,val legacyStamp:String,val inspection:OperationInspectionInterlocks.Guard?=null) {
+        fun current(c:Context)=runCatching {EditorRecovery.fingerprint(OperationHandoverCommands.legacyEdits(owner,LocalWork.read(c,"edits")))==legacyStamp && inspection?.current(c)!=false}.getOrDefault(false)
     }
     private fun localEvidence(c:Context,owner:String,menu:String,data:JSONObject,queue:JSONObject,target:OperationHandoverSources.Target,
                               exclude:String?=slot(data)?.optJSONObject("submission")?.optString("key")):LocalEvidence {
         val local=queueEvidence(owner,menu,queue,target,exclude,candidate(data,target)) {key->LocalWork.editorSnapshot(c,key).let {ProtectedOriginals.Observation(it.value,it.stamp)}}
         val old=OperationHandoverCommands.legacyEdits(owner,LocalWork.read(c,"edits"));val held=OperationHandoverCommands.legacyEditEvidence(owner,target,old)
-        return LocalEvidence(local.evidence.merge(ProtectedOriginals.Evidence(held.pending,held.acknowledgedVersion)),local.expected,owner,EditorRecovery.fingerprint(old))
+        val inspection=if(target.operation==OperationHandoverSources.APPROVE)OperationInspectionInterlocks.read(c,owner,menu,OperationInspectionInterlocks.Handover(target)) else null
+        return LocalEvidence(local.evidence.merge(ProtectedOriginals.Evidence(held.pending,held.acknowledgedVersion)).merge(inspection?.evidence?:ProtectedOriginals.Evidence()),stamps(local.expected,inspection?.expected?:emptyMap()),owner,EditorRecovery.fingerprint(old),inspection)
     }
     private fun ProtectedOriginals.Evidence.handover()=OperationHandoverCommands.Evidence(pending,acknowledgedVersion)
     private fun selectedTarget(data:JSONObject,grant:OperationHandoverSources.Grant)=slot(data)?.let {OperationHandoverSources.target(it.getJSONObject("target"))}

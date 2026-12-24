@@ -26,6 +26,12 @@ import {
 } from '../../operation-structure-model';
 import { loadOperationStructureContext } from '../../operation-structure-data';
 import { OperationStructureProjectChooser } from '../../operation-structure-project-chooser';
+import {
+  operationInspectionActionSchema,
+  operationInspectionUuidSchema,
+} from '../../operation-inspection-schema';
+import { loadOperationInspectionContext } from '../../operation-inspection-data';
+import { OperationInspectionProjectChooser } from '../../operation-inspection-project-chooser';
 import { operationPlanActionSchema } from '../../operation-plan-model';
 import { loadOperationPlanContext } from '../../operation-plan-data';
 import { OperationPlanProjectChooser } from '../../operation-plan-project-chooser';
@@ -49,6 +55,99 @@ export default async function CommandPage({
     q = await searchParams,
     definition = operationDefinitions[action];
   if (!definition) notFound();
+  const inspectionAction = operationInspectionActionSchema.safeParse(action);
+  if (inspectionAction.success) {
+    const organization = await activeOrganization();
+    if (
+      !organization ||
+      Object.entries(q).some(
+        ([key, value]) =>
+          !['id', 'project', 'draft', 'predecessor', 'query', 'page'].includes(
+            key,
+          ) || typeof value !== 'string',
+      )
+    )
+      notFound();
+    const { client } = await pageServices(),
+      operations = createOperationsRepository(
+        client,
+        organization.organizationId,
+      ),
+      create = inspectionAction.data === 'inspection_create';
+    if (
+      create &&
+      q.project === undefined &&
+      q.id === undefined &&
+      q.draft === undefined &&
+      q.predecessor === undefined
+    ) {
+      if (
+        (q.query?.length ?? 0) > 100 ||
+        (q.page !== undefined && !/^[1-9][0-9]{0,3}$/.test(q.page))
+      )
+        notFound();
+      const page = Number(q.page ?? '1'),
+        query = q.query ?? '',
+        options = await operations.options('projects', undefined, query, page);
+      return (
+        <OperationInspectionProjectChooser
+          projects={options.rows}
+          query={query}
+          page={page}
+          hasMore={options.has_more}
+        />
+      );
+    }
+    if (
+      q.query !== undefined ||
+      q.page !== undefined ||
+      (q.project !== undefined &&
+        !operationInspectionUuidSchema.safeParse(q.project).success) ||
+      (create
+        ? q.id !== undefined ||
+          !operationInspectionUuidSchema.safeParse(q.project).success ||
+          (q.draft !== undefined &&
+            !operationInspectionUuidSchema.safeParse(q.draft).success) ||
+          (q.predecessor !== undefined &&
+            !operationInspectionUuidSchema.safeParse(q.predecessor).success)
+        : q.draft !== undefined ||
+          q.predecessor !== undefined ||
+          !operationInspectionUuidSchema.safeParse(q.id).success)
+    )
+      notFound();
+    let projectId = q.project;
+    if (!create) {
+      const row = (
+        await operations.search('project_inspections', { id: q.id! })
+      ).rows[0];
+      if (
+        !row ||
+        text(row.id) !== q.id ||
+        (projectId && text(row.project_id) !== projectId)
+      )
+        notFound();
+      projectId = text(row.project_id);
+    }
+    if (!operationInspectionUuidSchema.safeParse(projectId).success) notFound();
+    const context = await loadOperationInspectionContext(
+      organization.organizationId,
+      projectId!,
+    );
+    if (!context.access.view) notFound();
+    return (
+      <OperationCommandView
+        action={inspectionAction.data}
+        project={projectId}
+        initial={{
+          project_id: projectId,
+          ...(q.id ? { id: q.id } : {}),
+          ...(q.draft ? { draft_id: q.draft } : {}),
+          ...(q.predecessor ? { predecessor_id: q.predecessor } : {}),
+        }}
+        inspectionWorkspace={context}
+      />
+    );
+  }
   const structureAction = operationStructureActionSchema.safeParse(action);
   if (structureAction.success) {
     const organization = await activeOrganization();

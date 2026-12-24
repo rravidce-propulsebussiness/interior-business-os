@@ -92,6 +92,8 @@ internal object LocalWork {
         WorkspaceDb.open(c).operationRequest(id,file(c,id),sourceId,body,::decrypt)
     fun operationPlan(c:Context,id:String,sourceId:String?,body:Boolean=false)=
         WorkspaceDb.open(c).operationPlan(id,file(c,id),sourceId,body,::decrypt)
+    fun operationInspection(c:Context,id:String,sourceId:String,values:JSONObject?=null)=
+        WorkspaceDb.open(c).operationInspection(id,file(c,id),sourceId,values,::decrypt)
     fun operationStructure(c:Context,id:String,sourceId:String?,body:Boolean=false)=
         WorkspaceDb.open(c).operationStructure(id,file(c,id),sourceId,body,::decrypt)
     fun operationHandover(c:Context,id:String,sourceId:String?,body:Boolean=false)=
@@ -126,7 +128,7 @@ internal object LocalWork {
     }
     fun save(c: Context,id: String,value: JSONObject) {
         if (WorkspaceDb.handles(id)) WorkspaceDb.open(c).saveJson(id,file(c,id),value,::encrypt)
-        else saveBytes(c,id,value.toString().toByteArray())
+        else saveBytes(c,id,JsonUtf8.bytes(value))
     }
     private fun encrypt(id:String,value:ByteArray):ByteArray {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")

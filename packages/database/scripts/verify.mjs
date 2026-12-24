@@ -109,6 +109,11 @@ if (!initializeOnly) {
   assertionFile('whatsapp-incoming-content');
   assertionFile('meta-lead-ads');
   assertionFile('single-project-flow');
+  // The retained inspection race suite creates a second isolated local
+  // database. Its own --canonical entry point suppresses this nested import
+  // while the ordinary verifier executes it exactly once.
+  if (process.env.OPERATION_INSPECTION_HARNESS_RUNNING !== '1')
+    await import('./test-operation-inspections.mjs');
 } else {
   console.log(
     'Fresh schema/seed initialization only; no regression PASS is claimed.',

@@ -31,7 +31,7 @@ class RetainedModuleIntegrationTest {
         assertFalse(CompanySettingsSources.readable(header,f.owner,f.org,"company",f.now))
     }
 
-    @Test fun remainingInspectionCreationAuthoritySurvivesSettingsRefreshAndRecordIndexing() {
+    @Test fun legacyInspectionCreationEvidenceSurvivesSettingsRefreshWithoutGenericReplay() {
         val action="inspection_create"
         val grants=JSONObject().put(f.org,JSONArray().put(action))
         val module=JSONObject().put("options",JSONObject().put("module","operations")
@@ -43,8 +43,10 @@ class RetainedModuleIntegrationTest {
                 .put("values",JSONObject().put("action",action).put("input",JSONObject()
                     .put("project_id",f.org).put("title","Prepare site"))))
         assertTrue(OperationCreation.allowed(header,row))
-        OperationCreation.admit(JSONArray(),JSONArray().put(row),true){OperationCreation.allowed(header,it)}
-        assertTrue(DocumentSync.ready(row))
+        assertThrows(IllegalArgumentException::class.java) {OperationCreation.admit(JSONArray(),JSONArray().put(row),true){OperationCreation.allowed(header,it)}}
+        row.put("operationCreation",EditorRecovery.fingerprint(JSONObject().put("key",row.getString("key")).put("input",row.getJSONObject("input"))))
+        OperationCreation.admit(JSONArray().put(row),JSONArray().put(row),true){true}
+        assertTrue(OperationCreation.original(row));assertFalse(DocumentSync.ready(row))
         val hints=OperationRefresh.recordSettings(JSONObject().put("project_tasks",f.operation),f.claim)
         assertEquals(f.operation,OperationRefresh.token(hints,"project_tasks"))
         assertEquals(f.claim,OperationRefresh.token(hints,"settings"))

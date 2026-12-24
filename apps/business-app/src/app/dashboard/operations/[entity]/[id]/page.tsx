@@ -13,6 +13,7 @@ import {
   operationSourceEntity,
 } from '@business-os/core/operations-command';
 import { Panel, PremiumIcon } from '../../../premium-page';
+import { loadOperationInspectionContext } from '../../operation-inspection-data';
 import { loadOperationRequestContext } from '../../operation-request-data';
 import { loadOperationHandoverContext } from '../../operation-handover-data';
 import { loadOperationStructureContext } from '../../operation-structure-data';
@@ -30,6 +31,13 @@ export default async function OperationDetail({
     result = await s.operations.search(parsed.data, { id }),
     row = result.rows[0];
   if (!row) notFound();
+  const inspectionWorkspace =
+    entity === 'project_inspections' && text(row.project_id)
+      ? await loadOperationInspectionContext(
+          s.context.organizationId,
+          text(row.project_id),
+        )
+      : undefined;
   const structureWorkspace =
     (entity === 'work_packages' ||
       entity === 'project_milestones' ||
@@ -83,6 +91,7 @@ export default async function OperationDetail({
     ([action, d]) =>
       operationSourceEntity(action) === entity &&
       !operationStructureActionSchema.safeParse(action).success &&
+      entity !== 'project_inspections' &&
       entity !== 'material_issue_requests' &&
       entity !== 'handover_records' &&
       entity !== 'execution_plans' &&
@@ -110,13 +119,11 @@ export default async function OperationDetail({
       handoverWorkspace={handoverWorkspace}
       planWorkspace={planWorkspace}
       structureWorkspace={structureWorkspace}
+      inspectionWorkspace={inspectionWorkspace}
       actions={
         (documentKind ||
           actionLinks.length > 0 ||
-          entity === 'execution_plans' ||
-          (entity === 'project_inspections' &&
-            ['failed', 'requires_rework'].includes(text(row.status)) &&
-            s.allowed('inspection.create'))) && (
+          entity === 'execution_plans') && (
           <div className="bos-inline-actions">
             {documentKind && (
               <>
@@ -154,16 +161,6 @@ export default async function OperationDetail({
                   Plan revisions
                 </Link>
               )}
-              {entity === 'project_inspections' &&
-                ['failed', 'requires_rework'].includes(text(row.status)) &&
-                s.allowed('inspection.create') && (
-                  <Link
-                    className="bos-btn bos-btn-secondary"
-                    href={`/dashboard/operations/command/inspection_create?project=${text(row.project_id)}&predecessor=${id}`}
-                  >
-                    Reinspect
-                  </Link>
-                )}
             </nav>
           </div>
         )

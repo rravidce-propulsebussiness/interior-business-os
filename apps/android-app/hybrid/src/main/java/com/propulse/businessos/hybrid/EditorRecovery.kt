@@ -29,10 +29,10 @@ internal object EditorRecovery {
     private fun canonical(value:Any?):String=when(value) {
         null,JSONObject.NULL -> "null"
         is JSONObject -> value.keys().asSequence().toList().sorted().joinToString(",","{","}") {
-            JSONObject.quote(it)+":"+canonical(value.get(it))
+            JsonUtf8.quote(it)+":"+canonical(value.get(it))
         }
         is JSONArray -> (0 until value.length()).joinToString(",","[","]") {canonical(value.get(it))}
-        is String -> JSONObject.quote(value)
+        is String -> JsonUtf8.quote(value)
         else -> value.toString()
     }
     fun ledgerKey(owner:String)="editor:$owner:recovery"

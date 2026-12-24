@@ -1,22 +1,30 @@
 # Remaining local-first production blockers
 
-Reviewed on 24 December 2026 against PR #748 at remote parent `6893db5f` and the
+Reviewed on 24 December 2026 against PR #748 at remote parent `2d86c748` and the
 retained Settings/material, ordering-authority/direct-cash, protected-original
-reader, retained material-request, physical handover, execution plan and structure
+reader, retained material-request, physical handover, execution plan, structure and formal inspection
 checkpoints. This is an
 action inventory, not a release approval. Existing
 website rules and canonical writers remain authoritative. Synthetic fixture and
 isolated package tests do not prove a signed upgrade on a customer's phone.
 
-Remote parent `6893db5f` passed the complete
+Earlier execution-plan checkpoint `6893db5f` passed the complete
 [push Foundation run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51433220431)
 and the six other PR workflows, including native builds/tests/lint, unsigned
 packaging, isolated emulator upgrades, 6,234 Foundation tests, 42 browser
 scenarios and eight recovery scenarios. The duplicate PR Foundation run was
 cancelled at the 30-minute boundary during recovery fixture compilation; its
 verification budget is now 45 minutes with every existing gate preserved.
-This evidence covers the published execution-plan source. Structure changes
-require their own exact-source CI. Physical-device and existing production-signer
+This evidence covers the published execution-plan source. The published structure
+changes required two Android test repairs: sealed-family fixtures, followed by
+the established Robolectric runners and a scoped-module expectation. Their latest
+source `2d86c748` passed all seven PR workflows, including native tests, unsigned
+packaging, isolated emulator upgrades and the full
+[Foundation run](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51503621209)
+with 6,631 tests, 42 browser scenarios and eight recovery scenarios. Production
+signing and signed-release verification were skipped. The formal inspection
+continuation passed its local application, transaction and native interoperability
+gates and still requires its own published-source CI. Physical-device and existing production-signer
 gates remain open for every development checkpoint.
 
 ## Newly implemented workflows awaiting cumulative release gates
@@ -76,14 +84,21 @@ Contexts are limited to 500 combined creation/record sources, 500 choices per
 collection and 1 MiB; original commands have a separate 128 KiB bound. Incomplete
 evidence holds authoring. See [structure evidence and limits](ANDROID-LOCAL-FIRST-STRUCTURE.md).
 
+Formal inspection create/save/approve and predecessor-based reinspection now have
+independent raw preparations, complete selected-source evidence, frozen checklists,
+verified canonical approval documents and exact receipts. Dedicated source review,
+never-dispatched cancellation, typed/provable legacy history and readiness
+interlocks are implemented. Transaction, native and cumulative release gates are
+being verified. See [inspection evidence and limits](ANDROID-LOCAL-FIRST-INSPECTIONS.md).
+
 ## Reachable workflow gaps
 
-| Priority | Workflow                                           | Confirmed gap                                                                                                                                                                                                         | Required completion                                                                                                                                                                       |
-| -------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 3        | Remaining operation actions                        | Independent inspections, stock movements and other closure actions remain outside the completed retained command families. Work-package, milestone, task and dependency changes now have dedicated retained paths.    | Complete preparation, exact source binding, validation, approval boundaries, evidence and recovery for each remaining reachable action.                                                   |
-| 4        | Organization, team and permission settings         | Six ordinary Settings editors now have retained canonical command paths. Team membership, role/permission administration and other settings/publication actions remain outside those editors.                         | Finish the remaining reachable administrators and preserve current company, role and explicit publication boundaries.                                                                     |
-| 5        | Project agreement, team and legacy payment linking | Signed/exception/advance/role/waiver generic preparation does not provide a complete bundled command path. Payment linking and client assignment still include direct unavailable adapters.                           | Preserve preparation and attachments, expose current authority and exact outcomes, and keep financial/approval decisions on the canonical server writers.                                 |
-| 6        | Curing and generic material-request preparation    | Existing automatic curing, planning and material adapters do dispatch. However, raw preparation before Submit is React-only and uncertain legacy requests lack the new exact original-receipt/cancellation lifecycle. | Retain raw values before queueing, preserve independent photo/import work, prevent duplicate request identity after lost replies and provide explicit recovery for old uncertain entries. |
+| Priority | Workflow                                           | Confirmed gap                                                                                                                                                                                                                                    | Required completion                                                                                                                                                                       |
+| -------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 3        | Remaining operation actions                        | Stock movements, snag/work-order closure and remaining operation administration remain outside the completed retained command families. Formal inspections and work-package/milestone/task/dependency changes now have dedicated retained paths. | Complete preparation, exact source binding, validation, approval boundaries, evidence and recovery for each remaining reachable action.                                                   |
+| 4        | Organization, team and permission settings         | Six ordinary Settings editors now have retained canonical command paths. Team membership, role/permission administration and other settings/publication actions remain outside those editors.                                                    | Finish the remaining reachable administrators and preserve current company, role and explicit publication boundaries.                                                                     |
+| 5        | Project agreement, team and legacy payment linking | Signed/exception/advance/role/waiver generic preparation does not provide a complete bundled command path. Payment linking and client assignment still include direct unavailable adapters.                                                      | Preserve preparation and attachments, expose current authority and exact outcomes, and keep financial/approval decisions on the canonical server writers.                                 |
+| 6        | Curing and generic material-request preparation    | Existing automatic curing, planning and material adapters do dispatch. However, raw preparation before Submit is React-only and uncertain legacy requests lack the new exact original-receipt/cancellation lifecycle.                            | Retain raw values before queueing, preserve independent photo/import work, prevent duplicate request identity after lost replies and provide explicit recovery for old uncertain entries. |
 
 The generic adapter's refusal is not evidence of successful mutation. The audit
 found no unsupported action falsely returning canonical success. An accurate
@@ -105,7 +120,7 @@ validation remain required. Other module feeds and the complete normalized domai
 database and mutation journal are still production blockers.
 
 The current-generation reader now exposes indexed earlier Settings, material
-transition, procurement, typed request, handover, execution plan and structure originals under independent current read authority,
+transition, procurement, typed request, handover, execution plan, structure and formal inspection originals under independent current read authority,
 with exact receipt lookup and paged history. It does not reconstruct unindexed
 legacy provenance or cover every other retained family. More than 64 earlier
 menu generations or incomplete evidence holds the cross-generation write

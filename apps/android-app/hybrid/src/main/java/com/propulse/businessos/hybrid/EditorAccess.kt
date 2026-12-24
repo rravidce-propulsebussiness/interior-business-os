@@ -57,11 +57,13 @@ internal object EditorAccess {
             val lead=LeadWorkspaces.id(name)
             val revision=QuotationWorkspaces.id(name)
             val operation=OperationWorkspaces.id(name)
+            val inspectionProject=OperationInspectionWorkspaces.id(name)
             val structureProject=OperationStructureWorkspaces.id(name)
             val planProject=OperationPlanWorkspaces.id(name)
             val handoverProject=OperationHandoverWorkspaces.id(name)
             val requestProject=OperationRequestWorkspaces.id(name)
             data.optString("module")==name && valid(data,name) &&
+                (!name.startsWith(OperationInspectionWorkspaces.PREFIX) || inspectionProject!=null && OperationInspectionSources.readable(data,owner,inspectionProject,now)) &&
                 (!name.startsWith(OperationStructureWorkspaces.PREFIX) || structureProject!=null && OperationStructureSources.readable(data,owner,structureProject.first,structureProject.second,now)) &&
                 (!name.startsWith(OperationPlanWorkspaces.PREFIX) || planProject!=null && OperationPlanSources.readable(data,owner,planProject,now)) &&
                 (!name.startsWith(OperationHandoverWorkspaces.PREFIX) || handoverProject!=null && OperationHandoverSources.readable(data,owner,handoverProject,now)) &&
@@ -105,6 +107,20 @@ internal object EditorAccess {
             val kind=row.optString("kind")
             if(kind !in kinds)return false
             val input=row.optJSONObject("input")?:return false
+            if(OperationInspectionCommands.marked(row) || OperationInspectionCommands.inspection(row)) {
+                val target=runCatching {OperationInspectionCommands.target(row)}.getOrNull()?:return false
+                return bundled && OperationInspectionCommands.original(input) && grant(OperationInspectionSources.module(target.projectId))
+            }
+            if(OperationInspectionCommands.legacy(row))return bundled && runCatching {
+                require(OperationInspectionLegacyOriginals.proven(row));val project=OperationInspectionLegacyOriginals.project(row)
+                grant(OperationInspectionSources.module(project))
+            }.getOrDefault(false)
+            if(OperationRequestCommands.marked(row) || OperationRequestCommands.request(row) || bundled && OperationRequestCommands.legacy(row)) {
+                val project=input.optString("projectId")
+                return bundled && OperationRequestSources.uuid(project) && grant(OperationRequestWorkspaces.PREFIX+project) &&
+                    (!OperationRequestCommands.marked(row) || OperationRequestCommands.valid(input) && runCatching {OperationRequestCommands.target(row)}.isSuccess)
+            }
+            if(OperationPlanCommands.legacy(row))return bundled && planLegacy(row)
             if(OperationStructureCommands.marked(row) || OperationStructureCommands.structure(row)) {
                 val target=runCatching {OperationStructureCommands.target(row)}.getOrNull()?:return false
                 return bundled && OperationStructureCommands.original(input) && grant(OperationStructureSources.module(target.entity,target.projectId))
@@ -270,13 +286,14 @@ internal object EditorAccess {
         fun route(uri:Uri):Boolean {
             if(uri.encodedPath==QuotationRuntime.PATH)return contact()
             val name=ModuleRuntime.module(uri,true)
+            if(bundled && name==OperationInspectionWorkspaces.DIRECTORY)return OperationInspectionWorkspaces.directoryReadable(module(name),owner,now)
             if(bundled && name!=null && OperationStructureWorkspaces.directoryEntity(name)!=null)return OperationStructureWorkspaces.directoryReadable(module(name),owner,OperationStructureWorkspaces.directoryEntity(name)!!,now)
             if(bundled && name==OperationPlanWorkspaces.CHOOSER)return OperationPlanWorkspaces.directoryReadable(module(OperationPlanWorkspaces.DIRECTORY),owner,now)
             if(bundled && name==OperationHandoverWorkspaces.CHOOSER)return OperationHandoverWorkspaces.directoryReadable(module(OperationHandoverWorkspaces.DIRECTORY),owner,now)
             if(bundled && name==OperationRequestWorkspaces.CHOOSER)return OperationRequestWorkspaces.directoryReadable(module(OperationRequestWorkspaces.DIRECTORY),owner,now)
             if(bundled && name!=null)return grant(name) && (OperationWorkspaces.id(name)==null || OperationWorkspaces.permits(module(name),uri,owner))
             val path=uri.encodedPath.orEmpty()
-            if(bundled && (OperationStructureWorkspaces.routeFamily(uri) || OperationWorkspaces.routeFamily(uri) || OperationRequestWorkspaces.routeFamily(uri) || OperationPlanWorkspaces.routeFamily(uri) || OperationHandoverWorkspaces.routeFamily(uri)))return false
+            if(bundled && (OperationInspectionWorkspaces.routeFamily(uri) || OperationStructureWorkspaces.routeFamily(uri) || OperationWorkspaces.routeFamily(uri) || OperationRequestWorkspaces.routeFamily(uri) || OperationPlanWorkspaces.routeFamily(uri) || OperationHandoverWorkspaces.routeFamily(uri)))return false
             if(!path.startsWith("/dashboard/") && path!="/dashboard")return false
             if(path=="/dashboard")return if(bundled)grant("dashboard") else hosted(path)
             val roots=listOf("/dashboard/catalog","/dashboard/settings","/dashboard/finance",

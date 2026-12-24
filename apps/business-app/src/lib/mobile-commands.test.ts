@@ -195,7 +195,7 @@ it('keeps the draft quotation base version and reports conflicts', async () => {
   expect(state.quote).toHaveBeenCalledTimes(1);
 });
 
-it.each(['inspection_save', 'milestone_progress'])(
+it.each(['milestone_progress'])(
   'permits %s with the original version but never substitutes an approval',
   async (action) => {
     const options = { section: 'Projects' };
@@ -216,26 +216,30 @@ it.each(['inspection_save', 'milestone_progress'])(
   },
 );
 
-it('retains older handover save payloads without advertising or replaying their generic writer', async () => {
-  const payload = {
-    action: 'handover_save',
-    input: {
-      id,
-      version: 9,
-      results: [{ key: 'finish', result: 'pass', note: 'Original' }],
-    },
-  };
-  expect(
-    (await send('cmd_op_handover_save', payload, { section: 'Projects' }))
-      .status,
-  ).toBe(403);
-  expect(
-    await deliverMobileCommand('cmd_op_handover_save', id, {
-      payload: JSON.stringify(payload),
-    }),
-  ).toBe(false);
-  expect(state.operation).not.toHaveBeenCalled();
-});
+it.each(['inspection_save', 'handover_save'])(
+  'retains older %s payloads without advertising or replaying their generic writer',
+  async (action) => {
+    const payload = {
+      action,
+      input: {
+        id,
+        version: 9,
+        results: [{ key: 'finish', result: 'pass', note: 'Original' }],
+      },
+    };
+    const before = structuredClone(payload);
+    expect(
+      (await send('cmd_op_' + action, payload, { section: 'Projects' })).status,
+    ).toBe(403);
+    expect(
+      await deliverMobileCommand('cmd_op_' + action, id, {
+        payload: JSON.stringify(payload),
+      }),
+    ).toBe(false);
+    expect(payload).toEqual(before);
+    expect(state.operation).not.toHaveBeenCalled();
+  },
+);
 
 it('uses project role checks and rejects approvals', async () => {
   const options = { section: 'Projects' };

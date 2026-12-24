@@ -13,6 +13,9 @@ const retainedOperations = new Set<string>([
   'save_work_packages',
   'save_project_milestones',
   'save_project_tasks',
+  'inspection_create',
+  'inspection_save',
+  'inspection_approve',
 ]);
 
 // The phone uses this list to avoid offering writes to a read-only member.
