@@ -1,0 +1,83 @@
+name: Business OS 2.0 local-first device QA APK
+on:
+  push:
+    branches:
+      - qa/android-2-workspace-test-20261224
+    paths:
+      - .github/workflows/android-device-qa.yml
+permissions:
+  contents: read
+jobs:
+  device-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: apps/android-app
+    env:
+      FCM_ANDROID_APP_ID: ${{ vars.FCM_ANDROID_APP_ID }}
+      FCM_ANDROID_PROJECT_ID: ${{ vars.FCM_ANDROID_PROJECT_ID }}
+      FCM_ANDROID_SENDER_ID: ${{ vars.FCM_ANDROID_SENDER_ID }}
+      FCM_ANDROID_API_KEY: ${{ secrets.FCM_ANDROID_API_KEY || vars.FCM_ANDROID_API_KEY }}
+      BUSINESS_OS_ANDROID_ORIGIN: ${{ vars.BUSINESS_OS_ANDROID_ORIGIN || 'https://sghomesinterior.in' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+        working-directory: .
+        env:
+          FCM_ANDROID_API_KEY: ''
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Configure registered Firebase Android app
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            umask 077
+            printf '%s' "$GOOGLE_SERVICES_JSON" > hybrid/google-services.json
+          fi
+          if [ ! -s hybrid/google-services.json ] && {
+            [ -z "$FCM_ANDROID_APP_ID" ] ||
+            [ -z "$FCM_ANDROID_PROJECT_ID" ] ||
+            [ -z "$FCM_ANDROID_SENDER_ID" ] ||
+            [ -z "$FCM_ANDROID_API_KEY" ]; }; then
+            echo 'Firebase Android configuration is required for the real 2.0 test app.' >&2
+            exit 1
+          fi
+      - name: Build and test isolated local-first Android APK
+        run: |
+          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" \
+            -PbusinessOsVersionCode=38 -PbusinessOsLocalFirst=true \
+            :hybrid:assembleDebug :hybrid:testDebugUnitTest :hybrid:lintDebug
+      - name: Verify actual test package, runtime, and APK signature
+        run: |
+          set -euo pipefail
+          apk=hybrid/build/outputs/apk/debug/hybrid-debug.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          test -s "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.propulse.businessos.stable.test' versionCode='38'"
+          actual=$(unzip -p "$apk" assets/business-os-build.txt)
+          test "$actual" = 'com.propulse.businessos.stable|38|workspace'
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: business-os-2-workspace-test-v38
+          path: apps/android-app/hybrid/build/outputs/apk/debug/hybrid-debug.apk
+          retention-days: 7
+          if-no-files-found: error
