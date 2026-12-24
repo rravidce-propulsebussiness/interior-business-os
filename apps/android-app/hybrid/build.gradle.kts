@@ -33,6 +33,11 @@ if(localFirst || recoveryFrom!=null) {
     }
 }
 val original = providers.gradleProperty("businessOsOriginal").orElse("false").get().toBooleanStrict()
+val qaSeparate = providers.gradleProperty("businessOsSeparateQa").orElse("false").get().toBooleanStrict()
+require(!qaSeparate || (!compileOnly && !original && localFirst && releaseCode >= 40)) {
+    "Separate QA mode must only build a local-first Stable debug APK at version 40+."
+}
+
 val appPackage = if (original) "com.propulse.businessos" else "com.propulse.businessos.stable"
 val firebaseKeys = listOf("FCM_ANDROID_APP_ID", "FCM_ANDROID_PROJECT_ID", "FCM_ANDROID_SENDER_ID", "FCM_ANDROID_API_KEY")
 val firebaseEnvironment = firebaseKeys.associateWith { providers.environmentVariable(it).orElse("").get().trim() }
@@ -141,8 +146,8 @@ android {
     buildTypes {
         debug {
             if (!compileOnly) {
-                applicationIdSuffix = ".test"
-                resValue("string", "business_os_app_name", "Business OS Test")
+                applicationIdSuffix = if (qaSeparate) ".qa" else ".test"
+                resValue("string", "business_os_app_name", if (qaSeparate) "Business OS 2.0 QA" else "Business OS Test")
             }
         }
         release {
