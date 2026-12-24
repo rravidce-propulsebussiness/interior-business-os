@@ -108,9 +108,14 @@ internal object ProjectGateCommands {
                 }
             }
         }
+        val protectedCuring=ProjectCuringCommands.guard(prior,incoming,bundled)
+        val protectedMaterials=ProjectMaterialRequestCommands.guard(prior,incoming,bundled)
         val merged=ProjectScheduleCommands.merge(prior,incoming,allows,bundled)
         val ids=(0 until merged.length()).map {merged.getJSONObject(it).getString("key")}.toSet()
-        for(row in old.values)if((marked(row) || gate(row)) && row.optString("state")!="done" && row.getString("key") !in ids)merged.put(row)
+        for(row in old.values) {
+            val key=row.getString("key")
+            if(key !in ids && (((marked(row) || gate(row)) && row.optString("state")!="done") || key in protectedCuring || key in protectedMaterials))merged.put(row)
+        }
         require(merged.length()<=250);return merged
     }
 }
