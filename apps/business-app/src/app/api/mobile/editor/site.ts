@@ -31,6 +31,7 @@ import { submitProjectDrawing } from '../../../dashboard/projects/project-design
 import {
   saveSignedAgreement,
   createAgreementException,
+  lookupProjectAgreementReceipt,
   waiveProjectAdvance,
 } from '../../../dashboard/projects/[id]/site/agreement-actions';
 import {
@@ -41,6 +42,7 @@ import {
 import {
   deactivateConstructionRole,
   assignConstructionRole,
+  lookupProjectRoleReceipt,
   syncConstructionFromProjectAgreement,
 } from '../../../dashboard/projects/[id]/site/construction-actions';
 import { linkSavedQuotationToProject } from '../../../dashboard/projects/project-quotation-link-action';
@@ -270,9 +272,133 @@ export async function deliverSite(
       delivery === undefined ? undefined : receiptDelivery.parse(delivery);
     if (
       receipt &&
-      !['schedule', 'curing', 'plan', 'materials'].includes(operation)
+      ![
+        'schedule',
+        'curing',
+        'plan',
+        'materials',
+        'agreement',
+        'exception',
+        'role',
+        'remove_role',
+      ].includes(operation)
     )
       return invalid;
+    if (receipt && (operation === 'agreement' || operation === 'exception')) {
+      if (receipt.receiptOnly && file) return invalid;
+      const contractId = z.uuid().parse(target.contractId);
+      const action =
+        operation === 'agreement' ? 'record_signed_pdf' : 'owner_exception';
+      const parsedInput =
+        operation === 'agreement'
+          ? {
+              media_id: z.uuid().parse(values.media_id),
+              note: z.string().trim().min(12).max(3000).parse(values.note),
+            }
+          : (() => {
+              const reason = z
+                .string()
+                .trim()
+                .min(30)
+                .max(3000)
+                .parse(values.reason);
+              let reference = z
+                .string()
+                .trim()
+                .min(8)
+                .max(1000)
+                .parse(values.reference);
+              const existingMediaId = String(values.media_id ?? '').trim();
+              if (existingMediaId) {
+                reference += ` · Scanned agreement PDF media [${z.uuid().parse(existingMediaId)}]`;
+              }
+              return { reason, reference };
+            })();
+      const result = receipt.receiptOnly
+        ? await lookupProjectAgreementReceipt(
+            projectId,
+            contractId,
+            action,
+            parsedInput,
+            receipt.submissionId,
+          )
+        : operation === 'agreement'
+          ? await saveSignedAgreement(
+              projectId,
+              contractId,
+              form,
+              receipt.submissionId,
+            )
+          : await createAgreementException(
+              projectId,
+              contractId,
+              form,
+              receipt.submissionId,
+            );
+      const uploaded =
+        'uploaded' in result && typeof result.uploaded === 'boolean'
+          ? result.uploaded
+          : undefined;
+      const mediaId =
+        'mediaId' in result && typeof result.mediaId === 'string'
+          ? result.mediaId
+          : undefined;
+      if (result.saved !== true) {
+        return {
+          ok: false,
+          ...(uploaded !== undefined ? { uploaded } : {}),
+          ...(mediaId !== undefined ? { mediaId } : {}),
+          message: result.message,
+        };
+      }
+      return {
+        ok: true,
+        operation,
+        projectId,
+        contractId,
+        submissionId: receipt.submissionId,
+        ...(result.eventId ? { eventId: result.eventId } : {}),
+        ...(uploaded !== undefined ? { uploaded } : {}),
+        ...(mediaId !== undefined ? { mediaId } : {}),
+        message: result.message,
+      };
+    }
+    if (receipt && (operation === 'role' || operation === 'remove_role')) {
+      if (file) return invalid;
+      const action = operation === 'role' ? 'role_assign' : 'role_deactivate';
+      const result = receipt.receiptOnly
+        ? await lookupProjectRoleReceipt(
+            projectId,
+            action,
+            operation === 'role'
+              ? {
+                  user_id: z.uuid().parse(values.user_id),
+                  role: z.string().min(1).max(60).parse(values.role),
+                }
+              : {
+                  id: z.uuid().parse(target.id),
+                  version: z.number().int().positive().parse(target.version),
+                },
+            receipt.submissionId,
+          )
+        : operation === 'role'
+          ? await assignConstructionRole(projectId, form, receipt.submissionId)
+          : await deactivateConstructionRole(
+              projectId,
+              z.uuid().parse(target.id),
+              z.number().int().positive().parse(target.version),
+              receipt.submissionId,
+            );
+      if (result.saved !== true) return { ok: false, message: result.message };
+      return {
+        ok: true,
+        operation,
+        projectId,
+        submissionId: receipt.submissionId,
+        ...(result.id ? { id: result.id } : {}),
+        message: result.message,
+      };
+    }
     if (receipt && (operation === 'curing' || operation === 'plan')) {
       if (receipt.receiptOnly && file) return invalid;
       if (operation === 'plan' && file) return invalid;

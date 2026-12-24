@@ -60,6 +60,10 @@ const envelope = z.object({
     'project-curing-receipt',
     'project-material-request',
     'project-material-request-receipt',
+    'project-agreement',
+    'project-agreement-receipt',
+    'project-role',
+    'project-role-receipt',
     'project-gate',
     'project-gate-receipt',
     'project-stage-lifecycle',
@@ -189,6 +193,36 @@ export async function POST(request: Request) {
         ...(kind === 'project-material-request-receipt'
           ? { receiptOnly: true as const }
           : {}),
+      }),
+    );
+  }
+  if (kind === 'project-agreement' || kind === 'project-agreement-receipt') {
+    const receiptOnly = kind === 'project-agreement-receipt';
+    if (
+      !submissionId ||
+      (input.operation !== 'agreement' && input.operation !== 'exception') ||
+      (file && receiptOnly)
+    )
+      return reply({ ok: false }, 400);
+    return reply(
+      await deliverSite(input, receiptOnly ? null : file, {
+        submissionId,
+        ...(receiptOnly ? { receiptOnly: true as const } : {}),
+      }),
+    );
+  }
+  if (kind === 'project-role' || kind === 'project-role-receipt') {
+    const receiptOnly = kind === 'project-role-receipt';
+    if (
+      !submissionId ||
+      file ||
+      (input.operation !== 'role' && input.operation !== 'remove_role')
+    )
+      return reply({ ok: false }, 400);
+    return reply(
+      await deliverSite(input, null, {
+        submissionId,
+        ...(receiptOnly ? { receiptOnly: true as const } : {}),
       }),
     );
   }

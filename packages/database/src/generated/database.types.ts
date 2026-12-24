@@ -13965,8 +13965,30 @@ export interface Database {
         };
         Returns: string;
       };
+      project_agreement_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_contract: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       project_agreement_read: {
         Args: { p_organization_id: string; p_project_id: string };
+        Returns: Json;
+      };
+      project_agreement_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_contract: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
         Returns: Json;
       };
       project_boq_items_read: {
@@ -14231,6 +14253,26 @@ export interface Database {
           p_confirm: string;
         };
         Returns: string;
+      };
+      project_role_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_role_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
+        Returns: Json;
       };
       project_site_command: {
         Args: {
