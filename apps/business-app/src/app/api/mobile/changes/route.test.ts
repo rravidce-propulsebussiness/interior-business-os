@@ -95,17 +95,20 @@ describe('/api/mobile/changes', () => {
 
     const badDomain = await GET(
       new Request(
-        'https://sghomesinterior.in/api/mobile/changes?domain=invoices',
+        'https://sghomesinterior.in/api/mobile/changes?domain=unknown',
         { headers: { 'x-workspace-scope': scope } },
       ),
     );
     expect(badDomain.status).toBe(400);
   });
 
-  it('checks domain-specific view permissions for quotation and customer feeds', async () => {
+  it('checks domain-specific view permissions for quotation, customer, project, invoice and payment feeds', async () => {
     for (const [domain, permission] of [
       ['quotation', 'quotation.view'],
       ['customer', 'customer.view'],
+      ['project', 'project.view'],
+      ['invoice', 'invoice.view'],
+      ['payment', 'payment.view'],
     ] as const) {
       mocks.rpc.mockResolvedValueOnce({
         data: {

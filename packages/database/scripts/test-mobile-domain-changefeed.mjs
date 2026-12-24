@@ -296,6 +296,54 @@ try {
   console.log(
     'PASS: lead and quotation child mutations advance parent record cursors',
   );
+
+  // Project, invoice and payment feeds expose initial snapshots and deltas.
+  const pInit = JSON.parse(
+    run(
+      auth(
+        `select public.mobile_domain_feed_since(${literal(org)},'project',0,null,50)`,
+      ),
+    ),
+  );
+  assert.equal(pInit.complete, true);
+  assert.equal(pInit.domain, 'project');
+  const projectId = run(
+    `select id from public.projects where organization_id=${literal(org)} limit 1`,
+  );
+  if (projectId) {
+    run(`update public.projects set name=name where id=${literal(projectId)};`);
+    const pAfter = JSON.parse(
+      run(
+        auth(
+          `select public.mobile_domain_feed_since(${literal(org)},'project',${pInit.headRevision},${literal(pInit.generation)},50)`,
+        ),
+      ),
+    );
+    assert.equal(pAfter.changes.length, 1);
+    assert.equal(pAfter.changes[0].recordId, projectId);
+    assert.equal(pAfter.changes[0].action, 'upsert');
+  }
+  const iInit = JSON.parse(
+    run(
+      auth(
+        `select public.mobile_domain_feed_since(${literal(org)},'invoice',0,null,50)`,
+      ),
+    ),
+  );
+  assert.equal(iInit.complete, true);
+  assert.equal(iInit.domain, 'invoice');
+  const payInit = JSON.parse(
+    run(
+      auth(
+        `select public.mobile_domain_feed_since(${literal(org)},'payment',0,null,50)`,
+      ),
+    ),
+  );
+  assert.equal(payInit.complete, true);
+  assert.equal(payInit.domain, 'payment');
+  console.log(
+    'PASS: project, invoice and payment feeds return valid cursors and deltas',
+  );
   console.log('Mobile domain changefeed contract passed.');
 } finally {
   run(

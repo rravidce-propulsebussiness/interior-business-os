@@ -3,7 +3,14 @@ import { activeOrganization, serverServices } from '@business-os/auth/server';
 import { DomainError } from '@business-os/shared';
 
 const headers = { 'Cache-Control': 'private, no-store' };
-const domainSchema = z.enum(['lead', 'quotation', 'customer']);
+const domainSchema = z.enum([
+  'lead',
+  'quotation',
+  'customer',
+  'project',
+  'invoice',
+  'payment',
+]);
 const revisionSchema = z
   .string()
   .regex(/^(?:0|[1-9][0-9]{0,15})$/)
@@ -67,7 +74,13 @@ export async function GET(request: Request) {
         ? 'lead.view'
         : domain === 'quotation'
           ? 'quotation.view'
-          : 'customer.view';
+          : domain === 'customer'
+            ? 'customer.view'
+            : domain === 'project'
+              ? 'project.view'
+              : domain === 'invoice'
+                ? 'invoice.view'
+                : 'payment.view';
     await services.authorization.requirePermission(
       active.organizationId,
       permission,

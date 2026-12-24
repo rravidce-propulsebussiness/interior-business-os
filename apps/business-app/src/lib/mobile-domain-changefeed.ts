@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
-export const MOBILE_FEED_DOMAINS = ['lead', 'quotation', 'customer'] as const;
+export const MOBILE_FEED_DOMAINS = [
+  'lead',
+  'quotation',
+  'customer',
+  'project',
+  'invoice',
+  'payment',
+] as const;
 export type MobileFeedDomain = (typeof MOBILE_FEED_DOMAINS)[number];
 
 const domainSchema = z.enum(MOBILE_FEED_DOMAINS);

@@ -8,7 +8,7 @@ import java.math.BigInteger
  * Validates owner scope, domain, monotonic commit revisions and generation changes.
  */
 internal object DomainFeedCursor {
-    val domains=setOf("lead","quotation","customer")
+    val domains=setOf("lead","quotation","customer","project","invoice","payment")
     private val revision=Regex("0|[1-9][0-9]{0,18}")
     private val positive=Regex("[1-9][0-9]{0,18}")
     private val uuid=Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
