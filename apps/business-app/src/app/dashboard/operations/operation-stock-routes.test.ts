@@ -326,3 +326,9 @@ describe('hosted balance pages', () => {
     await expect(balances()).rejects.toThrow('Balances unavailable');
   });
 });
+
+vi.mock('./mobile-operation-snag-workspace', () => ({
+  loadOperationSnagWorkspace: vi.fn(() => {
+    throw Error('Unrelated stock route invoked snag source');
+  }),
+}));

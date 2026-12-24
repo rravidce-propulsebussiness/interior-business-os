@@ -26,6 +26,13 @@ const retainedOperations = new Set<string>([
   'stock_adjustment',
   'stock_count',
   'stock_reversal',
+  'snag_create',
+  'snag_assign',
+  'snag_in_progress',
+  'snag_ready_for_review',
+  'snag_verified',
+  'snag_closed',
+  'snag_reopened',
 ]);
 
 // The phone uses this list to avoid offering writes to a read-only member.
@@ -91,7 +98,6 @@ export function mobileCommands(context: Context, labels: Set<string>) {
         allowed['cmd_op_' + action] = site;
     }
     if (canUseOperations(context, 'task.manage')) allowed.cmd_task = site;
-    if (canUseOperations(context, 'snag.create')) allowed.cmd_snag = site;
   }
   return allowed;
 }
@@ -213,9 +219,9 @@ export async function deliverMobileCommand(
       return (await scheduleLeadActivity(data)).ok;
     }
     case 'cmd_stock':
+    case 'cmd_snag':
       return false;
-    case 'cmd_task':
-    case 'cmd_snag': {
+    case 'cmd_task': {
       if (!('kind' in data) || data.kind !== kind.slice(4)) return false;
       const { siteCommand } =
         await import('../app/dashboard/operations/actions');

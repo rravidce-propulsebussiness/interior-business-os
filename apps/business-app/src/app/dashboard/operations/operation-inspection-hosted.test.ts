@@ -24,6 +24,14 @@ const stockBoundary = vi.hoisted(() => ({
 vi.mock('./mobile-operation-stock-workspace', () => ({
   loadOperationStockWorkspace: stockBoundary.load,
 }));
+const snagBoundary = vi.hoisted(() => ({
+  load: vi.fn(() => {
+    throw Error('Unrelated route invoked snag source');
+  }),
+}));
+vi.mock('./mobile-operation-snag-workspace', () => ({
+  loadOperationSnagWorkspace: snagBoundary.load,
+}));
 vi.mock('@business-os/auth/server', () => ({
   activeOrganization: m.organization,
   pageServices: async () => ({ client: {} }),

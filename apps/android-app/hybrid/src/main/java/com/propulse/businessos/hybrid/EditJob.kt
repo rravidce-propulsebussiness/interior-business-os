@@ -31,7 +31,7 @@ internal object Edits {
     @Synchronized fun change(c:Context,scope:String,edit:JSONObject,remove:Boolean=false){
         val all=read(c)
         val id=scope+":"+key(edit)
-        require(!OperationStockCommands.legacyEdit(edit.optString("kind")) && !OperationStockCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationInspectionCommands.legacyEdit(edit.optString("kind")) && !OperationInspectionCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationStructureCommands.legacyEdit(edit.optString("kind")) && !OperationStructureCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationPlanCommands.legacyEdit(edit.optString("kind")) && !OperationPlanCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationHandoverCommands.legacyEdit(edit.optString("kind")) && !OperationHandoverCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty())) {"The original command remains held and read-only. It cannot be replaced or discarded."}
+        require(!OperationSnagCommands.legacyEdit(edit.optString("kind")) && !OperationSnagCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationStockCommands.legacyEdit(edit.optString("kind")) && !OperationStockCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationInspectionCommands.legacyEdit(edit.optString("kind")) && !OperationInspectionCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationStructureCommands.legacyEdit(edit.optString("kind")) && !OperationStructureCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationPlanCommands.legacyEdit(edit.optString("kind")) && !OperationPlanCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty()) && !OperationHandoverCommands.legacyEdit(edit.optString("kind")) && !OperationHandoverCommands.legacyEdit(all.optJSONObject(id)?.optJSONObject("body")?.optString("kind").orEmpty())) {"The original command remains held and read-only. It cannot be replaced or discarded."}
         if(remove)all.remove(id) else {
             require(all.length()<250 || all.has(id))
             val body=JSONObject(edit.toString()).put("scope",scope)
@@ -47,7 +47,7 @@ internal object Edits {
     @Synchronized private fun finish(c:Context,id:String,token:String,error:String?) {
         val all=read(c)
         val item=all.optJSONObject(id) ?: return
-        if(item.optString("token")!=token || OperationStockCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationInspectionCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationStructureCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationPlanCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationHandoverCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()))return
+        if(item.optString("token")!=token || OperationSnagCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationStockCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationInspectionCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationStructureCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationPlanCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()) || OperationHandoverCommands.legacyEdit(item.optJSONObject("body")?.optString("kind").orEmpty()))return
         if(error==null)all.remove(id) else item.put("error",error)
         LocalWork.save(c,FILE,all)
     }
@@ -75,7 +75,7 @@ internal object Edits {
                 val kind=body.getString("kind")
                 // This store has no menu or retained-source proof. Keep its exact
                 // token and payload; neither a current worker nor late reply adopts it.
-                if(OperationStockCommands.legacyEdit(kind) || OperationInspectionCommands.legacyEdit(kind) || OperationStructureCommands.legacyEdit(kind) || OperationPlanCommands.legacyEdit(kind) || OperationHandoverCommands.legacyEdit(kind))continue
+                if(OperationSnagCommands.legacyEdit(kind) || OperationStockCommands.legacyEdit(kind) || OperationInspectionCommands.legacyEdit(kind) || OperationStructureCommands.legacyEdit(kind) || OperationPlanCommands.legacyEdit(kind) || OperationHandoverCommands.legacyEdit(kind))continue
                 if(ModuleRuntime.enabled(c) && kind=="organization_quotation_settings") {
                     finish(c,id,token,"Earlier settings edit held · review its original values in the retained settings controls")
                     changed=true;continue

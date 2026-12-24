@@ -36,6 +36,7 @@ class WorkspaceActivity : ComponentActivity() {
     private var dialog: AlertDialog?=null
     private var stockOriginal:OperationStockLegacyEdits.Inspection?=null
     private var inspectionOriginal:OperationInspectionLegacyEdits.Inspection?=null
+    private var snagOriginal:OperationSnagLegacyEdits.Snag?=null
     private var structureInspection:OperationStructureLegacyEdits.Inspection?=null
     private var planInspection:OperationPlanLegacyEdits.Inspection?=null
     private var handoverInspection:OperationHandoverLegacyEdits.Inspection?=null
@@ -130,6 +131,7 @@ class WorkspaceActivity : ComponentActivity() {
         resumed=false
         if(stockOriginal!=null){stockOriginal=null;dialog?.dismiss()}
         if(inspectionOriginal!=null){inspectionOriginal=null;dialog?.dismiss()}
+        if(snagOriginal!=null){snagOriginal=null;dialog?.dismiss()}
         if(structureInspection!=null){structureInspection=null;dialog?.dismiss()}
         if(planInspection!=null){planInspection=null;dialog?.dismiss()}
         if(handoverInspection!=null){handoverInspection=null;dialog?.dismiss()}
@@ -390,6 +392,7 @@ class WorkspaceActivity : ComponentActivity() {
         val edit=pending?.getJSONObject("body")?:original
         if(OperationStockCommands.legacyEdit(edit.optString("kind"))){inspectLegacyStock(edit);return}
         if(OperationInspectionCommands.legacyEdit(edit.optString("kind"))){inspectLegacyInspection(edit);return}
+        if(OperationSnagCommands.legacyEdit(edit.optString("kind"))){inspectLegacySnag(edit);return}
         if(OperationStructureCommands.legacyEdit(edit.optString("kind"))){inspectLegacyStructure(edit);return}
         if(OperationPlanCommands.legacyEdit(edit.optString("kind"))){inspectLegacyPlan(edit);return}
         if(OperationHandoverCommands.legacyEdit(edit.optString("kind"))){inspectLegacyHandover(edit);return}
@@ -557,6 +560,25 @@ class WorkspaceActivity : ComponentActivity() {
             }
         }
     }
+    private fun inspectLegacySnag(edit:JSONObject){
+        val owner=data.optString("scope");val key=owner+":"+Edits.key(edit)
+        LocalWork.io.execute {
+            val result=runCatching {OperationSnagLegacyEdits.inspect(applicationContext,owner,key)}
+            runOnUiThread {
+                if(!resumed || isDestroyed || ChatFiles.scope(this)!=owner)return@runOnUiThread
+                val proof=result.getOrNull()?:return@runOnUiThread toast("Original snag retained. Its current project access must be verified before inspection.")
+                if(LocalWork.session(this)!=proof.session || System.currentTimeMillis()>=proof.expires || getSharedPreferences("mobile_identity",MODE_PRIVATE).getString("menu",null)!=proof.menu)return@runOnUiThread
+                snagOriginal=proof
+                val original=proof.original
+                dialog=AlertDialog.Builder(this).setTitle("Earlier snag · read-only")
+                    .setMessage("Stored legacy evidence · outcome unconfirmed. This copy cannot be submitted, removed or converted to a new receipt.\n\n"+
+                        "Project: "+proof.project+"\nKind: "+original.kind+"\nSaved identity: "+original.id+"\nOriginal token: "+original.token+
+                        "\nStored status: "+original.raw.optString("error","No legacy acknowledgement stored")+"\n\nOriginal payload:\n"+original.payload)
+                    .setNegativeButton("Close",null).show().also {view->view.setOnDismissListener {if(snagOriginal===proof)snagOriginal=null}}
+                guardLegacySnag(proof)
+            }
+        }
+    }
     private fun inspectLegacyStructure(edit:JSONObject){
         val owner=data.optString("scope");val key=owner+":"+Edits.key(edit)
         LocalWork.io.execute {
@@ -640,6 +662,19 @@ class WorkspaceActivity : ComponentActivity() {
             }
         },1000)
     }
+    private fun guardLegacySnag(proof:OperationSnagLegacyEdits.Snag){
+        list.postDelayed({
+            if(resumed && snagOriginal===proof)LocalWork.io.execute {
+                val allowed=OperationSnagLegacyEdits.current(applicationContext,proof)
+                runOnUiThread {
+                    if(snagOriginal===proof) {
+                        if(!resumed || !allowed){snagOriginal=null;dialog?.dismiss()}
+                        else guardLegacySnag(proof)
+                    }
+                }
+            }
+        },1000)
+    }
     private fun guardLegacyStructure(proof:OperationStructureLegacyEdits.Inspection){
         list.postDelayed({
             if(resumed && structureInspection===proof)LocalWork.io.execute {
@@ -687,6 +722,10 @@ class WorkspaceActivity : ComponentActivity() {
         }
         if(OperationInspectionCommands.legacyEdit(edit.optString("kind"))) {
             card("Earlier inspection save · held","Open the original after current entity and project access is verified"){inspectLegacyInspection(edit)}
+            return
+        }
+        if(OperationSnagCommands.legacyEdit(edit.optString("kind"))) {
+            card("Earlier snag save · held","Open the original after current entity and project access is verified"){inspectLegacySnag(edit)}
             return
         }
         if(OperationStructureCommands.legacyEdit(edit.optString("kind"))) {

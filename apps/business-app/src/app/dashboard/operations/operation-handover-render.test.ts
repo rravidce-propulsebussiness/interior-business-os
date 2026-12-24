@@ -65,6 +65,18 @@ vi.mock('./operation-stock-actions', () => ({
   submitOperationStock: stockBoundary.submit,
   lookupOperationStock: stockBoundary.lookup,
 }));
+const snagBoundary = vi.hoisted(() => ({
+  submit: vi.fn(() => {
+    throw Error('Unrelated render invoked snag submission');
+  }),
+  lookup: vi.fn(() => {
+    throw Error('Unrelated render invoked snag lookup');
+  }),
+}));
+vi.mock('./operation-snag-actions', () => ({
+  submitOperationSnag: snagBoundary.submit,
+  lookupOperationSnag: snagBoundary.lookup,
+}));
 vi.mock('./operation-inspection-actions', () => ({
   submitOperationInspection: mocks.inspectionSubmit,
   lookupOperationInspection: mocks.inspectionLookup,

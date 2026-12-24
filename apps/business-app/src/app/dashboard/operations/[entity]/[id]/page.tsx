@@ -1,3 +1,4 @@
+import { loadOperationSnagWorkspace } from '../../mobile-operation-snag-workspace';
 import { RecordView } from '../../register-view';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -31,6 +32,14 @@ export default async function OperationDetail({
     result = await s.operations.search(parsed.data, { id }),
     row = result.rows[0];
   if (!row) notFound();
+  const snagWorkspace =
+    entity === 'project_snags' && text(row.project_id)
+      ? await loadOperationSnagWorkspace(
+          s.context.userId,
+          s.context.organizationId,
+          text(row.project_id),
+        )
+      : undefined;
   const inspectionWorkspace =
     entity === 'project_inspections' && text(row.project_id)
       ? await loadOperationInspectionContext(
@@ -91,6 +100,7 @@ export default async function OperationDetail({
     ([action, d]) =>
       operationSourceEntity(action) === entity &&
       !operationStructureActionSchema.safeParse(action).success &&
+      entity !== 'project_snags' &&
       entity !== 'project_inspections' &&
       entity !== 'material_issue_requests' &&
       entity !== 'handover_records' &&
@@ -120,6 +130,7 @@ export default async function OperationDetail({
       planWorkspace={planWorkspace}
       structureWorkspace={structureWorkspace}
       inspectionWorkspace={inspectionWorkspace}
+      snagWorkspace={snagWorkspace}
       actions={
         (documentKind ||
           actionLinks.length > 0 ||

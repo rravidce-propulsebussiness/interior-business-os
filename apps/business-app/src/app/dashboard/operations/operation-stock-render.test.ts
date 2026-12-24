@@ -14,6 +14,7 @@ import {
   stockIds,
   stockWorkspace,
 } from './operation-stock-ui.test-fixtures';
+import { snagWorkspace } from './operation-snag-ui.test-fixtures';
 
 const mocks = vi.hoisted(() => ({
   phone: true,
@@ -26,6 +27,18 @@ vi.mock('./operation-stock-actions', () => ({
   submitOperationStock: mocks.submit,
   lookupOperationStock: mocks.lookup,
 }));
+const snagBoundary = vi.hoisted(() => ({
+  submit: vi.fn(() => {
+    throw Error('A rendered site form invoked snag submission');
+  }),
+  lookup: vi.fn(() => {
+    throw Error('A rendered site form invoked snag receipt lookup');
+  }),
+}));
+vi.mock('./operation-snag-actions', () => ({
+  submitOperationSnag: snagBoundary.submit,
+  lookupOperationSnag: snagBoundary.lookup,
+}));
 vi.mock('./actions', () => ({
   siteCommand: mocks.generic,
   saveTaskProgress: vi.fn(),
@@ -36,6 +49,8 @@ vi.mock('next/navigation', () => ({
 }));
 afterEach(() => {
   expect(mocks.generic).not.toHaveBeenCalled();
+  expect(snagBoundary.submit).not.toHaveBeenCalled();
+  expect(snagBoundary.lookup).not.toHaveBeenCalled();
   vi.clearAllMocks();
   mocks.phone = true;
 });
@@ -155,13 +170,24 @@ describe('shared stock entry presentation', () => {
     expect(project).toContain('Prepare stock usage');
   });
   it('preserves the existing snag SiteForm inputs while stock no longer uses its generic command path', () => {
+    mocks.phone = false;
+    const context = snagWorkspace();
     const html = renderToStaticMarkup(
-      createElement(SiteForm, { kind: 'snag', project: stockIds.project }),
+      createElement(SiteForm, {
+        kind: 'snag',
+        project: context.projectId,
+        snagWorkspace: context,
+      }),
     );
     for (const name of ['title', 'description', 'priority'])
       expect(html).toContain('name="' + name + '"');
     expect(html).not.toContain('name="quantity"');
     expect(html).not.toContain('Prepare stock usage');
+    const unavailable = renderToStaticMarkup(
+      createElement(SiteForm, { kind: 'snag', project: context.projectId }),
+    );
+    expect(unavailable).not.toContain('<form');
+    expect(unavailable).toContain('current snag workspace');
   });
   it('holds inline action switching when current access only permits original review', () => {
     const context = stockWorkspace();

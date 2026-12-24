@@ -51,6 +51,11 @@ internal object ProtectedOriginals {
         val sourceKey get()=identity.sourceId
         val projectId get()=identity.projectId
     }
+    data class Snag(override val sourceMenu:String,val identity:OperationSnagSources.Identity):Reference {
+        override fun json()=identity.json().put("family","operation_snag").put("sourceMenu",sourceMenu)
+        val sourceKey get()=identity.sourceId
+        val projectId get()=identity.projectId
+    }
     data class Structure(override val sourceMenu:String,val identity:OperationStructureSources.Identity):Reference {
         override fun json()=identity.json().put("family","operation_structure").put("sourceMenu",sourceMenu)
         val sourceKey get()=identity.sourceId
@@ -69,6 +74,9 @@ internal object ProtectedOriginals {
     }
     data class LegacyInspection(override val sourceMenu:String,val projectId:String,val key:String,val creation:Boolean):Reference {
         override fun json()=JSONObject().put("family",if(creation)"legacy_inspection_creation" else "legacy_inspection_record").put("sourceMenu",sourceMenu).put("projectId",projectId).put("key",key)
+    }
+    data class LegacySnag(override val sourceMenu:String,val projectId:String,val key:String):Reference {
+        override fun json()=JSONObject().put("family","legacy_snag_record").put("sourceMenu",sourceMenu).put("projectId",projectId).put("key",key)
     }
     data class LegacyPlan(override val sourceMenu:String,val projectId:String,val key:String,val creation:Boolean):Reference {
         override fun json()=JSONObject().put("family",if(creation)"legacy_plan_creation" else "legacy_plan_record").put("sourceMenu",sourceMenu).put("projectId",projectId).put("key",key)
@@ -115,6 +123,11 @@ internal object ProtectedOriginals {
                 val identity=copy(value);identity.remove("family");identity.remove("sourceMenu")
                 Inspection(menu,OperationInspectionSources.identity(identity))
             }
+            "operation_snag" -> {
+                require(fields(value)==setOf("family","sourceMenu","operation","projectId","mode","recordId"))
+                val identity=copy(value);identity.remove("family");identity.remove("sourceMenu")
+                Snag(menu,OperationSnagSources.identity(identity))
+            }
             "operation_structure" -> {
                 require(fields(value)==setOf("family","sourceMenu","operation","projectId","planId","mode","recordId"))
                 val identity=copy(value);identity.remove("family");identity.remove("sourceMenu")
@@ -138,6 +151,10 @@ internal object ProtectedOriginals {
                 require(fields(value)==setOf("family","sourceMenu","projectId","key") && OperationInspectionSources.uuid(value.optString("projectId")) && OperationInspectionSources.uuid(value.optString("key")))
                 LegacyInspection(menu,value.getString("projectId"),value.getString("key"),value.getString("family")=="legacy_inspection_creation")
             }
+            "legacy_snag_record" -> {
+                require(fields(value)==setOf("family","sourceMenu","projectId","key") && OperationSnagSources.uuid(value.optString("projectId")) && OperationSnagSources.uuid(value.optString("key")))
+                LegacySnag(menu,value.getString("projectId"),value.getString("key"))
+            }
             "legacy_plan_creation","legacy_plan_record" -> {
                 require(fields(value)==setOf("family","sourceMenu","projectId","key") && OperationPlanSources.uuid(value.optString("projectId")) && OperationPlanSources.uuid(value.optString("key")))
                 LegacyPlan(menu,value.getString("projectId"),value.getString("key"),value.getString("family")=="legacy_plan_creation")
@@ -158,12 +175,14 @@ internal object ProtectedOriginals {
             is Request -> OperationRequestDrafts.key(owner,ref.sourceMenu,ref.projectId,ref.sourceKey)
             is Stock -> OperationStockDrafts.key(owner,ref.sourceMenu,ref.projectId,ref.sourceKey)
             is Inspection -> OperationInspectionDrafts.key(owner,ref.sourceMenu,ref.projectId,ref.sourceKey)
+            is Snag -> OperationSnagDrafts.key(owner,ref.sourceMenu,ref.projectId,ref.sourceKey)
             is Structure -> OperationStructureDrafts.key(owner,ref.sourceMenu,ref.projectId,ref.sourceKey)
             is Plan -> OperationPlanDrafts.key(owner,ref.sourceMenu,ref.projectId,ref.sourceKey)
             is Handover -> OperationHandoverDrafts.key(owner,ref.sourceMenu,ref.projectId,ref.sourceKey)
             is LegacyRequest -> EditorRecovery.store(owner,ref.sourceMenu)
             is LegacyStock -> EditorRecovery.store(owner,ref.sourceMenu)
             is LegacyInspection -> EditorRecovery.store(owner,ref.sourceMenu)
+            is LegacySnag -> EditorRecovery.store(owner,ref.sourceMenu)
             is LegacyStructure -> EditorRecovery.store(owner,ref.sourceMenu)
             is LegacyPlan -> EditorRecovery.store(owner,ref.sourceMenu)
             is LegacyHandover -> EditorRecovery.store(owner,ref.sourceMenu)
@@ -197,6 +216,8 @@ internal object ProtectedOriginals {
         result.addAll(OperationStockLegacyOriginals.references(menu,queue))
         val inspections=OperationInspectionDrafts.sourceIndex(queue)
         for(id in inspections.keys().asSequence().sorted())inspections.getJSONObject(id).let {result.add(Inspection(menu,OperationInspectionSources.locator(it.getString("projectId"),it.getString("sourceKey"))))}
+        val snags=OperationSnagDrafts.sourceIndex(queue)
+        for(id in snags.keys().asSequence().sorted())snags.getJSONObject(id).let {result.add(Snag(menu,OperationSnagSources.locator(it.getString("projectId"),it.getString("sourceKey"))))}
         val structures=OperationStructureDrafts.sourceIndex(queue)
         for(id in structures.keys().asSequence().sorted())structures.getJSONObject(id).let {result.add(Structure(menu,OperationStructureSources.locator(it.getString("projectId"),it.getString("sourceKey"))))}
         val plans=OperationPlanDrafts.sourceIndex(queue)
@@ -204,6 +225,7 @@ internal object ProtectedOriginals {
             val (operation,record)=OperationPlanSources.locator(it.getString("sourceKey"));result.add(Plan(menu,operation,it.getString("projectId"),record))
         }
         result.addAll(OperationInspectionLegacyOriginals.references(menu,queue))
+        result.addAll(OperationSnagLegacyOriginals.references(menu,queue))
         result.addAll(OperationStructureLegacyOriginals.references(menu,queue))
         result.addAll(OperationPlanLegacyOriginals.references(menu,queue))
         val handovers=OperationHandoverDrafts.sourceIndex(queue)
@@ -222,12 +244,14 @@ internal object ProtectedOriginals {
             is Request -> OperationRequestDrafts.document(owner,ref.sourceMenu,ref.projectId,ref.sourceKey,value)
             is Stock -> OperationStockDrafts.document(owner,ref.sourceMenu,ref.projectId,ref.sourceKey,value)
             is Inspection -> OperationInspectionDrafts.document(owner,ref.sourceMenu,ref.projectId,ref.sourceKey,value)
+            is Snag -> OperationSnagDrafts.document(owner,ref.sourceMenu,ref.projectId,ref.sourceKey,value)
             is Structure -> OperationStructureDrafts.document(owner,ref.sourceMenu,ref.projectId,ref.sourceKey,value)
             is Plan -> OperationPlanDrafts.document(owner,ref.sourceMenu,ref.projectId,ref.sourceKey,value)
             is Handover -> OperationHandoverDrafts.document(owner,ref.sourceMenu,ref.projectId,ref.sourceKey,value)
             is LegacyRequest -> copy(value).also {require(it.optString("owner")==owner && it.optString("menu")==ref.sourceMenu)}
             is LegacyStock -> copy(value).also {require(it.optString("owner")==owner && it.optString("menu")==ref.sourceMenu)}
             is LegacyInspection -> copy(value).also {require(it.optString("owner")==owner && it.optString("menu")==ref.sourceMenu)}
+            is LegacySnag -> copy(value).also {require(it.optString("owner")==owner && it.optString("menu")==ref.sourceMenu)}
             is LegacyStructure -> copy(value).also {require(it.optString("owner")==owner && it.optString("menu")==ref.sourceMenu)}
             is LegacyPlan -> copy(value).also {require(it.optString("owner")==owner && it.optString("menu")==ref.sourceMenu)}
             is LegacyHandover -> copy(value).also {require(it.optString("owner")==owner && it.optString("menu")==ref.sourceMenu)}
@@ -242,12 +266,14 @@ internal object ProtectedOriginals {
             is Request -> OperationRequestDrafts.inspectOriginal(data,queue)
             is Stock -> OperationStockDrafts.inspectOriginal(data,queue)
             is Inspection -> OperationInspectionDrafts.inspectOriginal(data,queue)
+            is Snag -> OperationSnagDrafts.inspectOriginal(data,queue)
             is Structure -> OperationStructureDrafts.inspectOriginal(data,queue)
             is Plan -> OperationPlanDrafts.inspectOriginal(data,queue)
             is Handover -> OperationHandoverDrafts.inspectOriginal(data,queue)
             is LegacyRequest -> OperationRequestLegacyOriginals.inspect(ref,queue)
             is LegacyStock -> OperationStockLegacyOriginals.inspect(ref,queue)
             is LegacyInspection -> OperationInspectionLegacyOriginals.inspect(ref,queue)
+            is LegacySnag -> OperationSnagLegacyOriginals.inspect(ref,queue)
             is LegacyStructure -> OperationStructureLegacyOriginals.inspect(ref,queue)
             is LegacyPlan -> OperationPlanLegacyOriginals.inspect(ref,queue)
             is LegacyHandover -> OperationHandoverLegacyOriginals.inspect(ref,queue)
@@ -260,12 +286,14 @@ internal object ProtectedOriginals {
         is Request -> OperationRequestDrafts.originalSlot(data)
         is Stock -> OperationStockDrafts.originalSlot(data)
         is Inspection -> OperationInspectionDrafts.originalSlot(data)
+        is Snag -> OperationSnagDrafts.originalSlot(data)
         is Structure -> OperationStructureDrafts.originalSlot(data)
         is Plan -> OperationPlanDrafts.originalSlot(data)
         is Handover -> OperationHandoverDrafts.originalSlot(data)
         is LegacyRequest -> null
         is LegacyStock -> null
         is LegacyInspection -> null
+        is LegacySnag -> null
         is LegacyStructure -> null
         is LegacyPlan -> null
         is LegacyHandover -> null
@@ -279,12 +307,14 @@ internal object ProtectedOriginals {
             is Request -> OperationRequestDrafts.originalHistory(data,id,meta,archive)
             is Stock -> OperationStockDrafts.originalHistory(data,id,meta,archive)
             is Inspection -> OperationInspectionDrafts.originalHistory(data,id,meta,archive)
+            is Snag -> OperationSnagDrafts.originalHistory(data,id,meta,archive)
             is Structure -> OperationStructureDrafts.originalHistory(data,id,meta,archive)
             is Plan -> OperationPlanDrafts.originalHistory(data,id,meta,archive)
             is Handover -> OperationHandoverDrafts.originalHistory(data,id,meta,archive)
             is LegacyRequest -> error("Legacy request evidence has no typed receipt or archive")
             is LegacyStock -> error("Legacy stock evidence has no typed receipt or archive")
             is LegacyInspection -> error("Legacy inspection evidence has no typed receipt or archive")
+            is LegacySnag -> error("Legacy snag evidence has no typed receipt or archive")
             is LegacyStructure -> error("Legacy structure evidence has no typed receipt or archive")
             is LegacyPlan -> error("Legacy plan evidence has no typed receipt or archive")
             is LegacyHandover -> error("Legacy handover evidence has no typed receipt or archive")
@@ -297,12 +327,14 @@ internal object ProtectedOriginals {
         is Request -> OperationRequestDrafts.archived(data,id,meta,archive)
         is Stock -> OperationStockDrafts.archived(data,id,meta,archive)
         is Inspection -> OperationInspectionDrafts.archived(data,id,meta,archive)
+        is Snag -> OperationSnagDrafts.archived(data,id,meta,archive)
         is Structure -> OperationStructureDrafts.archived(data,id,meta,archive)
         is Plan -> OperationPlanDrafts.archived(data,id,meta,archive)
         is Handover -> OperationHandoverDrafts.archived(data,id,meta,archive)
         is LegacyRequest -> error("Legacy request evidence has no typed receipt or archive")
         is LegacyStock -> error("Legacy stock evidence has no typed receipt or archive")
         is LegacyInspection -> error("Legacy inspection evidence has no typed receipt or archive")
+        is LegacySnag -> error("Legacy snag evidence has no typed receipt or archive")
         is LegacyStructure -> error("Legacy structure evidence has no typed receipt or archive")
         is LegacyPlan -> error("Legacy plan evidence has no typed receipt or archive")
         is LegacyHandover -> error("Legacy handover evidence has no typed receipt or archive")
@@ -316,12 +348,14 @@ internal object ProtectedOriginals {
             is Request -> OperationRequestDrafts.prepareReceipt(data,queue,operation,stamps,activeMenu)
             is Stock -> OperationStockDrafts.prepareReceipt(data,queue,operation,stamps,activeMenu)
             is Inspection -> OperationInspectionDrafts.prepareReceipt(data,queue,operation,stamps,activeMenu)
+            is Snag -> OperationSnagDrafts.prepareReceipt(data,queue,operation,stamps,activeMenu)
             is Structure -> OperationStructureDrafts.prepareReceipt(data,queue,operation,stamps,activeMenu)
             is Plan -> OperationPlanDrafts.prepareReceipt(data,queue,operation,stamps,activeMenu)
             is Handover -> OperationHandoverDrafts.prepareReceipt(data,queue,operation,stamps,activeMenu)
             is LegacyRequest -> error("Legacy request evidence has no typed receipt or archive")
             is LegacyStock -> error("Legacy stock evidence has no typed receipt or archive")
             is LegacyInspection -> error("Legacy inspection evidence has no typed receipt or archive")
+            is LegacySnag -> error("Legacy snag evidence has no typed receipt or archive")
             is LegacyStructure -> error("Legacy structure evidence has no typed receipt or archive")
             is LegacyPlan -> error("Legacy plan evidence has no typed receipt or archive")
             is LegacyHandover -> error("Legacy handover evidence has no typed receipt or archive")
@@ -337,12 +371,14 @@ internal object ProtectedOriginals {
             is Request -> OperationRequestDrafts.reconcile(data,queue,operation,proof,result,stamps,activeMenu).let {Acknowledgement(it.data,it.queue,it.acknowledged)}
             is Stock -> OperationStockDrafts.reconcile(data,queue,operation,proof,result,stamps,activeMenu).let {Acknowledgement(it.data,it.queue,it.acknowledged,it.capacityHold)}
             is Inspection -> OperationInspectionDrafts.reconcile(data,queue,operation,proof,result,stamps,activeMenu).let {Acknowledgement(it.data,it.queue,it.acknowledged)}
+            is Snag -> OperationSnagDrafts.reconcile(data,queue,operation,proof,result,stamps,activeMenu).let {Acknowledgement(it.data,it.queue,it.acknowledged,it.capacityHold)}
             is Structure -> OperationStructureDrafts.reconcile(data,queue,operation,proof,result,stamps,activeMenu).let {Acknowledgement(it.data,it.queue,it.acknowledged)}
             is Plan -> OperationPlanDrafts.reconcile(data,queue,operation,proof,result,stamps,activeMenu).let {Acknowledgement(it.data,it.queue,it.acknowledged)}
             is Handover -> OperationHandoverDrafts.reconcile(data,queue,operation,proof,result,stamps,activeMenu).let {Acknowledgement(it.data,it.queue,it.acknowledged)}
             is LegacyRequest -> error("Legacy request evidence has no typed receipt or archive")
             is LegacyStock -> error("Legacy stock evidence has no typed receipt or archive")
             is LegacyInspection -> error("Legacy inspection evidence has no typed receipt or archive")
+            is LegacySnag -> error("Legacy snag evidence has no typed receipt or archive")
             is LegacyStructure -> error("Legacy structure evidence has no typed receipt or archive")
             is LegacyPlan -> error("Legacy plan evidence has no typed receipt or archive")
             is LegacyHandover -> error("Legacy handover evidence has no typed receipt or archive")
@@ -408,6 +444,11 @@ internal object ProtectedOriginals {
                         val checked=OperationInspectionDrafts.queueEvidence(owner,menu,queue.value,selected,null,input,load)
                         expected.putAll(checked.expected);checked.evidence
                     }
+                    is Snag -> {
+                        val selected=OperationSnagSources.target(target);require(selected.identity==ref.identity)
+                        val checked=OperationSnagDrafts.queueEvidence(owner,menu,queue.value,selected,null,input,load)
+                        expected.putAll(checked.expected);checked.evidence
+                    }
                     is Structure -> {
                         val selected=OperationStructureSources.target(target);require(selected.identity==ref.identity)
                         val checked=OperationStructureDrafts.queueEvidence(owner,menu,queue.value,selected,null,input,load)
@@ -428,6 +469,7 @@ internal object ProtectedOriginals {
                     is LegacyRequest -> error("Legacy request evidence never authorizes a submission")
                     is LegacyStock -> error("Legacy stock evidence never authorizes a submission")
                     is LegacyInspection -> error("Legacy inspection evidence never authorizes a submission")
+                    is LegacySnag -> error("Legacy snag evidence never authorizes a submission")
                     is LegacyStructure -> error("Legacy structure evidence never authorizes a submission")
                     is LegacyPlan -> error("Legacy plan evidence never authorizes a submission")
                     is LegacyHandover -> error("Legacy handover evidence never authorizes a submission")
@@ -449,12 +491,14 @@ internal object ProtectedOriginals {
                             (input?.optString("projectId").isNullOrBlank() || input?.optString("projectId")==ref.projectId)
                         is Stock -> false
                         is Inspection -> false
+                        is Snag -> false
                         is Structure -> false
                         is Plan -> false // Its typed scan applies the exact plan/record legacy interlocks.
                         is Handover -> false // Its typed scan applies the exact plan/record legacy interlocks.
                         is LegacyRequest -> false
                         is LegacyStock -> false
                         is LegacyInspection -> false
+                        is LegacySnag -> false
                         is LegacyStructure -> false
                         is LegacyPlan -> false
                         is LegacyHandover -> false
@@ -481,6 +525,7 @@ internal object ProtectedOriginals {
     fun evidence(c:Context,owner:String,menu:String,target:OperationRequestSources.Target,input:JSONObject?=null)=evidence(c,owner,menu,Request(menu,target.operation,target.projectId,target.recordId),target.json(),input)
     fun evidence(c:Context,owner:String,menu:String,target:OperationStockSources.Selection,input:JSONObject?=null)=evidence(c,owner,menu,Stock(menu,target.identity),target.json(),input)
     fun evidence(c:Context,owner:String,menu:String,target:OperationInspectionSources.Selection,input:JSONObject?=null)=evidence(c,owner,menu,Inspection(menu,target.identity),target.json(),input)
+    fun evidence(c:Context,owner:String,menu:String,target:OperationSnagSources.Selection,input:JSONObject?=null)=evidence(c,owner,menu,Snag(menu,target.identity),target.json(),input)
     fun evidence(c:Context,owner:String,menu:String,target:OperationStructureSources.Selection,input:JSONObject?=null)=evidence(c,owner,menu,Structure(menu,target.identity),target.json(),input)
     fun evidence(c:Context,owner:String,menu:String,target:OperationPlanSources.Target,input:JSONObject?=null)=evidence(c,owner,menu,Plan(menu,target.operation,target.projectId,target.recordId),target.json(),input)
     fun evidence(c:Context,owner:String,menu:String,target:OperationHandoverSources.Target,input:JSONObject?=null)=evidence(c,owner,menu,Handover(menu,target.operation,target.projectId,target.recordId),target.json(),input)
@@ -503,12 +548,14 @@ internal object ProtectedOriginals {
         is Request -> OperationRequestSources.readProject(c,owner,menu,ref.projectId).expected
         is Stock -> OperationStockSources.readScope(c,owner,menu,ref.projectId).expected
         is Inspection -> OperationInspectionSources.readProject(c,owner,menu,ref.projectId).expected
+        is Snag -> OperationSnagSources.readProject(c,owner,menu,ref.projectId).expected
         is Structure -> OperationStructureSources.readProject(c,owner,menu,ref.identity.entity,ref.projectId).expected
         is Plan -> OperationPlanSources.readProject(c,owner,menu,ref.projectId).expected
         is Handover -> OperationHandoverSources.readProject(c,owner,menu,ref.projectId).expected
         is LegacyRequest -> OperationRequestSources.readProject(c,owner,menu,ref.projectId).expected
         is LegacyStock -> OperationStockSources.readScope(c,owner,menu,ref.projectId).expected
         is LegacyInspection -> OperationInspectionSources.readProject(c,owner,menu,ref.projectId).expected
+        is LegacySnag -> OperationSnagSources.readProject(c,owner,menu,ref.projectId).expected
         is LegacyStructure -> OperationStructureSources.readProject(c,owner,menu,ref.entity,ref.projectId).expected
         is LegacyPlan -> OperationPlanSources.readProject(c,owner,menu,ref.projectId).expected
         is LegacyHandover -> OperationHandoverSources.readProject(c,owner,menu,ref.projectId).expected
@@ -524,7 +571,7 @@ internal object ProtectedOriginals {
         require(ModuleRuntime.enabled(c) && EditorRecovery.current(c,owner,activeMenu) && ref.sourceMenu!=activeMenu)
         val session=LocalWork.session(c);val lineage=observe(c,historyKey(owner));require(ref.sourceMenu in menus(owner,lineage.value))
         val access=authority(c,owner,activeMenu,ref)
-        val queueKey=EditorRecovery.store(owner,ref.sourceMenu);val queue=observe(c,queueKey);require(ref is LegacyInspection || ref is LegacyPlan || ref in references(ref.sourceMenu,queue.value))
+        val queueKey=EditorRecovery.store(owner,ref.sourceMenu);val queue=observe(c,queueKey);require(ref is LegacySnag || ref is LegacyInspection || ref is LegacyPlan || ref in references(ref.sourceMenu,queue.value))
         if(ref is LegacyStock) {
             val data=JSONObject().put("owner",owner).put("menu",ref.sourceMenu)
             val shown=OperationStockLegacyOriginals.inspect(ref,queue.value)
@@ -547,6 +594,12 @@ internal object ProtectedOriginals {
             require(OperationInspectionLegacyOriginals.matches(OperationInspectionLegacyOriginals.row(ref,queue.value),header,ref.projectId))
             val data=JSONObject().put("owner",owner).put("menu",ref.sourceMenu);val shown=OperationInspectionLegacyOriginals.inspect(ref,queue.value)
             return Read(owner,activeMenu,session,ref,data,queue.value,shown,mapOf(historyKey(owner) to lineage.stamp,queueKey to queue.stamp)+access,access).also {require(current(c,it))}
+        }
+        if(ref is LegacySnag) {
+            val header=OperationSnagSources.readProject(c,owner,activeMenu,ref.projectId).header
+            val retained=requireNotNull(OperationSnagLegacyOriginals.proof(c,owner,activeMenu,OperationSnagLegacyOriginals.row(ref,queue.value),header,ref.projectId))
+            val data=JSONObject().put("owner",owner).put("menu",ref.sourceMenu);val shown=OperationSnagLegacyOriginals.inspect(ref,queue.value)
+            return Read(owner,activeMenu,session,ref,data,queue.value,shown,mapOf(historyKey(owner) to lineage.stamp,queueKey to queue.stamp)+access+retained,access).also {require(current(c,it))}
         }
         if(ref is LegacyStructure) {
             val data=JSONObject().put("owner",owner).put("menu",ref.sourceMenu);val shown=OperationStructureLegacyOriginals.inspect(ref,queue.value)
@@ -573,7 +626,7 @@ internal object ProtectedOriginals {
         .put("supported",true).put("ref",read.ref.json()).put("token",token(read.owner,read.activeMenu,read.session,read.ref,read.shown,read.expected))
         .put("readOnly",true).put("canSave",false).put("canSubmit",false).put("canCancel",false)
         .put("canCheckReceipt",read.shown.getBoolean("canCheckReceipt") && PhoneSync.enabled(c,read.owner))
-        .put("message",if(read.ref is Stock && OperationStockDrafts.capacityHeld(read.data))OperationStockBudget.RECEIPT_MESSAGE else if(read.ref is LegacyStock || read.ref is LegacyInspection || read.ref is LegacyStructure || read.ref is LegacyRequest || read.ref is LegacyPlan || read.ref is LegacyHandover)"This is the exact earlier input and stored legacy evidence. It has no verified typed receipt and cannot be restored, replayed, cancelled, or checked here." else when(read.shown.getString("status")) {
+        .put("message",if(read.ref is Stock && OperationStockDrafts.capacityHeld(read.data))OperationStockBudget.RECEIPT_MESSAGE else if(read.ref is Snag && OperationSnagDrafts.capacityHeld(read.data))OperationSnagBudget.RECEIPT_MESSAGE else if(read.ref is LegacySnag || read.ref is LegacyStock || read.ref is LegacyInspection || read.ref is LegacyStructure || read.ref is LegacyRequest || read.ref is LegacyPlan || read.ref is LegacyHandover)"This is the exact earlier input and stored legacy evidence. It has no verified typed receipt and cannot be restored, replayed, cancelled, or checked here." else when(read.shown.getString("status")) {
             "history" -> "This original source has saved history. Its earlier inputs remain in their original workspace."
             "done" -> "The exact original receipt is retained. Opening the current source does not repeat this command."
             "pending" -> "This earlier queued original remains held. It is not copied or dispatched from the current workspace."
@@ -600,12 +653,13 @@ internal object ProtectedOriginals {
             val baseRefs=runCatching {references(sources[m],queue.value)}.getOrDefault(emptyList())
             val legacyPlans=runCatching {OperationPlanLegacyOriginals.references(c,owner,menu,sources[m],queue.value)}.getOrDefault(emptyList())
             val legacyInspections=runCatching {OperationInspectionLegacyOriginals.references(c,owner,menu,sources[m],queue.value)}.getOrDefault(emptyList())
-            val refs=(baseRefs.filterNot {it is LegacyPlan || it is LegacyInspection}+legacyPlans+legacyInspections).distinct().sortedBy {it.json().toString()};require(i<=refs.size)
+            val legacySnags=runCatching {OperationSnagLegacyOriginals.references(c,owner,menu,sources[m],queue.value)}.getOrDefault(emptyList())
+            val refs=(baseRefs.filterNot {it is LegacyPlan || it is LegacyInspection || it is LegacySnag}+legacyPlans+legacyInspections+legacySnags).distinct().sortedBy {it.json().toString()};require(i<=refs.size)
             while(i<refs.size && candidates++<16 && items.length()<PAGE) {
                 val ref=refs[i++];val item=runCatching {
                     val original=read(c,owner,menu,ref);val target=original.shown.optJSONObject("target")
                     val title=target?.optString(if(ref is Settings)"title" else "item").orEmpty().ifBlank {
-                        when(ref) {is Settings->ref.key;is Material->"Material original";is Procurement->if(ref.operation==ProjectProcurementSources.PERMISSION)"Ordering authority original" else "Supplier cash original";is Request->if(ref.operation==OperationRequestSources.CREATE)"New material request original" else "Material request original";is LegacyRequest->"Legacy material request original";is LegacyStock->"Legacy stock original";is Stock->"Stock original";is LegacyInspection->"Legacy inspection original";is Inspection->"Inspection original";is LegacyStructure->"Legacy structure original";is Structure->"Structure original";is Plan->"Execution plan original";is LegacyPlan->"Legacy execution plan original";is Handover->"Handover original";is LegacyHandover->"Legacy handover original"}
+                        when(ref) {is Settings->ref.key;is Material->"Material original";is Procurement->if(ref.operation==ProjectProcurementSources.PERMISSION)"Ordering authority original" else "Supplier cash original";is Request->if(ref.operation==OperationRequestSources.CREATE)"New material request original" else "Material request original";is LegacyRequest->"Legacy material request original";is LegacyStock->"Legacy stock original";is Stock->"Stock original";is LegacyInspection->"Legacy inspection original";is Inspection->"Inspection original";is LegacySnag->"Legacy snag original";is Snag->"Snag original";is LegacyStructure->"Legacy structure original";is Structure->"Structure original";is Plan->"Execution plan original";is LegacyPlan->"Legacy execution plan original";is Handover->"Handover original";is LegacyHandover->"Legacy handover original"}
                     }
                     require(current(c,original));retained.add(original)
                     JSONObject().put("ref",ref.json()).put("title",title).put("status",original.shown.getString("status")).put("hasHistory",original.shown.getBoolean("hasHistory"))
@@ -644,7 +698,7 @@ internal object ProtectedOriginals {
                 val id=ids[position];require(hash.matches(id));val archiveKey=read.source+":archive:"+id;val archive=observe(c,archiveKey);stamps[archiveKey]=archive.stamp
                 val meta=entries.getJSONObject(id);val value=archived(read.ref,read.data,id,meta,archive.value);val files=attachments(c,owner,read.ref,value);stamps.putAll(files.expected)
                 val item=history(read.ref,read.data,id,meta,archive.value).put("attachments",if(read.ref is Settings)files.descriptors else JSONObject.NULL)
-                if(read.ref is Inspection || read.ref is Stock) {if(!OperationInspectionBudget.append(items,item) {page->JSONObject().put("supported",true).put("ref",read.ref.json()).put("history",JSONObject().put("items",page).put("nextCursor","$token:${position+1}"))})break} else items.put(item)
+                if(read.ref is Snag || read.ref is Inspection || read.ref is Stock) {if(!OperationInspectionBudget.append(items,item) {page->JSONObject().put("supported",true).put("ref",read.ref.json()).put("history",JSONObject().put("items",page).put("nextCursor","$token:${position+1}"))})break} else items.put(item)
                 position++
             }
             require(current(c,read) && stamps.all {(key,value)->observe(c,key).stamp==value})
@@ -663,7 +717,7 @@ internal object ProtectedOriginals {
         val value=requireNotNull(slot(read.ref,read.data));val submitted=value.getJSONObject("submission")
         val identity=JSONObject().put("target",value.getJSONObject("target")).put("values",value.getJSONObject("values"))
             .put("epoch",value.getString("epoch")).put("submission",submitted.getString("key"))
-        if(read.ref is Inspection || read.ref is Stock)identity.put("source",value.getJSONObject("source")).put("review",value.getJSONObject("review"))
+        if(read.ref is Snag || read.ref is Inspection || read.ref is Stock)identity.put("source",value.getJSONObject("source")).put("review",value.getJSONObject("review"))
         if(read.ref is Structure)identity.put("source",value.getJSONObject("source")).put("choices",value.getJSONObject("choices"))
         if(read.ref is Plan)identity.put("source",value.getJSONObject("source")).put("managers",value.getJSONArray("managers"))
         if(read.ref is Handover)identity.put("source",value.getJSONObject("source")).put("templates",value.getJSONArray("templates"))
@@ -689,12 +743,14 @@ internal object ProtectedOriginals {
                     is Request -> api.operationRequest(owner,input,operation,true,::eligible)
                     is Stock -> api.operationStock(owner,input,operation,true,::eligible)
                     is Inspection -> api.operationInspection(owner,input,operation,true,::eligible)
+                    is Snag -> api.operationSnag(owner,input,operation,true,::eligible)
                     is Structure -> api.operationStructure(owner,input,operation,true,::eligible)
                     is Plan -> api.operationPlan(owner,input,operation,true,::eligible)
                     is Handover -> api.operationHandover(owner,input,operation,true,::eligible)
                     is LegacyRequest -> error("Legacy request evidence has no typed receipt lookup")
                     is LegacyStock -> error("Legacy stock evidence has no typed receipt lookup")
                     is LegacyInspection -> error("Legacy inspection evidence has no typed receipt lookup")
+                    is LegacySnag -> error("Legacy snag evidence has no typed receipt lookup")
                     is LegacyStructure -> error("Legacy structure evidence has no typed receipt lookup")
                     is LegacyPlan -> error("Legacy plan evidence has no typed receipt lookup")
                     is LegacyHandover -> error("Legacy handover evidence has no typed receipt lookup")

@@ -46,6 +46,19 @@ export async function loadRegister(
           },
         }
       : {}),
+    ...(entity === 'project_snags'
+      ? {
+          actions: {
+            snag: Object.entries(operationDefinitions)
+              .filter(
+                ([, definition]) =>
+                  definition.group === 'snag' &&
+                  canUseOperations(fresh, definition.permission),
+              )
+              .map(([action]) => action),
+          },
+        }
+      : {}),
     ...(entity === 'project_milestones'
       ? {
           actions: {

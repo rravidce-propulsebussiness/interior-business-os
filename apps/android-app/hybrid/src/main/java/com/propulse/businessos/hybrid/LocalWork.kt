@@ -94,6 +94,8 @@ internal object LocalWork {
         WorkspaceDb.open(c).operationPlan(id,file(c,id),sourceId,body,::decrypt)
     fun operationInspection(c:Context,id:String,sourceId:String,values:JSONObject?=null)=
         WorkspaceDb.open(c).operationInspection(id,file(c,id),sourceId,values,::decrypt)
+    fun operationSnag(c:Context,id:String,sourceId:String,values:JSONObject?=null)=
+        WorkspaceDb.open(c).operationSnag(id,file(c,id),sourceId,values,::decrypt)
     fun operationStock(c:Context,id:String,sourceId:String,values:JSONObject?=null)=
         WorkspaceDb.open(c).operationStock(id,file(c,id),sourceId,values,::decrypt)
     fun operationStructure(c:Context,id:String,sourceId:String?,body:Boolean=false)=

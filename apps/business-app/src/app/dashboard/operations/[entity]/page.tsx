@@ -1,3 +1,4 @@
+import { loadOperationSnagWorkspace } from '../mobile-operation-snag-workspace';
 import { PremiumIcon } from '../../premium-page';
 import { RegisterView } from '../register-view';
 import { notFound } from 'next/navigation';
@@ -46,11 +47,20 @@ export default async function OperationsList({
     Number(page) || 1,
   );
   const createActions = Object.entries(operationDefinitions).filter(
-    ([, d]) =>
+    ([action, d]) =>
+      (action !== 'snag_create' || !project) &&
       d.entity === entity &&
       !d.fields.some((f) => f.key === 'id') &&
       allowed(d.permission),
   );
+  const snagWorkspace =
+    entity === 'project_snags' && project && allowed('snag.create')
+      ? await loadOperationSnagWorkspace(
+          context.userId,
+          context.organizationId,
+          project,
+        )
+      : null;
   return (
     <RegisterView
       entity={entity}
@@ -64,7 +74,11 @@ export default async function OperationsList({
             <PremiumIcon name="plus" size={16} />
             Create snag
           </summary>
-          <SiteForm kind="snag" project={project} />
+          <SiteForm
+            kind="snag"
+            project={project}
+            snagWorkspace={snagWorkspace}
+          />
         </details>
       )}
     </RegisterView>

@@ -1,3 +1,18 @@
+import { OperationSnagWorkspace } from '@dash/operations/operation-snag-workspace';
+import { OperationSnagProjectChooser } from '@dash/operations/operation-snag-project-chooser';
+import {
+  operationSnagIndex,
+  operationSnagTargetBelongs,
+} from '@dash/operations/operation-snag-model';
+import {
+  operationSnagIdentitySchema,
+  operationSnagTargetSchema,
+} from '@dash/operations/operation-snag-schema';
+import {
+  operationSnagReviewUrl,
+  sameOperationSnagAuthority,
+  projectOperationSnagReview,
+} from '@dash/operations/operation-snag-review';
 import { operationDefinitions } from '@business-os/core/operations-command';
 import { OperationStockWorkspace } from '@dash/operations/operation-stock-workspace';
 import { OperationStockScopeChooser } from '@dash/operations/operation-stock-scope-chooser';
@@ -346,6 +361,15 @@ function operationInspectionContext(entry) {
   delete context.identity;
   delete context.predecessorId;
   return operationInspectionIndex(context);
+}
+function operationSnagContext(entry) {
+  if (!entry?.props) return null;
+  if (entry.props.snagWorkspace !== undefined)
+    return operationSnagIndex(entry.props.snagWorkspace);
+  const context = { ...entry.props };
+  delete context.action;
+  delete context.identity;
+  return operationSnagIndex(context);
 }
 function operationStructureContext(entry) {
   if (!entry?.props) return null;
@@ -722,6 +746,56 @@ function Screen({
       </main>
     );
   }
+  if (name === 'operation-snag-scope-chooser') {
+    const route = new URL(url);
+    if (
+      p.action !== 'snag_create' ||
+      route.pathname !== '/dashboard/operations/command/snag_create' ||
+      route.search ||
+      route.hash ||
+      p.local !== true
+    )
+      return (
+        <p role="alert">Choose a project from the current snag directory.</p>
+      );
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationSnagProjectChooser {...p} />
+      </main>
+    );
+  }
+  if (name.startsWith('operation-snag-workspaces:')) {
+    const context = operationSnagContext({ props: p }),
+      route = new URL(url);
+    const picker =
+      p.action === 'snag_create' &&
+      p.identity === null &&
+      route.pathname === '/dashboard/operations/command/snag_create' &&
+      !route.hash &&
+      route.searchParams.getAll('project').length === 1 &&
+      route.searchParams.get('project') === context?.projectId &&
+      [...route.searchParams.keys()].length === 1;
+    const identity = operationSnagIdentitySchema.safeParse(p.identity);
+    if (
+      !context ||
+      name !== 'operation-snag-workspaces:' + context.projectId ||
+      (!picker &&
+        (!identity.success ||
+          identity.data.operation !== p.action ||
+          identity.data.projectId !== context.projectId ||
+          !operationSnagReviewUrl(url, identity.data)))
+    )
+      return <p role="alert">Refresh the saved snags for this project.</p>;
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationSnagWorkspace
+          {...context}
+          action={p.action}
+          identity={p.identity}
+        />
+      </main>
+    );
+  }
   if (name === 'operation-inspection-project-chooser') {
     const route = new URL(url);
     if (
@@ -1036,7 +1110,10 @@ function Screen({
                       operationStockActionSchema.safeParse(action).success,
                   )
                   .map((action) => [action, operationDefinitions[action]])
-              : p.createActions
+              : name === 'project_snags' &&
+                  p.actions?.snag?.includes('snag_create')
+                ? [['snag_create', operationDefinitions.snag_create]]
+                : p.createActions
           }
         />
       );
@@ -2031,6 +2108,38 @@ if (bridge && initial.module !== 'whatsapp') {
       return null;
     return { identity: identity.data, index };
   }
+  function snagSelection(entry, request) {
+    const index = operationSnagContext(entry),
+      identity = operationSnagIdentitySchema.safeParse({
+        operation: request.operation,
+        projectId: request.projectId,
+        mode: request.mode,
+        recordId: request.recordId,
+      });
+    if (
+      !identity.success ||
+      !index?.access.view ||
+      index.projectId !== request.projectId ||
+      index.organizationId !== request.organizationId ||
+      (request.target !== null &&
+        (!operationSnagTargetSchema.safeParse(request.target).success ||
+          !operationSnagTargetBelongs(identity.data, request.target))) ||
+      !operationSnagReviewUrl(active, identity.data) ||
+      (identity.data.mode === 'record' && entry.module === 'project_snags'
+        ? entry.props?.row?.id !== identity.data.recordId ||
+          entry.props?.row?.project_id !== identity.data.projectId
+        : entry.module !==
+            'operation-snag-workspaces:' + identity.data.projectId ||
+          entry.props.action !== identity.data.operation ||
+          !operationSnagIdentitySchema.safeParse(entry.props.identity)
+            .success ||
+          ['operation', 'projectId', 'mode', 'recordId'].some(
+            (key) => entry.props.identity[key] !== identity.data[key],
+          ))
+    )
+      return null;
+    return { identity: identity.data, index };
+  }
   function structureSelection(entry, request, retainedRead = false) {
     const index = operationStructureContext(entry);
     const identity = operationStructureIdentitySchema.safeParse({
@@ -2582,6 +2691,33 @@ if (bridge && initial.module !== 'whatsapp') {
       complete: request.complete,
     });
   });
+  window.addEventListener('business-operation-snag-review', (event) => {
+    const request = event.detail,
+      entry = pages.get(active);
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      typeof request.complete !== 'function' ||
+      !snagSelection(entry, request)
+    )
+      return;
+    event.preventDefault();
+    navigate(active, false, false, false, undefined, {
+      kind: 'operation-snag',
+      operation: request.operation,
+      projectId: request.projectId,
+      mode: request.mode,
+      recordId: request.recordId,
+      organizationId: request.organizationId,
+      target: structuredClone(request.target),
+      moduleVersion: entry.version,
+      module: entry.module,
+      complete: request.complete,
+    });
+  });
   window.addEventListener('business-operation-structure-review', (event) => {
     const request = event.detail;
     const entry = pages.get(active);
@@ -2833,6 +2969,22 @@ if (bridge && initial.module !== 'whatsapp') {
         options.module !== reviewed.module)
     )
       return waiting.fallback(true);
+    const snagReview = reviewed?.kind === 'operation-snag';
+    const snagIdentity = snagReview
+      ? {
+          operation: reviewed.operation,
+          projectId: reviewed.projectId,
+          mode: reviewed.mode,
+          recordId: reviewed.recordId,
+        }
+      : null;
+    if (
+      snagReview &&
+      !options.unchanged &&
+      (!sameOperationSnagAuthority(cached, options, snagIdentity) ||
+        options.module !== reviewed.module)
+    )
+      return waiting.fallback(true);
     const structureReview = reviewed?.kind === 'operation-structure';
     const structureIdentity = structureReview
       ? {
@@ -2943,50 +3095,55 @@ if (bridge && initial.module !== 'whatsapp') {
       (settingsReview
         ? options.module !== 'settings' ||
           options.props?.organizationId !== reviewed.organizationId
-        : stockReview
-          ? operationStockContext(options)?.organizationId !==
+        : snagReview
+          ? operationSnagContext(options)?.organizationId !==
               reviewed.organizationId ||
-            operationStockContext(options)?.projectId !== reviewed.projectId
-          : requestReview
-            ? operationRequestContext(options)?.organizationId !==
+            operationSnagContext(options)?.projectId !== reviewed.projectId
+          : stockReview
+            ? operationStockContext(options)?.organizationId !==
                 reviewed.organizationId ||
-              operationRequestContext(options)?.projectId !== reviewed.projectId
-            : handoverReview
-              ? operationHandoverContext(options)?.organizationId !==
+              operationStockContext(options)?.projectId !== reviewed.projectId
+            : requestReview
+              ? operationRequestContext(options)?.organizationId !==
                   reviewed.organizationId ||
-                operationHandoverContext(options)?.projectId !==
+                operationRequestContext(options)?.projectId !==
                   reviewed.projectId
-              : planReview
-                ? operationPlanContext(options)?.organizationId !==
+              : handoverReview
+                ? operationHandoverContext(options)?.organizationId !==
                     reviewed.organizationId ||
-                  operationPlanContext(options)?.projectId !==
+                  operationHandoverContext(options)?.projectId !==
                     reviewed.projectId
-                : inspectionReview
-                  ? operationInspectionContext(options)?.organizationId !==
+                : planReview
+                  ? operationPlanContext(options)?.organizationId !==
                       reviewed.organizationId ||
-                    operationInspectionContext(options)?.projectId !==
+                    operationPlanContext(options)?.projectId !==
                       reviewed.projectId
-                  : structureReview
-                    ? operationStructureContext(options)?.organizationId !==
+                  : inspectionReview
+                    ? operationInspectionContext(options)?.organizationId !==
                         reviewed.organizationId ||
-                      operationStructureContext(options)?.projectId !==
-                        reviewed.projectId ||
-                      operationStructureContext(options)?.entity !==
-                        structureEntities[reviewed.operation]
-                    : projectReview
-                      ? options.module !==
-                          'project-workspaces:' + reviewedProjectId ||
-                        options.props?.id !== reviewedProjectId ||
-                        options.props?.data?.project?.id !==
-                          reviewedProjectId ||
-                        options.props?.data?.org !== reviewed.organizationId
-                      : options.module !==
-                          'operation-workspaces:' +
-                            reviewed.action +
-                            ':' +
-                            reviewed.id ||
-                        options.props?.action !== reviewed.action ||
-                        options.props?.sourceId !== reviewed.id)
+                      operationInspectionContext(options)?.projectId !==
+                        reviewed.projectId
+                    : structureReview
+                      ? operationStructureContext(options)?.organizationId !==
+                          reviewed.organizationId ||
+                        operationStructureContext(options)?.projectId !==
+                          reviewed.projectId ||
+                        operationStructureContext(options)?.entity !==
+                          structureEntities[reviewed.operation]
+                      : projectReview
+                        ? options.module !==
+                            'project-workspaces:' + reviewedProjectId ||
+                          options.props?.id !== reviewedProjectId ||
+                          options.props?.data?.project?.id !==
+                            reviewedProjectId ||
+                          options.props?.data?.org !== reviewed.organizationId
+                        : options.module !==
+                            'operation-workspaces:' +
+                              reviewed.action +
+                              ':' +
+                              reviewed.id ||
+                          options.props?.action !== reviewed.action ||
+                          options.props?.sourceId !== reviewed.id)
     )
       return waiting.fallback(true);
     if (
@@ -3292,6 +3449,46 @@ if (bridge && initial.module !== 'whatsapp') {
             ? 'The selected inspection source changed. Review the current source before capturing it.'
             : !selected
               ? 'Current inspection read access could not be confirmed. Original fields remain saved.'
+              : undefined,
+        );
+        return;
+      }
+      if (snagReview) {
+        const original = operationSnagContext(cached),
+          current = operationSnagContext(next),
+          selected = snagSelection(next, reviewed);
+        const projectedContext = projectOperationSnagReview(
+          original,
+          current,
+          snagIdentity,
+        );
+        if (!projectedContext || !operationSnagIndex(projectedContext)) {
+          reviewed.complete(
+            false,
+            'The selected snag source could not be confirmed. Original fields and earlier reviews remain saved.',
+          );
+          return;
+        }
+        const projected = {
+          ...cached,
+          version: next.version,
+          verified: next.verified,
+          expires: next.expires,
+          props:
+            cached.props.snagWorkspace !== undefined
+              ? { ...cached.props, snagWorkspace: projectedContext }
+              : { ...cached.props, ...projectedContext },
+          retainedProjectBody:
+            cached.retainedProjectBody === true || !options.unchanged,
+        };
+        render(url, projected, { review: true, remount: false });
+        const changed = next.version !== reviewed.moduleVersion;
+        reviewed.complete(
+          !changed && Boolean(selected),
+          changed
+            ? 'The selected snag source changed. Review the current source before capturing it.'
+            : !selected
+              ? 'Current snag read access could not be confirmed. Original fields remain saved.'
               : undefined,
         );
         return;

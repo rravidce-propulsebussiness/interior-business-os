@@ -34,6 +34,7 @@ console.log(psql(['-f', file('tests/execution.sql')]));
 await import('./test-operations.mjs');
 await import('./test-operation-inspections.mjs');
 await import('./test-operation-stock.mjs');
+await import('./test-operation-snags.mjs');
 
 await import('./test-website.mjs');
 await import('./test-brochure.mjs');

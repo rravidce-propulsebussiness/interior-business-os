@@ -99,8 +99,8 @@ internal object OperationPlanDrafts {
             ProtectedOriginals.EvidenceScan(found,expected)
         } catch(_:Exception) {ProtectedOriginals.EvidenceScan(found.merge(ProtectedOriginals.Evidence(pending=true)),expected)}
     }
-    data class LocalEvidence(val evidence:ProtectedOriginals.Evidence,val expected:Map<String,String>,val owner:String,val legacyStamp:String,val cross:OperationStructureInterlocks.Guard?=null,val inspection:OperationInspectionInterlocks.Guard?=null) {
-        fun current(c:Context)=runCatching {EditorRecovery.fingerprint(OperationPlanCommands.legacyEdits(owner,LocalWork.read(c,"edits")))==legacyStamp && cross?.current(c)!=false && inspection?.current(c)!=false}.getOrDefault(false)
+    data class LocalEvidence(val evidence:ProtectedOriginals.Evidence,val expected:Map<String,String>,val owner:String,val legacyStamp:String,val cross:OperationStructureInterlocks.Guard?=null,val inspection:OperationInspectionInterlocks.Guard?=null,val snag:OperationSnagInterlocks.Guard?=null) {
+        fun current(c:Context)=runCatching {EditorRecovery.fingerprint(OperationPlanCommands.legacyEdits(owner,LocalWork.read(c,"edits")))==legacyStamp && cross?.current(c)!=false && inspection?.current(c)!=false && snag?.current(c)!=false}.getOrDefault(false)
     }
     private fun localEvidence(c:Context,owner:String,menu:String,data:JSONObject,queue:JSONObject,target:OperationPlanSources.Target,
                               exclude:String?=slot(data)?.optJSONObject("submission")?.optString("key"),source:JSONObject?=slot(data)?.optJSONObject("source")):LocalEvidence {
@@ -108,7 +108,8 @@ internal object OperationPlanDrafts {
         val old=OperationPlanCommands.legacyEdits(owner,LocalWork.read(c,"edits"));val held=OperationPlanCommands.legacyEditEvidence(owner,target,old)
         val cross=OperationStructureInterlocks.read(c,owner,menu,OperationStructureInterlocks.Plan(target,source))
         val inspection=if(target.operation==OperationPlanSources.STATUS && slot(data)?.getJSONObject("values")?.optString("status") in setOf("ready_for_handover","completed"))OperationInspectionInterlocks.read(c,owner,menu,OperationInspectionInterlocks.Plan(target)) else null
-        return LocalEvidence(local.evidence.merge(ProtectedOriginals.Evidence(held.pending,held.acknowledgedVersion)).merge(cross.evidence).merge(inspection?.evidence?:ProtectedOriginals.Evidence()),stamps(local.expected,cross.expected,inspection?.expected?:emptyMap()),owner,EditorRecovery.fingerprint(old),cross,inspection)
+        val snag=if(target.operation==OperationPlanSources.STATUS && slot(data)?.getJSONObject("values")?.optString("status") in setOf("ready_for_handover","completed"))OperationSnagInterlocks.read(c,owner,menu,OperationSnagInterlocks.Plan(target)) else null
+        return LocalEvidence(local.evidence.merge(ProtectedOriginals.Evidence(held.pending,held.acknowledgedVersion)).merge(cross.evidence).merge(inspection?.evidence?:ProtectedOriginals.Evidence()).merge(snag?.evidence?:ProtectedOriginals.Evidence()),stamps(local.expected,cross.expected,inspection?.expected?:emptyMap(),snag?.expected?:emptyMap()),owner,EditorRecovery.fingerprint(old),cross,inspection,snag)
     }
     private fun ProtectedOriginals.Evidence.plan()=OperationPlanCommands.Evidence(pending,acknowledgedVersion)
     private fun selectedTarget(data:JSONObject,grant:OperationPlanSources.Grant)=slot(data)?.let {OperationPlanSources.target(it.getJSONObject("target"))}

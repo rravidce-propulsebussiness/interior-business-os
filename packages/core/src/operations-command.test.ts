@@ -135,4 +135,55 @@ describe('operational command boundaries', () => {
         }),
       ).toThrow();
   });
+
+  it('keeps the original snag creation normalization and UTF-16 field boundaries in the command directory', () => {
+    const input = {
+      project_id: id,
+      title: '\u00a0' + '😀'.repeat(100) + '\n',
+      description: '  Exact description\nSecond line  ',
+      priority: 'low',
+    };
+    const result = parseOperationCommand({ action: 'snag_create', input });
+    expect(result.input).toEqual({ ...input, title: '😀'.repeat(100) });
+    expect(input.title).toBe('\u00a0' + '😀'.repeat(100) + '\n');
+    expect(result.definition).toMatchObject({
+      permission: 'snag.create',
+      group: 'snag',
+      operation: 'create',
+      entity: 'project_snags',
+    });
+    expect(
+      parseOperationCommand({
+        action: 'snag_create',
+        input: { ...input, description: '😀'.repeat(1500) },
+      }).input.description,
+    ).toBe('😀'.repeat(1500));
+  });
+
+  it('rejects wider generic limits and hidden fields for the new snag creation entry', () => {
+    const input = {
+      project_id: id,
+      title: 'Door gap',
+      description: '',
+      priority: 'low',
+    };
+    for (const change of [
+      { title: ' \n\u00a0' },
+      { title: '😀'.repeat(101) },
+      { description: '😀'.repeat(1500) + 'x' },
+      { description: undefined },
+      { priority: 'urgent' },
+      { area_id: id },
+      { due_date: '2026-12-24' },
+      { kind: 'snag' },
+    ])
+      expect(
+        () =>
+          parseOperationCommand({
+            action: 'snag_create',
+            input: { ...input, ...change },
+          }),
+        JSON.stringify(change),
+      ).toThrow();
+  });
 });

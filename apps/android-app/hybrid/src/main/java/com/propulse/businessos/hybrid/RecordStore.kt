@@ -32,6 +32,7 @@ internal object RecordStore {
     fun split(id: String, value: JSONObject): Pair<JSONObject,Map<String,ByteArray>> {
         if(OperationStockIndex.applies(id))return OperationStockIndex.split(id,value)
         if(OperationInspectionIndex.applies(id))return OperationInspectionIndex.split(id,value)
+        if(OperationSnagIndex.applies(id))return OperationSnagIndex.split(id,value)
         val doc = JSONObject(value.toString())
         val groups = JSONArray()
         val bodies = linkedMapOf<String,ByteArray>()
@@ -144,6 +145,14 @@ internal object RecordStore {
             rows?.let {require(group==null || group.getJSONArray("order").length()==it.length());header.put("inspectionProjectMembers",OperationInspectionWorkspaces.projectInventory(it))}
         }
         if(OperationInspectionWorkspaces.id(header.optString("module"))!=null)OperationInspectionIndex.header(envelope,header)
+        if(header.optString("module")==OperationSnagWorkspaces.DIRECTORY) {
+            val props=data.optJSONObject("options")?.optJSONObject("props")
+            header.put("snagProjectOrganizationId",props?.opt("organizationId")).put("snagProjectAccess",props?.optJSONObject("access"))
+            val groups=envelope.optJSONArray("groups")?:JSONArray();val group=(0 until groups.length()).map {groups.getJSONObject(it)}.singleOrNull {val p=it.getJSONArray("path");(0 until p.length()).map(p::getString)==listOf("options","props","projects")}
+            val rows=if(group!=null)group.optJSONArray("directory") else props?.optJSONArray("projects")
+            rows?.let {require(group==null || group.getJSONArray("order").length()==it.length());header.put("snagProjectMembers",OperationSnagWorkspaces.projectInventory(it))}
+        }
+        if(OperationSnagWorkspaces.id(header.optString("module"))!=null)OperationSnagIndex.header(envelope,header)
         if(OperationStockSources.moduleIdentity(header.optString("module"))!=null)OperationStockIndex.header(envelope,header)
         if(OperationStructureWorkspaces.directoryEntity(header.optString("module"))!=null) {
             val props=data.optJSONObject("options")?.optJSONObject("props")
@@ -447,6 +456,9 @@ internal object RecordStore {
     fun operationInspection(envelope:JSONObject,sourceId:String,values:JSONObject?,load:(String)->ByteArray):JSONObject {
         val header=moduleHeader(envelope,false,load)
         return OperationInspectionIndex.open(envelope,header,sourceId,values,load)
+    }    fun operationSnag(envelope:JSONObject,sourceId:String,values:JSONObject?,load:(String)->ByteArray):JSONObject {
+        val header=moduleHeader(envelope,false,load)
+        return OperationSnagIndex.open(envelope,header,sourceId,values,load)
     }
     fun operationStock(envelope:JSONObject,sourceId:String,values:JSONObject?,load:(String)->ByteArray):JSONObject {
         val header=moduleHeader(envelope,false,load)
@@ -565,6 +577,7 @@ internal object RecordStore {
         require(offset >= 0 && limit > 0)
         if(OperationStockIndex.present(envelope))return OperationStockIndex.join(envelope,load)
         if(OperationInspectionIndex.present(envelope))return OperationInspectionIndex.join(envelope,load)
+        if(OperationSnagIndex.present(envelope))return OperationSnagIndex.join(envelope,load)
         if (envelope.optString("format") != MARK) {
             query?.prepare(envelope.optJSONObject("options")?.optJSONObject("props"))
             if (limit != Int.MAX_VALUE || offset != 0) envelope.optJSONArray("rows")?.let { list ->

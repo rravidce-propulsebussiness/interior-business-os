@@ -2,6 +2,24 @@
 
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
+## Retained snag preparation and closure
+
+All seven snag actions now share retained raw forms, independent creation
+identities, exact physical-record review and original canonical receipts.
+Assignment preserves individually available references and narrowly scoped
+kept-reference proofs. Creation verifies its private approved-handover Boolean
+without exposing handover records. Transitions preserve the existing state,
+permission and evidence rules.
+
+Dedicated project sources, explicit source review, permanent creation
+cancellation, record restart and typed/provable legacy recovery are integrated
+with the existing website and Android runtime. Snag changes interlock with plan
+readiness and handover approval, and refresh construction readiness after exact
+acknowledgement. Cumulative transaction, native and packaged-runtime verification
+is tracked in [snag behavior, verification and limits](ANDROID-LOCAL-FIRST-SNAGS.md).
+Work orders, operation administration and the other
+[production blockers](ANDROID-LOCAL-FIRST-BLOCKERS.md) remain separate work.
+
 ## Retained stock movements
 
 All ten inventory actions now have dedicated shared forms, independent saved

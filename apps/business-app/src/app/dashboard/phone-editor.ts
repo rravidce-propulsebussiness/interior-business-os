@@ -225,6 +225,14 @@ export type PhoneRow = {
     epoch: string;
     receiptVersion?: 1;
   };
+  operationSnag?: {
+    format: 1;
+    sourceId: string;
+    mode: 'creation' | 'record';
+    recordId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
   operationStock?: {
     format: 1;
     sourceId: string;
@@ -369,6 +377,10 @@ type Store = {
   operationInspectionCancellations?: number;
   operationInspectionSavedAvailable?: boolean;
   operationInspectionCancellationAvailable?: boolean;
+  operationSnagDrafts?: number;
+  operationSnagCancellations?: number;
+  operationSnagSavedAvailable?: boolean;
+  operationSnagCancellationAvailable?: boolean;
   operationStockDrafts?: number;
   operationStockCancellations?: number;
   operationStockSavedAvailable?: boolean;
@@ -474,6 +486,8 @@ type Store = {
   operationStructureCancellation?: unknown;
   operationInspectionDraft?: unknown;
   operationInspectionCancellation?: unknown;
+  operationSnagDraft?: unknown;
+  operationSnagCancellation?: unknown;
   operationStockDraft?: unknown;
   operationStockCancellation?: unknown;
   protectedOriginal?: unknown;
@@ -581,6 +595,8 @@ type Exchange = (
     | { operationStructureCancellation: Input }
     | { operationInspectionDraft: Input }
     | { operationInspectionCancellation: Input }
+    | { operationSnagDraft: Input }
+    | { operationSnagCancellation: Input }
     | { operationStockDraft: Input }
     | { operationStockCancellation: Input }
     | { protectedOriginal: Input }
@@ -1485,6 +1501,87 @@ export function openOperationInspectionChannel() {
 }
 export function openOperationInspectionCancellationChannel() {
   return openOperationInspectionNativeChannel('cancellation');
+}
+
+function openOperationSnagNativeChannel(mode: 'draft' | 'cancellation'): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+  assertCurrent: () => void;
+  confirmCurrent: () => Promise<void>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  let pinnedGeneration: string | undefined;
+  const authorization = nativeAuthorization();
+  const revocations = authorization.revocations;
+  const capability = (state: Store) =>
+    mode === 'draft'
+      ? state.operationSnagDrafts
+      : state.operationSnagCancellations;
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error('The account changed. Reopen the saved snag.');
+    if (
+      authorization.revocations !== revocations ||
+      (pinnedGeneration !== undefined &&
+        authorization.generations.get(bridge) !== pinnedGeneration)
+    )
+      throw Error('The workspace changed. Reopen the saved snag.');
+  };
+  return {
+    assertCurrent: current,
+    confirmCurrent: () =>
+      transact(async (send) => {
+        current();
+        if (!pinnedGeneration) throw Error(unavailable);
+        const state = await send();
+        current();
+        if (state.generation !== pinnedGeneration || capability(state) !== 1)
+          throw Error('The workspace changed. Reopen the saved snag.');
+      }),
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        if (
+          capability(state) !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to use saved snags. Earlier snags remain saved.',
+          );
+        if (pinnedGeneration && state.generation !== pinnedGeneration)
+          throw Error('The workspace changed. Reopen the saved snag.');
+        pinnedGeneration = state.generation;
+        const reply = await send(
+          mode === 'draft'
+            ? { operationSnagDraft: pinned }
+            : { operationSnagCancellation: pinned },
+        );
+        current();
+        if (reply.generation !== pinnedGeneration || capability(reply) !== 1)
+          throw Error('The workspace changed. Reopen the saved snag.');
+        return mode === 'draft'
+          ? reply.operationSnagDraft
+          : reply.operationSnagCancellation;
+      });
+    },
+  };
+}
+/** Native storage owns snag identity, original drafts and one-shot delivery.
+ * These channels never send a command over HTTP or replay an uncertain one. */
+export function openOperationSnagChannel() {
+  return openOperationSnagNativeChannel('draft');
+}
+export function openOperationSnagCancellationChannel() {
+  return openOperationSnagNativeChannel('cancellation');
 }
 
 function openOperationStockNativeChannel(mode: 'draft' | 'cancellation'): {
@@ -3285,6 +3382,11 @@ export function access(
           .filter(isOperationInspection)
           .map((row) => [row.key, JSON.stringify(row)]),
       );
+      const snags = new Map(
+        store.rows
+          .filter(isOperationSnag)
+          .map((row) => [row.key, JSON.stringify(row)]),
+      );
       const stocks = new Map(
         store.rows
           .filter(isOperationStock)
@@ -3370,6 +3472,21 @@ export function access(
       )
         throw Error(
           'Inspection work remains in its dedicated review. Original inputs cannot use generic editing or cleanup.',
+        );
+      if (
+        store.rows.filter(isOperationSnag).length !== snags.size ||
+        store.rows.some(
+          (row) =>
+            (snags.has(row.key) || isOperationSnag(row)) &&
+            snags.get(row.key) !== JSON.stringify(row),
+        ) ||
+        [...snags.keys()].some(
+          (key) => !store.rows.some((row) => row.key === key),
+        ) ||
+        (file && snags.has(file.key))
+      )
+        throw Error(
+          'Snag work remains in its dedicated review. Original inputs cannot use generic editing or cleanup.',
         );
       if (
         store.rows.filter(isOperationStock).length !== stocks.size ||
@@ -3901,6 +4018,37 @@ export function isOperationStock(row: PhoneRow): boolean {
   ]);
 }
 
+export function isOperationSnag(row: PhoneRow): boolean {
+  if (row.operationSnag !== undefined) return true;
+  if (row.kind === 'record' && row.input.section === 'operation_snag')
+    return true;
+  const command =
+    row.kind === 'operation' || row.kind === 'site'
+      ? row.input
+      : row.kind === 'record' &&
+          ['operations', 'operation_create', 'operation_snag'].includes(
+            String(row.input.section),
+          )
+        ? row.input.values
+        : undefined;
+  if (
+    command &&
+    typeof command === 'object' &&
+    !Array.isArray(command) &&
+    (command as Input).kind === 'snag'
+  )
+    return true;
+  return hasRetainedOperationAction(command, [
+    'snag_create',
+    'snag_assign',
+    'snag_in_progress',
+    'snag_ready_for_review',
+    'snag_verified',
+    'snag_closed',
+    'snag_reopened',
+  ]);
+}
+
 export function isLegacyCompanySettings(row: PhoneRow): boolean {
   return (
     row.kind === 'workflow' ||
@@ -3937,6 +4085,10 @@ export async function removeReviewed(key: string) {
     if (rows.some((row) => row.key === key && isOperationStock(row)))
       throw Error(
         'The original stock movement remains retained. Review its receipt or proven-unsent cancellation.',
+      );
+    if (rows.some((row) => row.key === key && isOperationSnag(row)))
+      throw Error(
+        'The original snag remains retained. Review its receipt or proven-unsent cancellation.',
       );
     if (rows.some((row) => row.key === key && isOperationInspection(row)))
       throw Error(
@@ -4051,6 +4203,7 @@ export async function syncEditors() {
           !isOperationStructure(row) &&
           !isOperationInspection(row) &&
           !isOperationStock(row) &&
+          !isOperationSnag(row) &&
           !isProjectDailyReport(row) &&
           !isCompanySettings(row) &&
           // The native dispatcher owns new cutlist creation. A renderer cannot
@@ -4231,7 +4384,8 @@ export async function syncEditors() {
             !isOperationPlan(r) &&
             !isOperationStructure(r) &&
             !isOperationInspection(r) &&
-            !isOperationStock(r),
+            !isOperationStock(r) &&
+            !isOperationSnag(r),
         );
         for (const expired of done.slice(0, -10))
           rows.splice(rows.indexOf(expired), 1);
@@ -4381,6 +4535,10 @@ export async function saveWork(row: PhoneRow, file?: File) {
     throw Error(
       'Use the saved stock movement form and its exact current source. Earlier stock movement commands remain held.',
     );
+  if (isOperationSnag(row))
+    throw Error(
+      'Use the saved snag form and its exact current source. Earlier snag commands remain held.',
+    );
   if (isProjectProcurement(row))
     throw Error(
       'Use the retained procurement editor and its exact current authority. Earlier permission and cash records remain held.',
@@ -4495,6 +4653,10 @@ export async function submitDraft(key: string, reviewed?: string) {
     if (retained && isOperationStock(retained))
       throw Error(
         'Review the saved stock movement and its original receipt in Operations.',
+      );
+    if (retained && isOperationSnag(retained))
+      throw Error(
+        'Review the saved snag and its original receipt in Operations.',
       );
     if (retained?.input.localPreparation === true)
       throw Error('This workflow is saved on the phone for review only.');

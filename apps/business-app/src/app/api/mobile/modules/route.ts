@@ -53,6 +53,8 @@ const routes = {
   'operation-inspection-workspaces':
     '/dashboard/operations/project_inspections',
   'operation-inspection-projects': '/dashboard/operations/project_inspections',
+  'operation-snag-workspaces': '/dashboard/operations/project_snags',
+  'operation-snag-scopes': '/dashboard/operations/project_snags',
   'operation-stock-workspaces': '/dashboard/operations/inventory_transactions',
   'operation-stock-scopes': '/dashboard/operations/inventory_transactions',
   'operation-stock-balances': '/dashboard/operations/stock',
@@ -208,6 +210,10 @@ async function load(
     /^operation-inspection-workspaces:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
       requested,
     );
+  const operationSnag =
+    /^operation-snag-workspaces:([a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
+      requested,
+    );
   const operationStock =
     /^operation-stock-workspaces:(company|[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(
       requested,
@@ -229,33 +235,35 @@ async function load(
       requested,
     );
   const name = (
-    operationStock
-      ? 'operation-stock-workspaces'
-      : stockBalances
-        ? 'operation-stock-balances'
-        : billing
-          ? 'billing-workspaces'
-          : project
-            ? 'project-workspaces'
-            : lead
-              ? 'lead-workspaces'
-              : quotation
-                ? 'quotation-workspaces'
-                : operation
-                  ? 'operation-workspaces'
-                  : operationRequest
-                    ? 'operation-request-workspaces'
-                    : operationInspection
-                      ? 'operation-inspection-workspaces'
-                      : operationHandover
-                        ? 'operation-handover-workspaces'
-                        : operationPlan
-                          ? 'operation-plan-workspaces'
-                          : operationStructure
-                            ? 'operation-structure-workspaces'
-                            : structureProjects
-                              ? 'operation-structure-projects'
-                              : requested
+    operationSnag
+      ? 'operation-snag-workspaces'
+      : operationStock
+        ? 'operation-stock-workspaces'
+        : stockBalances
+          ? 'operation-stock-balances'
+          : billing
+            ? 'billing-workspaces'
+            : project
+              ? 'project-workspaces'
+              : lead
+                ? 'lead-workspaces'
+                : quotation
+                  ? 'quotation-workspaces'
+                  : operation
+                    ? 'operation-workspaces'
+                    : operationRequest
+                      ? 'operation-request-workspaces'
+                      : operationInspection
+                        ? 'operation-inspection-workspaces'
+                        : operationHandover
+                          ? 'operation-handover-workspaces'
+                          : operationPlan
+                            ? 'operation-plan-workspaces'
+                            : operationStructure
+                              ? 'operation-structure-workspaces'
+                              : structureProjects
+                                ? 'operation-structure-projects'
+                                : requested
   ) as keyof typeof routes;
   if (!Object.hasOwn(routes, name)) return deny(400);
   if (
@@ -361,6 +369,26 @@ async function load(
       Array.from(q.keys()).some((key) => key !== 'module' && key !== 'version'))
   )
     return deny(400);
+  if (name === 'operation-snag-workspaces' && !operationSnag) return deny(400);
+  if (
+    (operationSnag || name === 'operation-snag-scopes') &&
+    (q.getAll('module').length !== 1 ||
+      q.getAll('version').length > 1 ||
+      Array.from(q.keys()).some(
+        (key) => key !== 'module' && key !== 'version',
+      ) ||
+      (q.has('version') &&
+        q.get('version') !== '' &&
+        !/^[a-f0-9]{64}$/.test(q.get('version')!)))
+  )
+    return deny(400);
+  if (
+    operation &&
+    (q.getAll('module').length !== 1 ||
+      q.getAll('version').length > 1 ||
+      Array.from(q.keys()).some((key) => key !== 'module' && key !== 'version'))
+  )
+    return deny(400);
   if (name === 'operation-plan-workspaces' && !operationPlan) return deny(400);
   if (
     (name === 'operation-structure-workspaces' && !operationStructure) ||
@@ -421,6 +449,8 @@ async function load(
       !structureProjects &&
       !operationInspection &&
       name !== 'operation-inspection-projects' &&
+      !operationSnag &&
+      name !== 'operation-snag-scopes' &&
       !operationStock &&
       !stockBalances &&
       name !== 'operation-stock-scopes' &&
@@ -785,6 +815,22 @@ async function load(
           userId,
           organizationId,
         );
+        return props ? await serialize(props) : deny(403);
+      }
+      case 'operation-snag-workspaces': {
+        const { loadOperationSnagWorkspace } =
+          await import('../../../dashboard/operations/mobile-operation-snag-workspace');
+        const props = await loadOperationSnagWorkspace(
+          userId,
+          organizationId,
+          operationSnag![1]!,
+        );
+        return props ? await serialize(props) : deny(403);
+      }
+      case 'operation-snag-scopes': {
+        const { loadOperationSnagScopes } =
+          await import('../../../dashboard/operations/mobile-operation-snag-workspace');
+        const props = await loadOperationSnagScopes(userId, organizationId);
         return props ? await serialize(props) : deny(403);
       }
       case 'operation-plan-workspaces': {

@@ -31,7 +31,7 @@ internal object EditorStore {
                 request.has("companySettingsDraft") || request.has("companySettingsAttachment") || request.has("companySettingsCancellation") ||
                 request.has("projectMaterialTransitionDraft") || request.has("projectMaterialTransitionCancellation") ||
                 request.has("projectProcurementDraft") || request.has("projectProcurementCancellation") ||
-                request.has("operationStockDraft") || request.has("operationStockCancellation") || request.has("operationInspectionDraft") || request.has("operationInspectionCancellation") || request.has("operationStructureDraft") || request.has("operationStructureCancellation") || request.has("operationPlanDraft") || request.has("operationPlanCancellation") || request.has("operationHandoverDraft") || request.has("operationHandoverCancellation") ||
+                request.has("operationSnagDraft") || request.has("operationSnagCancellation") || request.has("operationStockDraft") || request.has("operationStockCancellation") || request.has("operationInspectionDraft") || request.has("operationInspectionCancellation") || request.has("operationStructureDraft") || request.has("operationStructureCancellation") || request.has("operationPlanDraft") || request.has("operationPlanCancellation") || request.has("operationHandoverDraft") || request.has("operationHandoverCancellation") ||
                 request.has("operationRequestDraft") || request.has("operationRequestCancellation") ||
                 request.has("projectDailyReportDraft") || request.has("projectDailyReportCancellation") ||
                 request.has("projectStageFieldDraft") || request.has("projectStageFieldAttachment") || request.has("projectStageFieldCancellation") ||
@@ -41,7 +41,7 @@ internal object EditorStore {
                 request.has("conditionsCommand") || request.has("quotationCommand") || request.optJSONObject("quotationDraft")?.optString("action") in setOf("save","submit","start") ||
                 request.optJSONObject("recovery")?.optString("action") in setOf("restore","release","contact_restore"))
                 require(request.optString("generation")==generation) { "Workspace changed. Reopen before saving." }
-            for(envelope in listOf("operationStockDraft","operationStockCancellation","operationInspectionDraft","operationInspectionCancellation","operationStructureDraft","operationStructureCancellation","operationRequestDraft","operationRequestCancellation","operationHandoverDraft","operationHandoverCancellation","operationPlanDraft","operationPlanCancellation"))if(request.has(envelope))
+            for(envelope in listOf("operationSnagDraft","operationSnagCancellation","operationStockDraft","operationStockCancellation","operationInspectionDraft","operationInspectionCancellation","operationStructureDraft","operationStructureCancellation","operationRequestDraft","operationRequestCancellation","operationHandoverDraft","operationHandoverCancellation","operationPlanDraft","operationPlanCancellation"))if(request.has(envelope))
                 require(request.keys().asSequence().toSet()==setOf("id","owner","generation",envelope))
             if(request.has("protectedOriginal"))require(request.keys().asSequence().toSet()==setOf("id","owner","generation","protectedOriginal"))
             if(request.optJSONObject("projectScheduleCommand")?.optString("action") in setOf("prepareReceipt","reconcile"))
@@ -63,12 +63,14 @@ internal object EditorStore {
                 .put("companySettingsCancellations",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationStockDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationInspectionDrafts",if(ModuleRuntime.enabled(c))1 else 0)
+                .put("operationSnagDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationStructureDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationPlanDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationHandoverDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationRequestDrafts",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationStockCancellations",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationInspectionCancellations",if(ModuleRuntime.enabled(c))1 else 0)
+                .put("operationSnagCancellations",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationStructureCancellations",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationPlanCancellations",if(ModuleRuntime.enabled(c))1 else 0)
                 .put("operationHandoverCancellations",if(ModuleRuntime.enabled(c))1 else 0)
@@ -91,6 +93,7 @@ internal object EditorStore {
                 request.optJSONObject("projectProcurementDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.optJSONObject("operationStockDraft")?.optString("action") in setOf("save","submit","review") ||
                 request.optJSONObject("operationInspectionDraft")?.optString("action") in setOf("save","submit","start","review") ||
+                request.optJSONObject("operationSnagDraft")?.optString("action") in setOf("save","submit","start","review") ||
                 request.optJSONObject("operationStructureDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.optJSONObject("operationPlanDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
                 request.optJSONObject("operationHandoverDraft")?.optString("action") in setOf("save","submit","start","startFresh") ||
@@ -111,12 +114,14 @@ internal object EditorStore {
                 .put("companySettingsCancellationAvailable",CompanySettingsCancellation.available(stored))
                 .put("operationStockSavedAvailable",OperationStockDrafts.available(stored))
                 .put("operationInspectionSavedAvailable",OperationInspectionDrafts.available(stored))
+                .put("operationSnagSavedAvailable",OperationSnagDrafts.available(stored))
                 .put("operationStructureSavedAvailable",OperationStructureDrafts.available(stored))
                 .put("operationPlanSavedAvailable",OperationPlanDrafts.available(stored))
                 .put("operationHandoverSavedAvailable",OperationHandoverDrafts.available(stored))
                 .put("operationRequestSavedAvailable",OperationRequestDrafts.available(stored))
                 .put("operationStockCancellationAvailable",OperationStockCancellation.available(stored))
                 .put("operationInspectionCancellationAvailable",OperationInspectionCancellation.available(stored))
+                .put("operationSnagCancellationAvailable",OperationSnagCancellation.available(stored))
                 .put("operationStructureCancellationAvailable",OperationStructureCancellation.available(stored))
                 .put("operationPlanCancellationAvailable",OperationPlanCancellation.available(stored))
                 .put("operationHandoverCancellationAvailable",OperationHandoverCancellation.available(stored))
@@ -183,6 +188,13 @@ internal object EditorStore {
             }else if(request.has("operationInspectionDraft")) {
                 result.put("operationInspectionDraft",OperationInspectionDrafts.handle(c,scope,menu,page,request.getJSONObject("operationInspectionDraft")))
                 if(request.getJSONObject("operationInspectionDraft").optString("action") in setOf("save","submit","start","review"))result.put("operationInspectionSavedAvailable",true)
+            }else if(request.has("operationSnagCancellation")) {
+                val reply=OperationSnagCancellation.handle(c,scope,menu,page,request.getJSONObject("operationSnagCancellation"))
+                result.put("operationSnagCancellation",reply)
+                if(reply.optString("status")=="cancelled")result.put("operationSnagCancellationAvailable",true)
+            }else if(request.has("operationSnagDraft")) {
+                result.put("operationSnagDraft",OperationSnagDrafts.handle(c,scope,menu,page,request.getJSONObject("operationSnagDraft")))
+                if(request.getJSONObject("operationSnagDraft").optString("action") in setOf("save","submit","start","review"))result.put("operationSnagSavedAvailable",true)
             }else if(request.has("operationStructureCancellation")) {
                 val reply=OperationStructureCancellation.handle(c,scope,menu,page,request.getJSONObject("operationStructureCancellation"))
                 result.put("operationStructureCancellation",reply)

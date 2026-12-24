@@ -1,4 +1,7 @@
 'use client';
+import type { OperationSnagContext } from './operation-snag-types';
+import { operationSnagActionSchema } from './operation-snag-schema';
+import { OperationSnagEntry } from './operation-snag-workspace';
 import type { OperationStockContext } from './operation-stock-types';
 import { operationStockActionSchema } from './operation-stock-schema';
 import { OperationStockEntry } from './operation-stock-workspace';
@@ -334,7 +337,19 @@ export function OperationForm(props: {
   structureWorkspace?: OperationStructureWorkspaceProps | null | undefined;
   inspectionWorkspace?: OperationInspectionWorkspaceProps | null | undefined;
   stockWorkspace?: OperationStockContext | null | undefined;
+  snagWorkspace?: OperationSnagContext | null | undefined;
 }) {
+  if (operationSnagActionSchema.safeParse(props.action).success)
+    return (
+      <OperationSnagEntry
+        action={props.action}
+        initial={{
+          ...props.initial,
+          ...(props.project ? { project_id: props.project } : {}),
+        }}
+        context={props.snagWorkspace}
+      />
+    );
   if (operationStockActionSchema.safeParse(props.action).success)
     return (
       <OperationStockEntry

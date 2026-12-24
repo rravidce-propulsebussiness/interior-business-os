@@ -70,6 +70,13 @@ const retainedOperations = new Set([
   'stock_adjustment',
   'stock_count',
   'stock_reversal',
+  'snag_create',
+  'snag_assign',
+  'snag_in_progress',
+  'snag_ready_for_review',
+  'snag_verified',
+  'snag_closed',
+  'snag_reopened',
 ]);
 function hasRetainedOperation(value: unknown) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -91,6 +98,7 @@ export async function deliverRecord(
       'operation_structure',
       'operation_inspection',
       'operation_stock',
+      'operation_snag',
     ].includes(String(input.section)) ||
     (['operation_create', 'operations'].includes(String(input.section)) &&
       hasRetainedOperation(input.values))

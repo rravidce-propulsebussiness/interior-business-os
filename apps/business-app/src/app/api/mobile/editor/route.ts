@@ -48,6 +48,8 @@ const envelope = z.object({
     'operation-inspection-receipt',
     'operation-stock',
     'operation-stock-receipt',
+    'operation-snag',
+    'operation-snag-receipt',
     'project-schedule',
     'project-schedule-receipt',
     'project-gate',
@@ -430,6 +432,30 @@ export async function POST(request: Request) {
         input,
         submissionId,
         kind === 'operation-stock-receipt',
+      ),
+    );
+  }
+  if (kind === 'operation-snag' || kind === 'operation-snag-receipt') {
+    if (
+      !submissionId ||
+      file ||
+      ![
+        'snag_create',
+        'snag_assign',
+        'snag_in_progress',
+        'snag_ready_for_review',
+        'snag_verified',
+        'snag_closed',
+        'snag_reopened',
+      ].includes(String(input.operation))
+    )
+      return reply({ ok: false }, 400);
+    const { deliverOperationSnag } = await import('./operation-snag');
+    return reply(
+      await deliverOperationSnag(
+        input,
+        submissionId,
+        kind === 'operation-snag-receipt',
       ),
     );
   }

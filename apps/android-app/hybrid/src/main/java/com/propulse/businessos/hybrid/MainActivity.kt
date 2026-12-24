@@ -1193,7 +1193,7 @@ class MainActivity : ComponentActivity() {
                     return@runOnUiThread
                 }
                 if((moduleLease!=null || studioLease!=null) && trusted(page) && dashboard(page) &&
-                    (denied==null || denied==current || OperationRequestWorkspaces.invalidated(current,denied) || OperationStockWorkspaces.invalidated(current,denied) || OperationInspectionWorkspaces.invalidated(current,denied) || OperationStructureWorkspaces.invalidated(current,denied) || OperationPlanWorkspaces.invalidated(current,denied) || OperationHandoverWorkspaces.invalidated(current,denied) ||
+                    (denied==null || denied==current || OperationRequestWorkspaces.invalidated(current,denied) || OperationSnagWorkspaces.invalidated(current,denied) || OperationStockWorkspaces.invalidated(current,denied) || OperationInspectionWorkspaces.invalidated(current,denied) || OperationStructureWorkspaces.invalidated(current,denied) || OperationPlanWorkspaces.invalidated(current,denied) || OperationHandoverWorkspaces.invalidated(current,denied) ||
                         studioLease!=null && studioLead?.let { denied=="leads" || denied==LeadWorkspaces.PREFIX+it.id }==true || denied=="finance" && current?.startsWith(BillingWorkspaces.PREFIX)==true || denied=="projects" && current?.startsWith(ProjectWorkspaces.PREFIX)==true ||
                         denied=="leads" && current?.startsWith(LeadWorkspaces.PREFIX)==true ||
                         denied=="quotations" && current?.startsWith(QuotationWorkspaces.PREFIX)==true ||
@@ -1233,7 +1233,7 @@ class MainActivity : ComponentActivity() {
                                 return@runCatching false
                         }
                     }
-                    BillingWorkspaces.id(name)!=null || OperationStockWorkspaces.revalidate(name) || OperationRequestWorkspaces.revalidate(name) || OperationInspectionWorkspaces.revalidate(name) || OperationStructureWorkspaces.revalidate(name) || OperationPlanWorkspaces.revalidate(name) || OperationHandoverWorkspaces.revalidate(name) -> {
+                    BillingWorkspaces.id(name)!=null || OperationSnagWorkspaces.revalidate(name) || OperationStockWorkspaces.revalidate(name) || OperationRequestWorkspaces.revalidate(name) || OperationInspectionWorkspaces.revalidate(name) || OperationStructureWorkspaces.revalidate(name) || OperationPlanWorkspaces.revalidate(name) || OperationHandoverWorkspaces.revalidate(name) -> {
                         val document=ModuleRuntime.read(app,page,lease)?:return@runCatching false
                         resumedVersion=document.getString("version")
                         return@runCatching true

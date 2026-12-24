@@ -1,3 +1,4 @@
+import type { OperationSnagContext } from './operation-snag-types';
 import type { OperationStockContext } from './operation-stock-types';
 import type { OperationInspectionWorkspaceProps } from './operation-inspection-model';
 import Link from 'next/link';
@@ -27,6 +28,7 @@ export function OperationCommandView({
   structureWorkspace,
   inspectionWorkspace,
   stockWorkspace,
+  snagWorkspace,
 }: {
   action: string;
   phoneCreation?: boolean;
@@ -40,6 +42,7 @@ export function OperationCommandView({
   structureWorkspace?: OperationStructureWorkspaceProps | null | undefined;
   inspectionWorkspace?: OperationInspectionWorkspaceProps | null | undefined;
   stockWorkspace?: OperationStockContext | null | undefined;
+  snagWorkspace?: OperationSnagContext | null | undefined;
 }) {
   const definition = operationDefinitions[action];
   if (!definition || (access && access.permissions?.view !== true))
@@ -125,6 +128,7 @@ export function OperationCommandView({
           structureWorkspace={structureWorkspace}
           inspectionWorkspace={inspectionWorkspace}
           stockWorkspace={stockWorkspace}
+          snagWorkspace={snagWorkspace}
         />
       )}
     </section>

@@ -29,6 +29,7 @@ class ProtectedOriginalsHistoryTest {
             is ProtectedOriginals.Request,is ProtectedOriginals.LegacyRequest,is ProtectedOriginals.Handover,is ProtectedOriginals.LegacyHandover -> error("Request and handover fixtures have dedicated original tests")
             is ProtectedOriginals.Stock,is ProtectedOriginals.LegacyStock -> error("Stock fixtures have dedicated original tests")
             is ProtectedOriginals.Inspection,is ProtectedOriginals.LegacyInspection -> error("Inspection fixtures have dedicated original tests")
+            is ProtectedOriginals.Snag,is ProtectedOriginals.LegacySnag -> error("Snag fixtures have dedicated original tests")
             is ProtectedOriginals.Structure,is ProtectedOriginals.LegacyStructure -> error("Structure fixtures have dedicated original tests")
         }
         val data=copy(case.data).put("archives",JSONObject().put(id,meta));data.remove("slot")
@@ -75,6 +76,7 @@ class ProtectedOriginalsHistoryTest {
                 is ProtectedOriginals.Request,is ProtectedOriginals.LegacyRequest,is ProtectedOriginals.Handover,is ProtectedOriginals.LegacyHandover -> error("Request and handover fixtures have dedicated original tests")
                 is ProtectedOriginals.Stock,is ProtectedOriginals.LegacyStock -> error("Stock fixtures have dedicated original tests")
                 is ProtectedOriginals.Inspection,is ProtectedOriginals.LegacyInspection -> error("Inspection fixtures have dedicated original tests")
+                is ProtectedOriginals.Snag,is ProtectedOriginals.LegacySnag -> error("Snag fixtures have dedicated original tests")
                 is ProtectedOriginals.Structure,is ProtectedOriginals.LegacyStructure -> error("Structure fixtures have dedicated original tests")
             }
             val shown=ProtectedOriginals.history(case.ref,result.data,result.id,result.meta,result.value)

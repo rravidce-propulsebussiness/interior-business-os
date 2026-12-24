@@ -28,6 +28,8 @@ internal object EditorAccess {
         private val quotationMember:(String)->Boolean={false},
         private val operationMember:(String,JSONObject)->Boolean={_,_->false}
     ) {
+        private var snagLegacy:(JSONObject)->Boolean={false}
+        internal fun bindSnagLegacy(inspect:(JSONObject)->Boolean) {snagLegacy=inspect}
         private var planLegacy:(JSONObject)->Boolean={false}
         internal fun bindPlanLegacy(inspect:(JSONObject)->Boolean) {planLegacy=inspect}
         private val modules=mutableMapOf<String,Boolean>()
@@ -60,6 +62,7 @@ internal object EditorAccess {
             val stockScope=OperationStockWorkspaces.id(name)
             val stockBalance=OperationStockBalances.id(name)
             val inspectionProject=OperationInspectionWorkspaces.id(name)
+            val snagProject=OperationSnagWorkspaces.id(name)
             val structureProject=OperationStructureWorkspaces.id(name)
             val planProject=OperationPlanWorkspaces.id(name)
             val handoverProject=OperationHandoverWorkspaces.id(name)
@@ -68,6 +71,7 @@ internal object EditorAccess {
                 (!name.startsWith(OperationStockWorkspaces.PREFIX) || stockScope!=null && OperationStockSources.readable(data,owner,stockScope,now)) &&
                 (!name.startsWith(OperationStockBalances.PREFIX) || stockBalance!=null && OperationStockBalances.readable(data,owner,stockBalance,now)) &&
                 (!name.startsWith(OperationInspectionWorkspaces.PREFIX) || inspectionProject!=null && OperationInspectionSources.readable(data,owner,inspectionProject,now)) &&
+                (!name.startsWith(OperationSnagWorkspaces.PREFIX) || snagProject!=null && OperationSnagSources.readable(data,owner,snagProject,now)) &&
                 (!name.startsWith(OperationStructureWorkspaces.PREFIX) || structureProject!=null && OperationStructureSources.readable(data,owner,structureProject.first,structureProject.second,now)) &&
                 (!name.startsWith(OperationPlanWorkspaces.PREFIX) || planProject!=null && OperationPlanSources.readable(data,owner,planProject,now)) &&
                 (!name.startsWith(OperationHandoverWorkspaces.PREFIX) || handoverProject!=null && OperationHandoverSources.readable(data,owner,handoverProject,now)) &&
@@ -133,6 +137,11 @@ internal object EditorAccess {
                     (!OperationRequestCommands.marked(row) || OperationRequestCommands.valid(input) && runCatching {OperationRequestCommands.target(row)}.isSuccess)
             }
             if(OperationPlanCommands.legacy(row))return bundled && planLegacy(row)
+            if(OperationSnagCommands.marked(row) || OperationSnagCommands.snag(row)) {
+                val target=runCatching {OperationSnagCommands.target(row)}.getOrNull()?:return false
+                return bundled && OperationSnagCommands.original(input) && grant(OperationSnagSources.module(target.projectId))
+            }
+            if(OperationSnagCommands.legacy(row))return bundled && snagLegacy(row)
             if(OperationStructureCommands.marked(row) || OperationStructureCommands.structure(row)) {
                 val target=runCatching {OperationStructureCommands.target(row)}.getOrNull()?:return false
                 return bundled && OperationStructureCommands.original(input) && grant(OperationStructureSources.module(target.entity,target.projectId))
@@ -300,13 +309,14 @@ internal object EditorAccess {
             val name=ModuleRuntime.module(uri,true)
             if(bundled && name==OperationStockWorkspaces.CHOOSER)return OperationStockWorkspaces.directoryReadable(module(OperationStockWorkspaces.DIRECTORY),owner,now)
             if(bundled && name==OperationInspectionWorkspaces.DIRECTORY)return OperationInspectionWorkspaces.directoryReadable(module(name),owner,now)
+            if(bundled && name in setOf(OperationSnagWorkspaces.DIRECTORY,OperationSnagWorkspaces.CHOOSER))return OperationSnagWorkspaces.directoryReadable(module(OperationSnagWorkspaces.DIRECTORY),owner,now)
             if(bundled && name!=null && OperationStructureWorkspaces.directoryEntity(name)!=null)return OperationStructureWorkspaces.directoryReadable(module(name),owner,OperationStructureWorkspaces.directoryEntity(name)!!,now)
             if(bundled && name==OperationPlanWorkspaces.CHOOSER)return OperationPlanWorkspaces.directoryReadable(module(OperationPlanWorkspaces.DIRECTORY),owner,now)
             if(bundled && name==OperationHandoverWorkspaces.CHOOSER)return OperationHandoverWorkspaces.directoryReadable(module(OperationHandoverWorkspaces.DIRECTORY),owner,now)
             if(bundled && name==OperationRequestWorkspaces.CHOOSER)return OperationRequestWorkspaces.directoryReadable(module(OperationRequestWorkspaces.DIRECTORY),owner,now)
             if(bundled && name!=null)return grant(name) && (OperationWorkspaces.id(name)==null || OperationWorkspaces.permits(module(name),uri,owner))
             val path=uri.encodedPath.orEmpty()
-            if(bundled && (OperationStockWorkspaces.routeFamily(uri) || uri.encodedPath==OperationStockBalances.PATH || OperationInspectionWorkspaces.routeFamily(uri) || OperationStructureWorkspaces.routeFamily(uri) || OperationWorkspaces.routeFamily(uri) || OperationRequestWorkspaces.routeFamily(uri) || OperationPlanWorkspaces.routeFamily(uri) || OperationHandoverWorkspaces.routeFamily(uri)))return false
+            if(bundled && (OperationSnagWorkspaces.routeFamily(uri) || OperationStockWorkspaces.routeFamily(uri) || uri.encodedPath==OperationStockBalances.PATH || OperationInspectionWorkspaces.routeFamily(uri) || OperationStructureWorkspaces.routeFamily(uri) || OperationWorkspaces.routeFamily(uri) || OperationRequestWorkspaces.routeFamily(uri) || OperationPlanWorkspaces.routeFamily(uri) || OperationHandoverWorkspaces.routeFamily(uri)))return false
             if(!path.startsWith("/dashboard/") && path!="/dashboard")return false
             if(path=="/dashboard")return if(bundled)grant("dashboard") else hosted(path)
             val roots=listOf("/dashboard/catalog","/dashboard/settings","/dashboard/finance",
@@ -339,6 +349,7 @@ internal object EditorAccess {
             { revision -> QuotationWorkspaces.member(c,base,owner,revision) },
             { id,grant -> OperationWorkspaces.member(c,base,owner,id,grant) }).also {policy->
                 policy.bindPlanLegacy { row -> runCatching {OperationPlanLegacyOriginals.references(c,owner,menu,menu,JSONObject().put("rows",JSONArray().put(row))).size==1}.getOrDefault(false) }
+                policy.bindSnagLegacy { row -> runCatching {OperationSnagLegacyOriginals.references(c,owner,menu,menu,JSONObject().put("rows",JSONArray().put(row))).size==1}.getOrDefault(false) }
             }
     }
 

@@ -145,6 +145,17 @@ import {
   OperationInspectionCancellationHistory,
 } from './operations/operation-inspection-cancellation-review';
 import {
+  OperationSnagSavedCommands,
+  OperationSnagRetainedRow,
+  LegacyOperationSnagRetainedRow,
+  isOperationSnagRow,
+  isLegacyOperationSnagRow,
+} from './operations/operation-snag-saved';
+import {
+  OperationSnagCancellationControl,
+  OperationSnagCancellationHistory,
+} from './operations/operation-snag-cancellation-review';
+import {
   OperationStockSavedCommands,
   OperationStockRetainedRow,
   LegacyOperationStockRetainedRow,
@@ -223,6 +234,9 @@ export function PhoneSync({
   const [inspectionSavedAvailable, setInspectionSavedAvailable] =
     useState(false);
   const [inspectionCancellationAvailable, setInspectionCancellationAvailable] =
+    useState(false);
+  const [snagSavedAvailable, setSnagSavedAvailable] = useState(false);
+  const [snagCancellationAvailable, setSnagCancellationAvailable] =
     useState(false);
   const [stockSavedAvailable, setStockSavedAvailable] = useState(false);
   const [stockCancellationAvailable, setStockCancellationAvailable] =
@@ -325,6 +339,14 @@ export function PhoneSync({
               store.operationInspectionCancellations === 1 &&
                 store.operationInspectionCancellationAvailable === true,
             );
+            setSnagSavedAvailable(
+              store.operationSnagDrafts === 1 &&
+                store.operationSnagSavedAvailable === true,
+            );
+            setSnagCancellationAvailable(
+              store.operationSnagCancellations === 1 &&
+                store.operationSnagCancellationAvailable === true,
+            );
             setStockSavedAvailable(
               store.operationStockDrafts === 1 &&
                 store.operationStockSavedAvailable === true,
@@ -378,6 +400,8 @@ export function PhoneSync({
             setStructureCancellationAvailable(false);
             setInspectionSavedAvailable(false);
             setInspectionCancellationAvailable(false);
+            setSnagSavedAvailable(false);
+            setSnagCancellationAvailable(false);
             setStockSavedAvailable(false);
             setStockCancellationAvailable(false);
             setPlanSavedAvailable(false);
@@ -417,6 +441,7 @@ export function PhoneSync({
       !isLegacyOperationPlanRow(r) &&
       !isLegacyOperationStructureRow(r) &&
       !isLegacyOperationInspectionRow(r) &&
+      !isLegacyOperationSnagRow(r) &&
       !isLegacyOperationStockRow(r)
     )
       return false;
@@ -431,7 +456,9 @@ export function PhoneSync({
       isOperationStructureRow(r) ||
       isLegacyOperationStructureRow(r) ||
       isOperationInspectionRow(r) ||
+      isOperationSnagRow(r) ||
       isLegacyOperationInspectionRow(r) ||
+      isLegacyOperationSnagRow(r) ||
       isOperationStockRow(r) ||
       isLegacyOperationStockRow(r)
     )
@@ -548,6 +575,8 @@ export function PhoneSync({
   const showInspectionSaved = inspectionSavedAvailable && requestPath;
   const showInspectionCancellations =
     inspectionCancellationAvailable && requestPath;
+  const showSnagSaved = snagSavedAvailable && requestPath;
+  const showSnagCancellations = snagCancellationAvailable && requestPath;
   const showStockSaved = stockSavedAvailable && requestPath;
   const showStockCancellations = stockCancellationAvailable && requestPath;
   const showPlanSaved = planSavedAvailable && requestPath;
@@ -559,7 +588,9 @@ export function PhoneSync({
     !showStructureSaved &&
     !showStructureCancellations &&
     !showInspectionSaved &&
+    !showSnagSaved &&
     !showInspectionCancellations &&
+    !showSnagCancellations &&
     !showStockSaved &&
     !showStockCancellations &&
     !showPlanSaved &&
@@ -625,6 +656,12 @@ export function PhoneSync({
         <OperationInspectionCancellationHistory
           key={'inspection-cancelled:' + path}
         />
+      )}
+      {showSnagSaved && (
+        <OperationSnagSavedCommands key={'snag-saved:' + path} />
+      )}
+      {showSnagCancellations && (
+        <OperationSnagCancellationHistory key={'snag-cancelled:' + path} />
       )}
       {showStockSaved && (
         <OperationStockSavedCommands key={'stock-saved:' + path} />
@@ -754,7 +791,9 @@ export function PhoneSync({
                 !isOperationStructureRow(row) &&
                 !isLegacyOperationStructureRow(row) &&
                 !isOperationInspectionRow(row) &&
+                !isOperationSnagRow(row) &&
                 !isLegacyOperationInspectionRow(row) &&
+                !isLegacyOperationSnagRow(row) &&
                 !isOperationStockRow(row) &&
                 !isLegacyOperationStockRow(row) &&
                 !isProjectStageField(row) &&
@@ -873,6 +912,15 @@ export function PhoneSync({
               )}
               {isLegacyOperationInspectionRow(row) && (
                 <LegacyOperationInspectionRetainedRow row={row} />
+              )}
+              {isOperationSnagRow(row) && (
+                <>
+                  <OperationSnagRetainedRow row={row} />
+                  <OperationSnagCancellationControl row={row} />
+                </>
+              )}
+              {isLegacyOperationSnagRow(row) && (
+                <LegacyOperationSnagRetainedRow row={row} />
               )}
               {isOperationStockRow(row) && (
                 <>
@@ -1551,7 +1599,9 @@ export function WorkReview({ row }: { row: PhoneRow }) {
         !isOperationStructureRow(row) &&
         !isLegacyOperationStructureRow(row) &&
         !isOperationInspectionRow(row) &&
+        !isOperationSnagRow(row) &&
         !isLegacyOperationInspectionRow(row) &&
+        !isLegacyOperationSnagRow(row) &&
         !isOperationStockRow(row) &&
         !isLegacyOperationStockRow(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&
@@ -1608,7 +1658,9 @@ export function WorkReview({ row }: { row: PhoneRow }) {
         !isOperationStructureRow(row) &&
         !isLegacyOperationStructureRow(row) &&
         !isOperationInspectionRow(row) &&
+        !isOperationSnagRow(row) &&
         !isLegacyOperationInspectionRow(row) &&
+        !isLegacyOperationSnagRow(row) &&
         !isOperationStockRow(row) &&
         !isLegacyOperationStockRow(row) &&
         !(row.kind === 'site' && row.input.operation === 'gate_add') &&

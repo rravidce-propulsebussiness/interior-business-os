@@ -1,3 +1,9 @@
+import {
+  operationSnagActionSchema,
+  operationSnagUuidSchema,
+} from '../../operation-snag-schema';
+import { loadOperationSnagWorkspace } from '../../mobile-operation-snag-workspace';
+import { OperationSnagProjectChooser } from '../../operation-snag-project-chooser';
 import { canUseOperations } from '../../access';
 import {
   operationStockActionSchema,
@@ -141,6 +147,100 @@ export default async function CommandPage({
           ...(q.draft ? { draft_id: q.draft } : {}),
         }}
         stockWorkspace={context}
+      />
+    );
+  }
+  const snagAction = operationSnagActionSchema.safeParse(action);
+  if (snagAction.success) {
+    const organization = await activeOrganization();
+    if (
+      !organization ||
+      !canUseOperations(organization, 'snag.view') ||
+      Object.entries(q).some(
+        ([key, value]) =>
+          !['id', 'project', 'draft', 'query', 'page'].includes(key) ||
+          typeof value !== 'string',
+      )
+    )
+      notFound();
+    const { client } = await pageServices();
+    const operations = createOperationsRepository(
+      client,
+      organization.organizationId,
+    );
+    const create = snagAction.data === 'snag_create';
+    if (
+      create &&
+      q.project === undefined &&
+      q.id === undefined &&
+      q.draft === undefined
+    ) {
+      if (
+        !canUseOperations(organization, 'execution.view') ||
+        (q.query?.length ?? 0) > 100 ||
+        (q.page !== undefined && !/^(?:[1-9][0-9]{0,3}|10000)$/.test(q.page))
+      )
+        notFound();
+      const page = Number(q.page ?? '1');
+      const query = q.query ?? '';
+      const options = await operations.options(
+        'projects',
+        undefined,
+        query,
+        page,
+      );
+      return (
+        <OperationSnagProjectChooser
+          projects={options.rows}
+          query={query}
+          page={page}
+          hasMore={options.has_more}
+        />
+      );
+    }
+    if (
+      q.query !== undefined ||
+      q.page !== undefined ||
+      (q.project !== undefined &&
+        !operationSnagUuidSchema.safeParse(q.project).success) ||
+      (create
+        ? q.id !== undefined ||
+          !operationSnagUuidSchema.safeParse(q.project).success ||
+          (q.draft !== undefined &&
+            !operationSnagUuidSchema.safeParse(q.draft).success)
+        : q.draft !== undefined ||
+          !operationSnagUuidSchema.safeParse(q.id).success)
+    )
+      notFound();
+    let projectId = q.project;
+    if (!create) {
+      const row = (await operations.search('project_snags', { id: q.id! }))
+        .rows[0];
+      if (
+        !row ||
+        text(row.id) !== q.id ||
+        (projectId && text(row.project_id) !== projectId)
+      )
+        notFound();
+      projectId = text(row.project_id);
+    }
+    if (!operationSnagUuidSchema.safeParse(projectId).success) notFound();
+    const context = await loadOperationSnagWorkspace(
+      organization.userId,
+      organization.organizationId,
+      projectId!,
+    );
+    if (!context) notFound();
+    return (
+      <OperationCommandView
+        action={snagAction.data}
+        project={projectId}
+        initial={{
+          project_id: projectId,
+          ...(q.id ? { id: q.id } : {}),
+          ...(q.draft ? { draft_id: q.draft } : {}),
+        }}
+        snagWorkspace={context}
       />
     );
   }

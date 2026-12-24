@@ -276,8 +276,21 @@ real global `edits` store but attempted to reopen it with `editorSnapshot`, whos
 production contract deliberately accepts only `editor:` keys. The correction
 uses `readJson`, the same global-record read path as `LocalWork.read`, while
 retaining the original whole-envelope, payload-byte and stored-status assertions.
-No production code or storage guard changes. The corrected source still needs a
-passing hosted Android run; the failed run supplies no signed release evidence.
+No production code or storage guard changes. Corrected source `3eefc242` passed
+the full [Android APK workflow](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51517284819),
+including native JVM tests, both SDK builds/lint, debug signature/alignment checks
+and unsigned release packaging. Its
+[hybrid workflow](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51517284830)
+also passed the configured emulator storage/upgrade and packaged-runtime checks.
+Production signing and signed-release verification were skipped. Six of the
+seven corrected-source workflows passed. The
+[Foundation workflow](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51517284791)
+reached 7,417 passing tests and one failure in the older handover concurrency
+harness: its direct-task readiness case timed out waiting on the organization
+row before its expected conflict. The exact holder/waiter lock sequence is under
+investigation in the next continuation. This failed cumulative gate and the
+unsigned artifacts do not establish production-signer or physical-device
+evidence.
 
 Published-source CI must execute the full SDK build, native
 SQLite tests, packaged controls and cumulative gates against the stock commit.

@@ -8,8 +8,8 @@ import java.util.UUID
  * They never renew a lease and an older fetch cannot clear a newer hint. */
 internal object OperationRefresh {
     private val stockRegisters=setOf("inventory_transactions","inventory_lots","inventory_movements","inventory_counts","inventory_lot_costs")
-    private fun known(name:String)=name in OperationWorkspaces.entities+OperationCreation.entities+setOf("operations","projects","leads","settings","execution_plans","execution_plan_revisions") ||
-        OperationStockWorkspaces.id(name)!=null || OperationStockBalances.id(name)!=null || name in stockRegisters || OperationInspectionWorkspaces.id(name)!=null || OperationStructureWorkspaces.id(name)!=null || OperationPlanWorkspaces.id(name)!=null || OperationHandoverWorkspaces.id(name)!=null || OperationRequestWorkspaces.id(name)!=null || OperationWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null || LeadWorkspaces.id(name)!=null
+    private fun known(name:String)=name in OperationWorkspaces.entities+OperationCreation.entities+setOf("operations","projects","leads","settings","execution_plans","execution_plan_revisions","project_snags") ||
+        OperationSnagWorkspaces.id(name)!=null || OperationStockWorkspaces.id(name)!=null || OperationStockBalances.id(name)!=null || name in stockRegisters || OperationInspectionWorkspaces.id(name)!=null || OperationStructureWorkspaces.id(name)!=null || OperationPlanWorkspaces.id(name)!=null || OperationHandoverWorkspaces.id(name)!=null || OperationRequestWorkspaces.id(name)!=null || OperationWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null || LeadWorkspaces.id(name)!=null
     private fun checked(value:JSONObject):JSONObject {
         require(value.length()<=30006)
         for(name in value.keys())require(known(name) && NativeCallUiPolicy.validConnection(value.getString(name)))
@@ -59,6 +59,12 @@ internal object OperationRefresh {
         for(name in listOf("projects","operations","project_inspections",OperationInspectionWorkspaces.PREFIX+project))next.put(name,token)
         return checked(next)
     }
+    fun recordSnag(value:JSONObject,project:String,token:String):JSONObject {
+        require(OperationSnagSources.uuid(project) && OperationSnagSources.uuid(token))
+        val next=recordHandover(recordPlan(value,project,token),project,token)
+        for(name in listOf("projects","operations","project_snags",OperationSnagWorkspaces.PREFIX+project,ProjectWorkspaces.PREFIX+project))next.put(name,token)
+        return checked(next)
+    }
     fun recordHandover(value:JSONObject,project:String,token:String):JSONObject {
         require(OperationHandoverSources.uuid(project) && OperationHandoverSources.uuid(token))
         val next=JSONObject(checked(value).toString())
@@ -83,6 +89,7 @@ internal object OperationRefresh {
     fun stocks(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationStockWorkspaces::id).toList()
     fun stockBalances(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationStockBalances::id).toList()
     fun inspections(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationInspectionWorkspaces::id).toList()
+    fun snags(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationSnagWorkspaces::id).toList()
     fun handovers(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationHandoverWorkspaces::id).toList()
     fun requests(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationRequestWorkspaces::id).toList()
     fun leads(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(LeadWorkspaces::id).toList()
@@ -142,6 +149,11 @@ internal object OperationRefresh {
     @Synchronized fun changedInspection(c:Context,owner:String,base:String,project:String) {
         if(!current(c,owner,base))return
         val next=recordInspection(LocalWork.read(c,key(base)),project,UUID.randomUUID().toString())
+        if(current(c,owner,base))LocalWork.save(c,key(base),next)
+    }
+    @Synchronized fun changedSnag(c:Context,owner:String,base:String,project:String) {
+        if(!current(c,owner,base))return
+        val next=recordSnag(LocalWork.read(c,key(base)),project,UUID.randomUUID().toString())
         if(current(c,owner,base))LocalWork.save(c,key(base),next)
     }
     @Synchronized fun changedHandover(c:Context,owner:String,base:String,project:String) {

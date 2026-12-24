@@ -38,6 +38,8 @@ const mock = vi.hoisted(() => ({
   operationStructureProjects: vi.fn(),
   operationInspectionDetail: vi.fn(),
   operationInspectionProjects: vi.fn(),
+  operationSnagDetail: vi.fn(),
+  operationSnagScopes: vi.fn(),
   operationStockDetail: vi.fn(),
   operationStockScopes: vi.fn(),
   operationStockBalances: vi.fn(),
@@ -148,6 +150,10 @@ vi.mock(
     loadOperationInspectionProjects: mock.operationInspectionProjects,
   }),
 );
+vi.mock('../app/dashboard/operations/mobile-operation-snag-workspace', () => ({
+  loadOperationSnagWorkspace: mock.operationSnagDetail,
+  loadOperationSnagScopes: mock.operationSnagScopes,
+}));
 vi.mock('../app/dashboard/operations/mobile-operation-stock-workspace', () => ({
   loadOperationStockWorkspace: mock.operationStockDetail,
   loadOperationStockScopes: mock.operationStockScopes,
@@ -1077,6 +1083,116 @@ describe('APK module data', () => {
     mock.operationInspectionDetail.mockResolvedValue(props);
     const first = await (await request(name)).json();
     mock.operationInspectionDetail.mockResolvedValue({
+      ...props,
+      access: { ...props.access, submit: false },
+    });
+    const second = await (
+      await request(name + '&version=' + first.version)
+    ).json();
+    expect(second.version).not.toBe(first.version);
+    expect(second.options.props.access.submit).toBe(false);
+    mock.fresh.mockResolvedValueOnce({
+      userId: 'user',
+      organizationId: 'org',
+      roles: [{ id: 'new-role' }],
+    });
+    expect((await request(name + '&version=' + second.version)).status).toBe(
+      403,
+    );
+  });
+  it('uses independent snag read authority without granting broader project or execution navigation', async () => {
+    mock.nav.mockReturnValue([]);
+    const id = '11111111-1111-4111-8111-111111111111',
+      name = 'operation-snag-workspaces:' + id;
+    const props = {
+      organizationId: 'org',
+      projectId: id,
+      actorId: 'user',
+      access: { schemaVersion: 1, complete: false, view: true, submit: false },
+      creation: null,
+      assignmentContext: null,
+      records: [],
+      choices: {
+        members: null,
+        vendors: null,
+      },
+      reason: 'Current authoring inventory unavailable.',
+    };
+    mock.operationSnagDetail.mockResolvedValue(props);
+    const response = await request(name);
+    expect(response.status).toBe(200);
+    expect((await response.json()).options).toMatchObject({
+      module: name,
+      props,
+      shell: { currentHref: '/dashboard/operations/project_snags' },
+    });
+    expect(mock.operationSnagDetail).toHaveBeenCalledExactlyOnceWith(
+      'user',
+      'org',
+      id,
+    );
+    expect((await request('projects')).status).toBe(403);
+    expect(mock.operationDetail).not.toHaveBeenCalled();
+    mock.operationSnagDetail.mockResolvedValue(null);
+    expect((await request(name)).status).toBe(403);
+  });
+  it('keeps the snag project directory behind its own current loader without inheriting a broad navigation grant', async () => {
+    mock.nav.mockReturnValue([]);
+    const props = {
+      organizationId: 'org',
+      access: { schemaVersion: 1, complete: true, view: true },
+      projects: [
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          label: 'Current project',
+        },
+      ],
+    };
+    mock.operationSnagScopes.mockResolvedValue(props);
+    expect(
+      (await (await request('operation-snag-scopes')).json()).options.props,
+    ).toEqual(props);
+    expect(mock.operationSnagScopes).toHaveBeenCalledExactlyOnceWith(
+      'user',
+      'org',
+    );
+    mock.operationSnagScopes.mockResolvedValue(null);
+    expect((await request('operation-snag-scopes')).status).toBe(403);
+  });
+  it('rejects ambiguous snag modules and foreign owners before either independent loader', async () => {
+    const name =
+      'operation-snag-workspaces:11111111-1111-4111-8111-111111111111';
+    for (const invalid of [
+      'operation-snag-workspaces',
+      'operation-snag-workspaces:AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA',
+      name + ':snag_assign',
+      name + '&project=anything',
+      name + '&module=' + name,
+      name + '&version=bad',
+      name + '&version=&version=',
+      'operation-snag-scopes&project=anything',
+      'operation-snag-scopes&module=operation-snag-scopes',
+    ])
+      expect((await request(invalid)).status).toBe(400);
+    expect((await request(name, 'user:other')).status).toBe(403);
+    expect(
+      (await request(name, 'user:org', 'https://foreign.test')).status,
+    ).toBe(403);
+    expect(mock.operationSnagDetail).not.toHaveBeenCalled();
+    expect(mock.operationSnagScopes).not.toHaveBeenCalled();
+  });
+  it('does not renew snag read after membership changes and fingerprints current action authority', async () => {
+    mock.nav.mockReturnValue([]);
+    const name =
+      'operation-snag-workspaces:11111111-1111-4111-8111-111111111111';
+    const props = {
+      organizationId: 'org',
+      access: { schemaVersion: 1, complete: true, view: true, submit: true },
+      records: [],
+    };
+    mock.operationSnagDetail.mockResolvedValue(props);
+    const first = await (await request(name)).json();
+    mock.operationSnagDetail.mockResolvedValue({
       ...props,
       access: { ...props.access, submit: false },
     });

@@ -29,6 +29,7 @@ internal object ModuleRecords {
         // before splitting physical rows and selected-fragment bodies.
         if(OperationStockIndex.applies(id) || OperationStockBalances.id(id.substringAfterLast(":module:"))!=null)return null
         if(OperationInspectionIndex.applies(id))return null
+        if(OperationSnagIndex.applies(id))return null
         if(prior.optString("format")!=FORMAT || next.optJSONArray("batches")==null)return null
         val old=RecordStore.moduleHeader(prior,true,load)
         require(old.getString("mobileScope")==next.getString("mobileScope"))
@@ -102,6 +103,7 @@ internal object ModuleRecords {
                                     }.isSuccess
                                     module==OperationStockWorkspaces.DIRECTORY && fullPath==listOf("options","props","scopes") -> runCatching {OperationStockWorkspaces.scopeInventory(JSONArray().put(it))}.isSuccess
                                     module==OperationInspectionWorkspaces.DIRECTORY && fullPath==listOf("options","props","projects") -> runCatching {OperationInspectionWorkspaces.projectInventory(JSONArray().put(it))}.isSuccess
+                                    module==OperationSnagWorkspaces.DIRECTORY && fullPath==listOf("options","props","projects") -> runCatching {OperationSnagWorkspaces.projectInventory(JSONArray().put(it))}.isSuccess
                                     OperationStructureWorkspaces.directoryEntity(module)!=null && fullPath==listOf("options","props","projects") -> runCatching {OperationStructureWorkspaces.projectInventory(JSONArray().put(it))}.isSuccess
                                     OperationStructureWorkspaces.id(module)!=null && fullPath in listOf(listOf("options","props","creations"),listOf("options","props","sources")) -> runCatching {OperationStructureSources.metadata(it,true)}.isSuccess
                                     OperationStructureWorkspaces.id(module)!=null && fullPath.size==4 && fullPath.take(3)==listOf("options","props","choices") && fullPath.last() in OperationStructureSources.categories -> runCatching {OperationStructureSources.choiceInventory(fullPath.last(),JSONArray().put(it))}.isSuccess

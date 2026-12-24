@@ -1,4 +1,6 @@
 'use client';
+import { operationSnagReviewSchema } from './operations/operation-snag-schema';
+import { OperationSnagSourceSummary } from './operations/operation-snag-fields';
 
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -72,6 +74,10 @@ function OriginalContents({
     | 'managers'
   >;
 }) {
+  const snag =
+    family === 'operation_snag' && item.review !== null
+      ? operationSnagReviewSchema.safeParse(item.review)
+      : null;
   const stock =
     family === 'operation_stock' && item.review !== null
       ? operationStockReviewSchema.safeParse(item.review)
@@ -94,6 +100,12 @@ function OriginalContents({
       : null;
   return (
     <>
+      {family === 'operation_snag' && (
+        <OperationSnagSourceSummary
+          source={snag?.success ? snag.data : null}
+          original
+        />
+      )}
       {family === 'operation_stock' && (
         <OperationStockSourceSummary
           source={stock?.success ? stock.data : null}
@@ -249,7 +261,9 @@ export function ProtectedOriginalPanel({
                     ? 'Original legacy inspection input'
                     : view.ref.family === 'legacy_stock_record'
                       ? 'Original legacy stock input'
-                      : 'Original legacy handover input'}
+                      : view.ref.family === 'legacy_snag_record'
+                        ? 'Original legacy snag input'
+                        : 'Original legacy handover input'}
           </h5>
           <RawValues value={view.legacyInput ?? null} />
           <p>
@@ -274,7 +288,9 @@ export function ProtectedOriginalPanel({
                     ? 'inspection'
                     : view.ref.family === 'legacy_stock_record'
                       ? 'stock'
-                      : 'handover'}{' '}
+                      : view.ref.family === 'legacy_snag_record'
+                        ? 'snag'
+                        : 'handover'}{' '}
             receipt.
           </p>
           {view.legacyAcknowledgment && (

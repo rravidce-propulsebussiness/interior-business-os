@@ -1,8 +1,8 @@
 # Remaining local-first production blockers
 
-Reviewed on 24 December 2026 against PR #748 at remote parent `9681dd09` and the
+Reviewed on 24 December 2026 against PR #748 at remote parent `3eefc242` and the
 retained Settings/material, ordering-authority/direct-cash, protected-original
-reader, retained material-request, physical handover, execution plan, structure, formal inspection and stock
+reader, retained material-request, physical handover, execution plan, structure, formal inspection, stock and Snag
 checkpoints. This is an
 action inventory, not a release approval. Existing
 website rules and canonical writers remain authoritative. Synthetic fixture and
@@ -27,8 +27,13 @@ continuation passed its local application, transaction and native interoperabili
 gates. Its storage-fixture repair `9681dd09` passed all seven workflows, including
 [Foundation](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51510581624)
 with 6,929 tests, 42 browser scenarios, eight recovery scenarios and the dependency
-audit. The browser configuration skipped 93 scenarios. Stock requires its own
-published-source gates.
+audit. The browser configuration skipped 93 scenarios. Stock correction
+`3eefc242` passed six workflows, including full Android native tests, lint,
+unsigned packaging and emulator checks. Its Foundation run reached 7,417 passing
+tests and one failure in the older handover direct-task readiness race: a company
+row wait timed out before the harness's expected conflict. That lock sequence
+must be resolved and reverified; the failed cumulative run is not release
+approval.
 Physical-device and existing production-signer gates remain open for every
 development checkpoint.
 
@@ -104,14 +109,22 @@ retain the existing canonical behavior. Paged balance reads remain independent
 of authoring access. Cumulative native/transaction/release gates and the explicit
 source/storage limits are recorded in [stock evidence and limits](ANDROID-LOCAL-FIRST-STOCK.md).
 
+All seven snag actions now have dedicated shared preparation, exact physical
+record and selected-reference review, immutable canonical receipts and explicit
+cancellation/restart. Creation's private approved-handover dependency is verified
+without exposing handover records. Snag, plan readiness and handover approval
+have reciprocal pending-work interlocks. Typed and provable older originals
+retain independent recovery paths. Current verification and capacity limits are
+recorded in [snag evidence and limits](ANDROID-LOCAL-FIRST-SNAGS.md).
+
 ## Reachable workflow gaps
 
-| Priority | Workflow                                           | Confirmed gap                                                                                                                                                                                                                                | Required completion                                                                                                                                                                       |
-| -------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 3        | Remaining operation actions                        | Snag/work-order closure and remaining operation administration remain outside the completed retained command families. Stock movements, formal inspections and work-package/milestone/task/dependency changes have dedicated retained paths. | Complete preparation, exact source binding, validation, approval boundaries, evidence and recovery for each remaining reachable action.                                                   |
-| 4        | Organization, team and permission settings         | Six ordinary Settings editors now have retained canonical command paths. Team membership, role/permission administration and other settings/publication actions remain outside those editors.                                                | Finish the remaining reachable administrators and preserve current company, role and explicit publication boundaries.                                                                     |
-| 5        | Project agreement, team and legacy payment linking | Signed/exception/advance/role/waiver generic preparation does not provide a complete bundled command path. Payment linking and client assignment still include direct unavailable adapters.                                                  | Preserve preparation and attachments, expose current authority and exact outcomes, and keep financial/approval decisions on the canonical server writers.                                 |
-| 6        | Curing and generic material-request preparation    | Existing automatic curing, planning and material adapters do dispatch. However, raw preparation before Submit is React-only and uncertain legacy requests lack the new exact original-receipt/cancellation lifecycle.                        | Retain raw values before queueing, preserve independent photo/import work, prevent duplicate request identity after lost replies and provide explicit recovery for old uncertain entries. |
+| Priority | Workflow                                           | Confirmed gap                                                                                                                                                                                                                                                | Required completion                                                                                                                                                                       |
+| -------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 3        | Remaining operation actions                        | Work-order/measurement workflows and remaining operation administration remain outside the completed retained command families. Snags, stock movements, formal inspections and work-package/milestone/task/dependency changes have dedicated retained paths. | Complete preparation, exact source binding, validation, approval boundaries, evidence and recovery for each remaining reachable action.                                                   |
+| 4        | Organization, team and permission settings         | Six ordinary Settings editors now have retained canonical command paths. Team membership, role/permission administration and other settings/publication actions remain outside those editors.                                                                | Finish the remaining reachable administrators and preserve current company, role and explicit publication boundaries.                                                                     |
+| 5        | Project agreement, team and legacy payment linking | Signed/exception/advance/role/waiver generic preparation does not provide a complete bundled command path. Payment linking and client assignment still include direct unavailable adapters.                                                                  | Preserve preparation and attachments, expose current authority and exact outcomes, and keep financial/approval decisions on the canonical server writers.                                 |
+| 6        | Curing and generic material-request preparation    | Existing automatic curing, planning and material adapters do dispatch. However, raw preparation before Submit is React-only and uncertain legacy requests lack the new exact original-receipt/cancellation lifecycle.                                        | Retain raw values before queueing, preserve independent photo/import work, prevent duplicate request identity after lost replies and provide explicit recovery for old uncertain entries. |
 
 The generic adapter's refusal is not evidence of successful mutation. The audit
 found no unsupported action falsely returning canonical success. An accurate
@@ -133,7 +146,7 @@ validation remain required. Other module feeds and the complete normalized domai
 database and mutation journal are still production blockers.
 
 The current-generation reader now exposes indexed earlier Settings, material
-transition, procurement, typed request, handover, execution plan, structure, formal inspection and stock originals under independent current read authority,
+transition, procurement, typed request, handover, execution plan, structure, formal inspection, stock and Snag originals under independent current read authority,
 with exact receipt lookup and paged history. It does not reconstruct unindexed
 legacy provenance or cover every other retained family. More than 64 earlier
 menu generations or incomplete evidence holds the cross-generation write

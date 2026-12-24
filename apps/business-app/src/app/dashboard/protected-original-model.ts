@@ -1,3 +1,26 @@
+import {
+  operationSnagActionSchema,
+  operationSnagIdentitySchema,
+  operationSnagReviewSchema,
+  operationSnagSourceSchema,
+  operationSnagTargetSchema,
+  operationSnagBytes,
+  operationSnagUuidSchema,
+} from './operations/operation-snag-schema';
+import {
+  operationSnagSubmission,
+  operationSnagReviewBelongs,
+  operationSnagReceiptSchema,
+  operationSnagReceiptMatches,
+  parseOperationSnagRaw,
+} from './operations/operation-snag-model';
+import {
+  operationSnagCreateFormSchema,
+  operationSnagAssignFormSchema,
+  operationSnagTransitionFormSchema,
+} from './operations/operation-snag-command';
+import { OPERATION_SNAG_MAX_RETAINED_BYTES } from './operations/operation-snag-types';
+import { operationSnagCurrentLink } from './operations/operation-snag-review';
 import { z } from 'zod';
 import {
   companySettingsFormSchema,
@@ -189,6 +212,33 @@ export const protectedOriginalRefSchema = z.discriminatedUnion('family', [
     .strict(),
   z
     .object({
+      family: z.literal('operation_snag'),
+      sourceMenu: hash,
+      operation: operationSnagActionSchema,
+      projectId: operationSnagUuidSchema,
+      mode: z.enum(['creation', 'record']),
+      recordId: operationSnagUuidSchema,
+    })
+    .strict()
+    .refine(
+      (ref) =>
+        operationSnagIdentitySchema.safeParse({
+          operation: ref.operation,
+          projectId: ref.projectId,
+          mode: ref.mode,
+          recordId: ref.recordId,
+        }).success,
+    ),
+  z
+    .object({
+      family: z.literal('legacy_snag_record'),
+      sourceMenu: hash,
+      projectId: operationSnagUuidSchema,
+      key: operationSnagUuidSchema,
+    })
+    .strict(),
+  z
+    .object({
       family: z.literal('operation_inspection'),
       sourceMenu: hash,
       operation: operationInspectionActionSchema,
@@ -357,7 +407,8 @@ export function isLegacyProtectedOriginal(
       | 'legacy_structure_record'
       | 'legacy_inspection_creation'
       | 'legacy_inspection_record'
-      | 'legacy_stock_record';
+      | 'legacy_stock_record'
+      | 'legacy_snag_record';
   }
 > {
   return (
@@ -370,7 +421,8 @@ export function isLegacyProtectedOriginal(
     ref.family === 'legacy_structure_record' ||
     ref.family === 'legacy_inspection_creation' ||
     ref.family === 'legacy_inspection_record' ||
-    ref.family === 'legacy_stock_record'
+    ref.family === 'legacy_stock_record' ||
+    ref.family === 'legacy_snag_record'
   );
 }
 const status = z.enum([
@@ -382,6 +434,7 @@ const status = z.enum([
   'history',
 ]);
 const target = z.union([
+  operationSnagTargetSchema,
   operationStockTargetSchema,
   operationInspectionTargetSchema,
   operationStructureTargetSchema,
@@ -393,6 +446,9 @@ const target = z.union([
   projectProcurementTargetSchema,
 ]);
 const values = z.union([
+  operationSnagCreateFormSchema,
+  operationSnagAssignFormSchema,
+  operationSnagTransitionFormSchema,
   operationStockFormSchemas.stock_purchase_receipt,
   operationStockFormSchemas.stock_transfer,
   operationStockFormSchemas.stock_issue_to_site,
@@ -426,6 +482,7 @@ const values = z.union([
   projectProcurementFormSchema,
 ]);
 const receipt = z.union([
+  operationSnagReceiptSchema,
   operationStockReceiptSchema,
   operationInspectionReceiptSchema,
   operationStructureReceiptSchema,
@@ -450,11 +507,16 @@ const record = z
         operationStructureOriginalSourceSchema,
         operationInspectionSourceSchema,
         operationStockSourceSchema,
+        operationSnagSourceSchema,
       ])
       .nullable()
       .optional(),
     review: z
-      .union([operationInspectionReviewSchema, operationStockReviewSchema])
+      .union([
+        operationInspectionReviewSchema,
+        operationStockReviewSchema,
+        operationSnagReviewSchema,
+      ])
       .nullable()
       .optional(),
     templates: operationHandoverTemplatesSchema.optional(),
@@ -545,7 +607,27 @@ const legacyStockInput = z
       .strict(),
   })
   .strict();
+const legacySnagInput = z
+  .object({
+    section: z.literal('operations'),
+    projectId: operationSnagUuidSchema.optional(),
+    values: z
+      .object({
+        action: z.enum([
+          'snag_assign',
+          'snag_in_progress',
+          'snag_ready_for_review',
+          'snag_verified',
+          'snag_closed',
+          'snag_reopened',
+        ]),
+        input: z.record(z.string(), z.json()),
+      })
+      .strict(),
+  })
+  .strict();
 const legacyInput = z.union([
+  legacySnagInput,
   legacyStockInput,
   legacyInspectionInput,
   legacyStructureInput,
@@ -687,6 +769,40 @@ async function verifyInspectionReceipt(
     throw Error(protectedOriginalUnavailable);
 }
 
+function snagIdentity(
+  ref: Extract<ProtectedOriginalRef, { family: 'operation_snag' }>,
+) {
+  return operationSnagIdentitySchema.parse({
+    operation: ref.operation,
+    projectId: ref.projectId,
+    mode: ref.mode,
+    recordId: ref.recordId,
+  });
+}
+async function verifySnagReceipt(
+  ref: ProtectedOriginalRef,
+  item: z.infer<typeof record>,
+) {
+  if (ref.family !== 'operation_snag' || !item.receipt) return;
+  const identity = snagIdentity(ref),
+    raw = parseOperationSnagRaw(identity.operation, item.values);
+  if (!raw || !item.submissionId) throw Error(protectedOriginalUnavailable);
+  const prepared = operationSnagSubmission(
+    identity,
+    raw,
+    item.review ? operationSnagReviewSchema.parse(item.review) : null,
+  );
+  if (
+    !(await operationSnagReceiptMatches(
+      item.receipt,
+      prepared.command,
+      item.submissionId,
+      prepared.source,
+    ))
+  )
+    throw Error(protectedOriginalUnavailable);
+}
+
 function stockIdentity(
   ref: Extract<ProtectedOriginalRef, { family: 'operation_stock' }>,
 ) {
@@ -734,7 +850,9 @@ function validOriginal(
   state: ProtectedOriginalView['status'] | 'cancelled',
 ): boolean {
   if (
-    !['operation_inspection', 'operation_stock'].includes(ref.family) &&
+    !['operation_inspection', 'operation_stock', 'operation_snag'].includes(
+      ref.family,
+    ) &&
     item.review !== undefined
   )
     return false;
@@ -950,6 +1068,106 @@ function validOriginal(
     if (!prepared || !item.submissionId) return false;
     if (state !== 'done') return item.receipt === null;
     const result = operationInspectionReceiptSchema.safeParse(item.receipt);
+    return (
+      result.success &&
+      result.data.submissionId === item.submissionId &&
+      result.data.operation === identity.operation &&
+      result.data.projectId === identity.projectId &&
+      exact(result.data.target, prepared.command.target) &&
+      exact(result.data.values, raw)
+    );
+  }
+  if (ref.family === 'legacy_snag_record') {
+    const input = legacySnagInput.safeParse(item.legacyInput);
+    if (!input.success) return false;
+    const raw = input.data,
+      project = raw.values.input.project_id,
+      recordId = raw.values.input.id;
+    const canonicalProject =
+      typeof project === 'string' &&
+      operationSnagUuidSchema.safeParse(project.toLowerCase()).success
+        ? project.toLowerCase()
+        : null;
+    // An id-only original is scoped by the native retained row index. The raw
+    // envelope is never rewritten to invent a project or replacement receipt.
+    const provenRecord =
+      typeof recordId === 'string' &&
+      operationSnagUuidSchema.safeParse(recordId.toLowerCase()).success;
+    return (
+      ['draft', 'pending', 'sending', 'review', 'done'].includes(state) &&
+      item.target === null &&
+      item.values === null &&
+      item.submissionId === ref.key &&
+      item.receipt === null &&
+      item.attachments === null &&
+      item.canRestore === false &&
+      item.canRequeue === false &&
+      item.legacyAcknowledgment !== undefined &&
+      item.source === undefined &&
+      item.templates === undefined &&
+      item.managers === undefined &&
+      provenRecord &&
+      (raw.projectId === undefined || raw.projectId === ref.projectId) &&
+      (project === undefined || canonicalProject === ref.projectId)
+    );
+  }
+  if (ref.family === 'operation_snag') {
+    if (
+      item.review === undefined ||
+      item.source === undefined ||
+      item.templates !== undefined ||
+      item.managers !== undefined ||
+      item.attachments !== null ||
+      item.legacyInput !== undefined ||
+      item.legacyAcknowledgment !== undefined ||
+      item.canRestore !== undefined ||
+      item.canRequeue !== undefined ||
+      operationSnagBytes(item) > OPERATION_SNAG_MAX_RETAINED_BYTES
+    )
+      return false;
+    if (state === 'history')
+      return (
+        item.target === null &&
+        item.values === null &&
+        item.source === null &&
+        item.review === null &&
+        item.submissionId === null &&
+        item.receipt === null
+      );
+    const identity = snagIdentity(ref);
+    if (
+      item.review !== null &&
+      !operationSnagReviewSchema.safeParse(item.review).success
+    )
+      return false;
+    const review =
+      item.review === null
+        ? null
+        : operationSnagReviewSchema.parse(item.review);
+    const raw = parseOperationSnagRaw(identity.operation, item.values);
+    if (
+      !raw ||
+      (review !== null && !operationSnagReviewBelongs(identity, review))
+    )
+      return false;
+    let prepared: ReturnType<typeof operationSnagSubmission> | null = null;
+    try {
+      prepared = operationSnagSubmission(identity, raw, review);
+    } catch {
+      /* Unfinished raw preparation remains readable. */
+    }
+    if (
+      !exact(item.target, prepared?.command.target ?? null) ||
+      !exact(item.source, prepared?.source ?? null)
+    )
+      return false;
+    if (state === 'draft')
+      return item.submissionId === null && item.receipt === null;
+    if (state === 'cancelled')
+      return item.receipt === null && (!item.submissionId || !!prepared);
+    if (!prepared || !item.submissionId) return false;
+    if (state !== 'done') return item.receipt === null;
+    const result = operationSnagReceiptSchema.safeParse(item.receipt);
     return (
       result.success &&
       result.data.submissionId === item.submissionId &&
@@ -1426,7 +1644,7 @@ function decodeProtectedOriginalHistoryShape(
     throw Error(protectedOriginalUnavailable);
   return p.data.history;
 }
-/** Synchronous consumers cannot expose a completed stock or inspection before its document witness is checked. */
+/** Completed originals with witnesses require asynchronous exact receipt verification. */
 export function decodeProtectedOriginalView(
   reply: unknown,
   ref: ProtectedOriginalRef,
@@ -1434,7 +1652,9 @@ export function decodeProtectedOriginalView(
 ): ProtectedOriginalView {
   const view = decodeProtectedOriginalViewShape(reply, ref, receiptRequest);
   if (
-    ['operation_inspection', 'operation_stock'].includes(ref.family) &&
+    ['operation_inspection', 'operation_stock', 'operation_snag'].includes(
+      ref.family,
+    ) &&
     view.receipt
   )
     throw Error(protectedOriginalUnavailable);
@@ -1448,6 +1668,7 @@ export async function decodeProtectedOriginalViewVerified(
   const view = decodeProtectedOriginalViewShape(reply, ref, receiptRequest);
   await verifyInspectionReceipt(ref, view);
   await verifyStockReceipt(ref, view);
+  await verifySnagReceipt(ref, view);
   return view;
 }
 export function decodeProtectedOriginalHistory(
@@ -1456,7 +1677,9 @@ export function decodeProtectedOriginalHistory(
 ): ProtectedOriginalHistoryPage {
   const page = decodeProtectedOriginalHistoryShape(reply, ref);
   if (
-    ['operation_inspection', 'operation_stock'].includes(ref.family) &&
+    ['operation_inspection', 'operation_stock', 'operation_snag'].includes(
+      ref.family,
+    ) &&
     page.items.some((item) => item.receipt)
   )
     throw Error(protectedOriginalUnavailable);
@@ -1470,6 +1693,7 @@ export async function decodeProtectedOriginalHistoryVerified(
   for (const item of page.items) {
     await verifyInspectionReceipt(ref, item);
     await verifyStockReceipt(ref, item);
+    await verifySnagReceipt(ref, item);
   }
   return page;
 }
@@ -1510,6 +1734,10 @@ export function protectedOriginalCurrentLink(
   ref: ProtectedOriginalRef,
 ): string {
   const r = protectedOriginalRefSchema.parse(ref);
+  if (r.family === 'operation_snag')
+    return operationSnagCurrentLink(snagIdentity(r));
+  if (r.family === 'legacy_snag_record')
+    return '/dashboard/operations/project_snags?project=' + r.projectId;
   if (r.family === 'operation_stock')
     return operationStockCurrentLink(stockIdentity(r));
   if (r.family === 'legacy_stock_record')

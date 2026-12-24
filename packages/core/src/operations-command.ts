@@ -518,6 +518,22 @@ for (const op of ['save', 'approve'])
       notes,
     ],
   );
+// Retained snag creation shares the existing SiteForm fields. Its dedicated
+// form applies the original title/description limits and the low priority default.
+add(
+  'snag_create',
+  'Create snag',
+  'snag.create',
+  'snag',
+  'create',
+  'project_snags',
+  [
+    project,
+    text('title', 'Title', true),
+    f('description', 'Description', { type: 'textarea' }),
+    select('priority', 'Priority', ['low', 'medium', 'high', 'critical']),
+  ],
+);
 add(
   'snag_assign',
   'Assign snag',
@@ -690,6 +706,15 @@ function fieldSchema(field: OperationField): z.ZodType {
       .refine((v) => !field.required || v.trim().length > 0);
   return field.required ? schema : schema.optional();
 }
+// The creation entry also exists in the command directory. Any direct command
+// must retain the original site form's exact limits and title normalization.
+const snagCreationInputSchema = siteCommandSchema.options[1]
+  .omit({ kind: true })
+  // HTML maxLength, retained native text and SQL use UTF-16 code units. Keep
+  // that explicit: the pinned Zod string max check counts Unicode code points.
+  .refine(
+    (value) => value.title.length <= 200 && value.description.length <= 3000,
+  );
 /** Preserve the existing site task form's string contract. The canonical
  * transaction owns final status/percentage normalization and dependencies. */
 export const taskProgressInputSchema = siteCommandSchema.options[0]
@@ -737,7 +762,9 @@ export function parseOperationCommand(value: unknown) {
   const input =
     envelope.action === 'task_progress'
       ? taskProgressInputSchema.parse(envelope.input)
-      : z.object(shape).strict().parse(envelope.input);
+      : envelope.action === 'snag_create'
+        ? snagCreationInputSchema.parse(envelope.input)
+        : z.object(shape).strict().parse(envelope.input);
   return {
     action: envelope.action,
     definition,

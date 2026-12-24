@@ -147,7 +147,7 @@ it.each([
   expect((await send(kind, payload)).status).toBe(200);
   expect(state.lead).toHaveBeenCalledExactlyOnceWith(payload);
 });
-it.each(['snag', 'task'])('checks the %s operation', async (kind) => {
+it.each(['task'])('checks the %s operation', async (kind) => {
   const payload = { kind, idempotency_key: id };
   const response = await send('cmd_' + kind, payload, { section: 'Projects' });
   expect(response.status).toBe(200);
@@ -401,6 +401,59 @@ it.each([
       },
     },
     before = structuredClone(payload);
+  expect(
+    (await send('cmd_op_' + action, payload, { section: 'Projects' })).status,
+  ).toBe(403);
+  expect(
+    await deliverMobileCommand('cmd_op_' + action, id, {
+      payload: JSON.stringify(payload),
+    }),
+  ).toBe(false);
+  expect(state.site).not.toHaveBeenCalled();
+  expect(state.operation).not.toHaveBeenCalled();
+  expect(payload).toEqual(before);
+});
+
+it('retains genuine legacy inline snag input without treating its phone UUID or old saved flag as a receipt', async () => {
+  const payload = {
+    kind: 'snag',
+    project_id: id,
+    title: '  Original snag  ',
+    description: ' exact text ',
+    priority: 'low',
+  };
+  const before = structuredClone(payload);
+  expect(
+    (await send('cmd_snag', payload, { section: 'Projects' })).status,
+  ).toBe(403);
+  expect(
+    await deliverMobileCommand('cmd_snag', id, {
+      payload: JSON.stringify(payload),
+    }),
+  ).toBe(false);
+  expect(payload).toEqual(before);
+  expect(state.site).not.toHaveBeenCalled();
+  expect(state.operation).not.toHaveBeenCalled();
+});
+it.each([
+  'snag_create',
+  'snag_assign',
+  'snag_in_progress',
+  'snag_ready_for_review',
+  'snag_verified',
+  'snag_closed',
+  'snag_reopened',
+])('keeps %s out of the generic command worker', async (action) => {
+  const payload = {
+    action,
+    input: {
+      id,
+      version: 7,
+      resolution: '  Exact original resolution  ',
+      verification: '  Exact original verification  ',
+    },
+  };
+  const before = structuredClone(payload);
   expect(
     (await send('cmd_op_' + action, payload, { section: 'Projects' })).status,
   ).toBe(403);

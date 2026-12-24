@@ -1,3 +1,5 @@
+import type { OperationSnagContext } from './operation-snag-types';
+import { OperationSnagRecordWorkspace } from './operation-snag-workspace';
 import type { OperationInspectionWorkspaceProps } from './operation-inspection-model';
 import { OperationInspectionRecordWorkspace } from './operation-inspection-workspace';
 import { registerFields, relatedRecord } from './register-fields';
@@ -184,6 +186,7 @@ export function RecordView({
   planWorkspace,
   structureWorkspace,
   inspectionWorkspace,
+  snagWorkspace,
 }: {
   entity: string;
   row: Row;
@@ -194,6 +197,7 @@ export function RecordView({
   planWorkspace?: OperationPlanWorkspaceProps | null | undefined;
   structureWorkspace?: OperationStructureWorkspaceProps | null | undefined;
   inspectionWorkspace?: OperationInspectionWorkspaceProps | null | undefined;
+  snagWorkspace?: OperationSnagContext | null | undefined;
 }) {
   const fields = [
     ...registerFields(entity),
@@ -262,6 +266,12 @@ export function RecordView({
         }
       />
       {actions}
+      {entity === 'project_snags' && (
+        <OperationSnagRecordWorkspace
+          context={snagWorkspace}
+          recordId={text(row.id)}
+        />
+      )}
       {entity === 'project_inspections' && (
         <OperationInspectionRecordWorkspace
           inspectionWorkspace={inspectionWorkspace}
