@@ -182,8 +182,9 @@ export function CuringPlanForm({
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
+  // Match private.project_curing_plans CHECK (ends_on <= starts_on + 120).
   const recurringUntil = new Date(today + 'T00:00:00.000Z');
-  recurringUntil.setUTCFullYear(recurringUntil.getUTCFullYear() + 10);
+  recurringUntil.setUTCDate(recurringUntil.getUTCDate() + 120);
   const recurringEnd = recurringUntil.toISOString().slice(0, 10);
   return (
     <form

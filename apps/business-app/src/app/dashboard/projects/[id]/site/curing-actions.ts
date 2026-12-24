@@ -3,10 +3,12 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { activeOrganization, serverServices } from '@business-os/auth/server';
+import type { Json } from '@business-os/database';
 import { uploadProjectSiteMedia } from './actions';
 
-type Result = { saved: boolean; message: string };
+type Result = { saved: boolean; message: string; id?: string; late?: boolean };
 const uuid = z.uuid();
+const curingInput = z.record(z.string(), z.unknown());
 
 async function context(projectId: string) {
   const services = await serverServices();
@@ -33,6 +35,7 @@ const message = (error: unknown, fallback: string) =>
 export async function recordCuringRound(
   projectId: string,
   form: FormData,
+  submissionId?: string,
 ): Promise<Result> {
   try {
     const planId = uuid.parse(form.get('plan_id'));
@@ -52,18 +55,35 @@ export async function recordCuringRound(
       !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)
     )
       throw new Error('Upload a JPEG, PNG or WebP photo');
+    const submission =
+      submissionId === undefined ? undefined : uuid.parse(submissionId);
     const { client, org } = await context(projectId);
-    const recorded = await client.rpc(
-      'project_curing_command' as never,
-      {
-        p_org: org,
-        p_project: projectId,
-        p_action: 'round_record',
-        p_input: { plan_id: planId, round_at: roundAt, remarks },
-      } as never,
-    );
+    const payload = { plan_id: planId, round_at: roundAt, remarks };
+    const recorded = submission
+      ? await client.rpc('project_curing_commit', {
+          p_org: org,
+          p_project: projectId,
+          p_action: 'round_record',
+          p_input: payload,
+          p_submission: submission,
+        })
+      : await client.rpc(
+          'project_curing_command' as never,
+          {
+            p_org: org,
+            p_project: projectId,
+            p_action: 'round_record',
+            p_input: payload,
+          } as never,
+        );
     if (recorded.error) throw new Error(recorded.error.message);
-    const gateId = String((recorded.data as { id?: unknown } | null)?.id ?? '');
+    const recordedBody = recorded.data as {
+      id?: unknown;
+      late?: unknown;
+    } | null;
+    const gateId = String(recordedBody?.id ?? '');
+    const late =
+      typeof recordedBody?.late === 'boolean' ? recordedBody.late : undefined;
     if (file instanceof File && file.size > 0 && gateId) {
       const media = new FormData();
       media.set('file', file);
@@ -74,6 +94,8 @@ export async function recordCuringRound(
         refresh(projectId);
         return {
           saved: true,
+          id: gateId,
+          ...(late !== undefined ? { late } : {}),
           message: 'Round recorded, but the photo failed: ' + uploaded.message,
         };
       }
@@ -90,6 +112,8 @@ export async function recordCuringRound(
         refresh(projectId);
         return {
           saved: true,
+          id: gateId,
+          ...(late !== undefined ? { late } : {}),
           message:
             'Round recorded, but the photo could not be attached: ' +
             attached.error.message,
@@ -97,7 +121,12 @@ export async function recordCuringRound(
       }
     }
     refresh(projectId);
-    return { saved: true, message: 'Curing round recorded.' };
+    return {
+      saved: true,
+      ...(gateId ? { id: gateId } : {}),
+      ...(late !== undefined ? { late } : {}),
+      message: 'Curing round recorded.',
+    };
   } catch (error) {
     return { saved: false, message: message(error, 'Unable to record curing') };
   }
@@ -108,6 +137,7 @@ export async function recordCuringRound(
 export async function createCuringPlan(
   projectId: string,
   form: FormData,
+  submissionId?: string,
 ): Promise<Result> {
   try {
     const times = String(form.get('round_times') ?? '')
@@ -145,26 +175,78 @@ export async function createCuringPlan(
         grace_minutes: form.get('grace_minutes'),
         round_times: times,
       });
+    const submission =
+      submissionId === undefined ? undefined : uuid.parse(submissionId);
+    const payload = { ...input, grace_minutes: String(input.grace_minutes) };
     const { client, org } = await context(projectId);
-    const { error } = await client.rpc(
-      'project_curing_command' as never,
-      {
-        p_org: org,
-        p_project: projectId,
-        p_action: 'plan_create',
-        p_input: { ...input, grace_minutes: String(input.grace_minutes) },
-      } as never,
-    );
-    if (error) throw new Error(error.message);
+    const result = submission
+      ? await client.rpc('project_curing_commit', {
+          p_org: org,
+          p_project: projectId,
+          p_action: 'plan_create',
+          p_input: payload,
+          p_submission: submission,
+        })
+      : await client.rpc(
+          'project_curing_command' as never,
+          {
+            p_org: org,
+            p_project: projectId,
+            p_action: 'plan_create',
+            p_input: payload,
+          } as never,
+        );
+    if (result.error) throw new Error(result.error.message);
+    const id = String((result.data as { id?: unknown } | null)?.id ?? '');
     refresh(projectId);
     return {
       saved: true,
+      ...(id ? { id } : {}),
       message: 'Curing schedule approved. Rounds now appear for the site team.',
     };
   } catch (error) {
     return {
       saved: false,
       message: message(error, 'Unable to save curing schedule'),
+    };
+  }
+}
+
+/** Read-only exact receipt lookup for an earlier curing submission. */
+export async function lookupProjectCuringReceipt(
+  projectId: string,
+  action: 'plan_create' | 'plan_cancel' | 'round_record' | 'round_photo',
+  input: unknown,
+  submissionId: string,
+): Promise<Result> {
+  try {
+    const parsedAction = z
+      .enum(['plan_create', 'plan_cancel', 'round_record', 'round_photo'])
+      .parse(action);
+    const parsedInput = curingInput.parse(input);
+    const submission = uuid.parse(submissionId);
+    const { client, org } = await context(projectId);
+    const { data, error } = await client.rpc('project_curing_receipt_read', {
+      p_org: org,
+      p_project: projectId,
+      p_action: parsedAction,
+      p_input: parsedInput as Json,
+      p_submission: submission,
+    });
+    if (error) throw new Error(error.message);
+    const body = data as { id?: unknown; late?: unknown } | null;
+    if (!body || typeof body.id !== 'string')
+      return { saved: false, message: 'No confirmed curing receipt found.' };
+    return {
+      saved: true,
+      id: body.id,
+      ...(typeof body.late === 'boolean' ? { late: body.late } : {}),
+      message: 'Curing receipt confirmed.',
+    };
+  } catch (error) {
+    return {
+      saved: false,
+      message: message(error, 'Unable to verify curing receipt'),
     };
   }
 }

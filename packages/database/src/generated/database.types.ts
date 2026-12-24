@@ -13995,12 +13995,32 @@ export interface Database {
         };
         Returns: Json;
       };
+      project_curing_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
       project_curing_read: {
         Args: {
           p_org: string;
           p_project: string;
           p_from?: string;
           p_to?: string;
+        };
+        Returns: Json;
+      };
+      project_curing_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_action: string;
+          p_input: Json;
+          p_submission: string;
         };
         Returns: Json;
       };
@@ -14509,6 +14529,28 @@ export interface Database {
           p_index: number;
           p_action: string;
           p_input?: Json;
+        };
+        Returns: Json;
+      };
+      project_work_item_material_commit: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_stage: string;
+          p_index: number;
+          p_items: Json;
+          p_submission: string;
+        };
+        Returns: Json;
+      };
+      project_work_item_material_receipt_read: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_stage: string;
+          p_index: number;
+          p_items: Json;
+          p_submission: string;
         };
         Returns: Json;
       };

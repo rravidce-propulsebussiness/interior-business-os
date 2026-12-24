@@ -283,9 +283,12 @@ export async function updateWorkItem(
 export async function requestWorkItemMaterials(
   input: { projectId: string; stageId: string; index: number },
   form: FormData,
-): Promise<Result> {
+  submissionId?: string,
+): Promise<Result & { materialIds?: string[] }> {
   try {
     const parsed = target.parse(input);
+    const submission =
+      submissionId === undefined ? undefined : uuid.parse(submissionId);
     const raw = JSON.parse(String(form.get('items') ?? '[]')) as unknown;
     const items = z
       .array(material)
@@ -298,20 +301,34 @@ export async function requestWorkItemMaterials(
         ),
       );
     const { client, org } = await context(parsed.projectId);
-    const { error } = await client.rpc(
-      'project_work_item_material_request' as never,
-      {
-        p_org: org,
-        p_project: parsed.projectId,
-        p_stage: parsed.stageId,
-        p_index: parsed.index,
-        p_items: items,
-      } as never,
-    );
-    if (error) throw new Error(error.message);
+    const result = submission
+      ? await client.rpc('project_work_item_material_commit', {
+          p_org: org,
+          p_project: parsed.projectId,
+          p_stage: parsed.stageId,
+          p_index: parsed.index,
+          p_items: items,
+          p_submission: submission,
+        })
+      : await client.rpc(
+          'project_work_item_material_request' as never,
+          {
+            p_org: org,
+            p_project: parsed.projectId,
+            p_stage: parsed.stageId,
+            p_index: parsed.index,
+            p_items: items,
+          } as never,
+        );
+    if (result.error) throw new Error(result.error.message);
+    const body = result.data as { material_ids?: unknown } | null;
+    const materialIds = Array.isArray(body?.material_ids)
+      ? body.material_ids.filter((id): id is string => typeof id === 'string')
+      : undefined;
     refresh(parsed.projectId);
     return {
       saved: true,
+      ...(materialIds ? { materialIds } : {}),
       message:
         items.length +
         ' material request' +
@@ -327,6 +344,65 @@ export async function requestWorkItemMaterials(
           : error instanceof Error
             ? error.message
             : 'Unable to request materials',
+    };
+  }
+}
+
+/** Read-only exact receipt lookup for an earlier work-item material submission. */
+export async function lookupProjectWorkItemMaterialReceipt(
+  input: { projectId: string; stageId: string; index: number },
+  form: FormData,
+  submissionId: string,
+): Promise<Result & { materialIds?: string[] }> {
+  try {
+    const parsed = target.parse(input);
+    const submission = uuid.parse(submissionId);
+    const raw = JSON.parse(String(form.get('items') ?? '[]')) as unknown;
+    const items = z
+      .array(material)
+      .min(1)
+      .max(12)
+      .parse(raw)
+      .map((row) =>
+        Object.fromEntries(
+          Object.entries(row).filter(([, v]) => v !== '' && v !== undefined),
+        ),
+      );
+    const { client, org } = await context(parsed.projectId);
+    const { data, error } = await client.rpc(
+      'project_work_item_material_receipt_read',
+      {
+        p_org: org,
+        p_project: parsed.projectId,
+        p_stage: parsed.stageId,
+        p_index: parsed.index,
+        p_items: items,
+        p_submission: submission,
+      },
+    );
+    if (error) throw new Error(error.message);
+    const body = data as { count?: unknown; material_ids?: unknown } | null;
+    if (!body || !Array.isArray(body.material_ids))
+      return {
+        saved: false,
+        message: 'No confirmed material request receipt found.',
+      };
+    return {
+      saved: true,
+      materialIds: body.material_ids.filter(
+        (id): id is string => typeof id === 'string',
+      ),
+      message: 'Material request receipt confirmed.',
+    };
+  } catch (error) {
+    return {
+      saved: false,
+      message:
+        error instanceof z.ZodError
+          ? (error.issues[0]?.message ?? 'Check the materials')
+          : error instanceof Error
+            ? error.message
+            : 'Unable to verify material request receipt',
     };
   }
 }
