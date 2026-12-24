@@ -1429,13 +1429,30 @@ class MainActivity : ComponentActivity() {
         progress.visibility=View.GONE
         showPageRecovery(request.url)
         if(!retryGet || !dashboard(request.url) || savedRecoveryUrl==address)return
+        val wasOffline = !SavedWebsite.internet(this)
         LocalWork.io.execute {
             val available=SavedWebsite.hasPage(applicationContext,request.url)
+            val owner=ChatFiles.scope(applicationContext)
+            val session=LocalWork.session(applicationContext)
+            val cached=if(wasOffline && !available && owner.isNotEmpty() && session.isNotEmpty())
+                runCatching { LocalWork.read(applicationContext,"snapshot") }.getOrNull() else null
+            val authorized=OfflineRecoveryPolicy.savedWorkspace(
+                cached?.optString("scope"), cached?.optString("session"),
+                cached?.has("menu")==true, owner, session)
             runOnUiThread {
-                if(available && !isDestroyed && !isFinishing && failedUrl==address &&
-                    web.url==address && errorPanel.visibility==View.VISIBLE){
+                if(isDestroyed || isFinishing || failedUrl!=address ||
+                    web.url!=address || errorPanel.visibility!=View.VISIBLE)return@runOnUiThread
+                if(available){
                     savedRecoveryUrl=address
                     web.loadUrl(address)
+                }else if(OfflineRecoveryPolicy.openNative(
+                        online=SavedWebsite.internet(this), dashboard=dashboard(request.url),
+                        savedHtml=false, sameSessionWorkspace=authorized, foreground=foreground) &&
+                    owner==ChatFiles.scope(applicationContext) && session==LocalWork.session(applicationContext)){
+                    startActivity(Intent(this,WorkspaceActivity::class.java)
+                        .putExtra("path",request.url.path))
+                    // Keep the original WebView page for the Back button.
+                    errorPanel.visibility=View.GONE
                 }
             }
         }
