@@ -1,10 +1,17 @@
 package com.propulse.businessos.hybrid
 
+import android.app.Application
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34],application=Application::class)
 class OperationStructureInterlocksTest {
     private val f=StructureFixture
     private fun observations(data:JSONObject,queue:JSONObject)=mapOf("editor:${f.owner}:menu-history" to f.observe(f.history(f.menu,f.activeMenu)),

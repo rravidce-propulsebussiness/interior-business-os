@@ -1,10 +1,17 @@
 package com.propulse.businessos.hybrid
 
+import android.app.Application
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34],application=Application::class)
 class OperationStructureEffectsTest {
     private val f=StructureFixture
     private fun record(operation:String=OperationStructureSources.TASK)=f.selected(f.identity(operation,OperationStructureSources.RECORD))

@@ -1,11 +1,18 @@
 package com.propulse.businessos.hybrid
 
+import android.app.Application
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
 import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[34],application=Application::class)
 class OperationStructureAuthorityTest {
     private val f=StructureFixture
     private fun grant(header:JSONObject,selected:OperationStructureSources.Selection=f.selected())=OperationStructureSources.grant(header,f.owner,f.project,selected.id,f.now)

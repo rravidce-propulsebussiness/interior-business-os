@@ -142,8 +142,13 @@ class OperationWorkspacesTest {
     @Test fun taskOnlyMenuAndTypedMembershipWorkWithoutBroadExecutionOrProjectNavigation() {
         val route="/dashboard/operations/project_tasks"
         val menu=JSONArray().put(JSONObject().put("href",route).put("children",JSONArray().put(JSONObject().put("href",route))))
-        assertEquals(setOf(OperationWorkspaces.TASKS),ModuleRuntime.available(menu))
-        assertEquals(setOf(OperationWorkspaces.ENTITY),ModuleRuntime.available(JSONArray().put(JSONObject().put("href","/dashboard/operations/project_milestones"))))
+        val taskModules=ModuleRuntime.available(menu)
+        assertEquals(setOf(OperationWorkspaces.TASKS,OperationStructureWorkspaces.directory(OperationWorkspaces.TASKS)),taskModules)
+        val milestoneModules=ModuleRuntime.available(JSONArray().put(JSONObject().put("href","/dashboard/operations/project_milestones")))
+        assertEquals(setOf(OperationWorkspaces.ENTITY,OperationStructureWorkspaces.directory(OperationWorkspaces.ENTITY)),milestoneModules)
+        for(modules in listOf(taskModules,milestoneModules)) {
+            assertFalse("execution_plans" in modules);assertFalse("projects" in modules);assertFalse("operations" in modules)
+        }
         assertEquals("base:operation-sync",ModuleRuntime.operationCursor("base",OperationWorkspaces.ACTION))
         assertEquals("base:operation-sync:site_note",ModuleRuntime.operationCursor("base",OperationWorkspaces.NOTE))
         val props=JSONObject().put("entity",OperationWorkspaces.TASKS).put("directoryComplete",true)
