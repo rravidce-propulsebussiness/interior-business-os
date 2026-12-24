@@ -13340,6 +13340,16 @@ export interface Database {
         };
         Returns: Json;
       };
+      mobile_domain_feed_since: {
+        Args: {
+          p_org: string;
+          p_domain: string;
+          p_after_revision?: number;
+          p_generation?: string;
+          p_limit?: number;
+        };
+        Returns: Json;
+      };
       mobile_project_workspace_feed_context: {
         Args: { p_org: string; p_project: string };
         Returns: Json;
