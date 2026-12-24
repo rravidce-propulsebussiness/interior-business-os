@@ -193,8 +193,19 @@ the native fallback preserved the original in a 904,596-byte bounded view and a
 The browser scenarios exercise the actual generated bundle with a synthetic native
 transport; they do not substitute for Android persistence or a customer upgrade.
 
-The five new Android SQLite cases require execution by the exact-source Android
-test job; local compilation alone does not prove persistence or a device upgrade.
+Hosted Android validation of `c3e203c4` compiled the full application and ran
+1,193 native tests. The sole failure was the cancellation atomicity test's initial
+module fixture: it supplied a placeholder object where the indexed inspection
+store correctly requires a complete typed module. The repair uses the real
+complete module, verifies its expected storage keys, and uses an explicitly
+unavailable typed module for the later authority-change check. The interrupted
+SQLite write and compare-and-swap assertions remain in place. The modified test
+compiled locally, and production split/read/cancellation checks accepted both
+module states; the full SQLite execution must pass on the repaired hosted head.
+The Business app, hybrid emulator, calling, broadcast and BOQ workflows passed
+on the inspection checkpoint. Foundation validation was still running when this
+repair was prepared. No production signing or release readiness is inferred from
+these checks.
 The existing known-lineage/64-generation recovery limit remains. Stock and other
 remaining operation actions, template/organization/team administration, project
 agreement/payment workflows, curing/generic preparation, normalized domain storage

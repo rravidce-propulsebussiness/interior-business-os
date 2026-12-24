@@ -7,6 +7,7 @@ import android.util.AtomicFile
 import android.webkit.CookieManager
 import java.io.File
 import java.util.UUID
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -51,10 +52,19 @@ class OperationInspectionStorageTest {
         val app=RuntimeEnvironment.getApplication();val suffix=UUID.randomUUID().toString();fun legacy(k:String)=AtomicFile(File(app.noBackupFilesDir,"inspection-atomic-$suffix-${LocalWork.digest(k)}"))
         WorkspaceDb(app,File(app.noBackupFilesDir,"inspection-atomic-$suffix.sqlite")).use {db->
             fun snapshot(k:String)=db.editorSnapshot(k,legacy(k)){_,bytes->bytes}
-            val pending=f.pending();val source=f.storage();val queue=EditorRecovery.store(f.owner,f.menu);val all=linkedMapOf(source to pending.data,queue to pending.queue);for(k in f.stamps(pending.data).keys)if(k !in all)all[k]=JSONObject().put("currentRead",true);for((k,v) in all)db.saveJson(k,legacy(k),v){_,bytes->bytes}
+            val pending=f.pending();val source=f.storage();val queue=EditorRecovery.store(f.owner,f.menu)
+            val all=linkedMapOf(source to pending.data,queue to pending.queue,f.moduleKey() to f.module())
+            assertEquals(f.stamps(pending.data).keys,all.keys)
+            for((k,v) in all)db.saveJson(k,legacy(k),v){_,bytes->bytes}
             val stamps=f.stamps(pending.data,true).keys.associateWith {snapshot(it).stamp};val shown=OperationInspectionCancellation.inspect(pending.data,pending.row,stamps);val cancelled=OperationInspectionCancellation.cancel(pending.data,pending.queue,f.submission,shown.getString("token"),f.request,stamps);val archive=stamps.keys.single {it.contains(":archive:")};val writes=linkedMapOf(archive to cancelled.archive,source to cancelled.data,queue to cancelled.queue)
             assertThrows(android.database.sqlite.SQLiteFullException::class.java) {db.editorTransaction(stamps,writes,::legacy,{true}){k,bytes->if(k==queue)throw android.database.sqlite.SQLiteFullException("interrupted cancellation");bytes}};assertEquals("",snapshot(archive).stamp);f.same(pending.data,snapshot(source).value);f.same(pending.queue,snapshot(queue).value)
-            val authority=stamps.keys.single {it.contains(":module:")};db.saveJson(authority,legacy(authority),JSONObject().put("revoked",true)){_,bytes->bytes};assertFalse(db.editorTransaction(stamps,writes,::legacy,{true}){_,bytes->bytes});f.same(pending.data,snapshot(source).value)
+            val authority=stamps.keys.single {it.contains(":module:")}
+            val revoked=f.context().put("creation",JSONObject.NULL).put("records",JSONArray())
+                .put("choices",JSONObject().also {choices->for(category in OperationInspectionSources.categories)choices.put(category,JSONObject.NULL)})
+                .put("reason","Current inspection read permission was revoked.")
+            revoked.getJSONObject("access").put("complete",false).put("view",false).put("submit",false)
+            db.saveJson(authority,legacy(authority),f.module(revoked)){_,bytes->bytes}
+            assertFalse(db.editorTransaction(stamps,writes,::legacy,{true}){_,bytes->bytes});f.same(pending.data,snapshot(source).value)
         }
     }
     @Test fun everyInspectionBridgeActionRejectsAMissingOrChangedGenerationFirst() {
