@@ -650,7 +650,11 @@ class MainActivity : ComponentActivity() {
     private fun startProviderSignIn(uri: Uri, forceBrowser: Boolean = false) {
         if (providerStarting || nativeGoogleJob?.isActive == true) return
         val provider = if (uri.path == "/auth/google") "google" else "propulse"
-        if (NativeGoogleSignInPolicy.shouldTryNative(provider, forceBrowser)) {
+        // This isolated debug package has no registered native Android OAuth
+        // client. Reuse the existing Google/Supabase browser OAuth identity,
+        // while preserving native-first sign-in for production packages.
+        val qaBrowserGoogle = ProviderSignInPolicy.usesBrowserGoogleForIsolatedQa(packageName, provider)
+        if (NativeGoogleSignInPolicy.shouldTryNative(provider, forceBrowser || qaBrowserGoogle)) {
             val audience = if (uri.getQueryParameter("audience") == "client") "client" else "business"
             startNativeGoogleSignIn(audience)
         } else startBrowserProviderSignIn(uri, forceBrowser)
