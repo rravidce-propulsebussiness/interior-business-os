@@ -49,6 +49,13 @@ describe('browser-resident Android callback recovery', () => {
     expect(html).not.toContain('intent://');
   });
 
+  it('cannot redirect a callback hosted on an untrusted domain into the app', async () => {
+    const html = await GET(
+      new Request('https://attacker.example/auth/android/callback?code=abc'),
+    ).text();
+    expect(html).not.toContain('intent://');
+  });
+
   it('rejects non-https requests for an app intent', async () => {
     const html = await GET(
       new Request('http://sghomesinterior.in/auth/android/callback?code=abc'),
