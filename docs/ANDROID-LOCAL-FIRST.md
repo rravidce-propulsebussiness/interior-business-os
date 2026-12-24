@@ -1028,6 +1028,20 @@ supplier requests and QC-form adapters are described in their sections above.
 
 ## Running the validation build
 
+### Local-first APK for handset testing
+
+The Android APKs workflow now explicitly enables the bundled workspace for
+configured debug builds and retains the isolated local-first validation mode
+when Firebase is unavailable. The `business-os-native-local-first-test`
+artifact contains the APK and source/package/runtime/version/signing-certificate
+and SHA-256 evidence. The workflow verifies the packaged marker, application
+identity and bundled assets before uploading it. Its test-only version code
+increases with the workflow run number; neither production package nor release
+feed changes. A debug certificate can differ between runners. Do not uninstall
+or clear an existing test installation to resolve a signing mismatch; an
+in-place or in-app test upgrade requires the same authorized test signing key.
+Production upgrade evidence and all existing release gates remain mandatory.
+
 Use the repository's Node and pnpm versions and install dependencies from the lockfile. Gradle runs the frontend bundler before packaging Android assets. From the repository root run the following checks.
 
 ```sh

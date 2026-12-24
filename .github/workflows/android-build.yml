@@ -148,7 +148,15 @@ jobs:
           PY
       - name: Build and lint both debug applications
         run: |
-          gradle --no-daemon -PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsCompileOnly=${{ steps.firebase.outputs.compile_only }} :twa:assembleDebug :hybrid:assembleDebug :hybrid:testDebugUnitTest :twa:lintDebug :hybrid:lintDebug
+          set -euo pipefail
+          # Keep test packages isolated from both production release channels.
+          # A configured debug build otherwise defaults to hosted navigation.
+          flags=(-PbusinessOsOrigin="$BUSINESS_OS_ANDROID_ORIGIN" -PbusinessOsCompileOnly=${{ steps.firebase.outputs.compile_only }})
+          test_code=$((100000 + GITHUB_RUN_NUMBER))
+          if [[ "${{ steps.firebase.outputs.compile_only }}" == false ]]; then
+            flags+=(-PbusinessOsLocalFirst=true)
+          fi
+          gradle --no-daemon "${flags[@]}" -PbusinessOsVersionCode="$test_code" :twa:assembleDebug :hybrid:assembleDebug :hybrid:testDebugUnitTest :twa:lintDebug :hybrid:lintDebug
       - name: Show native JVM failure causes
         if: failure()
         run: |
@@ -198,10 +206,39 @@ jobs:
           name: business-os-lite-debug
           path: apps/android-app/twa/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      - name: Verify local-first test package and runtime stamp
+        run: |
+          set -euo pipefail
+          test_code=$((100000 + GITHUB_RUN_NUMBER))
+          apk=hybrid/build/outputs/apk/debug/hybrid-debug.apk
+          package=com.propulse.businessos.stable.test
+          marker="com.propulse.businessos.stable|$test_code|workspace"
+          if [[ "${{ steps.firebase.outputs.compile_only }}" == true ]]; then
+            package=com.propulse.businessos.validation
+            marker="validation|$test_code|validation"
+          fi
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/test-badging"
+          grep -F "package: name='$package' versionCode='$test_code'" "$RUNNER_TEMP/test-badging"
+          grep -F 'application-debuggable' "$RUNNER_TEMP/test-badging"
+          test "$(unzip -p "$apk" assets/business-os-build.txt)" = "$marker"
+          for asset in workspace.js workspace.css; do
+            unzip -p "$apk" "assets/studio/$asset" > "$RUNNER_TEMP/test-$asset"
+            test -s "$RUNNER_TEMP/test-$asset"
+          done
+          # The artifact is not a production update. Record its exact source
+          # and signer so a tester can distinguish it from a hosted build.
+          (
+            cd hybrid/build/outputs/apk/debug
+            printf 'Source: %s\nPackage: %s\nVersion code: %s\nRuntime: %s\n' "$GITHUB_SHA" "$package" "$test_code" "$marker" > Business-OS-Test.txt
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs hybrid-debug.apk >> Business-OS-Test.txt
+            sha256sum hybrid-debug.apk >> Business-OS-Test.txt
+          )
       - uses: actions/upload-artifact@v4
         with:
-          name: business-os-native-${{ steps.firebase.outputs.artifact_suffix }}
-          path: apps/android-app/hybrid/build/outputs/apk/debug/*.apk
+          name: business-os-native-local-first-test
+          path: |
+            apps/android-app/hybrid/build/outputs/apk/debug/hybrid-debug.apk
+            apps/android-app/hybrid/build/outputs/apk/debug/Business-OS-Test.txt
           if-no-files-found: error
       - name: Check unsigned release APKs and bundles before signing
         if: github.event_name == 'pull_request'
