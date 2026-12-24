@@ -15,6 +15,8 @@ import {
 import { Panel, PremiumIcon } from '../../../premium-page';
 import { loadOperationRequestContext } from '../../operation-request-data';
 import { loadOperationHandoverContext } from '../../operation-handover-data';
+import { loadOperationStructureContext } from '../../operation-structure-data';
+import { operationStructureActionSchema } from '../../operation-structure-model';
 import { loadOperationPlanContext } from '../../operation-plan-data';
 export default async function OperationDetail({
   params,
@@ -28,6 +30,21 @@ export default async function OperationDetail({
     result = await s.operations.search(parsed.data, { id }),
     row = result.rows[0];
   if (!row) notFound();
+  const structureWorkspace =
+    (entity === 'work_packages' ||
+      entity === 'project_milestones' ||
+      entity === 'project_tasks') &&
+    text(row.project_id)
+      ? {
+          organizationId: s.context.organizationId,
+          projectId: text(row.project_id),
+          ...(await loadOperationStructureContext(
+            s.context.organizationId,
+            text(row.project_id),
+            entity,
+          )),
+        }
+      : undefined;
   const planWorkspace =
     (entity === 'execution_plans' || entity === 'execution_plan_revisions') &&
     text(row.project_id)
@@ -65,6 +82,7 @@ export default async function OperationDetail({
   const actionLinks = Object.entries(operationDefinitions).filter(
     ([action, d]) =>
       operationSourceEntity(action) === entity &&
+      !operationStructureActionSchema.safeParse(action).success &&
       entity !== 'material_issue_requests' &&
       entity !== 'handover_records' &&
       entity !== 'execution_plans' &&
@@ -91,6 +109,7 @@ export default async function OperationDetail({
       requestWorkspace={requestWorkspace}
       handoverWorkspace={handoverWorkspace}
       planWorkspace={planWorkspace}
+      structureWorkspace={structureWorkspace}
       actions={
         (documentKind ||
           actionLinks.length > 0 ||

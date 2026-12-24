@@ -20,6 +20,12 @@ import { OperationRequestProjectChooser } from '../../operation-request-project-
 import { operationHandoverActionSchema } from '../../operation-handover-model';
 import { loadOperationHandoverContext } from '../../operation-handover-data';
 import { OperationHandoverProjectChooser } from '../../operation-handover-project-chooser';
+import {
+  operationStructureActionSchema,
+  operationStructureEntity,
+} from '../../operation-structure-model';
+import { loadOperationStructureContext } from '../../operation-structure-data';
+import { OperationStructureProjectChooser } from '../../operation-structure-project-chooser';
 import { operationPlanActionSchema } from '../../operation-plan-model';
 import { loadOperationPlanContext } from '../../operation-plan-data';
 import { OperationPlanProjectChooser } from '../../operation-plan-project-chooser';
@@ -33,6 +39,7 @@ export default async function CommandPage({
     project?: string;
     plan?: string;
     contract?: string;
+    draft?: string;
     predecessor?: string;
     query?: string;
     page?: string;
@@ -42,6 +49,107 @@ export default async function CommandPage({
     q = await searchParams,
     definition = operationDefinitions[action];
   if (!definition) notFound();
+  const structureAction = operationStructureActionSchema.safeParse(action);
+  if (structureAction.success) {
+    const organization = await activeOrganization();
+    if (
+      !organization ||
+      Object.entries(q).some(
+        ([key, value]) =>
+          !['id', 'project', 'plan', 'draft', 'query', 'page'].includes(key) ||
+          typeof value !== 'string',
+      )
+    )
+      notFound();
+    const { client } = await pageServices(),
+      operations = createOperationsRepository(
+        client,
+        organization.organizationId,
+      ),
+      entity = operationStructureEntity(structureAction.data),
+      canCreate = structureAction.data.startsWith('save_');
+    if (
+      canCreate &&
+      q.project === undefined &&
+      q.plan === undefined &&
+      q.id === undefined &&
+      q.draft === undefined
+    ) {
+      if (
+        (q.query?.length ?? 0) > 100 ||
+        (q.page !== undefined && !/^[1-9][0-9]{0,3}$/.test(q.page))
+      )
+        notFound();
+      const page = Number(q.page ?? '1'),
+        query = q.query ?? '',
+        options = await operations.options('projects', undefined, query, page);
+      return (
+        <OperationStructureProjectChooser
+          action={structureAction.data}
+          entity={entity}
+          projects={options.rows}
+          query={query}
+          page={page}
+          hasMore={options.has_more}
+        />
+      );
+    }
+    const structureId = z.uuid().refine((id) => id === id.toLowerCase());
+    if (
+      q.query !== undefined ||
+      q.page !== undefined ||
+      (q.id && q.draft) ||
+      (!canCreate && !q.id) ||
+      (q.id !== undefined && !structureId.safeParse(q.id).success) ||
+      (q.draft !== undefined && !structureId.safeParse(q.draft).success) ||
+      (q.plan !== undefined && !structureId.safeParse(q.plan).success) ||
+      (q.project !== undefined && !structureId.safeParse(q.project).success) ||
+      (q.draft && (!q.project || !q.plan))
+    )
+      notFound();
+    let projectId = q.project,
+      planId = q.plan;
+    if (q.id) {
+      const row = (await operations.search(entity, { id: q.id })).rows[0];
+      if (
+        !row ||
+        text(row.id) !== q.id ||
+        (projectId && projectId !== text(row.project_id)) ||
+        (planId && planId !== text(row.plan_id))
+      )
+        notFound();
+      projectId = text(row.project_id);
+      planId = text(row.plan_id);
+    }
+    if (
+      !structureId.safeParse(projectId).success ||
+      (planId !== undefined && !structureId.safeParse(planId).success)
+    )
+      notFound();
+    const context = await loadOperationStructureContext(
+      organization.organizationId,
+      projectId!,
+      entity,
+    );
+    if (!context.access.view) notFound();
+    return (
+      <OperationCommandView
+        action={structureAction.data}
+        project={projectId}
+        initial={{
+          project_id: projectId,
+          ...(planId ? { plan_id: planId } : {}),
+          ...(q.id ? { id: q.id } : {}),
+          ...(q.draft ? { draft_id: q.draft } : {}),
+        }}
+        structureWorkspace={{
+          organizationId: organization.organizationId,
+          projectId: projectId!,
+          ...context,
+        }}
+      />
+    );
+  }
   const planAction = operationPlanActionSchema.safeParse(action);
   if (planAction.success) {
     const organization = await activeOrganization();
@@ -63,7 +171,7 @@ export default async function CommandPage({
     if (create && !q.project && !q.contract) {
       if (
         q.id ||
-        (q.query?.length ?? 0) > 200 ||
+        (q.query?.length ?? 0) > 100 ||
         (q.page && !/^[1-9][0-9]{0,3}$/.test(q.page))
       )
         notFound();
@@ -142,7 +250,7 @@ export default async function CommandPage({
     if (create && !q.project && !q.plan) {
       if (
         q.id ||
-        (q.query?.length ?? 0) > 200 ||
+        (q.query?.length ?? 0) > 100 ||
         (q.page && !/^[1-9][0-9]{0,3}$/.test(q.page))
       )
         notFound();
@@ -225,7 +333,7 @@ export default async function CommandPage({
     if (requestAction.data === 'request_create' && !q.project) {
       if (
         q.id ||
-        (q.query?.length ?? 0) > 200 ||
+        (q.query?.length ?? 0) > 100 ||
         (q.page && !/^[1-9][0-9]{0,3}$/.test(q.page))
       )
         notFound();

@@ -31,8 +31,8 @@ class RetainedModuleIntegrationTest {
         assertFalse(CompanySettingsSources.readable(header,f.owner,f.org,"company",f.now))
     }
 
-    @Test fun operationCreationAuthoritySurvivesSettingsRefreshAndRecordIndexing() {
-        val action="save_project_tasks"
+    @Test fun remainingInspectionCreationAuthoritySurvivesSettingsRefreshAndRecordIndexing() {
+        val action="inspection_create"
         val grants=JSONObject().put(f.org,JSONArray().put(action))
         val module=JSONObject().put("options",JSONObject().put("module","operations")
             .put("props",JSONObject().put("creationAccess",grants)))

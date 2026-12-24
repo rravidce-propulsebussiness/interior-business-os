@@ -8,6 +8,7 @@ import { OperationsHeader } from './view-header';
 import type { OperationCommandAccess } from './operation-draft-codecs';
 import type { OperationRequestWorkspaceProps } from './operation-request-model';
 import type { OperationHandoverWorkspaceProps } from './operation-handover-model';
+import type { OperationStructureWorkspaceProps } from './operation-structure-model';
 import type { OperationPlanWorkspaceProps } from './operation-plan-model';
 
 /** The website and packaged workspace render the same command content. */
@@ -21,6 +22,7 @@ export function OperationCommandView({
   requestWorkspace,
   handoverWorkspace,
   planWorkspace,
+  structureWorkspace,
 }: {
   action: string;
   phoneCreation?: boolean;
@@ -31,6 +33,7 @@ export function OperationCommandView({
   requestWorkspace?: OperationRequestWorkspaceProps | null | undefined;
   handoverWorkspace?: OperationHandoverWorkspaceProps | null | undefined;
   planWorkspace?: OperationPlanWorkspaceProps | null | undefined;
+  structureWorkspace?: OperationStructureWorkspaceProps | null | undefined;
 }) {
   const definition = operationDefinitions[action];
   if (!definition || (access && access.permissions?.view !== true))
@@ -113,6 +116,7 @@ export function OperationCommandView({
           requestWorkspace={requestWorkspace}
           handoverWorkspace={handoverWorkspace}
           planWorkspace={planWorkspace}
+          structureWorkspace={structureWorkspace}
         />
       )}
     </section>

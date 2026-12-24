@@ -17,14 +17,14 @@ class OperationCreationTest {
     private val key="22222222-2222-4222-8222-222222222222"
     private val remote="33333333-3333-4333-8333-333333333333"
     private val claim="44444444-4444-4444-8444-444444444444"
-    private val action="save_project_tasks"
+    private val action="inspection_create"
     private fun row()=JSONObject().put("kind","record").put("key",key).put("state","pending")
         .put("input",JSONObject().put("section","operation_create").put("projectId",project)
             .put("values",JSONObject().put("action",action).put("input",JSONObject()
                 .put("project_id",project).put("title","Prepare site"))))
     private fun rows(vararg items:JSONObject)=JSONArray(items.toList())
     private fun result()=JSONObject().put("ok",true).put("action",action).put("projectId",project)
-        .put("entity","project_tasks").put("id",remote)
+        .put("entity","project_inspections").put("id",remote)
 
     @Test fun routeUsesOnlyKnownCreationAndOneProject() {
         val path="https://example.test/dashboard/operations/command/$action?project=$project"
@@ -56,7 +56,7 @@ class OperationCreationTest {
         assertFalse(OperationCreation.dispatchable(altered,claim))
     }
 
-    @Test fun distinctOfflineTasksQueueWithoutReplayingAnUnconfirmedCreation() {
+    @Test fun distinctOfflineInspectionsQueueWithoutReplayingAnUnconfirmedCreation() {
         val first=row()
         OperationCreation.admit(rows(),rows(first),true){true}
         val second=row().put("key",remote)
@@ -85,5 +85,19 @@ class OperationCreationTest {
         assertEquals("done",sending.getString("state"))
         assertEquals(remote,sending.getString("remote"))
         assertEquals(original.getJSONObject("input").toString(),sending.getJSONObject("input").toString())
+    }
+
+    @Test fun structureCreationUsesItsScopedRetainedWorkspaceAndProtectsEarlierGenericOriginals() {
+        for(operation in OperationStructureSources.saves) {
+            val original=row();original.getJSONObject("input").getJSONObject("values").put("action",operation)
+            original.put("operationCreation",EditorRecovery.fingerprint(JSONObject().put("key",key).put("input",original.getJSONObject("input"))))
+            assertTrue(OperationCreation.original(original));assertFalse(OperationCreation.ready(original));assertFalse(DocumentSync.ready(original))
+            val sending=JSONObject(original.toString()).put("state","sending").put("claim",claim)
+            assertFalse(OperationCreation.dispatchable(sending,claim))
+            OperationCreation.admit(rows(original),rows(original),true){true}
+            val new=row().put("key",remote);new.getJSONObject("input").getJSONObject("values").put("action",operation)
+            assertThrows(IllegalArgumentException::class.java) {OperationCreation.admit(rows(),rows(new),true){true}}
+            assertEquals(OperationStructureSources.module(OperationStructureSources.entity(operation),project),ModuleRuntime.module(Uri.parse("/dashboard/operations/command/$operation?project=$project"),true))
+        }
     }
 }

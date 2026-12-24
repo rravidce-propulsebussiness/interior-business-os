@@ -44,7 +44,7 @@ export function OperationPlanProjectChooser({
         name="query"
         aria-label="Search execution plan projects"
         value={search}
-        maxLength={200}
+        maxLength={100}
         onChange={(event) => setSearch(event.target.value)}
       />
     </label>

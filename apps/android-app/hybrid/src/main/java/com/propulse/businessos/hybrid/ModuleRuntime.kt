@@ -30,6 +30,7 @@ internal object ModuleRuntime {
     private val hash = Regex("[a-f0-9]{64}")
     fun enabled(c:Context) = c.resources.getBoolean(R.bool.business_os_local_first)
     fun module(uri:Uri,indexed:Boolean=false):String? {
+        if(indexed && OperationStructureWorkspaces.routeFamily(uri))return OperationStructureWorkspaces.module(uri)
         if(indexed && OperationPlanWorkspaces.chooser(uri))return OperationPlanWorkspaces.CHOOSER
         if(indexed && OperationHandoverWorkspaces.chooser(uri))return OperationHandoverWorkspaces.CHOOSER
         if(indexed && OperationPlanWorkspaces.routeFamily(uri))return OperationPlanWorkspaces.module(uri)
@@ -316,6 +317,10 @@ internal object ModuleRuntime {
         if(!enabled(c))return
         runCatching {OperationRefresh.changedRequest(c,owner,"editor:$owner:$menu:quotation-options",projectId)}
     }
+    fun operationStructureChanged(c:Context,owner:String,menu:String,projectId:String) {
+        if(!enabled(c))return
+        runCatching {OperationRefresh.changedStructure(c,owner,"editor:$owner:$menu:quotation-options",projectId)}
+    }
     fun operationPlanChanged(c:Context,owner:String,menu:String,projectId:String) {
         if(!enabled(c))return
         runCatching {OperationRefresh.changedPlan(c,owner,"editor:$owner:$menu:quotation-options",projectId)}
@@ -344,6 +349,7 @@ internal object ModuleRuntime {
             allowed.add("sites")
             allowed.addAll(registers)
         }
+        for(entity in OperationStructureSources.entities)if(entity in allowed)allowed.add(OperationStructureWorkspaces.directory(entity))
         if("execution_plans" in allowed || "execution_plan_revisions" in allowed)allowed.add(OperationPlanWorkspaces.DIRECTORY)
         if("handover_records" in allowed)allowed.add(OperationHandoverWorkspaces.DIRECTORY)
         if("material_issue_requests" in allowed)allowed.add(OperationRequestWorkspaces.DIRECTORY)
@@ -429,6 +435,8 @@ internal object ModuleRuntime {
                 val lease = OfflineGrant.duration(name,response.optLong("offlineSeconds",-1))
                 val shorter=OfflineGrant.shortened(prior.optLong("verified"),prior.optLong("leaseMs",OfflineGrant.DAY),now,lease)
                 val accessKey=when {
+                    OperationStructureWorkspaces.directoryEntity(name)!=null -> "structureProjectAccess"
+                    OperationStructureWorkspaces.id(name)!=null -> "operationStructureAccess"
                     name==OperationPlanWorkspaces.DIRECTORY -> "planProjectAccess"
                     name==OperationHandoverWorkspaces.DIRECTORY -> "handoverProjectAccess"
                     OperationPlanWorkspaces.id(name)!=null -> "operationPlanAccess"
@@ -501,6 +509,8 @@ internal object ModuleRuntime {
         // Opening a current record should not wait for a large background
         // cursor to reach it. Refresh its parent membership before its detail.
         val requested=priority?.let { module(it,true) }
+        requested?.let(OperationStructureWorkspaces::id)?.let {if(it.first in allowed)refreshOne(requested)}
+        if(requested!=null && requested in allowed && OperationStructureWorkspaces.directoryEntity(requested)!=null)refreshOne(requested)
         if(("execution_plans" in allowed || "execution_plan_revisions" in allowed) && requested?.let(OperationPlanWorkspaces::id)!=null)refreshOne(requested)
         if("handover_records" in allowed && requested?.let(OperationHandoverWorkspaces::id)!=null)refreshOne(requested)
         if("material_issue_requests" in allowed && requested?.let(OperationRequestWorkspaces::id)!=null)refreshOne(requested)
@@ -509,6 +519,7 @@ internal object ModuleRuntime {
         if(OperationRequestWorkspaces.DIRECTORY in allowed && requested==OperationRequestWorkspaces.CHOOSER)refreshOne(OperationRequestWorkspaces.DIRECTORY)
         val parent=when {
             requested==null -> null
+            OperationStructureWorkspaces.id(requested)!=null || OperationStructureWorkspaces.directoryEntity(requested)!=null -> null
             BillingWorkspaces.id(requested)!=null -> "finance"
             requested==OperationPlanWorkspaces.CHOOSER || OperationPlanWorkspaces.id(requested)!=null -> null
             requested==OperationHandoverWorkspaces.CHOOSER || OperationHandoverWorkspaces.id(requested)!=null -> null
@@ -600,6 +611,22 @@ internal object ModuleRuntime {
             }
             // Absence from a navigation directory is not a request-read denial.
             // Only the dedicated module response may retire that scoped grant.
+            if(current())LocalWork.save(c,cursorKey,cursor)
+        }
+        for(entity in OperationStructureSources.entities)if(entity in allowed && current())runCatching {
+            val directory=LocalWork.header(c,"$base:module:${OperationStructureWorkspaces.directory(entity)}")
+            val ids=OperationStructureWorkspaces.directoryMembers(directory,owner,entity,System.currentTimeMillis())
+            val menu=base.removePrefix("editor:$owner:").removeSuffix(":quotation-options")
+            val originals=runCatching {OperationStructureWorkspaces.retainedProjects(owner,menu,entity,LocalWork.read(c,"editor:$owner:menu-history")) {LocalWork.editorSnapshot(c,it).value}}.getOrDefault(emptyList())
+            val selected=if(requested==entity && priority!=null)runCatching {
+                val data=LocalWork.directory(c,"$base:module:$entity",DirectoryQuery(entity,priority))
+                registerPage(data.getJSONObject("options").getJSONObject("props"),priority)?.optJSONObject("row")?.optString("project_id")?.takeIf(OperationStructureSources::uuid)
+            }.getOrNull() else null
+            val wanted=(OperationRefresh.structures(operationChanges,entity)+listOfNotNull(selected)).distinct()
+            val known=(ids+originals+wanted).distinct().sorted();val cursorKey="$base:structure-$entity-project-sync";val cursor=LocalWork.read(c,cursorKey)
+            val start=(known.indexOf(cursor.optString("after"))+1).coerceAtLeast(0)
+            val background=if(known.isEmpty())emptyList() else (0 until minOf(known.size,12)).map {known[(start+it)%known.size]}
+            for(project in (wanted+background).distinct().take(12)) {if(!current())return;refreshOne(OperationStructureSources.module(entity,project));cursor.put("after",project)}
             if(current())LocalWork.save(c,cursorKey,cursor)
         }
         if(("execution_plans" in allowed || "execution_plan_revisions" in allowed) && current())runCatching {
@@ -926,6 +953,27 @@ internal object ModuleRuntime {
         context to access.header.getLong("verified")+access.header.optLong("leaseMs",OfflineGrant.DAY)
     }.getOrNull()
 
+    private fun structureChooser(c:Context,base:String,uri:Uri):JSONObject?=runCatching {
+        val selected=requireNotNull(OperationStructureWorkspaces.route(uri));require(selected.projectId==null)
+        val owner=ChatFiles.scope(c);val session=LocalWork.session(c);val key="$base:module:${OperationStructureWorkspaces.directory(selected.entity)}"
+        val snapshot=LocalWork.moduleSnapshot(c,key);val header=snapshot.value
+        require(OperationStructureWorkspaces.directoryReadable(header,owner,selected.entity,System.currentTimeMillis()))
+        val props=JSONObject().put("local",true).put("entity",selected.entity).put("action",selected.operation).put("organizationId",owner.substringAfter(':'))
+            .put("access",header.getJSONObject("structureProjectAccess")).put("projects",OperationStructureWorkspaces.projectInventory(header.getJSONArray("structureProjectMembers")))
+        require(base==QuotationRuntime.key(c) && owner==ChatFiles.scope(c) && LocalWork.session(c)==session && LocalWork.moduleSnapshot(c,key).stamp==snapshot.stamp)
+        JSONObject().put("module",OperationStructureWorkspaces.CHOOSER).put("props",props).put("version",header.getString("version")).put("verified",header.getLong("verified"))
+            .put("expires",header.getLong("verified")+header.optLong("leaseMs",OfflineGrant.DAY))
+    }.getOrNull()
+    private fun structureWorkspace(c:Context,base:String,owner:String,entity:String,project:String):Pair<JSONObject,Long>?=runCatching {
+        require(base==QuotationRuntime.key(c) && owner==ChatFiles.scope(c));val menu=base.removePrefix("editor:$owner:").removeSuffix(":quotation-options")
+        val access=OperationStructureSources.readProject(c,owner,menu,entity,project);val name=OperationStructureSources.module(entity,project)
+        val data=LocalWork.directory(c,"$base:module:$name",DirectoryQuery(name,Uri.parse("/dashboard/operations/$entity")))
+        require(data.optString("version")==access.header.getString("version") && data.optString("mobileScope")==owner)
+        val context=OperationStructureWorkspaces.context(data.getJSONObject("options").getJSONObject("props"),owner,entity,project)
+        require(context.getJSONObject("access").getBoolean("view") && OperationStructureSources.readProject(c,owner,menu,entity,project).expected==access.expected)
+        context to access.header.getLong("verified")+access.header.optLong("leaseMs",OfflineGrant.DAY)
+    }.getOrNull()
+
     private fun planChooser(c:Context,base:String):JSONObject?=runCatching {
         val owner=ChatFiles.scope(c);val session=LocalWork.session(c);val key="$base:module:${OperationPlanWorkspaces.DIRECTORY}"
         val snapshot=LocalWork.moduleSnapshot(c,key);val header=snapshot.value
@@ -971,6 +1019,7 @@ internal object ModuleRuntime {
     fun read(c:Context,uri:Uri,base:String,cachedVersion:String=""):JSONObject? {
         val name = module(uri,true) ?: return null
         if (!enabled(c) || base!=QuotationRuntime.key(c)) return null
+        if(OperationStructureWorkspaces.directoryEntity(name)!=null)return structureChooser(c,base,uri)
         if(name==OperationPlanWorkspaces.CHOOSER)return planChooser(c,base)
         if(name==OperationHandoverWorkspaces.CHOOSER)return handoverChooser(c,base)
         if(name==OperationRequestWorkspaces.CHOOSER)return requestChooser(c,base)
@@ -983,7 +1032,7 @@ internal object ModuleRuntime {
         val billingId=BillingWorkspaces.id(name)
         val reportId=if(name=="reports" && uri.encodedPath?.startsWith("/dashboard/reports/snapshots/")==true)uri.lastPathSegment else null
         val timedLeads=name=="leads" && uri.queryParameterNames.any { it in setOf("activity","due","range") }
-        if(!OperationPlanWorkspaces.chooser(uri) && OperationPlanWorkspaces.id(name)==null && name !in setOf("execution_plans","execution_plan_revisions") && !OperationHandoverWorkspaces.chooser(uri) && OperationHandoverWorkspaces.id(name)==null && name!="handover_records" && !OperationRequestWorkspaces.chooser(uri) && OperationRequestWorkspaces.id(name)==null && name!="material_issue_requests" && !(name=="salaries" && uri.getQueryParameter("month")!=null) && !timedLeads && billingId==null && reportId==null && name!="whatsapp" && !(name=="boq" && uri.getQueryParameter("open")!=null) && hash.matches(cachedVersion)){
+        if(!OperationStructureWorkspaces.routeFamily(uri) && name !in OperationStructureSources.entities && !OperationPlanWorkspaces.chooser(uri) && OperationPlanWorkspaces.id(name)==null && name !in setOf("execution_plans","execution_plan_revisions") && !OperationHandoverWorkspaces.chooser(uri) && OperationHandoverWorkspaces.id(name)==null && name!="handover_records" && !OperationRequestWorkspaces.chooser(uri) && OperationRequestWorkspaces.id(name)==null && name!="material_issue_requests" && !(name=="salaries" && uri.getQueryParameter("month")!=null) && !timedLeads && billingId==null && reportId==null && name!="whatsapp" && !(name=="boq" && uri.getQueryParameter("open")!=null) && hash.matches(cachedVersion)){
             val header=LocalWork.header(c,"$base:module:$name")
             val verified=header.optLong("verified")
             val lease=header.optLong("leaseMs",OfflineGrant.DAY)
@@ -1032,6 +1081,15 @@ internal object ModuleRuntime {
             val selected=OperationRequestWorkspaces.select(options.getJSONObject("props"),uri,owner)?:return null
             parentExpiry=access.header.getLong("verified")+access.header.optLong("leaseMs",OfflineGrant.DAY)
             if(OperationRequestSources.readProject(c,owner,menu,project).expected!=access.expected)return null
+            options.put("props",selected)
+        }
+        OperationStructureWorkspaces.id(name)?.let {(entity,project)->
+            val owner=ChatFiles.scope(c);val menu=base.removePrefix("editor:$owner:").removeSuffix(":quotation-options")
+            val access=runCatching {OperationStructureSources.readProject(c,owner,menu,entity,project)}.getOrNull()?:return null
+            if(access.header.optString("version")!=data.optString("version"))return null
+            val selected=OperationStructureWorkspaces.select(options.getJSONObject("props"),uri,owner)?:return null
+            parentExpiry=access.header.getLong("verified")+access.header.optLong("leaseMs",OfflineGrant.DAY)
+            if(OperationStructureSources.readProject(c,owner,menu,entity,project).expected!=access.expected)return null
             options.put("props",selected)
         }
         OperationPlanWorkspaces.id(name)?.let {project->
@@ -1088,6 +1146,12 @@ internal object ModuleRuntime {
             else executionPage(options.getJSONObject("props"),uri)) ?: return null)
         if(name=="sites")options.put("props",selectSite(options.getJSONObject("props"),uri.pathSegments[2]) ?: return null)
         if (name in registers) options.put("props",registerPage(options.getJSONObject("props"),uri,query.projectedTotal()) ?: return null)
+        if(name in OperationStructureSources.entities && options.getJSONObject("props").optJSONObject("row")!=null) {
+            val props=options.getJSONObject("props");val row=props.getJSONObject("row");val project=row.optString("project_id")
+            if(uri.encodedPath=="/dashboard/operations/$name/${row.optString("id")}" && uri.encodedQuery==null && uri.encodedFragment==null && OperationStructureSources.uuid(row.optString("plan_id"))) {
+                structureWorkspace(c,base,ChatFiles.scope(c),name,project)?.let {props.put("structureWorkspace",it.first);parentExpiry=minOf(parentExpiry,it.second)}
+            }
+        }
         if(name=="material_issue_requests" && options.getJSONObject("props").optJSONObject("row")!=null) {
             val props=options.getJSONObject("props");val project=props.getJSONObject("row").optString("project_id")
             requestWorkspace(c,base,ChatFiles.scope(c),project)?.let {props.put("requestWorkspace",it.first);parentExpiry=minOf(parentExpiry,it.second)}
@@ -1172,7 +1236,7 @@ internal object ModuleRuntime {
             "/_device/workspace.css" -> QuotationRuntime.response("text/css",c.assets.open("studio/workspace.css"))
             else -> null
         }
-        if(OperationPlanWorkspaces.routeFamily(uri) && !OperationPlanWorkspaces.chooser(uri) && OperationPlanWorkspaces.module(uri)==null || OperationWorkspaces.routeFamily(uri) && OperationWorkspaces.module(uri)==null || OperationRequestWorkspaces.routeFamily(uri) && !OperationRequestWorkspaces.chooser(uri) && OperationRequestWorkspaces.module(uri)==null || OperationHandoverWorkspaces.routeFamily(uri) && !OperationHandoverWorkspaces.chooser(uri) && OperationHandoverWorkspaces.module(uri)==null)
+        if(OperationStructureWorkspaces.routeFamily(uri) && OperationStructureWorkspaces.module(uri)==null || OperationPlanWorkspaces.routeFamily(uri) && !OperationPlanWorkspaces.chooser(uri) && OperationPlanWorkspaces.module(uri)==null || OperationWorkspaces.routeFamily(uri) && OperationWorkspaces.module(uri)==null || OperationRequestWorkspaces.routeFamily(uri) && !OperationRequestWorkspaces.chooser(uri) && OperationRequestWorkspaces.module(uri)==null || OperationHandoverWorkspaces.routeFamily(uri) && !OperationHandoverWorkspaces.chooser(uri) && OperationHandoverWorkspaces.module(uri)==null)
             return QuotationRuntime.response("text/html","""<!doctype html><html><head><meta charset="utf-8">
                 <meta name="viewport" content="width=device-width,initial-scale=1"></head><body><main>
                 <h1>Reopen the operation form</h1><p>This link does not identify one supported operation.</p>
@@ -1183,13 +1247,13 @@ internal object ModuleRuntime {
         val requested=module(uri,true) ?: return null
         val saved=runCatching { read(c,uri,base) }.getOrNull()
         if(saved==null) {
-            if(requested!=OperationPlanWorkspaces.CHOOSER && OperationPlanWorkspaces.id(requested)==null && requested!=OperationHandoverWorkspaces.CHOOSER && OperationHandoverWorkspaces.id(requested)==null && requested!=OperationRequestWorkspaces.CHOOSER && OperationRequestWorkspaces.id(requested)==null && BillingWorkspaces.id(requested)==null && ProjectWorkspaces.id(requested)==null && LeadWorkspaces.id(requested)==null && QuotationWorkspaces.id(requested)==null && OperationWorkspaces.id(requested)==null && requested!="quotations" && OperationCreation.route(uri)==null && ClosureWorkspace.project(uri)==null)return null
+            if(OperationStructureWorkspaces.id(requested)==null && OperationStructureWorkspaces.directoryEntity(requested)==null && requested!=OperationPlanWorkspaces.CHOOSER && OperationPlanWorkspaces.id(requested)==null && requested!=OperationHandoverWorkspaces.CHOOSER && OperationHandoverWorkspaces.id(requested)==null && requested!=OperationRequestWorkspaces.CHOOSER && OperationRequestWorkspaces.id(requested)==null && BillingWorkspaces.id(requested)==null && ProjectWorkspaces.id(requested)==null && LeadWorkspaces.id(requested)==null && QuotationWorkspaces.id(requested)==null && OperationWorkspaces.id(requested)==null && requested!="quotations" && OperationCreation.route(uri)==null && ClosureWorkspace.project(uri)==null)return null
             // A supported project route without a current grant must not fall
             // through to an older saved HTML page or reveal financial content.
             val quotation=requested=="quotations" || QuotationWorkspaces.id(requested)!=null
             val operation=OperationWorkspaces.forModule(requested)
-            val title=when { requested==OperationPlanWorkspaces.CHOOSER || OperationPlanWorkspaces.id(requested)!=null -> "Execution plan";requested==OperationHandoverWorkspaces.CHOOSER || OperationHandoverWorkspaces.id(requested)!=null -> "Handover";requested==OperationRequestWorkspaces.CHOOSER || OperationRequestWorkspaces.id(requested)!=null -> "Material request";BillingWorkspaces.id(requested)!=null -> "Billing document";operation!=null -> if(operation.entity==OperationWorkspaces.TASKS)"Task" else "Milestone";LeadWorkspaces.id(requested)!=null -> "Lead";quotation -> "Quotation";else -> "Project" }
-            val directory=when { requested==OperationPlanWorkspaces.CHOOSER || OperationPlanWorkspaces.id(requested)!=null -> "operations/execution_plans";requested==OperationHandoverWorkspaces.CHOOSER || OperationHandoverWorkspaces.id(requested)!=null -> "operations/handover_records";requested==OperationRequestWorkspaces.CHOOSER || OperationRequestWorkspaces.id(requested)!=null -> "operations/material_issue_requests";BillingWorkspaces.id(requested)!=null -> "finance";operation!=null -> "operations/${operation.entity}";LeadWorkspaces.id(requested)!=null -> "crm/leads";quotation -> "quotations";else -> "projects" }
+            val title=when { OperationStructureWorkspaces.id(requested)!=null || OperationStructureWorkspaces.directoryEntity(requested)!=null -> "Plan structure";requested==OperationPlanWorkspaces.CHOOSER || OperationPlanWorkspaces.id(requested)!=null -> "Execution plan";requested==OperationHandoverWorkspaces.CHOOSER || OperationHandoverWorkspaces.id(requested)!=null -> "Handover";requested==OperationRequestWorkspaces.CHOOSER || OperationRequestWorkspaces.id(requested)!=null -> "Material request";BillingWorkspaces.id(requested)!=null -> "Billing document";operation!=null -> if(operation.entity==OperationWorkspaces.TASKS)"Task" else "Milestone";LeadWorkspaces.id(requested)!=null -> "Lead";quotation -> "Quotation";else -> "Project" }
+            val directory=when { OperationStructureWorkspaces.id(requested)!=null -> "operations/${OperationStructureWorkspaces.id(requested)!!.first}";OperationStructureWorkspaces.directoryEntity(requested)!=null -> "operations/${OperationStructureWorkspaces.directoryEntity(requested)}";requested==OperationPlanWorkspaces.CHOOSER || OperationPlanWorkspaces.id(requested)!=null -> "operations/execution_plans";requested==OperationHandoverWorkspaces.CHOOSER || OperationHandoverWorkspaces.id(requested)!=null -> "operations/handover_records";requested==OperationRequestWorkspaces.CHOOSER || OperationRequestWorkspaces.id(requested)!=null -> "operations/material_issue_requests";BillingWorkspaces.id(requested)!=null -> "finance";operation!=null -> "operations/${operation.entity}";LeadWorkspaces.id(requested)!=null -> "crm/leads";quotation -> "quotations";else -> "projects" }
             return QuotationRuntime.response("text/html","""<!doctype html><html><head><meta charset="utf-8">
                 <meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
                 <main><h1>$title access needs verification</h1><p>Reconnect and sync this workspace. Saved drafts remain on this device.</p>

@@ -42,6 +42,22 @@ import {
   sameOperationPlanAuthority,
   operationPlanReviewUrl,
 } from '@dash/operations/operation-plan-review';
+import { OperationStructureWorkspace } from '@dash/operations/operation-structure-workspace';
+import { OperationStructureProjectChooser } from '@dash/operations/operation-structure-project-chooser';
+import {
+  operationStructureIndex,
+  selectOperationStructure,
+  sameOperationStructureTarget,
+} from '@dash/operations/operation-structure-model';
+import { operationStructureTargetSchema } from '@dash/operations/operation-structure-command';
+import {
+  operationStructureIdentitySchema,
+  operationStructureTargetBelongs,
+} from '@dash/operations/operation-structure-native';
+import {
+  sameOperationStructureAuthority,
+  operationStructureReviewUrl,
+} from '@dash/operations/operation-structure-review';
 import { ProjectWorkspaceView } from '@dash/projects/project-workspace-view';
 import {
   projectScheduleIndex,
@@ -267,6 +283,32 @@ function operationPlanContext(entry) {
   delete context.action;
   delete context.recordId;
   return operationPlanIndex(context);
+}
+function operationStructureContext(entry) {
+  if (!entry?.props) return null;
+  if (entry.props.structureWorkspace !== undefined)
+    return operationStructureIndex(entry.props.structureWorkspace);
+  const context = { ...entry.props };
+  delete context.action;
+  delete context.identity;
+  delete context.planId;
+  return operationStructureIndex(context);
+}
+const structureEntities = {
+  save_work_packages: 'work_packages',
+  save_project_milestones: 'project_milestones',
+  save_project_tasks: 'project_tasks',
+  dependency_add: 'project_tasks',
+  dependency_remove: 'project_tasks',
+};
+function structureSourceKey(source) {
+  return (
+    source.entity +
+    ':' +
+    source.target.planId +
+    ':' +
+    (source.target.recordId ?? 'creation')
+  );
 }
 function Screen({
   data: { module: name, props: p, verified, viewState, shell },
@@ -521,6 +563,81 @@ function Screen({
           {...context}
           action={p.action}
           recordId={p.recordId}
+        />
+      </main>
+    );
+  }
+  if (name === 'operation-structure-project-chooser') {
+    const route = new URL(url);
+    if (
+      ![
+        'save_work_packages',
+        'save_project_milestones',
+        'save_project_tasks',
+      ].includes(p.action) ||
+      p.entity !== structureEntities[p.action] ||
+      route.pathname !== '/dashboard/operations/command/' + p.action ||
+      route.search ||
+      route.hash ||
+      p.local !== true
+    )
+      return (
+        <p role="alert">Choose a project from the current saved directory.</p>
+      );
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationStructureProjectChooser {...p} />
+      </main>
+    );
+  }
+  if (name.startsWith('operation-structure-workspaces:')) {
+    const context = operationStructureContext({ props: p });
+    const route = new URL(url);
+    const creating = [
+      'save_work_packages',
+      'save_project_milestones',
+      'save_project_tasks',
+    ].includes(p.action);
+    const picker =
+      creating &&
+      p.identity === null &&
+      route.pathname === '/dashboard/operations/command/' + p.action &&
+      !route.hash &&
+      route.searchParams.getAll('project').length === 1 &&
+      route.searchParams.get('project') === context?.projectId &&
+      (p.planId == null
+        ? [...route.searchParams.keys()].length === 1
+        : [...route.searchParams.keys()].length === 2 &&
+          route.searchParams.getAll('plan').length === 1 &&
+          route.searchParams.get('plan') === p.planId &&
+          context?.creations.some(
+            (source) => source.target.planId === p.planId,
+          ));
+    const identity = operationStructureIdentitySchema.safeParse(p.identity);
+    if (
+      !context ||
+      context.entity !== structureEntities[p.action] ||
+      name !==
+        'operation-structure-workspaces:' +
+          context.entity +
+          ':' +
+          context.projectId ||
+      (!picker &&
+        (!identity.success ||
+          identity.data.operation !== p.action ||
+          identity.data.projectId !== context.projectId ||
+          !operationStructureReviewUrl(url, identity.data)))
+    )
+      return (
+        <p role="alert">Refresh the saved plan structure for this project.</p>
+      );
+    return (
+      <main className="bos-page bos-scope" id="main-content" tabIndex={-1}>
+        <OperationStructureWorkspace
+          {...context}
+          action={p.action}
+          planId={p.planId ?? null}
+          identity={p.identity}
         />
       </main>
     );
@@ -1578,6 +1695,54 @@ if (bridge && initial.module !== 'whatsapp') {
         : null;
     return retainedRead ? { target: request.target, retained: true } : null;
   }
+  function structureSelection(entry, request, retainedRead = false) {
+    const index = operationStructureContext(entry);
+    const identity = operationStructureIdentitySchema.safeParse({
+      operation: request.operation,
+      projectId: request.projectId,
+      planId: request.planId,
+      mode: request.mode,
+      recordId: request.recordId,
+    });
+    const entity = structureEntities[request.operation];
+    if (
+      !identity.success ||
+      !index ||
+      !index.access.view ||
+      (!index.access.complete && !retainedRead) ||
+      index.entity !== entity ||
+      index.projectId !== identity.data.projectId ||
+      index.organizationId !== request.organizationId ||
+      !operationStructureTargetSchema.safeParse(request.target).success ||
+      !operationStructureTargetBelongs(identity.data, request.target) ||
+      !operationStructureReviewUrl(active, identity.data) ||
+      (identity.data.mode === 'record' && entry.module === entity
+        ? entry.props?.row?.id !== identity.data.recordId ||
+          entry.props?.row?.project_id !== identity.data.projectId ||
+          entry.props?.row?.plan_id !== identity.data.planId
+        : entry.module !==
+            'operation-structure-workspaces:' +
+              entity +
+              ':' +
+              identity.data.projectId ||
+          entry.props.action !== identity.data.operation ||
+          !operationStructureIdentitySchema.safeParse(entry.props.identity)
+            .success ||
+          ['operation', 'projectId', 'planId', 'mode', 'recordId'].some(
+            (key) => entry.props.identity[key] !== identity.data[key],
+          ))
+    )
+      return null;
+    const selected = selectOperationStructure(index, identity.data);
+    if (selected)
+      return sameOperationStructureTarget(
+        selected.source.target,
+        request.target,
+      )
+        ? selected
+        : null;
+    return retainedRead ? { target: request.target, retained: true } : null;
+  }
   function stageQcSelection(entry, projectId, target, retainedRead = false) {
     if (
       !target ||
@@ -2027,6 +2192,34 @@ if (bridge && initial.module !== 'whatsapp') {
       complete: request.complete,
     });
   });
+  window.addEventListener('business-operation-structure-review', (event) => {
+    const request = event.detail;
+    const entry = pages.get(active);
+    if (
+      waiting ||
+      !guardActive() ||
+      !request ||
+      request.url !== active ||
+      location.href !== active ||
+      typeof request.complete !== 'function' ||
+      !structureSelection(entry, request, true)
+    )
+      return;
+    event.preventDefault();
+    navigate(active, false, false, false, undefined, {
+      kind: 'operation-structure',
+      operation: request.operation,
+      projectId: request.projectId,
+      planId: request.planId,
+      mode: request.mode,
+      recordId: request.recordId,
+      organizationId: request.organizationId,
+      target: structuredClone(request.target),
+      moduleVersion: entry.version,
+      module: entry.module,
+      complete: request.complete,
+    });
+  });
   window.addEventListener('business-project-procurement-review', (event) => {
     const request = event.detail;
     const entry = pages.get(active);
@@ -2218,6 +2411,16 @@ if (bridge && initial.module !== 'whatsapp') {
     const requestReview = reviewed?.kind === 'operation-request';
     const handoverReview = reviewed?.kind === 'operation-handover';
     const planReview = reviewed?.kind === 'operation-plan';
+    const structureReview = reviewed?.kind === 'operation-structure';
+    const structureIdentity = structureReview
+      ? {
+          operation: reviewed.operation,
+          projectId: reviewed.projectId,
+          planId: reviewed.planId,
+          mode: reviewed.mode,
+          recordId: reviewed.recordId,
+        }
+      : null;
     if (
       requestReview &&
       !options.unchanged &&
@@ -2251,6 +2454,13 @@ if (bridge && initial.module !== 'whatsapp') {
         reviewed.operation,
         reviewed.recordId,
       ) ||
+        options.module !== reviewed.module)
+    )
+      return waiting.fallback(true);
+    if (
+      structureReview &&
+      !options.unchanged &&
+      (!sameOperationStructureAuthority(cached, options, structureIdentity) ||
         options.module !== reviewed.module)
     )
       return waiting.fallback(true);
@@ -2324,19 +2534,26 @@ if (bridge && initial.module !== 'whatsapp') {
               ? operationPlanContext(options)?.organizationId !==
                   reviewed.organizationId ||
                 operationPlanContext(options)?.projectId !== reviewed.projectId
-              : projectReview
-                ? options.module !==
-                    'project-workspaces:' + reviewedProjectId ||
-                  options.props?.id !== reviewedProjectId ||
-                  options.props?.data?.project?.id !== reviewedProjectId ||
-                  options.props?.data?.org !== reviewed.organizationId
-                : options.module !==
-                    'operation-workspaces:' +
-                      reviewed.action +
-                      ':' +
-                      reviewed.id ||
-                  options.props?.action !== reviewed.action ||
-                  options.props?.sourceId !== reviewed.id)
+              : structureReview
+                ? operationStructureContext(options)?.organizationId !==
+                    reviewed.organizationId ||
+                  operationStructureContext(options)?.projectId !==
+                    reviewed.projectId ||
+                  operationStructureContext(options)?.entity !==
+                    structureEntities[reviewed.operation]
+                : projectReview
+                  ? options.module !==
+                      'project-workspaces:' + reviewedProjectId ||
+                    options.props?.id !== reviewedProjectId ||
+                    options.props?.data?.project?.id !== reviewedProjectId ||
+                    options.props?.data?.org !== reviewed.organizationId
+                  : options.module !==
+                      'operation-workspaces:' +
+                        reviewed.action +
+                        ':' +
+                        reviewed.id ||
+                    options.props?.action !== reviewed.action ||
+                    options.props?.sourceId !== reviewed.id)
     )
       return waiting.fallback(true);
     if (
@@ -2562,6 +2779,92 @@ if (bridge && initial.module !== 'whatsapp') {
             ? 'The execution plan source changed. Review the current source again.'
             : !selected
               ? 'Current execution plan access could not be confirmed. Original values remain saved.'
+              : undefined,
+        );
+        return;
+      }
+      if (structureReview) {
+        const original = operationStructureContext(cached);
+        const current = operationStructureContext(next);
+        const changed = next.version !== reviewed.moduleVersion;
+        const selected = structureSelection(next, reviewed, true);
+        const creating = structureIdentity.mode === 'creation';
+        const selectedKey =
+          structureEntities[structureIdentity.operation] +
+          ':' +
+          structureIdentity.planId +
+          ':' +
+          (creating ? 'creation' : structureIdentity.recordId);
+        const replaceSelected = (before, after) =>
+          [
+            ...before.filter(
+              (source) => structureSourceKey(source) !== selectedKey,
+            ),
+            ...after.filter(
+              (source) => structureSourceKey(source) === selectedKey,
+            ),
+          ].sort((a, b) =>
+            structureSourceKey(a).localeCompare(structureSourceKey(b)),
+          );
+        // Revoked plan/choice authority must remove broad authoring data even
+        // when independent entity read still permits exact original recovery.
+        const authoring =
+          current.access.executionView &&
+          current.access.complete &&
+          current.access.submit;
+        const creations =
+          authoring && creating
+            ? replaceSelected(original.creations, current.creations)
+            : authoring
+              ? original.creations
+              : current.creations;
+        const sources =
+          authoring && !creating
+            ? replaceSelected(original.sources, current.sources)
+            : authoring
+              ? original.sources
+              : current.sources;
+        const projectedContext = {
+          ...original,
+          access: {
+            ...current.access,
+            submit:
+              current.access.submit &&
+              [...creations, ...sources].some(
+                (source) => source.actions.length > 0,
+              ),
+          },
+          creations,
+          sources,
+          choices: current.choices,
+          reason: current.reason,
+        };
+        if (!operationStructureIndex(projectedContext)) {
+          reviewed.complete(
+            false,
+            'The complete selected structure review is unavailable. Original values remain saved.',
+          );
+          return;
+        }
+        const projected = {
+          ...cached,
+          version: next.version,
+          verified: next.verified,
+          expires: next.expires,
+          props:
+            cached.props.structureWorkspace !== undefined
+              ? { ...cached.props, structureWorkspace: projectedContext }
+              : { ...cached.props, ...projectedContext },
+          retainedProjectBody:
+            cached.retainedProjectBody === true || !options.unchanged,
+        };
+        render(url, projected, { review: true, remount: false });
+        reviewed.complete(
+          !changed && Boolean(selected),
+          changed
+            ? 'The plan structure source changed. Review the current source again.'
+            : !selected
+              ? 'Current structure access could not be confirmed. Original values remain saved.'
               : undefined,
         );
         return;

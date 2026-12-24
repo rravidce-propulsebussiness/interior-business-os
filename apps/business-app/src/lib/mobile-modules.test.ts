@@ -34,6 +34,8 @@ const mock = vi.hoisted(() => ({
   operationHandoverProjects: vi.fn(),
   operationPlanDetail: vi.fn(),
   operationPlanProjects: vi.fn(),
+  operationStructureDetail: vi.fn(),
+  operationStructureProjects: vi.fn(),
   feedBegin: vi.fn(),
   feedFinish: vi.fn(),
   feedLease: vi.fn(),
@@ -127,6 +129,13 @@ vi.mock('../app/dashboard/operations/mobile-operation-plan-workspace', () => ({
   loadOperationPlanWorkspace: mock.operationPlanDetail,
   loadOperationPlanProjects: mock.operationPlanProjects,
 }));
+vi.mock(
+  '../app/dashboard/operations/mobile-operation-structure-workspace',
+  () => ({
+    loadOperationStructureWorkspace: mock.operationStructureDetail,
+    loadOperationStructureProjects: mock.operationStructureProjects,
+  }),
+);
 vi.mock('../app/dashboard/execution/boq/workspace-data', () => ({
   loadBoq: vi.fn(),
 }));
@@ -792,6 +801,149 @@ describe('APK module data', () => {
       roles: [{ id: 'new-role' }],
     });
     expect((await request(name + '&version=' + second.version)).status).toBe(
+      403,
+    );
+  });
+  it.each(['work_packages', 'project_milestones', 'project_tasks'])(
+    'loads only independent %s structure authority without a broader navigation grant',
+    async (entity) => {
+      const id = '11111111-1111-4111-8111-111111111111';
+      const name = 'operation-structure-workspaces:' + entity + ':' + id;
+      mock.nav.mockReturnValue([]);
+      const props = {
+        organizationId: 'org',
+        projectId: id,
+        entity,
+        access: {
+          schemaVersion: 1,
+          complete: true,
+          view: true,
+          executionView: entity === 'work_packages',
+          submit: false,
+        },
+        creations: [],
+        sources: [],
+        choices: {
+          areas: null,
+          scopes: null,
+          commercialSources: null,
+          members: null,
+          workPackages: null,
+          milestones: null,
+          tasks: null,
+          dependencies: null,
+        },
+        reason: null,
+      };
+      mock.operationStructureDetail.mockResolvedValue(props);
+      const response = await request(name);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('private, no-store');
+      expect((await response.json()).options).toMatchObject({
+        module: name,
+        props,
+        shell: { currentHref: '/dashboard/operations/' + entity },
+      });
+      expect(mock.operationStructureDetail).toHaveBeenCalledExactlyOnceWith(
+        'user',
+        'org',
+        entity,
+        id,
+      );
+      expect(mock.operationPlanDetail).not.toHaveBeenCalled();
+      expect(mock.operationStructureProjects).not.toHaveBeenCalled();
+      expect((await request('projects')).status).toBe(403);
+      mock.operationStructureDetail.mockResolvedValue(null);
+      expect((await request(name)).status).toBe(403);
+    },
+  );
+  it.each(['work_packages', 'project_milestones', 'project_tasks'])(
+    'keeps the %s creation directory separate from the scoped structure grant',
+    async (entity) => {
+      const id = '11111111-1111-4111-8111-111111111111';
+      const name = 'operation-structure-projects:' + entity;
+      mock.nav.mockReturnValue([]);
+      const props = {
+        organizationId: 'org',
+        entity,
+        access: { schemaVersion: 1, complete: true, view: true },
+        projects: [{ id, label: 'Site' }],
+      };
+      mock.operationStructureProjects.mockResolvedValue(props);
+      const response = await request(name);
+      expect(response.status).toBe(200);
+      expect((await response.json()).options.props).toEqual(props);
+      expect(mock.operationStructureProjects).toHaveBeenCalledExactlyOnceWith(
+        'user',
+        'org',
+        entity,
+      );
+      expect(mock.operationStructureDetail).not.toHaveBeenCalled();
+      mock.operationStructureProjects.mockResolvedValue(null);
+      expect((await request(name)).status).toBe(403);
+    },
+  );
+  it('refuses ambiguous structure entity/project queries and foreign owner/origin before loading any source', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const name = 'operation-structure-workspaces:project_tasks:' + id;
+    const directory = 'operation-structure-projects:project_tasks';
+    mock.nav.mockReturnValue([]);
+    for (const invalid of [
+      'operation-structure-workspaces',
+      'operation-structure-projects',
+      'operation-structure-workspaces:execution_plans:' + id,
+      'operation-structure-workspaces:project_tasks:AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA',
+      name + ':dependency_add',
+      name + '&module=' + name,
+      name + '&project=' + id,
+      name + '&version=bad',
+      name + '&version=&version=',
+      name + '&entity=work_packages',
+      directory + '&module=' + directory,
+      directory + '&project=' + id,
+      'operation-structure-projects:execution_plans',
+      directory + ':' + id,
+    ])
+      expect((await request(invalid)).status).toBe(400);
+    expect((await request(name, 'user:other')).status).toBe(403);
+    expect(
+      (await request(name, 'user:org', 'https://foreign.test')).status,
+    ).toBe(403);
+    expect(mock.operationStructureDetail).not.toHaveBeenCalled();
+    expect(mock.operationStructureProjects).not.toHaveBeenCalled();
+  });
+  it('does not renew an unchanged independent structure read after membership is revoked', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const name = 'operation-structure-workspaces:project_tasks:' + id;
+    mock.nav.mockReturnValue([]);
+    mock.operationStructureDetail.mockResolvedValue({
+      organizationId: 'org',
+      projectId: id,
+      entity: 'project_tasks',
+      access: {
+        schemaVersion: 1,
+        complete: true,
+        view: true,
+        executionView: false,
+        submit: false,
+      },
+      creations: [],
+      sources: [],
+      choices: {
+        areas: null,
+        scopes: null,
+        commercialSources: null,
+        members: null,
+        workPackages: null,
+        milestones: null,
+        tasks: null,
+        dependencies: null,
+      },
+      reason: null,
+    });
+    const first = await (await request(name)).json();
+    mock.fresh.mockRejectedValueOnce(new DomainError('FORBIDDEN'));
+    expect((await request(name + '&version=' + first.version)).status).toBe(
       403,
     );
   });

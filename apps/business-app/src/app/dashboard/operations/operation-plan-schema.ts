@@ -228,8 +228,14 @@ export const operationPlanReadinessSchema = z
         r.inspections_passed &&
         r.critical_resolved),
   );
-const text = z.string().max(20000).refine(scalar),
+// Historical physical rows may contain longer text than a new command allows.
+// The complete context/snapshot byte budgets remain the read boundaries.
+const text = z.string().max(OPERATION_PLAN_MAX_SNAPSHOT_BYTES).refine(scalar),
   label = z.string().min(1).max(400).refine(scalar);
+const physicalTitle = text.refine((value) => {
+  const length = Array.from(trimSpaces(value)).length;
+  return length >= 1 && length <= 200;
+});
 const fraction = z
   .string()
   .max(64)
@@ -268,7 +274,7 @@ const workRow = z
     plan_id: uuid,
     area_id: uuid.nullable(),
     scope_id: uuid.nullable(),
-    name: label,
+    name: physicalTitle,
     source_type: z.enum(['manual', 'quotation', 'change_order']),
     source_id: uuid.nullable(),
     scope_state: z.enum([
@@ -290,7 +296,7 @@ const milestoneRow = z
     ...row,
     ...dates,
     plan_id: uuid,
-    name: label,
+    name: physicalTitle,
     description: text,
     sequence: z.number().int(),
     owner_id: uuid.nullable(),
@@ -313,7 +319,7 @@ const taskRow = z
     area_id: uuid.nullable(),
     work_package_id: uuid.nullable(),
     milestone_id: uuid.nullable(),
-    title: label,
+    title: physicalTitle,
     description: text,
     assigned_to: uuid.nullable(),
     priority: z.enum(['low', 'normal', 'high', 'urgent']),

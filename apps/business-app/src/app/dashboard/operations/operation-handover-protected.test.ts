@@ -36,7 +36,9 @@ describe('protected handover originals and legacy evidence', () => {
       label: 'Original keys delivered',
       required: true,
     });
-    expect(decoded.source?.datePolicy).toEqual({
+    expect(
+      operationHandoverSourceSchema.parse(decoded.source).datePolicy,
+    ).toEqual({
       blankDateBehavior: 'keep_existing',
       canClearDates: false,
     });

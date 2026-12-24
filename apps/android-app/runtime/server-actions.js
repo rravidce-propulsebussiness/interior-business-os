@@ -132,3 +132,6 @@ export const lookupOperationHandover = unavailable;
 
 export const submitOperationPlan = unavailable;
 export const lookupOperationPlan = unavailable;
+
+export const submitOperationStructure = unavailable;
+export const lookupOperationStructure = unavailable;

@@ -43,7 +43,7 @@ export function OperationHandoverProjectChooser({
         name="query"
         aria-label="Search handover projects"
         value={search}
-        maxLength={200}
+        maxLength={100}
         onChange={(event) => setSearch(event.target.value)}
       />
     </label>

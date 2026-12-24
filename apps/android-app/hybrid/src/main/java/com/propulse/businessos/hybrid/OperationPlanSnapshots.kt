@@ -35,6 +35,11 @@ internal object OperationPlanSnapshots {
     private fun base(v:JSONObject) {for(k in listOf("id","organization_id","project_id"))uuid(v.opt(k));integer(v.opt("version"));nullable(v,"created_by",::uuid);timestamp(v.opt("created_at"));timestamp(v.opt("updated_at"))}
     private fun dateFields(v:JSONObject) {for(k in dates)nullable(v,k) {require(it is String && OperationPlanCommands.date(it));it}}
     private fun amount(v:Any?,progress:Boolean) {val s=text(v,64,false);require(fraction.matches(s));val n=s.toBigDecimal();require(if(progress)n<=100.toBigDecimal() else n>0.toBigDecimal())}
+    private fun physicalName(v:Any?) {
+        // SQL constrains space-trimmed Unicode code points, while preserving
+        // original padding. The enclosing snapshot still owns the byte budget.
+        val name=text(v,MAX_BYTES,false).trim(' ');require(name.codePointCount(0,name.length) in 1..200)
+    }
     fun plan(v:JSONObject):JSONObject {
         require(fields(v)==common+dates+setOf("contract_id","plan_number","status","manager_id","notes"));base(v);dateFields(v)
         uuid(v.opt("contract_id"));text(v.opt("plan_number"),400,false);require(v.optString("status") in OperationPlanSources.planStatuses);nullable(v,"manager_id",::uuid);text(v.opt("notes"));return JSONObject(v.toString())
@@ -52,16 +57,16 @@ internal object OperationPlanSnapshots {
         uuid(v.opt("plan_id"));text(v.opt("notes"))
         if(kind=="work_packages") {
             for(k in listOf("area_id","scope_id","source_id"))nullable(v,k,::uuid)
-            text(v.opt("name"),400,false);require(v.optString("source_type") in setOf("manual","quotation","change_order"))
+            physicalName(v.opt("name"));require(v.optString("source_type") in setOf("manual","quotation","change_order"))
             require(v.optString("scope_state") in setOf("not_estimated","estimated","procurement_required","procurement_ready","in_execution","completed","removed_pending_confirmation","no_longer_required"));amount(v.opt("weight"),false)
         } else {
-            dateFields(v);text(v.opt("description"));amount(v.opt("completion_percentage"),true)
+            dateFields(v);text(v.opt("description"),MAX_BYTES);amount(v.opt("completion_percentage"),true)
             if(kind=="milestones") {
-                text(v.opt("name"),400,false);require(v.opt("sequence") is Int || v.opt("sequence") is Long);nullable(v,"owner_id",::uuid)
+                physicalName(v.opt("name"));require(v.opt("sequence") is Int || v.opt("sequence") is Long);nullable(v,"owner_id",::uuid)
                 require(v.optString("status") in setOf("not_started","in_progress","blocked","completed","cancelled"))
             } else {
                 for(k in listOf("area_id","work_package_id","milestone_id","assigned_to","blocked_by"))nullable(v,k,::uuid)
-                text(v.opt("title"),400,false);text(v.opt("block_reason"));nullable(v,"blocked_at",::timestamp);amount(v.opt("weight"),false)
+                physicalName(v.opt("title"));text(v.opt("block_reason"),MAX_BYTES);nullable(v,"blocked_at",::timestamp);amount(v.opt("weight"),false)
                 require(v.optString("priority") in setOf("low","normal","high","urgent") && v.optString("status") in setOf("todo","in_progress","blocked","done","cancelled"))
             }
         }

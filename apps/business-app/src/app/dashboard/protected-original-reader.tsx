@@ -20,6 +20,8 @@ import {
 import { operationHandoverSourceSchema } from './operations/operation-handover-schema';
 import { operationPlanSourceSchema } from './operations/operation-plan-schema';
 import { OperationPlanSourceSummary } from './operations/operation-plan-fields';
+import { operationStructureOriginalSourceSchema } from './operations/operation-structure-model';
+import { OperationStructureSourceSummary } from './operations/operation-structure-fields';
 
 const explain = (error: unknown) =>
   error instanceof Error ? error.message : protectedOriginalUnavailable;
@@ -72,8 +74,15 @@ function OriginalContents({
     family === 'operation_plan'
       ? operationPlanSourceSchema.safeParse(item.source)
       : null;
+  const structure =
+    family === 'operation_structure'
+      ? operationStructureOriginalSourceSchema.safeParse(item.source)
+      : null;
   return (
     <>
+      {structure?.success && (
+        <OperationStructureSourceSummary source={structure.data} original />
+      )}
       {plan?.success && (
         <OperationPlanSourceSummary
           source={plan.data}
@@ -206,7 +215,10 @@ export function ProtectedOriginalPanel({
               : view.ref.family === 'legacy_plan_creation' ||
                   view.ref.family === 'legacy_plan_record'
                 ? 'Original legacy execution plan input'
-                : 'Original legacy handover input'}
+                : view.ref.family === 'legacy_structure_creation' ||
+                    view.ref.family === 'legacy_structure_record'
+                  ? 'Original legacy structure input'
+                  : 'Original legacy handover input'}
           </h5>
           <RawValues value={view.legacyInput ?? null} />
           <p>
@@ -223,7 +235,10 @@ export function ProtectedOriginalPanel({
               : view.ref.family === 'legacy_plan_creation' ||
                   view.ref.family === 'legacy_plan_record'
                 ? 'execution plan'
-                : 'handover'}{' '}
+                : view.ref.family === 'legacy_structure_creation' ||
+                    view.ref.family === 'legacy_structure_record'
+                  ? 'structure'
+                  : 'handover'}{' '}
             receipt.
           </p>
           {view.legacyAcknowledgment && (

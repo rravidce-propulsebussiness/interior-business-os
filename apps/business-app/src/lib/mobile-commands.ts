@@ -6,6 +6,14 @@ import { canUseOperations } from '../app/dashboard/operations/access';
 import { leadCategoryCommand } from '../app/dashboard/crm/leads/lead-category-command';
 
 type Context = NonNullable<Parameters<typeof canAccess>[0]>;
+// Keep the historical form definitions readable while retiring generic delivery
+// for commands that now have immutable retained originals and exact receipts.
+const retainedOperations = new Set<string>([
+  'handover_save',
+  'save_work_packages',
+  'save_project_milestones',
+  'save_project_tasks',
+]);
 
 // The phone uses this list to avoid offering writes to a read-only member.
 // Recompute the list at delivery. Each existing action also checks the user's
@@ -64,9 +72,7 @@ export function mobileCommands(context: Context, labels: Set<string>) {
       allowed.cmd_request_materials = site;
     }
     for (const action of offlineOperations) {
-      // Handover originals now require their dedicated immutable receipt path.
-      // Older generic command payloads stay retained for explicit review.
-      if (action === 'handover_save') continue;
+      if (retainedOperations.has(action)) continue;
       const definition = operationDefinitions[action];
       if (definition && canUseOperations(context, definition.permission))
         allowed['cmd_op_' + action] = site;
@@ -90,7 +96,7 @@ export async function deliverMobileCommand(
   if (kind.startsWith('cmd_op_')) {
     const action = offlineOperations.find((op) => 'cmd_op_' + op === kind);
     if (!action || !('action' in data) || data.action !== action) return false;
-    if (action === 'handover_save') return false;
+    if (retainedOperations.has(action)) return false;
     if (!('input' in data) || !data.input || typeof data.input !== 'object')
       return false;
     if ('id' in data.input && !('version' in data.input)) return false;

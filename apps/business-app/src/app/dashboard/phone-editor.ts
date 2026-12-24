@@ -208,6 +208,15 @@ export type PhoneRow = {
     epoch: string;
     receiptVersion?: 1;
   };
+  operationStructure?: {
+    format: 1;
+    sourceId: string;
+    planId: string;
+    mode: 'creation' | 'record';
+    recordId: string;
+    epoch: string;
+    receiptVersion?: 1;
+  };
   projectSchedule?: {
     format: 1;
     sourceId: string;
@@ -336,6 +345,10 @@ type Store = {
   operationPlanCancellations?: number;
   operationPlanSavedAvailable?: boolean;
   operationPlanCancellationAvailable?: boolean;
+  operationStructureDrafts?: number;
+  operationStructureCancellations?: number;
+  operationStructureSavedAvailable?: boolean;
+  operationStructureCancellationAvailable?: boolean;
   protectedOriginals?: number;
   protectedOriginalsAvailable?: boolean;
   companySettingsDrafts?: number;
@@ -433,6 +446,8 @@ type Store = {
   operationHandoverCancellation?: unknown;
   operationPlanDraft?: unknown;
   operationPlanCancellation?: unknown;
+  operationStructureDraft?: unknown;
+  operationStructureCancellation?: unknown;
   protectedOriginal?: unknown;
   companySettingsDraft?: unknown;
   companySettingsAttachment?: unknown;
@@ -517,6 +532,8 @@ type Exchange = (
     | { operationHandoverCancellation: Input }
     | { operationPlanDraft: Input }
     | { operationPlanCancellation: Input }
+    | { operationStructureDraft: Input }
+    | { operationStructureCancellation: Input }
     | { protectedOriginal: Input }
     | { companySettingsDraft: Input }
     | { companySettingsAttachment: Input }
@@ -1271,6 +1288,71 @@ export function openOperationPlanChannel() {
 }
 export function openOperationPlanCancellationChannel() {
   return openOperationPlanNativeChannel('cancellation');
+}
+
+function openOperationStructureNativeChannel(mode: 'draft' | 'cancellation'): {
+  exchange: (request: Record<string, unknown>) => Promise<unknown>;
+} {
+  const account = owner();
+  const bridge = (window as Device).BusinessEditorStore;
+  if (!account || !bridge) throw Error(unavailable);
+  let pinnedGeneration: string | undefined;
+  const capability = (state: Store) =>
+    mode === 'draft'
+      ? state.operationStructureDrafts
+      : state.operationStructureCancellations;
+  const current = () => {
+    if (
+      owner() !== account ||
+      (window as Device).BusinessEditorStore !== bridge
+    )
+      throw Error('The account changed. Reopen the saved plan structure.');
+  };
+  return {
+    exchange: async (request) => {
+      current();
+      const pinned = structuredClone(request);
+      return transact(async (send) => {
+        current();
+        const state = await send();
+        current();
+        if (
+          capability(state) !== 1 ||
+          typeof state.generation !== 'string' ||
+          !state.generation
+        )
+          throw Error(
+            'Update the Android app to use saved plan structures. Earlier plan structures remain saved.',
+          );
+        if (pinnedGeneration && state.generation !== pinnedGeneration)
+          throw Error(
+            'The workspace changed. Reopen the saved plan structure.',
+          );
+        pinnedGeneration = state.generation;
+        const reply = await send(
+          mode === 'draft'
+            ? { operationStructureDraft: pinned }
+            : { operationStructureCancellation: pinned },
+        );
+        current();
+        if (reply.generation !== pinnedGeneration || capability(reply) !== 1)
+          throw Error(
+            'The workspace changed. Reopen the saved plan structure.',
+          );
+        return mode === 'draft'
+          ? reply.operationStructureDraft
+          : reply.operationStructureCancellation;
+      });
+    },
+  };
+}
+/** Native storage owns plan structure identity, original drafts and one-shot delivery.
+ * These channels never send a command over HTTP or replay an uncertain one. */
+export function openOperationStructureChannel() {
+  return openOperationStructureNativeChannel('draft');
+}
+export function openOperationStructureCancellationChannel() {
+  return openOperationStructureNativeChannel('cancellation');
 }
 
 /** Older protected originals stay in their original native storage. This
@@ -2951,6 +3033,11 @@ export function access(
           .filter(isOperationPlan)
           .map((row) => [row.key, JSON.stringify(row)]),
       );
+      const structures = new Map(
+        store.rows
+          .filter(isOperationStructure)
+          .map((row) => [row.key, JSON.stringify(row)]),
+      );
       const settings = new Map(
         store.rows
           .filter(isCompanySettings)
@@ -3001,6 +3088,21 @@ export function access(
       )
         throw Error(
           'Plans remain in their dedicated review. Original inputs cannot use generic editing or cleanup.',
+        );
+      if (
+        store.rows.filter(isOperationStructure).length !== structures.size ||
+        store.rows.some(
+          (row) =>
+            (structures.has(row.key) || isOperationStructure(row)) &&
+            structures.get(row.key) !== JSON.stringify(row),
+        ) ||
+        [...structures.keys()].some(
+          (key) => !store.rows.some((row) => row.key === key),
+        ) ||
+        (file && structures.has(file.key))
+      )
+        throw Error(
+          'Plan structure remains in its dedicated review. Original inputs cannot use generic editing or cleanup.',
         );
       if (
         store.rows.filter(isCompanySettings).length !== settings.size ||
@@ -3441,6 +3543,28 @@ export function isOperationPlan(row: PhoneRow): boolean {
   ]);
 }
 
+export function isOperationStructure(row: PhoneRow): boolean {
+  if (row.operationStructure !== undefined) return true;
+  if (row.kind === 'record' && row.input.section === 'operation_structure')
+    return true;
+  const command =
+    row.kind === 'operation' || row.kind === 'site'
+      ? row.input
+      : row.kind === 'record' &&
+          ['operations', 'operation_create', 'operation_structure'].includes(
+            String(row.input.section),
+          )
+        ? row.input.values
+        : undefined;
+  return hasRetainedOperationAction(command, [
+    'save_work_packages',
+    'save_project_milestones',
+    'save_project_tasks',
+    'dependency_add',
+    'dependency_remove',
+  ]);
+}
+
 export function isLegacyCompanySettings(row: PhoneRow): boolean {
   return (
     row.kind === 'workflow' ||
@@ -3469,6 +3593,10 @@ export async function removeReviewed(key: string) {
     if (rows.some((row) => row.key === key && isOperationPlan(row)))
       throw Error(
         'The original execution plan remains retained. Review its receipt or proven-unsent cancellation.',
+      );
+    if (rows.some((row) => row.key === key && isOperationStructure(row)))
+      throw Error(
+        'The original plan structure remains retained. Review its receipt or proven-unsent cancellation.',
       );
     if (rows.some((row) => row.key === key && isProjectProcurement(row)))
       throw Error(
@@ -3576,6 +3704,7 @@ export async function syncEditors() {
           !isOperationRequest(row) &&
           !isOperationHandover(row) &&
           !isOperationPlan(row) &&
+          !isOperationStructure(row) &&
           !isProjectDailyReport(row) &&
           !isCompanySettings(row) &&
           // The native dispatcher owns new cutlist creation. A renderer cannot
@@ -3753,7 +3882,8 @@ export async function syncEditors() {
             !isCompanySettings(r) &&
             !isOperationRequest(r) &&
             !isOperationHandover(r) &&
-            !isOperationPlan(r),
+            !isOperationPlan(r) &&
+            !isOperationStructure(r),
         );
         for (const expired of done.slice(0, -10))
           rows.splice(rows.indexOf(expired), 1);
@@ -3891,6 +4021,10 @@ export async function saveWork(row: PhoneRow, file?: File) {
     throw Error(
       'Use the saved execution plan form and its exact current source. Earlier execution plans remain held.',
     );
+  if (isOperationStructure(row))
+    throw Error(
+      'Use the saved plan structure form and its exact current source. Earlier structure commands remain held.',
+    );
   if (isProjectProcurement(row))
     throw Error(
       'Use the retained procurement editor and its exact current authority. Earlier permission and cash records remain held.',
@@ -3993,6 +4127,10 @@ export async function submitDraft(key: string, reviewed?: string) {
     if (retained && isOperationPlan(retained))
       throw Error(
         'Review the saved execution plan and its original receipt in Operations.',
+      );
+    if (retained && isOperationStructure(retained))
+      throw Error(
+        'Review the saved plan structure and its original receipt in Operations.',
       );
     if (retained?.input.localPreparation === true)
       throw Error('This workflow is saved on the phone for review only.');

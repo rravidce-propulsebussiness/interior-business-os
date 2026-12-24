@@ -99,14 +99,15 @@ internal object OperationPlanDrafts {
             ProtectedOriginals.EvidenceScan(found,expected)
         } catch(_:Exception) {ProtectedOriginals.EvidenceScan(found.merge(ProtectedOriginals.Evidence(pending=true)),expected)}
     }
-    data class LocalEvidence(val evidence:ProtectedOriginals.Evidence,val expected:Map<String,String>,val owner:String,val legacyStamp:String) {
-        fun current(c:Context)=runCatching {EditorRecovery.fingerprint(OperationPlanCommands.legacyEdits(owner,LocalWork.read(c,"edits")))==legacyStamp}.getOrDefault(false)
+    data class LocalEvidence(val evidence:ProtectedOriginals.Evidence,val expected:Map<String,String>,val owner:String,val legacyStamp:String,val cross:OperationStructureInterlocks.Guard?=null) {
+        fun current(c:Context)=runCatching {EditorRecovery.fingerprint(OperationPlanCommands.legacyEdits(owner,LocalWork.read(c,"edits")))==legacyStamp && cross?.current(c)!=false}.getOrDefault(false)
     }
     private fun localEvidence(c:Context,owner:String,menu:String,data:JSONObject,queue:JSONObject,target:OperationPlanSources.Target,
-                              exclude:String?=slot(data)?.optJSONObject("submission")?.optString("key")):LocalEvidence {
+                              exclude:String?=slot(data)?.optJSONObject("submission")?.optString("key"),source:JSONObject?=slot(data)?.optJSONObject("source")):LocalEvidence {
         val local=queueEvidence(owner,menu,queue,target,exclude,candidate(data,target)) {key->LocalWork.editorSnapshot(c,key).let {ProtectedOriginals.Observation(it.value,it.stamp)}}
         val old=OperationPlanCommands.legacyEdits(owner,LocalWork.read(c,"edits"));val held=OperationPlanCommands.legacyEditEvidence(owner,target,old)
-        return LocalEvidence(local.evidence.merge(ProtectedOriginals.Evidence(held.pending,held.acknowledgedVersion)),local.expected,owner,EditorRecovery.fingerprint(old))
+        val cross=OperationStructureInterlocks.read(c,owner,menu,OperationStructureInterlocks.Plan(target,source))
+        return LocalEvidence(local.evidence.merge(ProtectedOriginals.Evidence(held.pending,held.acknowledgedVersion)).merge(cross.evidence),stamps(local.expected,cross.expected),owner,EditorRecovery.fingerprint(old),cross)
     }
     private fun ProtectedOriginals.Evidence.plan()=OperationPlanCommands.Evidence(pending,acknowledgedVersion)
     private fun selectedTarget(data:JSONObject,grant:OperationPlanSources.Grant)=slot(data)?.let {OperationPlanSources.target(it.getJSONObject("target"))}
@@ -396,7 +397,7 @@ internal object OperationPlanDrafts {
         fun stable()=permitted() && LocalWork.editorSnapshot(c,storage).stamp==before.stamp && LocalWork.editorSnapshot(c,queueKey).stamp==queue.stamp
         fun answer(next:JSONObject,saved:JSONObject=queue.value):JSONObject {
             val selected=grant.target?:selectedTarget(next,grant)
-            val local=localEvidence(c,owner,menu,next,saved,selected)
+            val local=localEvidence(c,owner,menu,next,saved,selected,source=grant.source())
             val shown=view(storage,next,grant,local.evidence.plan())
             return ProtectedOriginals.held(shown,ProtectedOriginals.evidence(c,owner,menu,selected,candidate(next,selected)).evidence,selected.version)
         }
@@ -421,7 +422,7 @@ internal object OperationPlanDrafts {
             require(stable());DocumentSync.wakeOperationPlanReceipt(c,owner,menu,operation,receipt.getJSONObject("row"));return shown.put("receiptRequested",true)
         }
         val requested=OperationPlanSources.selected(operation,project,record,request.getJSONObject("target"));require(requested.id==material && permitted())
-        val local=localEvidence(c,owner,menu,data,queue.value,requested)
+        val local=localEvidence(c,owner,menu,data,queue.value,requested,source=grant.source())
         val lineage=if(action in setOf("start","startFresh","submit"))ProtectedOriginals.evidence(c,owner,menu,requested,candidate(data,requested)) else null
         fun mutationCurrent()=permitted() && local.current(c) && (lineage?.current(c)!=false)
         val expected=request.getString("token");val stamps=stamps(mapOf(storage to before.stamp,queueKey to queue.stamp),proof.expected,local.expected,lineage?.expected?:emptyMap())
@@ -478,7 +479,7 @@ internal object OperationPlanDrafts {
         require(EditorRecovery.current(c,owner,menu) && PhoneSync.enabled(c,owner));val queueKey=EditorRecovery.store(owner,menu);val queue=LocalWork.editorSnapshot(c,queueKey)
         val row=rows(queue.value.optJSONArray("rows")).single {it.optString("key")==operation};require(ready(row));val target=OperationPlanCommands.target(row)
         val storage=key(owner,menu,target);val before=LocalWork.editorSnapshot(c,storage);val data=document(owner,menu,target,before.value)
-        val proof=OperationPlanSources.read(c,owner,menu,target.projectId,target.id);val local=localEvidence(c,owner,menu,data,queue.value,target,operation)
+        val proof=OperationPlanSources.read(c,owner,menu,target.projectId,target.id);val local=localEvidence(c,owner,menu,data,queue.value,target,operation,proof.grant.source())
         val lineage=ProtectedOriginals.evidence(c,owner,menu,target,candidate(data,target));val claim=UUID.randomUUID().toString();val next=claim(data,queue.value,operation,claim,proof.grant,lineage.evidence,local.evidence.plan())
         require(LocalWork.editorTransaction(c,stamps(mapOf(storage to before.stamp,queueKey to queue.stamp),proof.expected,local.expected,lineage.expected),mapOf(storage to next.data,queueKey to next.queue)) {
             val current=OperationPlanSources.read(c,owner,menu,target.projectId,target.id)
@@ -503,7 +504,7 @@ internal object OperationPlanDrafts {
         val row=rows(queue.optJSONArray("rows")).single {it.optString("key")==operation};require(receiptReady(row) && row.optString("state")=="sending" && row.optString("claim")==claim)
         val target=OperationPlanCommands.target(row);val storage=key(owner,menu,target);val snapshot=LocalWork.editorSnapshot(c,storage)
         val data=document(owner,menu,target,snapshot.value);val value=original(data,row);val proof=OperationPlanSources.read(c,owner,menu,target.projectId,target.id);val grant=proof.grant
-        val local=localEvidence(c,owner,menu,data,queue,target,operation);val evidence=local.evidence
+        val local=localEvidence(c,owner,menu,data,queue,target,operation,grant.source());val evidence=local.evidence
         val lineage=ProtectedOriginals.evidence(c,owner,menu,target,candidate(data,target))
         require(lineage.allows(target.version) && grant.writable && grant.target==target && sameSource(value,grant) && grant.accepts(value.getJSONObject("values")) && !evidence.pending && evidence.acknowledgedVersion<target.version)
         val expected=stamps(mapOf(storage to snapshot.stamp,queueKey to queueSnapshot.stamp),proof.expected,local.expected,lineage.expected)

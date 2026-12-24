@@ -5,6 +5,8 @@ import { text } from '../execution/presentation';
 import { OperationRequestTransitions } from './operation-request-workspace';
 import { OperationHandoverTransitions } from './operation-handover-workspace';
 import type { OperationHandoverWorkspaceProps } from './operation-handover-model';
+import { OperationStructureTransitions } from './operation-structure-workspace';
+import type { OperationStructureWorkspaceProps } from './operation-structure-model';
 import { OperationPlanTransitions } from './operation-plan-workspace';
 import type { OperationPlanWorkspaceProps } from './operation-plan-model';
 import type { OperationRequestWorkspaceProps } from './operation-request-model';
@@ -178,6 +180,7 @@ export function RecordView({
   requestWorkspace,
   handoverWorkspace,
   planWorkspace,
+  structureWorkspace,
 }: {
   entity: string;
   row: Row;
@@ -186,6 +189,7 @@ export function RecordView({
   requestWorkspace?: OperationRequestWorkspaceProps | null | undefined;
   handoverWorkspace?: OperationHandoverWorkspaceProps | null | undefined;
   planWorkspace?: OperationPlanWorkspaceProps | null | undefined;
+  structureWorkspace?: OperationStructureWorkspaceProps | null | undefined;
 }) {
   const fields = [
     ...registerFields(entity),
@@ -272,6 +276,17 @@ export function RecordView({
           planWorkspace={planWorkspace}
           entity={entity}
           recordId={String(row.id ?? '')}
+        />
+      )}
+      {(entity === 'work_packages' ||
+        entity === 'project_milestones' ||
+        entity === 'project_tasks') && (
+        <OperationStructureTransitions
+          structureWorkspace={structureWorkspace}
+          entity={entity}
+          projectId={text(row.project_id)}
+          planId={text(row.plan_id)}
+          recordId={text(row.id)}
         />
       )}
       <Panel title="Details" flush>

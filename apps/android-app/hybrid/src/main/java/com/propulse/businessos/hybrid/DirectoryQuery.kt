@@ -42,6 +42,11 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
         }
 
         fun index(module:String,path:List<String>,rows:JSONArray):JSONArray? {
+            if(OperationStructureWorkspaces.directoryEntity(module)!=null && path==listOf("options","props","projects"))return runCatching {OperationStructureWorkspaces.projectInventory(rows)}.getOrNull()
+            if(OperationStructureWorkspaces.id(module)!=null) {
+                if(path==listOf("options","props","creations") || path==listOf("options","props","sources"))return runCatching {OperationStructureSources.inventory(rows,path.last()=="creations")}.getOrNull()
+                if(path.size==4 && path.take(3)==listOf("options","props","choices") && path.last() in OperationStructureSources.categories)return runCatching {OperationStructureSources.choiceInventory(path.last(),rows)}.getOrNull()
+            }
             if(module==OperationPlanWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return runCatching {OperationPlanWorkspaces.projectInventory(rows)}.getOrNull()
             if(module==OperationHandoverWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return runCatching {OperationHandoverWorkspaces.projectInventory(rows)}.getOrNull()
             if(OperationPlanWorkspaces.id(module)!=null) {
@@ -167,6 +172,8 @@ internal class DirectoryQuery(private val name:String,private val uri:Uri,privat
         fun eq(field:String,value:String)=all.filter { index.getJSONObject(it).optString(field)==value }
         if(name==OperationRequestWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return all
         OperationRequestWorkspaces.id(name)?.let {return all}
+        if(OperationStructureWorkspaces.directoryEntity(name)!=null && path==listOf("options","props","projects"))return all
+        OperationStructureWorkspaces.id(name)?.let {return all}
         if(name==OperationPlanWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return all
         OperationPlanWorkspaces.id(name)?.let {return all}
         if(name==OperationHandoverWorkspaces.DIRECTORY && path==listOf("options","props","projects"))return all

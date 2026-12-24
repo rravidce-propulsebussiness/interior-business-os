@@ -38,21 +38,51 @@ const invalid = {
   ok: false,
   message: 'Check the original entry and your current permissions.',
 };
+const retainedOperations = new Set([
+  'request_create',
+  'request_submit',
+  'request_approve',
+  'request_reject',
+  'request_cancel',
+  'handover_create',
+  'handover_save',
+  'handover_approve',
+  'plan_create',
+  'plan_revise',
+  'plan_refresh',
+  'plan_approve',
+  'plan_status',
+  'save_work_packages',
+  'save_project_milestones',
+  'save_project_tasks',
+  'dependency_add',
+  'dependency_remove',
+]);
+function hasRetainedOperation(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const command = value as Record<string, unknown>;
+  return [command.action, command.operation].some(
+    (action) => typeof action === 'string' && retainedOperations.has(action),
+  );
+}
 export async function deliverRecord(
   input: Record<string, unknown>,
   org: string,
 ) {
-  // Earlier handover envelopes carry no durable original receipt identity.
-  // Their saved evidence remains held for explicit protected-original review.
-  if (input.section === 'operation_handover') return invalid;
+  // Generic originals carry no replacement typed receipt identity. Recognize
+  // either action alias so a conflicting alias cannot release retained work.
+  if (
+    ['operation_handover', 'operation_plan', 'operation_structure'].includes(
+      String(input.section),
+    ) ||
+    (['operation_create', 'operations'].includes(String(input.section)) &&
+      hasRetainedOperation(input.values))
+  )
+    return invalid;
   if (input.section === 'operation_create') {
     try {
       const command = parseOperationCreation(input);
       const { action } = command.values;
-      // Original generic commands have no stable receipt identity. Never replay
-      // them through the replacement retained request or handover protocols.
-      if (action === 'request_create' || action === 'handover_create')
-        return invalid;
       const definition = operationDefinitions[action]!;
       const s = await operationsServices(definition.permission);
       if (s.context.organizationId !== org) return invalid;
@@ -92,24 +122,6 @@ export async function deliverRecord(
   let result: { message: string; id?: string };
   switch (input.section) {
     case 'operations':
-      if (
-        [
-          'request_create',
-          'request_submit',
-          'request_approve',
-          'request_reject',
-          'request_cancel',
-          'handover_create',
-          'handover_save',
-          'handover_approve',
-          'plan_create',
-          'plan_revise',
-          'plan_refresh',
-          'plan_approve',
-          'plan_status',
-        ].includes(String(data.action))
-      )
-        return invalid;
       result = await operationCommand(data);
       break;
     case 'branding':

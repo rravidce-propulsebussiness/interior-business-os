@@ -161,8 +161,11 @@ class TaskProgressDraftsTest {
         for(kind in listOf("cmd_task","cmd_op_task_progress")) {
             assertFalse(PhoneForms.legacyCommandAllowed(kind,true));assertTrue(PhoneForms.legacyCommandAllowed(kind,false))
         }
-        for(kind in listOf("cmd_snag","cmd_stock","cmd_op_save_project_tasks","cmd_op_dependency_add","cmd_op_dependency_remove"))
+        for(kind in listOf("cmd_snag","cmd_stock"))
             assertTrue(PhoneForms.legacyCommandAllowed(kind,true))
+        for(kind in listOf("cmd_op_save_project_tasks","cmd_op_dependency_add","cmd_op_dependency_remove")) {
+            assertFalse(PhoneForms.legacyCommandAllowed(kind,true));assertFalse(PhoneForms.legacyCommandAllowed(kind,false))
+        }
         val old=JSONObject().put("row",JSONObject().put("body",JSONObject().put("scope",owner).put("kind","cmd_task")
             .put("fields",JSONObject().put("payload",JSONObject().put("kind","task").put("id",id).put("version",3).toString()))))
         assertTrue(OperationCommands.legacy(old,owner,id,progress));assertTrue(OperationCommands.legacy(old,owner,id,note))

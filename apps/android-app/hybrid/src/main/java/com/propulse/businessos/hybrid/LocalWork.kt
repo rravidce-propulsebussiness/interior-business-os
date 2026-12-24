@@ -92,6 +92,8 @@ internal object LocalWork {
         WorkspaceDb.open(c).operationRequest(id,file(c,id),sourceId,body,::decrypt)
     fun operationPlan(c:Context,id:String,sourceId:String?,body:Boolean=false)=
         WorkspaceDb.open(c).operationPlan(id,file(c,id),sourceId,body,::decrypt)
+    fun operationStructure(c:Context,id:String,sourceId:String?,body:Boolean=false)=
+        WorkspaceDb.open(c).operationStructure(id,file(c,id),sourceId,body,::decrypt)
     fun operationHandover(c:Context,id:String,sourceId:String?,body:Boolean=false)=
         WorkspaceDb.open(c).operationHandover(id,file(c,id),sourceId,body,::decrypt)
     fun editorTransaction(c:Context,expected:Map<String,String>,values:Map<String,JSONObject>,current:()->Boolean)=

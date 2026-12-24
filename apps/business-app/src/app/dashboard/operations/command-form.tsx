@@ -29,6 +29,11 @@ import {
   operationPlanActionSchema,
   type OperationPlanWorkspaceProps,
 } from './operation-plan-model';
+import {
+  operationStructureActionSchema,
+  type OperationStructureWorkspaceProps,
+} from './operation-structure-model';
+import { OperationStructureEntry } from './operation-structure-workspace';
 import { OperationPlanEntry } from './operation-plan-workspace';
 type Choices = Record<string, { id: string; label: string }[]>;
 type Value = Record<string, unknown>;
@@ -320,7 +325,34 @@ export function OperationForm(props: {
   requestWorkspace?: OperationRequestWorkspaceProps | null | undefined;
   handoverWorkspace?: OperationHandoverWorkspaceProps | null | undefined;
   planWorkspace?: OperationPlanWorkspaceProps | null | undefined;
+  structureWorkspace?: OperationStructureWorkspaceProps | null | undefined;
 }) {
+  if (operationStructureActionSchema.safeParse(props.action).success)
+    return (
+      <OperationStructureEntry
+        action={props.action}
+        projectId={
+          props.project ??
+          (typeof props.initial?.project_id === 'string'
+            ? props.initial.project_id
+            : undefined)
+        }
+        planId={
+          typeof props.initial?.plan_id === 'string'
+            ? props.initial.plan_id
+            : null
+        }
+        recordId={
+          typeof props.initial?.id === 'string' ? props.initial.id : null
+        }
+        draftId={
+          typeof props.initial?.draft_id === 'string'
+            ? props.initial.draft_id
+            : null
+        }
+        structureWorkspace={props.structureWorkspace}
+      />
+    );
   if (operationPlanActionSchema.safeParse(props.action).success)
     return (
       <OperationPlanEntry

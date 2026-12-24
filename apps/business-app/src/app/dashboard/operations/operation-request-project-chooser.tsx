@@ -44,7 +44,7 @@ export function OperationRequestProjectChooser({
         name="query"
         aria-label="Search request projects"
         value={search}
-        maxLength={200}
+        maxLength={100}
         onChange={(event) => setSearch(event.target.value)}
       />
     </label>

@@ -96,6 +96,9 @@ internal object ModuleRecords {
                                     ProjectWorkspaces.id(module)!=null && fullPath==listOf("options","props","lifecycleSources") -> runCatching {
                                         ProjectStageLifecycleSources.metadata(it)
                                     }.isSuccess
+                                    OperationStructureWorkspaces.directoryEntity(module)!=null && fullPath==listOf("options","props","projects") -> runCatching {OperationStructureWorkspaces.projectInventory(JSONArray().put(it))}.isSuccess
+                                    OperationStructureWorkspaces.id(module)!=null && fullPath in listOf(listOf("options","props","creations"),listOf("options","props","sources")) -> runCatching {OperationStructureSources.metadata(it,true)}.isSuccess
+                                    OperationStructureWorkspaces.id(module)!=null && fullPath.size==4 && fullPath.take(3)==listOf("options","props","choices") && fullPath.last() in OperationStructureSources.categories -> runCatching {OperationStructureSources.choiceInventory(fullPath.last(),JSONArray().put(it))}.isSuccess
                                     module==OperationPlanWorkspaces.DIRECTORY && fullPath==listOf("options","props","projects") -> runCatching {OperationPlanWorkspaces.projectInventory(JSONArray().put(it))}.isSuccess
                                     module==OperationHandoverWorkspaces.DIRECTORY && fullPath==listOf("options","props","projects") -> runCatching {OperationHandoverWorkspaces.projectInventory(JSONArray().put(it))}.isSuccess
                                     OperationPlanWorkspaces.id(module)!=null && fullPath==listOf("options","props","managers") -> runCatching {OperationPlanSources.managerMetadata(it,true)}.isSuccess

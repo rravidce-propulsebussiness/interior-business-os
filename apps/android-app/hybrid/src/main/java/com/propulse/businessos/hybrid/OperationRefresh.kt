@@ -8,7 +8,7 @@ import java.util.UUID
  * They never renew a lease and an older fetch cannot clear a newer hint. */
 internal object OperationRefresh {
     private fun known(name:String)=name in OperationWorkspaces.entities+OperationCreation.entities+setOf("operations","projects","leads","settings","execution_plans","execution_plan_revisions") ||
-        OperationPlanWorkspaces.id(name)!=null || OperationHandoverWorkspaces.id(name)!=null || OperationRequestWorkspaces.id(name)!=null || OperationWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null || LeadWorkspaces.id(name)!=null
+        OperationStructureWorkspaces.id(name)!=null || OperationPlanWorkspaces.id(name)!=null || OperationHandoverWorkspaces.id(name)!=null || OperationRequestWorkspaces.id(name)!=null || OperationWorkspaces.id(name)!=null || ProjectWorkspaces.id(name)!=null || LeadWorkspaces.id(name)!=null
     private fun checked(value:JSONObject):JSONObject {
         require(value.length()<=30006)
         for(name in value.keys())require(known(name) && NativeCallUiPolicy.validConnection(value.getString(name)))
@@ -31,6 +31,11 @@ internal object OperationRefresh {
         require(OperationRequestSources.uuid(project) && OperationRequestSources.uuid(token))
         val next=JSONObject(checked(value).toString())
         for(name in listOf("projects","operations","material_issue_requests",OperationRequestWorkspaces.PREFIX+project))next.put(name,token)
+        return checked(next)
+    }
+    fun recordStructure(value:JSONObject,project:String,token:String):JSONObject {
+        require(OperationStructureSources.uuid(project) && OperationStructureSources.uuid(token));val next=recordPlan(value,project,token)
+        for(entity in OperationStructureSources.entities)next.put(entity,token).put(OperationStructureSources.module(entity,project),token)
         return checked(next)
     }
     fun recordPlan(value:JSONObject,project:String,token:String):JSONObject {
@@ -58,6 +63,7 @@ internal object OperationRefresh {
     fun targets(value:JSONObject,action:String=OperationWorkspaces.ACTION)=checked(value).keys().asSequence()
         .filter {OperationWorkspaces.forModule(it)?.action==action}.mapNotNull(OperationWorkspaces::id).toList()
     fun projects(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(ProjectWorkspaces::id).toList()
+    fun structures(value:JSONObject,entity:String)=checked(value).keys().asSequence().mapNotNull(OperationStructureWorkspaces::id).filter {it.first==entity}.map {it.second}.toList()
     fun plans(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationPlanWorkspaces::id).toList()
     fun handovers(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationHandoverWorkspaces::id).toList()
     fun requests(value:JSONObject)=checked(value).keys().asSequence().mapNotNull(OperationRequestWorkspaces::id).toList()
@@ -95,6 +101,11 @@ internal object OperationRefresh {
     @Synchronized fun changedRequest(c:Context,owner:String,base:String,project:String) {
         if(!current(c,owner,base))return
         val next=recordRequest(LocalWork.read(c,key(base)),project,UUID.randomUUID().toString())
+        if(current(c,owner,base))LocalWork.save(c,key(base),next)
+    }
+    @Synchronized fun changedStructure(c:Context,owner:String,base:String,project:String) {
+        if(!current(c,owner,base))return
+        val next=recordStructure(LocalWork.read(c,key(base)),project,UUID.randomUUID().toString())
         if(current(c,owner,base))LocalWork.save(c,key(base),next)
     }
     @Synchronized fun changedPlan(c:Context,owner:String,base:String,project:String) {

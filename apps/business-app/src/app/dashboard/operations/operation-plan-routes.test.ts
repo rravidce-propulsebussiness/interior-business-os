@@ -32,6 +32,9 @@ vi.mock('@business-os/database/operations', () => ({
 }));
 vi.mock('./service', () => ({ operationsServices: m.services }));
 vi.mock('./operation-plan-data', () => ({ loadOperationPlanContext: m.load }));
+vi.mock('./operation-structure-data', () => ({
+  loadOperationStructureContext: vi.fn(),
+}));
 vi.mock('./operation-handover-data', () => ({
   loadOperationHandoverContext: vi.fn(),
 }));
