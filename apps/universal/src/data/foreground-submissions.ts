@@ -97,16 +97,22 @@ export class ForegroundSubmissionScheduler {
         job.retryAt = null;
         try {
           const outcome = await job.deliver(online);
-          if (this.jobs.get(id) !== job) continue;
-          if (outcome === 'done') this.jobs.delete(id);
-          else if (
+          const current = this.jobs.get(id);
+          if (!current) continue;
+          if (outcome === 'done') {
+            // A superseded callback may have retired without delivering.
+            // Leave the replacement registered for the next epoch.
+            if (current === job) this.jobs.delete(id);
+          } else if (
             typeof outcome === 'object' &&
             Number.isSafeInteger(outcome.retryAt) &&
             outcome.retryAt >= 0
           ) {
             // Busy is not a network retry. Canonical backoff is supplied only
             // after reading the exact queued entry. Never spin on stale time.
-            job.retryAt = Math.max(this.timing.now() + 250, outcome.retryAt);
+            // A registration can be replaced while this attempt is pending.
+            // Keep the deadline for the same ID, not just the old callback.
+            current.retryAt = Math.max(this.timing.now() + 250, outcome.retryAt);
           }
         } catch {
           // No guessed receipt or automatic replay of uncertain work.

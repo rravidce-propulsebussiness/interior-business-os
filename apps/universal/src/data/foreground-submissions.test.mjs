@@ -181,3 +181,77 @@ test('temporary busy retries are bounded by the clock and disabled when retired'
   assert.equal(calls, 1);
   assert.equal(timers.size, 0);
 });
+
+test('re-registering an in-flight original preserves its canonical retry deadline', async () => {
+  let now = 1000;
+  const timers = new Set();
+  const scheduler = new ForegroundSubmissionScheduler({
+    now: () => now,
+    schedule(callback, delay) {
+      const timer = { callback, delay };
+      timers.add(timer);
+      return () => timers.delete(timer);
+    },
+  });
+  let resolve;
+  const pending = new Promise((done) => {
+    resolve = done;
+  });
+  const calls = [];
+  scheduler.register('one', async () => {
+    calls.push('original');
+    return pending;
+  });
+  scheduler.configure(true);
+  await Promise.resolve();
+  scheduler.register('one', async () => {
+    calls.push('replacement');
+    return 'done';
+  });
+  resolve({ retryAt: 5000 });
+  await scheduler.settle();
+  assert.deepEqual(calls, ['original']);
+  assert.equal(timers.size, 1);
+  assert.equal([...timers][0].delay, 4000);
+  scheduler.configure(false);
+  now = 2000;
+  scheduler.configure(true);
+  await scheduler.settle();
+  assert.deepEqual(calls, ['original']);
+  const timer = [...timers][0];
+  assert.equal(timer.delay, 3000);
+  now = 5000;
+  timers.delete(timer);
+  timer.callback();
+  await scheduler.settle();
+  assert.deepEqual(calls, ['original', 'replacement']);
+  assert.equal(timers.size, 0);
+  scheduler.close();
+});
+
+test('a retired callback cannot delete a replacement registration', async () => {
+  const scheduler = new ForegroundSubmissionScheduler();
+  let resolve;
+  const pending = new Promise((done) => {
+    resolve = done;
+  });
+  const calls = [];
+  scheduler.register('one', async () => {
+    calls.push('original');
+    return pending;
+  });
+  scheduler.configure(true);
+  await Promise.resolve();
+  scheduler.register('one', async () => {
+    calls.push('replacement');
+    return 'done';
+  });
+  resolve('done');
+  await scheduler.settle();
+  assert.deepEqual(calls, ['original']);
+  scheduler.configure(false);
+  scheduler.configure(true);
+  await scheduler.settle();
+  assert.deepEqual(calls, ['original', 'replacement']);
+  scheduler.close();
+});
