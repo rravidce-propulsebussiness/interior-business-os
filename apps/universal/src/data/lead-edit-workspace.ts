@@ -566,7 +566,15 @@ export class LeadEditWorkspace {
             } catch {
               return 'done';
             }
-            if (slot.submitting || this.isBusy()) return 'queued';
+            if (slot.submitting || this.isBusy())
+              return { retryAt: Date.now() + 1000 };
+            const entry = await this.commands.get(original.id);
+            slot.editor.assertCurrent();
+            if (!entry || !sameOriginal(entry, original) || entry.state !== 'queued')
+              return 'done';
+            if (entry.nextAttemptAt > this.dependencies.now())
+              return { retryAt: entry.nextAttemptAt };
+            if (!online()) return 'queued';
             const retainedFields = slot.editor.submissionFields();
             if (!retainedFields) return 'done';
             const current: LeadEditEnvironment = {
@@ -574,7 +582,15 @@ export class LeadEditWorkspace {
               holdTransaction: () => environment.holdTransaction(),
             };
             const result = await this.submit(slot, retainedFields, current, false);
-            return result.state === 'queued' ? 'queued' : 'done';
+            if (result.state !== 'queued') return 'done';
+            const latest = await this.commands.get(original.id);
+            slot.editor.assertCurrent();
+            return latest &&
+              sameOriginal(latest, original) &&
+              latest.state === 'queued' &&
+              latest.nextAttemptAt > this.dependencies.now()
+              ? { retryAt: latest.nextAttemptAt }
+              : 'queued';
           },
         );
       },

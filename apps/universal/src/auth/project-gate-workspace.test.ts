@@ -1,3 +1,4 @@
+import { foregroundSubmissions } from '../data/foreground-submissions';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   createProjectGateWorkspaceFixture,
@@ -415,4 +416,24 @@ describe('one project capture through the actual SQLite workspace and authentica
       owner.coordinator.newEntry(owner.f.environment),
     ).rejects.toThrow();
   });
+});
+
+it('automatically sends a saved gate entry without preparing a new original', async () => {
+  const owner = await opened();
+  await save(owner);
+  const scheduler = foregroundSubmissions(owner.store);
+  owner.f.setOnline(false);
+  const queued = await owner.editor.submit(gateFields, owner.f.environment);
+  const before = owner.f.savedCommands()[0]!;
+  owner.f.setOnline(true);
+  scheduler.configure(true);
+  await scheduler.settle();
+  expect(owner.editor.submission()).toMatchObject({
+    id: queued.id,
+    state: 'confirmed',
+  });
+  expect(owner.f.calls('commit')).toHaveLength(1);
+  expect(owner.f.savedCommands()[0]!.entry.body).toBe(before.entry.body);
+  expect(owner.f.savedCommands()[0]!.origin).toEqual(before.origin);
+  scheduler.close();
 });

@@ -9,8 +9,12 @@ Reconnection or explicit enablement can trigger the existing exact worker
 for those registered IDs. It never creates a new command from a draft,
 polls a directory, automatically resends an uncertain transaction, or
 manufactures a receipt. Multiple registered commands are serialized.
-A still-queued or failed job is not repeatedly attempted in the same
-availability epoch. Existing worker retry deadlines remain authoritative.
+A still-queued or failed job without a known eligibility deadline is not
+repeatedly attempted in the same availability epoch. Temporary controller
+contention has a bounded one-second delay. The scheduler reads the exact
+retained queued entry before dispatch and honors its canonical next-attempt
+deadline even across reconnects. Retired, disabled or superseded timers
+cannot dispatch. Uncertain or terminal commands leave automatic delivery.
 
 Disabling the switch, disconnecting, switching workspace or retiring the
 admission invalidates the scheduler's connectivity capability. The existing
