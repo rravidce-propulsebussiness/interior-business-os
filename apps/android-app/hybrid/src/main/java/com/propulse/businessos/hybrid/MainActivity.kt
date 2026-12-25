@@ -301,7 +301,11 @@ class MainActivity : ComponentActivity() {
                         val result=runCatching {
                             if (trusted(target) && dashboard(target)) ModuleRuntime.read(app,target,lease,query?.optString("version").orEmpty()) else null
                         }.getOrNull()
-                        val answer=JSONObject().put("url",target.toString()).put("options",result).toString()
+                        val answer=JSONObject().put("url",target.toString()).put("options",result)
+                            .apply {
+                                query?.optString("requestId")?.takeIf { it.matches(Regex("[0-9]{1,16}")) }
+                                    ?.let { put("requestId",it) }
+                            }.toString()
                         runOnUiThread {
                             if (!isDestroyed && !isFinishing && ticket!=null &&
                                 moduleReplies.current(ticket,editorDocumentEpoch) &&

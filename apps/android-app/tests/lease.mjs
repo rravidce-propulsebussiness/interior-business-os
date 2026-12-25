@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { evictionKeys, remaining, watchAccess } from '../runtime/lease.mjs';
+import {
+  evictionKeys,
+  remaining,
+  watchAccess,
+  canHoldNavigation,
+  matchesNavigationReply,
+} from '../runtime/lease.mjs';
 
 test('offline grants never slide or extend legacy authorizations', () => {
   const day = 86400000;
@@ -87,4 +93,42 @@ test('view limits evict the least recently used authorized entries', () => {
   for (let i = 0; i < 9; i++) pages.set(i, { module: i, verified: 10 });
   assert.deepEqual(evictionKeys(pages, pages.get(8), 4, 20), [0, 1, 2, 3]);
   assert.deepEqual(evictionKeys(pages, pages.get(8), 6, 20), [0]);
+});
+
+
+test('slow navigation can hold only a valid mounted destination', () => {
+  const current = { active: '/dashboard', currentUrl: '/dashboard' };
+  const target = { version: 'saved', verified: 100, expires: 200 };
+  assert.equal(canHoldNavigation(current, target, 199), true);
+  assert.equal(canHoldNavigation(current, target, 200), false);
+  assert.equal(canHoldNavigation(current, null, 199), false);
+  for (const field of ['resume', 'review', 'pop'])
+    assert.equal(
+      canHoldNavigation({ ...current, [field]: true }, target, 199),
+      false,
+    );
+  assert.equal(
+    canHoldNavigation(
+      { ...current, currentUrl: '/dashboard/projects' },
+      target,
+      199,
+    ),
+    false,
+  );
+});
+
+test('strict navigation rejects stale same-route replies and missing IDs', () => {
+  const waiting = { url: '/dashboard/projects', requestId: '3' };
+  assert.equal(matchesNavigationReply(waiting, waiting, true), true);
+  assert.equal(
+    matchesNavigationReply(waiting, { ...waiting, requestId: '2' }, true),
+    false,
+  );
+  assert.equal(matchesNavigationReply(waiting, { url: waiting.url }, true), false);
+  assert.equal(matchesNavigationReply(waiting, { url: waiting.url }), true);
+  assert.equal(matchesNavigationReply(null, waiting, true), false);
+  assert.equal(
+    matchesNavigationReply(waiting, { ...waiting, url: '/dashboard' }, true),
+    false,
+  );
 });

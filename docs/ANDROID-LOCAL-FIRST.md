@@ -1,5 +1,20 @@
 # Local-first Android migration
 
+## Slow local navigation — 25 December 2026
+
+PR #748 retains the existing shared React/Kotlin runtime, without adopting
+separate native-screen experiments. On a normal return to a previously mounted
+and still-authorized destination, a slow local read no longer immediately
+restarts the document after three seconds. The current screen remains mounted
+while the same read has another twelve seconds to finish. A timeout leaves the
+current authorized route available for retry; it does not display the target
+from an old grant. Packaged bridge replies carry a request ID to distinguish
+delayed same-URL responses. Explicit denial, first-time routes, history
+traversal, resume, and retained-source review retain their existing recovery
+rules. The new unit and packaged-browser regression cases require exact-source
+CI, and device timings, signed upgrades and release gates remain open.
+
+
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
 ## Notification preferences — 24 December 2026
