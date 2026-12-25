@@ -1,36 +1,68 @@
 # Business OS 3.0
 
 Isolated development on business-os-v3 from PR #748 head 63a98e19.
-Production is unchanged.
+Production remains unchanged. The V3 source is the only replacement candidate.
 
-## Verified local-first foundation
+## Evidence and checklist
 
-- [x] Scoped immutable command transition rules (eight tests).
-- [x] Durable SQLite outbox repository (six tests using real temporary databases).
-- [x] Idempotent enqueue, scope-bound queries, atomic compare-and-swap dispatch,
-  exact receipt recovery, bounded retry scheduling and stale attempt rejection.
-- [x] Strict TypeScript check for both data modules.
-- [ ] Hosted CI confirmation and full repository lint/format checks.
-- [ ] Expo workspace with validated dependency lockfile and shared UI.
-- [ ] Native SQLCipher and secure key storage, browser database protection,
-  authorization verification and session/worker ownership.
-- [ ] Automatic interrupted-worker recovery, canonical server adapter, PowerSync
-  evaluation, scoped record feeds and reactive business screens.
-- [ ] All remaining module parity, native calling/push and update/release gates.
+- [x] All 765 branch heads, 48 open PRs, four tags and four releases enumerated.
+  See repository-inventory.json. No branches or release references were removed.
+- [x] Read-only Git ancestry/patch auditor added and tested on synthetic history
+  (two tests). Full remote graph evaluation still requires a complete checkout.
+- [x] Static dashboard (134), API (49), client portal (10) route/handler inventory.
+  See route-parity.json. Dynamic actions and permission parity remain unverified.
+- [x] Immutable scoped outbox and SQLite repository; 14 local tests and strict
+  TypeScript checking passed with Node 22.16 and synthetic temporary databases.
+- [x] Isolated SDK 58 universal app source: Expo Router shell, shared design
+  tokens, synthetic fixture route, native SQLCipher/SecureStore adapter and
+  browser IndexedDB adapter. Runtime compilation and device verification pending.
+- [ ] Resolve and commit reproducible pnpm lockfile; verify SDK dependencies,
+  typecheck, web/Android/iOS bundles and real native development builds.
+- [ ] Move the validated application into apps/universal and root pnpm workspace.
+- [ ] Authenticate existing server sessions; signed, expiring scoped grants;
+  per-user/org encrypted storage; protected browser storage; worker ownership.
+- [ ] Canonical server delivery and receipt adapter, normalized incremental
+  record feeds, reactive queries, attachments, tombstones and reset handling.
+- [ ] PowerSync feasibility: replication authorization independent of RLS,
+  scope changes/revocation, encryption, transaction receipts, costs and capacity.
+  Do not install a competing production synchronization engine.
+- [ ] Complete every route and action in parity inventory, plus discovered routes;
+  preserve existing core, database, calculation packages and verified tests.
+- [ ] Native calling/notifications, Google auth, update channels, release signing,
+  hosted acceptance, physical-device evidence and production rollback.
 
-Run from the root:
+## Development boundaries
+
+The app is intentionally isolated outside the root pnpm workspace until its
+lockfile is resolved and verified. Development package IDs cannot upgrade
+production applications. The fixture adapter only stores a fixed synthetic
+record and never connects to Supabase or any server. Browser fixture storage
+is not approved for real tenant data. Native startup requires SQLCipher and
+does not fall back to plaintext, but actual encryption and wrong-key recovery
+must still be tested on built Android and iOS binaries.
+
+The SQL outbox repository is not an authorization or cryptographic receipt
+verification boundary. Real callers require verified identities, session
+ownership and exact server receipts. Never replay uncertain financial work.
+
+Run local dependency-free tests from repository root:
 
 ```sh
 node --experimental-strip-types --test v3/universal/src/data/*.test.mjs
+node --test v3/scripts/audit-refs.test.mjs
 tsc --strict --noEmit --target es2022 --module esnext --allowImportingTsExtensions v3/universal/src/data/outbox.ts v3/universal/src/data/sqlite-outbox.ts
 ```
 
-Local tests used Node 22.16 and unencrypted test SQLite databases containing
-only synthetic data. They exercised database close/reopen, two independent
-connections and scoped compare-and-swap transitions. The SQL repository is
-not an authorization or cryptographic verification boundary. A trusted
-authenticated caller must supply an isolated database, verified scope, and
-authoritative receipt. Only confirmed non-commit proofs may trigger a retry.
-Restart detection must establish exclusive worker ownership before holding
-interrupted work. No production data or release may use this incomplete
-foundation yet.
+After a complete checkout, run the read-only ref audit:
+
+```sh
+node v3/scripts/audit-refs.mjs > repository-ancestry.json
+```
+
+This is not deletion authorization. Review exact release/deployment refs,
+unique changes, merge resolutions and verified recoverability before cleanup.
+
+SDK 58 versions were selected from Expo's official sdk-58 bundledNativeModules
+manifest and repository React 19.3 baseline. The current local runner lacks
+GitHub/npm DNS and native SDKs. No Expo compile, SQLCipher runtime, browser
+execution, production API integration, signed APK or release is claimed.

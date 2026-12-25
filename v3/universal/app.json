@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "Business OS V3 Development",
+    "slug": "business-os-v3-development",
+    "scheme": "businessosv3dev",
+    "version": "0.0.1",
+    "android": {
+      "package": "in.sghomes.businessos.v3development",
+      "allowBackup": false
+    },
+    "ios": {
+      "bundleIdentifier": "in.sghomes.businessos.v3development",
+      "supportsTablet": true
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
+      "expo-secure-store"
+    ],
+    "updates": {
+      "enabled": false
+    }
+  }
+}

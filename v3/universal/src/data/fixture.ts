@@ -1,0 +1,16 @@
+import type { Command, Entry } from './outbox';
+
+export const fixtureCommand: Command = {
+  scope: {
+    userId: '00000000-0000-0000-0000-000000000001',
+    organizationId: '00000000-0000-0000-0000-000000000002',
+  },
+  id: '00000000-0000-0000-0000-000000000003',
+  operation: 'cmd_create_lead',
+  body: '{"name":"Synthetic fixture"}',
+};
+
+export interface FixtureStore {
+  read(): Promise<Entry | null>;
+  enqueue(): Promise<Entry>;
+}
