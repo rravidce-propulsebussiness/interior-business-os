@@ -85,8 +85,9 @@ class NativeDashboardActivity : ComponentActivity() {
 
     private fun openFull(target: String) {
         val safe = NativeDashboardPolicy.destination(target) ?: return
-        WorkspaceActivity.nextPage.set(safe)
-        startActivity(Intent(this, MainActivity::class.java))
+        startActivity(Intent(this, WorkspaceActivity::class.java).putExtra("path", safe)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        finish()
     }
 
     private fun back() {

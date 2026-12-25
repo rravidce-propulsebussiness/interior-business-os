@@ -24,6 +24,7 @@ internal object NativeDirectoryPolicy {
      * validates parameter values and record access. */
     fun module(value: String): String? {
         val uri = URI(destination(value) ?: return null)
+        NativeRegister.routes[value]?.let { return it }
         NativeProjects.module(value)?.let { return it }
         val query = uri.rawQuery?.split('&').orEmpty()
         val keys = query.map { it.substringBefore('=') }

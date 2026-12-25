@@ -3,7 +3,6 @@ package com.propulse.businessos.hybrid
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -30,13 +29,12 @@ import org.json.JSONObject
  * Native dashboard and CRM migration slice. Supported screens use the existing
  * encrypted, scoped module reader without loading a web page. Other destinations
  * explicitly return to the existing workspace.
- * This entry point is available only in debuggable local-first packages.
+ * This entry point requires per-account sync consent.
  */
 class NativeDirectoryActivity : ComponentActivity() {
     companion object {
         internal fun available(context: Context): Boolean =
-            (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
-                ModuleRuntime.enabled(context)
+            ModuleRuntime.enabled(context) && PhoneSync.enabled(context)
     }
 
     private val accent = Color.rgb(136, 53, 43)
@@ -165,7 +163,7 @@ class NativeDirectoryActivity : ComponentActivity() {
     }
 
     private fun permitted(value: Snapshot): Boolean =
-        value.route == route && ChatFiles.scope(this) == value.owner && QuotationRuntime.key(this) == value.key &&
+        PhoneSync.enabled(this) && value.route == route && ChatFiles.scope(this) == value.owner && QuotationRuntime.key(this) == value.key &&
             NativeDirectoryPolicy.current(value.issued, value.expires, System.currentTimeMillis(), value.version)
 
     private fun clear(message: String) {
@@ -222,7 +220,15 @@ class NativeDirectoryActivity : ComponentActivity() {
                 if (!active || ticket != epoch || isFinishing || isDestroyed) return@post
                 reading = false
                 if (result == null || !permitted(result)) {
-                    clear("Saved workspace unavailable. Open the existing workspace and sync.")
+                    clear("Directory unavailable. Check sync or use saved records.")
+                    button(box(body), "Open workspace records") {
+                        if (active && owner == ChatFiles.scope(this) && key == QuotationRuntime.key(this)) {
+                            startActivity(Intent(this, WorkspaceActivity::class.java)
+                                .putExtra("path",route.substringBefore('?'))
+                                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                            finish()
+                        }
+                    }
                     return@post
                 }
                 val redraw = snapshot?.version != result.version || snapshot?.key != result.key ||
@@ -232,6 +238,7 @@ class NativeDirectoryActivity : ComponentActivity() {
                 if (redraw) when (module) {
                     "dashboard" -> render(result.props)
                     "leads" -> renderLeads(result.props)
+                    in NativeRegister.titles.keys -> renderRegister(module)
                     "projects" -> showDirectory()
                     "quotations" -> renderQuotations(result.props)
                     else -> if (module.startsWith(ProjectWorkspaces.PREFIX)) showProject(result.props)
@@ -314,8 +321,7 @@ class NativeDirectoryActivity : ComponentActivity() {
         val value = snapshot ?: return
         if (!active || !permitted(value) || NativeDirectoryPolicy.destination(target) == null) return
         // Unsupported workflows stay in the existing independent authority path.
-        WorkspaceActivity.nextPage.set(target)
-        startActivity(Intent(this, MainActivity::class.java)
+        startActivity(Intent(this, WorkspaceActivity::class.java).putExtra("path",target)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         finish()
     }
@@ -329,7 +335,7 @@ class NativeDirectoryActivity : ComponentActivity() {
             "leads" -> "Leads & CRM"
             "quotations" -> "Quotations"
             "projects" -> if (route == "/dashboard/customers") "Customers" else "Projects"
-            else -> if (NativeProjects.module(route) != null) "Project overview" else "Lead details"
+            else -> NativeRegister.titles[NativeDirectoryPolicy.module(route)] ?: if (NativeProjects.module(route) != null) "Project overview" else "Lead details"
         }
         clear("Opening saved workspace…")
         scroll.scrollTo(0, 0)
@@ -380,6 +386,49 @@ class NativeDirectoryActivity : ComponentActivity() {
             }.show()
     }
 
+    private fun renderRegister(module:String, term:String="", offset:Int=0, selected:Int?=null, lineOffset:Int=0){
+        val state=snapshot?:return
+        if(!active || !permitted(state) || NativeDirectoryPolicy.module(route)!=module)return
+        val page=(if(selected==null) NativeRegister.page(module,state.props,state.owner,term,offset)
+            else NativeRegister.lines(module,state.props,state.owner,selected,lineOffset))
+        if(page==null){
+            Toast.makeText(this,"No saved detail for this record",Toast.LENGTH_SHORT).show()
+            if(selected==null)clear("Sync this register and retry.")
+            return
+        }
+        body.removeAllViews()
+        val list=box(body)
+        heading(list,page.summary)
+        if(selected==null){
+            val input=EditText(this).apply {
+                hint="Find in saved records"
+                setSingleLine(true)
+                setText(term)
+            }
+            list.addView(input)
+            button(list,"Search"){renderRegister(module,input.text.toString().trim())}
+            if(term.isNotEmpty())button(list,"Clear"){renderRegister(module)}
+            if(module=="finance")button(list,"Expenses"){navigate("/dashboard/finance?tab=expenses")}
+            if(module=="expenses")button(list,"Invoices"){navigate("/dashboard/finance")}
+        }else button(list,"Back to list"){renderRegister(module,term,offset)}
+        if(page.rows.isEmpty())list.addView(label("No matching entries.",14f,muted))
+        for(record in page.rows){
+            val item=row(list,record.name,record.detail)
+            if(selected==null && (module=="cutlist" || module=="boq")){
+                item.isFocusable=true
+                item.setOnClickListener {renderRegister(module,term,offset,record.index)}
+            }
+        }
+        fun move(delta:Int){
+            if(selected==null)renderRegister(module,term,offset+delta)
+            else renderRegister(module,term,offset,selected,lineOffset+delta)
+        }
+        if((if(selected==null)offset else lineOffset)>0)button(list,"Previous"){move(-25)}
+        if(page.more)button(list,"Next"){move(25)}
+        button(list,"Records and draft editors"){openExisting(route.substringBefore('?'))}
+        scroll.scrollTo(0,0)
+    }
+
     private fun renderQuotations(props: JSONObject) {
         val selection = props.optJSONObject("selection")
             ?: return clear("Sync quotations and retry.")
@@ -424,7 +473,7 @@ class NativeDirectoryActivity : ComponentActivity() {
         }
         if (page > 1) button(list, "Previous") { select(query, shared, page - 1) }
         if (page * 25 < total) button(list, "Next") { select(query, shared, page + 1) }
-        button(list, "Open existing quotation editor") { openExisting(route) }
+        button(list, "Edit quotation drafts") { openExisting(route) }
     }
 
     private fun showDirectory(term: String = "", offset: Int = 0) {
@@ -461,7 +510,7 @@ class NativeDirectoryActivity : ComponentActivity() {
         heading(details, fields.first().second)
         fields.drop(1).forEach { (name, value) -> row(details, name, value) }
         button(details, "All projects") { navigate("/dashboard/projects") }
-        button(details, "More actions in existing workspace") { openExisting(route) }
+        button(details, "Project records and drafts") { openExisting(route) }
     }
 
     private fun renderLeads(props: JSONObject) {
@@ -500,7 +549,7 @@ class NativeDirectoryActivity : ComponentActivity() {
             }
             list.addView(label("Page " + props.optInt("page", 1), 13f, muted))
         }
-        button(summary, "Existing CRM editor and other actions") { openExisting(route) }
+        button(summary, "Edit CRM records") { openExisting(route) }
     }
 
     private fun renderLead(props: JSONObject, pending: JSONObject?) {
