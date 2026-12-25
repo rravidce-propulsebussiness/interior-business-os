@@ -27,7 +27,11 @@ export class ForegroundSubmissionScheduler {
   private cancelTimer: (() => void) | null = null;
   private timerGeneration = 0;
 
-  constructor(private readonly timing: Timing = realTiming) {}
+  private readonly timing: Timing;
+
+  constructor(timing: Timing = realTiming) {
+    this.timing = timing;
+  }
 
   configure(available: boolean): void {
     if (this.closed || available === this.enabled) return;
@@ -70,20 +74,22 @@ export class ForegroundSubmissionScheduler {
         if (job.retryAt !== null) earliest = Math.min(earliest, job.retryAt);
       if (Number.isFinite(earliest)) {
         const generation = this.timerGeneration;
-        this.cancelTimer = this.timing.schedule(() => {
-          if (generation !== this.timerGeneration) return;
-          this.cancelTimer = null;
-          this.schedule();
-        }, Math.max(1, Math.min(300_000, earliest - this.timing.now())));
+        this.cancelTimer = this.timing.schedule(
+          () => {
+            if (generation !== this.timerGeneration) return;
+            this.cancelTimer = null;
+            this.schedule();
+          },
+          Math.max(1, Math.min(300_000, earliest - this.timing.now())),
+        );
       }
       return;
     }
-    const online = () =>
-      !this.closed && this.enabled && this.epoch === epoch;
+    const online = () => !this.closed && this.enabled && this.epoch === epoch;
     const pending = Promise.resolve().then(async () => {
       while (online()) {
-        const next = [...this.jobs.entries()].find(
-          ([, job]) => this.eligible(job, epoch),
+        const next = [...this.jobs.entries()].find(([, job]) =>
+          this.eligible(job, epoch),
         );
         if (!next) return;
         const [id, job] = next;

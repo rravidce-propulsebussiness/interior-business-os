@@ -124,7 +124,9 @@ export async function openWorkspaceStore(
           );
           openingGuard();
           const persistence = await createSqliteWorkspacePersistence(
-            createSerializedWorkspaceDriver(executor(db), () => db.closeAsync()),
+            createSerializedWorkspaceDriver(executor(db), () =>
+              db.closeAsync(),
+            ),
             options,
           );
           openingGuard();

@@ -46,19 +46,28 @@ test('existing key is reused, never rotated during an open', async () => {
 
 test('key storage failure cannot create an unkeyed database', async () => {
   const { calls, options } = fixture({ failSave: true });
-  await assert.rejects(withWorkspaceEncryptionKey(options), /Storage unavailable/);
+  await assert.rejects(
+    withWorkspaceEncryptionKey(options),
+    /Storage unavailable/,
+  );
   assert.deepEqual(calls, ['read', 'files', 'generate', 'save']);
 });
 
 test('invalid keys and unreadable metadata fail closed before database access', async () => {
   const { calls, options } = fixture({ stored: 'invalid' });
-  await assert.rejects(withWorkspaceEncryptionKey(options), /Invalid workspace/);
+  await assert.rejects(
+    withWorkspaceEncryptionKey(options),
+    /Invalid workspace/,
+  );
   assert.deepEqual(calls, ['read']);
   const unreadable = fixture();
   unreadable.options.hasLocalFiles = () => {
     throw new Error('Cannot inspect database path');
   };
-  await assert.rejects(withWorkspaceEncryptionKey(unreadable.options), /Cannot inspect/);
+  await assert.rejects(
+    withWorkspaceEncryptionKey(unreadable.options),
+    /Cannot inspect/,
+  );
   assert.deepEqual(unreadable.calls, ['read']);
 });
 
@@ -67,28 +76,37 @@ test('retired authority cannot access native keys', async () => {
   options.assertCurrent = () => {
     throw new Error('Workspace retired');
   };
-  await assert.rejects(withWorkspaceEncryptionKey(options), /Workspace retired/);
+  await assert.rejects(
+    withWorkspaceEncryptionKey(options),
+    /Workspace retired/,
+  );
   assert.deepEqual(calls, []);
 });
 
 for (const boundary of ['readKey', 'generateKey', 'saveKey']) {
-  test('retirement during ' + boundary + ' prevents database opening', async () => {
-    const { calls, options } = fixture();
-    let active = true;
-    options.assertCurrent = () => {
-      if (!active) throw new Error('Workspace retired');
-    };
-    const operation = options[boundary];
-    options[boundary] = async (...args) => {
-      const result = await operation(...args);
-      active = false;
-      return result;
-    };
-    await assert.rejects(withWorkspaceEncryptionKey(options), /Workspace retired/);
-    assert.equal(calls.includes('open'), false);
-    if (boundary !== 'saveKey') assert.equal(calls.includes('save'), false);
-    if (boundary === 'readKey') assert.deepEqual(calls, ['read']);
-  });
+  test(
+    'retirement during ' + boundary + ' prevents database opening',
+    async () => {
+      const { calls, options } = fixture();
+      let active = true;
+      options.assertCurrent = () => {
+        if (!active) throw new Error('Workspace retired');
+      };
+      const operation = options[boundary];
+      options[boundary] = async (...args) => {
+        const result = await operation(...args);
+        active = false;
+        return result;
+      };
+      await assert.rejects(
+        withWorkspaceEncryptionKey(options),
+        /Workspace retired/,
+      );
+      assert.equal(calls.includes('open'), false);
+      if (boundary !== 'saveKey') assert.equal(calls.includes('save'), false);
+      if (boundary === 'readKey') assert.deepEqual(calls, ['read']);
+    },
+  );
 }
 
 test('failed initial database open retries the same stored key', async () => {
