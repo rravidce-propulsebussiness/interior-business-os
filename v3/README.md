@@ -16,6 +16,11 @@ Production remains unchanged. The V3 source is the only replacement candidate.
 - [x] Isolated SDK 58 universal app source: Expo Router shell, shared design
   tokens, synthetic fixture route, native SQLCipher/SecureStore adapter and
   browser IndexedDB adapter. Runtime compilation and device verification pending.
+- [x] Dedicated V3 CI workflow for candidate lockfile resolution, compatibility,
+  typecheck, three bundle exports and native prebuild; exact results pending.
+- [x] Scoped synchronization worker with eight additional SQLite/fixture-transport
+  tests: disabled sync, offline, revocation, lost responses, exact receipt lookup,
+  bounded retry, wrong-original receipt and overlapping ticks.
 - [ ] Resolve and commit reproducible pnpm lockfile; verify SDK dependencies,
   typecheck, web/Android/iOS bundles and real native development builds.
 - [ ] Move the validated application into apps/universal and root pnpm workspace.
@@ -50,7 +55,7 @@ Run local dependency-free tests from repository root:
 ```sh
 node --experimental-strip-types --test v3/universal/src/data/*.test.mjs
 node --test v3/scripts/audit-refs.test.mjs
-tsc --strict --noEmit --target es2022 --module esnext --allowImportingTsExtensions v3/universal/src/data/outbox.ts v3/universal/src/data/sqlite-outbox.ts
+tsc --strict --noEmit --target es2022 --module esnext --allowImportingTsExtensions v3/universal/src/data/outbox.ts v3/universal/src/data/sqlite-outbox.ts v3/universal/src/data/sync-worker.ts
 ```
 
 After a complete checkout, run the read-only ref audit:
@@ -66,3 +71,8 @@ SDK 58 versions were selected from Expo's official sdk-58 bundledNativeModules
 manifest and repository React 19.3 baseline. The current local runner lacks
 GitHub/npm DNS and native SDKs. No Expo compile, SQLCipher runtime, browser
 execution, production API integration, signed APK or release is claimed.
+
+Worker tests use simulated transport with actual SQLite. They do not prove
+server receipt authenticity or live integration. Scope retirement must close or
+serialize outstanding database operations before another owner is activated.
+No automatic background scheduler is enabled yet.
