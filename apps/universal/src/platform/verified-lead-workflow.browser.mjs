@@ -306,12 +306,12 @@ async function saved(page, notes) {
     );
   }, notes);
   await page
-    .getByRole('button', { name: /^(Submit|Queue) lead update/ })
+    .getByRole('button', { name: 'Submit lead update', exact: true })
     .waitFor({ state: 'visible' });
 }
 async function submit(page) {
   await page
-    .getByRole('button', { name: /^(Submit|Queue) lead update/ })
+    .getByRole('button', { name: 'Submit lead update', exact: true })
     .click();
 }
 
@@ -380,6 +380,44 @@ test('edit expiry removes private raw input while the separate confirmed read re
     await page
       .getByRole('button', { name: 'Submit lead update', exact: true })
       .count(),
+    0,
+  );
+});
+
+test('connection changes preserve the admitted lead form, fields and submit action', async (t) => {
+  const page = await fixture(t);
+  await edit(page);
+  await saved(page, 'Preserve the same form through reconnect');
+  const action = page.getByRole('button', {
+    name: 'Submit lead update',
+    exact: true,
+  });
+  const notes = page.getByLabel('Notes', { exact: true });
+  await notes.evaluate((node) => {
+    window.fixture.originalNotesNode = node;
+  });
+  const fields = () =>
+    page.locator('input,textarea').evaluateAll((nodes) =>
+      nodes.map((node) => ({
+        label: node.getAttribute('aria-label'),
+        value: node.value,
+      })),
+    );
+  const initial = await fields();
+  for (const connected of [false, true, false, true]) {
+    await page.evaluate((value) => window.fixture.setOnline(value), connected);
+    await action.waitFor();
+    assert.deepEqual(await fields(), initial);
+    assert.equal(await action.isEnabled(), true);
+    assert.equal(
+      await notes.evaluate((node) => node === window.fixture.originalNotesNode),
+      true,
+    );
+  }
+  assert.equal(
+    await page.evaluate(
+      () => window.fixture.calls.filter((call) => call.action === 'commit').length,
+    ),
     0,
   );
 });

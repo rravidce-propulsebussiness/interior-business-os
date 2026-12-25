@@ -436,9 +436,7 @@ function LeadForm({
         ))}
       {ready && !submission && (
         <Button
-          title={
-            online ? 'Submit lead update' : 'Queue lead update on this device'
-          }
+          title="Submit lead update"
           disabled={busy || draft.status !== 'saved'}
           onPress={() => submitDraft(draft.data)}
         />
@@ -478,7 +476,7 @@ function LeadForm({
       <Text style={ui.muted}>
         {submission
           ? 'The saved original stays unchanged. The confirmed record updates through the authorized refresh.'
-          : 'Name, phone, location and notes save locally as you type. Submit when the update is ready.'}
+          : 'Your edits save locally as you type. Submit when ready. If disconnected, the original is queued on this device for sending when connected.'}
       </Text>
     </Card>
   );

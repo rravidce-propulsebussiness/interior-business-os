@@ -172,14 +172,19 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         </View>
         <View style={s.headerRight}>
           <View style={[s.dot, !online && s.offlineDot]} />
-          <Text style={s.status}>
-            {staging
-              ? store
-                ? 'Staging · view only'
-                : 'Staging access ended'
-              : online
-                ? 'Local workspace'
-                : 'Offline · saved on device'}
+          <Text
+            testID="workspace-connectivity"
+            accessibilityLabel={
+              online
+                ? 'Network available'
+                : store
+                  ? 'Offline · saved on device'
+                  : 'Offline'
+            }
+            numberOfLines={1}
+            style={s.status}
+          >
+            {online ? 'Online' : 'Offline'}
           </Text>
           <View style={s.avatar}>
             <Text style={s.avatarText}>
@@ -191,12 +196,13 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
       <View style={s.testNotice}>
         <Text style={s.testText}>
           {staging
-            ? 'V3 development · Authorized staging company · View only'
+            ? 'V3 development · Authorized staging company · Limited access'
             : `V3 development · Isolated test workspace ${account === 0 ? 'A' : 'B'} · No production connection`}
         </Text>
       </View>
       <View style={[s.body, wide && s.wide]}>
         <ScrollView
+          testID="workspace-navigation"
           horizontal={!wide}
           style={wide ? s.sidebar : s.mobileNav}
           contentContainerStyle={[s.nav, !wide && s.mobileItems]}
@@ -239,7 +245,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
             </View>
           )}
         </ScrollView>
-        <View style={[s.main, wide && s.wideMain]}>
+        <View testID="workspace-content" style={[s.main, wide && s.wideMain]}>
           {error && (
             <View style={s.fatal}>
               <Text accessibilityRole="alert" style={s.error}>
@@ -312,7 +318,12 @@ const s = StyleSheet.create({
     backgroundColor: colors.success,
   },
   offlineDot: { backgroundColor: '#b9760b' },
-  status: { color: colors.muted, fontSize: 11 },
+  status: {
+    color: colors.muted,
+    fontSize: 11,
+    width: 48,
+    textAlign: 'center',
+  },
   avatar: {
     width: 33,
     height: 33,

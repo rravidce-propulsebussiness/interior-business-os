@@ -119,6 +119,24 @@ passed locally before integration; CI reruns the guards. Failed emulator
 runs preserve failure diagnostics, never a successful acceptance record. Actual Android emulator evidence, all-module offline parity,
 physical-device behavior and live synchronization remain required.
 
+## Connection-state UI parity
+
+The shared frame reserves a fixed-width Online/Offline indicator instead of
+replacing or resizing the business interface. Dashboard copy and the admitted
+lead submit action are connection-independent. Genuine server-only operations
+remain disabled when disconnected; authorization expiry still hides protected
+records and fields. Offline submissions retain their local immutable originals
+and must not be represented as server-confirmed.
+
+The exported-app browser suite compares navigation, content, controls, input
+values, geometry and renderer identity across disconnect/reconnect on mobile
+and desktop viewports. A separate authorized lead editor test verifies the
+same input elements and submit action remain mounted. These are required
+regressions, not evidence of complete production parity until CI passes.
+The current production website and legacy Android app are separate from the
+development candidate; their replacement and full module parity are still
+release gates.
+
 ## Initial production binary upgrade requirements
 
 1. Complete all reachable modules and action/permission parity, retaining the

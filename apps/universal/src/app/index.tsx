@@ -41,8 +41,7 @@ const shortcuts = [
 const countCache = createDashboardCountCache();
 
 export default function Dashboard() {
-  const { store, generation, online, switching, isCurrentScope } =
-    useWorkspace();
+  const { store, generation, switching, isCurrentScope } = useWorkspace();
   const staging = store?.mode === 'verified';
   const [retry, setRetry] = useState(0);
   const [loaded, setStats] = useState<{
@@ -165,9 +164,7 @@ export default function Dashboard() {
         <Text style={ui.body}>
           {staging
             ? 'View authorized lead records on this device. Open Leads to refresh them or pause automatic updates.'
-            : online
-              ? 'Records and drafts are read from protected local storage. Turning off your connection keeps the same workspace available.'
-              : 'You are offline. Continue working with records already on this device. Your draft edits are saved locally.'}
+            : 'Read records and edit drafts from protected local storage, whether connected or disconnected. Your work is saved on this device.'}
         </Text>
         <Text style={ui.muted}>
           {staging

@@ -18,17 +18,15 @@ export function StagingReadControls() {
   if (kind !== 'staging' || !store || !readSync) return null;
   const status = readSync.refreshing
     ? 'Updating leads…'
-    : !online
-      ? 'Offline · authorized records remain available until access ends.'
-      : readSync.paused
-        ? 'Automatic updates paused.'
-        : readSync.lastResult === 'error'
-          ? 'The last check could not finish. Saved records remain available.'
-          : readSync.lastResult === 'updated'
-            ? 'Last check completed · leads updated.'
-            : readSync.lastResult === 'unchanged'
-              ? 'Last check completed · no newer changes.'
-              : 'Checking for lead updates while this workspace is open.';
+    : readSync.paused
+      ? 'Automatic updates paused.'
+      : readSync.lastResult === 'error'
+        ? 'The last check could not finish. Saved records remain available.'
+        : readSync.lastResult === 'updated'
+          ? 'Last check completed · leads updated.'
+          : readSync.lastResult === 'unchanged'
+            ? 'Last check completed · no newer changes.'
+            : 'Automatic checks run while connected and this workspace is open.';
   return (
     <Card title="Staging lead updates">
       <Text style={ui.muted} accessibilityLiveRegion="polite">
@@ -65,8 +63,8 @@ export function StagingReadControls() {
       </View>
       {readSync.paused && (
         <Notice>
-          You can still refresh leads manually. This pause applies to automatic
-          updates in this app session.
+          You can refresh leads manually when connected. This pause applies to
+          automatic updates in this app session.
         </Notice>
       )}
     </Card>
