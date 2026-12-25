@@ -76,7 +76,7 @@ private fun extractBadge(text: String): String? =
 @Composable
 internal fun BusinessScreen(status: String, route: String?, props: JSONObject?, pending: JSONObject?, projectEdit: JSONObject?,
     saving: Boolean, back: () -> Unit, navigate: (String) -> Unit, save: (Map<String, String>) -> Unit,
-    refreshNow: () -> Unit = {}) {
+    refreshNow: () -> Unit = {}, openFull: ((String) -> Unit)? = null) {
     val page = remember(route, props, pending?.toString(), projectEdit) {
         if (route == null || props == null) null else businessPage(route, props, pending, projectEdit)
     }
@@ -120,8 +120,10 @@ internal fun BusinessScreen(status: String, route: String?, props: JSONObject?, 
                 subtitle = if (props != null && page == null) "Record unavailable. Check access and sync again." else status,
                 teamBadge = teamText,
                 offline = offline,
+                loading = status.startsWith("Opening", true) || status.startsWith("Refreshing", true),
                 saving = saving,
                 isDashboard = isDashboard,
+                openFull = if (route != null && openFull != null) ({ openFull(route) }) else null,
                 back = back,
                 refreshNow = refreshNow,
             )
@@ -180,8 +182,10 @@ private fun HeaderBar(
     subtitle: String,
     teamBadge: String,
     offline: Boolean,
+    loading: Boolean,
     saving: Boolean,
     isDashboard: Boolean,
+    openFull: (() -> Unit)?,
     back: () -> Unit,
     refreshNow: () -> Unit,
 ) {
@@ -210,14 +214,20 @@ private fun HeaderBar(
                         fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
                 }
                 Spacer(Modifier.weight(1f))
+                if (openFull != null) {
+                    TextButton(
+                        onClick = openFull,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) { Text("Full", color = Color.White, fontWeight = FontWeight.SemiBold) }
+                }
                 TextButton(
                     onClick = refreshNow,
                     enabled = !saving,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 ) { Text("Refresh", color = Color.White, fontWeight = FontWeight.SemiBold) }
                 TextButton(
                     onClick = back,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 ) { Text("Back", color = Color.White, fontWeight = FontWeight.SemiBold) }
             }
             Text(title, color = Color.White, fontWeight = FontWeight.Bold,
@@ -232,6 +242,13 @@ private fun HeaderBar(
                             .background(Color.White.copy(alpha = 0.18f))
                             .padding(horizontal = 10.dp, vertical = 3.dp))
                 }
+            }
+            if (loading) {
+                LinearProgressIndicator(
+                    color = Color.White,
+                    trackColor = Color.White.copy(alpha = 0.25f),
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)),
+                )
             }
         }
     }

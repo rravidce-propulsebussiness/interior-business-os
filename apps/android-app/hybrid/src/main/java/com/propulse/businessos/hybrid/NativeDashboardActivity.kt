@@ -1,7 +1,7 @@
 package com.propulse.businessos.hybrid
 
 import android.content.Context
-import android.content.pm.ApplicationInfo
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -15,9 +15,7 @@ import org.json.JSONObject
 
 class NativeDashboardActivity : ComponentActivity() {
     companion object {
-        internal fun available(context: Context): Boolean =
-            (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
-                ModuleRuntime.enabled(context)
+        internal fun available(context: Context): Boolean = ModuleRuntime.enabled(context)
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -80,9 +78,15 @@ class NativeDashboardActivity : ComponentActivity() {
             val view = snapshot
             key(view?.owner, view?.key, view?.route) {
                 BusinessScreen(status, view?.route, view?.props, view?.pending, view?.projectEdit, saving,
-                    ::back, ::navigate, ::saveRecord, ::refreshNow)
+                    ::back, ::navigate, ::saveRecord, ::refreshNow, ::openFull)
             }
         }
+    }
+
+    private fun openFull(target: String) {
+        val safe = NativeDashboardPolicy.destination(target) ?: return
+        WorkspaceActivity.nextPage.set(safe)
+        startActivity(Intent(this, MainActivity::class.java))
     }
 
     private fun back() {
