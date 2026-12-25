@@ -689,6 +689,11 @@ test('register retry preserves the failed search and page and performs only anot
   }));
   assert.deepEqual(retry.query, failed.query);
   assert.deepEqual(retry.sourceQuery, failed.sourceQuery);
+  assert.deepEqual(retry.sourceQuery, {
+    search: 'Needle',
+    offset: 25,
+    limit: 26,
+  });
   assert.equal(retry.listCalls, failed.listCalls + 1);
   assert.equal(retry.error, null);
   assert.equal(retry.loading, true);
@@ -697,9 +702,12 @@ test('register retry preserves the failed search and page and performs only anot
     await page.getByText('Local records unavailable', { exact: true }).count(),
     0,
   );
-  await page.evaluate(() =>
-    window.fixture.pending[1].resolve(window.fixture.datasets.A),
-  );
+  await page.evaluate(() => {
+    const pending = window.fixture.pending[1];
+    const { offset, limit } = pending.query;
+    // The delayed adapter must return the same logical page as the real store.
+    pending.resolve(window.fixture.datasets.A.slice(offset, offset + limit));
+  });
   await page.getByRole('button', { name: 'Open Needle 0025' }).waitFor();
   await page.getByText('Page 2', { exact: true }).waitFor();
   assert.equal(
