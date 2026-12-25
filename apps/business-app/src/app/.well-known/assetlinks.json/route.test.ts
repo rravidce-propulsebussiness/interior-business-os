@@ -13,6 +13,7 @@ const request = (host = 'sghomesinterior.in') =>
 
 beforeEach(() => {
   vi.stubEnv('ANDROID_STABLE_SHA256_FINGERPRINTS', '');
+  vi.stubEnv('ANDROID_STABLE_TEST_SHA256_FINGERPRINTS', '');
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -134,6 +135,50 @@ describe('Android Digital Asset Links', () => {
       'ANDROID_HYBRID_SHA256_FINGERPRINTS',
       `${issuedHybridCertificate},invalid`,
     );
+    expect(GET(request()).status).toBe(404);
+  });
+  it('never associates the temporary test package unless the operator opts in', async () => {
+    vi.stubEnv('APP_ORIGIN', 'https://sghomesinterior.in');
+    vi.stubEnv('ANDROID_STABLE_TEST_SHA256_FINGERPRINTS', undefined);
+    const statements = await GET(request()).json();
+    expect(
+      statements.some(
+        (entry: { target: { package_name: string } }) =>
+          entry.target.package_name === 'com.propulse.businessos.stable.test',
+      ),
+    ).toBe(false);
+  });
+
+  it('associates only the exact, explicitly configured test signer', async () => {
+    vi.stubEnv('APP_ORIGIN', 'https://sghomesinterior.in');
+    vi.stubEnv('ANDROID_TWA_SHA256_FINGERPRINTS', '');
+    vi.stubEnv('ANDROID_HYBRID_SHA256_FINGERPRINTS', '');
+    vi.stubEnv('ANDROID_STABLE_SHA256_FINGERPRINTS', '');
+    vi.stubEnv(
+      'ANDROID_STABLE_TEST_SHA256_FINGERPRINTS',
+      fingerprint.toLowerCase(),
+    );
+    const response = GET(request());
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: 'com.propulse.businessos.stable.test',
+          sha256_cert_fingerprints: [fingerprint],
+        },
+      },
+    ]);
+    expect(GET(request('untrusted.sghomesinterior.in')).status).toBe(404);
+  });
+
+  it('rejects an invalid test fingerprint rather than granting a test association', () => {
+    vi.stubEnv('APP_ORIGIN', 'https://sghomesinterior.in');
+    vi.stubEnv('ANDROID_TWA_SHA256_FINGERPRINTS', '');
+    vi.stubEnv('ANDROID_HYBRID_SHA256_FINGERPRINTS', '');
+    vi.stubEnv('ANDROID_STABLE_SHA256_FINGERPRINTS', '');
+    vi.stubEnv('ANDROID_STABLE_TEST_SHA256_FINGERPRINTS', 'not-a-fingerprint');
     expect(GET(request()).status).toBe(404);
   });
 });

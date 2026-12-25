@@ -46,6 +46,12 @@ export function GET(request: Request) {
         process.env.ANDROID_STABLE_SHA256_FINGERPRINTS ??
         (production ? stableCertificate : ''),
     },
+    {
+      // Test-only signer must be enabled explicitly on the trusted server.
+      // Never associate an arbitrary debug APK with the production domain.
+      packageName: 'com.propulse.businessos.stable.test',
+      value: process.env.ANDROID_STABLE_TEST_SHA256_FINGERPRINTS ?? '',
+    },
   ].flatMap(({ packageName, value }) => {
     const fingerprints = [
       ...new Set(
