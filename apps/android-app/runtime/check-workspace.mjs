@@ -871,56 +871,61 @@ try {
       errors.push(url);
       return r.abort();
     });
-    await page.addInitScript((values) => {
-      window.moduleReadCount = 0;
-      window.BusinessModules = {
-        postMessage(raw) {
-          const request = raw.startsWith('{') ? JSON.parse(raw) : { url: raw };
-          const { url, version, requestId } = request;
-          const entry =
-            values[url] ??
-            (/^#bill-[a-f0-9-]{36}$/.test(new URL(url).hash)
-              ? values[url.split('#')[0]]
-              : undefined) ??
-            (/^#local-[a-f0-9-]{36}$/.test(new URL(url).hash) &&
-            new URL(url).pathname === '/dashboard/execution/cutlist/new'
-              ? values[new URL(url).origin + '/dashboard/execution/interior']
-              : undefined);
-          if (request.remember) {
-            if (entry && entry.version === version)
-              entry.viewState = {
-                directory: request.directory,
-                packages: request.packages,
-                search: request.search,
-                filter: request.filter,
-                y: request.y,
-              };
-            return;
-          }
-          window.moduleReadCount++;
-          const options =
-            version && entry?.version === version
-              ? { version, verified: entry.verified, unchanged: true }
-              : entry;
-          const respond = () =>
-            this.onmessage({
-              data: JSON.stringify({ url, options, requestId }),
-            });
-          if (window.slowModuleUrl === url) {
-            window.slowModuleUrl = '';
-            queueMicrotask(() =>
+    await page.addInitScript(
+      (values) => {
+        window.moduleReadCount = 0;
+        window.BusinessModules = {
+          postMessage(raw) {
+            const request = raw.startsWith('{')
+              ? JSON.parse(raw)
+              : { url: raw };
+            const { url, version, requestId } = request;
+            const entry =
+              values[url] ??
+              (/^#bill-[a-f0-9-]{36}$/.test(new URL(url).hash)
+                ? values[url.split('#')[0]]
+                : undefined) ??
+              (/^#local-[a-f0-9-]{36}$/.test(new URL(url).hash) &&
+              new URL(url).pathname === '/dashboard/execution/cutlist/new'
+                ? values[new URL(url).origin + '/dashboard/execution/interior']
+                : undefined);
+            if (request.remember) {
+              if (entry && entry.version === version)
+                entry.viewState = {
+                  directory: request.directory,
+                  packages: request.packages,
+                  search: request.search,
+                  filter: request.filter,
+                  y: request.y,
+                };
+              return;
+            }
+            window.moduleReadCount++;
+            const options =
+              version && entry?.version === version
+                ? { version, verified: entry.verified, unchanged: true }
+                : entry;
+            const respond = () =>
               this.onmessage({
-                data: JSON.stringify({ url, options, requestId: '0' }),
-              }),
-            );
-            setTimeout(respond, 4800);
-          } else queueMicrotask(respond);
-        },
-      };
-    }, {
-      ...data,
-      [base]: { ...data[base], navigationProtocol: 1 },
-    });
+                data: JSON.stringify({ url, options, requestId }),
+              });
+            if (window.slowModuleUrl === url) {
+              window.slowModuleUrl = '';
+              queueMicrotask(() =>
+                this.onmessage({
+                  data: JSON.stringify({ url, options, requestId: '0' }),
+                }),
+              );
+              setTimeout(respond, 4800);
+            } else queueMicrotask(respond);
+          },
+        };
+      },
+      {
+        ...data,
+        [base]: { ...data[base], navigationProtocol: 1 },
+      },
+    );
     await page.goto(base);
     page.setDefaultTimeout(2500);
     // Rapid repeated taps must produce one local read and one history entry,

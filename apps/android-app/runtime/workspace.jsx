@@ -3189,7 +3189,11 @@ if (bridge && initial.module !== 'whatsapp') {
   bridge.onmessage = (event) => {
     const reply = JSON.parse(event.data);
     if (
-      !matchesNavigationReply(waiting, reply, initial.navigationProtocol === 1) ||
+      !matchesNavigationReply(
+        waiting,
+        reply,
+        initial.navigationProtocol === 1,
+      ) ||
       !guardActive()
     )
       return;

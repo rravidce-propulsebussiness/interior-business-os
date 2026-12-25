@@ -14,7 +14,6 @@ traversal, resume, and retained-source review retain their existing recovery
 rules. The new unit and packaged-browser regression cases require exact-source
 CI, and device timings, signed upgrades and release gates remain open.
 
-
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
 ## Notification preferences — 24 December 2026

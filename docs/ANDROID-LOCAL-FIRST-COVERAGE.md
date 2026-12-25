@@ -14,7 +14,6 @@ traversal, resume, and retained-source review retain their existing recovery
 rules. The new unit and packaged-browser regression cases require exact-source
 CI, and device timings, signed upgrades and release gates remain open.
 
-
 ## Work orders, administration and Unicode continuation
 
 Eight work-order/measurement actions and five Operations administration actions

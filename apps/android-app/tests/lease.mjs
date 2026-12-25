@@ -95,7 +95,6 @@ test('view limits evict the least recently used authorized entries', () => {
   assert.deepEqual(evictionKeys(pages, pages.get(8), 6, 20), [0]);
 });
 
-
 test('slow navigation can hold only a valid mounted destination', () => {
   const current = { active: '/dashboard', currentUrl: '/dashboard' };
   const target = { version: 'saved', verified: 100, expires: 200 };
@@ -124,7 +123,10 @@ test('strict navigation rejects stale same-route replies and missing IDs', () =>
     matchesNavigationReply(waiting, { ...waiting, requestId: '2' }, true),
     false,
   );
-  assert.equal(matchesNavigationReply(waiting, { url: waiting.url }, true), false);
+  assert.equal(
+    matchesNavigationReply(waiting, { url: waiting.url }, true),
+    false,
+  );
   assert.equal(matchesNavigationReply(waiting, { url: waiting.url }), true);
   assert.equal(matchesNavigationReply(null, waiting, true), false);
   assert.equal(

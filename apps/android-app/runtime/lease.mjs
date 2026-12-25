@@ -84,20 +84,20 @@ export function evictionKeys(pages, current, memory, now) {
 export function canHoldNavigation(navigation, target, now) {
   return Boolean(
     !navigation.resume &&
-      !navigation.review &&
-      !navigation.pop &&
-      navigation.active === navigation.currentUrl &&
-      target?.version &&
-      remaining(target, now),
+    !navigation.review &&
+    !navigation.pop &&
+    navigation.active === navigation.currentUrl &&
+    target?.version &&
+    remaining(target, now),
   );
 }
 
 export function matchesNavigationReply(waiting, reply, strict = false) {
   return Boolean(
     waiting &&
-      reply &&
-      waiting.url === reply.url &&
-      ((!strict && reply.requestId === undefined) ||
-        waiting.requestId === reply.requestId),
+    reply &&
+    waiting.url === reply.url &&
+    ((!strict && reply.requestId === undefined) ||
+      waiting.requestId === reply.requestId),
   );
 }
