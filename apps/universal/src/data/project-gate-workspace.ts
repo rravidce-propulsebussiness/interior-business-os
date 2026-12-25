@@ -618,7 +618,11 @@ export class ProjectGateWorkspace {
               return { retryAt: Date.now() + 1000 };
             const entry = await this.commands.get(original.id);
             slot.editor.assertCurrent();
-            if (!entry || !sameOriginal(entry, original) || entry.state !== 'queued')
+            if (
+              !entry ||
+              !sameOriginal(entry, original) ||
+              entry.state !== 'queued'
+            )
               return 'done';
             if (entry.nextAttemptAt > this.dependencies.now())
               return { retryAt: entry.nextAttemptAt };
@@ -629,7 +633,12 @@ export class ProjectGateWorkspace {
               online,
               holdTransaction: () => environment.holdTransaction(),
             };
-            const result = await this.submit(slot, retainedFields, current, false);
+            const result = await this.submit(
+              slot,
+              retainedFields,
+              current,
+              false,
+            );
             if (result.state !== 'queued') return 'done';
             const latest = await this.commands.get(original.id);
             slot.editor.assertCurrent();
