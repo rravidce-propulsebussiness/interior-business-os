@@ -78,7 +78,7 @@ class NativeDashboardActivity : ComponentActivity() {
         setContent {
             BackHandler { back() }
             val view = snapshot
-            key(view?.owner, view?.key, view?.route, view?.version) {
+            key(view?.owner, view?.key, view?.route) {
                 BusinessScreen(status, view?.route, view?.props, view?.pending, view?.projectEdit, saving,
                     ::back, ::navigate, ::saveRecord, ::refreshNow)
             }

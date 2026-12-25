@@ -45,7 +45,17 @@ internal fun BusinessScreen(status: String, route: String?, props: JSONObject?, 
         page?.entries.orEmpty().filter { !directory || query.isBlank() ||
             it.title.contains(query.trim(), true) || it.text.contains(query.trim(), true) }
     }
-    MaterialTheme(colorScheme = lightColorScheme(primary = clay, background = paper, onSurface = ink)) {
+    MaterialTheme(colorScheme = lightColorScheme(
+        primary = clay,
+        onPrimary = Color.White,
+        primaryContainer = Color(0xFFF3DDD6),
+        onPrimaryContainer = clay,
+        secondary = Color(0xFFB95238),
+        background = paper,
+        onBackground = ink,
+        surface = Color.White,
+        onSurface = ink,
+    )) {
         Column(Modifier.fillMaxSize().background(paper).safeDrawingPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(clay, Color(0xFFB95238))))
                 .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -79,7 +89,11 @@ internal fun BusinessScreen(status: String, route: String?, props: JSONObject?, 
                             route?.startsWith("/dashboard/quotations") == true && route != "/dashboard/quotations/packages" -> "Search this page"
                             else -> "Search saved records"
                         }) },
-                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                        singleLine = true,
+                        trailingIcon = if (!leads && query.isNotBlank()) ({
+                            TextButton(onClick = { query = "" }) { Text("Clear") }
+                        }) else null,
+                        modifier = Modifier.fillMaxWidth())
                     if (leads) Row {
                         Button(onClick = {
                             navigate(Uri.parse("/dashboard/crm/leads").buildUpon().clearQuery()
@@ -109,7 +123,8 @@ internal fun BusinessScreen(status: String, route: String?, props: JSONObject?, 
                                     if (entry.text.isNotBlank()) Text(entry.text, color = Color(0xFF705B55),
                                         style = MaterialTheme.typography.bodyMedium)
                                     entry.progress?.let { amount ->
-                                        LinearProgressIndicator(progress = { amount / 100f }, modifier = Modifier.fillMaxWidth())
+                                        LinearProgressIndicator(progress = { amount / 100f },
+                                            trackColor = Color(0xFFEDE2DD), modifier = Modifier.fillMaxWidth())
                                         Text("$amount%", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
@@ -122,30 +137,36 @@ internal fun BusinessScreen(status: String, route: String?, props: JSONObject?, 
         }
         if (editing && page?.editable == true && props != null) {
             val source = projectEdit?.getJSONObject("fields") ?: props.getJSONObject("lead")
-            RecordEditor(source, projectEdit != null, saving, { editing = false }, save)
+            val recordVersion = projectEdit?.optInt("version", 0) ?: props.getJSONObject("lead").optInt("version", 0)
+            RecordEditor(source, recordVersion, projectEdit != null, saving, { editing = false }, save)
         }
     }
 }
 
 @Composable
-private fun RecordEditor(source: JSONObject, project: Boolean, saving: Boolean, close: () -> Unit, save: (Map<String, String>) -> Unit) {
+private fun RecordEditor(source: JSONObject, recordVersion: Int, project: Boolean, saving: Boolean,
+    close: () -> Unit, save: (Map<String, String>) -> Unit) {
     val labels = if (project) projectFields else leadFields
+    val initialVersion = remember { recordVersion }
     val original = remember { labels.keys.associateWith { source.label(it) } }
     var inputs by remember { mutableStateOf(original) }
+    val stale = recordVersion != initialVersion
     val valid = inputs.getValue("name").isNotBlank()
     AlertDialog(onDismissRequest = { if (!saving) close() }, title = { Text(if (project) "Edit project" else "Edit lead") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (stale) Text("Record updated during sync. Cancel and reopen to edit the latest version.",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 labels.forEach { (field, title) ->
                     OutlinedTextField(value = inputs.getValue(field),
                         onValueChange = { inputs = inputs + (field to it.take(10000)) },
-                        label = { Text(title) }, enabled = !saving, singleLine = field != "notes",
+                        label = { Text(title) }, enabled = !saving && !stale, singleLine = field != "notes",
                         isError = field == "name" && !valid)
                 }
             }
         },
         confirmButton = {
-            Button(enabled = !saving && valid && inputs != original, onClick = { save(inputs) }) {
+            Button(enabled = !saving && !stale && valid && inputs != original, onClick = { save(inputs) }) {
                 Text(if (saving) "Saving…" else "Save on phone")
             }
         },
