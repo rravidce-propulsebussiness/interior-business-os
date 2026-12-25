@@ -674,3 +674,25 @@ test('a canceled timer cannot dispatch or clear a newer resumed timer even if it
   f.session.setStagingReadsPaused(true);
   assert.equal(f.timers.size, 0);
 });
+
+test('read generation fences late results even before a view observes the new snapshot', async (t) => {
+  const f = fixture(t);
+  await f.session.start();
+  const { store, generation } = f.session.getSnapshot();
+  assert.equal(f.session.isCurrentScope(store, undefined, generation), true);
+  f.session.refreshView();
+  const next = f.session.getSnapshot();
+  assert.equal(next.store, store);
+  assert.ok(next.generation > generation);
+  assert.equal(f.session.isCurrentScope(store), true);
+  assert.equal(f.session.isCurrentScope(store, undefined, generation), false);
+  assert.equal(
+    f.session.isCurrentScope(store, undefined, next.generation),
+    true,
+  );
+  await f.session.switchAccount();
+  assert.equal(
+    f.session.isCurrentScope(store, undefined, next.generation),
+    false,
+  );
+});

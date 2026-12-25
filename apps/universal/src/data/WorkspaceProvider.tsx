@@ -51,6 +51,7 @@ type Context = WorkspaceSessionSnapshot & {
   isCurrentScope(
     store: ScopedWorkspaceStore | null,
     devices?: DeviceServices | null,
+    generation?: number,
   ): boolean;
 };
 const WorkspaceContext = createContext<Context | null>(null);
@@ -138,8 +139,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [requireSession],
   );
   const isCurrentScope = useCallback(
-    (store: ScopedWorkspaceStore | null, devices?: DeviceServices | null) =>
-      session.current?.isCurrentScope(store, devices) ?? false,
+    (
+      store: ScopedWorkspaceStore | null,
+      devices?: DeviceServices | null,
+      generation?: number,
+    ) => session.current?.isCurrentScope(store, devices, generation) ?? false,
     [],
   );
   return (
@@ -170,43 +174,54 @@ export function useWorkspace(): Context {
   return value;
 }
 export function useLocalRows(module: string, search = '', offset = 0) {
-  const { store, generation } = useWorkspace();
+  const { store, generation, switching, isCurrentScope } = useWorkspace();
   const query = useMemo(
     () => ({ store, module, search, offset }),
     [store, module, search, offset],
   );
   const [snapshot, setSnapshot] = useState<{
     query: typeof query;
+    generation: number;
     records: WorkspaceRecord[];
     drafts: WorkspaceDraft[];
     error: string | null;
   } | null>(null);
   useEffect(() => {
     let active = true;
-    if (query.store) {
-      void Promise.all([
-        query.store.can('record:read', query.module)
-          ? query.store.list(query.module, {
-              search: query.search,
-              offset: query.offset,
-              limit: 25,
-            })
-          : Promise.resolve([]),
-        query.store.can('draft:read', query.module)
-          ? query.store.listDrafts(query.module, {
-              search: query.search,
-              offset: query.offset,
-              limit: 25,
-            })
-          : Promise.resolve([]),
-      ])
-        .then(([records, drafts]) => {
-          if (active) setSnapshot({ query, records, drafts, error: null });
+    const owner = query.store;
+    const current = () =>
+      active &&
+      owner !== null &&
+      owner.isActive() &&
+      isCurrentScope(owner, undefined, generation);
+    if (owner && !switching) {
+      void Promise.resolve()
+        .then(async () => {
+          if (!current()) return;
+          const [records, drafts] = await Promise.all([
+            owner.can('record:read', query.module)
+              ? owner.list(query.module, {
+                  search: query.search,
+                  offset: query.offset,
+                  limit: 25,
+                })
+              : Promise.resolve([]),
+            owner.can('draft:read', query.module)
+              ? owner.listDrafts(query.module, {
+                  search: query.search,
+                  offset: query.offset,
+                  limit: 25,
+                })
+              : Promise.resolve([]),
+          ]);
+          if (current())
+            setSnapshot({ query, generation, records, drafts, error: null });
         })
         .catch(() => {
-          if (active)
+          if (current())
             setSnapshot({
               query,
+              generation,
               records: [],
               drafts: [],
               error: 'Local records could not be read.',
@@ -216,12 +231,20 @@ export function useLocalRows(module: string, search = '', offset = 0) {
     return () => {
       active = false;
     };
-  }, [query, generation]);
-  const visible = store !== null && snapshot?.query === query;
+  }, [query, generation, switching, isCurrentScope]);
+  const visible =
+    !switching &&
+    store !== null &&
+    store.isActive() &&
+    isCurrentScope(store) &&
+    snapshot?.query === query &&
+    ((store.mode === 'fixture' && snapshot.error === null) ||
+      (snapshot.generation === generation &&
+        isCurrentScope(store, undefined, generation)));
   return {
     records: visible ? snapshot.records : [],
     drafts: visible ? snapshot.drafts : [],
     error: visible ? snapshot.error : null,
-    loading: !visible,
+    loading: !visible || snapshot.generation !== generation,
   };
 }

@@ -94,7 +94,7 @@ before(async () => {
     workspace: `
       import React,{createContext,useContext,useLayoutEffect,useState} from 'react';import {flushSync} from 'react-dom';import {fixture,deferred} from 'test-runtime';
       const Context=createContext(null);
-      const isCurrentScope=store=>!!store&&store===fixture.snapshot.store&&store.isActive()&&!fixture.snapshot.switching;
+      const isCurrentScope=(store,devices,generation)=>!!store&&store===fixture.snapshot.store&&store.isActive()&&!fixture.snapshot.switching&&(generation===undefined||generation===fixture.snapshot.generation);
       const getStagingReadAdmission=()=>{throw Error('This read-only fixture has no runtime edit parent');};
       let publish=()=>{throw Error('Fixture provider not mounted');};
       const openStagingWorkspace=async()=>{const pending=deferred();fixture.openRequests.push(pending);publish({switching:true});await pending.promise;publish({store:fixture.stores.A,kind:'staging',switching:false,readSync:{paused:false,refreshing:false,lastResult:null}});};

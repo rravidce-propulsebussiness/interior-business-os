@@ -28,19 +28,26 @@ export function useRegisterPage(
     let active = true;
     const owner = query.store;
     const current = () =>
-      active && owner !== null && owner.isActive() && isCurrentScope(owner);
+      active &&
+      owner !== null &&
+      owner.isActive() &&
+      isCurrentScope(owner, undefined, generation);
     if (owner && !switching) {
-      void readRegisterPage<WorkspaceDraft, WorkspaceRecord>(
-        owner,
-        query.module,
-        {
-          search: query.search,
-          offset: query.offset,
-          limit: 25,
-          includeDrafts: owner.can('draft:read', query.module),
-        },
-        current,
-      )
+      void Promise.resolve()
+        .then(() => {
+          if (!current()) throw new Error('Register scope retired');
+          return readRegisterPage<WorkspaceDraft, WorkspaceRecord>(
+            owner,
+            query.module,
+            {
+              search: query.search,
+              offset: query.offset,
+              limit: 25,
+              includeDrafts: owner.can('draft:read', query.module),
+            },
+            current,
+          );
+        })
         .then((page) => {
           if (current())
             setSnapshot({ query, generation, attempt, ...page, error: null });
@@ -68,7 +75,9 @@ export function useRegisterPage(
     isCurrentScope(store) &&
     snapshot?.query === query &&
     ((store.mode === 'fixture' && snapshot.error === null) ||
-      (snapshot.generation === generation && snapshot.attempt === attempt));
+      (snapshot.generation === generation &&
+        snapshot.attempt === attempt &&
+        isCurrentScope(store, undefined, generation)));
   return {
     rows: visible ? snapshot.rows : [],
     hasMore: visible && snapshot.hasMore,

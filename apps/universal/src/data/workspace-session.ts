@@ -686,6 +686,7 @@ export class WorkspaceSession {
   isCurrentScope = (
     store: ScopedWorkspaceStore | null,
     devices?: DeviceServices | null,
+    generation?: number,
   ) =>
     !this.closed &&
     !this.state.switching &&
@@ -693,7 +694,8 @@ export class WorkspaceSession {
     this.owner?.store === store &&
     !this.owner.retired &&
     store.isActive() &&
-    (devices === undefined || this.owner.devices === devices);
+    (devices === undefined || this.owner.devices === devices) &&
+    (generation === undefined || this.state.generation === generation);
   async setSyncEnabled(value: boolean) {
     const owner = this.owner;
     if (
