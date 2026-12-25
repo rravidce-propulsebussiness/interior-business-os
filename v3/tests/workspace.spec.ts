@@ -108,24 +108,33 @@ test('lead drafts survive reload and offline navigation', async ({
 // offline renderer. Only the fixed-size header indicator is excluded.
 async function workspacePresentation(page: Page) {
   return page.evaluate(() => {
-    const navigation = document.querySelector('[data-testid="workspace-navigation"]');
+    const navigation = document.querySelector(
+      '[data-testid="workspace-navigation"]',
+    );
     const content = document.querySelector('[data-testid="workspace-content"]');
-    if (!navigation || !content) throw new Error('Workspace regions are missing');
+    if (!navigation || !content)
+      throw new Error('Workspace regions are missing');
     const dimensions = (node: Element) => {
       const box = node.getBoundingClientRect();
-      return [box.x, box.y, box.width, box.height].map((value) => Math.round(value));
+      return [box.x, box.y, box.width, box.height].map((value) =>
+        Math.round(value),
+      );
     };
     return [navigation, content].map((region) => ({
       dimensions: dimensions(region),
       text: region.textContent?.replace(/\s+/g, ' ').trim(),
-      controls: [...region.querySelectorAll('input,textarea,button,[role="button"],[role="link"],a')]
-        .map((node) => ({
-          role: node.getAttribute('role') ?? node.tagName,
-          name: node.getAttribute('aria-label') ?? node.textContent?.trim(),
-          value: 'value' in node ? String(node.value) : null,
-          disabled: node.getAttribute('aria-disabled') ?? node.hasAttribute('disabled'),
-          dimensions: dimensions(node),
-        })),
+      controls: [
+        ...region.querySelectorAll(
+          'input,textarea,button,[role="button"],[role="link"],a',
+        ),
+      ].map((node) => ({
+        role: node.getAttribute('role') ?? node.tagName,
+        name: node.getAttribute('aria-label') ?? node.textContent?.trim(),
+        value: 'value' in node ? String(node.value) : null,
+        disabled:
+          node.getAttribute('aria-disabled') ?? node.hasAttribute('disabled'),
+        dimensions: dimensions(node),
+      })),
     }));
   });
 }
@@ -140,30 +149,55 @@ test('the exported workspace keeps its UI, navigation and draft values across co
   const draftPath = new URL(page.url()).pathname;
   await offlineReady(page);
   const pages = [
-    { path: '/', heading: 'Your business, in focus', ready: 'Work wherever you are' },
-    { path: '/modules/leads', heading: 'Leads', ready: 'Open Connection parity draft' },
+    {
+      path: '/',
+      heading: 'Your business, in focus',
+      ready: 'Work wherever you are',
+    },
+    {
+      path: '/modules/leads',
+      heading: 'Leads',
+      ready: 'Open Connection parity draft',
+    },
     { path: draftPath, heading: null, ready: 'Saved locally · not submitted' },
-    { path: '/quotations', heading: 'Prepare quotation', ready: 'Draft saved on this device' },
+    {
+      path: '/quotations',
+      heading: 'Prepare quotation',
+      ready: 'Draft saved on this device',
+    },
     { path: '/boq', heading: 'Construction BOQ', ready: 'Local draft' },
   ];
-  for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+  for (const size of [
+    { width: 390, height: 844 },
+    { width: 1280, height: 900 },
+  ]) {
     await page.setViewportSize(size);
     for (const screen of pages) {
       await context.setOffline(false);
       await page.goto(screen.path);
       await expect(connectivity).toHaveText('Online');
       if (screen.heading)
-        await expect(page.getByRole('heading', { name: screen.heading, exact: true })).toBeVisible();
+        await expect(
+          page.getByRole('heading', { name: screen.heading, exact: true }),
+        ).toBeVisible();
       if (screen.path === '/modules/leads') {
-        await expect(page.getByRole('button', { name: screen.ready, exact: true })).toBeVisible();
+        await expect(
+          page.getByRole('button', { name: screen.ready, exact: true }),
+        ).toBeVisible();
       } else {
-        await expect(page.getByText(screen.ready, { exact: true }).first()).toBeVisible();
+        await expect(
+          page.getByText(screen.ready, { exact: true }).first(),
+        ).toBeVisible();
       }
       if (screen.path === '/') {
-        await expect(page.getByTestId('workspace-content').getByText('—', { exact: true })).toHaveCount(0);
+        await expect(
+          page.getByTestId('workspace-content').getByText('—', { exact: true }),
+        ).toHaveCount(0);
       }
       await page.evaluate(() => {
-        const root = document.querySelector('[data-testid="workspace-content"]');
+        const root = document.querySelector(
+          '[data-testid="workspace-content"]',
+        );
         if (!root) throw new Error('Workspace content unavailable');
         root.setAttribute('data-connectivity-probe', 'same-renderer');
       });
@@ -172,12 +206,17 @@ test('the exported workspace keeps its UI, navigation and draft values across co
       for (const connected of [false, true]) {
         await context.setOffline(!connected);
         await expect(connectivity).toHaveText(connected ? 'Online' : 'Offline');
-        await expect(page.getByTestId('workspace-content')).toHaveAttribute('data-connectivity-probe', 'same-renderer');
+        await expect(page.getByTestId('workspace-content')).toHaveAttribute(
+          'data-connectivity-probe',
+          'same-renderer',
+        );
         expect(page.url()).toBe(url);
         await expect.poll(() => workspacePresentation(page)).toEqual(before);
       }
       if (screen.path === draftPath) {
-        await expect(page.getByRole('textbox', { name: /^Name/ })).toHaveValue('Connection parity draft');
+        await expect(page.getByRole('textbox', { name: /^Name/ })).toHaveValue(
+          'Connection parity draft',
+        );
       }
     }
   }

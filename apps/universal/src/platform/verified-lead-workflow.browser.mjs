@@ -416,7 +416,8 @@ test('connection changes preserve the admitted lead form, fields and submit acti
   }
   assert.equal(
     await page.evaluate(
-      () => window.fixture.calls.filter((call) => call.action === 'commit').length,
+      () =>
+        window.fixture.calls.filter((call) => call.action === 'commit').length,
     ),
     0,
   );
