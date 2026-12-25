@@ -61,6 +61,33 @@ class Guards(unittest.TestCase):
         device.scroll_tap.assert_not_called()
         self.assertEqual(device.route.call_count, 2)
 
+    def test_launch_resolves_explicit_launcher_component(self):
+        from unittest.mock import Mock
+        emulator = object.__new__(smoke.Emulator)
+        emulator.adb = Mock(side_effect=[
+            'priority=0 preferredOrder=0\nin.sghomes.businessos.v3development/.MainActivity\n',
+            'Status: ok\n',
+        ])
+        emulator.wait = Mock()
+        emulator.launch()
+        self.assertEqual(
+            emulator.adb.call_args_list[0].args,
+            (
+                'shell', 'cmd', 'package', 'resolve-activity', '--brief',
+                '-a', 'android.intent.action.MAIN',
+                '-c', 'android.intent.category.LAUNCHER',
+                smoke.PACKAGE,
+            ),
+        )
+        self.assertEqual(
+            emulator.adb.call_args_list[1].args,
+            ('shell', 'am', 'start', '-W', '-n', 'in.sghomes.businessos.v3development/.MainActivity'),
+        )
+        emulator.wait.assert_called_once_with('Offline · saved on device')
+        emulator.adb = Mock(return_value='No activity found\n')
+        with self.assertRaises(RuntimeError):
+            emulator.launch()
+
 
 if __name__ == '__main__':
     unittest.main()

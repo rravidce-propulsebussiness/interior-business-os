@@ -120,7 +120,16 @@ class Emulator:
         self.adb('shell', 'input', 'tap', str(x), str(y))
 
     def launch(self):
-        self.adb('shell', 'am', 'start', '-W', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-p', PACKAGE)
+        resolved = self.adb(
+            'shell', 'cmd', 'package', 'resolve-activity', '--brief',
+            '-a', 'android.intent.action.MAIN',
+            '-c', 'android.intent.category.LAUNCHER',
+            PACKAGE,
+        ).strip().splitlines()
+        component = resolved[-1].strip() if resolved else ''
+        if not component.startswith(PACKAGE + '/'):
+            raise RuntimeError('Unable to resolve launcher activity for ' + PACKAGE)
+        self.adb('shell', 'am', 'start', '-W', '-n', component)
         self.wait('Offline · saved on device')
 
     def offline(self):
