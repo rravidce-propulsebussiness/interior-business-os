@@ -44,6 +44,28 @@ class ProjectRoleCommandsTest {
         assertTrue(ProjectRoleCommands.valid(remove))
     }
 
+    @Test fun reviewedRoleRequiresConnectedExplicitApprovalAndExactReceipt() {
+        val input=JSONObject().put("operation","remove_role").put("projectId",project)
+            .put("target",JSONObject().put("id",entry).put("version",2)).put("values",JSONObject())
+        val draft=JSONObject().put("key",submission).put("kind","site").put("state","draft").put("input",input)
+        val pending=JSONObject(draft.toString()).put("state","pending")
+        val old=org.json.JSONArray().put(draft)
+        val next=org.json.JSONArray().put(pending)
+        assertFalse(runCatching { ReviewedProjectRole.admit(old,next,true){false} }.isSuccess)
+        assertFalse(ReviewedProjectRole.ready(pending))
+        ReviewedProjectRole.admit(old,next,true){true}
+        assertTrue(ReviewedProjectRole.ready(pending))
+        val sending=JSONObject(pending.toString()).put("state","sending").put("claim",staff)
+        assertTrue(ReviewedProjectRole.dispatchable(sending))
+        assertTrue(ReviewedProjectRole.receiptReady(sending))
+        val receipt=JSONObject().put("ok",true).put("operation","remove_role")
+            .put("projectId",project).put("submissionId",submission).put("id",staff).put("message","Removed")
+        assertFalse(ProjectRoleCommands.receipt(input,submission,receipt))
+        receipt.put("id",entry)
+        assertTrue(ProjectRoleCommands.receipt(input,submission,receipt))
+        assertFalse(runCatching { ReviewedProjectRole.admit(next,org.json.JSONArray(),true){true} }.isSuccess)
+    }
+
     @Test fun rejectsUnknownRoleOrInvalidVersion() {
         val badRole=JSONObject()
             .put("operation","role")

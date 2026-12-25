@@ -858,7 +858,7 @@ try {
         documents++;
         return r.fulfill({
           contentType: 'text/html',
-          body: `<div id="workspace" data-editor-owner="fixture"></div><script id="options" type="application/json">${JSON.stringify(data[base])}</script><link rel="stylesheet" href="/workspace.css"><script src="/workspace.js"></script>`,
+          body: `<div id="workspace" data-editor-owner="fixture"></div><script id="options" type="application/json">${JSON.stringify({ ...data[base], navigationProtocol: 1 })}</script><link rel="stylesheet" href="/workspace.css"><script src="/workspace.js"></script>`,
         });
       }
       if (/^https:\/\/local\.test\/workspace\.(js|css)$/.test(url))
@@ -871,45 +871,61 @@ try {
       errors.push(url);
       return r.abort();
     });
-    await page.addInitScript((values) => {
-      window.moduleReadCount = 0;
-      window.BusinessModules = {
-        postMessage(raw) {
-          const request = raw.startsWith('{') ? JSON.parse(raw) : { url: raw };
-          const { url, version } = request;
-          const entry =
-            values[url] ??
-            (/^#bill-[a-f0-9-]{36}$/.test(new URL(url).hash)
-              ? values[url.split('#')[0]]
-              : undefined) ??
-            (/^#local-[a-f0-9-]{36}$/.test(new URL(url).hash) &&
-            new URL(url).pathname === '/dashboard/execution/cutlist/new'
-              ? values[new URL(url).origin + '/dashboard/execution/interior']
-              : undefined);
-          if (request.remember) {
-            if (entry && entry.version === version)
-              entry.viewState = {
-                directory: request.directory,
-                packages: request.packages,
-                search: request.search,
-                filter: request.filter,
-                y: request.y,
-              };
-            return;
-          }
-          window.moduleReadCount++;
-          const options =
-            version && entry?.version === version
-              ? { version, verified: entry.verified, unchanged: true }
-              : entry;
-          queueMicrotask(() =>
-            this.onmessage({
-              data: JSON.stringify({ url, options }),
-            }),
-          );
-        },
-      };
-    }, data);
+    await page.addInitScript(
+      (values) => {
+        window.moduleReadCount = 0;
+        window.BusinessModules = {
+          postMessage(raw) {
+            const request = raw.startsWith('{')
+              ? JSON.parse(raw)
+              : { url: raw };
+            const { url, version, requestId } = request;
+            const entry =
+              values[url] ??
+              (/^#bill-[a-f0-9-]{36}$/.test(new URL(url).hash)
+                ? values[url.split('#')[0]]
+                : undefined) ??
+              (/^#local-[a-f0-9-]{36}$/.test(new URL(url).hash) &&
+              new URL(url).pathname === '/dashboard/execution/cutlist/new'
+                ? values[new URL(url).origin + '/dashboard/execution/interior']
+                : undefined);
+            if (request.remember) {
+              if (entry && entry.version === version)
+                entry.viewState = {
+                  directory: request.directory,
+                  packages: request.packages,
+                  search: request.search,
+                  filter: request.filter,
+                  y: request.y,
+                };
+              return;
+            }
+            window.moduleReadCount++;
+            const options =
+              version && entry?.version === version
+                ? { version, verified: entry.verified, unchanged: true }
+                : entry;
+            const respond = () =>
+              this.onmessage({
+                data: JSON.stringify({ url, options, requestId }),
+              });
+            if (window.slowModuleUrl === url) {
+              window.slowModuleUrl = '';
+              queueMicrotask(() =>
+                this.onmessage({
+                  data: JSON.stringify({ url, options, requestId: '0' }),
+                }),
+              );
+              setTimeout(respond, 4800);
+            } else queueMicrotask(respond);
+          },
+        };
+      },
+      {
+        ...data,
+        [base]: { ...data[base], navigationProtocol: 1 },
+      },
+    );
     await page.goto(base);
     page.setDefaultTimeout(2500);
     // Rapid repeated taps must produce one local read and one history entry,
@@ -927,6 +943,27 @@ try {
     }, target);
     await page.waitForURL(target);
     assert.equal(await page.evaluate(() => window.moduleReadCount), reads + 1);
+    assert.equal(documents, 1);
+    await page.goBack();
+    await page.waitForURL(base);
+    // A previously mounted destination can respond after the old three-second
+    // timeout without triggering another document load. The obsolete reply
+    // above must not change the visible route or browser history.
+    await page.evaluate((url) => {
+      window.slowModuleUrl = url;
+      window.dispatchEvent(
+        new CustomEvent('business-route', {
+          cancelable: true,
+          detail: { url, replace: false },
+        }),
+      );
+    }, target);
+    await page
+      .getByRole('status')
+      .filter({ hasText: 'Checking the saved workspace' })
+      .waitFor({ timeout: 5000 });
+    assert.equal(page.url(), base);
+    await page.waitForURL(target, { timeout: 8000 });
     assert.equal(documents, 1);
     await page.goBack();
     await page.waitForURL(base);

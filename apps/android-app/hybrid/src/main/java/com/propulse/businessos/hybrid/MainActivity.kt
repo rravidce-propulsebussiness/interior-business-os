@@ -123,7 +123,10 @@ class MainActivity : ComponentActivity() {
                     // An explicit new attempt replaces it with a new verifier.
                 }
                 AuthTabIntent.RESULT_VERIFICATION_FAILED,
-                AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT -> providerSignInHelp(browserRetry = true)
+                AuthTabIntent.RESULT_VERIFICATION_TIMED_OUT -> {
+                    val linksMissing = Build.VERSION.SDK_INT >= 31 && !canReceiveAppLinks()
+                    providerSignInHelp(links = linksMissing, browserRetry = !linksMissing)
+                }
                 else -> providerSignInHelp()
             }
         }
@@ -301,7 +304,11 @@ class MainActivity : ComponentActivity() {
                         val result=runCatching {
                             if (trusted(target) && dashboard(target)) ModuleRuntime.read(app,target,lease,query?.optString("version").orEmpty()) else null
                         }.getOrNull()
-                        val answer=JSONObject().put("url",target.toString()).put("options",result).toString()
+                        val answer=JSONObject().put("url",target.toString()).put("options",result)
+                            .apply {
+                                query?.optString("requestId")?.takeIf { it.matches(Regex("[0-9]{1,16}")) }
+                                    ?.let { put("requestId",it) }
+                            }.toString()
                         runOnUiThread {
                             if (!isDestroyed && !isFinishing && ticket!=null &&
                                 moduleReplies.current(ticket,editorDocumentEpoch) &&
@@ -375,11 +382,11 @@ class MainActivity : ComponentActivity() {
                 val canCreate = QuotationRuntime.key(this) != null
                 if (canCreate) items.add("Create quotation on device")
                 val native = items.size
-                val canOpenNative = NativeDashboardActivity.available(this)
-                if (canOpenNative) items.add("Native dashboard preview")
+                val canOpenNative = NativeDirectoryActivity.available(this)
+                if (canOpenNative) items.add("Native records")
                 AlertDialog.Builder(this).setItems(items.toTypedArray()) { _, which ->
                     when {
-                        canOpenNative && which == native -> startActivity(Intent(this, NativeDashboardActivity::class.java))
+                        canOpenNative && which == native -> startActivity(Intent(this, NativeDirectoryActivity::class.java))
                         which == 0 -> startActivity(Intent(this, WorkspaceActivity::class.java).putExtra("path", page.path))
                         which == 1 -> syncSettings()
                         canCreate && which == studio -> web.loadUrl(origin.toString()+QuotationRuntime.PATH)

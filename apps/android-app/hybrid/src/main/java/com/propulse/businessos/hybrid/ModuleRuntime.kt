@@ -1608,7 +1608,7 @@ internal object ModuleRuntime {
                 <main><h1>$title access needs verification</h1><p>Reconnect and sync this workspace. Saved drafts remain on this device.</p>
                 <a href="">Refresh access</a> <a href="/dashboard/$directory">${title}s</a></main></body></html>""".byteInputStream(),true)
         }
-        val options=saved.put("persistViews",true).toString().replace("<","\\u003c")
+        val options=saved.put("persistViews",true).put("navigationProtocol",1).toString().replace("<","\\u003c")
         if (base!=QuotationRuntime.key(c) || owner!=ChatFiles.scope(c)) return null
         val html="""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <link rel="stylesheet" href="/_device/workspace.css"></head><body>

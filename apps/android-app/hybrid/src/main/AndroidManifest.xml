@@ -36,7 +36,8 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <activity android:name=".NativeDashboardActivity" android:exported="false"/>
+        <activity android:name=".NativeDirectoryActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name=".NativeDashboardActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".MainActivity" android:exported="true"
             android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter android:autoVerify="true">

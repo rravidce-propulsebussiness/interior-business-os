@@ -199,6 +199,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
         val id=row.getString("key")
         require(NativeCallUiPolicy.validConnection(id) && row.opt("state")=="sending")
         require(file==null || input.opt("operation")=="curing")
+        if(kind=="project-role")require(ModuleRuntime.enabled(app) && ReviewedProjectRole.dispatchable(row) && file==null)
         fun current()=source.owner==owner && source.current(app) && PhoneSync.enabled(app,owner) && eligible()
         fun send(lookup:Boolean):JSONObject {
             require(current())

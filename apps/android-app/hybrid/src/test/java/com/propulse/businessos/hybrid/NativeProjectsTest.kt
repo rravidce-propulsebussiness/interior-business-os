@@ -14,13 +14,13 @@ class NativeProjectsTest {
     private val customers = "/dashboard/customers"
     @Test fun routes() {
         listOf(projects, customers, "$customers/$id", "$projects?customer=$id").forEach {
-            assertEquals("projects", NativeDashboardPolicy.module(it))
+            assertEquals("projects", NativeDirectoryPolicy.module(it))
         }
-        assertEquals("project-workspaces:$id", NativeDashboardPolicy.module("$projects/$id"))
-        assertEquals("project-workspaces:$id", NativeDashboardPolicy.module("$projects/$id/overview"))
+        assertEquals("project-workspaces:$id", NativeDirectoryPolicy.module("$projects/$id"))
+        assertEquals("project-workspaces:$id", NativeDirectoryPolicy.module("$projects/$id/overview"))
         listOf("$projects/$id/payments","$projects/$id?x=1","$customers/$id/activity",
             "$projects?customer=$id&customer=$id", "$projects?customer=", "$projects/abcd",
-            "https://example.org$projects", "$projects/$id#x").forEach { assertNull(NativeDashboardPolicy.module(it)) }
+            "https://example.org$projects", "$projects/$id#x").forEach { assertNull(NativeDirectoryPolicy.module(it)) }
     }
     @Test fun filterAndPage() {
         val records = JSONArray()

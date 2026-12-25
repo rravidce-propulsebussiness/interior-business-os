@@ -1,5 +1,40 @@
 # Local-first Android migration
 
+## Compose migration on PR #748 — 25 December 2026
+
+The native Android requirement supersedes the earlier shared-renderer plan.
+Signed-in local-first debug builds open Compose from the launcher. The Native
+button reopens it after sign-in. Release navigation is unchanged. This ports
+the scoped reader and lead queue from the native dashboard work into #748.
+
+Compose renders the dashboard, CRM search and history, lead and project edits, project
+and quotation lists and summaries, invoice and expense registers, employees,
+BOQ and interior lists, saved report names, quotation packages, marketplace and order lists. Operations
+includes project selection, paged registers and record summaries. Navigation
+checks the route
+against both the renderer and the existing encrypted module reader. Unsupported
+links cannot open web content inside this flow. Back exits to the launcher.
+
+Editing outside lead and project details, complete project and quotation workflows,
+operation commands, settings, messaging integration, sign-in, parity and device
+validation remain open. No production migration or signing is claimed.
+Five JVM route and expiry tests passed locally against the Kotlin policy.
+All eight existing Node lease tests passed. Android CI is tracked separately.
+
+## Slow local navigation — 25 December 2026
+
+PR #748 retains the existing shared React/Kotlin runtime, without adopting
+separate native-screen experiments. On a normal return to a previously mounted
+and still-authorized destination, a slow local read no longer immediately
+restarts the document after three seconds. The current screen remains mounted
+while the same read has another twelve seconds to finish. A timeout leaves the
+current authorized route available for retry; it does not display the target
+from an old grant. Packaged bridge replies carry a request ID to distinguish
+delayed same-URL responses. Explicit denial, first-time routes, history
+traversal, resume, and retained-source review retain their existing recovery
+rules. The new unit and packaged-browser regression cases require exact-source
+CI, and device timings, signed upgrades and release gates remain open.
+
 This branch is a development build. Keep the published Original and Stable channels unchanged.
 
 ## Notification preferences — 24 December 2026
