@@ -62,6 +62,24 @@ test('preview gate accepts the exact official Build-Tools 37 v3 signer output', 
   );
 });
 
+test('preview gate accepts the exact V2 signer output retained by the published Android compile', () => {
+  const signing = readFileSync(
+    new URL('./fixtures/apksigner-37-v2-gradle-release.txt', import.meta.url),
+    'utf8',
+  );
+  const result = inspect({
+    ...valid,
+    signing,
+    expected:
+      'fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    JSON.parse(result.stdout).signerSha256,
+    'fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c',
+  );
+});
+
 test('Build-Tools 37 labels still reject mismatched, multiple and unrecognized signer evidence', () => {
   const v3 = `V3.0 Signer: certificate SHA-256 digest: ${signer}\n`;
   for (const signing of [
@@ -79,6 +97,34 @@ test('Build-Tools 37 labels still reject mismatched, multiple and unrecognized s
   ]) {
     assert.notEqual(inspect({ ...valid, signing }).status, 0, signing);
   }
+});
+
+test('V2 labels retain strict signer counts, certificate identity and unknown-format rejection', () => {
+  const v2 = `V2 Signer: certificate SHA-256 digest: ${signer}\n`;
+  for (const signing of [
+    v2.replace(signer, 'c'.repeat(64)),
+    v2 + v2,
+    v2 + valid.signing,
+    v2 + v2.replace('V2 Signer:', 'V3.0 Signer:'),
+    'Number of signers: 2\n' + v2,
+    'Number of signers: 1\nNumber of signers: 2\n' + v2,
+    'Number of signers: 1\nNumber of signers: 1\n' + v2,
+    v2.replace('V2 Signer:', 'V2.0 Signer:'),
+    v2 + v2.replace('V2 Signer:', 'Unknown signer'),
+    v2 + v2.replace('digest:', 'digest ='),
+    v2.replace(signer, 'not-a-digest'),
+  ]) {
+    assert.notEqual(inspect({ ...valid, signing }).status, 0, signing);
+  }
+  const production =
+    '9aa8ab6fdc7356423e18dab3e74e5cdef2bb83d9033a18536797810173745f9d';
+  const result = inspect({
+    ...valid,
+    expected: production,
+    signing: v2.replace(signer, production),
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Production signing identity is forbidden/);
 });
 
 test('a rejected signer preserves public diagnostics without exporting an unverified APK', () => {

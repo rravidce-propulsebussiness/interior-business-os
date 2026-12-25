@@ -15,7 +15,8 @@ PRODUCTION_SIGNER = "9aa8ab6fdc7356423e18dab3e74e5cdef2bb83d9033a185367978101737
 
 
 def signer_digests(signing):
-    # Build-Tools 37 labels an unrotated v3 signer as "V3.0 Signer:".
+    # Build-Tools 37 reports "V2 Signer:" for the AGP release APK and
+    # "V3.0 Signer:" for an unrotated v3 signature. Both are observed tool output.
     # Keep the older numbered form, but never omit an unknown certificate line:
     # that could silently ignore another signer or a future rotation format.
     certificate_lines = [
@@ -25,7 +26,7 @@ def signer_digests(signing):
     signers = []
     for line in certificate_lines:
         match = re.fullmatch(
-            r"(?:Signer #[0-9]+|V3\.0 Signer:) certificate SHA-256 digest: ([a-fA-F0-9]{64})",
+            r"(?:Signer #[0-9]+|V2 Signer:|V3\.0 Signer:) certificate SHA-256 digest: ([a-fA-F0-9]{64})",
             line,
         )
         if not match:

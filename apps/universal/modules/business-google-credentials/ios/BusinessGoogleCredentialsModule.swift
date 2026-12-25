@@ -36,7 +36,10 @@ public class BusinessGoogleCredentialsModule: Module {
         // Google's provider access/refresh credentials after the ID-token handoff.
         GIDSignIn.sharedInstance.signOut()
         if let error = error as NSError? {
-          let code = error.code == GIDSignInErrorCode.canceled.rawValue ? "ERR_GOOGLE_CANCELLED" : "ERR_GOOGLE_CREDENTIAL"
+          // Google's NS_ERROR_ENUM is imported as GIDSignInError.Code in Swift.
+          let cancelled = error.domain == kGIDSignInErrorDomain &&
+            error.code == GIDSignInError.Code.canceled.rawValue
+          let code = cancelled ? "ERR_GOOGLE_CANCELLED" : "ERR_GOOGLE_CREDENTIAL"
           pending.reject(code, "Google sign-in could not be completed.")
           return
         }
