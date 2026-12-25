@@ -130,9 +130,16 @@ and must not be represented as server-confirmed.
 
 The exported-app browser suite compares navigation, content, controls, input
 values, geometry and renderer identity across disconnect/reconnect on mobile
-and desktop viewports. A separate authorized lead editor test verifies the
-same input elements and submit action remain mounted. These are required
-regressions, not evidence of complete production parity until CI passes.
+and desktop viewports. The extended fixture coverage includes project and
+customer directories, finance, payments, WhatsApp, the module and operations
+catalogs, RCC, cutlist, manufacturing settings, documents and settings.
+A separate authorized lead editor test verifies the same input elements and
+submit action remain mounted. The native emulator gate also toggles actual
+connectivity on a recovered synthetic lead draft, comparing the app-owned
+accessibility hierarchy and process identity without relaunching. These are
+required regressions, not evidence of complete production parity until CI
+passes. Empty fixture registers do not establish functional transaction or
+messaging parity.
 The current production website and legacy Android app are separate from the
 development candidate; their replacement and full module parity are still
 release gates.
