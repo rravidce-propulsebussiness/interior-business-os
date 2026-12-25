@@ -1,10 +1,22 @@
-type Delivery = (online: () => boolean) => Promise<'queued' | 'done'>;
-type Job = { deliver: Delivery; attempted: number };
+type DeliveryResult = 'queued' | 'done' | Readonly<{ retryAt: number }>;
+type Delivery = (online: () => boolean) => Promise<DeliveryResult>;
+type Job = { deliver: Delivery; attempted: number; retryAt: number | null };
+type Timing = {
+  now(): number;
+  schedule(callback: () => void, delay: number): () => void;
+};
+const realTiming: Timing = {
+  now: Date.now,
+  schedule(callback, delay) {
+    const timer = setTimeout(callback, delay);
+    return () => clearTimeout(timer);
+  },
+};
 
 /**
- * A foreground, activation-scoped trigger for the existing canonical worker.
- * Never discovers drafts, grants authority, reads receipts or creates originals.
- * Jobs are registered only after explicit durable offline submission.
+ * One foreground activation-scoped trigger for the existing canonical worker.
+ * Only explicitly submitted, durable originals are registered. A queued result
+ * without a known future eligibility deadline waits for a new connection epoch.
  */
 export class ForegroundSubmissionScheduler {
   private readonly jobs = new Map<string, Job>();
@@ -12,48 +24,87 @@ export class ForegroundSubmissionScheduler {
   private closed = false;
   private epoch = 0;
   private running: Promise<void> | null = null;
+  private cancelTimer: (() => void) | null = null;
+  private timerGeneration = 0;
+
+  constructor(private readonly timing: Timing = realTiming) {}
 
   configure(available: boolean): void {
     if (this.closed || available === this.enabled) return;
     this.enabled = available;
     this.epoch++;
+    this.stopTimer();
     this.schedule();
   }
 
   register(id: string, deliver: Delivery): void {
     if (this.closed || !id) return;
-    // Preserve the attempt fence if a repeated local submit registers the ID.
     const previous = this.jobs.get(id);
-    this.jobs.set(id, { deliver, attempted: previous?.attempted ?? -1 });
+    this.jobs.set(id, {
+      deliver,
+      attempted: previous?.attempted ?? -1,
+      retryAt: previous?.retryAt ?? null,
+    });
     this.schedule();
   }
 
+  private stopTimer() {
+    this.timerGeneration++;
+    this.cancelTimer?.();
+    this.cancelTimer = null;
+  }
+
+  private eligible(job: Job, epoch: number) {
+    return job.retryAt !== null
+      ? job.retryAt <= this.timing.now()
+      : job.attempted !== epoch;
+  }
+
   private schedule(): void {
-    if (
-      this.closed ||
-      !this.enabled ||
-      this.running ||
-      ![...this.jobs.values()].some((job) => job.attempted !== this.epoch)
-    )
-      return;
+    this.stopTimer();
+    if (this.closed || !this.enabled || this.running) return;
     const epoch = this.epoch;
+    if (![...this.jobs.values()].some((job) => this.eligible(job, epoch))) {
+      let earliest = Infinity;
+      for (const job of this.jobs.values())
+        if (job.retryAt !== null) earliest = Math.min(earliest, job.retryAt);
+      if (Number.isFinite(earliest)) {
+        const generation = this.timerGeneration;
+        this.cancelTimer = this.timing.schedule(() => {
+          if (generation !== this.timerGeneration) return;
+          this.cancelTimer = null;
+          this.schedule();
+        }, Math.max(1, Math.min(300_000, earliest - this.timing.now())));
+      }
+      return;
+    }
     const online = () =>
       !this.closed && this.enabled && this.epoch === epoch;
     const pending = Promise.resolve().then(async () => {
       while (online()) {
         const next = [...this.jobs.entries()].find(
-          ([, job]) => job.attempted !== epoch,
+          ([, job]) => this.eligible(job, epoch),
         );
         if (!next) return;
         const [id, job] = next;
         job.attempted = epoch;
+        job.retryAt = null;
         try {
           const outcome = await job.deliver(online);
-          if (outcome === 'done' && this.jobs.get(id) === job)
-            this.jobs.delete(id);
+          if (this.jobs.get(id) !== job) continue;
+          if (outcome === 'done') this.jobs.delete(id);
+          else if (
+            typeof outcome === 'object' &&
+            Number.isSafeInteger(outcome.retryAt) &&
+            outcome.retryAt >= 0
+          ) {
+            // Busy is not a network retry. Canonical backoff is supplied only
+            // after reading the exact queued entry. Never spin on stale time.
+            job.retryAt = Math.max(this.timing.now() + 250, outcome.retryAt);
+          }
         } catch {
-          // Existing durable state remains authoritative. No tight retry loop.
-          // A later explicit enable/reconnect can try the still-queued ID.
+          // No guessed receipt or automatic replay of uncertain work.
+          // Failed/unclassified work waits for another availability epoch.
         }
       }
     });
@@ -65,13 +116,15 @@ export class ForegroundSubmissionScheduler {
   }
 
   async settle(): Promise<void> {
-    await this.running;
+    // Reconfiguration can enqueue another drain before the first one settles.
+    while (this.running) await this.running;
   }
 
   close(): void {
     this.closed = true;
     this.enabled = false;
     this.epoch++;
+    this.stopTimer();
     this.jobs.clear();
   }
 }

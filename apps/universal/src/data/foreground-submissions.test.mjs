@@ -112,3 +112,72 @@ test('retirement is terminal and another store never receives old work', async (
   await b.settle();
   assert.equal(sends, 0);
 });
+
+test('canonical backoff is honored across reconnects and old timer callbacks are fenced', async () => {
+  let now = 1000;
+  const timers = new Set();
+  const scheduler = new ForegroundSubmissionScheduler({
+    now: () => now,
+    schedule(callback, delay) {
+      const timer = { callback, delay };
+      timers.add(timer);
+      return () => timers.delete(timer);
+    },
+  });
+  let calls = 0;
+  scheduler.register('one', async () => {
+    calls++;
+    return calls === 1 ? { retryAt: 5000 } : 'done';
+  });
+  scheduler.configure(true);
+  await scheduler.settle();
+  assert.equal(calls, 1);
+  const old = [...timers][0];
+  assert.equal(old.delay, 4000);
+  scheduler.configure(false);
+  assert.equal(timers.size, 0);
+  now = 2000;
+  scheduler.configure(true);
+  await scheduler.settle();
+  assert.equal(calls, 1);
+  const current = [...timers][0];
+  assert.equal(current.delay, 3000);
+  old.callback();
+  assert.equal(timers.has(current), true);
+  assert.equal(calls, 1);
+  timers.delete(current);
+  now = 5000;
+  current.callback();
+  await scheduler.settle();
+  assert.equal(calls, 2);
+  assert.equal(timers.size, 0);
+});
+
+test('temporary busy retries are bounded by the clock and disabled when retired', async () => {
+  let now = 1000;
+  const timers = new Set();
+  const scheduler = new ForegroundSubmissionScheduler({
+    now: () => now,
+    schedule(callback, delay) {
+      const timer = { callback, delay };
+      timers.add(timer);
+      return () => timers.delete(timer);
+    },
+  });
+  let calls = 0;
+  scheduler.register('one', async () => {
+    calls++;
+    return { retryAt: now };
+  });
+  scheduler.configure(true);
+  await scheduler.settle();
+  assert.equal(calls, 1);
+  const timer = [...timers][0];
+  assert.equal(timer.delay, 250);
+  scheduler.close();
+  now += 1000;
+  timer.callback();
+  await scheduler.settle();
+  assert.equal(calls, 1);
+  assert.equal(timers.size, 0);
+});

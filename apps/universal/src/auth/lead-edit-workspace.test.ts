@@ -1,3 +1,4 @@
+import { foregroundSubmissions } from '../data/foreground-submissions';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   openLeadEditWorkspace,
@@ -879,4 +880,22 @@ describe('one exact installed lead-edit workspace coordinator', () => {
       expect(f.held()).toBe(0);
     },
   );
+});
+
+it('automatically sends the exact previously submitted lead update on reconnect', async () => {
+  const owner = await fixture();
+  const { f, editor } = owner;
+  const scheduler = foregroundSubmissions(owner.store);
+  const values = fields(f);
+  f.setOnline(false);
+  const queued = await editor.submit(values, f.environment);
+  const retained = f.savedCommands()[0]!;
+  f.setOnline(true);
+  scheduler.configure(true);
+  await scheduler.settle();
+  expect(editor.submission()).toEqual({ id: queued.id, state: 'confirmed' });
+  expect(f.calls('commit')).toHaveLength(1);
+  expect(f.savedCommands()[0]!.entry.body).toBe(retained.entry.body);
+  expect(f.savedCommands()[0]!.origin).toEqual(retained.origin);
+  scheduler.close();
 });

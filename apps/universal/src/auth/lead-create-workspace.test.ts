@@ -1,3 +1,4 @@
+import { foregroundSubmissions } from '../data/foreground-submissions';
 import { afterEach, describe, expect, it } from 'vitest';
 import { prepareRawUniversalLeadCreate } from '@business-os/core/universal-lead-create';
 import {
@@ -763,5 +764,50 @@ describe('new-lead capture through one production workspace and synthetic HTTP',
         ?.data,
     ).toEqual(raw);
     expect(owner.f.calls('commit')).toHaveLength(0);
+  });
+});
+
+describe('opt-in automatic delivery through the retained lead-create command', () => {
+  it('sends the exact offline original once when connected without a second tap', async () => {
+    const owner = await fixture();
+    const editor = await capture(owner);
+    const scheduler = foregroundSubmissions(owner.store);
+    owner.f.setOnline(false);
+    const queued = await editor.submit(owner.f.environment);
+    const before = retained(owner, queued.id);
+    owner.f.setOnline(true);
+    await scheduler.settle();
+    expect(owner.f.calls('commit')).toHaveLength(0);
+    scheduler.configure(true);
+    await scheduler.settle();
+    expect(editor.submission()).toMatchObject({ id: queued.id, state: 'confirmed' });
+    expect(owner.f.calls('commit')).toHaveLength(1);
+    const request = JSON.parse(String(owner.f.calls('commit')[0]![1].body));
+    expect(request.original.body).toBe(before.entry.body);
+    expect(owner.f.serverCreates()).toBe(1);
+    scheduler.configure(false);
+    scheduler.configure(true);
+    await scheduler.settle();
+    expect(owner.f.calls('commit')).toHaveLength(1);
+    scheduler.close();
+  });
+
+  it('does not replay an automatically sent original with a lost response', async () => {
+    const owner = await fixture();
+    const editor = await capture(owner);
+    const scheduler = foregroundSubmissions(owner.store);
+    owner.f.setOnline(false);
+    const queued = await editor.submit(owner.f.environment);
+    owner.f.setCommitMode('lost-after-commit');
+    owner.f.setOnline(true);
+    scheduler.configure(true);
+    await scheduler.settle();
+    expect(editor.submission()).toMatchObject({ id: queued.id, state: 'unknown' });
+    scheduler.configure(false);
+    scheduler.configure(true);
+    await scheduler.settle();
+    expect(owner.f.calls('commit')).toHaveLength(1);
+    expect(owner.f.serverCreates()).toBe(1);
+    scheduler.close();
   });
 });
