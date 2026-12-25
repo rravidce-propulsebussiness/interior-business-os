@@ -8,6 +8,7 @@ import type { DeviceServices } from '../platform/device-types.ts';
 import type { FeedSyncResult } from './feed-sync.ts';
 import type { Scope } from './outbox.ts';
 import { foregroundSubmissions } from './foreground-submissions.ts';
+import { WorkspaceInitializationError } from './workspace-encryption-key.ts';
 import type {
   ScopedWorkspaceStore,
   WorkspaceOptions,
@@ -566,7 +567,9 @@ export class WorkspaceSession {
             : {}),
           error: !drained
             ? 'Some changes could not be saved. This workspace is still open; retry saving before switching.'
-            : 'The workspace could not be opened. Your saved drafts have not been replaced. Try again after access and storage are available.',
+            : kind === 'fixture' && error instanceof WorkspaceInitializationError
+              ? `The workspace could not be opened. Your saved drafts have not been replaced. Storage stage: ${error.stage}.`
+              : 'The workspace could not be opened. Your saved drafts have not been replaced. Try again after access and storage are available.',
         });
       }
       throw error;

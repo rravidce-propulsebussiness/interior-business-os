@@ -32,3 +32,29 @@ export async function withWorkspaceEncryptionKey<T>(options: {
   options.assertCurrent();
   return options.open(key);
 }
+
+export type WorkspaceInitializationStage =
+  | 'key-storage'
+  | 'workspace-identity'
+  | 'key-read'
+  | 'key-file-inspection'
+  | 'key-generation'
+  | 'key-persistence'
+  | 'database-open'
+  | 'cipher-check'
+  | 'key-application'
+  | 'key-validation'
+  | 'schema'
+  | 'store';
+
+/** A fixed diagnostic code only: never publish a native exception, file path,
+ * database statement, key, or account identifier in the workspace UI. */
+export class WorkspaceInitializationError extends Error {
+  readonly stage: WorkspaceInitializationStage;
+
+  constructor(stage: WorkspaceInitializationStage) {
+    super('Local workspace initialization failed');
+    this.name = 'WorkspaceInitializationError';
+    this.stage = stage;
+  }
+}

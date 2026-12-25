@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { WorkspaceSession } from './workspace-session.ts';
 import { foregroundSubmissions } from './foreground-submissions.ts';
+import { WorkspaceInitializationError } from './workspace-encryption-key.ts';
 
 function deferred() {
   let resolve, reject;
@@ -736,4 +737,30 @@ test('automatic delivery is opt-in and confined to the current verified activati
     () => f.session.setAutoSendEnabled(store, true),
     /current staging access/,
   );
+});
+
+test('offline storage initialization failure reports only its stage and retries the same local workspace', async (t) => {
+  const f = fixture(t);
+  f.session.setOnline(false);
+  const open = f.dependencies.open;
+  const attempts = [];
+  const failure = new WorkspaceInitializationError('key-file-inspection');
+  failure.message = 'private path or other sensitive native detail';
+  f.dependencies.open = async (options) => {
+    attempts.push(options);
+    if (attempts.length === 1) throw failure;
+    return open(options);
+  };
+  await assert.rejects(f.session.start(), (error) => error === failure);
+  const failed = f.session.getSnapshot();
+  assert.equal(failed.store, null);
+  assert.equal(failed.switching, false);
+  assert.match(failed.error, /Storage stage: key-file-inspection/);
+  assert.doesNotMatch(failed.error, /private path/);
+  await f.session.returnToFixture();
+  const recovered = f.session.getSnapshot();
+  assert.equal(recovered.store.mode, 'fixture');
+  assert.equal(recovered.error, null);
+  assert.deepEqual(attempts[0], attempts[1]);
+  assert.equal(f.calls.some(([name]) => name === 'admission'), false);
 });

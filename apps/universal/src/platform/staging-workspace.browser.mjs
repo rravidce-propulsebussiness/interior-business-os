@@ -57,9 +57,10 @@ before(async () => {
       fixture.stores={A:makeStore('A','verified'),B:makeStore('B','verified'),fixture:makeStore('fixture','fixture')};
       fixture.record=row;
       fixture.rows=(key,name,count)=>Array.from({length:count},(_,index)=>({...row(key==='fixture'?'A':key),id:key+'-'+String(index).padStart(4,'0'),data:{name:name+String(index).padStart(4,'0')}}));
-      const fixtureMode=fixture.path==='/login'||parameters.get('workspace')==='fixture';
-      fixture.snapshot={store:fixture.stores[fixtureMode?'fixture':'A'],kind:fixtureMode?'fixture':'staging',
-        account:0,generation:0,switching:false,online:true,error:null,devices:null,syncEnabled:false,admission:{recordCount:1},
+      const failedFixture=parameters.get('workspace')==='failed-fixture';
+      const fixtureMode=failedFixture||fixture.path==='/login'||parameters.get('workspace')==='fixture';
+      fixture.snapshot={store:failedFixture?null:fixture.stores[fixtureMode?'fixture':'A'],kind:fixtureMode?'fixture':'staging',
+        account:0,generation:0,switching:false,online:!failedFixture,error:failedFixture?'Storage stage: key-file-inspection.':null,devices:null,syncEnabled:false,admission:{recordCount:1},
         readSync:fixtureMode?null:{paused:false,refreshing:false,lastResult:null}};
     `,
     'react-native': `
@@ -98,7 +99,7 @@ before(async () => {
       const getStagingReadAdmission=()=>{throw Error('This read-only fixture has no runtime edit parent');};
       let publish=()=>{throw Error('Fixture provider not mounted');};
       const openStagingWorkspace=async()=>{const pending=deferred();fixture.openRequests.push(pending);publish({switching:true});await pending.promise;publish({store:fixture.stores.A,kind:'staging',switching:false,readSync:{paused:false,refreshing:false,lastResult:null}});};
-      const returnToTestWorkspace=async()=>publish({store:fixture.stores.fixture,kind:'fixture',switching:false,readSync:null});
+      const returnToTestWorkspace=async()=>publish({store:fixture.stores.fixture,kind:'fixture',switching:false,error:null,readSync:null});
       const refreshStagingLeads=async()=>{const owner=fixture.snapshot.store;if(!isCurrentScope(owner))return 'revoked';const pending=deferred();fixture.readRequests.push(pending);
         publish({readSync:{...fixture.snapshot.readSync,refreshing:true}});const result=await pending.promise;
         if(isCurrentScope(owner))publish({readSync:{...fixture.snapshot.readSync,refreshing:false,lastResult:result}});return result;};
@@ -960,4 +961,22 @@ test('fixture register keeps a successful same-query page during refresh and ret
     })),
     { directory: 0, admission: 0, transport: 0, network: 0 },
   );
+});
+
+test('offline startup failure exposes a local recovery action instead of indefinite loading', async (t) => {
+  const page = await openFixture(t, '/modules/leads', 'failed-fixture');
+  await page.getByText('Protected local storage is unavailable.').waitFor();
+  assert.equal(
+    await page.getByRole('button', { name: 'Retry local storage' }).count(),
+    1,
+  );
+  await page.getByRole('button', { name: 'Retry local storage' }).click();
+  await page
+    .getByRole('button', { name: 'Open Private staging lead A' })
+    .waitFor();
+  assert.equal(
+    await page.getByRole('button', { name: 'Retry local storage' }).count(),
+    0,
+  );
+  assert.deepEqual(await page.evaluate(() => window.fixture.networkCalls), []);
 });

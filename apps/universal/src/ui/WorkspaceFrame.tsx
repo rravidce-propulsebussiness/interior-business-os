@@ -50,8 +50,16 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const { width } = useWindowDimensions();
   const wide = width >= desktopBreakpoint;
   const pathname = usePathname();
-  const { online, account, store, error, kind, isCurrentScope } =
-    useWorkspace();
+  const {
+    online,
+    account,
+    store,
+    error,
+    kind,
+    isCurrentScope,
+    switching,
+    returnToTestWorkspace,
+  } = useWorkspace();
   const staging = kind === 'staging';
   const available = canOpenWorkspaceRoute(store, pathname);
   const [navigationOwner, setNavigationOwner] =
@@ -260,8 +268,19 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
               <Notice>
                 {staging
                   ? 'This screen is not available with the current staging access.'
-                  : 'Opening protected local storage…'}
+                  : error && !switching
+                    ? 'Protected local storage is unavailable.'
+                    : 'Opening protected local storage…'}
               </Notice>
+              {!staging && !store && error && (
+                <Button
+                  title="Retry local storage"
+                  disabled={switching}
+                  onPress={() => {
+                    void returnToTestWorkspace().catch(() => undefined);
+                  }}
+                />
+              )}
               <Button
                 title="Account & sign-in"
                 secondary
