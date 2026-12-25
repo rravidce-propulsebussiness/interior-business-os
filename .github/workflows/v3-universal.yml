@@ -36,7 +36,9 @@ env:
   BUSINESS_OS_SKIP_AUTOBUILD: '1'
 concurrency:
   group: v3-universal-${{ github.ref }}
-  cancel-in-progress: false
+  # Validation has no deployment or production writes. A superseded queued
+  # simulator job must not prevent the current commit from starting its gates.
+  cancel-in-progress: true
 jobs:
   data-foundation:
     name: Scoped data, auth and existing business rules
