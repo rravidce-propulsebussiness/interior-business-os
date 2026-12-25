@@ -4,9 +4,14 @@ import { createLocalResource, createSerialExecutor } from './local-resource.ts';
 
 test('concurrent mounts share a load and navigation remount reads the same snapshot', async () => {
   let reads = 0;
-  const resource = createLocalResource(async () => { reads++; return ['fixture']; });
+  const resource = createLocalResource(async () => {
+    reads++;
+    return ['fixture'];
+  });
   const seen = [];
-  const unsubscribe = resource.subscribe(() => seen.push(resource.getSnapshot().state));
+  const unsubscribe = resource.subscribe(() =>
+    seen.push(resource.getSnapshot().state),
+  );
   const a = resource.ensure();
   const b = resource.ensure();
   assert.equal(a, b);
@@ -37,16 +42,25 @@ test('database operations serialize and an error does not poison the queue', asy
   let release;
   const a = serialize(async () => {
     events.push('transaction begin');
-    await new Promise((resolve) => { release = resolve; });
+    await new Promise((resolve) => {
+      release = resolve;
+    });
     events.push('transaction rollback');
     throw Error('write failed');
   });
   const failure = assert.rejects(a, /write failed/);
-  const b = serialize(async () => { events.push('read'); return 3; });
+  const b = serialize(async () => {
+    events.push('read');
+    return 3;
+  });
   await Promise.resolve();
   assert.deepEqual(events, ['transaction begin']);
   release();
   await failure;
   assert.equal(await b, 3);
-  assert.deepEqual(events, ['transaction begin', 'transaction rollback', 'read']);
+  assert.deepEqual(events, [
+    'transaction begin',
+    'transaction rollback',
+    'read',
+  ]);
 });

@@ -20,6 +20,7 @@ export async function rememberAttachment(
     'attachments',
     attachment.id,
     serializableData({ title: attachment.name, attachment }),
+    null,
   );
 }
 

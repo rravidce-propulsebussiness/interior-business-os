@@ -1,4 +1,5 @@
 import * as Crypto from 'expo-crypto';
+import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import {
   Pressable,
@@ -17,7 +18,9 @@ import type { WorkspaceData } from '../data/workspace-types';
 import {
   boardPlan,
   calculationError,
+  customFactoryPanel,
   generateUnit,
+  resizeFactoryPanel,
   serializableData,
 } from '../domain/calculators';
 import {
@@ -31,6 +34,17 @@ import {
 } from '../ui/components';
 import { colors } from '../ui/tokens';
 import { DocumentActions } from '../ui/DocumentActions';
+import { DraftRecovery } from '../ui/DraftRecovery';
+import { ExportActions } from '../ui/ExportActions';
+import {
+  factoryCsv,
+  factoryLabels,
+  machiningText,
+} from '../domain/cutlist-documents';
+import {
+  manufacturingDefaults,
+  manufacturingOptions,
+} from '../domain/manufacturing-settings';
 
 const emptyPanels: CutlistPanel[] = [];
 const defaults: WorkspaceData = {
@@ -54,18 +68,47 @@ const defaults: WorkspaceData = {
   kerf: '3',
   panels: [],
   panelInputs: {},
+  units: [],
+  variant: 'standard',
+  cornerLeftWidth: '900',
+  cornerRightWidth: '900',
+  cornerReturnDepth: '600',
+  cornerPostWidth: '75',
+  customName: 'Custom panel',
+  customCode: 'CUSTOM-1',
+  customLength: '600',
+  customWidth: '400',
+  customThickness: '18',
+  customQuantity: '1',
+  labelWidth: '62',
+  labelHeight: '60',
 };
 export default function Cutlist() {
-  const { data, update, ready, status } = useDraft(
-    'cutlist',
-    'working-cutlist',
-    defaults,
+  const draft = useDraft('cutlist', 'working-cutlist', defaults);
+  const { data, update, ready, status } = draft;
+  const settings = useDraft(
+    'cutlist-settings',
+    'manufacturing',
+    manufacturingDefaults,
   );
   const { width } = useWindowDimensions();
   const [error, setError] = useState('');
   const [panelPage, setPanelPage] = useState(0);
   const [boardPage, setBoardPage] = useState(0);
   const [detail, setDetail] = useState<string | null>(null);
+  const [labelPage, setLabelPage] = useState(0);
+  const [regenerateConfirmation, setRegenerateConfirmation] = useState(false);
+  const units = (Array.isArray(data.units) ? data.units : []) as unknown as {
+    id: string;
+    input: WorkspaceData;
+  }[];
+  const rules = useMemo(() => {
+    try {
+      return { value: manufacturingOptions(settings.data), error: '' };
+    } catch (cause) {
+      return { value: null, error: calculationError(cause) };
+    }
+  }, [settings.data]);
   const panels = (Array.isArray(data.panels)
     ? data.panels
     : emptyPanels) as unknown as CutlistPanel[];
@@ -120,11 +163,105 @@ export default function Cutlist() {
   function addUnit() {
     setError('');
     try {
+      if (!rules.value || !settings.ready || settings.status === 'error')
+        throw new Error(
+          rules.error ||
+            'Save valid manufacturing settings before generating panels.',
+        );
+      const id = Crypto.randomUUID();
+      const input = Object.fromEntries(
+        [
+          'item',
+          'unitName',
+          'width',
+          'height',
+          'depth',
+          'quantity',
+          'doors',
+          'opening',
+          'doorType',
+          'plyThickness',
+          'innerLaminate',
+          'outerLaminate',
+          'innerLaminateThickness',
+          'outerLaminateThickness',
+          'variant',
+          'cornerLeftWidth',
+          'cornerRightWidth',
+          'cornerReturnDepth',
+          'cornerPostWidth',
+        ].map((key) => [key, data[key] ?? defaults[key]!]),
+      ) as WorkspaceData;
+      const generated = generateUnit(input, id, rules.value);
+      if (
+        panels.length + generated.length > 1000 ||
+        [...panels, ...generated].reduce(
+          (sum, panel) => sum + panel.quantity,
+          0,
+        ) > 5000
+      )
+        throw new Error(
+          'Keep this production batch within 1,000 panel rows and 5,000 pieces.',
+        );
       update(
         serializableData({
-          panels: [...panels, ...generateUnit(data, Crypto.randomUUID())],
+          panels: [...panels, ...generated],
+          units: [...units, { id, input }],
         }),
       );
+    } catch (cause) {
+      setError(calculationError(cause));
+    }
+  }
+  function addCustomPanel() {
+    setError('');
+    try {
+      const panel = customFactoryPanel(data, `custom-${Crypto.randomUUID()}`);
+      if (
+        panels.length >= 1000 ||
+        panels.reduce((sum, row) => sum + row.quantity, panel.quantity) > 5000
+      )
+        throw new Error(
+          'Keep this production batch within 1,000 panel rows and 5,000 pieces.',
+        );
+      update(serializableData({ panels: [...panels, panel] }));
+      setPanelPage(Math.floor(panels.length / 25));
+    } catch (cause) {
+      setError(calculationError(cause));
+    }
+  }
+  function regenerate() {
+    setError('');
+    try {
+      if (!rules.value || !units.length || settings.status === 'error')
+        throw new Error(
+          rules.error || 'No saved unit template is ready to regenerate.',
+        );
+      const isGenerated = (id: string) =>
+        units.some((unit) => id.startsWith(`${unit.id}-`));
+      const retained = panels.filter((panel) => !isGenerated(panel.id));
+      const regenerated = units.flatMap((unit) =>
+        generateUnit(unit.input, unit.id, rules.value!),
+      );
+      if (
+        retained.length + regenerated.length > 1000 ||
+        [...retained, ...regenerated].reduce(
+          (sum, panel) => sum + panel.quantity,
+          0,
+        ) > 5000
+      )
+        throw new Error(
+          'The new settings exceed this batch’s 1,000 rows or 5,000 pieces.',
+        );
+      update(
+        serializableData({
+          panels: [...retained, ...regenerated],
+          panelInputs: Object.fromEntries(
+            Object.entries(panelInputs).filter(([key]) => !isGenerated(key)),
+          ),
+        }),
+      );
+      setRegenerateConfirmation(false);
     } catch (cause) {
       setError(calculationError(cause));
     }
@@ -157,11 +294,35 @@ export default function Cutlist() {
       serializableData({
         panelInputs: { ...panelInputs, [`${panel.id}:${key}`]: raw },
         panels: panels.map((current) =>
-          current.id === panel.id ? { ...current, ...patch } : current,
+          current.id === panel.id
+            ? key === 'length' || key === 'width' || key === 'quantity'
+              ? resizeFactoryPanel(current, patch)
+              : { ...current, ...patch, machiningReviewed: false }
+            : current,
         ),
       }),
     );
   }
+  const panelIndex = Math.min(
+    panelPage,
+    Math.max(0, Math.ceil(panels.length / 25) - 1),
+  );
+  const labels = useMemo(() => {
+    if (!panels.length) return { value: null, error: '' };
+    try {
+      return {
+        value: factoryLabels(
+          panels,
+          labelPage,
+          Number(data.labelWidth),
+          Number(data.labelHeight),
+        ),
+        error: '',
+      };
+    } catch (cause) {
+      return { value: null, error: calculationError(cause) };
+    }
+  }, [panels, labelPage, data.labelWidth, data.labelHeight]);
   const displayWidth = Math.max(200, Math.min(540, width - 100));
   return (
     <Screen
@@ -173,6 +334,39 @@ export default function Cutlist() {
         </Badge>
       }
     >
+      <DraftRecovery draft={draft} />
+      <Card title="Manufacturing rules">
+        <Button
+          title="Manufacturing settings"
+          secondary
+          onPress={() => router.push('/manufacturing')}
+        />
+        {rules.error && <Notice error>{rules.error}</Notice>}
+        {!!units.length && (
+          <Button
+            title="Regenerate saved units with current settings"
+            secondary
+            disabled={!ready || !settings.ready || !rules.value}
+            onPress={() => setRegenerateConfirmation(true)}
+          />
+        )}
+        {regenerateConfirmation && (
+          <>
+            <Notice>
+              Regeneration replaces manual dimensions, finishes, edge bands and
+              panel removals for the saved units. Custom panels are kept.
+            </Notice>
+            <View style={ui.row}>
+              <Button title="Replace generated panels" onPress={regenerate} />
+              <Button
+                title="Keep current factory edits"
+                secondary
+                onPress={() => setRegenerateConfirmation(false)}
+              />
+            </View>
+          </>
+        )}
+      </Card>
       <Card title="Add a unit">
         <View style={ui.row}>
           {CUTLIST_ITEMS.map((item) => (
@@ -198,6 +392,34 @@ export default function Cutlist() {
             </Pressable>
           ))}
         </View>
+        <View style={ui.row}>
+          {['standard', 'open', 'frame', 'corner'].map((variant) => (
+            <Button
+              key={variant}
+              title={`${variant[0]!.toUpperCase()}${variant.slice(1)} unit`}
+              secondary={data.variant !== variant}
+              onPress={() => update({ variant })}
+            />
+          ))}
+        </View>
+        {data.variant === 'corner' && (
+          <View style={ui.row}>
+            {[
+              ['cornerLeftWidth', 'Corner left width'],
+              ['cornerRightWidth', 'Corner right width'],
+              ['cornerReturnDepth', 'Corner return depth'],
+              ['cornerPostWidth', 'Corner post width'],
+            ].map(([key, title]) => (
+              <Field
+                key={key}
+                label={`${title} (mm)`}
+                numeric
+                value={String(data[key!])}
+                onChange={(value) => update({ [key!]: value })}
+              />
+            ))}
+          </View>
+        )}
         <View style={ui.row}>
           <Field
             label="Unit name"
@@ -271,10 +493,39 @@ export default function Cutlist() {
         </View>
         <Button
           title="Add unit and generate panels"
-          disabled={!ready}
+          disabled={!ready || !settings.ready || !rules.value}
           onPress={addUnit}
         />
         {error && <Notice error>{error}</Notice>}
+      </Card>
+      <Card title="Add a single panel">
+        <Text style={ui.muted}>
+          Enter finished factory dimensions. These exact sizes are retained
+          without applying unit deductions again.
+        </Text>
+        <View style={ui.row}>
+          {[
+            ['customName', 'Custom panel name', false],
+            ['customCode', 'Custom panel code', false],
+            ['customLength', 'Custom panel length (mm)', true],
+            ['customWidth', 'Custom panel width (mm)', true],
+            ['customThickness', 'Custom panel thickness (mm)', true],
+            ['customQuantity', 'Custom panel quantity', true],
+          ].map(([key, title, numeric]) => (
+            <Field
+              key={String(key)}
+              label={String(title)}
+              numeric={numeric === true}
+              value={String(data[String(key)])}
+              onChange={(value) => update({ [String(key)]: value })}
+            />
+          ))}
+        </View>
+        <Button
+          title="Add custom panel"
+          disabled={!ready}
+          onPress={addCustomPanel}
+        />
       </Card>
       {!!panels.length && (
         <Card title={`Factory panels · ${panels.length} rows`}>
@@ -320,11 +571,16 @@ export default function Cutlist() {
                 'Review dimensions, deductions, grain, hardware and machining before manufacture. This draft has not been released to production.',
             }}
           />
+          <ExportActions
+            name="Factory_cutlist.csv"
+            content={factoryCsv(panels)}
+            disabled={incompletePanel}
+          />
           <Text style={ui.muted}>
             Decimal edits are retained in board layouts. Review machining and
             face orientation before production.
           </Text>
-          {panels.slice(panelPage * 25, (panelPage + 1) * 25).map((panel) => (
+          {panels.slice(panelIndex * 25, (panelIndex + 1) * 25).map((panel) => (
             <View key={panel.id} style={s.panel}>
               <View style={ui.row}>
                 <View style={{ flex: 1, minWidth: 180 }}>
@@ -412,12 +668,31 @@ export default function Cutlist() {
                   <Text style={ui.muted}>
                     {panel.fitMode} · Grain: {panel.grain}
                   </Text>
+                  <View style={ui.row}>
+                    {(['length', 'width', 'free', 'none'] as const).map(
+                      (grain) => (
+                        <Button
+                          key={grain}
+                          title={`Grain ${grain}`}
+                          secondary={panel.grain !== grain}
+                          onPress={() => editPanel(panel.id, { grain })}
+                        />
+                      ),
+                    )}
+                  </View>
                   <Text style={ui.body}>
                     Machining:{' '}
                     {panel.machining.length
-                      ? JSON.stringify(panel.machining)
+                      ? panel.machining.map(machiningText).join('\n')
                       : 'None specified'}
                   </Text>
+                  {!panel.machiningReviewed && !!panel.machining.length && (
+                    <Notice>
+                      Machining needs review against the current panel size and
+                      fitting. Dimension edits do not move existing holes
+                      automatically.
+                    </Notice>
+                  )}
                   <Text style={ui.body}>
                     Hardware:{' '}
                     {panel.hardwareItems.length
@@ -443,17 +718,66 @@ export default function Cutlist() {
             <Button
               title="Previous panels"
               secondary
-              disabled={!panelPage}
-              onPress={() => setPanelPage((value) => Math.max(0, value - 1))}
+              disabled={!panelIndex}
+              onPress={() => setPanelPage(Math.max(0, panelIndex - 1))}
             />
-            <Text style={ui.muted}>Page {panelPage + 1}</Text>
+            <Text style={ui.muted}>Page {panelIndex + 1}</Text>
             <Button
               title="Next panels"
               secondary
-              disabled={(panelPage + 1) * 25 >= panels.length}
-              onPress={() => setPanelPage((value) => value + 1)}
+              disabled={(panelIndex + 1) * 25 >= panels.length}
+              onPress={() => setPanelPage(panelIndex + 1)}
             />
           </View>
+        </Card>
+      )}
+      {!!panels.length && (
+        <Card title="Panel labels">
+          <View style={ui.row}>
+            <Field
+              label="Label width (mm)"
+              numeric
+              value={String(data.labelWidth)}
+              onChange={(labelWidth) => update({ labelWidth })}
+            />
+            <Field
+              label="Label height (mm)"
+              numeric
+              value={String(data.labelHeight)}
+              onChange={(labelHeight) => update({ labelHeight })}
+            />
+          </View>
+          <Text style={ui.muted}>
+            Print up to 100 labels per batch. Use a taller label for detailed
+            machining; select matching paper in the printer dialog.
+          </Text>
+          {labels.error && <Notice error>{labels.error}</Notice>}
+          {labels.value && (
+            <>
+              <Text style={ui.body}>
+                Labels {labels.value.first}–{labels.value.last} of{' '}
+                {labels.value.total}
+              </Text>
+              <DocumentActions
+                document={labels.value.document}
+                disabled={incompletePanel}
+              />
+              <View style={ui.row}>
+                <Button
+                  title="Previous labels"
+                  secondary
+                  disabled={!labels.value.page}
+                  onPress={() => setLabelPage(labels.value!.page - 1)}
+                />
+                <Button
+                  title="Next labels"
+                  secondary
+                  disabled={labels.value.last >= labels.value.total}
+                  onPress={() => setLabelPage(labels.value!.page + 1)}
+                />
+              </View>
+            </>
+          )}
         </Card>
       )}
       <Card title="Board optimization">

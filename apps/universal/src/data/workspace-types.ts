@@ -1,4 +1,5 @@
 import type { Scope, VerifiedLease } from './outbox.ts';
+import type { Cursor, Domain, ProjectionStore } from './record-store.ts';
 
 export type JsonValue =
   null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
@@ -26,7 +27,9 @@ export type WorkspaceRecord = Readonly<{
   id: string;
   data: WorkspaceData;
   status: string;
-  revision: number;
+  // Legacy fixture/entity revision only. Feed sequence numbers remain decimal strings.
+  revision: number | null;
+  checkpoint?: Cursor;
   updatedAt: number;
   confirmation: 'server';
 }>;
@@ -35,13 +38,19 @@ export type WorkspaceDraft = Readonly<{
   module: string;
   id: string;
   data: WorkspaceData;
+  revision: number;
   updatedAt: number;
   confirmation: 'local-draft';
+}>;
+export type WorkspaceDraftState = Readonly<{
+  draft: WorkspaceDraft | null;
+  // A deleted draft retains its revision. null means this identity has never existed.
+  revision: number | null;
 }>;
 export type WorkspaceChange = Readonly<{
   module: string;
   id: string;
-  // Monotonic revision supplied by the authoritative change feed, never a device clock.
+  // Legacy synthetic seed revision. Real feeds use a domain Cursor with a revision string.
   revision: number;
 }> &
   (
@@ -55,7 +64,15 @@ export type WorkspaceBatch = Readonly<{
   changes: readonly WorkspaceChange[];
 }>;
 export type WorkspaceSettings = Readonly<{ syncEnabled: boolean }>;
-export interface ScopedWorkspaceStore {
+export interface WorkspaceDraftEditor {
+  // Joins the workspace drain immediately; expected revision advances only after a durable commit.
+  save(data: WorkspaceData): Promise<WorkspaceDraft>;
+  // Explicit user choice to discard this editor's unsaved in-memory recovery state.
+  discard(): Promise<void>;
+  // Stops new edits. Already accepted edits still drain unless the workspace retires.
+  close(): void;
+}
+export interface ScopedWorkspaceStore extends ProjectionStore {
   readonly scope: Scope;
   readonly mode: WorkspaceAccess['kind'];
   list(module: string, options?: WorkspaceQuery): Promise<WorkspaceRecord[]>;
@@ -64,19 +81,31 @@ export interface ScopedWorkspaceStore {
     module: string,
     id: string,
     data: WorkspaceData,
+    expectedRevision: number | null,
   ): Promise<WorkspaceDraft>;
+  createDraftEditor(
+    module: string,
+    id: string,
+    expectedRevision: number | null,
+  ): WorkspaceDraftEditor;
   getDraft(module: string, id: string): Promise<WorkspaceDraft | null>;
+  getDraftState(module: string, id: string): Promise<WorkspaceDraftState>;
   listDrafts(
     module: string,
     options?: WorkspaceQuery,
   ): Promise<WorkspaceDraft[]>;
-  deleteDraft(module: string, id: string): Promise<void>;
-  // Only a verified change-feed adapter should supply a batch. Never call this for a queued command.
+  deleteDraft(
+    module: string,
+    id: string,
+    expectedRevision: number | null,
+  ): Promise<void>;
+  // Legacy synthetic seed API only; verified access uses domain projection contracts.
   applyChangeBatch(batch: WorkspaceBatch): Promise<void>;
   getCursor(): Promise<string | null>;
   getSettings(): Promise<WorkspaceSettings>;
   setSyncEnabled(enabled: boolean): Promise<void>;
   subscribe(listener: () => void): () => void;
+  isActive(): boolean;
   // Drain accepted writes. Unresolved earlier write failures reject until that same item is saved
   // or explicitly discarded successfully. Caller must stop new edits before starting the drain.
   flush(): Promise<void>;
@@ -90,17 +119,38 @@ export type WorkspaceRow = Readonly<{
   id: string;
   status: string;
   revision: number;
+  feed?: Cursor;
   updatedAt: number;
   deleted: 0 | 1;
   json: string;
 }>;
 export type WorkspaceWrite =
   | Readonly<{ type: 'put'; row: WorkspaceRow }>
-  | Readonly<{ type: 'delete-draft'; module: string; id: string }>;
+  | Readonly<{
+      type: 'draft';
+      row: WorkspaceRow;
+      expectedRevision: number | null;
+    }>;
+export type WorkspaceProjection = Readonly<{
+  cursor: Cursor | null;
+  rows: readonly WorkspaceRow[];
+}>;
+export type WorkspaceProjectionCommit =
+  | Readonly<{
+      kind: 'snapshot' | 'delta';
+      domain: Domain;
+      expected: Cursor | null;
+      next: Cursor;
+      rows: readonly WorkspaceRow[];
+      deleteIds: readonly string[];
+      updatedAt: number;
+    }>
+  | Readonly<{ kind: 'invalidate'; domain: Domain; expected: Cursor | null }>;
 export type WorkspaceCommit = Readonly<{
   writes: readonly WorkspaceWrite[];
   cursor?: Readonly<{ expected: string | null; next: string }>;
   syncEnabled?: boolean;
+  projection?: WorkspaceProjectionCommit;
 }>;
 export interface WorkspacePersistence {
   get(
@@ -111,12 +161,16 @@ export interface WorkspacePersistence {
   list(
     kind: WorkspaceRow['kind'],
     module: string,
-    options: { limit: number; offset: number; status?: string },
+    options: { limit: number; offset: number; status?: string; after?: string },
   ): Promise<WorkspaceRow[]>;
   getCursor(): Promise<string | null>;
+  getProjection(domain: Domain): Promise<WorkspaceProjection>;
+  getDomainCursor(domain: Domain): Promise<Cursor | null>;
   getSettings(): Promise<WorkspaceSettings>;
   commit(change: WorkspaceCommit, guard: () => void): Promise<void>;
   subscribeExternal?(listener: () => void): () => void;
-  retire?(): void;
+  retire?(revoked?: boolean): void;
+  // Erase-only maintenance after retirement; cannot authorize business mutations.
+  revoke(guardRetired: () => void): Promise<void>;
   close(): Promise<void>;
 }

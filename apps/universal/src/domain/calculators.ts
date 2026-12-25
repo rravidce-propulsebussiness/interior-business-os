@@ -10,11 +10,13 @@ import {
   BOARD_SIZES,
   CUTLIST_ITEMS,
   DEFAULT_CUTLIST_OPTIONS,
+  createCutlistPanel,
   cutlistPanels,
   generateWardrobePanels,
   optimizeBoardLayout,
   wardrobeDefaults,
   type CutlistPanel,
+  type CutlistBuildOptions,
 } from '@business-os/cutlist-engine';
 import type { WorkspaceData } from '../data/workspace-types';
 
@@ -77,6 +79,7 @@ function dimension(value: unknown, name: string, max = 6000): number {
 export function generateUnit(
   data: WorkspaceData,
   unitId: string,
+  manufacturing: Partial<CutlistBuildOptions> = {},
 ): CutlistPanel[] {
   const item = CUTLIST_ITEMS.find((candidate) => candidate.key === data.item);
   if (!item) throw new Error('Choose a supported unit.');
@@ -87,8 +90,39 @@ export function generateUnit(
   const doors = dimension(data.doors ?? '2', 'Doors', 10);
   if (!Number.isInteger(quantity) || !Number.isInteger(doors))
     throw new Error('Quantity and door count must be whole numbers.');
-  const options = {
+  let panelSequence = 0;
+  const options: CutlistBuildOptions = {
     ...DEFAULT_CUTLIST_OPTIONS,
+    ...manufacturing,
+    createPanelId: () => `${unitId}-${panelSequence++}`,
+    matchLaminateSides: false,
+    doorCount: doors,
+    unitVariant:
+      data.variant === 'corner' ||
+      data.variant === 'frame' ||
+      data.variant === 'open'
+        ? data.variant
+        : 'standard',
+    ...(data.variant === 'corner'
+      ? {
+          cornerLeftWidth: dimension(data.cornerLeftWidth, 'Corner left width'),
+          cornerRightWidth: dimension(
+            data.cornerRightWidth,
+            'Corner right width',
+          ),
+          cornerReturnDepth: dimension(
+            data.cornerReturnDepth,
+            'Corner return depth',
+            2000,
+          ),
+          cornerPostWidth: dimension(
+            data.cornerPostWidth,
+            'Corner post width',
+            1000,
+          ),
+          cornerShutterCount: doors,
+        }
+      : {}),
     plyThickness: dimension(data.plyThickness ?? '18', 'Plywood thickness', 50),
     innerLaminate: String(data.innerLaminate ?? ''),
     outerLaminate: String(data.outerLaminate ?? ''),
@@ -104,7 +138,7 @@ export function generateUnit(
     ),
   };
   const panels =
-    item.key === 'wardrobe'
+    item.key === 'wardrobe' && options.unitVariant === 'standard'
       ? generateWardrobePanels(
           item,
           {
@@ -128,6 +162,87 @@ export function generateUnit(
     id: `${unitId}-${index}`,
     item: String(data.unitName ?? item.label),
   }));
+}
+
+/** Manual factory sizes are already finished cut sizes; do not round or deduct them again. */
+export function customFactoryPanel(
+  data: WorkspaceData,
+  id: string,
+): CutlistPanel {
+  const length = dimension(data.customLength, 'Custom panel length');
+  const width = dimension(data.customWidth, 'Custom panel width');
+  const quantity = dimension(
+    data.customQuantity,
+    'Custom panel quantity',
+    5000,
+  );
+  const thickness = dimension(
+    data.customThickness,
+    'Custom panel thickness',
+    50,
+  );
+  if (!Number.isSafeInteger(quantity))
+    throw new Error('Custom panel quantity must be a whole number.');
+  const name = String(data.customName ?? '').trim();
+  const code = String(data.customCode ?? '').trim();
+  if (!name || name.length > 120 || !code || code.length > 60)
+    throw new Error(
+      'Enter a panel name of at most 120 characters and a code of at most 60 characters.',
+    );
+  const source = createCutlistPanel(
+    CUTLIST_ITEMS.find((item) => item.key === 'individual')!,
+    name,
+    code,
+    length,
+    width,
+    quantity,
+    1,
+    {
+      createPanelId: () => id,
+      plyThickness: thickness,
+      includeMachining: false,
+      matchLaminateSides: false,
+      innerLaminate: String(data.innerLaminate ?? ''),
+      outerLaminate: String(data.outerLaminate ?? ''),
+      edgeBandingPreset: 'none',
+      edgeBandThicknessAffectsCutSize: false,
+      panelClearanceRules: {},
+    },
+    'No edge band',
+    'free',
+    thickness,
+  );
+  return resizeFactoryPanel(
+    {
+      ...source,
+      id,
+      item: 'Custom panel',
+      machining: [],
+      hardwareItems: [],
+      machiningReviewed: false,
+    },
+    { length, width, quantity },
+  );
+}
+
+export function resizeFactoryPanel(
+  panel: CutlistPanel,
+  patch: Partial<Pick<CutlistPanel, 'length' | 'width' | 'quantity'>>,
+): CutlistPanel {
+  const updated = { ...panel, ...patch };
+  return {
+    ...updated,
+    machiningReviewed:
+      patch.length !== undefined || patch.width !== undefined
+        ? false
+        : panel.machiningReviewed,
+    edgeBanding: {
+      L1: { ...panel.edgeBanding.L1, dimension: updated.length },
+      L2: { ...panel.edgeBanding.L2, dimension: updated.length },
+      W1: { ...panel.edgeBanding.W1, dimension: updated.width },
+      W2: { ...panel.edgeBanding.W2, dimension: updated.width },
+    },
+  };
 }
 export function boardPlan(
   panels: readonly CutlistPanel[],

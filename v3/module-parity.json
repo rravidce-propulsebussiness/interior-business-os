@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sourceDigest": "13bd5085efd6757485c0f6a11d7e7d1f00f1a2dbc14226e5f01fc2394d310149",
+  "sourceDigest": "9f71f488f56885d47ff2eda5a37a35a6f97100c4ab9f06e521e8b855f0dcc2f8",
   "scope": "Every current Business app Next route file and explicit export in files with a use-server directive, plus registered mobile module/editor contracts. Dynamic UI event reachability, permissions and behavior require separate verification; no route or action is declared migrated by this inventory.",
   "sources": [
     {
@@ -25,7 +25,7 @@
     "editorKinds": 67,
     "simpleEditors": 13,
     "screens": 139,
-    "routeHandlers": 103,
+    "routeHandlers": 105,
     "exportedServerActions": 273
   },
   "moduleRoutes": {
@@ -808,6 +808,22 @@
       "source": "apps/business-app/src/app/api/ready/route.ts",
       "kind": "handler",
       "sha256": "a208b24d15c4b12d11c5d2f36fb376b461cc35f994ec894ce66157f40e9796f2",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/project-gate/commit",
+      "source": "apps/business-app/src/app/api/universal/project-gate/commit/route.ts",
+      "kind": "handler",
+      "sha256": "75a61171a84fee3156a1504339bde00a2d366f14aa88cb648169e968db6e7f05",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/project-gate/receipt",
+      "source": "apps/business-app/src/app/api/universal/project-gate/receipt/route.ts",
+      "kind": "handler",
+      "sha256": "e2653c16197bc16767fe93c85e5f30798cc04ff5d6df33ec687620cfbcce4377",
       "migration": "unverified",
       "actionParity": "pending"
     },

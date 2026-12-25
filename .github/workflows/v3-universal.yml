@@ -77,11 +77,16 @@ jobs:
           packages/core/src
           packages/quotation-engine/src
           packages/auth/src/service.test.ts
+          packages/auth/src/origin.test.ts
           packages/database/src/bearer-server.test.ts
           packages/database/src/auth-errors.test.ts
           apps/business-app/src/app/api/universal
           apps/business-app/src/app/auth/android/password/route.test.ts
           apps/business-app/src/app/auth/android/google/route.test.ts
+          apps/business-app/src/lib/mobile-project-gate-delivery.test.ts
+          apps/business-app/src/lib/mobile-project-gate-form.test.ts
+          apps/business-app/src/lib/mobile-project-gate-data.test.ts
+          apps/business-app/src/lib/mobile-project-gate-protocol.test.ts
           apps/business-app/src/app/dashboard/execution/interior-cutlist.test.ts
           apps/business-app/src/app/dashboard/execution/cutlist-csv.test.ts
       - name: Check public dependency hardening
@@ -159,18 +164,17 @@ jobs:
           java-version: '21'
       - name: Resolve SDK requirements from the locked React Native package
         id: sdk
-        run: node v3/scripts/android-sdk-requirements.mjs
+        run: |
+          mkdir -p .tools/v3-ci
+          node v3/scripts/android-sdk-requirements.mjs > .tools/v3-ci/android-sdk-requirements.json
+          cat .tools/v3-ci/android-sdk-requirements.json
       - uses: android-actions/setup-android@v3
         with:
+          cmdline-tools-version: ${{ steps.sdk.outputs.cmdlineToolsBuild }}
           packages: ${{ steps.sdk.outputs.packages }}
-      - name: Alias Android 37.0 platform directory when Gradle requests android-37
-        run: |
-          if [ -d "$ANDROID_HOME/platforms/android-${V3_ANDROID_COMPILE_SDK}.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-${V3_ANDROID_COMPILE_SDK}" ]; then
-            ln -s "android-${V3_ANDROID_COMPILE_SDK}.0" "$ANDROID_HOME/platforms/android-${V3_ANDROID_COMPILE_SDK}"
-          fi
+      - name: Verify installed stable platform and native tool metadata
+        run: python3 v3/scripts/verify-android-sdk.py
       - uses: gradle/actions/setup-gradle@v4
-      - name: Patch expo-modules-core WORKLETS_STABLE_API_TARGET for worklets 0.15
-        run: node v3/scripts/patch-worklets-api-target.mjs
       - name: Generate only the isolated Android development project
         run: |
           node --test v3/scripts/preview-release-gate.test.mjs
@@ -192,6 +196,8 @@ jobs:
           name: v3-android-development-preview-${{ github.sha }}
           path: |
             apps/universal/dist/preview
+            .tools/v3-ci/android-sdk-requirements.json
+            .tools/v3-ci/android-sdk-integrity.json
             ${{ runner.temp }}/v3-android-build.log
           if-no-files-found: warn
           retention-days: 7
@@ -219,8 +225,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Confirm the selected Xcode toolchain
         run: xcodebuild -version
-      - name: Patch expo-modules-core WORKLETS_STABLE_API_TARGET for worklets 0.15
-        run: node v3/scripts/patch-worklets-api-target.mjs
       - name: Generate isolated iOS development project and install pods
         run: |
           mkdir -p .tools/v3-ci

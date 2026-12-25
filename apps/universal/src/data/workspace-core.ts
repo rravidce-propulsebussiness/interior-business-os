@@ -1,4 +1,14 @@
 import { permits, sameScope } from './outbox.ts';
+import { validateDraftWrite } from './draft-store.ts';
+import { assertDraftExpected } from './workspace-projection.ts';
+import {
+  assertDomain,
+  domainModules,
+  validateDelta,
+  validateProjectionPage,
+  validateSnapshot,
+} from './record-store.ts';
+import type { VerifiedSnapshot, VerifiedDelta } from './record-store.ts';
 import type {
   JsonValue,
   ScopedWorkspaceStore,
@@ -6,6 +16,7 @@ import type {
   WorkspaceDraft,
   WorkspaceOptions,
   WorkspacePersistence,
+  WorkspaceProjectionCommit,
   WorkspaceQuery,
   WorkspaceRecord,
   WorkspaceRow,
@@ -100,6 +111,10 @@ export function shouldApplyWorkspaceRow(
   after: WorkspaceRow,
 ): boolean {
   if (after.kind === 'draft' || !before) return true;
+  if (before.feed || after.feed)
+    throw new Error(
+      'Domain projections require the feed checkpoint transaction',
+    );
   if (after.revision < before.revision) return false;
   if (after.revision > before.revision) return true;
   if (
@@ -118,14 +133,25 @@ export function createWorkspaceStore(
 ): ScopedWorkspaceStore {
   assertWorkspaceOptions(options);
   const scope = Object.freeze({ ...options.scope });
-  const access = options.access;
+  const access = Object.freeze({ ...options.access });
   const now = options.now ?? Date.now;
   let retired = false;
   let tail: Promise<unknown> = Promise.resolve();
   let closing: Promise<void> | undefined;
+  let revokeRequested = false;
+  let editorSequence = 0;
   const listeners = new Set<() => void>();
   const pendingWrites = new Set<Promise<unknown>>();
   const failedWrites = new Map<string, unknown>();
+  function notify(): void {
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch {
+        /* Isolated observer. */
+      }
+    }
+  }
   function guard(permission: string): void {
     if (retired) throw new Error('Workspace scope is closed');
     if (
@@ -147,13 +173,7 @@ export function createWorkspaceStore(
     } catch {
       return;
     }
-    for (const listener of listeners) {
-      try {
-        listener();
-      } catch {
-        /* Isolated observer. */
-      }
-    }
+    notify();
   });
   async function read<T>(operation: () => Promise<T>): Promise<T> {
     guard('workspace:read');
@@ -172,14 +192,7 @@ export function createWorkspaceStore(
       check();
       const value = await operation(check);
       check();
-      for (const listener of listeners) {
-        // Observer errors must not make a durable write appear to have failed.
-        try {
-          listener();
-        } catch {
-          /* Isolated observer. */
-        }
-      }
+      notify();
       return value;
     });
     pendingWrites.add(result);
@@ -202,7 +215,8 @@ export function createWorkspaceStore(
       module: row.module,
       id: row.id,
       status: row.status,
-      revision: row.revision,
+      revision: row.feed ? null : row.revision,
+      ...(row.feed ? { checkpoint: { ...row.feed } } : {}),
       updatedAt: row.updatedAt,
       data: JSON.parse(row.json) as WorkspaceData,
       confirmation: 'server',
@@ -213,6 +227,7 @@ export function createWorkspaceStore(
       scope,
       module: row.module,
       id: row.id,
+      revision: row.revision,
       updatedAt: row.updatedAt,
       data: JSON.parse(row.json) as WorkspaceData,
       confirmation: 'local-draft',
@@ -267,6 +282,110 @@ export function createWorkspaceStore(
     }
     return result;
   }
+  function saveDraft(
+    module: string,
+    id: string,
+    data: WorkspaceData,
+    expected: () => number | null,
+    writeIdentity: string,
+    committed?: (revision: number) => void,
+  ): Promise<WorkspaceDraft> {
+    assertIdentity(module, id);
+    let json: string;
+    try {
+      json = encodeData(data);
+      validateDraftWrite(expected(), json);
+    } catch (error) {
+      failedWrites.set(writeIdentity, error);
+      throw error;
+    }
+    return write('workspace:draft', writeIdentity, async (check) => {
+      const expectedRevision = expected();
+      const before = await persistence.get('draft', module, id);
+      check();
+      assertDraftExpected(before, expectedRevision);
+      const revision = (before?.revision ?? 0) + 1;
+      if (!Number.isSafeInteger(revision))
+        throw new Error('Draft revision limit reached');
+      const row: WorkspaceRow = {
+        kind: 'draft',
+        module,
+        id,
+        json,
+        status: 'draft',
+        revision,
+        updatedAt: timestamp(),
+        deleted: 0,
+      };
+      await persistence.commit(
+        { writes: [{ type: 'draft', row, expectedRevision }] },
+        check,
+      );
+      check();
+      committed?.(revision);
+      return draft(row);
+    });
+  }
+  function prepareProjection(
+    batch: VerifiedSnapshot | VerifiedDelta,
+    kind: 'snapshot' | 'delta',
+  ): WorkspaceProjectionCommit {
+    if (kind === 'delta') validateDelta(batch as VerifiedDelta, scope);
+    else validateSnapshot(batch, scope);
+    const next = Object.freeze({ ...batch.next });
+    const updatedAt = timestamp();
+    return {
+      kind,
+      domain: batch.domain,
+      expected: batch.expected ? { ...batch.expected } : null,
+      next,
+      updatedAt,
+      deleteIds:
+        kind === 'delta' ? [...(batch as VerifiedDelta).deleteIds] : [],
+      rows: batch.records.map((item) => {
+        const data = JSON.parse(item.body) as WorkspaceData;
+        const status =
+          typeof data.status === 'string' &&
+          data.status.length > 0 &&
+          data.status.length <= 100
+            ? data.status
+            : 'confirmed';
+        return {
+          kind: 'record',
+          module: domainModules[batch.domain],
+          id: item.id,
+          json: encodeData(data),
+          status,
+          revision: 0,
+          feed: next,
+          updatedAt,
+          deleted: 0,
+        };
+      }),
+    };
+  }
+  function retire(): void {
+    if (retired) return;
+    retired = true;
+    persistence.retire?.(revokeRequested);
+    stopExternal?.();
+    notify();
+    listeners.clear();
+  }
+  function close(): Promise<void> {
+    retire();
+    return (closing ??= tail.then(async () => {
+      try {
+        if (revokeRequested)
+          await persistence.revoke(() => {
+            if (!retired)
+              throw new Error('Revocation cleanup requires retirement');
+          });
+      } finally {
+        await persistence.close();
+      }
+    }));
+  }
   return {
     scope,
     mode: access.kind,
@@ -278,53 +397,112 @@ export function createWorkspaceStore(
         const row = await persistence.get('record', module, id);
         return row && !row.deleted ? record(row) : null;
       }),
-    saveDraft(module, id, data) {
+    saveDraft(module, id, data, expectedRevision) {
+      return saveDraft(
+        module,
+        id,
+        data,
+        () => expectedRevision,
+        JSON.stringify(['draft', module, id]),
+      );
+    },
+    createDraftEditor(module, id, expectedRevision) {
       assertIdentity(module, id);
-      // Snapshot before awaiting anything so later form edits cannot mutate this save.
-      const identity = JSON.stringify(['draft', module, id]);
-      let json: string;
-      try {
-        json = encodeData(data);
-      } catch (error) {
-        failedWrites.set(identity, error);
-        throw error;
-      }
-      return write('workspace:draft', identity, async (check) => {
-        const row: WorkspaceRow = {
-          kind: 'draft',
-          module,
-          id,
-          json,
-          status: 'draft',
-          revision: 0,
-          updatedAt: timestamp(),
-          deleted: 0,
-        };
-        await persistence.commit({ writes: [{ type: 'put', row }] }, check);
-        return draft(row);
-      });
+      validateDraftWrite(expectedRevision, '{}');
+      guard('workspace:draft');
+      let base = expectedRevision;
+      let closed = false;
+      let pending: Promise<unknown> = Promise.resolve();
+      const editorIdentity = JSON.stringify([
+        'editor',
+        ++editorSequence,
+        module,
+        id,
+      ]);
+      return {
+        save(data) {
+          if (closed)
+            return Promise.reject(new Error('Draft editor is closed'));
+          // Enqueue now, not in a detached promise chain: workspace.flush sees every accepted edit.
+          const result = saveDraft(
+            module,
+            id,
+            data,
+            () => base,
+            editorIdentity,
+            (revision) => {
+              base = revision;
+            },
+          );
+          pending = result.catch(() => undefined);
+          return result;
+        },
+        async discard() {
+          closed = true;
+          await pending;
+          guard('workspace:draft');
+          failedWrites.delete(editorIdentity);
+        },
+        close() {
+          closed = true;
+        },
+      };
     },
     getDraft: (module, id) =>
       read(async () => {
         assertIdentity(module, id);
         const row = await persistence.get('draft', module, id);
-        return row ? draft(row) : null;
+        return row && !row.deleted ? draft(row) : null;
+      }),
+    getDraftState: (module, id) =>
+      read(async () => {
+        assertIdentity(module, id);
+        const row = await persistence.get('draft', module, id);
+        return {
+          draft: row && !row.deleted ? draft(row) : null,
+          revision: row?.revision ?? null,
+        };
       }),
     listDrafts: (module, query) =>
       read(async () => (await listRows('draft', module, query)).map(draft)),
-    deleteDraft(module, id) {
+    deleteDraft(module, id, expectedRevision) {
       assertIdentity(module, id);
+      validateDraftWrite(expectedRevision, '{}');
       return write(
         'workspace:draft',
         JSON.stringify(['draft', module, id]),
-        (check) =>
-          persistence.commit(
-            { writes: [{ type: 'delete-draft', module, id }] },
+        async (check) => {
+          const before = await persistence.get('draft', module, id);
+          check();
+          assertDraftExpected(before, expectedRevision);
+          const revision = (before?.revision ?? 0) + 1;
+          if (!Number.isSafeInteger(revision))
+            throw new Error('Draft revision limit reached');
+          const row: WorkspaceRow = {
+            kind: 'draft',
+            module,
+            id,
+            json: '{}',
+            status: 'deleted',
+            revision,
+            updatedAt: timestamp(),
+            deleted: 1,
+          };
+          // Retain a revisioned tombstone to prevent delete/recreate ABA overwrites by a stale editor.
+          await persistence.commit(
+            { writes: [{ type: 'draft', row, expectedRevision }] },
             check,
-          ),
+          );
+        },
       );
     },
     applyChangeBatch(batch) {
+      if (access.kind !== 'fixture')
+        return Promise.reject(
+          new Error(
+            'Legacy change batches are fixture-only; verified access requires domain feed contracts',
+          ),
+        );
       if (!sameScope(batch.scope, scope))
         return Promise.reject(new Error('Change batch scope mismatch'));
       if (
@@ -367,6 +545,56 @@ export function createWorkspaceStore(
       );
     },
     getCursor: () => read(() => persistence.getCursor()),
+    cursor: (domain) =>
+      read(async () => {
+        assertDomain(domain);
+        const cursor = await persistence.getDomainCursor(domain);
+        return cursor ? { ...cursor } : null;
+      }),
+    async replaceSnapshot(batch, authorityGuard) {
+      const projection = prepareProjection(batch, 'snapshot');
+      await write('workspace:sync', 'feed:' + projection.domain, (check) =>
+        persistence.commit({ writes: [], projection }, () => {
+          check();
+          authorityGuard?.();
+        }),
+      );
+    },
+    async applyDelta(batch, authorityGuard) {
+      const projection = prepareProjection(batch, 'delta');
+      await write('workspace:sync', 'feed:' + projection.domain, (check) =>
+        persistence.commit({ writes: [], projection }, () => {
+          check();
+          authorityGuard?.();
+        }),
+      );
+    },
+    async invalidate(domain, authorityGuard) {
+      assertDomain(domain);
+      await write('workspace:sync', 'feed:' + domain, async (check) => {
+        const cursor = await persistence.getDomainCursor(domain);
+        await persistence.commit(
+          {
+            writes: [],
+            projection: { kind: 'invalidate', domain, expected: cursor },
+          },
+          () => {
+            check();
+            authorityGuard?.();
+          },
+        );
+      });
+    },
+    page: (domain, after, limit = 50) =>
+      read(async () => {
+        validateProjectionPage(domain, after, limit);
+        const rows = await persistence.list('record', domainModules[domain], {
+          offset: 0,
+          limit,
+          after: after ?? '',
+        });
+        return rows.map((row) => ({ id: row.id, body: row.json }));
+      }),
     getSettings: () => read(() => persistence.getSettings()),
     setSyncEnabled(enabled) {
       if (typeof enabled !== 'boolean')
@@ -382,6 +610,14 @@ export function createWorkspaceStore(
         listeners.delete(listener);
       };
     },
+    isActive() {
+      try {
+        guard('workspace:read');
+        return true;
+      } catch {
+        return false;
+      }
+    },
     async flush() {
       guard('workspace:read');
       // Capture before awaiting. Work queued after this call belongs to the next drain.
@@ -394,12 +630,10 @@ export function createWorkspaceStore(
           'A previous local write failed; save or discard that draft before closing the workspace',
         );
     },
-    close() {
-      retired = true;
-      listeners.clear();
-      stopExternal?.();
-      persistence.retire?.();
-      return (closing ??= tail.then(() => persistence.close()));
+    close,
+    revoke() {
+      revokeRequested = true;
+      return close();
     },
   };
 }

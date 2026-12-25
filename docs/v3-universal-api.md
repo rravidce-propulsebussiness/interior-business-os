@@ -1,9 +1,10 @@
 # Universal application staging API
 
 This request boundary lets the React Native/React Native Web application read
-reviewed test-tenant directories using the existing Supabase identity, current
-organization authorization and PostgreSQL row-level security. It is deliberately
-unavailable in production while the universal release is unverified.
+reviewed test-tenant directories and deliver one fixed project-gate command
+using the existing Supabase identity, current organization authorization and
+canonical PostgreSQL authority. It is deliberately unavailable in production
+while the universal release is unverified.
 
 ## Required server configuration
 
@@ -165,14 +166,137 @@ only a branch-scoped grant is denied until the corresponding branch-aware feed
 is implemented and verified. This restriction must remain visible in module
 parity evidence; these endpoints do not establish complete role parity.
 
+## Fixed project-gate delivery and receipt recovery
+
+Two POST routes share the authentication, origin and test-organization gates
+above. They accept only the existing append-only `gate_add` command:
+
+| Route                                 | Canonical RPC                    | Effect                                                                          |
+| ------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------- |
+| `/api/universal/project-gate/commit`  | `project_site_gate_commit`       | Attempts one canonical gate entry with the retained submission identity.        |
+| `/api/universal/project-gate/receipt` | `project_site_gate_receipt_read` | Reads an existing exact receipt; never calls a writer or creates a placeholder. |
+
+Both routes require `Content-Type: application/json` and the following exact
+envelope. Query parameters and additional object fields are rejected. The
+original body's serialized string is retained and echoed without rebuilding,
+trimming or normalizing it.
+
+```typescript
+type ProjectGateApiRequest = {
+  version: 1;
+  original: {
+    scope: { userId: string; organizationId: string };
+    id: string; // Retained submission UUID, not a newly generated retry ID.
+    operation: 'gate_add';
+    body: string;
+  };
+};
+```
+
+The `body` string must parse to this exact canonical command shape:
+
+```typescript
+{
+  operation: 'gate_add';
+  projectId: string;
+  target: {
+  }
+  values: {
+    kind: 'labour' |
+      'curing' |
+      'material_delivery' |
+      'security_round' |
+      'visitor';
+    description: string;
+    notes: string;
+  }
+}
+```
+
+The user in `scope` must match the provider-verified caller. The organization
+must be explicitly allowlisted and have a fresh active canonical membership.
+The request-scoped public Supabase client then calls the fixed RPC with this
+organization, project, submission UUID and unchanged raw business values.
+The existing database function checks current project authority, writer roles,
+site state and exact submission identity inside its transaction. Receipt lookup
+requires current read authority; it does not require permission to append a
+new entry after a previous write has completed. No service-role client,
+selected-organization cookie, caller-selected RPC name or new SQL is involved.
+
+The database receipt binds the actor, organization, submission, project and
+decoded business-field values, including their exact raw string contents. It
+does not store the outer JSON member order, insignificant whitespace or escape
+spelling of `original.body`. The HTTP echo correlates the retained local string
+with this request; it is not database proof of that string's lexical encoding.
+Equivalent JSON encodings of the same decoded fields therefore identify the
+same canonical request. The client still keeps its own original string immutable.
+
+The shared `@business-os/core/project-gate` definitions retain the established
+canonical limits. Description validation counts Unicode characters after
+removing only literal leading/trailing spaces; notes retain whitespace. NUL,
+unpaired UTF-16 surrogates and values exceeding the canonical JSONB byte budget
+are rejected without rewriting the original. The HTTP envelope also has these
+independent bounds:
+
+| Bound                             | Maximum                  |
+| --------------------------------- | ------------------------ |
+| Actual streamed request body      | 131,072 UTF-8 bytes      |
+| Serialized `original.body` string | 65,536 UTF-16 code units |
+| Decoded JSON response             | 262,144 UTF-8 bytes      |
+
+`Content-Length` is optional. When present it must be a valid bounded byte
+count and match the bytes received. Chunked bodies are bounded while reading;
+invalid UTF-8 and compressed request encodings are rejected.
+
+A valid response has exactly four fields and HTTP status 200:
+
+```typescript
+type ProjectGateApiResponse =
+  | {
+      version: 1;
+      outcome: 'confirmed';
+      original: ProjectGateApiRequest['original'];
+      receipt: {
+        ok: true;
+        operation: 'gate_add';
+        projectId: string;
+        entryId: string;
+        submissionId: string;
+      };
+    }
+  | {
+      version: 1;
+      outcome: 'unknown';
+      original: ProjectGateApiRequest['original'];
+      receipt: null;
+    };
+```
+
+Only an exact canonical receipt confirms delivery. A missing receipt, malformed
+response, timeout, disconnect or any non-200 response leaves delivery unknown.
+An error response never asserts that the transaction did not commit. Neither
+route automatically retries or changes the original. Recovery calls only the
+receipt endpoint with the same retained original.
+
+The client transport is bound to the authenticated epoch that created it. It
+accepts only a first durable sending claim, checks exact user/organization and
+original/receipt echoes, and rejects responses after account or organization
+changes. This adapter does not create a queue, start a synchronization worker or
+enable UI submission. The unconfigured live UI remains disabled. Other command
+families and production delivery remain unverified.
+
 ## Error contract
 
-| HTTP status | JSON error          | Meaning                                                                                                                |
-| ----------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| 400         | `VALIDATION_FAILED` | Invalid query or cursor.                                                                                               |
-| 401         | `UNAUTHENTICATED`   | Missing/invalid bearer token or expired provider session.                                                              |
-| 403         | `FORBIDDEN`         | Disallowed origin, non-test organization, revoked/mismatched membership, missing permission/entitlement or RLS denial. |
-| 503         | `UNAVAILABLE`       | Disabled/misconfigured staging API, provider outage/rate limit, unexpected data scope or server/database failure.      |
+| HTTP status | JSON error                                                 | Meaning                                                                                                                |
+| ----------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 400         | `VALIDATION_FAILED`                                        | Invalid query, cursor, request envelope or canonical command.                                                          |
+| 401         | `UNAUTHENTICATED`                                          | Missing/invalid bearer token or expired provider session.                                                              |
+| 403         | `FORBIDDEN`                                                | Disallowed origin, non-test organization, revoked/mismatched membership, missing permission/entitlement or RLS denial. |
+| 409         | `CONFLICT`                                                 | The canonical gate RPC reported a submission or concurrency conflict.                                                  |
+| 413         | `PAYLOAD_TOO_LARGE`                                        | The gate request exceeds the streamed byte limit.                                                                      |
+| 415         | `UNSUPPORTED_MEDIA_TYPE` or `UNSUPPORTED_CONTENT_ENCODING` | The gate request is not uncompressed JSON.                                                                             |
+| 422         | `VALIDATION_FAILED`                                        | The canonical gate RPC rejected its input.                                                                             |
+| 503         | `UNAVAILABLE`                                              | Disabled/misconfigured staging API, provider outage/rate limit, unexpected data scope or server/database failure.      |
 
 Provider outages are not represented as sign-out. Private provider errors,
 tokens and unexpected tenant rows are not serialized. Permission revocation is
@@ -194,5 +318,15 @@ misdeclared bodies before authentication.
 Mocked boundary tests do not replace hosted multi-tenant RLS acceptance, physical
 device sign-in, native keychain/SQLCipher validation, offline permission expiry,
 cross-device synchronization or financial transaction idempotency tests. This
-change does not deploy a server, publish a build, enable production endpoints or
-modify existing transaction writers.
+change does not deploy a server, enable production endpoints or change the
+existing SQL transaction writers.
+
+Before introducing the gate adapter, a scratch-only PostgreSQL 17.7 instance
+passed all 390 existing migrations and the repository's unchanged verification
+suite: 2,153 SQL PASS markers in 898.31 seconds. Separate existing gate harnesses
+passed 77 retained-original/receipt checks and five concurrency checks. Database
+source fingerprints matched before and after, and both loopback-only test
+servers were stopped. These are local database results, not hosted provider
+acceptance. The HTTP regression suites separately cover exact wire identity,
+revocation, account isolation, read-only recovery, streamed byte limits and the
+unchanged legacy cookie wrapper.

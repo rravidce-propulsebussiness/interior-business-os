@@ -1,13 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decodeEmployeeDirectory, decodeEmployeeSummary, filterEmployees } from './employee-directory.ts';
+import {
+  decodeEmployeeDirectory,
+  decodeEmployeeSummary,
+  filterEmployees,
+} from './employee-directory.ts';
 
 const id = (n) => '00000000-0000-0000-0000-' + String(n).padStart(12, '0');
 const scope = { userId: id(1), organizationId: id(2) };
 const e1 = {
-  id: id(10), code: 'EMP-001', name: 'Aarav Kumar', role: 'Site Engineer',
-  department: 'Execution', workLocation: 'Hyderabad', status: 'active',
-  salary: '45000', emergencyPhone: 'PRIVATE', documents: [{ id: 'DOC' }],
+  id: id(10),
+  code: 'EMP-001',
+  name: 'Aarav Kumar',
+  role: 'Site Engineer',
+  department: 'Execution',
+  workLocation: 'Hyderabad',
+  status: 'active',
+  salary: '45000',
+  emergencyPhone: 'PRIVATE',
+  documents: [{ id: 'DOC' }],
 };
 const env = (employees, canViewSalary) => ({
   mobileScope: scope.userId + ':' + scope.organizationId,
@@ -26,7 +37,9 @@ test('strips salary without payment.view and never retains private emergency con
 });
 
 test('rejects wrong scope, duplicates, and malformed employee rows', () => {
-  assert.throws(() => decodeEmployeeDirectory(env([e1], false), { ...scope, userId: id(9) }));
+  assert.throws(() =>
+    decodeEmployeeDirectory(env([e1], false), { ...scope, userId: id(9) }),
+  );
   assert.throws(() => decodeEmployeeDirectory(env([e1, e1], false), scope));
   assert.throws(() => decodeEmployeeSummary({ ...e1, name: '' }, false));
   assert.throws(() => decodeEmployeeSummary({ ...e1, salary: {} }, true));

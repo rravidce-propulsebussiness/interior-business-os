@@ -84,7 +84,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           await value.close();
           return;
         }
-        unsubscribe = value.subscribe(() => setGeneration((g) => g + 1));
+        unsubscribe = value.subscribe(() => {
+          if (!value.isActive()) {
+            if (current.current === value) {
+              current.current = null;
+              currentDevices.current = null;
+              setStore(null);
+              setDevices(null);
+              void openedDevices?.close().catch(() => undefined);
+            }
+          }
+          setGeneration((g) => g + 1);
+        });
         openedDevices = createDeviceServices({
           scope: value.scope,
           access: { kind: 'fixture' },

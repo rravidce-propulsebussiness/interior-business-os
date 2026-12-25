@@ -17,7 +17,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useWorkspace } from '../data/WorkspaceProvider';
-import type { ScopedWorkspaceStore } from '../data/workspace-types';
+import type {
+  ScopedWorkspaceStore,
+  WorkspaceDraftEditor,
+} from '../data/workspace-types';
 import { colors, desktopBreakpoint } from './tokens';
 
 const destinations = [
@@ -49,6 +52,10 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
   const [navigationOwner, setNavigationOwner] =
     useState<ScopedWorkspaceStore | null>(null);
   const path = useRef(pathname);
+  const navigationEditor = useRef<{
+    owner: ScopedWorkspaceStore;
+    editor: WorkspaceDraftEditor;
+  } | null>(null);
   const pendingRestore = useRef<{
     owner: ScopedWorkspaceStore;
     launchPath: string;
@@ -62,8 +69,18 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
     if (!store) return;
     const launchPath = path.current;
     void store
-      .getDraft('preferences', 'last-navigation')
-      .then((saved) => {
+      .getDraftState('preferences', 'last-navigation')
+      .then((state) => {
+        const saved = state.draft;
+        if (!active || !isCurrentScope(store)) return;
+        navigationEditor.current = {
+          owner: store,
+          editor: store.createDraftEditor(
+            'preferences',
+            'last-navigation',
+            state.revision,
+          ),
+        };
         const previous = saved?.data.path;
         if (
           active &&
@@ -86,10 +103,19 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
       })
       .catch(() => {})
       .finally(() => {
-        if (active && isCurrentScope(store)) setNavigationOwner(store);
+        if (
+          active &&
+          isCurrentScope(store) &&
+          navigationEditor.current?.owner === store
+        )
+          setNavigationOwner(store);
       });
     return () => {
       active = false;
+      if (navigationEditor.current?.owner === store) {
+        navigationEditor.current.editor.close();
+        navigationEditor.current = null;
+      }
       if (pendingRestore.current?.owner === store)
         pendingRestore.current = null;
     };
@@ -110,9 +136,17 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
         return;
       pendingRestore.current = null;
     }
-    void store
-      .saveDraft('preferences', 'last-navigation', { path: pathname })
-      .catch(() => {});
+    const editor = navigationEditor.current;
+    if (editor?.owner !== store) return;
+    void editor.editor.save({ path: pathname }).catch(async () => {
+      // Last navigation is an optional preference. Its failed save may be discarded; unfinished
+      // business form editors retain their own failure barriers until the user retries/discards.
+      await editor.editor.discard().catch(() => undefined);
+      if (navigationEditor.current === editor) {
+        navigationEditor.current = null;
+        setNavigationOwner(null);
+      }
+    });
   }, [store, pathname, navigationOwner, isCurrentScope]);
   return (
     <SafeAreaView style={s.root}>
@@ -181,15 +215,14 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
           )}
         </ScrollView>
         <View style={s.main}>
-          {error ? (
+          {error && (
             <View style={s.fatal}>
               <Text accessibilityRole="alert" style={s.error}>
                 {error}
               </Text>
             </View>
-          ) : (
-            children
           )}
+          {children}
         </View>
       </View>
     </SafeAreaView>

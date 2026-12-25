@@ -1,6 +1,6 @@
 # Universal authentication and directory boundary
 
-This development implementation supplies native Google credentials, password sign-in, secure session persistence, and scoped reads of reviewed staging tenants. It does not enable production, authorize offline writes, or connect directory pages to the immutable command outbox.
+This development implementation supplies native Google credentials, password sign-in, secure session persistence, scoped reads of reviewed staging tenants, and a fixed canonical project-gate transport. It does not enable production, authorize offline writes, or connect directory pages or the gate transport to the live workspace UI.
 
 ## Configuration
 
@@ -58,17 +58,43 @@ Each row must have an ID, matching `organization_id`, safe integer `version`, an
 
 Directory requests use only bearer Authorization, omit cookies, reject redirects where fetch supports that option, and have a 20-second abort deadline. Waiting for a Supabase refresh can take longer because it uses the SDK's separate transport; an expired directory deadline is checked before any directory request or result is accepted. An epoch change aborts a pending fetch and rejects late results even if the platform completes it. There are no POST methods, automatic directory request retries, arbitrary endpoint URLs, or mutation replay facilities in this transport.
 
+## Fixed project-gate delivery and receipt recovery
+
+`createProjectGateTransport()` in `src/auth/client.ts` creates a `ProjectGateTransport` for one authenticated account/company epoch. Create it only for an explicitly admitted workspace owner; the returned instance remains retired after a company switch, logout, or account replacement, even if the same IDs later return. The factory is not called by the sign-in screen or synthetic workspace. It does not create a permission lease, queue, worker, or submission UI.
+
+The adapter implements the existing `CanonicalTransport` interface for `gate_add` only. `send(entry)` accepts the first durable `sending` claim with `attempts === 1` and no receipt. It takes an immutable copy of the original scope, submission ID, operation, and serialized body before any asynchronous work. It never rebuilds that body from a form or trims its values. A repeated dispatch of the same submission through that transport instance is blocked before token access. Durable protection across restarts remains the outbox's responsibility.
+
+The only delivery endpoint is `POST /api/universal/project-gate/commit`. Recovery calls only `POST /api/universal/project-gate/receipt`; this POST is a read that carries the same exact original. The fixed request is `{ version: 1, original: { scope, id, operation: 'gate_add', body } }`. Shared wire types and limits are exported by `@business-os/core/project-gate`:
+
+| Boundary                          | Limit               |
+| --------------------------------- | ------------------- |
+| Actual UTF-8 request body         | 131,072 bytes       |
+| Retained serialized original body | 65,536 UTF-16 units |
+| Decoded JSON response             | 262,144 bytes       |
+
+The parsed original must have exactly `operation`, `projectId`, an empty `target`, and `values` containing `kind`, `description`, and `notes`. The client reuses the existing core gate validators: description length counts Unicode code points after trimming only literal spaces; notes retain all raw whitespace; NUL, unpaired surrogates, and the canonical three-field JSONB byte-budget overflow are rejected. These checks do not replace server authorization or canonical SQL validation.
+
+A successful response has exactly `version`, `outcome`, `original`, and `receipt`. The echoed original must match every retained field, including the serialized body string. A confirmed receipt must contain exactly `{ ok: true, operation: 'gate_add', projectId, entryId, submissionId }`, with the requested project/submission IDs and a valid entry UUID. Receipt serialization uses stable field ordering so a later read of the same receipt compares consistently in local storage.
+
+`send` returns only `confirmed` or `unknown`. HTTP errors, lost acknowledgements, timeouts, redirects, unsupported responses, absent receipts, and retired scopes never produce `proven-uncommitted`. The existing outbox worker holds uncertain delivery as `unknown`; it cannot schedule a resend from these results. `lookup` returns only an exact receipt or `null`, never writes to the server, and never creates a new submission ID. It remains a manual read/recovery operation without automatic polling.
+
+Both fixed requests use bearer authorization, omit cookies, reject redirects, and share a 20-second deadline across token access, dispatch, and response reading. Epoch retirement aborts outstanding work. The deadline and retirement also settle the adapter if a platform ignores its abort signal; a later completion cannot become a receipt. Responses are bounded while streaming, or after `text()` but before JSON parsing on a platform without response streams. Raw errors, tokens, and payloads are not logged or returned as UI errors.
+
+The locked React Native runtime selects Hermes `hermes-v260318099.0.5`, whose core extension installer provides `TextEncoder`. Expo SDK 58 documents Hermes-provided `TextEncoder` and `TextDecoder` for React Native 0.88 in its [encoding API reference](https://docs.expo.dev/versions/v58.0.0/sdk/expo/#encoding-apis). The transport checks both codecs at invocation and fails before token access or dispatch if a custom runtime omits them; there is no alternative byte-budget calculation.
+
 ## Deliberately unfinished integration
 
 The session context is an online membership result, not an offline signed lease. Paginated directory reads are not an authoritative incremental feed. The current fixture workspace and staging identity remain visibly separate. Do not construct `VerifiedLease` values from client clocks/permissions, feed directory cursors into `applyChangeBatch`, invent row revisions, or delete cache rows absent from a page.
 
-Connecting real offline work requires a server-issued, scope-bound authorization lease with defined expiry/revocation semantics; normalized initial snapshots with pagination completeness guarantees; authoritative change and deletion receipts; attachment authorization; and canonical immutable command execution/receipt handling. Those contracts must be designed and accepted together with the existing canonical server permissions and idempotency rules. They are not implemented here.
+Connecting real offline work requires a server-issued, scope-bound authorization lease with defined expiry/revocation semantics; normalized initial snapshots with pagination completeness guarantees; authoritative change and deletion receipts; attachment authorization; and durable command admission bound to that authority. The fixed gate adapter is one canonical delivery/receipt seam and does not establish those missing contracts or enable other operations.
 
 ## Verification and remaining release evidence
 
 Run `node node_modules/vitest/vitest.mjs run --config apps/universal/vitest.config.ts` from repository root for domain/auth tests, and `node apps/universal/node_modules/typescript/bin/tsc --noEmit -p apps/universal/tsconfig.json` for the universal typecheck.
 
-The tests exercise missing/invalid/production configuration, stale account/company completions, late Google credentials after logout, refresh rotation across a company switch, secure-storage interrupted writes, no automatic request retries, and response scope/size/schema checks. Plugin tests verify exact iOS callback registration without replacing existing schemes. Native intent tests prevent callbacks and query tokens reaching navigation.
+The tests exercise missing/invalid/production configuration, stale account/company completions, late Google credentials after logout, refresh rotation across a company switch, secure-storage interrupted writes, no automatic request retries, and response scope/size/schema checks. Plugin tests verify exact iOS callback registration without replacing existing schemes. Native intent tests prevent callbacks and query tokens reaching navigation. The fixed gate tests also exercise immutable originals, exact receipt matching, ignored-abort deadlines, epoch changes during token/body waits, missing codecs, and real SQLite outbox hold/recovery without another commit request.
+
+`native-google-package.test.mjs` copies the module and app manifest exclusively from Git `HEAD` into a temporary directory, reusing installed dependencies only. Android and Apple autolinking must resolve the local Kotlin module, Swift pod/module, and AppDelegate subscriber from that tracked copy. The test also confirms that `/android/` and `/ios/` ignore generated application projects without hiding the module's nested native implementations. A separate tracked-only snapshot of commit `f3a81aee5e5d3cdefbb64e6b7492c72398f705ca` passed both autolinking checks and Android prebuild.
 
 Expo Android and iOS prebuilds with `--no-install` and Android/Apple module autolinking succeeded in an isolated scratch copy. The iOS prebuild used synthetic public test client IDs and confirmed the exact reversed callback while retaining the Business OS scheme. Autolinking identified the Kotlin class, Apple pod, Swift module, and AppDelegate subscriber. A Gradle compile attempt failed before compilation: the Gradle 9.4.1 distribution download reported `Network is unreachable`. The execution host also has no Android SDK, javac, or Xcode toolchain. This is not native compile, device, signer-continuity, or release evidence. CI must compile the generated native apps; signed physical-device tests must cover picker cancellation, missing Play services, iOS callback return, cold restart, account switching, offline restore, and logout persistence failures before production acceptance.
 

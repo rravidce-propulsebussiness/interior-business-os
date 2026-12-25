@@ -20,62 +20,162 @@ function ReferenceField({
   value: string;
   change(value: string): void;
 }) {
-  const { store, generation } = useWorkspace();
+  const { store, generation, isCurrentScope } = useWorkspace();
+  const [query, setQuery] = useState<{
+    owner: ScopedWorkspaceStore | null;
+    reference: string | undefined;
+    search: string;
+    offset: number;
+  } | null>(null);
+  const currentQuery =
+    query?.owner === store && query?.reference === field.reference;
+  const search = currentQuery ? query.search : '';
+  const offset = currentQuery ? query.offset : 0;
+  const [retry, setRetry] = useState(0);
   const [loaded, setOptions] = useState<{
     owner: ScopedWorkspaceStore;
     reference: string;
+    search: string;
+    offset: number;
+    error: boolean;
+    hasMore: boolean;
     options: { id: string; title: string }[];
   } | null>(null);
-  const options =
-    store && loaded?.owner === store && loaded.reference === field.reference
-      ? loaded.options
-      : [];
+  const visible =
+    !!store &&
+    loaded?.owner === store &&
+    loaded.reference === field.reference &&
+    loaded.search === search &&
+    loaded.offset === offset &&
+    isCurrentScope(store);
+  const options = visible ? loaded.options : [];
   useEffect(() => {
     let active = true;
     if (!store || !field.reference) return;
     const reference = field.reference;
     void store
-      .list(reference, { limit: 200 })
+      .list(reference, { search, offset, limit: 26 })
       .then((rows) => {
-        if (active)
+        if (active && isCurrentScope(store))
           setOptions({
             owner: store,
             reference,
-            options: rows.map((row) => ({
+            search,
+            offset,
+            error: false,
+            hasMore: rows.length > 25,
+            options: rows.slice(0, 25).map((row) => ({
               id: row.id,
               title: recordTitle(row.data),
             })),
           });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active && isCurrentScope(store))
+          setOptions({
+            owner: store,
+            reference,
+            search,
+            offset,
+            error: true,
+            hasMore: false,
+            options: [],
+          });
+      });
     return () => {
       active = false;
     };
-  }, [store, generation, field.reference]);
+  }, [
+    store,
+    generation,
+    field.reference,
+    search,
+    offset,
+    retry,
+    isCurrentScope,
+  ]);
+  const move = (nextSearch: string, nextOffset: number) =>
+    setQuery({
+      owner: store,
+      reference: field.reference,
+      search: nextSearch,
+      offset: nextOffset,
+    });
+  const choose = (id: string) => {
+    if (store && isCurrentScope(store)) change(id);
+  };
   return (
     <View style={s.field}>
       <Text style={s.label}>
         {field.label}
         {field.required ? ' *' : ''}
       </Text>
+      <Field
+        label={`Search ${field.label.toLowerCase()} records`}
+        value={search}
+        onChange={(next) => move(next, 0)}
+        placeholder="Search records on this device"
+      />
       <View style={ui.row}>
         {!field.required && (
-          <Button title="None" secondary={!!value} onPress={() => change('')} />
+          <Button
+            title="None"
+            secondary={!!value}
+            disabled={!store || !isCurrentScope(store)}
+            onPress={() => choose('')}
+          />
         )}
         {options.map((option) => (
           <Button
             key={option.id}
             title={option.title}
             secondary={value !== option.id}
-            onPress={() => change(option.id)}
+            onPress={() => choose(option.id)}
           />
         ))}
       </View>
-      {!options.length && (
+      {!visible && <Text style={ui.muted}>Opening local choices…</Text>}
+      {visible && loaded.error && (
+        <View style={s.field}>
+          <Text style={s.error}>
+            Local choices could not be read. The saved selection is unchanged.
+          </Text>
+          <Button
+            title={`Retry ${field.label.toLowerCase()} choices`}
+            secondary
+            onPress={() => setRetry((attempt) => attempt + 1)}
+          />
+        </View>
+      )}
+      {visible && !loaded.error && !options.length && (
         <Text style={ui.muted}>
-          No authorized {field.reference?.replaceAll('_', ' ')} records are
-          available on this device.
+          {search ? 'No matching authorized' : 'No authorized'}{' '}
+          {field.reference?.replaceAll('_', ' ')} records are available on this
+          device.
         </Text>
+      )}
+      {value && visible && !options.some((option) => option.id === value) && (
+        <Text style={ui.muted}>
+          The current selection is retained. Search to choose a different
+          record.
+        </Text>
+      )}
+      {(offset > 0 || (visible && loaded.hasMore)) && (
+        <View style={ui.row}>
+          <Button
+            title={`Previous ${field.label.toLowerCase()} choices`}
+            secondary
+            disabled={!offset || !visible || loaded.error}
+            onPress={() => move(search, Math.max(0, offset - 25))}
+          />
+          <Text style={ui.muted}>Page {Math.floor(offset / 25) + 1}</Text>
+          <Button
+            title={`Next ${field.label.toLowerCase()} choices`}
+            secondary
+            disabled={!visible || !loaded.hasMore || loaded.error}
+            onPress={() => move(search, offset + 25)}
+          />
+        </View>
       )}
     </View>
   );

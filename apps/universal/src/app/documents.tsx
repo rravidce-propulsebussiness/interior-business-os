@@ -59,6 +59,7 @@ export default function Documents() {
   async function action(
     attachment: LocalAttachment,
     kind: 'share' | 'print' | 'remove',
+    revision: number,
   ) {
     const operation = task.begin();
     if (!operation) return;
@@ -69,9 +70,15 @@ export default function Documents() {
       else if (kind === 'print')
         await operation.devices.printAttachment(attachment);
       else {
-        await operation.devices.deleteAttachment(attachment);
+        // Claim the exact listed metadata revision before removing its immutable local bytes.
+        // A concurrent metadata edit must not leave a newer row pointing at a deleted file.
+        await operation.store.deleteDraft(
+          'attachments',
+          attachment.id,
+          revision,
+        );
         operation.assertCurrent();
-        await operation.store.deleteDraft('attachments', attachment.id);
+        await operation.devices.deleteAttachment(attachment);
       }
     } catch {
       message =
@@ -140,7 +147,7 @@ export default function Documents() {
                 secondary
                 busy={task.busy}
                 disabled={!task.available}
-                onPress={() => void action(attachment, 'share')}
+                onPress={() => void action(attachment, 'share', draft.revision)}
               />
               {attachment.mimeType === 'application/pdf' && (
                 <Button
@@ -148,7 +155,9 @@ export default function Documents() {
                   secondary
                   busy={task.busy}
                   disabled={!task.available}
-                  onPress={() => void action(attachment, 'print')}
+                  onPress={() =>
+                    void action(attachment, 'print', draft.revision)
+                  }
                 />
               )}
               <Button
@@ -156,7 +165,9 @@ export default function Documents() {
                 secondary
                 busy={task.busy}
                 disabled={!task.available}
-                onPress={() => void action(attachment, 'remove')}
+                onPress={() =>
+                  void action(attachment, 'remove', draft.revision)
+                }
               />
             </View>
           </Card>

@@ -7,7 +7,8 @@ Native SQLite operations use `workspace-connection.ts` to serialize reads, write
 ```ts
 const devices = createDeviceServices(workspaceOptions);
 const attachments = await devices.pickDocuments(); // from a user gesture
-await workspace.saveDraft('documents', draftId, { attachments });
+await workspace.saveDraft('documents', newDraftId, { attachments }, null); // new identity
+// Existing forms use getDraftState(...).revision, including retained deletion revisions.
 await devices.printDocument({
   title: 'Quotation',
   sections: [

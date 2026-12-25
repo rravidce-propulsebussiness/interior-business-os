@@ -23,6 +23,8 @@ export type DocumentSpec = Readonly<{
   subtitle?: string;
   sections: readonly DocumentSection[];
   footer?: string;
+  // A structured label sheet: each table row becomes one label, using the columns as field names.
+  labels?: Readonly<{ widthMm: number; heightMm: number }>;
 }>;
 export type NativePushToken = Readonly<{
   provider: 'fcm' | 'apns';
@@ -54,6 +56,11 @@ export interface DeviceServices {
   pickDocuments(): Promise<LocalAttachment[]>;
   capturePhoto(): Promise<LocalAttachment | null>;
   generatePdf(document: DocumentSpec): Promise<LocalAttachment>;
+  createTextAttachment(
+    name: string,
+    content: string,
+    mimeType: 'text/plain' | 'text/csv',
+  ): Promise<LocalAttachment>;
   printDocument(
     document: DocumentSpec,
     beforePrint?: () => Promise<void>,

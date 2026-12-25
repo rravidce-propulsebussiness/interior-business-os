@@ -211,6 +211,19 @@ export function documentHtml(document: DocumentSpec): string {
   )
     throw new Error('Invalid document');
   const title = checkedText(document.title);
+  const labels = document.labels;
+  if (
+    labels &&
+    (!Number.isFinite(labels.widthMm) ||
+      !Number.isFinite(labels.heightMm) ||
+      labels.widthMm < 30 ||
+      labels.widthMm > 150 ||
+      labels.heightMm < 20 ||
+      labels.heightMm > 150)
+  )
+    throw new Error(
+      'Label width must be 30–150 mm and height must be 20–150 mm',
+    );
   const sections = document.sections
     .map((section: DocumentSection) => {
       if (
@@ -230,12 +243,39 @@ export function documentHtml(document: DocumentSpec): string {
           ) {
             throw new Error('Document table exceeds its supported size');
           }
+          if (labels) {
+            const text = row.map(checkedText);
+            // Reject oversized label content instead of silently clipping factory instructions.
+            if (
+              text.join('').length >
+              Math.floor((labels.widthMm * labels.heightMm) / 3)
+            )
+              throw new Error(
+                'Label content needs a larger label size or a smaller print batch',
+              );
+            return `<article class="label"><h2>${text[0]}</h2>${text
+              .slice(1)
+              .map(
+                (value, index) =>
+                  `<div><strong>${checkedText(section.columns[index + 1])}:</strong> ${value}</div>`,
+              )
+              .join(
+                '',
+              )}${document.footer ? `<footer>${checkedText(document.footer)}</footer>` : ''}</article>`;
+          }
           return `<tr>${row.map((cell) => `<td>${checkedText(cell)}</td>`).join('')}</tr>`;
         })
         .join('');
-      return `<section><h2>${checkedText(section.heading)}</h2><table><thead><tr>${section.columns.map((column: string) => `<th>${checkedText(column)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></section>`;
+      return labels
+        ? rows
+        : `<section><h2>${checkedText(section.heading)}</h2><table><thead><tr>${section.columns.map((column: string) => `<th>${checkedText(column)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></section>`;
     })
     .join('');
+  if (labels) {
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; frame-src 'none'; font-src 'none'"><title>${title}</title><style>@page{size:${labels.widthMm}mm ${labels.heightMm}mm;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0;font-family:Arial,sans-serif;color:#111}.label{width:${labels.widthMm}mm;min-height:${labels.heightMm}mm;padding:1.5mm;font-size:6pt;line-height:1.15;break-after:page;break-inside:avoid;overflow-wrap:anywhere}.label:last-child{break-after:auto}h2{font-size:8pt;line-height:1.1;margin:0 0 1mm}footer{font-size:5.5pt;margin-top:.8mm}</style></head><body>${sections}</body></html>`;
+    if (html.length > 2_000_000) throw new Error('Label document is too large');
+    return html;
+  }
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; connect-src 'none'; frame-src 'none'; font-src 'none'"><title>${title}</title><style>@page{size:A4;margin:18mm}body{font-family:Arial,sans-serif;color:#15252d;font-size:11px}h1{font-size:24px;margin:0 0 8px}h2{font-size:15px;margin:24px 0 10px}p{white-space:pre-wrap}table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{padding:7px;border:1px solid #cfd8dc;text-align:left;overflow-wrap:anywhere}th{background:#edf3f4}tr{break-inside:avoid}thead{display:table-header-group}footer{margin-top:20px;color:#52636d}</style></head><body><h1>${title}</h1>${document.subtitle ? `<p>${checkedText(document.subtitle)}</p>` : ''}${sections}${document.footer ? `<footer>${checkedText(document.footer)}</footer>` : ''}</body></html>`;
   if (html.length > 2_000_000) throw new Error('Document is too large');
   return html;

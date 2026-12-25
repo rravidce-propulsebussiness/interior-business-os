@@ -3,6 +3,7 @@ import { AuthController } from './auth-controller';
 import { readAuthConfiguration } from './config';
 import { AuthClientError } from './errors';
 import { googleCredentials } from './google-credentials';
+import { ProjectGateTransport } from './project-gate-transport';
 import { ScopedApiTransport } from './scoped-api';
 import { sessionStorage } from './session-storage';
 
@@ -40,3 +41,10 @@ export const universalApi = new ScopedApiTransport(
   configuration,
   authController,
 );
+
+/** Build only for an explicitly admitted workspace owner. The returned
+ * transport cannot survive an account/company epoch change and is not wired
+ * into the synthetic workspace, sign-in UI, or an automatic replay loop. */
+export function createProjectGateTransport() {
+  return new ProjectGateTransport(configuration, authController);
+}

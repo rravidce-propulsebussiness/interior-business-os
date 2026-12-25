@@ -23,26 +23,39 @@ function object(value: unknown): Record<string, unknown> {
 export function decodeFinanceDocument(value: unknown): FinanceDocumentSummary {
   const row = object(value);
   const { id, number, partyName, date, total, status } = row;
-  if (typeof id !== 'string' || !uuid.test(id)) throw Error('Invalid finance document identity');
-  if (number !== null && typeof number !== 'string') throw Error('Invalid document number');
+  if (typeof id !== 'string' || !uuid.test(id))
+    throw Error('Invalid finance document identity');
+  if (number !== null && typeof number !== 'string')
+    throw Error('Invalid document number');
   if (typeof partyName !== 'string') throw Error('Invalid party name');
-  if (typeof date !== 'string' || !date.trim()) throw Error('Invalid document date');
-  if (typeof total !== 'number' || !Number.isFinite(total)) throw Error('Invalid document total');
-  if (typeof status !== 'string' || !status.trim()) throw Error('Invalid document status');
+  if (typeof date !== 'string' || !date.trim())
+    throw Error('Invalid document date');
+  if (typeof total !== 'number' || !Number.isFinite(total))
+    throw Error('Invalid document total');
+  if (typeof status !== 'string' || !status.trim())
+    throw Error('Invalid document status');
   return { id, number, partyName, date, total, status };
 }
 
 // Consumes /api/mobile/modules?module=finance or ?module=expenses envelopes.
 // Never mixes sales invoices with purchase bills/expenses.
-export function decodeFinanceDirectory(value: unknown, scope: Scope, expectedTab: FinanceTab) {
+export function decodeFinanceDirectory(
+  value: unknown,
+  scope: Scope,
+  expectedTab: FinanceTab,
+) {
   const envelope = object(value);
-  if (envelope.mobileScope !== scope.userId + ':' + scope.organizationId ||
-      typeof envelope.version !== 'string' || !/^[a-f0-9]{64}$/.test(envelope.version)) {
+  if (
+    envelope.mobileScope !== scope.userId + ':' + scope.organizationId ||
+    typeof envelope.version !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(envelope.version)
+  ) {
     throw Error('Finance directory scope or version mismatch');
   }
   const options = object(envelope.options);
   const expectedModule = expectedTab === 'invoices' ? 'finance' : 'expenses';
-  if (options.module !== expectedModule) throw Error('Unexpected finance module');
+  if (options.module !== expectedModule)
+    throw Error('Unexpected finance module');
   const props = object(options.props);
   if (props.tab !== expectedTab) throw Error('Unexpected finance tab');
   const key = expectedTab === 'invoices' ? 'invoiceRows' : 'expenseRows';
@@ -62,7 +75,9 @@ export function filterFinanceDocuments(
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return rows.filter((row) => {
     if (status !== null && row.status !== status) return false;
-    const haystack = [row.number ?? '', row.partyName, row.status, row.date].join(' ').toLowerCase();
+    const haystack = [row.number ?? '', row.partyName, row.status, row.date]
+      .join(' ')
+      .toLowerCase();
     return tokens.every((token) => haystack.includes(token));
   });
 }

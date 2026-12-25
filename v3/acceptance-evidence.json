@@ -1,7 +1,7 @@
 {
   "version": 1,
   "checkpointDate": "2026-12-25",
-  "scope": "Local development implementation checkpoint, before integration of newer concurrent remote commits. Passing evidence applies only to the stated run and scope.",
+  "scope": "Local development integration checkpoint after preserving concurrent remote work through published commit 3793291942e7b3765258cedd39e6ee08a7f1a034, including subsequently verified fixed staging gate adapter changes. Passing evidence applies only to the stated run and scope.",
   "productionReleaseAccepted": false,
   "allModuleParityAccepted": false,
   "hostedStagingAccepted": false,
@@ -53,27 +53,35 @@
     {
       "id": "foundation-node",
       "status": "passed",
-      "testsPassed": 66,
+      "testsPassed": 129,
       "testsSkipped": 0,
-      "scope": "Current data/platform MJS tests and V3 CI/audit helper tests."
+      "scope": "All data/platform Node tests after the SQLite outbox retirement transaction fix; excludes V3 build guard scripts.",
+      "command": "node --experimental-strip-types --test apps/universal/src/data/*.test.mjs apps/universal/src/platform/*.test.mjs",
+      "reportedBy": "architecture_validation",
+      "seconds": 6.42571181
     },
     {
       "id": "browser-storage",
       "status": "passed",
-      "testsPassed": 5,
+      "testsPassed": 10,
       "runtime": "Real Chromium",
       "source": "apps/universal/src/platform/browser-storage.browser.mjs",
-      "scope": "Fixture encrypted browser storage and attachments; no live tenant data."
+      "scope": "Real Chromium encrypted storage, attachment, persistence and concurrency fixtures; no live tenant data.",
+      "reportedBy": "architecture_validation",
+      "limitation": "This browser run precedes the subsequent SQLite-only retirement fix; affected SQLite/worker paths passed separate Node and transport suites."
     },
     {
       "id": "universal-browser-ui",
       "status": "passed",
-      "testsPassed": 8,
-      "seconds": 34.1,
+      "testsPassed": 11,
+      "seconds": 47.5,
       "source": "v3/tests/workspace.spec.ts",
       "report": "test-results/universal/results.json",
-      "scope": "Locally exported universal fixture app; desktop/mobile layout, offline reload and process reopen, scope isolation, quotation decimals, cutlist draft input, attachments, auth/update blocking.",
-      "hosted": false
+      "scope": "Locally exported fixture app: desktop/mobile layout, offline reload/process reopen, account isolation, quotation/cutlist decimals, drafts and attachments, unconfigured auth/update gates, custom panel offline CSV, explicit settings/regeneration replacement, and an actual seven-page 62x60mm label PDF.",
+      "hosted": false,
+      "evidenceFile": "universal-browser-final.log",
+      "reportedBy": "root",
+      "limitation": "Browser generation and download checks do not prove physical printing or native behavior."
     },
     {
       "id": "expo-dependency-compatibility",
@@ -84,7 +92,13 @@
       "id": "universal-js-exports",
       "status": "passed",
       "platforms": ["web", "android", "ios"],
-      "nativeCompilation": false
+      "nativeCompilation": false,
+      "latestPeerPinRerun": {
+        "web": "passed",
+        "android": "passed",
+        "ios": "passed"
+      },
+      "limitation": "All three exports completed after exact native peer pins and before the final pure ReferenceField UI addition; CI must re-export the published checkpoint. JavaScript exports are not native compilation."
     },
     {
       "id": "database-strict-types",
@@ -93,16 +107,30 @@
     {
       "id": "targeted-server-api-strict-types",
       "status": "passed",
-      "scope": "Ten touched TypeScript/test files with inherited Business app strict configuration."
+      "scope": "Fifteen touched backend and test roots with inherited Business app strict configuration, including fixed staging gate routes and the retained cookie wrapper."
     },
     {
       "id": "business-app-full-type-build",
-      "status": "pending",
-      "observed": "Webpack compilation succeeded; full TypeScript/build gate still running at publication of this checkpoint. Earlier standalone full typecheck timed out after 120 seconds without diagnostics."
+      "status": "passed",
+      "observed": "Full production build, including TypeScript and static-page generation, completed successfully.",
+      "exitCode": 0,
+      "compiler": "Next.js production webpack",
+      "compileSeconds": 63,
+      "typecheckSeconds": 19.4,
+      "staticPages": 36,
+      "evidenceFile": "next-business-build-merged.log",
+      "limitation": "This run predates the fixed gate transport seam and subsequent shared-engine ID factory additions; those paths have separate focused checks."
     },
     {
       "id": "root-eslint",
-      "status": "pending"
+      "status": "failed_then_focused_correction_passed",
+      "seconds": 165.57,
+      "exitCode": 1,
+      "errors": 1,
+      "warnings": 0,
+      "observed": "Full-root scan found only prefer-const at apps/universal/src/data/workspace-store.web.ts:170; owner notified. New gate backend paths separately pass focused lint.",
+      "correction": "The data owner changed the sole workspace-store.web.ts prefer-const finding and passed focused lint over the data directory and owned UI/browser paths with zero warnings.",
+      "limitation": "A whole-root successful rerun on the final integrated sources is not yet recorded."
     },
     {
       "id": "root-format",
@@ -111,18 +139,181 @@
     },
     {
       "id": "isolated-postgresql-baseline",
-      "status": "pending",
-      "scope": "Scratch-only loopback runtime feasibility and existing canonical migration/RLS/receipt suites."
+      "status": "passed",
+      "scope": "Fresh scratch-only loopback PostgreSQL; unchanged migration, RLS, canonical receipt and concurrency suites.",
+      "runtime": "PostgreSQL 17.7",
+      "client": "psql 17.12 Debian",
+      "migrations": 390,
+      "sourceFingerprintFiles": 533,
+      "sqlPassMarkers": 2153,
+      "seconds": 898.31,
+      "exitCode": 0,
+      "sourceFilesChanged": [],
+      "serverStopped": true,
+      "productionAccess": false,
+      "additionalChecks": [
+        "Generated database type drift",
+        "Catalog seed drift",
+        "CRM seed drift",
+        "One actual migrated catalog/RLS Vitest integration test"
+      ],
+      "limitation": "SQL PASS markers are not a Vitest test count. These results do not establish hosted Supabase or device acceptance."
     },
     {
       "id": "android-native-compile",
-      "status": "configured_not_run",
-      "observed": "Android prebuild and native module discovery succeeded. Local Gradle download/SDK limitations prevented compilation. One CI job builds the standalone release variant with the generated development signer, then verifies package, signer, embedded JavaScript, both ABIs and binary hash. No native build result is yet claimed."
+      "status": "blocked_initial_sdk_setup_fix_ready",
+      "observed": "The first CI Android job failed before compilation because platforms;android-37 is not a Google package ID. Official stable API37 is platforms;android-37.0. Installer now pins command-line tools17093898 (24.0), installs that exact package, and validates installed SDK metadata before Gradle.",
+      "sourceCommit": "3793291942e7b3765258cedd39e6ee08a7f1a034",
+      "jobId": 160081748951,
+      "limitation": "Four resolver/metadata guard tests pass; the corrected CI installation and actual native compilation still require a successful run. Scratch CLI listing reached its official Android CLI bootstrap but that download was connection-refused locally."
     },
     {
       "id": "ios-native-compile",
       "status": "configured_not_run",
       "observed": "Native pod/autolinking configuration inspected; actual CocoaPods/Xcode simulator compilation requires the configured macOS runner."
+    },
+    {
+      "id": "integrated-backend-gate-regression",
+      "status": "passed",
+      "filesPassed": 12,
+      "testsPassed": 338,
+      "testsSkipped": 0,
+      "exitCode": 0,
+      "newGateHttpTests": 66,
+      "retainedGateTests": 138,
+      "scope": "Bearer factory, canonical authorization service, safe provider errors, universal session/records/gate, legacy Android password/Google, and four existing gate suites.",
+      "evidenceFile": "universal-backend-final-vitest.json",
+      "limitation": "HTTP/provider boundaries are mocked; existing SQL functions were independently verified on isolated PostgreSQL."
+    },
+    {
+      "id": "targeted-gate-backend-lint",
+      "status": "passed",
+      "exitCode": 0,
+      "scope": "New universal gate helper/routes/tests and the shared legacy gate wrapper."
+    },
+    {
+      "id": "isolated-postgresql-gate-receipts",
+      "status": "passed",
+      "runtime": "PostgreSQL 17.7",
+      "retainedOriginals": {
+        "sqlPassMarkers": 77,
+        "seconds": 2.42,
+        "exitCode": 0
+      },
+      "concurrency": {
+        "sqlPassMarkers": 5,
+        "seconds": 27.8,
+        "exitCode": 0
+      },
+      "newMigrations": 0,
+      "sourceFilesChanged": [],
+      "serverStopped": true,
+      "productionAccess": false,
+      "scope": "Existing project-site-gate retained-original/receipt and competing-session harnesses, before adding the bearer adapter.",
+      "limitation": "A missing receipt remains unknown; these local database checks do not prove hosted HTTP delivery."
+    },
+    {
+      "id": "project-gate-client-transport",
+      "status": "passed",
+      "testsPassed": 15,
+      "scope": "Fixed staging client transport and real SQLite retained-original recovery; exact echo/receipt checks, session epoch, first claim, response bounds, unknown outcomes and receipt-only recovery.",
+      "reportedBy": "review_competing_prs",
+      "limitation": "No worker or live UI submission is enabled by the transport."
+    },
+    {
+      "id": "admin-app-production-build",
+      "status": "passed",
+      "exitCode": 0,
+      "compiler": "Next.js production webpack",
+      "compileSeconds": 22.1,
+      "typecheckSeconds": 10.3,
+      "evidenceFile": "next-admin-build-merged.log",
+      "limitation": "Completed before the latest shared-engine ID factory changes."
+    },
+    {
+      "id": "websites-app-production-build",
+      "status": "passed",
+      "exitCode": 0,
+      "compiler": "Next.js production webpack",
+      "compileSeconds": 15.3,
+      "evidenceFile": "next-websites-build-merged.log",
+      "limitation": "Completed before the latest shared-engine ID factory changes."
+    },
+    {
+      "id": "source-and-built-artifact-secret-scan",
+      "status": "passed",
+      "filesScanned": 5139,
+      "reportedBy": "root",
+      "scope": "Source and built artifacts including current universal/data/platform integration, before the new lead snapshot stage is accepted.",
+      "limitation": "Snapshot pattern scan; not proof that later files or all repository history contain no secrets."
+    },
+    {
+      "id": "browser-scope-lifecycle",
+      "status": "passed",
+      "testsPassed": 6,
+      "runtime": "Real Chromium",
+      "source": "apps/universal/src/platform/scope-lifecycle.browser.mjs",
+      "reportedBy": "architecture_validation",
+      "limitation": "This browser run precedes the subsequent SQLite-only retirement fix; affected SQLite/worker paths passed separate Node and transport suites."
+    },
+    {
+      "id": "browser-react-lifecycle",
+      "status": "passed",
+      "testsPassed": 8,
+      "runtime": "Real Chromium",
+      "source": "apps/universal/src/platform/ui-lifecycle.browser.mjs",
+      "reportedBy": "root",
+      "seconds": 13.63,
+      "scope": "Real React scope/lifecycle cases, including bounded 25-row reference search/pagination and late-page scope rejection."
+    },
+    {
+      "id": "development-preview-artifact-guards",
+      "status": "passed",
+      "testsPassed": 9,
+      "testsSkipped": 0,
+      "evidenceFile": "v3-ci-preview-tests-final.log",
+      "scope": "Preview package/update/signer/bundle/ABI and single-root-lock guards; not actual native compilation."
+    },
+    {
+      "id": "native-build-guards-after-sdk-correction",
+      "status": "passed",
+      "testsPassed": 15,
+      "testsSkipped": 0,
+      "scope": "SDK package/metadata resolver, exact Expo native peer compatibility, preview package/signer/bundle/ABI and development config guards.",
+      "evidenceFile": "v3-native-build-guards-final.log",
+      "nativeCompilation": false
+    },
+    {
+      "id": "universal-current-strict-types",
+      "status": "passed",
+      "command": "tsc --noEmit",
+      "reportedBy": "root",
+      "scope": "Full universal app after exact Expo native peer pins and the bounded ReferenceField UI addition; later additions require their own checks."
+    },
+    {
+      "id": "expo-native-peer-compatibility",
+      "status": "passed",
+      "testsPassed": 2,
+      "reportedBy": "root",
+      "scope": "Exact supported native peer dependencies and compatible Reanimated/Expo Worklets ABI."
+    },
+    {
+      "id": "cutlist-domain-workflow",
+      "status": "passed",
+      "testsPassed": 13,
+      "reportedBy": "root",
+      "scope": "Eight cutlist workflow tests plus five calculator tests; full domain rerun is separately tracked."
+    },
+    {
+      "id": "universal-domain-auth-final",
+      "status": "passed",
+      "filesPassed": 13,
+      "testsPassed": 74,
+      "testsSkipped": 0,
+      "seconds": 6.54,
+      "evidenceFile": "universal-domain-final.log",
+      "reportedBy": "root",
+      "scope": "Universal domain/auth Vitest configuration after native peer pins."
     }
   ],
   "unverifiedCapabilities": [
@@ -134,5 +325,49 @@
     "Physical Android and iOS calling, notifications and background execution",
     "Production update channels, signing, hosted rollout and rollback",
     "External deployment reference ownership and deletion eligibility"
-  ]
+  ],
+  "publishedCiCheckpoint": {
+    "commit": "3793291942e7b3765258cedd39e6ee08a7f1a034",
+    "tree": "50a8ee83a23af106bb304ba59ce79e7fa6926f48",
+    "productionDeployment": false
+  },
+  "databaseEvidenceArtifacts": [
+    {
+      "filename": "isolated-postgresql-results.json",
+      "sha256": "7898a1f0e2bb00212702b67977f29a789d8050e25c85be9a97a6af15966ba086",
+      "sizeBytes": 162588
+    },
+    {
+      "filename": "isolated-postgresql-gate-results.json",
+      "sha256": "128bdb1d2c32980808070a9f388f3f76f0668f018fe8d74bc86281a4c9207e6a",
+      "sizeBytes": 161318
+    },
+    {
+      "filename": "postgres-verify.log",
+      "sha256": "6386fcf56018dff13b733fa60799690ecac50cce18b2c054c18c24cf9b5ef04a",
+      "sizeBytes": 359091
+    },
+    {
+      "filename": "postgres-site-gate-concurrency.log",
+      "sha256": "2a23d8aa2b3c0e8fbe7278a085219ddf8044f637a52f17a027f33827126b7cbc",
+      "sizeBytes": 356
+    },
+    {
+      "filename": "postgres-gate-retained-originals.log",
+      "sha256": "5df4f8385817c106cfef80cfeccf52eebcac64eb2c0e1da011dea5e0684aea9e",
+      "sizeBytes": 17868
+    }
+  ],
+  "projectGateReceiptIdentity": {
+    "canonicalDatabaseBinding": [
+      "actorId",
+      "organizationId",
+      "submissionId",
+      "projectId",
+      "exact decoded kind/description/notes strings"
+    ],
+    "wireCorrelation": "The HTTP response echoes the unchanged serialized original.body supplied in this request.",
+    "serializedJsonLexicalBytesStoredBySql": false,
+    "limitation": "JSON member order, insignificant whitespace and escape spelling are not database-attested; equivalent encodings of the same decoded fields identify the same canonical request."
+  }
 }

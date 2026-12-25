@@ -1,3 +1,4 @@
+import { DraftRecovery } from '../ui/DraftRecovery';
 import { useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { useDraft } from '../data/use-draft';
@@ -39,11 +40,8 @@ const template: WorkspaceData = {
   notes: '',
 };
 export default function Quotations() {
-  const { data, update, ready, status } = useDraft(
-    'quotations',
-    'working-quotation',
-    template,
-  );
+  const draft = useDraft('quotations', 'working-quotation', template);
+  const { data, update, ready, status } = draft;
   const construction = data.mode !== 'interior';
   const key = construction ? 'rows' : 'lines';
   const rows = (Array.isArray(data[key]) ? data[key] : []) as WorkspaceData[];
@@ -84,6 +82,7 @@ export default function Quotations() {
         <Badge tone={status === 'error' ? 'danger' : 'warning'}>
           {status === 'saved' ? 'Draft saved on this device' : status}
         </Badge>
+        <DraftRecovery draft={draft} />
       </View>
       {ready && (
         <>

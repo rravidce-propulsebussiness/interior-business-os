@@ -36,7 +36,8 @@
     "./column-bbs": "./src/column-bbs.ts",
     "./footing-takeoff": "./src/footing-takeoff.ts",
     "./steel-stock-procurement": "./src/steel-stock-procurement.ts",
-    "./structural-concrete": "./src/structural-concrete.ts"
+    "./structural-concrete": "./src/structural-concrete.ts",
+    "./project-gate": "./src/project-gate.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

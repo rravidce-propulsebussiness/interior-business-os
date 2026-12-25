@@ -1,3 +1,4 @@
+import { DraftRecovery } from '../../ui/DraftRecovery';
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Text } from 'react-native';
@@ -16,11 +17,12 @@ export default function OperationDraft() {
   const params = useLocalSearchParams<{ action: string }>();
   const action = typeof params.action === 'string' ? params.action : '';
   const definition = operationForm(action);
-  const { data, update, ready, status } = useDraft(
+  const draft = useDraft(
     'operation_drafts',
     action || 'unknown',
     definition ? (emptyOperationValues(action) as WorkspaceData) : {},
   );
+  const { data, update, ready, status } = draft;
   const [issues, setIssues] = useState<Readonly<Record<string, string>>>({});
   const [reviewed, setReviewed] = useState(false);
   function review() {
@@ -51,6 +53,7 @@ export default function OperationDraft() {
               ? 'Opening…'
               : 'Saving…'}
       </Badge>
+      <DraftRecovery draft={draft} />
       {definition && ready && (
         <Card>
           <NativeFields

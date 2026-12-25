@@ -75,10 +75,15 @@ test('confirmed rows and local drafts survive database closure independently', a
   const open = fixture(t);
   const first = await open();
   await first.store.applyChangeBatch(batch([upsert('lead-1')]));
-  await first.store.saveDraft('leads', 'lead-1', {
-    name: 'Edited offline',
-    budget: 250000,
-  });
+  await first.store.saveDraft(
+    'leads',
+    'lead-1',
+    {
+      name: 'Edited offline',
+      budget: 250000,
+    },
+    null,
+  );
   await first.store.setSyncEnabled(true);
   await first.store.close();
   const second = (await open()).store;
@@ -135,9 +140,14 @@ test('private keyed connection serializes reads behind complete transactions and
 test('flush drains accepted drafts before voluntary scope closure', async (t) => {
   const open = fixture(t);
   const first = (await open()).store;
-  const pending = first.saveDraft('leads', 'before-switch', {
-    name: 'Survives switch',
-  });
+  const pending = first.saveDraft(
+    'leads',
+    'before-switch',
+    {
+      name: 'Survives switch',
+    },
+    null,
+  );
   await first.flush();
   await first.close();
   await pending;
@@ -153,16 +163,31 @@ test('flush rejects a failed pending save and a revoked access lease', async (t)
   const { store, raw } = await fixture(t)();
   raw.exec(`CREATE TRIGGER reject_draft BEFORE INSERT ON v3_workspace_rows
     WHEN NEW.id = 'failed-draft' BEGIN SELECT RAISE(ABORT, 'disk failure'); END;`);
-  const pending = store.saveDraft('leads', 'failed-draft', { name: 'Unsaved' });
+  const pending = store.saveDraft(
+    'leads',
+    'failed-draft',
+    { name: 'Unsaved' },
+    null,
+  );
   const assertion = assert.rejects(pending, /disk failure/);
   await assert.rejects(store.flush(), /disk failure/);
   await assertion;
-  await store.saveDraft('leads', 'another-draft', {
-    name: 'Different success',
-  });
+  await store.saveDraft(
+    'leads',
+    'another-draft',
+    {
+      name: 'Different success',
+    },
+    null,
+  );
   await assert.rejects(store.flush(), /previous local write failed/);
   raw.exec('DROP TRIGGER reject_draft');
-  await store.saveDraft('leads', 'failed-draft', { name: 'Retry succeeded' });
+  await store.saveDraft(
+    'leads',
+    'failed-draft',
+    { name: 'Retry succeeded' },
+    null,
+  );
   await store.flush();
   let lease = { scope, issuedAt: 0, expiresAt: 5000, permissions };
   const real = (
@@ -178,7 +203,7 @@ test('flush rejects a failed pending save and a revoked access lease', async (t)
 
 test('draft edits do not enqueue or mutate an immutable business command', async (t) => {
   const { store, driver } = await fixture(t)();
-  const outbox = createSqliteOutbox(driver, scope);
+  const outbox = createSqliteOutbox(driver, store);
   await outbox.initialize();
   const command = {
     scope,
@@ -187,7 +212,12 @@ test('draft edits do not enqueue or mutate an immutable business command', async
     body: '{"name":"original"}',
   };
   const entry = await outbox.enqueue(command);
-  await store.saveDraft('leads', command.id, { name: 'New unsent value' });
+  await store.saveDraft(
+    'leads',
+    command.id,
+    { name: 'New unsent value' },
+    null,
+  );
   assert.deepEqual(await outbox.get(command.id), entry);
   assert.deepEqual(await store.list('leads'), []);
   assert.equal((await store.listDrafts('leads')).length, 1);
@@ -197,7 +227,7 @@ test('account, organization and fixture namespaces remain isolated in one SQLite
   const open = fixture(t);
   const a = (await open()).store;
   await a.applyChangeBatch(batch([upsert('lead-1')]));
-  await a.saveDraft('leads', 'draft-1', { name: 'A only' });
+  await a.saveDraft('leads', 'draft-1', { name: 'A only' }, null);
   await a.setSyncEnabled(true);
   for (const other of [
     { ...scope, userId: 'user-b' },
@@ -209,7 +239,7 @@ test('account, organization and fixture namespaces remain isolated in one SQLite
     assert.equal(await b.getCursor(), null);
     assert.deepEqual(await b.getSettings(), { syncEnabled: false });
     await assert.rejects(b.applyChangeBatch(batch([upsert('intruder')])));
-    await b.saveDraft('leads', 'draft-1', { name: 'B only' });
+    await b.saveDraft('leads', 'draft-1', { name: 'B only' }, null);
   }
   const verified = (
     await open({
@@ -230,7 +260,7 @@ test('tombstones persist with cursors and older updates cannot resurrect records
   const open = fixture(t);
   const a = (await open()).store;
   await a.applyChangeBatch(batch([upsert('lead-1')]));
-  await a.saveDraft('leads', 'lead-1', { name: 'Unsubmitted work' });
+  await a.saveDraft('leads', 'lead-1', { name: 'Unsubmitted work' }, null);
   await a.applyChangeBatch(
     batch(
       [{ kind: 'delete', module: 'leads', id: 'lead-1', revision: 3 }],
@@ -341,18 +371,20 @@ test('local indexed pagination, status filters and search retain module boundari
 test('draft save snapshots JSON before async work and rejects invalid non-JSON input', async (t) => {
   const store = (await fixture(t)()).store;
   const data = { name: 'Before', nested: { amount: 12 } };
-  const saving = store.saveDraft('finance', 'draft-1', data);
+  const saving = store.saveDraft('finance', 'draft-1', data, null);
   data.name = 'After';
   data.nested.amount = 99;
   assert.deepEqual((await saving).data, {
     name: 'Before',
     nested: { amount: 12 },
   });
-  assert.throws(() => store.saveDraft('finance', 'invalid', { value: NaN }));
+  assert.throws(() =>
+    store.saveDraft('finance', 'invalid', { value: NaN }, null),
+  );
   const cycle = {};
   cycle.self = cycle;
-  assert.throws(() => store.saveDraft('finance', 'invalid', cycle));
-  await store.deleteDraft('finance', 'draft-1');
+  assert.throws(() => store.saveDraft('finance', 'invalid', cycle, null));
+  await store.deleteDraft('finance', 'draft-1', 1);
   assert.equal(await store.getDraft('finance', 'draft-1'), null);
 });
 
@@ -372,11 +404,21 @@ test('verified lease expiry, revocation and individual write permissions are enf
       now: () => clock,
     })
   ).store;
-  await assert.rejects(store.saveDraft('leads', 'draft-1', {}), /access/);
+  await assert.rejects(store.saveDraft('leads', 'draft-1', {}, null), /access/);
   await assert.rejects(store.setSyncEnabled(true), /access/);
   await assert.rejects(store.applyChangeBatch(batch([])), /access/);
+  const projection = {
+    scope,
+    domain: 'lead',
+    expected: null,
+    next: { generation: '00000000-0000-0000-0000-000000000010', revision: '1' },
+    records: [],
+  };
+  await assert.rejects(store.replaceSnapshot(projection), /access/);
   lease = { ...lease, permissions };
-  await store.saveDraft('leads', 'draft-1', { name: 'Local' });
+  await store.replaceSnapshot(projection);
+  assert.equal((await store.cursor('lead')).revision, '1');
+  await store.saveDraft('leads', 'draft-1', { name: 'Local' }, null);
   clock = 200;
   await assert.rejects(store.getDraft('leads', 'draft-1'), /expired/);
   clock = 150;
@@ -411,14 +453,19 @@ test('closing a scope retires in-flight writes before commit and prevents later 
       },
     })
   ).store;
-  const saving = store.saveDraft('leads', 'late', { name: 'Must roll back' });
+  const saving = store.saveDraft(
+    'leads',
+    'late',
+    { name: 'Must roll back' },
+    null,
+  );
   await paused;
   const rejection = assert.rejects(saving, /closed/);
   const closing = store.close();
   resume();
   await rejection;
   await closing;
-  await assert.rejects(store.saveDraft('leads', 'later', {}), /closed/);
+  await assert.rejects(store.saveDraft('leads', 'later', {}, null), /closed/);
   await assert.rejects(store.list('leads'), /closed/);
   assert.equal(await (await open()).store.getDraft('leads', 'late'), null);
 });
@@ -432,12 +479,51 @@ test('reactive listeners run only after a durable change and observer failures d
   store.subscribe(() => {
     throw new Error('Rendering failure');
   });
-  await store.saveDraft('leads', 'a', {});
+  await store.saveDraft('leads', 'a', {}, null);
   await store.setSyncEnabled(true);
   assert.equal(events, 2);
   await assert.rejects(store.applyChangeBatch(batch([], 'stale')));
   assert.equal(events, 2);
   unsubscribe();
-  await store.saveDraft('leads', 'b', {});
+  await store.saveDraft('leads', 'b', {}, null);
   assert.equal(events, 2);
+});
+
+test('caller mutation cannot change the captured verified access mode or bypass a revoked lease', async (t) => {
+  let lease = { scope, issuedAt: 0, expiresAt: 5000, permissions };
+  const access = { kind: 'verified', getLease: () => lease };
+  const { store } = await fixture(t)({ scope, access, now: () => 1000 });
+  access.kind = 'fixture';
+  access.getLease = () => ({
+    scope,
+    issuedAt: 0,
+    expiresAt: 5000,
+    permissions,
+  });
+  lease = null;
+  assert.equal(store.mode, 'verified');
+  await assert.rejects(store.list('leads'), /revoked/);
+});
+
+test('SQLite v1 migration preserves rows, raw draft data and cursor while introducing revision tokens', async (t) => {
+  const open = fixture(t);
+  const first = await open();
+  await first.store.applyChangeBatch(batch([upsert('legacy-record')]));
+  await first.store.saveDraft(
+    'leads',
+    'legacy-draft',
+    { amount: '.', quantity: '-', title: '' },
+    null,
+  );
+  first.raw.exec(
+    "ALTER TABLE v3_workspace_rows DROP COLUMN feed_generation; ALTER TABLE v3_workspace_rows DROP COLUMN feed_revision; UPDATE v3_workspace_rows SET revision = 0 WHERE kind = 'draft'; PRAGMA user_version = 1;",
+  );
+  await first.store.close();
+  const second = await open();
+  const draft = await second.store.getDraftState('leads', 'legacy-draft');
+  assert.equal(draft.revision, 1);
+  assert.deepEqual(draft.draft.data, { amount: '.', quantity: '-', title: '' });
+  assert.equal((await second.store.get('leads', 'legacy-record')).revision, 1);
+  assert.equal(await second.store.getCursor(), 'cursor-1');
+  assert.equal(second.raw.prepare('PRAGMA user_version').get().user_version, 2);
 });

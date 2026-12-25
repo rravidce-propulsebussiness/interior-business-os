@@ -1,7 +1,8 @@
 import { test, expect, chromium, type Page } from '@playwright/test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { PDFDocument } from 'pdf-lib';
 
 async function saved(page: Page) {
   await expect(
@@ -291,4 +292,143 @@ test('unconfigured sign-in and updates cannot start production requests', async 
     ),
   ).toBeVisible();
   expect(apiRequests).toEqual([]);
+});
+
+test('custom factory panels and CSV exports survive an offline reload', async ({
+  page,
+  context,
+}) => {
+  await page.goto('/cutlist');
+  await expect(
+    page.getByRole('button', { name: 'Add custom panel', exact: true }),
+  ).toBeEnabled();
+  await page
+    .getByRole('textbox', { name: 'Custom panel name', exact: true })
+    .fill('Factory shelf');
+  await page
+    .getByRole('textbox', { name: 'Custom panel length (mm)', exact: true })
+    .fill('600.5');
+  await page
+    .getByRole('textbox', { name: 'Custom panel width (mm)', exact: true })
+    .fill('400.25');
+  await page
+    .getByRole('button', { name: 'Add custom panel', exact: true })
+    .click();
+  await expect(
+    page.getByRole('textbox', { name: 'CUSTOM-1 length', exact: true }),
+  ).toHaveValue('600.5');
+  await offlineReady(page);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(
+    page.getByRole('textbox', { name: 'CUSTOM-1 width', exact: true }),
+  ).toHaveValue('400.25');
+  await page
+    .getByRole('button', { name: 'Save CSV in Documents', exact: true })
+    .click();
+  await expect(
+    page.getByText(
+      'The CSV is saved in Documents. Open it there to download or share.',
+    ),
+  ).toBeVisible();
+  await page.goto('/documents');
+  const download = page.waitForEvent('download');
+  await page
+    .getByRole('button', { name: 'Share Factory_cutlist.csv', exact: true })
+    .click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('Factory_cutlist.csv');
+  const content = await readFile((await file.path())!, 'utf8');
+  expect(content).toContain('"600.5","400.25","1"');
+  expect(content).toContain('"Factory shelf"');
+});
+
+test('saved manufacturing settings regenerate units only after explicit replacement', async ({
+  page,
+}) => {
+  await page.goto('/cutlist');
+  await page
+    .getByRole('button', { name: 'Add unit and generate panels', exact: true })
+    .click();
+  const length = page.getByRole('textbox', { name: /WR-.* length$/ }).first();
+  await expect(length).toBeVisible();
+  const generated = await length.inputValue();
+  await length.fill('1400.5');
+  await page
+    .getByRole('button', { name: 'Manufacturing settings', exact: true })
+    .click();
+  await expect(
+    page.getByRole('heading', { name: 'Manufacturing settings', exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole('button', { name: 'Dimensions and machining', exact: true })
+    .click();
+  await page
+    .getByRole('textbox', { name: 'Default edge band (mm)', exact: true })
+    .fill('1.5');
+  await page
+    .getByRole('button', { name: 'Back to cutlist', exact: true })
+    .click();
+  await expect(
+    page.getByRole('textbox', { name: /WR-.* length$/ }).first(),
+  ).toHaveValue('1400.5');
+  await page
+    .getByRole('button', {
+      name: 'Regenerate saved units with current settings',
+      exact: true,
+    })
+    .click();
+  await page
+    .getByRole('button', { name: 'Keep current factory edits', exact: true })
+    .click();
+  await expect(
+    page.getByRole('textbox', { name: /WR-.* length$/ }).first(),
+  ).toHaveValue('1400.5');
+  await page
+    .getByRole('button', {
+      name: 'Regenerate saved units with current settings',
+      exact: true,
+    })
+    .click();
+  await page
+    .getByRole('button', { name: 'Replace generated panels', exact: true })
+    .click();
+  await expect(
+    page.getByRole('textbox', { name: /WR-.* length$/ }).first(),
+  ).not.toHaveValue('1400.5');
+  expect(generated).not.toBe('1400.5');
+});
+
+test('factory labels print one complete piece per selected paper size', async ({
+  page,
+}, info) => {
+  await page.goto('/cutlist');
+  await page
+    .getByRole('button', { name: 'Add unit and generate panels', exact: true })
+    .click();
+  await expect(
+    page.getByText('Labels 1–7 of 7', { exact: true }),
+  ).toBeVisible();
+  const opened = page.waitForEvent('popup');
+  await page
+    .getByRole('button', { name: 'Print draft / save PDF', exact: true })
+    .last()
+    .click();
+  const printPage = await opened;
+  await expect(printPage.locator('article.label')).toHaveCount(7);
+  await printPage.emulateMedia({ media: 'print' });
+  const pdf = await printPage.pdf({
+    preferCSSPageSize: true,
+    printBackground: true,
+  });
+  const document = await PDFDocument.load(pdf);
+  expect(document.getPageCount()).toBe(7);
+  for (const sheet of document.getPages()) {
+    expect(Math.abs(sheet.getWidth() - (62 * 72) / 25.4)).toBeLessThan(1);
+    expect(Math.abs(sheet.getHeight() - (60 * 72) / 25.4)).toBeLessThan(1);
+  }
+  await info.attach('factory-labels.pdf', {
+    body: pdf,
+    contentType: 'application/pdf',
+  });
 });

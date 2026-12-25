@@ -15,7 +15,16 @@ export type ProjectSummary = Readonly<{
 }>;
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const textFields = ['name', 'code', 'status', 'projectType', 'address', 'createdAt', 'client', 'industry'] as const;
+const textFields = [
+  'name',
+  'code',
+  'status',
+  'projectType',
+  'address',
+  'createdAt',
+  'client',
+  'industry',
+] as const;
 
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -30,16 +39,26 @@ export function decodeProjectSummary(value: unknown): ProjectSummary {
   if (typeof id !== 'string' || !uuid.test(id)) {
     throw Error('Invalid project identity');
   }
-  if (progress !== null && (typeof progress !== 'number' || !Number.isFinite(progress) || progress < 0 || progress > 100)) {
+  if (
+    progress !== null &&
+    (typeof progress !== 'number' ||
+      !Number.isFinite(progress) ||
+      progress < 0 ||
+      progress > 100)
+  ) {
     throw Error('Invalid project progress');
   }
-  if (customerId !== null && (typeof customerId !== 'string' || !uuid.test(customerId))) {
+  if (
+    customerId !== null &&
+    (typeof customerId !== 'string' || !uuid.test(customerId))
+  ) {
     throw Error('Invalid project customer identity');
   }
   const text = {} as Record<(typeof textFields)[number], string>;
   for (const field of textFields) {
     const fieldValue = row[field];
-    if (typeof fieldValue !== 'string') throw Error('Invalid project field: ' + field);
+    if (typeof fieldValue !== 'string')
+      throw Error('Invalid project field: ' + field);
     text[field] = fieldValue;
   }
   if (!text.name.trim()) throw Error('Missing project name');
@@ -50,8 +69,11 @@ export function decodeProjectSummary(value: unknown): ProjectSummary {
 // establish authenticated scope and current read permission before decoding.
 export function decodeProjectDirectory(value: unknown, scope: Scope) {
   const envelope = object(value);
-  if (envelope.mobileScope !== scope.userId + ':' + scope.organizationId ||
-      typeof envelope.version !== 'string' || !/^[a-f0-9]{64}$/.test(envelope.version)) {
+  if (
+    envelope.mobileScope !== scope.userId + ':' + scope.organizationId ||
+    typeof envelope.version !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(envelope.version)
+  ) {
     throw Error('Project directory scope or version mismatch');
   }
   const options = object(envelope.options);
@@ -74,7 +96,15 @@ export function filterProjects(
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   return rows.filter((row) => {
     if (status !== null && row.status !== status) return false;
-    const haystack = [row.name, row.code, row.client, row.address, row.projectType, row.industry, row.status]
+    const haystack = [
+      row.name,
+      row.code,
+      row.client,
+      row.address,
+      row.projectType,
+      row.industry,
+      row.status,
+    ]
       .join(' ')
       .toLowerCase();
     return tokens.every((token) => haystack.includes(token));

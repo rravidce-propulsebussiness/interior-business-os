@@ -3,6 +3,19 @@ import {
   createWorkspaceStore,
   shouldApplyWorkspaceRow,
 } from './workspace-core.ts';
+import {
+  assertDomain,
+  domainForModule,
+  domainModules,
+  equalCursor,
+  validateCursor,
+} from './record-store.ts';
+import type { Cursor, Domain } from './record-store.ts';
+import {
+  assertDraftCommit,
+  planProjection,
+  WorkspaceDraftConflictError,
+} from './workspace-projection.ts';
 import type {
   ScopedWorkspaceStore,
   WorkspaceOptions,
@@ -18,10 +31,16 @@ export type {
 } from './workspace-types.ts';
 
 type EncryptedRow = Omit<WorkspaceRow, 'json'> & {
+  envelopeVersion?: 2;
   iv: Uint8Array<ArrayBuffer>;
   ciphertext: ArrayBuffer;
 };
-type PreparedRow = { before: EncryptedRow | null; next: WorkspaceRow | null };
+type PreparedRow = {
+  before: EncryptedRow | null;
+  next: WorkspaceRow | null;
+  expectedRevision?: number | null;
+};
+type RawProjection = { cursor: Cursor | null; rows: EncryptedRow[] };
 const rowKey = (
   kind: WorkspaceRow['kind'],
   module: string,
@@ -29,6 +48,8 @@ const rowKey = (
 ): string[] => [kind, module, id];
 const mapKey = (kind: WorkspaceRow['kind'], module: string, id: string) =>
   JSON.stringify(rowKey(kind, module, id));
+const moduleRange = (kind: WorkspaceRow['kind'], module: string) =>
+  IDBKeyRange.bound([kind, module], [kind, module, '\uffff']);
 
 function readRequest<T>(
   db: IDBDatabase,
@@ -47,8 +68,7 @@ function readRequest<T>(
     tx.onerror = () => reject(new Error('Workspace read failed'));
   });
 }
-
-async function openDatabase(name: string): Promise<IDBDatabase> {
+function openDatabase(name: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(name, 1);
     let cancelled = false;
@@ -78,57 +98,72 @@ async function openDatabase(name: string): Promise<IDBDatabase> {
     };
   });
 }
-
-async function getEncryptionKey(db: IDBDatabase): Promise<CryptoKey> {
-  // Generate outside the IDB transaction, then atomically choose the first stored key.
-  // Non-extractable keys rely on browser structured-clone support; failure has no plaintext fallback.
+async function getEncryptionKey(
+  db: IDBDatabase,
+  guard: () => void,
+): Promise<CryptoKey> {
   const candidate = await crypto.subtle.generateKey(
     { name: 'AES-GCM', length: 256 },
     false,
     ['encrypt', 'decrypt'],
   );
+  guard();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(['keys', 'rows'], 'readwrite');
     const request = tx.objectStore('keys').get('encryption');
     let key: CryptoKey | undefined;
-    let error: Error | undefined;
+    let failure: unknown;
+    const abort = (error: unknown) => {
+      failure = error;
+      tx.abort();
+    };
     tx.oncomplete = () =>
       key
         ? resolve(key)
         : reject(new Error('Workspace encryption key is unavailable'));
-    tx.onabort = () =>
-      reject(error ?? new Error('Cannot persist browser encryption key'));
-    tx.onerror = () =>
-      reject(error ?? new Error('Cannot persist browser encryption key'));
+    tx.onabort = tx.onerror = () =>
+      reject(failure ?? new Error('Cannot persist browser encryption key'));
     request.onsuccess = () => {
-      const existing = request.result as CryptoKey | undefined;
-      if (existing) {
-        if (
-          existing.type !== 'secret' ||
-          existing.extractable ||
-          existing.algorithm.name !== 'AES-GCM'
-        ) {
-          error = new Error('Invalid browser workspace encryption key');
-          tx.abort();
-        } else key = existing;
-        return;
-      }
-      const count = tx.objectStore('rows').count();
-      count.onsuccess = () => {
-        if (count.result !== 0) {
-          error = new Error(
-            'Existing workspace has lost its encryption key; recovery is required',
-          );
-          tx.abort();
+      try {
+        guard();
+        const existing = request.result as CryptoKey | undefined;
+        if (existing) {
+          if (
+            existing.type !== 'secret' ||
+            existing.extractable ||
+            existing.algorithm.name !== 'AES-GCM'
+          )
+            throw new Error('Invalid browser workspace encryption key');
+          key = existing;
           return;
         }
-        key = candidate;
-        tx.objectStore('keys').add(key, 'encryption');
-      };
+        const count = tx.objectStore('rows').count();
+        count.onsuccess = () => {
+          try {
+            guard();
+            if (count.result !== 0)
+              throw new Error(
+                'Existing workspace has lost its encryption key; recovery is required',
+              );
+            key = candidate;
+            const added = tx.objectStore('keys').add(key, 'encryption');
+            added.onsuccess = () => {
+              try {
+                guard();
+              } catch (error) {
+                abort(error);
+              }
+            };
+          } catch (error) {
+            abort(error);
+          }
+        };
+      } catch (error) {
+        abort(error);
+      }
     };
   });
 }
-
 function identical(a: EncryptedRow | null, b: EncryptedRow | null): boolean {
   if (a === null || b === null) return a === b;
   const bytesEqual = (left: Uint8Array, right: Uint8Array) =>
@@ -142,9 +177,17 @@ function identical(a: EncryptedRow | null, b: EncryptedRow | null): boolean {
     a.revision === b.revision &&
     a.updatedAt === b.updatedAt &&
     a.deleted === b.deleted &&
+    a.envelopeVersion === b.envelopeVersion &&
+    equalCursor(a.feed ?? null, b.feed ?? null) &&
     bytesEqual(a.iv, b.iv) &&
     bytesEqual(new Uint8Array(a.ciphertext), new Uint8Array(b.ciphertext))
   );
+}
+function storedCursor(value: unknown): Cursor | null {
+  if (value === null || value === undefined) return null;
+  const cursor = value as Cursor;
+  validateCursor(cursor);
+  return { generation: cursor.generation, revision: cursor.revision };
 }
 
 export async function openWorkspaceStore(
@@ -155,12 +198,12 @@ export async function openWorkspaceStore(
     scope: { ...options.scope },
     access: { ...options.access },
   };
-  assertWorkspaceOptions(options);
-  if (typeof indexedDB === 'undefined' || !globalThis.crypto?.subtle) {
+  const openingGuard = () => assertWorkspaceOptions(options);
+  openingGuard();
+  if (typeof indexedDB === 'undefined' || !globalThis.crypto?.subtle)
     throw new Error(
       'Persistent encrypted browser storage requires IndexedDB and WebCrypto in a secure context',
     );
-  }
   const scopeIdentity = JSON.stringify([
     options.access.kind,
     options.scope.userId,
@@ -177,37 +220,40 @@ export async function openWorkspaceStore(
     `business-os-v3-${options.access.kind}-${digest}`,
   );
   try {
-    const key = await getEncryptionKey(db);
-    const activeWrites = new Set<IDBTransaction>();
-    const channel =
-      typeof BroadcastChannel !== 'undefined'
-        ? new BroadcastChannel(
-            `business-os-v3-${options.access.kind}-${digest}`,
-          )
-        : null;
-    const externalListeners = new Set<() => void>();
-    if (channel)
-      channel.onmessage = () => {
-        for (const listener of externalListeners) listener();
-      };
+    const key = await getEncryptionKey(db, openingGuard);
     function associatedData(
-      row: Omit<WorkspaceRow, 'json'>,
+      row: Omit<WorkspaceRow, 'json'> & { envelopeVersion?: 2 },
     ): Uint8Array<ArrayBuffer> {
+      const legacy = [
+        scopeIdentity,
+        row.kind,
+        row.module,
+        row.id,
+        row.status,
+        row.revision,
+        row.updatedAt,
+        row.deleted,
+      ];
+      if (row.envelopeVersion === undefined) {
+        if (row.feed !== undefined)
+          throw new Error('Unauthenticated legacy feed metadata');
+        return new TextEncoder().encode(JSON.stringify(legacy));
+      }
+      if (row.envelopeVersion !== 2)
+        throw new Error('Unsupported workspace encryption envelope');
+      if (row.feed) validateCursor(row.feed);
       return new TextEncoder().encode(
         JSON.stringify([
-          scopeIdentity,
-          row.kind,
-          row.module,
-          row.id,
-          row.status,
-          row.revision,
-          row.updatedAt,
-          row.deleted,
+          ...legacy,
+          2,
+          row.feed?.generation ?? null,
+          row.feed?.revision ?? null,
         ]),
       );
     }
     async function seal(row: WorkspaceRow): Promise<EncryptedRow> {
-      const { json, ...metadata } = row;
+      const { json, ...fields } = row;
+      const metadata = { ...fields, envelopeVersion: 2 as const };
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const ciphertext = await crypto.subtle.encrypt(
         { name: 'AES-GCM', iv, additionalData: associatedData(metadata) },
@@ -224,13 +270,126 @@ export async function openWorkspaceStore(
           key,
           ciphertext,
         );
+        const { envelopeVersion: _version, ...fields } = metadata;
+        void _version;
         return {
-          ...metadata,
+          ...fields,
           json: new TextDecoder('utf-8', { fatal: true }).decode(plaintext),
         };
       } catch {
         throw new Error('Workspace record failed integrity verification');
       }
+    }
+    // Upgrade only legacy revision-zero drafts, preserving their raw payload and authenticating the
+    // new revision. Metadata is never changed without re-encryption; a failed upgrade rolls back.
+    const legacyRows = await new Promise<EncryptedRow[]>((resolve, reject) => {
+      const tx = db.transaction('rows', 'readonly');
+      const request = tx
+        .objectStore('rows')
+        .getAll(IDBKeyRange.bound(['draft'], ['draft', '\uffff', '\uffff']));
+      let rows: EncryptedRow[] = [];
+      request.onsuccess = () => {
+        rows = (request.result as EncryptedRow[]).filter(
+          (row) => row.kind === 'draft' && row.revision === 0,
+        );
+      };
+      tx.oncomplete = () => resolve(rows);
+      tx.onabort = tx.onerror = () =>
+        reject(new Error('Cannot inspect workspace format'));
+    });
+    if (legacyRows.length) {
+      const upgraded = await Promise.all(
+        legacyRows.map(async (before) => ({
+          before,
+          after: await seal({ ...(await unseal(before)), revision: 1 }),
+        })),
+      );
+      openingGuard();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('rows', 'readwrite');
+        let failure: unknown;
+        tx.oncomplete = () => resolve();
+        tx.onabort = tx.onerror = () =>
+          reject(failure ?? new Error('Workspace draft upgrade failed'));
+        for (const item of upgraded) {
+          const request = tx
+            .objectStore('rows')
+            .get(rowKey(item.before.kind, item.before.module, item.before.id));
+          request.onsuccess = () => {
+            try {
+              openingGuard();
+              if (!identical(request.result ?? null, item.before))
+                throw new Error(
+                  'Workspace changed during draft upgrade; retry opening',
+                );
+              const changed = tx.objectStore('rows').put(item.after);
+              changed.onsuccess = () => {
+                try {
+                  openingGuard();
+                } catch (error) {
+                  failure = error;
+                  tx.abort();
+                }
+              };
+            } catch (error) {
+              failure = error;
+              tx.abort();
+            }
+          };
+        }
+      });
+    }
+    openingGuard();
+    let retired = false;
+    const activeWrites = new Set<IDBTransaction>();
+    const externalListeners = new Set<() => void>();
+    const channel =
+      typeof BroadcastChannel !== 'undefined'
+        ? new BroadcastChannel(
+            `business-os-v3-${options.access.kind}-${digest}`,
+          )
+        : null;
+    if (channel)
+      channel.onmessage = (event: MessageEvent<unknown>) => {
+        if (
+          event.data &&
+          typeof event.data === 'object' &&
+          'revoked' in event.data &&
+          event.data.revoked === true
+        ) {
+          void workspace?.close().catch(() => undefined);
+          return;
+        }
+        for (const listener of externalListeners) {
+          try {
+            listener();
+          } catch {
+            /* Isolated observer. */
+          }
+        }
+      };
+    function readProjection(domain: Domain): Promise<RawProjection> {
+      assertDomain(domain);
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(['rows', 'meta'], 'readonly');
+        const rows = tx
+          .objectStore('rows')
+          .index('module_page')
+          .getAll(moduleRange('record', domainModules[domain]));
+        const cursor = tx.objectStore('meta').get('feed:' + domain);
+        tx.oncomplete = () => {
+          try {
+            resolve({
+              cursor: storedCursor(cursor.result),
+              rows: rows.result as EncryptedRow[],
+            });
+          } catch (error) {
+            reject(error);
+          }
+        };
+        tx.onabort = tx.onerror = () =>
+          reject(new Error('Workspace projection read failed'));
+      });
     }
     const persistence: WorkspacePersistence = {
       async get(kind, module, id) {
@@ -252,7 +411,11 @@ export async function openWorkspaceStore(
             ? [kind, module, query.status!]
             : [kind, module];
           const request = index.openCursor(
-            IDBKeyRange.bound(prefix, [...prefix, '\uffff']),
+            IDBKeyRange.bound(
+              query.after === undefined ? prefix : [...prefix, query.after],
+              [...prefix, '\uffff'],
+              query.after !== undefined,
+            ),
           );
           let skipped = 0;
           const page: EncryptedRow[] = [];
@@ -264,12 +427,25 @@ export async function openWorkspaceStore(
             cursor.continue();
           };
           tx.oncomplete = () => resolve(page);
-          tx.onabort = () => reject(new Error('Workspace page read aborted'));
-          tx.onerror = () => reject(new Error('Workspace page read failed'));
+          tx.onabort = tx.onerror = () =>
+            reject(new Error('Workspace page read failed'));
         });
         return Promise.all(values.map(unseal));
       },
       getCursor: () => readRequest<string>(db, 'meta', 'cursor'),
+      getDomainCursor: async (domain) => {
+        assertDomain(domain);
+        return storedCursor(
+          await readRequest<Cursor>(db, 'meta', 'feed:' + domain),
+        );
+      },
+      async getProjection(domain) {
+        const raw = await readProjection(domain);
+        return {
+          cursor: raw.cursor,
+          rows: await Promise.all(raw.rows.map(unseal)),
+        };
+      },
       async getSettings() {
         return {
           syncEnabled:
@@ -278,34 +454,65 @@ export async function openWorkspaceStore(
       },
       async commit(change, guard) {
         guard();
-        // Crypto runs before IDB transactions, which otherwise auto-close across async crypto waits.
-        // Compare-and-swap inside the final transaction prevents a concurrent tab from being overwritten.
         const prepared = new Map<string, PreparedRow>();
+        const legacyDomains = new Set<Domain>();
         for (const write of change.writes) {
-          const kind = write.type === 'put' ? write.row.kind : 'draft';
-          const recordModule =
-            write.type === 'put' ? write.row.module : write.module;
-          const id = write.type === 'put' ? write.row.id : write.id;
-          const identity = mapKey(kind, recordModule, id);
+          const row = write.row;
+          const identity = mapKey(row.kind, row.module, row.id);
           let entry = prepared.get(identity);
           if (!entry) {
             const before = await readRequest<EncryptedRow>(
               db,
               'rows',
-              rowKey(kind, recordModule, id),
+              rowKey(row.kind, row.module, row.id),
             );
             entry = { before, next: before ? await unseal(before) : null };
             prepared.set(identity, entry);
           }
-          if (write.type === 'delete-draft') entry.next = null;
-          else if (shouldApplyWorkspaceRow(entry.next, write.row))
-            entry.next = write.row;
+          if (write.type === 'draft') {
+            assertDraftCommit(entry.next, write);
+            entry.expectedRevision = write.expectedRevision;
+            entry.next = row;
+          } else {
+            const domain = domainForModule(row.module);
+            if (row.kind === 'record' && domain) legacyDomains.add(domain);
+            if (shouldApplyWorkspaceRow(entry.next, row)) entry.next = row;
+          }
+          guard();
         }
+        let beforeProjection: RawProjection | undefined;
+        if (change.projection) {
+          const update = change.projection;
+          beforeProjection = await readProjection(update.domain);
+          const rows = await Promise.all(beforeProjection.rows.map(unseal));
+          const planned = planProjection(
+            { cursor: beforeProjection.cursor, rows },
+            update,
+          );
+          const originals = new Map(
+            beforeProjection.rows.map((row) => [row.id, row]),
+          );
+          for (const row of planned)
+            prepared.set(mapKey(row.kind, row.module, row.id), {
+              before: originals.get(row.id) ?? null,
+              next: row,
+            });
+          if (update.kind === 'invalidate')
+            for (const before of beforeProjection.rows) {
+              prepared.set(mapKey(before.kind, before.module, before.id), {
+                before,
+                next: null,
+              });
+            }
+        }
+        // WebCrypto runs outside the IDB transaction. The final transaction compares every prepared
+        // row and the complete domain image/checkpoint, so another tab cannot be overwritten.
         const changes = await Promise.all(
-          Array.from(prepared, async ([identity, value]) => ({
+          [...prepared].map(async ([identity, entry]) => ({
             identity: JSON.parse(identity) as string[],
-            before: value.before,
-            next: value.next ? await seal(value.next) : null,
+            before: entry.before,
+            expectedRevision: entry.expectedRevision,
+            next: entry.next ? await seal(entry.next) : null,
           })),
         );
         guard();
@@ -315,7 +522,20 @@ export async function openWorkspaceStore(
           let failure: unknown;
           const abort = (error: unknown) => {
             failure = error;
-            tx.abort();
+            try {
+              tx.abort();
+            } catch {
+              /* Already aborted. */
+            }
+          };
+          const check = () => {
+            try {
+              guard();
+              return true;
+            } catch (error) {
+              abort(error);
+              return false;
+            }
           };
           tx.oncomplete = () => {
             activeWrites.delete(tx);
@@ -329,56 +549,117 @@ export async function openWorkspaceStore(
             reject(failure ?? new Error('Workspace transaction failed'));
           const rows = tx.objectStore('rows');
           const meta = tx.objectStore('meta');
-          const cursor = meta.get('cursor');
-          cursor.onsuccess = () => {
+          let remaining =
+            changes.length +
+            legacyDomains.size +
+            (change.cursor ? 1 : 0) +
+            (change.projection ? 2 : 0);
+          const watched = (request: IDBRequest) => {
+            request.onsuccess = () => {
+              check();
+            };
+          };
+          const apply = () => {
+            if (!check()) return;
+            for (const item of changes) {
+              if (!check()) return;
+              watched(
+                item.next ? rows.put(item.next) : rows.delete(item.identity),
+              );
+            }
+            if (change.cursor) watched(meta.put(change.cursor.next, 'cursor'));
+            if (change.syncEnabled !== undefined)
+              watched(meta.put(change.syncEnabled, 'sync_enabled'));
+            if (change.projection) {
+              const update = change.projection;
+              watched(
+                update.kind === 'invalidate'
+                  ? meta.delete('feed:' + update.domain)
+                  : meta.put(update.next, 'feed:' + update.domain),
+              );
+            }
+          };
+          const checked = (verify: () => void) => {
             try {
               guard();
-              if (
-                change.cursor &&
-                (cursor.result ?? null) !== change.cursor.expected
-              ) {
-                throw new Error(
-                  'Stale synchronization cursor; reload before applying changes',
-                );
-              }
-              let remaining = changes.length;
-              const finish = () => {
-                guard();
-                if (change.cursor) meta.put(change.cursor.next, 'cursor');
-                if (change.syncEnabled !== undefined)
-                  meta.put(change.syncEnabled, 'sync_enabled');
-              };
-              if (!remaining) {
-                finish();
-                return;
-              }
-              for (const change of changes) {
-                const current = rows.get(change.identity);
-                current.onsuccess = () => {
-                  try {
-                    guard();
-                    if (
-                      !identical(
-                        (current.result as EncryptedRow | undefined) ?? null,
-                        change.before,
-                      )
-                    ) {
-                      throw new Error(
-                        'Concurrent workspace change; reload before retrying',
-                      );
-                    }
-                    if (change.next) rows.put(change.next);
-                    else rows.delete(change.identity);
-                    if (--remaining === 0) finish();
-                  } catch (error) {
-                    abort(error);
-                  }
-                };
-              }
+              verify();
+              if (--remaining === 0) apply();
             } catch (error) {
               abort(error);
             }
           };
+          if (!remaining) {
+            apply();
+            return;
+          }
+          for (const item of changes) {
+            const request = rows.get(item.identity);
+            request.onsuccess = () =>
+              checked(() => {
+                const current =
+                  (request.result as EncryptedRow | undefined) ?? null;
+                if (!identical(current, item.before)) {
+                  if (item.expectedRevision !== undefined)
+                    throw new WorkspaceDraftConflictError(
+                      item.expectedRevision,
+                      current?.revision ?? null,
+                    );
+                  throw new Error(
+                    change.projection
+                      ? 'Concurrent domain projection; refresh before applying'
+                      : 'Concurrent workspace change; reload before retrying',
+                  );
+                }
+              });
+          }
+          for (const domain of legacyDomains) {
+            const request = meta.get('feed:' + domain);
+            request.onsuccess = () =>
+              checked(() => {
+                if (request.result !== undefined)
+                  throw new Error(
+                    'Domain projections require the feed checkpoint transaction',
+                  );
+              });
+          }
+          if (change.cursor) {
+            const request = meta.get('cursor');
+            request.onsuccess = () =>
+              checked(() => {
+                if ((request.result ?? null) !== change.cursor!.expected)
+                  throw new Error(
+                    'Stale synchronization cursor; reload before applying changes',
+                  );
+              });
+          }
+          if (change.projection) {
+            const update = change.projection;
+            const checkpoint = meta.get('feed:' + update.domain);
+            checkpoint.onsuccess = () =>
+              checked(() => {
+                if (
+                  !equalCursor(storedCursor(checkpoint.result), update.expected)
+                )
+                  throw new Error(
+                    'Stale feed checkpoint; refresh before applying',
+                  );
+              });
+            const complete = rows
+              .index('module_page')
+              .getAll(moduleRange('record', domainModules[update.domain]));
+            complete.onsuccess = () =>
+              checked(() => {
+                const current = complete.result as EncryptedRow[];
+                const before = beforeProjection!.rows;
+                if (
+                  current.length !== before.length ||
+                  current.some((row, i) => !identical(row, before[i]!))
+                )
+                  throw new Error(
+                    'Concurrent domain projection; refresh before applying',
+                  );
+              });
+          }
         });
         channel?.postMessage({ changed: true });
       },
@@ -388,14 +669,56 @@ export async function openWorkspaceStore(
           externalListeners.delete(listener);
         };
       },
-      retire() {
+      retire(revoked) {
+        retired = true;
+        if (revoked) channel?.postMessage({ revoked: true });
         for (const tx of activeWrites) {
           try {
             tx.abort();
           } catch {
-            /* Already committed/aborted. */
+            /* Already finished. */
           }
         }
+      },
+      async revoke(guardRetired) {
+        guardRetired();
+        if (!retired) throw new Error('Revocation cleanup requires retirement');
+        channel?.postMessage({ revoked: true });
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(['rows', 'meta'], 'readwrite');
+          let failure: unknown;
+          const check = () => {
+            try {
+              guardRetired();
+              return true;
+            } catch (error) {
+              failure = error;
+              tx.abort();
+              return false;
+            }
+          };
+          tx.oncomplete = () => resolve();
+          tx.onabort = tx.onerror = () =>
+            reject(failure ?? new Error('Revoked cache cleanup failed'));
+          const rows = tx.objectStore('rows');
+          const request = rows.openCursor();
+          request.onsuccess = () => {
+            if (!check()) return;
+            const cursor = request.result;
+            if (!cursor) return;
+            if ((cursor.value as EncryptedRow).kind === 'record')
+              cursor.delete();
+            cursor.continue();
+          };
+          const meta = tx.objectStore('meta');
+          meta.delete('cursor');
+          for (const domain of Object.keys(domainModules))
+            meta.delete('feed:' + domain);
+          const changed = meta.put(false, 'sync_enabled');
+          changed.onsuccess = () => {
+            check();
+          };
+        });
       },
       async close() {
         externalListeners.clear();
@@ -403,9 +726,10 @@ export async function openWorkspaceStore(
         db.close();
       },
     };
-    // Payloads are encrypted; index metadata (IDs/module/status) remains visible. A same-origin XSS
-    // can use the stored CryptoKey. Browser persistence/eviction and device trust need separate policy.
-    return createWorkspaceStore(persistence, options);
+    // Payloads and their scope metadata are authenticated. Index metadata is visible. Same-origin
+    // JavaScript can use the non-extractable key; XSS, eviction and device policy remain release gates.
+    const workspace = createWorkspaceStore(persistence, options);
+    return workspace;
   } catch (error) {
     db.close();
     throw error;

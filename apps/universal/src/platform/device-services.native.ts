@@ -9,6 +9,7 @@ import { Linking, Platform } from 'react-native';
 import { createNativeAttachmentVault } from './attachment-vault.native.ts';
 import {
   ALLOWED_ATTACHMENT_TYPES,
+  MAX_ATTACHMENT_BYTES,
   attachmentMimeType,
   createDeviceScope,
   documentHtml,
@@ -29,6 +30,11 @@ export function createDeviceServices(
 ): DeviceServices {
   const owner = createDeviceScope(options);
   const vault = createNativeAttachmentVault(owner);
+  const paperSize = (document: DocumentSpec) => ({
+    width: ((document.labels?.widthMm ?? 210) * 72) / 25.4,
+    height: ((document.labels?.heightMm ?? 297) * 72) / 25.4,
+    margins: { top: 0, bottom: 0, left: 0, right: 0 },
+  });
   const importBatch = async (
     assets: readonly { uri: string; name: string; mimeType?: string }[],
   ) => {
@@ -61,7 +67,7 @@ export function createDeviceServices(
     const html = documentHtml(document);
     await beforePrint?.();
     owner.check();
-    await Print.printAsync({ html });
+    await Print.printAsync({ html, ...paperSize(document) });
     // The OS owns the dialog. Resolving this promise does not prove that paper was printed.
   };
   return {
@@ -74,6 +80,18 @@ export function createDeviceServices(
       nativePush: true,
       localAuthentication: true,
     }),
+    async createTextAttachment(name, content, mimeType) {
+      owner.check('workspace:draft');
+      if (
+        typeof content !== 'string' ||
+        content.length > MAX_ATTACHMENT_BYTES ||
+        (mimeType !== 'text/plain' && mimeType !== 'text/csv')
+      )
+        throw new Error(
+          'Only plain text and CSV documents can be created here',
+        );
+      return vault.saveBytes(new TextEncoder().encode(content), name, mimeType);
+    },
     async pickDocuments() {
       owner.check('workspace:draft');
       const result = await DocumentPicker.getDocumentAsync({
@@ -120,7 +138,11 @@ export function createDeviceServices(
     async generatePdf(document) {
       owner.check('workspace:draft');
       const html = documentHtml(document);
-      const result = await Print.printToFileAsync({ html, base64: false });
+      const result = await Print.printToFileAsync({
+        html,
+        base64: false,
+        ...paperSize(document),
+      });
       return vault.savePickedUri(
         result.uri,
         `${safeAttachmentName(document.title)}.pdf`,

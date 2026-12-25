@@ -1,3 +1,4 @@
+import { DraftRecovery } from '../ui/DraftRecovery';
 import * as Crypto from 'expo-crypto';
 import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -113,11 +114,8 @@ function ResultTable({ section }: { section: DocumentSection }) {
 }
 
 export default function RccCalculator() {
-  const { data, update, ready, status } = useDraft(
-    'boq',
-    'working-rcc-calculator',
-    rccDefaults,
-  );
+  const draft = useDraft('boq', 'working-rcc-calculator', rccDefaults);
+  const { data, update, ready, status } = draft;
   const [error, setError] = useState('');
   const mode: RccMode = rccModes.some((item) => item.id === data.mode)
     ? (data.mode as RccMode)
@@ -160,6 +158,7 @@ export default function RccCalculator() {
       <Badge tone={status === 'error' ? 'danger' : 'warning'}>
         {status === 'saved' ? 'Draft saved on this device' : status}
       </Badge>
+      <DraftRecovery draft={draft} />
       <Card title="Calculation">
         <Field
           label="Calculation title"

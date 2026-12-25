@@ -12,19 +12,56 @@ const generation = '00000000-0000-0000-0000-000000000010';
 // real business contacts. The fixture generation is not a server checkpoint.
 export function fixtureLeadRows(): LeadSummary[] {
   const common = {
-    version: 1, phone: '', location: 'Hyderabad', priority: 'normal',
-    assignedName: '', lifecycle: 'open', stageName: 'New',
+    version: 1,
+    phone: '',
+    location: 'Hyderabad',
+    priority: 'normal',
+    assignedName: '',
+    lifecycle: 'open',
+    stageName: 'New',
   };
   const rows = [
-    { ...common, id: '00000000-0000-0000-0000-000000000011', name: 'Sample construction inquiry', number: 'DEMO-001', category: 'construction', requirement: 'G+1 house' },
-    { ...common, id: '00000000-0000-0000-0000-000000000012', name: 'Sample interior inquiry', number: 'DEMO-002', category: 'interior', requirement: '3 BHK', stageName: 'Follow-up', priority: 'high' },
-    { ...common, id: '00000000-0000-0000-0000-000000000013', name: 'Sample completed inquiry', number: 'DEMO-003', category: null, requirement: '', lifecycle: 'won', stageName: 'Won' },
+    {
+      ...common,
+      id: '00000000-0000-0000-0000-000000000011',
+      name: 'Sample construction inquiry',
+      number: 'DEMO-001',
+      category: 'construction',
+      requirement: 'G+1 house',
+    },
+    {
+      ...common,
+      id: '00000000-0000-0000-0000-000000000012',
+      name: 'Sample interior inquiry',
+      number: 'DEMO-002',
+      category: 'interior',
+      requirement: '3 BHK',
+      stageName: 'Follow-up',
+      priority: 'high',
+    },
+    {
+      ...common,
+      id: '00000000-0000-0000-0000-000000000013',
+      name: 'Sample completed inquiry',
+      number: 'DEMO-003',
+      category: null,
+      requirement: '',
+      lifecycle: 'won',
+      stageName: 'Won',
+    },
   ];
-  return decodeLeadDirectory({
-    mobileScope: leadFixtureScope.userId + ':' + leadFixtureScope.organizationId,
-    version: 'a'.repeat(64),
-    options: { module: 'leads', props: { directoryComplete: true, count: rows.length, rows } },
-  }, leadFixtureScope).rows;
+  return decodeLeadDirectory(
+    {
+      mobileScope:
+        leadFixtureScope.userId + ':' + leadFixtureScope.organizationId,
+      version: 'a'.repeat(64),
+      options: {
+        module: 'leads',
+        props: { directoryComplete: true, count: rows.length, rows },
+      },
+    },
+    leadFixtureScope,
+  ).rows;
 }
 
 type Store = ReturnType<typeof createRecordStore>;
@@ -36,7 +73,10 @@ export async function seedFixtureLeads(store: Store) {
     domain: 'lead',
     expected: null,
     next: { generation, revision: '1' },
-    records: fixtureLeadRows().map((row) => ({ id: row.id, body: JSON.stringify(row) })),
+    records: fixtureLeadRows().map((row) => ({
+      id: row.id,
+      body: JSON.stringify(row),
+    })),
   });
 }
 

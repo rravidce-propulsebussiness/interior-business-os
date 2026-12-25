@@ -46,7 +46,17 @@ acceptance suite.
 One Android job then builds a standalone preview. It uses JDK 21, the compile
 SDK/build-tools/NDK versions extracted from the locked React Native package, and
 `:app:assembleRelease` with both `arm64-v8a` and `x86_64`. The current locked SDK
-configuration uses compile SDK 37. The release variant embeds JavaScript so that
+configuration uses compile SDK 37 and target SDK 36. Google's stable package ID
+for that compiler is `platforms;android-37.0`; the locked AGP 9.2.1 explicitly
+maps integer compile SDK 37 to `android-37.0`. The workflow pins command-line
+tools build `17093898` (24.0) and validates the installed platform XML and
+properties, non-preview base SDK, build-tools, NDK and tool revisions before
+Gradle. An unreviewed SDK change fails the resolver instead of guessing another
+package or lowering the target. Sources are Google's
+[SDK repository](https://dl.google.com/android/repository/repository2-4.xml) and
+[AGP 9.2 compatibility reference](https://developer.android.com/build/releases/agp-9-2-0-release-notes).
+
+The release variant embeds JavaScript so that
 the preview does not require a development packager; it is signed only with the
 generated development keystore. No production signing secret is provided.
 

@@ -84,6 +84,9 @@ export type PanelHoleRule = {
 };
 
 export type CutlistBuildOptions = {
+  // Platform adapters can provide IDs without requiring a browser crypto global.
+  // This callback is runtime-only and is never persisted with manufacturing settings.
+  createPanelId?: () => string;
   unitVariant:
     | 'standard'
     | 'open'
@@ -929,7 +932,7 @@ export function createCutlistPanel(
     code,
   );
   return {
-    id: `${code}-${crypto.randomUUID()}`,
+    id: `${code}-${options.createPanelId?.() ?? globalThis.crypto.randomUUID()}`,
     item: item.label,
     panel: name,
     code,
@@ -1500,7 +1503,7 @@ export function cutlistPanels(
       code,
     );
     return {
-      id: `${code}-${crypto.randomUUID()}`,
+      id: `${code}-${options.createPanelId?.() ?? globalThis.crypto.randomUUID()}`,
       item: item.label,
       panel: name,
       code,

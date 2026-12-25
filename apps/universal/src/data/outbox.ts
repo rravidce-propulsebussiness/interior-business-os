@@ -12,12 +12,7 @@ export type Command = Readonly<{
 }>;
 
 export type State =
-  | 'queued'
-  | 'sending'
-  | 'unknown'
-  | 'confirmed'
-  | 'rejected'
-  | 'cancelled';
+  'queued' | 'sending' | 'unknown' | 'confirmed' | 'rejected' | 'cancelled';
 
 export type Entry = Command &
   Readonly<{
@@ -86,11 +81,7 @@ export function holdUnknown(entry: Entry): Entry {
 // Use only after the canonical server proves the original did not commit.
 // Transport errors, timeouts and an absent receipt are NOT such proof.
 export function retryProvenUncommitted(entry: Entry, now: number): Entry {
-  if (
-    entry.state !== 'sending' ||
-    !Number.isSafeInteger(now) ||
-    now < 0
-  ) {
+  if (entry.state !== 'sending' || !Number.isSafeInteger(now) || now < 0) {
     throw new Error('Command is not eligible for retry');
   }
   const delay = Math.min(300_000, 1_000 * 2 ** Math.min(entry.attempts, 8));

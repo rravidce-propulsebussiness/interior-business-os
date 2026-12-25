@@ -16,15 +16,26 @@ export function createLocalResource<T>(load: () => Promise<T>) {
     getSnapshot: () => snapshot,
     subscribe(listener: () => void) {
       listeners.add(listener);
-      return () => { listeners.delete(listener); };
+      return () => {
+        listeners.delete(listener);
+      };
     },
     ensure(): Promise<void> {
       if (pending) return pending;
       if (snapshot.state === 'ready') return Promise.resolve();
-      const task = Promise.resolve().then(load).then(
-        (value) => { publish({ state: 'ready', value }); },
-        () => { publish({ state: 'error', value: null }); },
-      ).finally(() => { pending = null; });
+      const task = Promise.resolve()
+        .then(load)
+        .then(
+          (value) => {
+            publish({ state: 'ready', value });
+          },
+          () => {
+            publish({ state: 'error', value: null });
+          },
+        )
+        .finally(() => {
+          pending = null;
+        });
       pending = task;
       publish({ state: 'loading', value: null });
       return task;
@@ -38,7 +49,10 @@ export function createSerialExecutor() {
   let tail: Promise<void> = Promise.resolve();
   return <T>(work: () => Promise<T>): Promise<T> => {
     const result = tail.then(work);
-    tail = result.then(() => undefined, () => undefined);
+    tail = result.then(
+      () => undefined,
+      () => undefined,
+    );
     return result;
   };
 }

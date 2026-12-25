@@ -1,3 +1,4 @@
+import { DraftRecovery } from '../ui/DraftRecovery';
 import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
@@ -32,11 +33,8 @@ const defaults: WorkspaceData = {
   ],
 };
 export default function Boq() {
-  const { data, update, ready, status } = useDraft(
-    'boq',
-    'working-boq',
-    defaults,
-  );
+  const draft = useDraft('boq', 'working-boq', defaults);
+  const { data, update, ready, status } = draft;
   const [error, setError] = useState('');
   const rows = (Array.isArray(data.rows) ? data.rows : []) as WorkspaceData[];
   const result =
@@ -81,6 +79,7 @@ export default function Boq() {
       <Badge tone="warning">
         {status === 'saved' ? 'Local draft' : status}
       </Badge>
+      <DraftRecovery draft={draft} />
       <Card title="Floor dimensions">
         {rows.map((row, index) => (
           <View key={index} style={ui.row}>

@@ -72,6 +72,18 @@ export function createDeviceServices(
       nativePush: false,
       localAuthentication: false,
     }),
+    async createTextAttachment(name, content, mimeType) {
+      owner.check('workspace:draft');
+      if (
+        typeof content !== 'string' ||
+        content.length > MAX_ATTACHMENT_BYTES ||
+        (mimeType !== 'text/plain' && mimeType !== 'text/csv')
+      )
+        throw new Error(
+          'Only plain text and CSV documents can be created here',
+        );
+      return vault.save(new TextEncoder().encode(content), name, mimeType);
+    },
     async pickDocuments() {
       owner.check('workspace:draft');
       const files = await chooseFiles();

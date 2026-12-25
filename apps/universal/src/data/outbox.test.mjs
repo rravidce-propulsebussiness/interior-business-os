@@ -67,7 +67,9 @@ test('cross-tenant, changed payload and premature receipts fail closed', () => {
 test('only never-dispatched entries may be cancelled', () => {
   assert.equal(cancelUndispatched(queued()).state, 'cancelled');
   assert.throws(() => cancelUndispatched(sending()));
-  assert.throws(() => cancelUndispatched(retryProvenUncommitted(sending(), 10)));
+  assert.throws(() =>
+    cancelUndispatched(retryProvenUncommitted(sending(), 10)),
+  );
 });
 
 test('retry uses bounded backoff and prevents early dispatch', () => {
@@ -81,7 +83,12 @@ test('retry uses bounded backoff and prevents early dispatch', () => {
 });
 
 test('offline lease denies expired, future, wrong scope and missing grant', () => {
-  const lease = { scope, issuedAt: 100, expiresAt: 200, permissions: ['lead.view'] };
+  const lease = {
+    scope,
+    issuedAt: 100,
+    expiresAt: 200,
+    permissions: ['lead.view'],
+  };
   assert.ok(permits(lease, scope, 'lead.view', 150));
   assert.equal(permits(lease, scope, 'lead.view', 200), false);
   assert.equal(permits(lease, scope, 'lead.view', 99), false);

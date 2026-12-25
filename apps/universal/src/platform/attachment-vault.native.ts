@@ -199,5 +199,12 @@ export function createNativeAttachmentVault(owner: DeviceScope) {
   function discardPickedUri(uri: string): void {
     if (isSandboxCacheUri(uri, Paths.cache.uri)) removeFile(new File(uri));
   }
-  return { savePickedUri, discardPickedUri, exportForOs, remove, close };
+  return {
+    saveBytes,
+    savePickedUri,
+    discardPickedUri,
+    exportForOs,
+    remove,
+    close,
+  };
 }

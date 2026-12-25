@@ -45,14 +45,16 @@ before(async () => {
       import {createRoot} from 'react-dom/client';import {flushSync} from 'react-dom';
       import {WorkspaceProvider,useWorkspace} from './data/WorkspaceProvider';
       import {useDraft} from './data/use-draft';import {DocumentActions} from './ui/DocumentActions';
+      import {DraftRecovery} from './ui/DraftRecovery';import {openWorkspaceStore} from './data/workspace-store.web';
       window.fixture={renders:[],popupWrites:[],popupClosed:0};
+      window.fixture.openOther=()=>openWorkspaceStore({scope:{userId:'fixture-user-a',organizationId:'fixture-org-a'},access:{kind:'fixture'}});
       window.open=()=>({opener:null,document:{open(){},close(){},write(value){window.fixture.popupWrites.push(value);}},focus(){},print(){},close(){window.fixture.popupClosed++;}});
       function Probe(){const context=useWorkspace();const[id,setId]=useState('first');const draft=useDraft('leads',id,{name:'',privateField:''});
         window.fixture.context=context;window.fixture.draft=draft;
         window.fixture.changeId=(value)=>flushSync(()=>setId(value));
         window.fixture.update=(patch)=>flushSync(()=>draft.update(patch));
         useLayoutEffect(()=>{window.fixture.renders.push({id,ready:draft.ready,status:draft.status,data:JSON.parse(JSON.stringify(draft.data))});});
-        return <><output id="state">{JSON.stringify({id,account:context.account,ready:draft.ready,status:draft.status,data:draft.data,switching:context.switching,error:context.error})}</output><DocumentActions disabled={!draft.ready} document={{title:String(draft.data.name),sections:[]}}/></>;}
+        return <><output id="state">{JSON.stringify({id,account:context.account,ready:draft.ready,status:draft.status,data:draft.data,switching:context.switching,error:context.error})}</output><DraftRecovery draft={draft}/><DocumentActions disabled={!draft.ready} document={{title:String(draft.data.name),sections:[]}}/></>;}
       createRoot(document.getElementById('root')).render(<WorkspaceProvider><Probe/></WorkspaceProvider>);
     `,
     },
@@ -126,13 +128,20 @@ test('record navigation never exposes the old document or accepts its late save 
   await page.evaluate(() => {
     const { fixture } = window;
     const store = fixture.context.store;
-    const save = store.saveDraft.bind(store);
-    const read = store.getDraft.bind(store);
-    store.saveDraft = (...args) =>
-      new Promise((resolve) => {
-        fixture.releaseSave = () => resolve(save(...args));
-      });
-    store.getDraft = (...args) =>
+    const encrypt = crypto.subtle.encrypt.bind(crypto.subtle);
+    const read = store.getDraftState.bind(store);
+    crypto.subtle.encrypt = (...args) => {
+      if (new TextDecoder().decode(args[2]).includes('First edited name')) {
+        return new Promise((resolve) => {
+          fixture.releaseSave = () => {
+            crypto.subtle.encrypt = encrypt;
+            resolve(encrypt(...args));
+          };
+        });
+      }
+      return encrypt(...args);
+    };
+    store.getDraftState = (...args) =>
       args[1] === 'second'
         ? new Promise((resolve) => {
             fixture.releaseRead = () => resolve(read(...args));
@@ -141,7 +150,9 @@ test('record navigation never exposes the old document or accepts its late save 
     fixture.update({ name: 'First edited name' });
     fixture.changeId('second');
   });
-  await page.waitForFunction(() => !!window.fixture.releaseRead);
+  await page.waitForFunction(
+    () => !!window.fixture.releaseRead && !!window.fixture.releaseSave,
+  );
   await page.evaluate(() => window.fixture.releaseSave());
   await page.waitForTimeout(50);
   const interim = await page.evaluate(() => ({
@@ -246,5 +257,191 @@ test('print content is not exported after an account switch starts during its pe
       closed: window.fixture.popupClosed,
     })),
     { writes: [], closed: 1 },
+  );
+});
+
+test('a conflicting editor keeps raw input until explicit reload and can edit the new saved revision', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(async () => {
+    const other = await window.fixture.openOther();
+    await other.saveDraft(
+      'leads',
+      'first',
+      { name: 'Other editor saved', privateField: 'first' },
+      null,
+    );
+    await other.close();
+    window.fixture.update({
+      name: 'My unsaved raw input',
+      amount: '0.',
+      quantity: '-',
+    });
+  });
+  await page.waitForFunction(
+    () =>
+      window.fixture.draft.status === 'error' && window.fixture.draft.conflict,
+  );
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Retry saving my input' })
+      .isDisabled(),
+    true,
+  );
+  assert.equal(
+    await page.evaluate(() => window.fixture.draft.data.name),
+    'My unsaved raw input',
+  );
+  assert.equal(
+    await page.evaluate(async () => {
+      try {
+        await window.fixture.context.store.flush();
+        return false;
+      } catch {
+        return true;
+      }
+    }),
+    true,
+  );
+  await page
+    .getByRole('button', {
+      name: 'Discard my unsaved edits and reload saved draft',
+    })
+    .click();
+  await page.waitForFunction(() => window.fixture.draft.status === 'saved');
+  assert.equal(
+    await page.evaluate(() => window.fixture.draft.data.name),
+    'Other editor saved',
+  );
+  await page.evaluate(() =>
+    window.fixture.update({ amount: '.', quantity: '-' }),
+  );
+  await page.waitForFunction(() => window.fixture.draft.status === 'saved');
+  const draft = await page.evaluate(async () => {
+    await window.fixture.context.store.flush();
+    return window.fixture.context.store.getDraft('leads', 'first');
+  });
+  assert.equal(draft.revision, 2);
+  assert.equal(draft.data.amount, '.');
+  assert.equal(draft.data.quantity, '-');
+});
+
+test('failed raw input survives leaving and reopening the same form within its scope', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(() => {
+    const original = IDBObjectStore.prototype.put;
+    window.fixture.restorePut = () => {
+      IDBObjectStore.prototype.put = original;
+    };
+    IDBObjectStore.prototype.put = function (value, key) {
+      const request = original.call(this, value, key);
+      if (this.name === 'rows' && value.kind === 'draft')
+        queueMicrotask(() => {
+          try {
+            this.transaction.abort();
+          } catch {}
+        });
+      return request;
+    };
+    window.fixture.update({
+      name: 'Recover after route change',
+      amount: '-',
+      quantity: '',
+    });
+  });
+  await page.waitForFunction(() => window.fixture.draft.status === 'error');
+  await page.evaluate(() => window.fixture.changeId('second'));
+  await page.waitForFunction(
+    () =>
+      window.fixture.draft.ready &&
+      window.fixture.draft.data.privateField === 'second',
+  );
+  await page.evaluate(() => window.fixture.changeId('first'));
+  await page.waitForFunction(
+    () => window.fixture.draft.ready && window.fixture.draft.status === 'error',
+  );
+  assert.deepEqual(await page.evaluate(() => window.fixture.draft.data), {
+    name: 'Recover after route change',
+    privateField: 'first',
+    amount: '-',
+    quantity: '',
+  });
+  await page.evaluate(() => window.fixture.restorePut());
+  await page.getByRole('button', { name: 'Retry saving my input' }).click();
+  await page.waitForFunction(() => window.fixture.draft.status === 'saved');
+  const stored = await page.evaluate(() =>
+    window.fixture.context.store.getDraft('leads', 'first'),
+  );
+  assert.equal(stored.revision, 1);
+  assert.equal(stored.data.name, 'Recover after route change');
+});
+
+test('reload cancelled by a failed account switch leaves the raw input editable for recovery', async (t) => {
+  const page = await fixture(t);
+  await page.evaluate(async () => {
+    const other = await window.fixture.openOther();
+    await other.saveDraft(
+      'leads',
+      'first',
+      { name: 'Newer saved draft', privateField: 'first' },
+      null,
+    );
+    await other.close();
+    window.fixture.update({ name: 'My conflicting input', amount: '-' });
+  });
+  await page.waitForFunction(() => window.fixture.draft.conflict);
+  await page.evaluate(() => {
+    const store = window.fixture.context.store;
+    const read = store.getDraftState.bind(store);
+    const flush = store.flush.bind(store);
+    store.getDraftState = (...args) =>
+      new Promise((resolve) => {
+        window.fixture.releaseReload = () => {
+          store.getDraftState = read;
+          resolve(read(...args));
+        };
+      });
+    store.flush = () =>
+      new Promise((resolve, reject) => {
+        window.fixture.releaseSwitch = () => {
+          store.flush = flush;
+          flush().then(resolve, reject);
+        };
+      });
+    window.fixture.reloading = window.fixture.draft.reloadSaved();
+  });
+  await page.waitForFunction(() => !!window.fixture.releaseReload);
+  await page.evaluate(() => {
+    window.fixture.switchingResult = window.fixture.context
+      .switchAccount()
+      .catch(() => undefined);
+  });
+  await page.waitForFunction(
+    () => !!window.fixture.releaseSwitch && window.fixture.context.switching,
+  );
+  await page.evaluate(async () => {
+    window.fixture.releaseReload();
+    await window.fixture.reloading;
+  });
+  await page.evaluate(async () => {
+    window.fixture.releaseSwitch();
+    await window.fixture.switchingResult;
+  });
+  await page.waitForFunction(
+    () => window.fixture.draft.ready && window.fixture.draft.status === 'error',
+  );
+  assert.equal(await page.evaluate(() => window.fixture.context.account), 0);
+  assert.equal(
+    await page.evaluate(() => window.fixture.draft.data.name),
+    'My conflicting input',
+  );
+  await page
+    .getByRole('button', {
+      name: 'Discard my unsaved edits and reload saved draft',
+    })
+    .click();
+  await page.waitForFunction(() => window.fixture.draft.status === 'saved');
+  assert.equal(
+    await page.evaluate(() => window.fixture.draft.data.name),
+    'Newer saved draft',
   );
 });

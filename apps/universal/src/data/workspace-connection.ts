@@ -25,12 +25,21 @@ export function createSerializedWorkspaceDriver(
       enqueue(() => connection.get<T>(sql, ...params)),
     all: <T>(sql: string, ...params: (string | number | null)[]) =>
       enqueue(() => connection.all<T>(sql, ...params)),
-    transaction: <T>(work: (transaction: WorkspaceSqlExecutor) => Promise<T>) =>
+    transaction: <T>(
+      work: (transaction: WorkspaceSqlExecutor) => Promise<T>,
+      guard?: () => void,
+    ) =>
       enqueue(async () => {
+        guard?.();
         await connection.exec('BEGIN IMMEDIATE');
         try {
+          guard?.();
           // The callback receives only the raw connection. Re-enqueueing here would deadlock.
           const result = await work(connection);
+          guard?.();
+          // COMMIT dispatch is the linearization boundary. Retirement observed above
+          // rolls back; JS cannot cancel a COMMIT already dispatched to the native DB.
+          // Scope guards still hide late results, and revocation owns cache erasure.
           await connection.exec('COMMIT');
           return result;
         } catch (error) {

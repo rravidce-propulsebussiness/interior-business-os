@@ -1,12 +1,8 @@
 import type { TenantAccessContext } from '@business-os/core';
 import type { AuthConfiguration } from './config';
 import { AuthClientError } from './errors';
-import type {
-  SessionEpoch} from './session-epoch';
-import {
-  validIdentity,
-  type SessionScope,
-} from './session-epoch';
+import type { SessionEpoch } from './session-epoch';
+import { validIdentity, type SessionScope } from './session-epoch';
 
 export const directoryEntities = [
   'leads',

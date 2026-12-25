@@ -1,3 +1,4 @@
+import { DraftRecovery } from '../../../ui/DraftRecovery';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Text } from 'react-native';
 import { useDraft } from '../../../data/use-draft';
@@ -25,7 +26,8 @@ export default function RecordEditor() {
       field.children ? [] : field.type === 'boolean' ? false : '',
     ]),
   );
-  const { data, update, ready, status } = useDraft(moduleId, id, defaults);
+  const draft = useDraft(moduleId, id, defaults);
+  const { data, update, ready, status } = draft;
   return (
     <Screen
       title={definition?.title ?? 'Record'}
@@ -55,6 +57,7 @@ export default function RecordEditor() {
               ? 'Save failed · keep this screen open'
               : 'Saved locally · not submitted'}
       </Badge>
+      <DraftRecovery draft={draft} />
       {ready && (
         <Card>
           {definition?.fields.length ? (

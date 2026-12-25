@@ -27,12 +27,9 @@ export interface SyncPolicy {
 }
 
 export type WorkerResult =
-  | 'idle'
-  | 'busy'
-  | 'blocked'
-  | 'confirmed'
-  | 'retry-scheduled'
-  | 'unknown';
+  'idle' | 'busy' | 'blocked' | 'confirmed' | 'retry-scheduled' | 'unknown';
+
+class SyncBlockedError extends Error {}
 
 // One worker per authenticated storage owner. SQLite compare-and-swap is
 // still authoritative across workers. Transport receipt verification and
@@ -43,75 +40,113 @@ export function createSyncWorker(
   policy: SyncPolicy,
 ) {
   let busy = false;
-  function available(): boolean {
-    return policy.active() && policy.enabled() && policy.online();
+  function active(): boolean {
+    return policy.active() && store.isActive();
   }
-  async function exclusive(run: () => Promise<WorkerResult>): Promise<WorkerResult> {
+  function requireActive(): void {
+    if (!active())
+      throw new SyncBlockedError('Synchronization scope is retired');
+  }
+  function available(): boolean {
+    return active() && policy.enabled() && policy.online();
+  }
+  async function exclusive(
+    run: () => Promise<WorkerResult>,
+  ): Promise<WorkerResult> {
     if (busy) return 'busy';
     busy = true;
     try {
       return await run();
+    } catch (error) {
+      // Transaction guards reject before commit; retirement never turns a
+      // partially completed local transition into a confirmation or a retry.
+      if (error instanceof SyncBlockedError || !active()) return 'blocked';
+      throw error;
     } finally {
       busy = false;
     }
   }
   async function hold(entry: Entry): Promise<WorkerResult> {
-    if (!policy.active()) return 'blocked';
+    if (!active()) return 'blocked';
     const latest = await store.get(entry.id);
-    if (!policy.active()) return 'blocked';
+    if (!active()) return 'blocked';
     if (latest?.state === 'confirmed') return 'confirmed';
     if (latest?.state === 'sending' && latest.attempts === entry.attempts) {
-      await store.hold(entry.id, entry.attempts);
+      await store.hold(entry.id, entry.attempts, requireActive);
     }
     return 'unknown';
   }
   return {
-    drainOne: () => exclusive(async () => {
-      if (!available()) return 'blocked';
-      const queued = await store.next(policy.now());
-      if (!available()) return 'blocked';
-      if (!queued) return 'idle';
-      if (!policy.maySend(queued)) return 'blocked';
-      const entry = await store.claim(queued.id, policy.now());
-      // Recheck authority and connectivity after the asynchronous claim.
-      // If lost, leave a conservative hold, never a guessed success.
-      if (!available() || !policy.maySend(entry)) return hold(entry);
-      let outcome: DeliveryOutcome;
-      try {
-        outcome = await transport.send(entry);
-      } catch {
+    drainOne: () =>
+      exclusive(async () => {
+        if (!available()) return 'blocked';
+        const queued = await store.next(policy.now());
+        if (!available()) return 'blocked';
+        if (!queued) return 'idle';
+        if (!policy.maySend(queued)) return 'blocked';
+        const entry = await store.claim(queued.id, policy.now(), () => {
+          if (!available() || !policy.maySend(queued))
+            throw new SyncBlockedError('Command dispatch is unavailable');
+        });
+        // Recheck authority and connectivity after the asynchronous claim.
+        // If lost, leave a conservative hold, never a guessed success.
+        if (!available() || !policy.maySend(entry)) return hold(entry);
+        let outcome: DeliveryOutcome;
+        try {
+          outcome = await transport.send(entry);
+        } catch {
+          return hold(entry);
+        }
+        // The same guard runs inside the durable transition and before COMMIT.
+        if (!active()) return 'blocked';
+        if (
+          outcome.kind === 'confirmed' &&
+          sameOriginal(entry, outcome.receipt) &&
+          outcome.receipt.receipt.length
+        ) {
+          await store.confirm(outcome.receipt, requireActive);
+          return 'confirmed';
+        }
+        if (outcome.kind === 'proven-uncommitted') {
+          await store.retryProvenUncommitted(
+            entry.id,
+            entry.attempts,
+            policy.now(),
+            requireActive,
+          );
+          return 'retry-scheduled';
+        }
         return hold(entry);
-      }
-      // Never write a late response into a retired account's store.
-      if (!policy.active()) return 'blocked';
-      if (outcome.kind === 'confirmed' && sameOriginal(entry, outcome.receipt) && outcome.receipt.receipt.length) {
-        await store.confirm(outcome.receipt);
-        return 'confirmed';
-      }
-      if (outcome.kind === 'proven-uncommitted') {
-        await store.retryProvenUncommitted(entry.id, entry.attempts, policy.now());
-        return 'retry-scheduled';
-      }
-      return hold(entry);
-    }),
+      }),
     // Receipt recovery is read-only on the server. Missing/invalid receipts
     // remain unresolved, including after a process interruption.
-    recover: (id: string) => exclusive(async () => {
-      if (!available()) return 'blocked';
-      const entry = await store.get(id);
-      if (!available()) return 'blocked';
-      if (!entry || !['sending', 'unknown'].includes(entry.state)) return 'idle';
-      if (!policy.mayReadReceipt(entry)) return 'blocked';
-      let receipt: ExactReceipt | null;
-      try {
-        receipt = await transport.lookup(entry);
-      } catch {
-        return 'unknown';
-      }
-      if (!policy.active() || !policy.mayReadReceipt(entry)) return 'blocked';
-      if (!receipt || !sameOriginal(entry, receipt) || !receipt.receipt.length) return 'unknown';
-      await store.confirm(receipt);
-      return 'confirmed';
-    }),
+    recover: (id: string) =>
+      exclusive(async () => {
+        if (!available()) return 'blocked';
+        const entry = await store.get(id);
+        if (!available()) return 'blocked';
+        if (!entry || !['sending', 'unknown'].includes(entry.state))
+          return 'idle';
+        if (!policy.mayReadReceipt(entry)) return 'blocked';
+        let receipt: ExactReceipt | null;
+        try {
+          receipt = await transport.lookup(entry);
+        } catch {
+          return active() ? 'unknown' : 'blocked';
+        }
+        if (!active() || !policy.mayReadReceipt(entry)) return 'blocked';
+        if (
+          !receipt ||
+          !sameOriginal(entry, receipt) ||
+          !receipt.receipt.length
+        )
+          return 'unknown';
+        await store.confirm(receipt, () => {
+          requireActive();
+          if (!policy.mayReadReceipt(entry))
+            throw new SyncBlockedError('Receipt read authority is unavailable');
+        });
+        return 'confirmed';
+      }),
   };
 }

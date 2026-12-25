@@ -20,10 +20,12 @@ before(async () => {
         key,
         lists: [],
         navigation: deferred(),
-        list(module) { const pending = deferred(); this.lists.push({module,...pending});return pending.promise; },
+        list(module,options) { const pending = deferred(); this.lists.push({module,options,...pending});return pending.promise; },
         async listDrafts() { return []; },
         getDraft() { return this.navigation.promise; },
+        getDraftState() { return this.navigation.promise.then(draft=>({draft,revision:draft?.revision??null})); },
         async saveDraft(module,id,data) { fixture.writes.push({owner:key,module,id,data}); },
+        createDraftEditor(module,id) { return {save:data=>this.saveDraft(module,id,data),async discard(){},close(){}}; },
         async flush() {},
       }]));
       fixture.currentStore = fixture.stores.A;
@@ -50,9 +52,9 @@ before(async () => {
     '../data/WorkspaceProvider': `
       import React,{createContext,useContext,useState} from 'react';import {flushSync} from 'react-dom';import {fixture} from 'test-runtime';
       const Context=createContext(null);const isCurrentScope=store=>fixture.currentStore===store;
-      export function FixtureWorkspace({children}) { const [store,setStore]=useState(fixture.stores.A);
+      export function FixtureWorkspace({children}) { const [store,setStore]=useState(fixture.stores.A);const [error,setError]=useState(null);fixture.setError=setError;
         fixture.setStore=key=>flushSync(()=>{fixture.currentStore=fixture.stores[key];setStore(fixture.stores[key]);});
-        return React.createElement(Context.Provider,{value:{store,account:store.key==='A'?0:1,generation:0,online:true,error:null,isCurrentScope}},children);
+        return React.createElement(Context.Provider,{value:{store,account:store.key==='A'?0:1,generation:0,online:true,error,isCurrentScope}},children);
       }
       export const useWorkspace=()=>useContext(Context);
     `,
@@ -356,6 +358,70 @@ test('dashboard counts and reference choices disappear in the first replacement-
   );
 });
 
+test('reference choices use bounded local pages and discard results from an older search', async (t) => {
+  const page = await openFixture(t, 'directory');
+  await page.waitForFunction(() => window.fixture.stores.A.lists.length === 4);
+  await page.evaluate(() => {
+    for (const call of window.fixture.stores.A.lists)
+      call.resolve(
+        Array.from({ length: 26 }, (_, index) => ({
+          id: String(index),
+          data: { name: 'Project ' + index },
+        })),
+      );
+  });
+  await page.getByRole('button', { name: 'Project 24', exact: true }).waitFor();
+  assert.equal(
+    await page.getByRole('button', { name: 'Project 25', exact: true }).count(),
+    0,
+  );
+  await page.getByRole('button', { name: 'Next project choices' }).click();
+  await page.waitForFunction(() => window.fixture.stores.A.lists.length === 5);
+  assert.deepEqual(
+    await page.evaluate(() => window.fixture.stores.A.lists[4].options),
+    { search: '', offset: 25, limit: 26 },
+  );
+  await page
+    .getByRole('textbox', { name: 'Search project records' })
+    .fill('Needle');
+  await page.waitForFunction(() => window.fixture.stores.A.lists.length === 6);
+  assert.deepEqual(
+    await page.evaluate(() => window.fixture.stores.A.lists[5].options),
+    { search: 'Needle', offset: 0, limit: 26 },
+  );
+  await page.evaluate(() => {
+    window.fixture.stores.A.lists[5].resolve([
+      { id: 'match', data: { name: 'Needle project' } },
+    ]);
+    window.fixture.stores.A.lists[4].resolve([
+      { id: 'stale', data: { name: 'Older page result' } },
+    ]);
+  });
+  await page
+    .getByRole('button', { name: 'Needle project', exact: true })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Older page result', exact: true })
+      .count(),
+    0,
+  );
+  await page.evaluate(() => window.fixture.setStore('B'));
+  await page.waitForFunction(() => window.fixture.stores.B.lists.length === 4);
+  assert.equal(
+    await page
+      .getByRole('textbox', { name: 'Search project records' })
+      .inputValue(),
+    '',
+  );
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Needle project', exact: true })
+      .count(),
+    0,
+  );
+});
+
 test('an update waiting for local writes cannot reload after the workspace changes', async (t) => {
   const page = await openFixture(t, 'update');
   await page.evaluate(() => window.fixture.updates.check());
@@ -375,4 +441,18 @@ test('an update waiting for local writes cannot reload after the workspace chang
   });
   assert.equal(await page.evaluate(() => window.fixture.reloads), 0);
   assert.equal(await page.locator('#status').textContent(), 'B:unconfigured');
+});
+
+test('workspace error banner leaves the business form mounted for recovery', async (t) => {
+  const page = await openFixture(t, 'navigation');
+  await page.evaluate(() =>
+    window.fixture.setError('Some changes could not be saved.'),
+  );
+  await page
+    .getByText('Some changes could not be saved.', { exact: true })
+    .waitFor();
+  assert.equal(
+    await page.getByText('Business screen', { exact: true }).isVisible(),
+    true,
+  );
 });

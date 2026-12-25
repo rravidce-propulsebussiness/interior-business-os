@@ -36,7 +36,7 @@ const worker = `/* Generated from the exact Expo export. Only application-shell 
 const CACHE = 'business-os-v3-shell-${version}';
 const ASSETS = ${JSON.stringify(urls)};
 const STATIC = new Set(ASSETS);
-const workspacePath = (path) => /^\\/(?:$|modules(?:\\/|$)|operations(?:\\/|$)|quotations$|boq$|rcc$|cutlist$|settings$|login$|documents$)/.test(path);
+const workspacePath = (path) => /^\\/(?:$|modules(?:\\/|$)|operations(?:\\/|$)|quotations$|boq$|rcc$|cutlist$|manufacturing$|settings$|login$|documents$)/.test(path);
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)));
 });
