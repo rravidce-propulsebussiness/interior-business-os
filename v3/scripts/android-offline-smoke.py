@@ -25,7 +25,9 @@ PUBLIC_DEVICE_PROPERTIES = (
     'ro.product.cpu.abi', 'ro.product.model', 'ro.product.manufacturer',
 )
 COMMAND_OUTPUT_LIMIT = 4096
-MAX_NETWORK_OBSERVATIONS = 16
+# 8 original observations, 8 calculator reconnect observations, up to 3
+# encryption observations and one failure observation; retain a fixed bound.
+MAX_NETWORK_OBSERVATIONS = 24
 NETWORK_SETTLE_TIMEOUT = 30
 NETWORK_PHASES = frozenset({'before-offline', 'after-offline', 'before-online', 'after-online', 'failure'})
 LAUNCHER_COMPONENTS = (PACKAGE + '/.MainActivity', PACKAGE + '/' + PACKAGE + '.MainActivity')
@@ -504,13 +506,9 @@ def verify_boq(device, create):
     device.scroll_to('Local draft', down=False)
 
 
-def verify_connection_parity(device):
-    # Start from a recovered lead form while disconnected. Do not relaunch,
-    # recreate the form or simulate a successful backend synchronization.
-    device.route('/modules/leads', 'Leads')
-    device.tap('Open ' + DRAFT, DRAFT)
-    device.wait(DRAFT, editable=True)
-    device.wait('Saved locally · not submitted')
+def verify_connection_presentation(device, subject, assert_ready):
+    """Compare a ready, mounted screen without navigation or regeneration."""
+    assert_ready()
     before = visible_presentation(device.xml())
     process = device.adb('shell', 'pidof', PACKAGE).strip()
     if not process:
@@ -521,13 +519,30 @@ def verify_connection_parity(device):
         else:
             device.offline()
             device.wait('Offline · saved on device', 'Offline')
-        device.wait(DRAFT, editable=True)
-        device.wait('Saved locally · not submitted')
+        assert_ready()
         if device.adb('shell', 'pidof', PACKAGE).strip() != process:
             raise RuntimeError('Connection change restarted the preview process')
-        after = visible_presentation(device.xml())
-        if after != before:
-            raise RuntimeError('Connection change altered the native lead presentation')
+        if visible_presentation(device.xml()) != before:
+            raise RuntimeError('Connection change altered the native ' + subject + ' presentation')
+
+
+def verify_connection_parity(device):
+    device.route('/modules/leads', 'Leads')
+    device.tap('Open ' + DRAFT, DRAFT)
+
+    def assert_ready():
+        device.wait(DRAFT, editable=True)
+        device.wait('Saved locally · not submitted')
+
+    verify_connection_presentation(device, 'lead', assert_ready)
+
+
+def verify_calculator_connection_parity(device, path, title, saved_marker, result_marker):
+    # Only recovered, persisted results qualify. Never regenerate them.
+    device.route(path, title)
+    device.wait(saved_marker)
+    device.scroll_to(result_marker)
+    verify_connection_presentation(device, title, lambda: device.wait(result_marker))
 
 
 def run(directory, source, output, context=None):
@@ -568,6 +583,12 @@ def run(directory, source, output, context=None):
     verify_quotation(device, create=False)
     verify_boq(device, create=False)
     verify_connection_parity(device)
+    verify_calculator_connection_parity(
+        device, '/quotations', 'Prepare quotation', 'Draft saved on this device', QUOTE_TOTAL,
+    )
+    verify_calculator_connection_parity(
+        device, '/boq', 'Construction BOQ', 'Local draft', BOQ_FLOORS,
+    )
     encryption_acceptance.run_acceptance(device, source, digest, output, runtime)
     output.mkdir(parents=True, exist_ok=True)
     (output / 'offline-smoke.json').write_text(json.dumps({
@@ -578,6 +599,8 @@ def run(directory, source, output, context=None):
         'boqCalculatedOffline': True, 'boqRecoveredOffline': True,
         'connectionTransitionPresentationMatched': True,
         'connectionTransitionSameProcess': True,
+        'quotationConnectionPresentationMatched': True,
+        'boqConnectionPresentationMatched': True,
         'defaultNetworkAbsenceVerified': True,
         'nativeEncryptionFunctionalChecksPassed': True,
         'syntheticDataOnly': True, 'physicalDeviceVerified': False,

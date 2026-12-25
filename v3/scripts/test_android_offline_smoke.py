@@ -212,6 +212,43 @@ class Guards(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'restarted'):
             smoke.verify_connection_parity(device)
 
+    def test_calculator_reconnect_never_recreates_or_navigates_during_transitions(self):
+        for path, title, saved, result in (
+            ('/quotations', 'Prepare quotation', 'Draft saved on this device', smoke.QUOTE_TOTAL),
+            ('/boq', 'Construction BOQ', 'Local draft', smoke.BOQ_FLOORS),
+        ):
+            with self.subTest(path=path):
+                device = Mock()
+                device.xml.return_value = (
+                    f'<hierarchy><node package="{smoke.PACKAGE}" resource-id="workspace-connectivity"/>'
+                    f'<node package="{smoke.PACKAGE}" text="Saved calculation"/></hierarchy>'
+                )
+                device.adb.side_effect = ['123', '123', '123']
+                smoke.verify_calculator_connection_parity(device, path, title, saved, result)
+                device.route.assert_called_once_with(path, title)
+                device.scroll_to.assert_called_once_with(result)
+                device.online.assert_called_once()
+                device.offline.assert_called_once()
+                device.scroll_tap.assert_not_called()
+                device.tap.assert_not_called()
+                device.launch.assert_not_called()
+                self.assertEqual(sum(call.args == (result,) for call in device.wait.call_args_list), 3)
+
+    def test_calculator_reconnect_rejects_changed_presentation(self):
+        device = Mock()
+        def xml(value):
+            return (f'<hierarchy><node package="{smoke.PACKAGE}" resource-id="workspace-connectivity"/>'
+                    f'<node package="{smoke.PACKAGE}" text="{value}"/></hierarchy>')
+        device.xml.side_effect = [xml('Original calculation'), xml('Changed calculation')]
+        device.adb.side_effect = ['123', '123']
+        with self.assertRaisesRegex(RuntimeError, 'altered the native Prepare quotation presentation'):
+            smoke.verify_calculator_connection_parity(
+                device, '/quotations', 'Prepare quotation', 'Draft saved on this device', smoke.QUOTE_TOTAL,
+            )
+        device.route.assert_called_once()
+        device.scroll_tap.assert_not_called()
+        device.offline.assert_not_called()
+
     def test_adb_failure_never_exports_private_or_unapproved_command_output(self):
         emulator = object.__new__(smoke.Emulator)
         emulator.serial = 'emulator-5554'

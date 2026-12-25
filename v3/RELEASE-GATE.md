@@ -126,6 +126,22 @@ passed locally before integration; CI reruns the guards. Failed emulator
 runs preserve failure diagnostics, never a successful acceptance record. Actual Android emulator evidence, all-module offline parity,
 physical-device behavior and live synchronization remain required.
 
+### Verified native runtime checkpoints
+
+- [Run 51799421476](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51799421476)
+  at `734a007a2c294e782766c677dbe388075794348c`: all five universal
+  validation jobs passed, including Android and iOS compilation, browser
+  tests and offline emulator acceptance.
+- [Run 51802335939](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51802335939)
+  at `c2cc7d323916a61927066d103c6b3e7f00a4fa02`: Android compilation,
+  browser, data and offline emulator jobs passed, including the new actual
+  default-network absence gate. Its iOS job was cancelled, not passed.
+
+These are exact-commit checkpoints for the synthetic preview, not evidence
+of physical-device, live synchronization or production release acceptance.
+The later encryption acceptance and new calculator reconnect checks require
+their own successful integrated run.
+
 ## Connection-state UI parity
 
 The shared frame reserves a fixed-width Online/Offline indicator instead of
@@ -143,7 +159,9 @@ catalogs, RCC, cutlist, manufacturing settings, documents and settings.
 A separate authorized lead editor test verifies the same input elements and
 submit action remain mounted. The native emulator gate also toggles actual
 connectivity on a recovered synthetic lead draft, comparing the app-owned
-accessibility hierarchy and process identity without relaunching. These are
+accessibility hierarchy and process identity without relaunching. The
+extended native test also compares recovered quotation and BOQ results
+across reconnect without navigating, regenerating or restarting. These are
 required regressions, not evidence of complete production parity until CI
 passes. Empty fixture registers do not establish functional transaction or
 messaging parity.
