@@ -1,0 +1,288 @@
+import { useMemo } from 'react';
+import { Text, View } from 'react-native';
+import { useDraft } from '../data/use-draft';
+import type { WorkspaceData } from '../data/workspace-types';
+import { DocumentActions } from '../ui/DocumentActions';
+import {
+  calculationError,
+  constructionQuote,
+  interiorQuote,
+  inr,
+} from '../domain/calculators';
+import {
+  Badge,
+  Button,
+  Card,
+  Field,
+  Notice,
+  Screen,
+  ui,
+} from '../ui/components';
+
+const template: WorkspaceData = {
+  title: 'Local quotation',
+  customer: '',
+  mode: 'construction',
+  discount: '0',
+  rows: [
+    {
+      name: 'Ground floor',
+      lengthFeet: '40',
+      widthFeet: '30',
+      heightFeet: '10',
+      ratePerSqft: '1800',
+    },
+  ],
+  lines: [
+    { name: 'Interior work', quantity: '10', unit: 'sqft', rate: '1250' },
+  ],
+  notes: '',
+};
+export default function Quotations() {
+  const { data, update, ready, status } = useDraft(
+    'quotations',
+    'working-quotation',
+    template,
+  );
+  const construction = data.mode !== 'interior';
+  const key = construction ? 'rows' : 'lines';
+  const rows = (Array.isArray(data[key]) ? data[key] : []) as WorkspaceData[];
+  const result = useMemo(() => {
+    try {
+      return {
+        value: construction
+          ? constructionQuote(data).total
+          : interiorQuote(data).totals.final_amount,
+        error: '',
+      };
+    } catch (error) {
+      return { value: '', error: calculationError(error) };
+    }
+  }, [data, construction]);
+  const editRow = (index: number, patch: WorkspaceData) =>
+    update({
+      [key]: rows.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+    });
+  return (
+    <Screen
+      title="Prepare quotation"
+      subtitle="Use the existing quotation engine locally. Your draft is saved as you work."
+    >
+      <View style={ui.row}>
+        <Button
+          title="Construction"
+          secondary={!construction}
+          onPress={() => update({ mode: 'construction' })}
+          disabled={!ready}
+        />
+        <Button
+          title="Interior"
+          secondary={construction}
+          onPress={() => update({ mode: 'interior' })}
+          disabled={!ready}
+        />
+        <Badge tone={status === 'error' ? 'danger' : 'warning'}>
+          {status === 'saved' ? 'Draft saved on this device' : status}
+        </Badge>
+      </View>
+      {ready && (
+        <>
+          <Card title="Quotation details">
+            <View style={ui.row}>
+              <Field
+                label="Quotation title"
+                value={String(data.title)}
+                onChange={(title) => update({ title })}
+              />
+              <Field
+                label="Customer / prospect"
+                value={String(data.customer)}
+                onChange={(customer) => update({ customer })}
+              />
+            </View>
+          </Card>
+          <Card
+            title={
+              construction ? 'Floors and dimensions' : 'Interior work items'
+            }
+          >
+            {rows.map((row, index) => (
+              <View key={index} style={{ gap: 12 }}>
+                <View style={ui.row}>
+                  <Field
+                    label={`${construction ? 'Floor' : 'Item'} ${index + 1} name`}
+                    value={String(row.name)}
+                    onChange={(name) => editRow(index, { name })}
+                  />
+                  {construction ? (
+                    <>
+                      <Field
+                        label={`Floor ${index + 1} length (ft)`}
+                        numeric
+                        value={String(row.lengthFeet)}
+                        onChange={(lengthFeet) =>
+                          editRow(index, { lengthFeet })
+                        }
+                      />
+                      <Field
+                        label={`Floor ${index + 1} width (ft)`}
+                        numeric
+                        value={String(row.widthFeet)}
+                        onChange={(widthFeet) => editRow(index, { widthFeet })}
+                      />
+                      <Field
+                        label={`Floor ${index + 1} height (ft)`}
+                        numeric
+                        value={String(row.heightFeet ?? '10')}
+                        onChange={(heightFeet) =>
+                          editRow(index, { heightFeet })
+                        }
+                      />
+                      <Field
+                        label={`Floor ${index + 1} rate / sqft`}
+                        numeric
+                        value={String(row.ratePerSqft)}
+                        onChange={(ratePerSqft) =>
+                          editRow(index, { ratePerSqft })
+                        }
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <Field
+                        label={`Item ${index + 1} quantity`}
+                        numeric
+                        value={String(row.quantity)}
+                        onChange={(quantity) => editRow(index, { quantity })}
+                      />
+                      <Field
+                        label={`Item ${index + 1} unit`}
+                        value={String(row.unit)}
+                        onChange={(unit) => editRow(index, { unit })}
+                      />
+                      <Field
+                        label={`Item ${index + 1} rate`}
+                        numeric
+                        value={String(row.rate)}
+                        onChange={(rate) => editRow(index, { rate })}
+                      />
+                    </>
+                  )}
+                </View>
+                {rows.length > 1 && (
+                  <Button
+                    title={`Remove ${construction ? 'floor' : 'item'} ${index + 1}`}
+                    secondary
+                    onPress={() =>
+                      update({ [key]: rows.filter((_, i) => i !== index) })
+                    }
+                  />
+                )}
+                <View style={ui.divider} />
+              </View>
+            ))}
+            <Button
+              title={construction ? 'Add floor' : 'Add item'}
+              secondary
+              disabled={rows.length >= (construction ? 18 : 200)}
+              onPress={() =>
+                update({
+                  [key]: [
+                    ...rows,
+                    construction
+                      ? {
+                          name: `Floor ${rows.length + 1}`,
+                          lengthFeet: '40',
+                          widthFeet: '30',
+                          heightFeet: '10',
+                          ratePerSqft: '1800',
+                        }
+                      : {
+                          name: 'New work item',
+                          quantity: '1',
+                          unit: 'sqft',
+                          rate: '0',
+                        },
+                  ],
+                })
+              }
+            />
+          </Card>
+          {!construction && (
+            <Card>
+              <Field
+                label="Quotation discount (%)"
+                numeric
+                value={String(data.discount)}
+                onChange={(discount) => update({ discount })}
+              />
+            </Card>
+          )}
+          <Card title="Calculated estimate">
+            <Text
+              testID="quotation-total"
+              style={{ ...ui.section, fontSize: 30 }}
+            >
+              {result.value ? inr(result.value) : 'Check your inputs'}
+            </Text>
+            <Text style={ui.muted}>
+              Before applicable tax and contractual adjustments. This is a local
+              estimate; no quotation has been issued.
+            </Text>
+            {result.error && <Notice error>{result.error}</Notice>}
+            <DocumentActions
+              disabled={!!result.error || !ready}
+              document={{
+                title: String(data.title || 'Quotation draft'),
+                subtitle: `DRAFT · ${String(data.customer || 'Customer not selected')} · ${construction ? 'Construction' : 'Interior'}`,
+                sections: [
+                  {
+                    heading: 'Estimate inputs',
+                    columns: construction
+                      ? ['Floor', 'Length (ft)', 'Width (ft)', 'Rate / sqft']
+                      : ['Item', 'Quantity', 'Unit', 'Rate'],
+                    rows: rows.map((row) =>
+                      construction
+                        ? [
+                            String(row.name),
+                            String(row.lengthFeet),
+                            String(row.widthFeet),
+                            String(row.ratePerSqft),
+                          ]
+                        : [
+                            String(row.name),
+                            String(row.quantity),
+                            String(row.unit),
+                            String(row.rate),
+                          ],
+                    ),
+                  },
+                  {
+                    heading: 'Estimate',
+                    columns: ['Description', 'Amount'],
+                    rows: [
+                      ['Total before tax', inr(result.value || 0)],
+                      [
+                        'Discount (%)',
+                        construction ? 'Not applied' : String(data.discount),
+                      ],
+                    ],
+                  },
+                ],
+                footer: `Local draft — not an issued quotation. ${String(data.notes || '')}`,
+              }}
+            />
+          </Card>
+          <Card>
+            <Field
+              label="Customer notes"
+              multiline
+              value={String(data.notes)}
+              onChange={(notes) => update({ notes })}
+            />
+          </Card>
+        </>
+      )}
+    </Screen>
+  );
+}

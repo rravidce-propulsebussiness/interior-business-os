@@ -3,117 +3,250 @@ on:
   push:
     branches: [business-os-v3]
     paths:
+      - 'apps/universal/**'
+      - 'apps/business-app/**'
+      - 'packages/**'
       - 'v3/**'
+      - 'docs/v3-*.md'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.node-version'
+      - 'tsconfig*.json'
+      - '.github/workflows/v3-universal.yml'
+  pull_request:
+    paths:
+      - 'apps/universal/**'
+      - 'apps/business-app/**'
+      - 'packages/**'
+      - 'v3/**'
+      - 'docs/v3-*.md'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.node-version'
+      - 'tsconfig*.json'
       - '.github/workflows/v3-universal.yml'
   workflow_dispatch:
 permissions:
   contents: read
+env:
+  CI: 'true'
+  EXPO_NO_TELEMETRY: '1'
+  BUSINESS_OS_SKIP_AUTOBUILD: '1'
 concurrency:
   group: v3-universal-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   data-foundation:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    name: Scoped data, auth and existing business rules
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - run: node --experimental-strip-types --test v3/universal/src/data/*.test.mjs
-      - run: node --test v3/scripts/audit-refs.test.mjs
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify canonical module discovery is current
+        run: node v3/scripts/extract-module-catalog.mjs --check
+      - name: Exercise durable queues, storage and platform policy
+        run: >-
+          node --experimental-strip-types --test
+          apps/universal/src/data/*.test.mjs
+          apps/universal/src/platform/*.test.mjs
+          v3/scripts/*.test.mjs
+      - name: Check universal and shared-engine strict types
+        run: |
+          pnpm --filter @business-os/universal typecheck
+          pnpm --filter @business-os/core typecheck
+          pnpm --filter @business-os/quotation-engine typecheck
+          pnpm --filter @business-os/cutlist-engine typecheck
+          pnpm --filter @business-os/database typecheck
+      - name: Test universal domain and native authentication boundaries
+        run: pnpm exec vitest run --config apps/universal/vitest.config.ts
+      - name: Test canonical calculations and server authorization regressions
+        run: >-
+          pnpm exec vitest run
+          packages/core/src
+          packages/quotation-engine/src
+          packages/auth/src/service.test.ts
+          packages/database/src/bearer-server.test.ts
+          packages/database/src/auth-errors.test.ts
+          apps/business-app/src/app/api/universal
+          apps/business-app/src/app/auth/android/password/route.test.ts
+          apps/business-app/src/app/auth/android/google/route.test.ts
+          apps/business-app/src/app/dashboard/execution/interior-cutlist.test.ts
+          apps/business-app/src/app/dashboard/execution/cutlist-csv.test.ts
+      - name: Check public dependency hardening
+        run: pnpm security:dependency
   universal-bundles:
-    runs-on: ubuntu-latest
+    name: Expo compatibility and three JavaScript exports
+    needs: data-foundation
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: v3/universal
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Preserve exact dependency resolution
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify the committed Expo dependency graph
+        run: pnpm --filter @business-os/universal exec expo install --check
+      - name: Verify development identity and disabled production updates
+        run: |
+          mkdir -p .tools/v3-ci
+          pnpm --filter @business-os/universal exec expo config --type public --json > .tools/v3-ci/expo-public-config.json
+          node v3/scripts/verify-development-config.mjs .tools/v3-ci/expo-public-config.json
+      - run: pnpm --filter @business-os/universal build:web
+      - run: pnpm --filter @business-os/universal build:android-bundle --output-dir dist/android
+      - run: pnpm --filter @business-os/universal build:ios-bundle --output-dir dist/ios
+      - name: Install isolated Chromium acceptance runtime
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Verify real browser storage and universal UI workflows
+        run: |
+          node --experimental-strip-types --test apps/universal/src/platform/*.browser.mjs
+          node node_modules/@playwright/test/cli.js test -c v3/tests/playwright.config.ts
+      - name: Preserve browser acceptance evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: v3-candidate-lockfile
-          path: v3/universal/pnpm-lock.yaml
-          if-no-files-found: error
-      - run: pnpm exec expo install --check
-      - run: pnpm typecheck
-      - run: pnpm build:web --output-dir dist/web
-      - run: pnpm build:android-bundle --output-dir dist/android
-      - run: pnpm build:ios-bundle --output-dir dist/ios
-      - name: Validate development native configuration
-        run: pnpm exec expo prebuild --no-install --clean
-      - name: Preserve synthetic web build
+          name: v3-universal-browser-evidence-${{ github.sha }}
+          path: |
+            playwright-report
+            test-results
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Preserve development JavaScript exports
         uses: actions/upload-artifact@v4
         with:
-          name: v3-synthetic-web
-          path: v3/universal/dist/web
+          name: v3-universal-js-exports-${{ github.sha }}
+          path: apps/universal/dist
           if-no-files-found: error
-  android-preview:
-    needs: [data-foundation, universal-bundles]
-    runs-on: ubuntu-latest
+          retention-days: 7
+  android-development-compile:
+    name: Compile standalone Android development preview
+    needs: universal-bundles
+    runs-on: ubuntu-24.04
     timeout-minutes: 65
-    defaults:
-      run:
-        working-directory: v3/universal
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
+      - name: Resolve SDK requirements from the locked React Native package
+        id: sdk
+        run: node v3/scripts/android-sdk-requirements.mjs
       - uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
-      - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
-      - name: Verify isolated preview configuration
-        run: node --test ../scripts/preview-release-gate.test.mjs
-      - name: Generate native Android project
-        run: pnpm exec expo prebuild --platform android --no-install --clean
-      - name: Build standalone test-signed preview
-        working-directory: v3/universal/android
-        run: ./gradlew --no-daemon :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64
-      - name: Verify package, version, signing and embedded bundle
+          packages: ${{ steps.sdk.outputs.packages }}
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Generate only the isolated Android development project
+        run: |
+          node --test v3/scripts/preview-release-gate.test.mjs
+          mkdir -p .tools/v3-ci
+          pnpm --filter @business-os/universal exec expo config --type public --json > .tools/v3-ci/expo-public-config.json
+          node v3/scripts/verify-development-config.mjs .tools/v3-ci/expo-public-config.json
+          pnpm --filter @business-os/universal exec expo prebuild --platform android --no-install --clean
+      - name: Compile a standalone test-signed preview with its embedded bundle
+        working-directory: apps/universal/android
         run: |
           set -euo pipefail
-          apk=android/app/build/outputs/apk/release/app-release.apk
-          test -f "$apk"
-          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/v3-preview-signer.txt"
-          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/v3-preview-badging.txt"
-          grep -F "package: name='in.sghomes.businessos.v3development'" "$RUNNER_TEMP/v3-preview-badging.txt"
-          if grep -q '^application-debuggable' "$RUNNER_TEMP/v3-preview-badging.txt"; then exit 1; fi
-          if grep -F '9aa8ab6fdc7356423e18dab3e74e5cdef2bb83d9033a18536797810173745f9d' "$RUNNER_TEMP/v3-preview-signer.txt"; then exit 1; fi
-          unzip -Z1 "$apk" > "$RUNNER_TEMP/v3-preview-entries.txt"
-          grep -Fx 'assets/index.android.bundle' "$RUNNER_TEMP/v3-preview-entries.txt"
-          grep -E '^lib/arm64-v8a/.*[.]so$' "$RUNNER_TEMP/v3-preview-entries.txt" >/dev/null
-          grep -E '^lib/x86_64/.*[.]so$' "$RUNNER_TEMP/v3-preview-entries.txt" >/dev/null
-          mkdir -p dist/preview
-          cp "$apk" dist/preview/Business-OS-V3-Synthetic-Preview.apk
-          (cd dist/preview && sha256sum Business-OS-V3-Synthetic-Preview.apk > SHA256SUMS)
-          cp "$RUNNER_TEMP/v3-preview-signer.txt" dist/preview/signer.txt
-          cp "$RUNNER_TEMP/v3-preview-badging.txt" dist/preview/manifest.txt
-          git rev-parse HEAD > dist/preview/source-commit.txt
-      - name: Preserve isolated preview (never publish as production update)
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace -PreactNativeArchitectures=arm64-v8a,x86_64 | tee "$RUNNER_TEMP/v3-android-build.log"
+      - name: Verify test signer, package, architectures and embedded JavaScript
+        run: python3 v3/scripts/verify-android-preview.py
+      - name: Preserve isolated preview and compile evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: v3-synthetic-android-preview
-          path: v3/universal/dist/preview
-          if-no-files-found: error
+          name: v3-android-development-preview-${{ github.sha }}
+          path: |
+            apps/universal/dist/preview
+            ${{ runner.temp }}/v3-android-build.log
+          if-no-files-found: warn
+          retention-days: 7
+  ios-simulator-compile:
+    name: Compile unsigned iOS simulator application
+    needs: universal-bundles
+    # SDK 58 requires Xcode 26.4+. This explicit image provides Xcode 26.6.
+    # Sources: docs.expo.dev/versions/v58.0.0 and actions/runner-images.
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      COCOAPODS_DISABLE_STATS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.5
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Confirm the selected Xcode toolchain
+        run: xcodebuild -version
+      - name: Generate isolated iOS development project and install pods
+        run: |
+          mkdir -p .tools/v3-ci
+          pnpm --filter @business-os/universal exec expo config --type public --json > .tools/v3-ci/expo-public-config.json
+          node v3/scripts/verify-development-config.mjs .tools/v3-ci/expo-public-config.json
+          pnpm --filter @business-os/universal exec expo prebuild --platform ios --no-install --clean
+          pod install --project-directory=apps/universal/ios
+      - name: Compile simulator application without Apple signing
+        run: |
+          set -euo pipefail
+          node v3/scripts/ios-workspace.mjs
+          source .tools/v3-ci/ios-workspace.env
+          xcodebuild -workspace "$V3_IOS_WORKSPACE" -scheme "$V3_IOS_SCHEME" -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/v3-ios" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build | tee "$RUNNER_TEMP/v3-ios-build.log"
+          python3 - <<'PY'
+          import json, os, plistlib
+          from pathlib import Path
+          products = Path(os.environ['RUNNER_TEMP']) / 'v3-ios/Build/Products/Debug-iphonesimulator'
+          apps = list(products.glob('*.app'))
+          matches = []
+          for app in apps:
+              with (app / 'Info.plist').open('rb') as file:
+                  info = plistlib.load(file)
+              if info.get('CFBundleIdentifier') == 'in.sghomes.businessos.v3development':
+                  matches.append(app.name)
+          assert len(matches) == 1, 'Expected exactly one isolated development application'
+          Path('.tools/v3-ci/ios-integrity.json').write_text(json.dumps({'kind':'unsigned-simulator-build','bundleIdentifier':'in.sghomes.businessos.v3development','app':matches[0],'productionRelease':False,'deviceRuntimeVerified':False}, indent=2) + '\n')
+          PY
+      - name: Preserve unsigned simulator compile evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v3-ios-simulator-compile-${{ github.sha }}
+          path: |
+            .tools/v3-ci/ios-integrity.json
+            apps/universal/ios/Podfile.lock
+            ${{ runner.temp }}/v3-ios-build.log
+          if-no-files-found: warn
+          retention-days: 7

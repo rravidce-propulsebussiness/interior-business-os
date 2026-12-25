@@ -2,9 +2,14 @@ import 'server-only';
 import { createServerClient } from '@supabase/ssr';
 import { createClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
-import { parsePublicEnvironment } from '@business-os/shared';
+import {
+  DomainError,
+  idSchema,
+  parsePublicEnvironment,
+} from '@business-os/shared';
 import { boundedFetch } from '@business-os/shared/runtime';
 import type { Database } from './generated/database.types';
+import { isAuthServiceFailure } from './auth-errors';
 
 /** Fresh public-key client; never inherits staff cookies or an elevated key.
  * Recovery may establish a provider-verified session in this in-memory client only.
@@ -23,6 +28,56 @@ export function createPublicDatabase() {
       },
     },
   );
+}
+
+/** Request-local native/universal client. The provider verifies the caller's
+ * access token before this client can be used. All database requests retain
+ * that same caller token and the public key, so canonical RLS remains active.
+ * This function never reads, writes, or falls back to browser cookies. */
+export async function createVerifiedBearerDatabase(accessToken: string) {
+  if (
+    accessToken.length > 8192 ||
+    !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(accessToken)
+  )
+    throw new DomainError('UNAUTHENTICATED');
+  const env = parsePublicEnvironment(process.env);
+  const client = createClient<Database>(
+    env.NEXT_PUBLIC_SUPABASE_URL,
+    env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    {
+      global: {
+        fetch: boundedFetch,
+        headers: { Authorization: `Bearer ${accessToken}` },
+      },
+      auth: {
+        persistSession: false,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    },
+  );
+  let verified: Awaited<ReturnType<typeof client.auth.getUser>>;
+  try {
+    verified = await client.auth.getUser(accessToken);
+  } catch {
+    throw new DomainError('INTERNAL_ERROR');
+  }
+  if (verified.error)
+    throw new DomainError(
+      isAuthServiceFailure(verified.error)
+        ? 'INTERNAL_ERROR'
+        : 'UNAUTHENTICATED',
+    );
+  const user = verified.data.user;
+  if (!user || !idSchema.safeParse(user.id).success)
+    throw new DomainError('UNAUTHENTICATED');
+  return {
+    client,
+    user: {
+      id: user.id,
+      ...(user.email ? { email: user.email } : {}),
+    },
+  };
 }
 
 export function isSupabaseConfigured() {

@@ -9,7 +9,9 @@ import './lead-category.css';
 import './leads-premium.css';
 import './leads-activity.css';
 export const dynamic = 'force-dynamic';
-export default async function Leads(request: Parameters<typeof loadLeads>[0]) {
+export default async function Leads(
+  request: Pick<Parameters<typeof loadLeads>[0], 'searchParams'>,
+) {
   const model = await loadLeads(request);
 
   const { shell, s, activity, queue, props } = model;

@@ -1,0 +1,349 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { Text, View } from 'react-native';
+import { authController, universalApi } from '../auth/client';
+import { googleAvailable } from '../auth/google-credentials';
+import { AuthClientError, safeAuthError } from '../auth/errors';
+import type { OrganizationChoice } from '../auth/scoped-api';
+import {
+  Badge,
+  Button,
+  Card,
+  Field,
+  Notice,
+  Screen,
+  ui,
+} from '../ui/components';
+
+const subscribeScope = (listener: () => void) =>
+  authController.scope.subscribe(listener);
+const scopeSnapshot = () => authController.scope.capture().epoch;
+
+function OrganizationDirectory({
+  epoch,
+  selected,
+  busy,
+  onSelect,
+}: {
+  epoch: number;
+  selected: string | null;
+  busy: boolean;
+  onSelect(organization: OrganizationChoice): void;
+}) {
+  const [page, setPage] = useState<{
+    organizations: OrganizationChoice[];
+    nextCursor: string | null;
+    loading: boolean;
+    message: string;
+  }>({ organizations: [], nextCursor: null, loading: true, message: '' });
+  const mounted = useRef(false);
+  const request = useRef(0);
+  const load = useCallback(
+    async (cursor?: string) => {
+      const attempt = ++request.current;
+      const scope = authController.scope.capture();
+      if (scope.epoch !== epoch) return;
+      try {
+        const result = await universalApi.session(cursor ? { cursor } : {});
+        if (
+          !mounted.current ||
+          attempt !== request.current ||
+          !authController.scope.isCurrent(scope)
+        )
+          return;
+        setPage((previous) => ({
+          organizations: cursor
+            ? [
+                ...previous.organizations,
+                ...result.organizations.filter(
+                  (row) =>
+                    !previous.organizations.some((old) => old.id === row.id),
+                ),
+              ]
+            : result.organizations,
+          nextCursor: result.pagination.nextCursor,
+          loading: false,
+          message: '',
+        }));
+      } catch (error) {
+        if (
+          mounted.current &&
+          attempt === request.current &&
+          authController.scope.isCurrent(scope)
+        )
+          setPage((previous) => ({
+            ...previous,
+            loading: false,
+            message: safeAuthError(error).message,
+          }));
+      }
+    },
+    [epoch],
+  );
+  useEffect(() => {
+    mounted.current = true;
+    void load();
+    return () => {
+      mounted.current = false;
+      request.current += 1;
+    };
+  }, [load]);
+  function refresh(cursor?: string) {
+    setPage((previous) => ({ ...previous, loading: true, message: '' }));
+    void load(cursor);
+  }
+  return (
+    <>
+      {page.organizations.map((organization) => (
+        <Button
+          key={organization.id}
+          title={organization.name}
+          secondary={selected !== organization.id}
+          busy={busy || page.loading}
+          onPress={() => onSelect(organization)}
+        />
+      ))}
+      {!page.organizations.length && !page.loading && (
+        <Text style={ui.muted}>
+          No authorized test organizations are loaded.
+        </Text>
+      )}
+      {page.nextCursor && (
+        <Button
+          title="More organizations"
+          secondary
+          busy={busy || page.loading}
+          onPress={() => refresh(page.nextCursor!)}
+        />
+      )}
+      <Button
+        title="Refresh organizations"
+        secondary
+        busy={busy || page.loading}
+        onPress={() => refresh()}
+      />
+      {!!page.message && <Notice>{page.message}</Notice>}
+    </>
+  );
+}
+
+function CredentialsForm({
+  available,
+  google,
+  busy,
+  onSignIn,
+}: {
+  available: boolean;
+  google: boolean;
+  busy: boolean;
+  onSignIn(google: boolean, email: string, password: string): void;
+}) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  function submit(withGoogle: boolean) {
+    const submittedPassword = password;
+    setPassword('');
+    onSignIn(withGoogle, email, submittedPassword);
+  }
+  return (
+    <Card title="Sign in">
+      <Field
+        label="Email address"
+        value={email}
+        onChange={setEmail}
+        autoCapitalize="none"
+        keyboardType="email-address"
+      />
+      <Field label="Password" value={password} onChange={setPassword} secure />
+      <View style={ui.row}>
+        <Button
+          title="Sign in with email"
+          busy={busy}
+          disabled={!available}
+          onPress={() => submit(false)}
+        />
+        {google && (
+          <Button
+            title="Continue with Google"
+            secondary
+            busy={busy}
+            onPress={() => submit(true)}
+          />
+        )}
+      </View>
+    </Card>
+  );
+}
+
+export default function SignIn() {
+  const auth = useSyncExternalStore(
+    authController.subscribe,
+    authController.getSnapshot,
+    authController.getSnapshot,
+  );
+  const epoch = useSyncExternalStore(
+    subscribeScope,
+    scopeSnapshot,
+    scopeSnapshot,
+  );
+  const [feedback, setFeedback] = useState<{
+    epoch: number;
+    message: string;
+  } | null>(null);
+  const [pending, setPending] = useState<{
+    epoch: number;
+    attempt: number;
+  } | null>(null);
+  const mounted = useRef(false);
+  const action = useRef(0);
+  useEffect(() => {
+    mounted.current = true;
+    void authController.restore();
+    return () => {
+      mounted.current = false;
+      action.current += 1;
+    };
+  }, []);
+  async function signIn(google: boolean, email: string, password: string) {
+    const attempt = ++action.current;
+    let scope = authController.scope.capture();
+    setFeedback(null);
+    try {
+      const completion = google
+        ? authController.signInGoogle()
+        : authController.signInPassword(email, password);
+      scope = authController.scope.capture();
+      setPending({ epoch: scope.epoch, attempt });
+      await completion;
+    } catch (error) {
+      if (
+        mounted.current &&
+        attempt === action.current &&
+        authController.scope.isCurrent(scope)
+      )
+        setFeedback({
+          epoch: scope.epoch,
+          message: safeAuthError(error).message,
+        });
+    } finally {
+      if (mounted.current && attempt === action.current) setPending(null);
+    }
+  }
+  async function select(organization: OrganizationChoice) {
+    const attempt = ++action.current;
+    let scope = authController.scope.capture();
+    setFeedback(null);
+    try {
+      authController.selectOrganization(organization.id);
+      scope = authController.scope.capture();
+      setPending({ epoch: scope.epoch, attempt });
+      const result = await universalApi.session({
+        organizationId: organization.id,
+      });
+      if (
+        mounted.current &&
+        attempt === action.current &&
+        authController.scope.isCurrent(scope) &&
+        result.activeContext
+      )
+        setFeedback({
+          epoch: scope.epoch,
+          message: `Access verified for ${organization.name}. The authorized local snapshot service must pass acceptance before this company opens in the business workspace.`,
+        });
+    } catch (error) {
+      if (
+        mounted.current &&
+        attempt === action.current &&
+        authController.scope.isCurrent(scope)
+      )
+        setFeedback({
+          epoch: scope.epoch,
+          message: safeAuthError(error).message,
+        });
+    } finally {
+      if (mounted.current && attempt === action.current) setPending(null);
+    }
+  }
+  async function signOut() {
+    const attempt = ++action.current;
+    setFeedback(null);
+    const completion = authController.signOut();
+    const scope = authController.scope.capture();
+    setPending({ epoch: scope.epoch, attempt });
+    try {
+      await completion;
+    } catch (error) {
+      if (
+        mounted.current &&
+        attempt === action.current &&
+        authController.scope.isCurrent(scope)
+      )
+        setFeedback({
+          epoch: scope.epoch,
+          message: safeAuthError(error).message,
+        });
+    } finally {
+      if (mounted.current && attempt === action.current) setPending(null);
+    }
+  }
+  const configuration = authController.configuration;
+  const available = configuration.enabled;
+  const authenticated = auth.status === 'authenticated';
+  const busy = pending?.epoch === epoch;
+  const message =
+    feedback?.epoch === epoch
+      ? feedback.message
+      : auth.error
+        ? new AuthClientError(auth.error).message
+        : '';
+  return (
+    <Screen
+      title="Account & sign-in"
+      subtitle="Verify a staging account with the same identity provider used by Business OS."
+    >
+      {!available && (
+        <Notice>
+          Sign-in is not configured in this isolated development build. A
+          dedicated staging environment and test organization are required
+          before connecting an account.
+        </Notice>
+      )}
+      {authenticated ? (
+        <Card title="Signed-in staging account">
+          <Text style={ui.body}>{auth.user?.email ?? 'Account verified'}</Text>
+          <Badge tone="success">Identity restored securely</Badge>
+          <OrganizationDirectory
+            key={epoch}
+            epoch={epoch}
+            selected={auth.organizationId}
+            busy={busy}
+            onSelect={(organization) => void select(organization)}
+          />
+          <Button title="Sign out" secondary onPress={() => void signOut()} />
+        </Card>
+      ) : (
+        <CredentialsForm
+          available={available}
+          google={available && googleAvailable(configuration.config)}
+          busy={
+            busy || auth.status === 'restoring' || auth.status === 'signing-in'
+          }
+          onSignIn={(google, email, password) =>
+            void signIn(google, email, password)
+          }
+        />
+      )}
+      {!!message && <Notice>{message}</Notice>}
+      <Notice>
+        The synthetic A/B workspaces remain separate from signed-in companies.
+        This build does not copy production records or treat local drafts as
+        submitted business actions.
+      </Notice>
+    </Screen>
+  );
+}

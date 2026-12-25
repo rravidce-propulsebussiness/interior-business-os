@@ -1,106 +1,153 @@
-# Business OS 3.0
+# Business OS 3.0 development candidate
 
-Isolated development on business-os-v3 from PR #748 head 63a98e19.
-Production remains unchanged. The V3 source is the only replacement candidate.
+The universal React Native / React Native Web application lives in
+`apps/universal` and participates in the root pnpm workspace. The application,
+canonical backend and shared calculation engines are being integrated on
+`business-os-v3`. Production replacement and repository cleanup remain gated on
+the acceptance work below.
 
-## Evidence and checklist
+## What is implemented
 
-- [x] All 765 branch heads, 48 open PRs, four tags and four releases enumerated.
-  See repository-inventory.json. No branches or release references were removed.
-- [x] Read-only Git ancestry/patch auditor added and tested on synthetic history
-  (two tests). Full remote graph evaluation still requires a complete checkout.
-- [x] Static dashboard (134), API (49), client portal (10) route/handler inventory.
-  See route-parity.json. Dynamic actions and permission parity remain unverified.
-- [x] Immutable scoped outbox and SQLite repository; 14 local tests and strict
-  TypeScript checking passed with Node 22.16 and synthetic temporary databases.
-- [x] Isolated SDK 58 universal app source: Expo Router shell, shared design
-  tokens, synthetic fixture route, native SQLCipher/SecureStore adapter and
-  browser IndexedDB adapter. Runtime compilation and device verification pending.
-- [x] Dedicated V3 CI workflow for candidate lockfile resolution, compatibility,
-  typecheck, three bundle exports and native prebuild; exact results pending.
-- [x] Scoped synchronization worker with eight additional SQLite/fixture-transport
-  tests: disabled sync, offline, revocation, lost responses, exact receipt lookup,
-  bounded retry, wrong-original receipt and overlapping ticks.
-- [x] Scoped record projection store: atomic snapshot/delta and cursor commits,
-  exact body coverage, deletions, rollback, generation rotation and paging;
-  six additional SQLite tests passed. JSON projections are not final normalized
-  module schemas. Verified server snapshot/record retrieval remains required.
-- [x] Session-grant and feed-coordinator source; see the separate tests and
-  PowerSync decision record. Cryptographic verification remains pending.
-- [x] Leads projection validation and synthetic record persistence (seven tests).
-- [x] Shared Leads directory screen, local search and lifecycle filters, cached
-  resource across navigation, and serialized native database operations.
-  Three additional local-resource tests passed; UI build/device checks pending.
-- [x] Separate revisioned unfinished-form store; four additional real SQLite
-  tests passed (reopen, concurrent edit, scope isolation, feed invalidation).
-  Shared synthetic lead draft editor saves locally but never submits a command.
-- [ ] Complete full quick-add field/configuration parity and canonical lead
-  creation receipts before allowing real submissions. Existing quick-add action
-  returns a success flag, not an exact durable original receipt.
-- [x] Isolated dependency lockfile committed. Earlier CI run 51777873748
-  passed dependency resolution, Expo checks, TypeScript, web/Android/iOS
-  bundle exports, data tests and native prebuild at 37023d18.
-- [x] Projects, Quotations, Finance and Employees directory decoder sources
-  added; latest CI and full UI/action parity remain pending.
-- [x] Frozen-lock validation and isolated test-signed Android preview gate.
-  See RELEASE-GATE.md; no original-app release is created by this workflow.
-- [x] Separate read-only full ancestry inventory workflow; results pending.
-- [ ] Verify latest commit and actual native Android build, run device and
-  browser tests, verify production upgrade and data migration.
-- [ ] Move the validated application into apps/universal and root pnpm workspace.
-- [ ] Authenticate existing server sessions; signed, expiring scoped grants;
-  per-user/org encrypted storage; protected browser storage; worker ownership.
-- [ ] Canonical server delivery and receipt adapter, normalized incremental
-  record feeds, reactive queries, attachments, tombstones and reset handling.
-- [ ] PowerSync feasibility: replication authorization independent of RLS,
-  scope changes/revocation, encryption, transaction receipts, costs and capacity.
-  Do not install a competing production synchronization engine.
-- [ ] Complete every route and action in parity inventory, plus discovered routes;
-  preserve existing core, database, calculation packages and verified tests.
-- [ ] Native calling/notifications, Google auth, update channels, release signing,
-  hosted acceptance, physical-device evidence and production rollback.
+- Expo SDK 58, the root frozen pnpm lockfile, shared UI, local company workspaces,
+  forms and domain calculations are connected to the existing repository.
+- The existing quotation engine and extracted cutlist engine serve the universal
+  application. Existing server-side writers remain the transaction authority.
+- The durable scoped outbox and workspace store preserve local records, drafts,
+  revisions, cursors and settings. Browser storage uses authenticated encryption
+  and a nonextractable browser key. Native configuration requires SQLCipher and
+  SecureStore. Native encryption still requires verification in compiled apps.
+- The isolated bearer API verifies Supabase users with the public client,
+  rechecks current organization authorization and retains canonical RLS. It
+  exposes seven minimal directory projections for explicitly allowlisted test
+  organizations. Its environment gate is closed in production. See
+  [the API contract](../docs/v3-universal-api.md).
+- Native auth exchanges a provider ID token through the public Supabase client.
+  The staging client uses bearer requests, rejects late responses after account
+  or company changes, and never interprets a directory page as a complete sync
+  snapshot. The configured staging path provides reads; canonical mutation
+  delivery and authoritative incremental synchronization remain pending.
+- Local platform adapters and tests cover protected attachments, file/PDF
+  actions, device permission policy and browser storage. Their existence does
+  not establish physical-device or notification-delivery parity.
 
-## Development boundaries
+The development Android package and iOS bundle identifier are
+`in.sghomes.businessos.v3development`; the URL scheme is `businessosv3dev`.
+These identifiers are checked in CI before native generation. Production update
+channels are disabled and Android backup is disabled.
 
-The app is intentionally isolated outside the root pnpm workspace until its
-lockfile is resolved and verified. Development package IDs cannot upgrade
-production applications. The fixture adapter only stores synthetic records and never connects to Supabase
-or any server. Browser IndexedDB v3 preserves the original outbox and synthetic lead directory,
-and adds revisioned synthetic unfinished forms. Browser fixture storage
-is not approved for real tenant data. Native startup requires SQLCipher and
-does not fall back to plaintext, but actual encryption and wrong-key recovery
-must still be tested on built Android and iOS binaries.
+## Verified evidence at the 25 December 2026 checkpoint
 
-The SQL outbox repository is not an authorization or cryptographic receipt
-verification boundary. Real callers require verified identities, session
-ownership and exact server receipts. Never replay uncertain financial work.
+The machine-readable record is [acceptance-evidence.json](acceptance-evidence.json).
+Results belong to their stated checkpoint. Concurrent work on the remote branch
+must be integrated and revalidated before release; a successful earlier run is
+not evidence for later changes.
 
-Run local dependency-free tests from repository root:
+| Check                           | Observed result                                                                                                            | Limit                                                                                                           |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Repository enumeration          | 765 branches, 756 PRs including 48 open, four tags, four releases, 29 active workflow definitions, 3,987 Actions artifacts | Snapshot at the recorded SHAs; provider deployment mappings are not independently verified                      |
+| Recovery bundle                 | Bundle verification, fresh mirror restore and full `git fsck` passed; all 770 saved refs matched exactly                   | Covers the captured Git history, not later commits, uncommitted changes or database/provider state              |
+| Root Vitest                     | 543 files passed, 43 skipped; 8,114 tests passed, 45 skipped; exit 0                                                       | Predates the latest UI/integration edits; skipped live/database checks are not passes                           |
+| Server auth and API regressions | Seven targeted suites, 134 tests passed                                                                                    | Includes mocked provider boundaries; no live provider or hosted RLS acceptance claim                            |
+| Foundation Node tests           | 66 passed, zero skipped                                                                                                    | Includes SQLite queue, platform policy and CI configuration checks at this checkpoint                           |
+| Browser storage                 | Five real Chromium tests passed                                                                                            | Covers encrypted IndexedDB persistence, scope separation, interruption, tamper rejection and attachment storage |
+| Exported universal browser UI   | Eight Playwright tests passed in 34.1 seconds                                                                              | Local exported app with fixture data; no hosted staging acceptance                                              |
+| Expo dependencies               | `expo install --check` passed                                                                                              | Compatibility check, not native runtime acceptance                                                              |
+| Universal exports               | Web, Android and iOS JavaScript exports completed                                                                          | JavaScript exports are not native APK/IPA compilation                                                           |
+| Strict types                    | Database package and focused server/API compile passed; universal/shared package checks are recorded by their owners       | Whole existing Business app type/build gates remain separately tracked                                          |
+| Existing Business app build     | Webpack compilation succeeded; full TypeScript/build gate is still being collected                                         | Do not treat a completed bundling phase as a successful full build                                              |
+| Native builds                   | Android prebuild and native-module discovery completed; compile jobs are configured                                        | Local Android Gradle download/SDK and Apple toolchains are unavailable; no APK, IPA or device pass is claimed   |
+
+The eight UI checks exercise desktop/mobile layout, persisted lead drafts after
+navigation and reload, browser-process/profile reopen while offline, account and
+company separation, shared decimal quotation calculations, cutlist draft
+preservation, attachment persistence and unconfigured auth/update gates. They do
+not establish all-module behavioral parity.
+
+## Parity and retained work
+
+[module-parity.json](module-parity.json) is the current generated inventory of the
+canonical Business application. At this checkpoint it discovers 139 screens,
+103 route handlers, 273 exported server actions, 73 module feeds, 67 editor
+kinds and 13 simple editors. Every route and action keeps its unverified or
+pending status until a corresponding workflow has been exercised. Navigation
+entries, generic forms, registered feeds and passing fixtures do not constitute
+completed parity. `route-parity.json` is the older PR #748 static baseline and
+is retained as historical evidence.
+
+[repository-inventory.json](repository-inventory.json) contains every branch
+head at the audit snapshot, measured ancestry/patch evidence, PR dependencies
+and preservation decisions. The complete report and raw records are saved in
+the dedicated audit artifact. The classification contains 645 merged cleanup
+candidates, two patch-equivalent candidates, 48 open-PR branches, 61 other
+branches with unique work, seven required/recovery refs and two additional
+open-PR base refs. These classifications authorize no deletion. Remote changes
+after the recorded snapshot require another comparison before cleanup.
+
+The saved recovery bundle is
+`Business_OS_Repository_Recovery_2026-12-25.bundle`, SHA-256
+`65f2fefcb7bc9c148580fd1f41c1e689a826f37860e2ca91023ccf608c49ff16`.
+It preserves 765 remote branch heads, four tag refs and the local branch ref at
+capture. No remote branch, PR, release, tag or Actions artifact was removed by
+the audit.
+
+## Validation commands
+
+Use the pinned Node version in `.node-version` and pnpm 10.34.5. Install at the
+repository root with `pnpm install --frozen-lockfile`; do not resolve a separate
+universal application dependency graph.
 
 ```sh
-node --experimental-strip-types --test v3/universal/src/data/*.test.mjs
-node --test v3/scripts/audit-refs.test.mjs
-tsc --strict --noEmit --target es2022 --module esnext --allowImportingTsExtensions v3/universal/src/data/outbox.ts v3/universal/src/data/sqlite-outbox.ts v3/universal/src/data/sync-worker.ts v3/universal/src/data/record-store.ts
+node v3/scripts/extract-module-catalog.mjs --check
+node --experimental-strip-types --test apps/universal/src/data/*.test.mjs apps/universal/src/platform/*.test.mjs v3/scripts/*.test.mjs
+pnpm --filter @business-os/universal typecheck
+pnpm --filter @business-os/universal test:domain
+pnpm --filter @business-os/universal exec expo install --check
+pnpm --filter @business-os/universal build:web
+pnpm --filter @business-os/universal build:android-bundle --output-dir dist/android
+pnpm --filter @business-os/universal build:ios-bundle --output-dir dist/ios
+pnpm exec playwright install --with-deps chromium
+pnpm --filter @business-os/universal test:browser-storage
+node node_modules/@playwright/test/cli.js test -c v3/tests/playwright.config.ts
 ```
 
-After a complete checkout, run the read-only ref audit:
+The additive `.github/workflows/v3-universal.yml` runs the frozen workspace,
+strict types, domain/auth/foundation suites, all three exports and real browser
+tests. It then compiles a standalone Android release-variant preview, signed with the
+generated development keystore, using JDK 21 and the SDK
+versions from locked React Native metadata, plus an unsigned iOS simulator app
+on macOS 26/Xcode 26.6. The jobs verify package identities and retain hashes/logs.
+They do not publish an app or deploy a service. The repository's existing full
+Foundation workflow remains required for canonical database, recovery and
+whole-application checks.
 
-```sh
-node v3/scripts/audit-refs.mjs > repository-ancestry.json
-```
+Expo documents SDK 58's toolchain requirements in its
+[versioned reference](https://docs.expo.dev/versions/v58.0.0/).
+The chosen Apple toolchain is documented by the
+[GitHub macOS 26 runner image](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md).
 
-This is not deletion authorization. Review exact release/deployment refs,
-unique changes, merge resolutions and verified recoverability before cleanup.
+## Remaining release gates
 
-SDK 58 versions were selected from Expo's official sdk-58 bundledNativeModules
-manifest and repository React 19.3 baseline. The current local runner lacks
-GitHub/npm DNS and native SDKs. The earlier CI bundle/prebuild checks passed. No current native binary,
-SQLCipher runtime, browser runtime, production API integration or production
-release is claimed.
-
-Worker tests use simulated transport with actual SQLite. They do not prove
-server receipt authenticity or live integration. Scope retirement must close or
-serialize outstanding database operations before another owner is activated.
-No automatic background scheduler is enabled yet.
-The local resource singleton is for synthetic development only; real records
-require session-owned resources with expiry and revocation invalidation.
+- Integrate any newer remote migration commits while preserving their work,
+  refresh source inventories and run the relevant gates on the integrated head.
+- Complete the canonical module/action parity matrix, including permission,
+  role, branch, organization and device cases. Retain the existing application
+  until its replacement passes those cases.
+- Verify isolated PostgreSQL migrations, RLS and canonical receipt/concurrency
+  regressions. Verify any future mobile mutation adapter against exact durable
+  receipts and existing transaction boundaries before enabling delivery.
+- Implement and verify incremental feed resets, tombstones, attachment transfer,
+  authorization revocation and offline entitlement expiry. A paginated directory
+  cursor is never a deletion certificate or proof that synchronization completed.
+- Decide the production sync engine from the documented PowerSync feasibility
+  evidence. No replication permission, hosted service or billing change follows
+  from this development implementation.
+- Complete whole-application type/build/lint/format checks and run configured
+  native compile jobs on the integrated commit. Test SQLCipher, wrong-key and
+  key-loss behavior, secure storage, login/logout, reconnect and background work
+  on real Android/iOS devices.
+- Provision and verify a separately reviewed staging tenant, provider client
+  registrations and same-origin web/API hosting. Run live staging auth/RLS and
+  business workflow acceptance without using arbitrary production tenant data.
+- Verify notification/call behavior, update channels, signing, artifact hashes,
+  hosted acceptance and rollback. Only then assess production cutover and
+  deletion of preserved, verified obsolete branches or build artifacts.

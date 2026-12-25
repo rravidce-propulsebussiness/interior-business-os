@@ -14,6 +14,7 @@ const config: NextConfig = {
     '@business-os/database',
     '@business-os/shared',
     '@business-os/core',
+    '@business-os/cutlist-engine',
     '@business-os/quotation-engine',
     '@business-os/website-builder',
     '@business-os/brochure-builder',

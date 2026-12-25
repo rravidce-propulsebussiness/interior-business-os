@@ -1,0 +1,70 @@
+import type { ScopedWorkspaceStore, WorkspaceChange } from './workspace-types';
+
+export const demoScopes = [
+  {
+    userId: '00000000-0000-0000-0000-000000000001',
+    organizationId: '00000000-0000-0000-0000-000000000002',
+  },
+  {
+    userId: '00000000-0000-0000-0000-000000000004',
+    organizationId: '00000000-0000-0000-0000-000000000005',
+  },
+] as const;
+
+// Explicit synthetic fixture only. There is no production API or tenant import in this module.
+export async function seedDemoWorkspace(store: ScopedWorkspaceStore) {
+  if (store.mode !== 'fixture')
+    throw new Error('Sample records cannot enter an authenticated workspace');
+  if (await store.getCursor()) return;
+  const second = store.scope.organizationId === demoScopes[1].organizationId;
+  const changes: WorkspaceChange[] = [
+    {
+      kind: 'upsert',
+      module: 'leads',
+      id: '00000000-0000-0000-0000-000000000101',
+      revision: 1,
+      status: 'new',
+      data: {
+        name: second ? 'Sample office enquiry' : 'Sample villa enquiry',
+        phone: '',
+        location: second ? 'Test location B' : 'Test location A',
+        notes: 'Synthetic lead for offline workflow verification.',
+        status: 'new',
+      },
+    },
+    {
+      kind: 'upsert',
+      module: 'customers',
+      id: '00000000-0000-0000-0000-000000000102',
+      revision: 1,
+      data: {
+        display_name: second ? 'Sample customer B' : 'Sample customer A',
+        legal_name: '',
+        phone: '',
+        email: '',
+        notes: 'Synthetic customer. No personal information.',
+      },
+    },
+    {
+      kind: 'upsert',
+      module: 'projects',
+      id: '00000000-0000-0000-0000-000000000103',
+      revision: 1,
+      status: 'planning',
+      data: {
+        name: second ? 'Office fit-out test' : 'Villa interior test',
+        site_address: 'Synthetic site',
+        city: '',
+        region: '',
+        notes: 'Test project for local forms and calculations.',
+        progress: 35,
+      },
+    },
+  ];
+  await store.applyChangeBatch({
+    scope: store.scope,
+    expectedCursor: null,
+    nextCursor: 'synthetic-fixture-v1',
+    changes,
+  });
+}

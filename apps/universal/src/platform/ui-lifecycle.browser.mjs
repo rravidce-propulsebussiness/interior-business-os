@@ -1,0 +1,378 @@
+// Real React UI regressions with delayed local/native/network adapters.
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { fileURLToPath } from 'node:url';
+import test, { before, after } from 'node:test';
+import { build } from 'esbuild';
+import { chromium } from '@playwright/test';
+
+let browser;
+let server;
+let origin;
+before(async () => {
+  const directory = fileURLToPath(new URL('../', import.meta.url));
+  const stubs = {
+    'test-runtime': `
+      export const fixture = window.fixture = { calls: [], writes: [], replacements: [], commits: [], reloads: 0, path: '/', listeners: new Set() };
+      export function deferred() { let resolve; let reject; const promise = new Promise((yes,no)=>{resolve=yes;reject=no;});return {promise,resolve,reject}; }
+      fixture.stores = Object.fromEntries(['A','B'].map(key => [key, {
+        key,
+        lists: [],
+        navigation: deferred(),
+        list(module) { const pending = deferred(); this.lists.push({module,...pending});return pending.promise; },
+        async listDrafts() { return []; },
+        getDraft() { return this.navigation.promise; },
+        async saveDraft(module,id,data) { fixture.writes.push({owner:key,module,id,data}); },
+        async flush() {},
+      }]));
+      fixture.currentStore = fixture.stores.A;
+    `,
+    'react-native': `
+      import React from 'react';
+      const wrap = tag => ({children}) => React.createElement(tag,null,children);
+      export const View=wrap('div'), Text=wrap('span'), ScrollView=wrap('div');
+      export const Pressable=({children,onPress})=>React.createElement('button',{onClick:onPress},children);
+      export const Switch=({value,onValueChange})=>React.createElement('input',{type:'checkbox',checked:value,onChange:e=>onValueChange(e.target.checked)});
+      export const StyleSheet={create:x=>x,flatten:x=>Object.assign({},...x.filter(Boolean))};
+      export const Platform={OS:'android'};
+      export const useWindowDimensions=()=>({width:1200,height:900});
+    `,
+    'react-native-safe-area-context': `export {View as SafeAreaView} from 'react-native';`,
+    'expo-router': `
+      import React,{useSyncExternalStore} from 'react';import {flushSync} from 'react-dom';import {fixture} from 'test-runtime';
+      const subscribe=listener=>{fixture.listeners.add(listener);return()=>fixture.listeners.delete(listener);};
+      export const usePathname=()=>useSyncExternalStore(subscribe,()=>fixture.path);
+      fixture.setPath=value=>flushSync(()=>{fixture.path=value;for(const listener of fixture.listeners)listener();});
+      export const router={replace:path=>fixture.replacements.push(path),push:path=>fixture.setPath(path)};
+      export const Link=({children})=>React.createElement(React.Fragment,null,children);
+    `,
+    '../data/WorkspaceProvider': `
+      import React,{createContext,useContext,useState} from 'react';import {flushSync} from 'react-dom';import {fixture} from 'test-runtime';
+      const Context=createContext(null);const isCurrentScope=store=>fixture.currentStore===store;
+      export function FixtureWorkspace({children}) { const [store,setStore]=useState(fixture.stores.A);
+        fixture.setStore=key=>flushSync(()=>{fixture.currentStore=fixture.stores[key];setStore(fixture.stores[key]);});
+        return React.createElement(Context.Provider,{value:{store,account:store.key==='A'?0:1,generation:0,online:true,error:null,isCurrentScope}},children);
+      }
+      export const useWorkspace=()=>useContext(Context);
+    `,
+    '../auth/client': `
+      import {AuthController} from './auth/auth-controller';import {parseAuthConfiguration} from './auth/config';import {fixture,deferred} from 'test-runtime';
+      const users={a:'11111111-1111-4111-8111-111111111111',b:'22222222-2222-4222-8222-222222222222'};
+      const configuration=parseAuthConfiguration({EXPO_PUBLIC_APP_ENV:'staging',EXPO_PUBLIC_API_ORIGIN:'https://staging.example.test',EXPO_PUBLIC_SUPABASE_URL:'https://testprojectref.supabase.co',EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_aaaaaaaaaaaaaaaaaaaaaaaaaaaa',EXPO_PUBLIC_STAGING_SUPABASE_PROJECT_REF:'testprojectref'});
+      const values=new Map();
+      export const authController=new AuthController({configuration,storage:{async getItem(key){return values.get(key)??null;},async setItem(key,value){values.set(key,value);},async removeItem(key){values.delete(key);}},
+        google:{async signIn(){throw new Error('Unavailable');}},
+        sdk:()=>({async signInWithPassword({email}){return {error:null,data:{session:{access_token:'test.access.token',refresh_token:'test-refresh',expires_at:4102444800,user:{id:users[email[0]],email}}}};},async signOut(){}}),
+      });
+      export const universalApi={session(query={}){const pending=deferred();fixture.calls.push({query,scope:authController.scope.capture(),...pending});return pending.promise;}};
+      fixture.authenticate=account=>authController.signInPassword(account+'@staging.example.test','fixture-password');
+      fixture.auth=authController;
+      fixture.respond=(index,organizations=[],nextCursor=null,activeContext=null)=>fixture.calls[index].resolve({version:1,user:{id:fixture.calls[index].scope.userId},organizations,pagination:{nextCursor,hasMore:nextCursor!==null},activeContext});
+    `,
+    '../auth/google-credentials': `export const googleAvailable=()=>false;`,
+    '../platform/updates': `
+      import {createUpdateCoordinator} from './platform/update-policy';import {fixture} from 'test-runtime';
+      export const createExpoUpdateCoordinator=options=>createUpdateCoordinator({
+        runtime:()=>({enabled:true,url:'https://updates.example.test',runtimeVersion:'fixture',channel:'staging',signingCertificateConfigured:true,signingKeyId:'fixture',antiBrickingEnabled:true,automaticNativeChecksDisabled:true}),
+        async check(){return {available:true,rollback:false,runtimeVersion:'fixture',id:'fixture-update'};},
+        async fetch(){return {available:true,rollback:false,runtimeVersion:'fixture',id:'fixture-update'};},
+        async reload(){fixture.reloads++;},
+      },options);
+      export const startAutomaticUpdateChecks=()=>()=>{};
+    `,
+    '../ui/components': `
+      import React from 'react';
+      export const ui={row:{},body:{},muted:{},link:{}};
+      export const Button=({title,onPress,disabled,busy})=>React.createElement('button',{onClick:onPress,disabled:disabled||busy},title);
+      export const Card=({title,children})=>React.createElement('section',null,React.createElement('h2',null,title),children);
+      export const Screen=({title,children})=>React.createElement('main',null,React.createElement('h1',null,title),children);
+      export const Notice=({children})=>React.createElement('p',null,children);
+      export const Badge=Notice;
+      export const Field=({label,value,onChange,secure})=>React.createElement('label',null,label,React.createElement('input',{'aria-label':label,type:secure?'password':'text',value,onChange:e=>onChange(e.target.value)}));
+    `,
+  };
+  stubs['./components'] = stubs['../ui/components'];
+  const result = await build({
+    absWorkingDir: directory,
+    write: false,
+    bundle: true,
+    format: 'iife',
+    platform: 'browser',
+    target: 'es2022',
+    jsx: 'automatic',
+    define: { 'process.env.NODE_ENV': '"development"' },
+    resolveExtensions: [
+      '.web.tsx',
+      '.tsx',
+      '.web.ts',
+      '.ts',
+      '.mjs',
+      '.js',
+      '.json',
+    ],
+    stdin: {
+      loader: 'tsx',
+      resolveDir: directory,
+      contents: `
+        import React,{useLayoutEffect} from 'react';import {createRoot} from 'react-dom/client';
+        import {fixture} from 'test-runtime';import {FixtureWorkspace,useWorkspace} from '../data/WorkspaceProvider';
+        import '../auth/client';import SignIn from './app/login';import Dashboard from './app/index';
+        import {WorkspaceFrame} from './ui/WorkspaceFrame';import {NativeFields} from './ui/NativeFields';
+        import {UpdateProvider,useUpdates} from './ui/UpdateProvider';
+        function UpdateProbe(){const updates=useUpdates();const {store}=useWorkspace();fixture.updates=updates;return <output id="status">{store.key+':'+updates.status.state}</output>;}
+        function Contents(){const {store}=useWorkspace();const mode=new URL(location.href).searchParams.get('mode');
+          useLayoutEffect(()=>{fixture.commits.push({store:store.key,text:document.getElementById('root').textContent});});
+          if(mode==='login')return <SignIn/>;
+          if(mode==='navigation')return <WorkspaceFrame><p>Business screen</p></WorkspaceFrame>;
+          if(mode==='update')return <UpdateProvider><UpdateProbe/></UpdateProvider>;
+          return <><Dashboard/><NativeFields fields={[{key:'projectId',label:'Project',reference:'projects'}]} values={{}} onChange={()=>{}}/></>;
+        }
+        async function start(){await fixture.authenticate('a');createRoot(document.getElementById('root')).render(<FixtureWorkspace><Contents/></FixtureWorkspace>);fixture.started=true;}
+        void start();
+      `,
+    },
+    plugins: [
+      {
+        name: 'fixture-platform-io',
+        setup(builder) {
+          builder.onResolve({ filter: /.*/ }, ({ path }) =>
+            Object.hasOwn(stubs, path)
+              ? { path, namespace: 'fixture' }
+              : undefined,
+          );
+          builder.onLoad(
+            { filter: /.*/, namespace: 'fixture' },
+            ({ path }) => ({
+              contents: stubs[path],
+              loader: 'js',
+              resolveDir: directory,
+            }),
+          );
+        },
+      },
+    ],
+  });
+  const script = result.outputFiles[0].text;
+  server = createServer((request, response) => {
+    response.writeHead(200, {
+      'Content-Type':
+        request.url === '/fixture.js' ? 'text/javascript' : 'text/html',
+    });
+    response.end(
+      request.url === '/fixture.js'
+        ? script
+        : '<!doctype html><div id="root"></div><script src="/fixture.js"></script>',
+    );
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  origin = `http://127.0.0.1:${server.address().port}`;
+  browser = await chromium.launch({
+    executablePath: process.env.BUSINESS_OS_BROWSER_EXECUTABLE,
+    headless: true,
+    args: ['--no-sandbox'],
+  });
+});
+after(async () => {
+  await browser?.close();
+  if (server) await new Promise((resolve) => server.close(resolve));
+});
+async function openFixture(t, mode) {
+  const context = await browser.newContext();
+  t.after(() => context.close());
+  await context.route('**/*', (route) =>
+    route
+      .request()
+      .url()
+      .startsWith(origin + '/')
+      ? route.continue()
+      : route.abort(),
+  );
+  const page = await context.newPage();
+  await page.goto(`${origin}/?mode=${mode}`);
+  await page.waitForFunction(
+    () =>
+      window.fixture?.started && document.getElementById('root').textContent,
+  );
+  return page;
+}
+
+const orgA = {
+  id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  name: 'Private company A',
+  slug: 'a',
+  status: 'active',
+  membershipId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaab',
+};
+const orgB = {
+  id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  name: 'Company B',
+  slug: 'b',
+  status: 'active',
+  membershipId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc',
+};
+
+test('account replacement removes organizations and pagination before a late old response resolves', async (t) => {
+  const page = await openFixture(t, 'login');
+  await page.waitForFunction(() => window.fixture.calls.length === 1);
+  await page.evaluate(
+    (org) => window.fixture.respond(0, [org], 'next-page-a'),
+    orgA,
+  );
+  await page.getByRole('button', { name: 'More organizations' }).click();
+  await page.waitForFunction(() => window.fixture.calls.length === 2);
+  await page.evaluate(() => window.fixture.authenticate('b'));
+  await page.waitForFunction(() => window.fixture.calls.length === 3);
+  assert.equal(await page.getByRole('button', { name: orgA.name }).count(), 0);
+  assert.equal(
+    await page.getByRole('button', { name: 'More organizations' }).count(),
+    0,
+  );
+  await page.evaluate((org) => window.fixture.respond(2, [org]), orgB);
+  await page.getByRole('button', { name: orgB.name }).waitFor();
+  await page.evaluate(
+    (org) =>
+      window.fixture.respond(
+        1,
+        [{ ...org, name: 'Late private company A' }],
+        'another-page-a',
+      ),
+    orgA,
+  );
+  await page.waitForTimeout(30);
+  assert.equal(
+    await page.getByRole('button', { name: 'Late private company A' }).count(),
+    0,
+  );
+  assert.equal(
+    await page.getByRole('button', { name: 'More organizations' }).count(),
+    0,
+  );
+});
+
+test('late organization access confirmation cannot appear in a new signed-in account', async (t) => {
+  const page = await openFixture(t, 'login');
+  await page.waitForFunction(() => window.fixture.calls.length === 1);
+  await page.evaluate((org) => window.fixture.respond(0, [org]), orgA);
+  await page.getByRole('button', { name: orgA.name }).click();
+  await page.waitForFunction(() =>
+    window.fixture.calls.some((call) => call.query.organizationId),
+  );
+  const selection = await page.evaluate(() =>
+    window.fixture.calls.findIndex((call) => call.query.organizationId),
+  );
+  await page.evaluate(() => window.fixture.authenticate('b'));
+  await page.waitForFunction(() =>
+    window.fixture.auth.getSnapshot().user?.email.startsWith('b'),
+  );
+  await page.evaluate(
+    (index) =>
+      window.fixture.respond(index, [], null, { membershipStatus: 'active' }),
+    selection,
+  );
+  await page.waitForTimeout(30);
+  assert.equal(
+    await page.getByText(/Access verified for Private company A/).count(),
+    0,
+  );
+  assert.equal(await page.getByRole('button', { name: orgA.name }).count(), 0);
+});
+
+test('native startup preserves the saved destination until the router commits restoration', async (t) => {
+  const page = await openFixture(t, 'navigation');
+  assert.deepEqual(await page.evaluate(() => window.fixture.writes), []);
+  await page.evaluate(() =>
+    window.fixture.stores.A.navigation.resolve({ data: { path: '/rcc' } }),
+  );
+  await page.waitForFunction(() => window.fixture.replacements.length === 1);
+  await page.waitForTimeout(30);
+  assert.deepEqual(await page.evaluate(() => window.fixture.writes), []);
+  await page.evaluate(() => window.fixture.setPath('/rcc'));
+  await page.waitForFunction(() => window.fixture.writes.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.fixture.writes[0]), {
+    owner: 'A',
+    module: 'preferences',
+    id: 'last-navigation',
+    data: { path: '/rcc' },
+  });
+});
+
+test('late native restoration cannot navigate a replacement scope or override a deep link', async (t) => {
+  const page = await openFixture(t, 'navigation');
+  await page.evaluate(() => {
+    window.fixture.setStore('B');
+    window.fixture.stores.A.navigation.resolve({ data: { path: '/rcc' } });
+    window.fixture.setPath('/modules/projects');
+    window.fixture.stores.B.navigation.resolve({
+      data: { path: '/quotations' },
+    });
+  });
+  await page.waitForFunction(() =>
+    window.fixture.writes.some((write) => write.owner === 'B'),
+  );
+  assert.deepEqual(await page.evaluate(() => window.fixture.replacements), []);
+  assert.deepEqual(await page.evaluate(() => window.fixture.writes), [
+    {
+      owner: 'B',
+      module: 'preferences',
+      id: 'last-navigation',
+      data: { path: '/modules/projects' },
+    },
+  ]);
+});
+
+test('dashboard counts and reference choices disappear in the first replacement-scope commit', async (t) => {
+  const page = await openFixture(t, 'directory');
+  await page.waitForFunction(() => window.fixture.stores.A.lists.length === 4);
+  await page.evaluate(() => {
+    for (const call of window.fixture.stores.A.lists)
+      call.resolve(
+        Array.from({ length: 7 }, (_, index) => ({
+          id: String(index),
+          data: { name: 'Private A project ' + index },
+        })),
+      );
+  });
+  await page.getByRole('button', { name: 'Private A project 0' }).waitFor();
+  await page.evaluate(() => window.fixture.setStore('B'));
+  await page.waitForFunction(() => window.fixture.stores.B.lists.length === 4);
+  const commits = await page.evaluate(() =>
+    window.fixture.commits.filter((commit) => commit.store === 'B'),
+  );
+  assert.ok(commits.length > 0);
+  assert.ok(
+    commits.every((commit) => !commit.text.includes('Private A project')),
+  );
+  assert.ok(
+    commits.every(
+      (commit) =>
+        !commit.text.includes('device7') && !commit.text.includes('projects7'),
+    ),
+  );
+  assert.equal(
+    await page.getByRole('button', { name: 'Private A project 0' }).count(),
+    0,
+  );
+});
+
+test('an update waiting for local writes cannot reload after the workspace changes', async (t) => {
+  const page = await openFixture(t, 'update');
+  await page.evaluate(() => window.fixture.updates.check());
+  await page.getByText('A:ready', { exact: true }).waitFor();
+  await page.evaluate(() => {
+    window.fixture.stores.A.flush = () =>
+      new Promise((resolve) => {
+        window.fixture.releaseFlush = resolve;
+      });
+    window.fixture.activation = window.fixture.updates.activate();
+  });
+  await page.waitForFunction(() => !!window.fixture.releaseFlush);
+  await page.evaluate(() => window.fixture.setStore('B'));
+  await page.evaluate(async () => {
+    window.fixture.releaseFlush();
+    await window.fixture.activation;
+  });
+  assert.equal(await page.evaluate(() => window.fixture.reloads), 0);
+  assert.equal(await page.locator('#status').textContent(), 'B:unconfigured');
+});

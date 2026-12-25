@@ -1,0 +1,159 @@
+import { router, useLocalSearchParams, type Href } from 'expo-router';
+import * as Crypto from 'expo-crypto';
+import { useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useLocalRows, useWorkspace } from '../../../data/WorkspaceProvider';
+import {
+  workspaceModule,
+  recordTitle,
+} from '../../../domain/workspace-modules';
+import {
+  Badge,
+  Button,
+  Card,
+  Empty,
+  Field,
+  Notice,
+  Screen,
+  ui,
+} from '../../../ui/components';
+import { colors } from '../../../ui/tokens';
+
+export default function Register() {
+  const params = useLocalSearchParams<{ module: string }>();
+  const id = typeof params.module === 'string' ? params.module : '';
+  const definition = workspaceModule(id);
+  const { store } = useWorkspace();
+  const [search, setSearch] = useState('');
+  const [offset, setOffset] = useState(0);
+  const { records, drafts, loading, error } = useLocalRows(
+    id || 'unknown',
+    search,
+    offset,
+  );
+  if (!definition)
+    return (
+      <Screen title="Module unavailable">
+        <Empty
+          title="This module is not in the local catalog"
+          detail="Choose a module from the workspace navigation."
+        />
+      </Screen>
+    );
+  const open = (recordId: string) =>
+    router.push(`/modules/${id}/${recordId}` as Href);
+  const rows = [
+    ...drafts.map((draft) => ({ ...draft, source: 'Local draft' })),
+    ...records
+      .filter((record) => !drafts.some((draft) => draft.id === record.id))
+      .map((record) => ({ ...record, source: 'Synchronized test record' })),
+  ];
+  return (
+    <Screen
+      scroll={false}
+      title={definition.title}
+      subtitle="Read and prepare work from the database on this device."
+      actions={
+        definition.fields.length ? (
+          <Button
+            title="New local draft"
+            disabled={!store}
+            onPress={() => open(Crypto.randomUUID())}
+          />
+        ) : undefined
+      }
+    >
+      <Field
+        label={`Search ${definition.title.toLowerCase()}`}
+        value={search}
+        onChange={(value) => {
+          setSearch(value);
+          setOffset(0);
+        }}
+        placeholder="Search saved records and drafts"
+      />
+      {error && <Notice error>{error}</Notice>}
+      <Card style={{ flex: 1, minHeight: 150 }}>
+        {loading && !rows.length ? (
+          <ActivityIndicator color={colors.primary} />
+        ) : !rows.length ? (
+          <Empty
+            title="No local records"
+            detail="Records appear after authorized synchronization. Drafts stay here until they are submitted and confirmed."
+          />
+        ) : (
+          <FlatList
+            data={rows}
+            keyExtractor={(row) => row.id}
+            initialNumToRender={10}
+            maxToRenderPerBatch={10}
+            windowSize={5}
+            renderItem={({ item }) => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${recordTitle(item.data)}`}
+                onPress={() => open(item.id)}
+                style={s.row}
+              >
+                <View style={s.copy}>
+                  <Text style={s.name}>{recordTitle(item.data)}</Text>
+                  <Text style={ui.muted} numberOfLines={2}>
+                    {String(
+                      item.data.phone ??
+                        item.data.notes ??
+                        item.data.site_address ??
+                        item.data.description ??
+                        '',
+                    )}
+                  </Text>
+                </View>
+                <Badge
+                  tone={item.source === 'Local draft' ? 'warning' : 'muted'}
+                >
+                  {item.source}
+                </Badge>
+                <Text style={ui.link}>Open →</Text>
+              </Pressable>
+            )}
+          />
+        )}
+      </Card>
+      <View style={ui.row}>
+        <Button
+          title="Previous page"
+          secondary
+          disabled={offset === 0}
+          onPress={() => setOffset(Math.max(0, offset - 25))}
+        />
+        <Text style={ui.muted}>Page {Math.floor(offset / 25) + 1}</Text>
+        <Button
+          title="Next page"
+          secondary
+          disabled={records.length < 25 && drafts.length < 25}
+          onPress={() => setOffset(offset + 25)}
+        />
+      </View>
+    </Screen>
+  );
+}
+const s = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderColor: colors.border,
+    minHeight: 76,
+  },
+  copy: { flex: 1, minWidth: 180, gap: 6 },
+  name: { fontSize: 15, fontWeight: '600', color: colors.foreground },
+});

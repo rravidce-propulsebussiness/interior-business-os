@@ -8,7 +8,7 @@ import { loadFinanceOverview } from './workspace-data';
 import { FinanceOverview } from './overview';
 export const dynamic = 'force-dynamic';
 export default async function Finance(
-  request: Parameters<typeof loadFinanceOverview>[0],
+  request: Pick<Parameters<typeof loadFinanceOverview>[0], 'searchParams'>,
 ) {
   const data = await loadFinanceOverview(request);
   if ('empty' in data) return data.empty;

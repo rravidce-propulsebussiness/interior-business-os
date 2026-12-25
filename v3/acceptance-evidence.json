@@ -1,0 +1,138 @@
+{
+  "version": 1,
+  "checkpointDate": "2026-12-25",
+  "scope": "Local development implementation checkpoint, before integration of newer concurrent remote commits. Passing evidence applies only to the stated run and scope.",
+  "productionReleaseAccepted": false,
+  "allModuleParityAccepted": false,
+  "hostedStagingAccepted": false,
+  "physicalDeviceAccepted": false,
+  "repositorySnapshot": {
+    "main": "2162fc05c75f2950621a34c6f14dd3403b1cb20d",
+    "businessOsV3": "2341858e4ba062f25f7caa4aee96cb2a6c9d7d2a",
+    "branches": 765,
+    "pullRequests": 756,
+    "openPullRequests": 48,
+    "tags": 4,
+    "publishedReleases": 4,
+    "activeWorkflowDefinitions": 29,
+    "actionsArtifacts": 3987,
+    "remoteDriftAfterSnapshotObserved": true,
+    "cleanupExecuted": false,
+    "freshPerBranchDeletionChecksComplete": false
+  },
+  "recovery": {
+    "filename": "Business_OS_Repository_Recovery_2026-12-25.bundle",
+    "sha256": "65f2fefcb7bc9c148580fd1f41c1e689a826f37860e2ca91023ccf608c49ff16",
+    "sizeBytes": 304130256,
+    "bundleVerify": "passed",
+    "freshRestoreFsck": "passed",
+    "exactRefsVerified": 770,
+    "scope": "Captured Git refs and reachable history only; later commits, uncommitted work and external database/provider state are excluded."
+  },
+  "checks": [
+    {
+      "id": "root-vitest",
+      "status": "passed_with_skips",
+      "filesPassed": 543,
+      "filesSkipped": 43,
+      "testsPassed": 8114,
+      "testsSkipped": 45,
+      "seconds": 208.59,
+      "exitCode": 0,
+      "command": "node node_modules/vitest/vitest.mjs run --maxWorkers=2",
+      "limitation": "Predates the latest UI/integration edits. Skipped tests are not evidence of live integration."
+    },
+    {
+      "id": "targeted-server-auth",
+      "status": "passed",
+      "filesPassed": 7,
+      "testsPassed": 134,
+      "scope": "Bearer factory, provider error classification, canonical auth service, universal session and records, existing Android password and Google routes.",
+      "limitation": "Mocked provider boundary; live hosted auth/RLS is unverified."
+    },
+    {
+      "id": "foundation-node",
+      "status": "passed",
+      "testsPassed": 66,
+      "testsSkipped": 0,
+      "scope": "Current data/platform MJS tests and V3 CI/audit helper tests."
+    },
+    {
+      "id": "browser-storage",
+      "status": "passed",
+      "testsPassed": 5,
+      "runtime": "Real Chromium",
+      "source": "apps/universal/src/platform/browser-storage.browser.mjs",
+      "scope": "Fixture encrypted browser storage and attachments; no live tenant data."
+    },
+    {
+      "id": "universal-browser-ui",
+      "status": "passed",
+      "testsPassed": 8,
+      "seconds": 34.1,
+      "source": "v3/tests/workspace.spec.ts",
+      "report": "test-results/universal/results.json",
+      "scope": "Locally exported universal fixture app; desktop/mobile layout, offline reload and process reopen, scope isolation, quotation decimals, cutlist draft input, attachments, auth/update blocking.",
+      "hosted": false
+    },
+    {
+      "id": "expo-dependency-compatibility",
+      "status": "passed",
+      "command": "expo install --check"
+    },
+    {
+      "id": "universal-js-exports",
+      "status": "passed",
+      "platforms": ["web", "android", "ios"],
+      "nativeCompilation": false
+    },
+    {
+      "id": "database-strict-types",
+      "status": "passed"
+    },
+    {
+      "id": "targeted-server-api-strict-types",
+      "status": "passed",
+      "scope": "Ten touched TypeScript/test files with inherited Business app strict configuration."
+    },
+    {
+      "id": "business-app-full-type-build",
+      "status": "pending",
+      "observed": "Webpack compilation succeeded; full TypeScript/build gate still running at publication of this checkpoint. Earlier standalone full typecheck timed out after 120 seconds without diagnostics."
+    },
+    {
+      "id": "root-eslint",
+      "status": "pending"
+    },
+    {
+      "id": "root-format",
+      "status": "pending_corrections",
+      "observed": "Full format scan found 64 newly integrated V3/universal paths at its checkpoint. Owners are correcting their files; no whole-root pass is claimed."
+    },
+    {
+      "id": "isolated-postgresql-baseline",
+      "status": "pending",
+      "scope": "Scratch-only loopback runtime feasibility and existing canonical migration/RLS/receipt suites."
+    },
+    {
+      "id": "android-native-compile",
+      "status": "configured_not_run",
+      "observed": "Android prebuild and native module discovery succeeded. Local Gradle download/SDK limitations prevented compilation. One CI job builds the standalone release variant with the generated development signer, then verifies package, signer, embedded JavaScript, both ABIs and binary hash. No native build result is yet claimed."
+    },
+    {
+      "id": "ios-native-compile",
+      "status": "configured_not_run",
+      "observed": "Native pod/autolinking configuration inspected; actual CocoaPods/Xcode simulator compilation requires the configured macOS runner."
+    }
+  ],
+  "unverifiedCapabilities": [
+    "Complete canonical route/action behavioral parity",
+    "Production write delivery and exact server receipt reconciliation",
+    "Authoritative incremental synchronization, deletion and reset handling",
+    "Live staging auth/provider/RLS and tenant acceptance",
+    "Native SQLCipher, wrong-key, key-loss and device lifecycle acceptance",
+    "Physical Android and iOS calling, notifications and background execution",
+    "Production update channels, signing, hosted rollout and rollback",
+    "External deployment reference ownership and deletion eligibility"
+  ]
+}

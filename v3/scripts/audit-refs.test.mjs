@@ -9,7 +9,12 @@ import { auditAgainst, inventory } from './audit-refs.mjs';
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), 'v3-refs-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const git = (...args) =>
+    execFileSync('git', args, {
+      cwd,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
   git('init', '-b', 'main');
   git('config', 'user.name', 'Synthetic fixture');
   git('config', 'user.email', 'fixture@example.invalid');
@@ -48,5 +53,7 @@ test('inventory enumerates all remote refs except symbolic HEAD, never authorize
   const result = inventory(cwd);
   assert.equal(result.main, main);
   assert.equal(result.branches.length, 5);
-  assert.ok(result.branches.every((branch) => branch.disposition.startsWith('hold-')));
+  assert.ok(
+    result.branches.every((branch) => branch.disposition.startsWith('hold-')),
+  );
 });

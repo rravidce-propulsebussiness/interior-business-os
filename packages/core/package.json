@@ -32,7 +32,11 @@
     "./report-document": "./src/report-document.ts",
     "./construction-payment-schedule": "./src/construction-payment-schedule.ts",
     "./construction-floor-code": "./src/construction-floor-code.ts",
-    "./construction-boq": "./src/construction-boq.ts"
+    "./construction-boq": "./src/construction-boq.ts",
+    "./column-bbs": "./src/column-bbs.ts",
+    "./footing-takeoff": "./src/footing-takeoff.ts",
+    "./steel-stock-procurement": "./src/steel-stock-procurement.ts",
+    "./structural-concrete": "./src/structural-concrete.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

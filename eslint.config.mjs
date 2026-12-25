@@ -14,6 +14,10 @@ export default defineConfig([
     '**/next-env.d.ts',
     '**/node_modules/**',
     'apps/android-app/**/build/**',
+    'apps/universal/dist/**',
+    'apps/universal/.expo/**',
+    'apps/universal/android/**',
+    'apps/universal/ios/**',
     'coverage/**',
     'playwright-report/**',
     'test-results/**',
@@ -33,7 +37,7 @@ export default defineConfig([
   },
   {
     files: [
-      'packages/{core,quotation-engine,website-builder,brochure-builder,industry-interior,shared}/src/**/*.ts',
+      'packages/{core,quotation-engine,cutlist-engine,website-builder,brochure-builder,industry-interior,shared}/src/**/*.ts',
     ],
     rules: {
       'no-restricted-imports': [
@@ -55,7 +59,7 @@ export default defineConfig([
   },
   {
     files: [
-      'packages/{core,quotation-engine,website-builder,brochure-builder,shared}/src/**/*.ts',
+      'packages/{core,quotation-engine,cutlist-engine,website-builder,brochure-builder,shared}/src/**/*.ts',
     ],
     rules: {
       'no-restricted-imports': [

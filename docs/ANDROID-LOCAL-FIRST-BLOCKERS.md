@@ -11,6 +11,15 @@ isolated package tests do not prove a signed upgrade on a customer's phone.
 
 ## Live origin diagnostic — 24 December 2026
 
+**25 December follow-up:** the later live Chromium run documented in
+[the local-first implementation record](ANDROID-LOCAL-FIRST.md) did not reproduce
+the original 403. A separate read-only V3 migration check on 25 December returned
+HTTP 200 from the public homepage, `/api/health`, and `/api/ready`. The connected
+Cloudflare zone remains active with its apex record proxied. No DNS or security
+rules were changed. This clears the observed public-origin symptom at the time
+of those checks; authenticated staging acceptance, provider integration and
+physical-device release tests remain separate required gates.
+
 The Chromium workflow on `4af0dc2` passed its local application job, but its
 [live diagnostic](https://github.com/rravidce-propulsebussiness/interior-business-os/actions/runs/51561703140)
 received HTTP 403 from the public homepage, health endpoint and unauthenticated

@@ -1,0 +1,190 @@
+import * as Crypto from 'expo-crypto';
+import { useState } from 'react';
+import { Text, View } from 'react-native';
+import type { QuotationBoqResult } from '@business-os/core/construction-boq';
+import { useDraft } from '../data/use-draft';
+import {
+  calculationError,
+  constructionBoq,
+  serializableData,
+} from '../domain/calculators';
+import type { WorkspaceData } from '../data/workspace-types';
+import { DocumentActions } from '../ui/DocumentActions';
+import {
+  Badge,
+  Button,
+  Card,
+  Field,
+  Notice,
+  Screen,
+  ui,
+} from '../ui/components';
+
+const defaults: WorkspaceData = {
+  rows: [
+    {
+      name: 'Ground floor',
+      lengthFeet: '40',
+      widthFeet: '30',
+      heightFeet: '10',
+      ratePerSqft: '1800',
+    },
+  ],
+};
+export default function Boq() {
+  const { data, update, ready, status } = useDraft(
+    'boq',
+    'working-boq',
+    defaults,
+  );
+  const [error, setError] = useState('');
+  const rows = (Array.isArray(data.rows) ? data.rows : []) as WorkspaceData[];
+  const result =
+    data.result &&
+    typeof data.result === 'object' &&
+    !Array.isArray(data.result)
+      ? (data.result as unknown as QuotationBoqResult)
+      : null;
+  function generate() {
+    setError('');
+    try {
+      // The canonical engine uses UUIDs for generated lines; Expo supplies secure native UUIDs.
+      if (!globalThis.crypto?.randomUUID) {
+        const existing = globalThis.crypto ?? {};
+        Object.defineProperty(existing, 'randomUUID', {
+          value: Crypto.randomUUID,
+          configurable: true,
+        });
+        if (!globalThis.crypto)
+          Object.defineProperty(globalThis, 'crypto', {
+            value: existing,
+            configurable: true,
+          });
+      }
+      update(serializableData({ result: constructionBoq(data) }));
+    } catch (cause) {
+      setError(calculationError(cause));
+    }
+  }
+  return (
+    <Screen
+      title="Construction BOQ"
+      subtitle="Generate quantities locally using the existing construction engine."
+      actions={
+        <Button
+          title="Generate quantities"
+          onPress={generate}
+          disabled={!ready}
+        />
+      }
+    >
+      <Badge tone="warning">
+        {status === 'saved' ? 'Local draft' : status}
+      </Badge>
+      <Card title="Floor dimensions">
+        {rows.map((row, index) => (
+          <View key={index} style={ui.row}>
+            {[
+              { key: 'name', label: 'Floor name' },
+              { key: 'lengthFeet', label: 'Length (ft)' },
+              { key: 'widthFeet', label: 'Width (ft)' },
+              { key: 'heightFeet', label: 'Floor-to-floor height (ft)' },
+              { key: 'ratePerSqft', label: 'Quoted rate / sqft' },
+            ].map((field) => (
+              <Field
+                key={field.key}
+                label={`${field.label} · ${index + 1}`}
+                numeric={field.key !== 'name'}
+                value={String(row[field.key] ?? '')}
+                onChange={(value) =>
+                  update({
+                    rows: rows.map((current, i) =>
+                      i === index
+                        ? { ...current, [field.key]: value }
+                        : current,
+                    ),
+                    result: null,
+                  })
+                }
+              />
+            ))}
+          </View>
+        ))}
+        <Button
+          title="Add floor"
+          secondary
+          disabled={!ready || rows.length >= 18}
+          onPress={() =>
+            update({
+              rows: [
+                ...rows,
+                {
+                  name: `Floor ${rows.length + 1}`,
+                  lengthFeet: '40',
+                  widthFeet: '30',
+                  heightFeet: '10',
+                  ratePerSqft: '1800',
+                },
+              ],
+              result: null,
+            })
+          }
+        />
+      </Card>
+      {error && <Notice error>{error}</Notice>}
+      <Notice>
+        Structural allowances are preliminary estimates. A structural engineer’s
+        approved design and bar-bending schedule remain necessary for execution.
+      </Notice>
+      {result && (
+        <>
+          <Card title={`${result.lines.length} calculated work items`}>
+            <Text style={ui.muted}>
+              Generated from {result.floors.length} floor(s). Quantities and
+              units follow the shared Business OS calculation engine.
+            </Text>
+            {result.warnings.slice(0, 10).map((warning, i) => (
+              <Text key={i} style={ui.muted}>
+                {warning}
+              </Text>
+            ))}
+            <DocumentActions
+              document={{
+                title: 'Construction BOQ draft',
+                subtitle: `${result.floors.length} floor(s) · Preliminary quantities`,
+                sections: result.lines.map((line) => ({
+                  heading: line.name,
+                  columns: ['Output', 'Quantity', 'Unit'],
+                  rows: line.outputs.map((output) => [
+                    output.name,
+                    Number(output.quantity.toFixed(3)),
+                    output.unit,
+                  ]),
+                })),
+                footer:
+                  'Local draft. Structural quantities require the approved design and bar-bending schedule before execution.',
+              }}
+            />
+          </Card>
+          {result.lines.map((line) => (
+            <Card key={line.id} title={line.name}>
+              <Text style={ui.muted}>{line.section}</Text>
+              {line.outputs.map((output, i) => (
+                <View key={i} style={ui.row}>
+                  <Text style={{ ...ui.body, flex: 1, minWidth: 160 }}>
+                    {output.name}
+                  </Text>
+                  <Text style={ui.body}>
+                    {Number(output.quantity.toFixed(3)).toLocaleString('en-IN')}{' '}
+                    {output.unit}
+                  </Text>
+                </View>
+              ))}
+              {line.notes && <Text style={ui.muted}>{line.notes}</Text>}
+            </Card>
+          ))}
+        </>
+      )}
+    </Screen>
+  );
+}
