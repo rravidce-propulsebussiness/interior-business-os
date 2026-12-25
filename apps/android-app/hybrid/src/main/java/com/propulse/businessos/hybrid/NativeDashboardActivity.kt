@@ -3,7 +3,6 @@ package com.propulse.businessos.hybrid
 import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
@@ -30,13 +29,12 @@ import org.json.JSONObject
  * Native dashboard and CRM migration slice. Supported screens use the existing
  * encrypted, scoped module reader without loading a web page. Other destinations
  * explicitly return to the existing workspace.
- * This entry point is available only in debuggable local-first packages.
+ * This entry point requires per-account sync consent.
  */
 class NativeDashboardActivity : ComponentActivity() {
     companion object {
         internal fun available(context: Context): Boolean =
-            (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
-                ModuleRuntime.enabled(context)
+            ModuleRuntime.enabled(context) && PhoneSync.enabled(context)
     }
 
     private val accent = Color.rgb(136, 53, 43)
@@ -314,8 +312,7 @@ class NativeDashboardActivity : ComponentActivity() {
         val value = snapshot ?: return
         if (!active || !permitted(value) || NativeDashboardPolicy.destination(target) == null) return
         // Unsupported workflows stay in the existing independent authority path.
-        WorkspaceActivity.nextPage.set(target)
-        startActivity(Intent(this, MainActivity::class.java)
+        startActivity(Intent(this, WorkspaceActivity::class.java).putExtra("path",target)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         finish()
     }
@@ -424,7 +421,7 @@ class NativeDashboardActivity : ComponentActivity() {
         }
         if (page > 1) button(list, "Previous") { select(query, shared, page - 1) }
         if (page * 25 < total) button(list, "Next") { select(query, shared, page + 1) }
-        button(list, "Open existing quotation editor") { openExisting(route) }
+        button(list, "Edit quotation drafts") { openExisting(route) }
     }
 
     private fun showDirectory(term: String = "", offset: Int = 0) {
@@ -461,7 +458,7 @@ class NativeDashboardActivity : ComponentActivity() {
         heading(details, fields.first().second)
         fields.drop(1).forEach { (name, value) -> row(details, name, value) }
         button(details, "All projects") { navigate("/dashboard/projects") }
-        button(details, "More actions in existing workspace") { openExisting(route) }
+        button(details, "Project records and drafts") { openExisting(route) }
     }
 
     private fun renderLeads(props: JSONObject) {
@@ -500,7 +497,7 @@ class NativeDashboardActivity : ComponentActivity() {
             }
             list.addView(label("Page " + props.optInt("page", 1), 13f, muted))
         }
-        button(summary, "Existing CRM editor and other actions") { openExisting(route) }
+        button(summary, "Edit CRM records") { openExisting(route) }
     }
 
     private fun renderLead(props: JSONObject, pending: JSONObject?) {

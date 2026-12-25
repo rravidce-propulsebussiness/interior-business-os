@@ -22,6 +22,7 @@ import kotlinx.coroutines.cancel
 class WorkspaceActivity : ComponentActivity() {
     companion object { val nextPage = AtomicReference<String?>(null) }
     private val updateScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val login by lazy { NativeLogin(this, updateScope) }
     private val updates by lazy { StableUpdates(this, updateScope) }
     private lateinit var list: LinearLayout
     private lateinit var status: TextView
@@ -64,10 +65,57 @@ class WorkspaceActivity : ComponentActivity() {
         }
         list.addView(box,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(9) })
     }
-    private fun full(path:String) {
-        if(!Regex("/dashboard(/[a-zA-Z0-9_-]+)*(\\?tab=automations)?").matches(path))return
-        nextPage.set(path)
-        startActivity(Intent(this,MainActivity::class.java))
+    private fun destination(path:String) {
+        if (!authorized()) return
+        val module=NativeDashboardPolicy.module(path)
+        if (module!=null && ModuleRuntime.module(android.net.Uri.parse(path),true)==module &&
+            NativeDashboardActivity.available(this) && QuotationRuntime.key(this)!=null) {
+            startActivity(Intent(this,NativeDashboardActivity::class.java).putExtra("nativeRoute",path))
+        } else {
+            startPath=path
+            show("")
+        }
+    }
+    private fun authorized():Boolean {
+        val owner=data.optString("scope")
+        return owner.isNotEmpty() && owner==ChatFiles.scope(this) &&
+            session==LocalWork.session(this) && PhoneSync.enabled(this,owner) &&
+            System.currentTimeMillis()-data.optLong("time") in 0L until 86400000L
+    }
+    private fun syncChoice(owner:String) {
+        if(owner.isBlank() || owner!=ChatFiles.scope(this))return
+        val enabled=PhoneSync.enabled(this,owner)
+        dialog=AlertDialog.Builder(this).setTitle(if(enabled)"Pause sync?" else "Enable sync?")
+            .setMessage("Sync authorized business records and pending changes for this account on this phone.")
+            .setPositiveButton(if(enabled)"Pause" else "Enable"){_,_->
+                if (PhoneSync.set(this,owner,!enabled)) {
+                    if(enabled){ticket++;reset()} else sync()
+                }
+            }.setNegativeButton("Cancel",null).show()
+    }
+    private fun signOut() {
+        if(mine().isNotEmpty()){toast("Review pending changes before signing out.");return}
+        dialog=AlertDialog.Builder(this).setTitle("Sign out on this phone?")
+            .setMessage("The workspace will close. Sync all pending work first.")
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Sign out"){_,_->
+                ticket++
+                val owner=ChatFiles.scope(this)
+                if(owner.isNotBlank())PhoneSync.set(this,owner,false)
+                OfflineGrant.invalidated?.invoke(null)
+                ChatFiles.sweepPreviews(this,true)
+                val jar=android.webkit.CookieManager.getInstance()
+                jar.removeAllCookies {
+                    jar.flush()
+                    if(!isDestroyed)reset()
+                }
+                reset()
+            }.show()
+    }
+    override fun onNewIntent(intent:Intent){
+        super.onNewIntent(intent)
+        startPath=intent.getStringExtra("path")
+        if(authorized())show("")
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
@@ -135,6 +183,7 @@ class WorkspaceActivity : ComponentActivity() {
         if (updates.supported) updates.check(false)
     }
     override fun onDestroy() {
+        login.close()
         updateScope.cancel()
         super.onDestroy()
     }
@@ -167,11 +216,12 @@ class WorkspaceActivity : ComponentActivity() {
         active?.optJSONArray("children")?.let {children->
             for(i in 0 until children.length()){
                 val child=children.getJSONObject(i)
-                actions[child.getString("label")]={full(child.getString("href"))}
+                actions[child.getString("label")]={destination(child.getString("href"))}
             }
         }
-        actions["Web tools"]={full(active?.getString("href")?:"/dashboard")}
-        actions["Account and settings"]={full("/dashboard/settings")}
+        val owner=ChatFiles.scope(this)
+        if(owner.isNotBlank())actions["Sync settings"]={syncChoice(owner)}
+        if(session.isNotEmpty())actions["Sign out"]={signOut()}
         dialog=AlertDialog.Builder(this).setItems(actions.keys.toTypedArray()){_,i->actions.values.elementAt(i).invoke()}.show()
     }
     private fun navigate(name:String){
@@ -201,11 +251,30 @@ class WorkspaceActivity : ComponentActivity() {
         val id=++ticket
         val before=LocalWork.session(this)
         if(session!=before){if(data.has("menu"))reset();session=before}
+        if(before.isBlank()){reset();return}
+        val scope=ChatFiles.scope(this)
+        if(scope.isBlank()){
+            status.text="Verifying…"
+            Edits.network.execute {
+                val identified=runCatching { NativeCallApi(applicationContext,"").identify() }
+                runOnUiThread {
+                    if(ticket!=id || !resumed || isDestroyed)return@runOnUiThread
+                    val owner=ChatFiles.scope(this)
+                    if(identified.getOrNull()==owner && owner.isNotBlank()){
+                        session=LocalWork.session(this)
+                        if(PhoneSync.enabled(this,owner))sync() else { reset();syncChoice(owner) }
+                    } else { reset(); status.text="Retry" }
+                }
+            }
+            return
+        }
+        if (!PhoneSync.enabled(this,scope)){reset();return}
+        if(data.has("menu") && !authorized()) reset()
         status.text="Syncing…"
         LocalWork.io.execute {
             if(before.isNotEmpty()){
                 val cached=runCatching { LocalWork.read(this,"snapshot") }.getOrNull()
-                if(cached!=null && cached.has("menu") && cached.optString("scope")==ChatFiles.scope(this) && ChatFiles.scope(this).isNotEmpty()) {
+                if(cached!=null && cached.has("menu") && System.currentTimeMillis()-cached.optLong("time") in 0L until 86400000L && cached.optString("session")==before && cached.optString("scope")==ChatFiles.scope(this) && ChatFiles.scope(this).isNotEmpty()) {
                     runOnUiThread { if(ticket==id && !isDestroyed && LocalWork.session(this)==before && cached.optString("scope")==ChatFiles.scope(this)){ data=cached;show(section);status.text="Syncing…" } }
                 }
             }
@@ -238,6 +307,16 @@ class WorkspaceActivity : ComponentActivity() {
                         if(!result.optBoolean("draftsAvailable"))result.put("drafts",data.optJSONArray("drafts"))
                     }
                     data=result.put("session",session).put("time",System.currentTimeMillis())
+                    val owner=result.getString("scope")
+                    val prefs=getSharedPreferences("mobile_identity",MODE_PRIVATE)
+                    val menu=LocalWork.digest(result.getJSONArray("menu").toString())
+                    val previous=prefs.getString("menu",null)
+                    val historyKey=EditorLineage.preference(owner)
+                    val history=EditorLineage.collect(owner,previous,menu,prefs.all.keys,
+                        prefs.getStringSet(historyKey,emptySet()).orEmpty())
+                    prefs.edit().putStringSet(historyKey,history).putString("menu",menu).apply()
+                    if(previous!=null && previous!=menu) OfflineGrant.invalidated?.invoke(null)
+                    LocalWork.io.execute { runCatching { EditorLineage.capture(applicationContext,owner,history) } }
                     show(section)
                     if(mine().any { !it.has("error") }) {
                         Edits.schedule(this)
@@ -246,7 +325,10 @@ class WorkspaceActivity : ComponentActivity() {
                     status.text=if(unavailable.length()>0)"Retry sync" else "Synced"
                     LocalWork.io.execute {
                         runCatching {
-                            if(before==LocalWork.session(this) && ChatFiles.scope(this)==result.optString("scope"))LocalWork.save(this,"snapshot",result)
+                            if(before==LocalWork.session(this) && ChatFiles.scope(this)==owner && PhoneSync.enabled(this,owner)){
+                                LocalWork.save(this,"snapshot",result)
+                                NativeRefresh.schedule(applicationContext, owner, menu)
+                            }
                             LocalWork.queueIO.execute { runCatching { if(LocalWork.queue(this).length()>0) LocalWork.schedule(this) } }
                         }.onFailure { runOnUiThread { if(ticket==id)status.text="Storage full" } }
                     }
@@ -263,10 +345,17 @@ class WorkspaceActivity : ComponentActivity() {
     private fun reset(){
         dialog?.dismiss()
         data=JSONObject();section="";heading.text="Business OS";list.removeAllViews();tabs.removeAllViews()
-        card("Sign in","Restore your workspace on this phone"){full("/dashboard")}
+        status.text="Retry"
+        val owner=ChatFiles.scope(this)
+        if(owner.isNotBlank() && !PhoneSync.enabled(this,owner)){
+            card("Enable sync","Load your authorized records on this phone"){syncChoice(owner)}
+        }
+        card("Sign in","Work email or Google"){login.show { if(resumed)sync() }}
+
     }
     private fun show(name:String){
         val menu=data.optJSONArray("menu") ?: return
+        if(!authorized()){reset();return}
         val modules=(0 until menu.length()).map { menu.getJSONObject(it) }
         val selected=startPath?.let { path ->
             val links=modules.flatMap { item->
@@ -301,12 +390,12 @@ class WorkspaceActivity : ComponentActivity() {
                     "BOQ & Estimating"->"Construction and interiors"
                     else->rows?.let{it.optJSONObject(0)?.optString("title").orEmpty()}.orEmpty()
                 }
-                card(title,detail){show(title)}
+                card(title,detail){navigate(title)}
                 if (NativeDashboardActivity.available(this)) {
                     val target = m.optString("href")
                     val native = NativeDashboardPolicy.module(target)
                     if (native != null && ModuleRuntime.module(android.net.Uri.parse(target), true) == native) {
-                        card("Open $title on device", "Native preview · synced records") {
+                        card("Open $title directory", "Search synced records") {
                             startActivity(Intent(this, NativeDashboardActivity::class.java)
                                 .putExtra("nativeRoute", target))
                         }
@@ -409,6 +498,7 @@ class WorkspaceActivity : ComponentActivity() {
         return null
     }
     private fun editor(original:JSONObject){
+        if(!authorized())return reset()
         val scope=data.getString("scope")
         val pending=pendingFor(original)
         val edit=pending?.getJSONObject("body")?:original
@@ -509,6 +599,28 @@ class WorkspaceActivity : ComponentActivity() {
                 }
             }
         }
+        val quantity=inputs["Quantity"]
+        val rate=inputs["Rate"]
+        if(quantity!=null && rate!=null){
+            val estimate=label("",16f,accent)
+            fun displayEstimate(){
+                val amount=NativeEstimate.value(quantity.text.toString(),rate.text.toString())
+                estimate.text=if(amount==null)"Enter valid quantity and rate" else "Estimated amount · ₹$amount before taxes"
+            }
+            quantity.doAfterTextChanged { displayEstimate() }
+            rate.doAfterTextChanged { displayEstimate() }
+            displayEstimate()
+            form.addView(estimate)
+        }
+        form.addView(Button(this).apply {
+            text="Print draft / Save PDF"
+            setOnClickListener {
+                if(authorized() && scope==ChatFiles.scope(this@WorkspaceActivity)) {
+                    val printable=keys.map { key->display(key) to (inputs[key]?.text?.toString()?:fields.optString(key)) }
+                    DraftPrint(this@WorkspaceActivity).show(module,printable,scope)
+                }
+            }
+        })
         val builder=AlertDialog.Builder(this).setTitle(if(draft)"$module draft" else "Edit $module")
             .setView(ScrollView(this).apply { addView(form) }).setNegativeButton("Cancel",null)
             .setPositiveButton(if(conflict)"Replace cloud copy" else "Save & sync",null)
@@ -516,7 +628,7 @@ class WorkspaceActivity : ComponentActivity() {
         val d=builder.show()
         dialog=d
         fun commit(remove:Boolean){
-            if(scope!=data.optString("scope") || session!=LocalWork.session(this))return toast("Please refresh your session")
+            if(!authorized() || scope!=data.optString("scope") || session!=LocalWork.session(this))return toast("Please refresh your session")
             val updated=JSONObject(edit.toString())
             if(!remove){
                 val values=JSONObject(fields.toString())

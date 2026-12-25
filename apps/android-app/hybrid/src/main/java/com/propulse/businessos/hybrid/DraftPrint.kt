@@ -1,76 +1,81 @@
 package com.propulse.businessos.hybrid
 
 import android.app.Activity
-import android.print.PrintManager
-import android.text.TextUtils
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.Toast
-import org.json.JSONObject
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.*
+import android.print.pdf.PrintedPdfDocument
+import android.text.*
+import java.io.FileOutputStream
 
-/** A separate, script-free document keeps dashboard controls and unrelated
- * customer data out of the Android print preview. Never accept HTML or URLs. */
-internal class DraftPrint(private val activity:Activity) {
-    private var pending:WebView?=null
-    fun close(){
-        pending?.destroy()
-        pending=null
-    }
-    fun show(raw:String,scope:String){
-        if(pending!=null || scope.isEmpty())return
-        runCatching {
-            require(raw.length<=512000)
-            val input=JSONObject(raw)
-            val rows=input.getJSONArray("rows")
-            require(rows.length() in 1..1500)
-            val html=buildString {
-                append("""<!doctype html><meta charset="utf-8"><style>
-                    @page{margin:16mm}body{font:14px sans-serif;color:#281f1c}
-                    h1{color:#88352b}table{border-collapse:collapse;width:100%;table-layout:fixed}
-                    th,td{padding:10px;text-align:left;vertical-align:top;overflow-wrap:anywhere;white-space:pre-wrap;border-bottom:1px solid #eeded9}
-                    tr{break-inside:avoid}th{color:#88352b;width:35%}thead td{font-weight:bold;color:#88352b}
-                    </style><h1>""")
-                append(TextUtils.htmlEncode(input.getString("title")))
-                append("</h1><table><thead><tr><td colspan='2'>DRAFT · Prepared on phone · For review only</td></tr></thead><tbody>")
-                for(i in 0 until rows.length()){
-                    val row=rows.getJSONArray(i)
-                    append("<tr><th>").append(TextUtils.htmlEncode(row.getString(0)))
-                    append("</th><td>").append(TextUtils.htmlEncode(row.getString(1))).append("</td></tr>")
-                }
-                append("</tbody></table>")
+/** Generate a text-only review copy directly through Android's PDF print adapter. */
+internal class DraftPrint(private val activity: Activity) {
+    fun show(title: String, rows: List<Pair<String,String>>, owner: String) {
+        val session = LocalWork.session(activity)
+        fun allowed() = owner.isNotEmpty() && !activity.isDestroyed && session == LocalWork.session(activity) &&
+            owner == ChatFiles.scope(activity) && PhoneSync.enabled(activity, owner)
+        if (!allowed() || rows.isEmpty()) return
+        val text = rows.joinToString("\n\n") { it.first + "\n" + it.second }
+        val adapter = object : PrintDocumentAdapter() {
+            var attributes: PrintAttributes? = null
+            var layout: StaticLayout? = null
+            var breaks = listOf<Int>()
+            override fun onLayout(old: PrintAttributes?, new: PrintAttributes, cancel: CancellationSignal,
+                                  callback: LayoutResultCallback, extras: Bundle?) {
+                if (cancel.isCanceled || !allowed()) return callback.onLayoutCancelled()
+                runCatching {
+                    PrintedPdfDocument(activity,new).use { doc ->
+                        val rect = doc.pageContentRect
+                        require(rect.width()>80 && rect.height()>100)
+                        val lines = StaticLayout.Builder.obtain(text,0,text.length,
+                            TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize=11f },rect.width())
+                            .setIncludePad(false).build()
+                        val offsets = mutableListOf(0)
+                        for (line in 0 until lines.lineCount) {
+                            if(lines.getLineBottom(line)-offsets.last()>rect.height()-44)
+                                offsets.add(lines.getLineTop(line))
+                        }
+                        attributes=new
+                        layout=lines
+                        breaks=offsets
+                    }
+                }.onFailure { return callback.onLayoutFailed("Select a larger page size.") }
+                callback.onLayoutFinished(PrintDocumentInfo.Builder("Business-OS-Draft.pdf")
+                    .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(breaks.size).build(),old!=new)
             }
-            val preview=WebView(activity)
-            pending=preview
-            preview.settings.apply {
-                blockNetworkLoads=true
-                allowFileAccess=false
-                allowContentAccess=false
+            override fun onWrite(pages: Array<out PageRange>, destination: ParcelFileDescriptor,
+                                 cancel: CancellationSignal, callback: WriteResultCallback) {
+                val lines = layout ?: return callback.onWriteFailed("Layout unavailable")
+                val written = mutableListOf<PageRange>()
+                runCatching {
+                    PrintedPdfDocument(activity,requireNotNull(attributes)).use { doc ->
+                        for (index in breaks.indices) {
+                            if (pages.none { index in it.start..it.end }) continue
+                            if (cancel.isCanceled || !allowed()) return callback.onWriteCancelled()
+                            val page = doc.startPage(index)
+                            val c = page.canvas
+                            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize=12f;typeface=Typeface.DEFAULT_BOLD }
+                            c.drawText("Business OS · Draft for review · "+(index+1),0f,13f,paint)
+                            c.drawText(title.take(50),0f,30f,paint)
+                            val start=breaks[index]
+                            val end=breaks.getOrNull(index+1) ?: lines.height
+                            c.translate(0f,42f)
+                            c.clipRect(0,0,lines.width,end-start)
+                            c.translate(0f,-start.toFloat())
+                            lines.draw(c)
+                            doc.finishPage(page)
+                            written.add(PageRange(index,index))
+                        }
+                        if (cancel.isCanceled || !allowed()) return callback.onWriteCancelled()
+                        FileOutputStream(destination.fileDescriptor).use { doc.writeTo(it) }
+                    }
+                }.onFailure { return callback.onWriteFailed("Unable to print draft") }
+                callback.onWriteFinished(written.toTypedArray())
             }
-            preview.webViewClient=object:WebViewClient(){
-                override fun onPageFinished(view:WebView,url:String){
-                    if(view!==pending || activity.isDestroyed)return
-                    view.webViewClient=WebViewClient()
-                    if(ChatFiles.scope(activity)!=scope){close();return}
-                    runCatching {
-                        val name="Business OS draft"
-                        val job=activity.getSystemService(PrintManager::class.java)
-                            .print(name,view.createPrintDocumentAdapter(name),null)
-                        val handler=android.os.Handler(activity.mainLooper)
-                        handler.postDelayed(object:Runnable {
-                            override fun run(){
-                                if(view!==pending)return
-                                if(job.isCancelled || job.isCompleted || job.isFailed)close()
-                                else handler.postDelayed(this,1000L)
-                            }
-                        },1000L)
-                    }.onFailure { failed() }
-                }
-            }
-            preview.loadDataWithBaseURL(null,html,"text/html","UTF-8",null)
-        }.onFailure { failed() }
-    }
-    private fun failed(){
-        close()
-        Toast.makeText(activity,"Unable to open the draft for printing.",Toast.LENGTH_LONG).show()
+        }
+        activity.getSystemService(PrintManager::class.java).print("Business OS draft",adapter,null)
     }
 }
