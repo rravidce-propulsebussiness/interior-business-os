@@ -88,6 +88,25 @@ class Guards(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             emulator.launch()
 
+    def test_launch_timeout_is_not_a_success(self):
+        from unittest.mock import Mock
+        emulator = object.__new__(smoke.Emulator)
+        emulator.adb = Mock(side_effect=[smoke.PACKAGE + '/.MainActivity\n', 'Status: timeout\n'])
+        emulator.wait = Mock()
+        with self.assertRaisesRegex(RuntimeError, 'did not launch'):
+            emulator.launch()
+        emulator.wait.assert_not_called()
+
+    def test_adb_failure_keeps_android_error(self):
+        from unittest.mock import Mock, patch
+        emulator = object.__new__(smoke.Emulator)
+        emulator.serial = 'emulator-5554'
+        result = Mock(returncode=1, stdout='Error: Activity not started', stderr='unresolved')
+        with patch.object(smoke.subprocess, 'run', return_value=result):
+            with self.assertRaisesRegex(RuntimeError, 'Activity not started'):
+                emulator.adb('shell', 'am', 'start')
+            self.assertEqual(emulator.adb('shell', 'pidof', check=False), result.stdout)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useWorkspace } from './WorkspaceProvider';
 import { readRegisterPage } from './register-page';
 import type { RegisterEntry } from './register-page';
@@ -14,9 +14,12 @@ export function useRegisterPage(
     () => ({ store, module, search, offset }),
     [store, module, search, offset],
   );
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt((value) => value + 1), []);
   const [snapshot, setSnapshot] = useState<{
     query: typeof query;
     generation: number;
+    attempt: number;
     rows: RegisterEntry<WorkspaceDraft, WorkspaceRecord>[];
     hasMore: boolean;
     error: string | null;
@@ -40,13 +43,14 @@ export function useRegisterPage(
       )
         .then((page) => {
           if (current())
-            setSnapshot({ query, generation, ...page, error: null });
+            setSnapshot({ query, generation, attempt, ...page, error: null });
         })
         .catch(() => {
           if (current())
             setSnapshot({
               query,
               generation,
+              attempt,
               rows: [],
               hasMore: false,
               error: 'Local records could not be read.',
@@ -56,17 +60,23 @@ export function useRegisterPage(
     return () => {
       active = false;
     };
-  }, [query, generation, switching, isCurrentScope]);
+  }, [query, generation, attempt, switching, isCurrentScope]);
   const visible =
     !switching &&
     store !== null &&
     store.isActive() &&
     isCurrentScope(store) &&
-    snapshot?.query === query;
+    snapshot?.query === query &&
+    ((store.mode === 'fixture' && snapshot.error === null) ||
+      (snapshot.generation === generation && snapshot.attempt === attempt));
   return {
     rows: visible ? snapshot.rows : [],
     hasMore: visible && snapshot.hasMore,
     error: visible ? snapshot.error : null,
-    loading: !visible || snapshot.generation !== generation,
+    loading:
+      !visible ||
+      snapshot.generation !== generation ||
+      snapshot.attempt !== attempt,
+    retry,
   };
 }

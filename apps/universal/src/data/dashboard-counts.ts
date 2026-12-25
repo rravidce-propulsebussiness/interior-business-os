@@ -52,9 +52,9 @@ export async function readDashboardCounts(
     }
   };
   const counts = { leads: 0, projects: 0, customers: 0, drafts: 0 };
-  for (const module of modules) {
-    counts[module] = await count('record', module);
-    counts.drafts += await count('draft', module);
+  for (const moduleKey of modules) {
+    counts[moduleKey] = await count('record', moduleKey);
+    counts.drafts += await count('draft', moduleKey);
   }
   guard();
   return Object.freeze(counts);

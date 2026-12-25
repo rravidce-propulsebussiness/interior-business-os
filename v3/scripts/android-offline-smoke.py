@@ -64,9 +64,15 @@ class Emulator:
             raise ValueError('An isolated emulator is required')
 
     def adb(self, *args, check=True):
-        return subprocess.run(['adb', '-s', self.serial, *args], text=True,
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              check=check, timeout=60).stdout
+        result = subprocess.run(['adb', '-s', self.serial, *args], text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                check=False, timeout=60)
+        if check and result.returncode:
+            raise RuntimeError(
+                'adb ' + ' '.join(args[:4]) + ' failed (' + str(result.returncode)
+                + '): ' + (result.stdout + '\n' + result.stderr).strip()[-4000:]
+            )
+        return result.stdout
 
     def xml(self):
         self.adb('shell', 'rm', '-f', DUMP)
@@ -80,7 +86,7 @@ class Emulator:
                 points = matches(self.xml(), labels, editable)
                 if points:
                     return points[0]
-            except (subprocess.SubprocessError, ET.ParseError):
+            except (subprocess.SubprocessError, RuntimeError, ET.ParseError):
                 pass
             time.sleep(1)
         raise RuntimeError('Expected preview UI was not found: ' + ', '.join(str(label) for label in labels))
@@ -129,7 +135,9 @@ class Emulator:
         component = resolved[-1].strip() if resolved else ''
         if not component.startswith(PACKAGE + '/'):
             raise RuntimeError('Unable to resolve launcher activity for ' + PACKAGE)
-        self.adb('shell', 'am', 'start', '-W', '-n', component)
+        started = self.adb('shell', 'am', 'start', '-W', '-n', component)
+        if not re.search(r'^Status: ok\s*$', started, re.MULTILINE):
+            raise RuntimeError('Native preview did not launch: ' + started[-4000:])
         self.wait('Offline · saved on device')
 
     def offline(self):
@@ -170,7 +178,11 @@ def run(directory, source, output):
         raise RuntimeError('A fresh emulator with no existing Business OS installation is required')
     # Disconnect before the first app launch, not after a warm online load.
     device.offline()
-    device.adb('install', str(apk))
+    installed = device.adb('install', str(apk))
+    if 'Success' not in installed.splitlines():
+        raise RuntimeError('Preview installation was not confirmed: ' + installed[-1000:])
+    if not device.adb('shell', 'pm', 'path', PACKAGE).startswith('package:'):
+        raise RuntimeError('Verified preview is not installed for the test user')
     device.launch()
     device.route('/modules/leads', 'Leads')
     device.wait('Open Sample villa enquiry', 'Sample villa enquiry')

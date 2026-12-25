@@ -38,6 +38,7 @@ export default function Register() {
     hasMore,
     loading,
     error,
+    retry,
   } = useRegisterPage(id || 'unknown', search, offset);
   if (!definition)
     return (
@@ -106,10 +107,20 @@ export default function Register() {
         }
       />
       {id === 'leads' && <StagingReadControls />}
-      {error && <Notice error>{error}</Notice>}
+      {error && (
+        <View style={ui.row}>
+          <Notice error>{error}</Notice>
+          <Button title="Retry local records" secondary onPress={retry} />
+        </View>
+      )}
       <Card style={{ flex: 1, minHeight: 150 }}>
         {loading && !rows.length ? (
           <ActivityIndicator color={colors.primary} />
+        ) : error ? (
+          <Empty
+            title="Local records unavailable"
+            detail="Retry the local read without changing your saved work."
+          />
         ) : !rows.length ? (
           <Empty
             title="No local records"
