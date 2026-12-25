@@ -1,5 +1,6 @@
 package com.propulse.businessos.hybrid
 
+import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -15,17 +16,19 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import org.json.JSONObject
 
 /**
- * First native-rendered migration slice. The dashboard uses the existing
- * encrypted, scoped module reader; it never loads a page or requests a new
- * session. Other destinations explicitly return to the existing workspace.
+ * Native dashboard and CRM migration slice. Supported screens use the existing
+ * encrypted, scoped module reader without loading a web page. Other destinations
+ * explicitly return to the existing workspace.
  * This entry point is available only in debuggable local-first packages.
  */
 class NativeDashboardActivity : ComponentActivity() {
@@ -46,21 +49,25 @@ class NativeDashboardActivity : ComponentActivity() {
     private var epoch = 0L
     private var reading = false
     private var snapshot: Snapshot? = null
+    private var route = "/dashboard"
+    private val routeHistory = java.util.ArrayDeque<String>()
+    private var searchDialog: AlertDialog? = null
+    private lateinit var toolbarTitle: TextView
 
     private data class Snapshot(
-        val owner: String, val key: String, val version: String,
+        val owner: String, val key: String, val version: String, val route: String,
         val issued: Long, val expires: Long, val props: JSONObject,
     )
 
     private val invalidated: (String?) -> Unit = { module ->
-        if (module == null || module == "dashboard") {
-            handler.post {
-                if (active) {
+        handler.post {
+            val current = NativeDashboardPolicy.module(route)
+            if (active && (module == null || module == current ||
+                module == "leads" && current?.startsWith(LeadWorkspaces.PREFIX) == true)) {
                     epoch++
                     reading = false
                     clear("Access needs verification. Reconnect and sync from the existing workspace.")
                     refresh()
-                }
             }
         }
     }
@@ -101,11 +108,11 @@ class NativeDashboardActivity : ComponentActivity() {
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(accent, Color.rgb(189, 92, 63)))
             setPadding(dp(16), dp(10), dp(12), dp(10))
-            addView(label("Business OS", 21f, Color.WHITE, true),
-                LinearLayout.LayoutParams(0, -2, 1f))
+            toolbarTitle = label("Business OS", 21f, Color.WHITE, true)
+            addView(toolbarTitle, LinearLayout.LayoutParams(0, -2, 1f))
             addView(Button(this@NativeDashboardActivity).apply {
                 text = "Back"
-                setOnClickListener { finish() }
+                setOnClickListener { goBack() }
             })
         }
         root.addView(toolbar)
@@ -123,6 +130,9 @@ class NativeDashboardActivity : ComponentActivity() {
         }
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { goBack() }
+        })
     }
 
     override fun onResume() {
@@ -145,11 +155,13 @@ class NativeDashboardActivity : ComponentActivity() {
     }
 
     private fun permitted(value: Snapshot): Boolean =
-        ChatFiles.scope(this) == value.owner && QuotationRuntime.key(this) == value.key &&
+        value.route == route && ChatFiles.scope(this) == value.owner && QuotationRuntime.key(this) == value.key &&
             NativeDashboardPolicy.current(value.issued, value.expires, System.currentTimeMillis(), value.version)
 
     private fun clear(message: String) {
         snapshot = null
+        searchDialog?.dismiss()
+        searchDialog = null
         body.removeAllViews()
         status.text = message
     }
@@ -162,13 +174,20 @@ class NativeDashboardActivity : ComponentActivity() {
             clear("Sign in and sync the dashboard first.")
             return
         }
-        val previous = snapshot?.takeIf { it.owner == owner && it.key == key }
+        val requested = route
+        val module = NativeDashboardPolicy.module(requested) ?: return
+        val page = Uri.parse(requested)
+        if (ModuleRuntime.module(page, true) != module) {
+            clear("This route does not identify a supported workspace.")
+            return
+        }
+        val previous = snapshot?.takeIf { it.owner == owner && it.key == key && it.route == requested }
         reading = true
         val ticket = ++epoch
         val app = applicationContext
         LocalWork.io.execute {
             val result = runCatching {
-                val reply = ModuleRuntime.read(app, Uri.parse("/dashboard"), key,
+                val reply = ModuleRuntime.read(app, page, key,
                     previous?.version.orEmpty()) ?: return@runCatching null
                 val version = reply.getString("version")
                 val issued = reply.getLong("verified")
@@ -179,23 +198,27 @@ class NativeDashboardActivity : ComponentActivity() {
                 val props = if (reply.optBoolean("unchanged")) {
                     previous?.takeIf { it.version == version }?.props ?: return@runCatching null
                 } else {
-                    if (reply.optString("module") != "dashboard") return@runCatching null
+                    if (reply.optString("module") != module) return@runCatching null
                     reply.getJSONObject("props")
                 }
                 if (ChatFiles.scope(app) != owner || QuotationRuntime.key(app) != key) return@runCatching null
-                Snapshot(owner, key, version, issued, expires, props)
+                Snapshot(owner, key, version, requested, issued, expires, props)
             }.getOrNull()
             handler.post {
                 if (!active || ticket != epoch || isFinishing || isDestroyed) return@post
                 reading = false
                 if (result == null || !permitted(result)) {
-                    clear("Saved dashboard unavailable. Open the existing workspace and sync.")
+                    clear("Saved workspace unavailable. Open the existing workspace and sync.")
                     return@post
                 }
                 val redraw = snapshot?.version != result.version || snapshot?.key != result.key
                 snapshot = result
-                status.text = if (SavedWebsite.connected(this)) "Saved dashboard · connected" else "Saved dashboard · offline"
-                if (redraw) render(result.props)
+                status.text = if (SavedWebsite.connected(this)) "Saved workspace · connected" else "Saved workspace · offline"
+                if (redraw) when (module) {
+                    "dashboard" -> render(result.props)
+                    "leads" -> renderLeads(result.props)
+                    else -> renderLead(result.props)
+                }
             }
         }
     }
@@ -255,16 +278,170 @@ class NativeDashboardActivity : ComponentActivity() {
             clear("Dashboard access needs verification.")
             return
         }
-        if (target == "/dashboard" || target == "/dashboard/") {
-            scroll.smoothScrollTo(0, 0)
+        val native = NativeDashboardPolicy.module(target)
+        if (native != null && ModuleRuntime.module(Uri.parse(target), true) == native) {
+            if (target == route) {
+                scroll.smoothScrollTo(0, 0)
+                return
+            }
+            if (routeHistory.size >= 30) routeHistory.removeFirst()
+            routeHistory.addLast(route)
+            openNative(target)
             return
         }
-        // No new authorization is granted here. The destination keeps its
-        // existing independent hosted/local module permission checks.
+        openExisting(target)
+    }
+
+    private fun openExisting(target: String) {
+        val value = snapshot ?: return
+        if (!active || !permitted(value) || NativeDashboardPolicy.destination(target) == null) return
+        // Unsupported workflows stay in the existing independent authority path.
         WorkspaceActivity.nextPage.set(target)
         startActivity(Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         finish()
+    }
+
+    private fun openNative(target: String) {
+        epoch++
+        reading = false
+        route = target
+        toolbarTitle.text = when (NativeDashboardPolicy.module(route)) {
+            "dashboard" -> "Business OS"
+            "leads" -> "Leads & CRM"
+            else -> "Lead details"
+        }
+        clear("Opening saved workspace…")
+        scroll.scrollTo(0, 0)
+        refresh()
+    }
+
+    private fun goBack() {
+        if (routeHistory.isEmpty()) finish()
+        else openNative(routeHistory.removeLast())
+    }
+
+    private fun button(parent: LinearLayout, title: String, action: () -> Unit) {
+        parent.addView(Button(this).apply {
+            text = title
+            isAllCaps = false
+            setOnClickListener { action() }
+        })
+    }
+
+    private fun strings(data: JSONObject, vararg keys: String): String =
+        keys.mapNotNull { key ->
+            data.opt(key)?.takeUnless { it == JSONObject.NULL }?.toString()?.takeIf { it.isNotBlank() }
+        }.joinToString(" · ")
+
+    private fun searchLeads() {
+        val value = snapshot ?: return
+        if (!permitted(value) || !value.props.optBoolean("directoryComplete")) return
+        val before = route
+        val uri = Uri.parse(before)
+        val input = EditText(this).apply {
+            hint = "Name, phone, location or lead number"
+            setSingleLine()
+            filters = arrayOf(android.text.InputFilter.LengthFilter(120))
+            setText(uri.getQueryParameter("q").orEmpty())
+        }
+        searchDialog?.dismiss()
+        searchDialog = AlertDialog.Builder(this).setTitle("Search leads")
+            .setView(input).setNegativeButton("Cancel", null)
+            .setPositiveButton("Search") { _, _ ->
+                val query = input.text.toString().trim()
+                if (route != before || !active || snapshot?.let(::permitted) != true ||
+                    query.any { it.isISOControl() }) return@setPositiveButton
+                val builder = Uri.parse("/dashboard/crm/leads").buildUpon()
+                for (key in uri.queryParameterNames) if (key !in setOf("q", "page"))
+                    builder.appendQueryParameter(key, uri.getQueryParameter(key))
+                if (query.isNotBlank()) builder.appendQueryParameter("q", query)
+                navigate(builder.build().toString())
+            }.show()
+    }
+
+    private fun renderLeads(props: JSONObject) {
+        body.removeAllViews()
+        val summary = box(body)
+        heading(summary, "Leads & CRM")
+        val complete = props.optBoolean("directoryComplete")
+        if (complete) {
+            val query = Uri.parse(route).getQueryParameter("q").orEmpty()
+            summary.addView(label(props.optInt("count").toString() + " leads", 18f, accent, true))
+            button(summary, if (query.isBlank()) "Search leads" else "Search: $query") { searchLeads() }
+            if (Uri.parse(route).encodedQuery != null)
+                button(summary, "Clear filters") { navigate("/dashboard/crm/leads") }
+            rows(props, "tabs").forEach { tab ->
+                val target = tab.optString("href")
+                if (NativeDashboardPolicy.module(target) == "leads" && ModuleRuntime.module(Uri.parse(target), true) == "leads")
+                    button(summary, tab.optString("label") +
+                        if (tab.isNull("count")) "" else " (" + tab.optString("count") + ")") { navigate(target) }
+            }
+        } else summary.addView(label("Only the previously saved lead list is available. Sync the full directory to search and filter.", 14f, muted))
+        val list = box(body)
+        heading(list, "Lead records")
+        val items = rows(props, "rows")
+        if (items.isEmpty()) list.addView(label("No leads in this view.", 14f, muted))
+        items.forEach { item ->
+            val target = "/dashboard/crm/leads/" + item.optString("id")
+            val detail = strings(item, "number", "stageName", "priority", "phone", "location", "category")
+            row(list, item.optString("name"), detail,
+                if (NativeDashboardPolicy.module(target)?.startsWith(LeadWorkspaces.PREFIX) == true) target else "")
+        }
+        if (complete) {
+            for ((key, title) in listOf("prevHref" to "Previous page", "nextHref" to "Next page")) {
+                val target = props.optString(key)
+                if (NativeDashboardPolicy.module(target) == "leads")
+                    button(list, title) { navigate(target) }
+            }
+            list.addView(label("Page " + props.optInt("page", 1), 13f, muted))
+        }
+        button(summary, "Existing CRM editor and other actions") { openExisting(route) }
+    }
+
+    private fun renderLead(props: JSONObject) {
+        body.removeAllViews()
+        val lead = props.optJSONObject("lead") ?: return clear("Lead details unavailable.")
+        val state = props.optJSONObject("state") ?: return clear("Lead details unavailable.")
+        val permissions = props.optJSONObject("permissions") ?: return clear("Lead access needs verification.")
+        if (permissions.opt("view") != true ||
+            NativeDashboardPolicy.module(route) != LeadWorkspaces.PREFIX + lead.optString("id")) {
+            return clear("Lead access needs verification.")
+        }
+        val info = box(body)
+        heading(info, lead.optString("name"))
+        info.addView(label(strings(lead, "lead_number", "lifecycle", "priority"), 14f, muted))
+        row(info, "Stage", state.optString("stageName"))
+        for ((key, title) in listOf("phone" to "Phone", "email" to "Email",
+            "location" to "Location", "company_name" to "Company", "project_size" to "Project size",
+            "service_type" to "Service", "notes" to "Requirement summary")) {
+            val detail = strings(lead, key)
+            if (detail.isNotBlank()) row(info, title, detail)
+        }
+        val followup = strings(lead, "next_follow_up_at")
+        if (followup.isNotBlank()) row(info, "Next follow-up", followup)
+        if (permissions.opt("viewQuote") == true) {
+            val quotes = box(body)
+            heading(quotes, "Quotations")
+            val items = rows(props, "quotes")
+            if (items.isEmpty()) quotes.addView(label("No saved quotations.", 14f, muted))
+            items.forEach { row(quotes, it.optString("number"), strings(it, "status", "amount")) }
+        }
+        val history = box(body)
+        heading(history, "Activity history")
+        val activities = rows(props, "history")
+        if (activities.isEmpty()) history.addView(label("No saved activity on this page.", 14f, muted))
+        activities.forEach { item -> row(history, item.optString("title"), strings(item, "body", "at")) }
+        val page = props.optInt("historyPage", 1)
+        val total = props.optInt("historyTotal", 0)
+        fun pageLink(target: Int) = Uri.parse("/dashboard/crm/leads/" + lead.optString("id"))
+            .buildUpon().appendQueryParameter("page", target.toString()).build().toString()
+        if (page > 1) button(history, "Previous activity page") { navigate(pageLink(page - 1)) }
+        if (page * 25 < total && page < 200) button(history, "Next activity page") { navigate(pageLink(page + 1)) }
+        history.addView(label("Page $page · $total activities", 13f, muted))
+        button(info, if (permissions.opt("manage") == true) "Edit in existing CRM" else "Open existing CRM view") {
+            openExisting(route)
+        }
     }
 
     private fun render(props: JSONObject) {

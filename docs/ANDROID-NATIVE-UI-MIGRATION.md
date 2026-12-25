@@ -26,3 +26,20 @@ checks. Verify signed-device UI, navigation, account/company switching,
 grant expiry and revocation, process death, network switching, and screen
 parity; migrate other modules and native writes without web fallback.
 No production signing or deployment is authorized by this change.
+
+## Native CRM read slice
+
+Dashboard and supported CRM routes now share the same native Activity with a
+bounded in-memory navigation history. The CRM list uses the existing paged
+DirectoryQuery and supports search, authorized stage/lifecycle filters and
+next/previous pages. Lead details use the independently granted LeadWorkspaces
+reader and its history pagination; quotation fields are shown only with the
+existing viewQuote permission. Each route clears the previous presentation
+and invalidates outstanding reads before opening a different scoped module.
+Directory or detail revocation clears the native view. Incomplete legacy
+snapshots do not expose search as a complete-directory operation.
+
+This is a read-only native CRM slice. Board, follow-up queues, creation,
+assignment, editing and all other mutations intentionally remain in the
+existing editor. No new command or data path is introduced. Physical-device
+UI checks and the final parity/complete native write migration remain open.
