@@ -1,0 +1,571 @@
+"""Finite synthetic filesystem/protocol fixtures, not Android execution proof."""
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+import android_encryption_acceptance as native
+
+SOURCE = 'a' * 40
+DIGEST = 'b' * 64
+
+
+class Device:
+    serial = 'emulator-5554'
+    synthetic_ui_allowed = True
+
+    def __init__(self):
+        self.uid = '2000'
+        self.events = []
+        self.root_available = True
+        self.restore_available = True
+        self.production = False
+        self.package_value = 'package:' + native.PACKAGE + ' uid:10001\n'
+
+    def require_emulator(self):
+        self.events.append('qemu')
+        return {'ro.kernel.qemu': '1', 'ro.boot.qemu': '1'}
+
+    def shell_uid(self):
+        return self.uid
+
+    def adb_result(self, *args, check=True):
+        self.events.append(args)
+        if args == ('root',):
+            if self.root_available:
+                self.uid = '0'
+            return subprocess.CompletedProcess([], 0 if self.root_available else 1, '', '')
+        raise AssertionError(args)
+
+    def adb(self, *args, check=True):
+        self.events.append(args)
+        if args == ('unroot',):
+            if self.restore_available:
+                self.uid = '2000'
+            return ''
+        if args == ('wait-for-device',):
+            return ''
+        if args in (('shell', 'pidof', native.PACKAGE), ('shell', 'am', 'force-stop', native.PACKAGE)):
+            return ''
+        if args == ('shell', 'pm', 'list', 'packages', '-U', '--user', '0', native.PACKAGE):
+            return self.package_value
+        if args == ('shell', 'pm', 'path', native.PRODUCTION_PACKAGE):
+            return 'package:production.apk' if self.production else ''
+        raise AssertionError(args)
+
+
+def runtime():
+    return {
+        'sourceCommit': SOURCE, 'emulator': 'emulator-5554',
+        'freshBeforeProbe': True, 'freshBeforeInstall': True,
+        'originalShellUidRestored': True,
+        'publicProperties': {'ro.kernel.qemu': '1', 'ro.boot.qemu': '1', 'ro.build.version.sdk': '35'},
+        'rootCapability': {'available': True, 'originalUid': '2000', 'observedUid': '0', 'restoredUid': '2000'},
+    }
+
+
+class FilesystemFixture:
+    """Run the generated shell over real opaque temporary files.
+
+    Only the Android UID/root/SELinux observations are shims; cp/mv/cmp/grep,
+    hashing, file/link/mode checks and finally restoration execute for real.
+    No fixture bytes are claimed to be an actual SQLCipher database or key.
+    """
+    def __init__(self, case='wrong-workspace-key'):
+        self.temp = tempfile.TemporaryDirectory()
+        self.base = Path(self.temp.name)
+        self.app = self.base / 'app'
+        for directory in (self.app, self.app / 'files', self.app / 'files/SQLite', self.app / 'shared_prefs'):
+            directory.mkdir(exist_ok=True, mode=0o700)
+        self.shims = self.base / 'bin'
+        self.shims.mkdir()
+        self.scripts = []
+        self.fail_after_displace = False
+        self.wrong_uid = False
+        self.device = Device()
+        self.files = native.NativeFiles(self.device, SOURCE, case)
+        for name, path, _ in native.fixed_slots():
+            if name in ('a-db', 'a-wal', 'a-shm', 'b-db', 'secure', 'secure-bak'):
+                value = (b'\x80OPAQUE-SYNTHETIC-' + name.encode() + b'\x00') * 256
+                p = self.local(path)
+                p.write_bytes(value)
+                p.chmod(0o600)
+        self.before = self.snapshot()
+        self.write_shim('id', '#!/bin/sh\nprintf \'0\\n\'\n')
+        self.write_shim('pidof', '#!/bin/sh\nexit 1\n')
+        self.write_shim('restorecon', '#!/bin/sh\nexit 0\n')
+        actual_stat = shutil.which('stat')
+        self.write_shim('stat', f'''#!/bin/sh
+if [ "$1" = -c ] && [ "$2" = %C ]; then
+  printf 'u:object_r:app_data_file:s0:c1,c2\\n'
+  exit 0
+fi
+if [ "$1" = -c ] && [ "$2" = %u ]; then
+  case "${{3##*/}}" in .v3-encryption-*) printf '0\\n'; exit 0 ;; esac
+  case "$3" in *-control/*) printf '0\\n'; exit 0 ;; esac
+fi
+exec {shlex.quote(actual_stat)} "$@"
+''')
+
+    def write_shim(self, name, value):
+        p = self.shims / name
+        p.write_text(value)
+        p.chmod(0o700)
+
+    def local(self, path):
+        assert path.startswith(native.APP_ROOT + '/')
+        return self.app / path[len(native.APP_ROOT) + 1:]
+
+    def snapshot(self):
+        return {
+            name: self.local(path).read_bytes() if self.local(path).is_file() else None
+            for name, path, _ in native.fixed_slots()
+        }
+
+    def translated(self, script):
+        script = script.replace(native.APP_ROOT, str(self.app)).replace(native.APP_ALIAS, str(self.app))
+        script = script.replace('uid=10001\n', 'uid=' + str(os.getuid() + int(self.wrong_uid)) + '\n')
+        return script
+
+    def environment(self):
+        return {**os.environ, 'PATH': str(self.shims) + os.pathsep + os.environ['PATH']}
+
+    def run(self, serial, script):
+        self.scripts.append(script)
+        assert serial == 'emulator-5554'
+        assert len(script.encode()) <= 32768
+        script = self.translated(script)
+        if self.fail_after_displace and '.displaced' in script:
+            self.fail_after_displace = False
+            script = script.replace('; fi\n', '; exit 73; fi\n', 1)
+        process = subprocess.run(['/bin/sh', '-s'], input=script, text=True, capture_output=True, env=self.environment(), timeout=10)
+        if process.returncode:
+            raise native.EncryptionAcceptanceError('filesystem-guard')
+        return process.stdout
+
+    def __enter__(self):
+        self.patcher = patch.object(native, 'bounded_private_command', side_effect=self.run)
+        self.patcher.start()
+        return self
+
+    def __exit__(self, *_):
+        self.patcher.stop()
+        self.temp.cleanup()
+
+
+class FixedScopeAndProvenance(unittest.TestCase):
+    def test_scope_paths_match_the_existing_native_algorithm_and_public_fixture_ids(self):
+        self.assertEqual(native.scope_digest(native.SCOPES[0]), 'bde7c0ab3fb67c76d587581950013f586ac7e2be1070c76f75fd1455fabfebed')
+        self.assertEqual(native.scope_digest(native.SCOPES[1]), '556bf4df134781128c520dd9e603ccaf8c29bbea774cd2ac5877be717b501862')
+        root = Path(__file__).parents[2]
+        source = (root / 'apps/universal/src/data/workspace-store.native.ts').read_text()
+        fixture = (root / 'apps/universal/src/data/demo-workspace.ts').read_text()
+        session = (root / 'apps/universal/src/data/workspace-session.ts').read_text()
+        self.assertIn(native.STORAGE_ERROR, session)
+        self.assertIn('JSON.stringify([\n      options.access.kind,\n      options.scope.userId,\n      options.scope.organizationId,\n    ])', source)
+        self.assertIn('`business-os-v3-${options.access.kind}-${digest}.sqlite`', source)
+        for scope in native.SCOPES:
+            for identity in scope:
+                self.assertIn(identity, fixture)
+        with self.assertRaises(native.EncryptionAcceptanceError):
+            native.scope_digest(('arbitrary-user', 'arbitrary-org'))
+        for _, path, _ in native.fixed_slots():
+            self.assertTrue(path.startswith('/data/user/0/' + native.PACKAGE + '/'))
+            self.assertNotIn(native.PRODUCTION_PACKAGE, path)
+
+    def test_fresh_qemu_actual_root_original_uid_and_api35_are_all_mandatory(self):
+        self.assertEqual(native.validate_runtime(Device(), SOURCE, runtime()), '2000')
+        variants = []
+        for key in ('freshBeforeProbe', 'freshBeforeInstall', 'originalShellUidRestored'):
+            d = runtime(); d[key] = False; variants.append(d)
+        for key, value in (('available', False), ('observedUid', '2000'), ('restoredUid', '0')):
+            d = runtime(); d['rootCapability'][key] = value; variants.append(d)
+        for key, value in (('ro.build.version.sdk', '34'), ('ro.kernel.qemu', '0')):
+            d = runtime(); d['publicProperties'][key] = value
+            if key == 'ro.kernel.qemu': d['publicProperties']['ro.boot.qemu'] = '0'
+            variants.append(d)
+        d = runtime(); d['sourceCommit'] = 'c' * 40; variants.append(d)
+        for d in variants:
+            device = Device()
+            with self.assertRaises(native.EncryptionAcceptanceError):
+                native.validate_runtime(device, SOURCE, d)
+            self.assertEqual(device.events, [])
+
+    def test_root_action_restores_original_uid_when_the_action_fails(self):
+        device = Device()
+        def action():
+            self.assertEqual(device.uid, '0')
+            raise native.EncryptionAcceptanceError('preservation')
+        with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+            native.under_root(device, '2000', action)
+        self.assertEqual(caught.exception.reason, 'preservation')
+        self.assertEqual(device.uid, '2000')
+        self.assertIn(('unroot',), device.events)
+        self.assertIn(('wait-for-device',), device.events)
+
+    def test_unavailable_root_or_failed_restoration_cannot_pass(self):
+        device = Device(); device.root_available = False
+        action = Mock()
+        with self.assertRaises(native.EncryptionAcceptanceError):
+            native.under_root(device, '2000', action)
+        action.assert_not_called()
+        self.assertEqual(device.uid, '2000')
+        device = Device(); device.restore_available = False
+        with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+            native.under_root(device, '2000', lambda: True)
+        self.assertEqual(caught.exception.reason, 'shell-restoration')
+
+    def test_public_package_uid_is_exact_and_production_package_is_forbidden(self):
+        for value in ('package:other uid:10001\n', 'package:' + native.PACKAGE + ' uid:20001\n',
+                      'package:' + native.PACKAGE + ' uid:10001\nextra\n'):
+            device = Device(); device.package_value = value
+            with self.assertRaises(native.EncryptionAcceptanceError):
+                native.NativeFiles(device, SOURCE, 'missing-key').identify()
+        device = Device(); device.production = True
+        with self.assertRaises(native.EncryptionAcceptanceError):
+            native.NativeFiles(device, SOURCE, 'missing-key').identify()
+
+    def test_manifest_rejects_unknown_missing_duplicate_and_oversize_rows(self):
+        value = '\n'.join(name + ':absent' for name, _, _ in native.fixed_slots()) + '\n'
+        self.assertEqual(len(native.parse_manifest(value)), 10)
+        for bad in (value + 'private-bytes\n', value + 'a-db:absent\n', value.replace('a-db:absent\n', ''),
+                    value.replace('a-db:absent', 'a-db:999999999:' + 'a' * 64), 'PRIVATE' * 2000):
+            with self.assertRaises(native.EncryptionAcceptanceError):
+                native.parse_manifest(bad)
+
+
+class OpaqueFilesystemChecks(unittest.TestCase):
+    def test_wrong_key_swap_and_finally_restore_use_real_opaque_files(self):
+        with FilesystemFixture() as f:
+            original = f.files.prepare()
+            self.assertTrue(original['a-db'])
+            f.files.mutate()
+            altered = f.snapshot()
+            self.assertEqual(altered['a-db'], f.before['b-db'])
+            self.assertIsNone(altered['a-wal'])
+            self.assertEqual(altered['secure'], f.before['secure'])
+            self.assertTrue(f.files.verify_failure_preserved())
+            self.assertTrue(f.files.restore())
+            self.assertTrue(f.snapshot() == f.before, 'Every original opaque file must be restored')
+            self.assertTrue(f.local(f.files.backup + '/a-db').is_file())
+            self.assertTrue(f.files.restored)
+
+    def test_missing_key_withholds_both_xml_and_backup_then_restores_exact_values(self):
+        with FilesystemFixture('missing-key') as f:
+            f.files.prepare(); f.files.mutate()
+            self.assertIsNone(f.snapshot()['secure'])
+            self.assertIsNone(f.snapshot()['secure-bak'])
+            self.assertTrue(f.files.verify_failure_preserved())
+            f.files.restore()
+            self.assertTrue(f.snapshot() == f.before, 'Every original opaque file must be restored')
+
+    def test_partial_mutation_failure_still_restores_every_original(self):
+        with FilesystemFixture() as f:
+            f.files.prepare()
+            f.fail_after_displace = True
+            with self.assertRaises(native.EncryptionAcceptanceError):
+                f.files.mutate()
+            self.assertTrue(f.files.mutation_attempted)
+            self.assertFalse(f.snapshot() == f.before, 'Fixture must interrupt after a real displacement')
+            f.files.restore()
+            self.assertTrue(f.snapshot() == f.before, 'Every original opaque file must be restored')
+
+    def test_data_change_or_a_replacement_key_is_failure_even_if_restore_succeeds(self):
+        for case, slot in (('wrong-workspace-key', 'a-db'), ('missing-key', 'secure')):
+            with FilesystemFixture(case) as f:
+                f.files.prepare(); f.files.mutate()
+                path = next(path for name, path, _ in native.fixed_slots() if name == slot)
+                p = f.local(path); p.write_bytes(b'WRONG-REPLACEMENT'); p.chmod(0o600)
+                with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+                    f.files.verify_failure_preserved()
+                self.assertEqual(caught.exception.reason, 'preservation')
+                f.files.restore()
+                self.assertTrue(f.snapshot() == f.before, 'Every original opaque file must be restored')
+
+    def test_source_symlink_hardlink_world_write_and_wrong_owner_are_rejected(self):
+        for kind in ('symlink', 'hardlink', 'mode', 'owner'):
+            with self.subTest(kind=kind), FilesystemFixture() as f:
+                path = f.local(native.fixed_slots()[0][1])
+                if kind == 'symlink':
+                    path.unlink(); path.symlink_to(f.base / 'outside')
+                elif kind == 'hardlink':
+                    os.link(path, f.base / 'outside')
+                elif kind == 'mode':
+                    path.chmod(0o666)
+                else:
+                    f.wrong_uid = True
+                with self.assertRaises(native.EncryptionAcceptanceError):
+                    f.files.prepare()
+                self.assertFalse(f.files.mutation_attempted)
+
+    def test_plaintext_canary_and_sqlite_header_are_rejected_before_mutation(self):
+        for value in (native.CANARIES[0].encode(), b'SQLite format 3\x00' + b'\x00' * 100):
+            with FilesystemFixture() as f:
+                f.local(native.fixed_slots()[0][1]).write_bytes(value)
+                with self.assertRaises(native.EncryptionAcceptanceError):
+                    f.files.prepare()
+                self.assertFalse(f.files.mutation_attempted)
+
+    def test_backup_tampering_is_rejected_before_restoration_changes_any_current_file(self):
+        with FilesystemFixture() as f:
+            f.files.prepare(); f.files.mutate()
+            current = f.snapshot()
+            f.local(f.files.backup + '/b-db').write_bytes(b'tampered opaque backup')
+            with self.assertRaises(native.EncryptionAcceptanceError):
+                f.files.restore()
+            self.assertTrue(f.snapshot() == current, 'Prevalidation must not change any live file')
+            self.assertFalse(f.files.restored)
+
+    def capture_mutation(self, f):
+        captured = []
+        def delayed(serial, script):
+            captured.append(script)
+            raise native.EncryptionAcceptanceError('command-timeout')
+        with patch.object(native, 'bounded_private_command', side_effect=delayed):
+            with self.assertRaises(native.EncryptionAcceptanceError):
+                f.files.mutate()
+        self.assertEqual(len(captured), 1)
+        return captured[0]
+
+    def test_a_delayed_mutator_cannot_run_after_restoration_retired_its_phase(self):
+        with FilesystemFixture() as f:
+            f.files.prepare()
+            delayed = self.capture_mutation(f)
+            f.files.restore()
+            self.assertTrue(f.snapshot() == f.before)
+            output = f.run('emulator-5554', delayed)
+            self.assertTrue(output.strip().endswith(':failed'))
+            self.assertTrue(f.snapshot() == f.before, 'A late remote shell must not replace repaired files')
+            self.assertEqual(f.local(f.files.control + '/STATE').read_text(), 'restored\n')
+
+    def test_a_still_running_remote_mutator_blocks_restoration_until_it_finishes(self):
+        with FilesystemFixture() as f:
+            f.files.prepare()
+            delayed = self.capture_mutation(f)
+            marker, release = f.base / 'entered', f.base / 'release'
+            pause = f'printf entered > {shlex.quote(str(marker))}\nwhile [ ! -f {shlex.quote(str(release))} ]; do sleep 0.02; done\n'
+            script = f.translated(delayed).replace('set +e\n(\nset -eu\n', 'set +e\n(\nset -eu\n' + pause, 1)
+            p = f.base / 'remote.sh'; p.write_text(script)
+            process = subprocess.Popen(['/bin/sh', str(p)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=f.environment())
+            try:
+                deadline = time.monotonic() + 3
+                while not marker.exists() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(marker.exists())
+                with self.assertRaises(native.EncryptionAcceptanceError):
+                    f.files.restore()
+                self.assertFalse(f.files.restored)
+                self.assertTrue(f.local(f.files.control + '/lock').is_dir())
+                self.assertTrue(f.snapshot() == f.before, 'Restore must not race an active remote owner')
+                release.touch()
+                stdout, _ = process.communicate(timeout=5)
+                self.assertEqual(process.returncode, 0)
+                self.assertTrue(stdout.strip().endswith(b':ok'))
+                self.assertFalse(f.local(f.files.control + '/lock').exists())
+                # Explicit fixture cleanup only, after observed remote completion.
+                f.files.restore()
+                self.assertTrue(f.snapshot() == f.before)
+            finally:
+                release.touch(exist_ok=True)
+                if process.poll() is None: process.kill()
+                process.communicate(timeout=5)
+
+    def test_a_stale_unknown_owner_lock_is_never_removed_to_force_restoration(self):
+        with FilesystemFixture() as f:
+            f.files.prepare()
+            self.capture_mutation(f)
+            lock = f.local(f.files.control + '/lock')
+            lock.mkdir(mode=0o700)
+            (lock / 'OWNER').write_text('unknown-still-running-command')
+            with self.assertRaises(native.EncryptionAcceptanceError):
+                f.files.restore()
+            self.assertTrue(lock.is_dir())
+            self.assertFalse(f.files.restored)
+            self.assertTrue(f.snapshot() == f.before)
+
+    def test_a_signalled_remote_owner_leaves_its_lock_even_if_an_orphan_finishes(self):
+        with FilesystemFixture() as f:
+            f.files.prepare()
+            delayed = self.capture_mutation(f)
+            script = f.translated(delayed).replace('set +e\n(\nset -eu\n', 'set +e\n(\nset -eu\nkill -TERM $$\n', 1)
+            result = subprocess.run(['/bin/sh', '-s'], input=script, text=True, capture_output=True, env=f.environment(), timeout=5)
+            self.assertEqual(result.returncode, -15)
+            self.assertTrue(f.local(f.files.control + '/lock').is_dir())
+            with self.assertRaises(native.EncryptionAcceptanceError):
+                f.files.restore()
+            self.assertFalse(f.files.restored)
+
+    def test_missing_terminal_ack_is_unknown_and_explicit_restore_still_retires_a_completed_mutation(self):
+        with FilesystemFixture() as f:
+            f.files.prepare()
+            def lose_ack(serial, script):
+                value = f.run(serial, script)
+                return '\n'.join(value.splitlines()[:-1]) + '\n'
+            with patch.object(native, 'bounded_private_command', side_effect=lose_ack):
+                with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+                    f.files.mutate()
+            self.assertEqual(caught.exception.reason, 'command-output')
+            self.assertIsNone(f.files.mutated)
+            self.assertEqual(f.local(f.files.control + '/STATE').read_text(), 'mutated\n')
+            f.files.restore()
+            self.assertTrue(f.snapshot() == f.before)
+
+    def test_backup_symlink_and_existing_backup_are_not_trusted(self):
+        with FilesystemFixture() as f:
+            backup = f.local(f.files.backup)
+            backup.mkdir(mode=0o700)
+            with self.assertRaises(native.EncryptionAcceptanceError):
+                f.files.prepare()
+        with FilesystemFixture() as f:
+            f.files.prepare(); f.files.mutate()
+            path = f.local(f.files.backup + '/a-db')
+            path.unlink(); path.symlink_to(f.base / 'outside')
+            current = f.snapshot()
+            with self.assertRaises(native.EncryptionAcceptanceError):
+                f.files.restore()
+            self.assertTrue(f.snapshot() == current, 'Prevalidation must not change any live file')
+
+    def test_failed_selinux_restoration_cannot_claim_a_repaired_workspace(self):
+        with FilesystemFixture() as f:
+            f.files.prepare(); f.files.mutate()
+            f.write_shim('restorecon', '#!/bin/sh\nexit 1\n')
+            with self.assertRaises(native.EncryptionAcceptanceError):
+                f.files.restore()
+            self.assertFalse(f.files.restored)
+
+
+class BoundedCommandChecks(unittest.TestCase):
+    def run_process(self, script, timeout=None):
+        original = subprocess.Popen
+        processes, commands = [], []
+        def fixture(command, **options):
+            commands.append(command)
+            process = original([sys.executable, '-c', script], **options)
+            processes.append(process)
+            return process
+        try:
+            with patch.object(native.subprocess, 'Popen', side_effect=fixture):
+                if timeout is None:
+                    return native.bounded_private_command('emulator-5554', 'fixed synthetic script')
+                with patch.object(native, 'COMMAND_TIMEOUT', timeout):
+                    return native.bounded_private_command('emulator-5554', 'fixed synthetic script')
+        finally:
+            self.assertEqual(commands, [['adb', '-s', 'emulator-5554', 'shell', 'sh', '-s']])
+            self.assertTrue(all(process.poll() is not None for process in processes))
+
+    def test_fixed_stdin_command_returns_only_bounded_ascii_metadata(self):
+        self.assertEqual(self.run_process('print("a-db:absent")'), 'a-db:absent\n')
+
+    def test_private_stdout_stderr_timeout_and_command_failures_never_echo_bytes(self):
+        cases = (
+            ('import sys;sys.stdout.write("PRIVATE"*2000)', None),
+            ('import sys;sys.stderr.write("PRIVATE"*2000)', None),
+            ('import time;time.sleep(5)', 0.05),
+            ('import sys;sys.stderr.write("PRIVATE");sys.exit(2)', None),
+            ('import sys;sys.stdout.buffer.write(bytes([255]))', None),
+        )
+        for script, timeout in cases:
+            with self.assertRaises(native.EncryptionAcceptanceError) as caught:
+                self.run_process(script, timeout)
+            self.assertNotIn('PRIVATE', str(caught.exception))
+
+    def test_physical_targets_and_unbounded_scripts_start_no_process(self):
+        with patch.object(native.subprocess, 'Popen') as process:
+            for serial, script in (('physical', ''), ('emulator-5554', 'x' * 32769)):
+                with self.assertRaises(native.EncryptionAcceptanceError):
+                    native.bounded_private_command(serial, script)
+            process.assert_not_called()
+
+
+class OrchestrationChecks(unittest.TestCase):
+    def setup_case(self, fail_error_ui=False, fail_mutation=False):
+        device = Device()
+        device.observe_default_network = Mock()
+        device.launch_activity = Mock()
+        device.launch = Mock()
+        device.wait = Mock(side_effect=lambda label: (_ for _ in ()).throw(RuntimeError('synthetic UI missing')) if fail_error_ui and label == native.STORAGE_ERROR else None)
+        instances = []
+        class Files:
+            def __init__(self, *_):
+                self.mutation_attempted = False
+                self.restored = False
+                self.restore_calls = 0
+                instances.append(self)
+            def prepare(self): return True
+            def mutate(self):
+                self.mutation_attempted = True
+                if fail_mutation: raise native.EncryptionAcceptanceError('mutation')
+            def verify_failure_preserved(self): return True
+            def restore(self):
+                self.restore_calls += 1
+                self.restored = True
+                return True
+        return device, instances, Files
+
+    def test_only_complete_negative_restore_and_reopen_sequences_write_acceptance(self):
+        device, instances, Files = self.setup_case()
+        with tempfile.TemporaryDirectory() as temp, patch.object(native, 'NativeFiles', Files), patch.object(native, 'create_canary') as create, patch.object(native, 'verify_canary') as verify, patch.object(native, 'app_contains', return_value=False):
+            result = native.run_acceptance(device, SOURCE, DIGEST, Path(temp), runtime())
+            self.assertTrue(result['passed'])
+            self.assertFalse(result['keysReadOrExported'])
+            self.assertFalse(result['physicalDeviceVerified'])
+            self.assertTrue((Path(temp) / 'native-encryption-acceptance.json').exists())
+            self.assertFalse((Path(temp) / 'native-encryption-failure.json').exists())
+            self.assertEqual(create.call_count, 2)
+            self.assertEqual(verify.call_count, 7)
+            self.assertEqual([f.restore_calls for f in instances], [1, 1])
+            self.assertEqual(device.uid, '2000')
+            self.assertEqual(device.launch_activity.call_count, 2)
+            self.assertEqual(device.launch.call_count, 2)
+            self.assertEqual(device.observe_default_network.call_count, 5)
+
+    def test_missing_negative_error_or_partial_mutation_restores_but_never_passes(self):
+        for error_ui, mutation in ((True, False), (False, True)):
+            device, instances, Files = self.setup_case(error_ui, mutation)
+            with tempfile.TemporaryDirectory() as temp, patch.object(native, 'NativeFiles', Files), patch.object(native, 'create_canary'), patch.object(native, 'verify_canary'), patch.object(native, 'app_contains', return_value=False):
+                with self.assertRaises(native.EncryptionAcceptanceError):
+                    native.run_acceptance(device, SOURCE, DIGEST, Path(temp), runtime())
+                self.assertFalse((Path(temp) / 'native-encryption-acceptance.json').exists())
+                failure = json.loads((Path(temp) / 'native-encryption-failure.json').read_text())
+                self.assertFalse(failure['passed'])
+                self.assertTrue(failure['restorationVerified'])
+                self.assertEqual(instances[0].restore_calls, 1)
+                self.assertEqual(device.uid, '2000')
+                device.launch.assert_not_called()
+
+    def test_both_ci_gates_include_the_new_suite_and_positive_launch_remains_strict(self):
+        root = Path(__file__).parents[2]
+        workflow = (root / '.github/workflows/v3-universal.yml').read_text()
+        self.assertEqual(workflow.count("python3 -m unittest discover -s v3/scripts -p 'test_android*.py'"), 2)
+        spec = importlib.util.spec_from_file_location('smoke_encryption_test', Path(__file__).with_name('android-offline-smoke.py'))
+        smoke = importlib.util.module_from_spec(spec); spec.loader.exec_module(smoke)
+        device = object.__new__(smoke.Emulator)
+        device.launch_activity = Mock(); device.wait = Mock()
+        device.launch()
+        device.launch_activity.assert_called_once_with()
+        device.wait.assert_called_once_with('Offline · saved on device')
+        self.assertIn('/settings', smoke.ROUTES)
+
+    def test_restoration_without_successful_ui_reopen_never_writes_acceptance(self):
+        device, instances, Files = self.setup_case()
+        with tempfile.TemporaryDirectory() as temp, patch.object(native, 'NativeFiles', Files), patch.object(native, 'create_canary'), patch.object(native, 'verify_canary', side_effect=[None, RuntimeError('synthetic reopen failed')]), patch.object(native, 'app_contains', return_value=False):
+            with self.assertRaises(native.EncryptionAcceptanceError):
+                native.run_acceptance(device, SOURCE, DIGEST, Path(temp), runtime())
+            self.assertFalse((Path(temp) / 'native-encryption-acceptance.json').exists())
+            failure = json.loads((Path(temp) / 'native-encryption-failure.json').read_text())
+            self.assertEqual(failure['phase'], 'reopen')
+            self.assertTrue(failure['restorationVerified'])
+            self.assertEqual(instances[0].restore_calls, 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -8,6 +8,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 import android_network_observation as network_observation
+import android_encryption_acceptance as encryption_acceptance
 
 PACKAGE = 'in.sghomes.businessos.v3development'
 ORIGINAL = 'com.propulse.businessos'
@@ -17,7 +18,7 @@ DUMP = '/sdcard/business-os-v3-smoke.xml'
 QUOTE_TOTAL = re.compile(r'₹\s*43,20,000\.00')
 BOQ_COUNT = re.compile(r'[1-9][0-9]* calculated work items')
 BOQ_FLOORS = re.compile(r'Generated from 2 floor\(s\)\.\s+Quantities and units follow the shared Business OS calculation engine\.')
-ROUTES = {'/quotations', '/boq', '/modules/leads'}
+ROUTES = {'/quotations', '/boq', '/modules/leads', '/settings'}
 PUBLIC_DEVICE_PROPERTIES = (
     'ro.kernel.qemu', 'ro.boot.qemu', 'ro.build.version.sdk',
     'ro.build.version.release', 'ro.build.type', 'ro.debuggable',
@@ -422,7 +423,7 @@ class Emulator:
         x, y = self.scroll_to(*labels, down=down)
         self.adb('shell', 'input', 'tap', str(x), str(y))
 
-    def launch(self):
+    def launch_activity(self):
         try:
             output = self.adb(*RESOLVE_LAUNCHER)
         except (AdbCommandError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
@@ -447,6 +448,8 @@ class Emulator:
                 subprocess.CompletedProcess([], 0, started, ''),
                 'am-start-resolved-launcher', 'Native preview did not launch',
             )
+    def launch(self):
+        self.launch_activity()
         self.wait('Offline · saved on device')
 
 
@@ -532,7 +535,7 @@ def run(directory, source, output, context=None):
     device = Emulator()
     if context is not None:
         context['device'] = device
-    device.observe_capabilities(source, output)
+    runtime = device.observe_capabilities(source, output)
     # Disconnect before the first app launch, not after a warm online load.
     device.offline()
     installed = device.adb('install', str(apk))
@@ -565,6 +568,7 @@ def run(directory, source, output, context=None):
     verify_quotation(device, create=False)
     verify_boq(device, create=False)
     verify_connection_parity(device)
+    encryption_acceptance.run_acceptance(device, source, digest, output, runtime)
     output.mkdir(parents=True, exist_ok=True)
     (output / 'offline-smoke.json').write_text(json.dumps({
         'sourceCommit': source, 'apkSha256': digest, 'package': PACKAGE,
@@ -575,6 +579,7 @@ def run(directory, source, output, context=None):
         'connectionTransitionPresentationMatched': True,
         'connectionTransitionSameProcess': True,
         'defaultNetworkAbsenceVerified': True,
+        'nativeEncryptionFunctionalChecksPassed': True,
         'syntheticDataOnly': True, 'physicalDeviceVerified': False,
         'liveSynchronizationVerified': False, 'productionReleaseAccepted': False,
     }, indent=2) + '\n')

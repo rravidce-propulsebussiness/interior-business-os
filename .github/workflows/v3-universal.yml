@@ -66,7 +66,7 @@ jobs:
           apps/universal/src/platform/*.test.mjs
           v3/scripts/*.test.mjs
       - name: Exercise native offline smoke harness guards
-        run: python3 -m unittest discover -s v3/scripts -p test_android_offline_smoke.py
+        run: python3 -m unittest discover -s v3/scripts -p 'test_android*.py'
       - name: Check universal and shared-engine strict types
         run: |
           pnpm --filter @business-os/universal typecheck
@@ -326,7 +326,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Exercise offline acceptance harness guards
-        run: python3 -m unittest discover -s v3/scripts -p test_android_offline_smoke.py
+        run: python3 -m unittest discover -s v3/scripts -p 'test_android*.py'
       - uses: actions/download-artifact@v4
         with:
           name: v3-android-development-preview-${{ github.sha }}
