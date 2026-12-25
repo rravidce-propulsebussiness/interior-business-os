@@ -432,8 +432,11 @@ cmp -s "$backup/{b}" {p}''')
         current = self.run('backup_guard\n', 'inspect')
         # SHM/lock metadata is volatile; committed DB/WAL and key storage are not.
         required = ('a-db', 'a-wal', 'b-db', 'b-wal', 'secure', 'secure-bak')
-        if any(current[name] != self.mutated[name] for name in required):
-            raise EncryptionAcceptanceError('preservation')
+        changed = [name for name in required if current[name] != self.mutated[name]]
+        if changed:
+            error = EncryptionAcceptanceError('preservation')
+            error.changed_slots = changed
+            raise error
         return True
 
     def restore(self):
@@ -557,6 +560,9 @@ def run_acceptance(device, source, apk_digest, output, runtime):
                     'passed': False, 'reason': error.reason,
                     'restorationAttempted': files.mutation_attempted,
                     'restorationVerified': files.restored,
+                    # Fixed slot names only: no hashes, values, paths or key bytes.
+                    'changedSlots': [name for name in ('a-db', 'a-wal', 'b-db', 'b-wal', 'secure', 'secure-bak')
+                                     if name in getattr(error, 'changed_slots', ())],
                     'privateBytesExported': False, 'productionReleaseAccepted': False,
                 }, indent=2) + '\n')
         if error is not None:

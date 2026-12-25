@@ -169,6 +169,19 @@ The current production website and legacy Android app are separate from the
 development candidate; their replacement and full module parity are still
 release gates.
 
+### Missing-key preservation correction
+
+Run 51805061025 reached the missing-key negative-open test and correctly
+refused the encrypted workspace, but the preservation check detected a
+file change. The original synthetic files were restored successfully.
+Native key loading now precedes opening SQLite: if a database or journal
+already exists and its key is absent, initialization fails before generating
+a key or opening the database. First initialization persists its key before
+creating the database, so a failed initial open retries the same key.
+The preservation gate is unchanged; failure evidence now lists only changed
+fixed slot names, not private file contents or hashes. The revised native
+acceptance remains required.
+
 ## Initial production binary upgrade requirements
 
 1. Complete all reachable modules and action/permission parity, retaining the

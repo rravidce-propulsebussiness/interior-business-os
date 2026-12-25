@@ -1,4 +1,6 @@
 import * as Crypto from 'expo-crypto';
+import { File } from 'expo-file-system';
+import { withWorkspaceEncryptionKey } from './workspace-encryption-key.ts';
 import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
 import {
@@ -74,48 +76,53 @@ export async function openWorkspaceStore(
     ]),
   );
   const keyName = `business_os_v3_workspace_${digest}`;
-  return initializeOnceAtATime(keyName, async () => {
-    const db = await SQLite.openDatabaseAsync(
-      `business-os-v3-${options.access.kind}-${digest}.sqlite`,
-      { useNewConnection: true },
-    );
-    try {
-      const cipher = await db.getFirstAsync<{ cipher_version: string }>(
-        'PRAGMA cipher_version',
-      );
-      if (!cipher?.cipher_version)
-        throw new Error(
-          'SQLCipher is required; this build cannot open workspace data',
-        );
-      let key = await SecureStore.getItemAsync(keyName);
-      const needsKeyStorage = key === null;
-      if (key === null) {
+  const databaseName = `business-os-v3-${options.access.kind}-${digest}.sqlite`;
+  return initializeOnceAtATime(keyName, () =>
+    withWorkspaceEncryptionKey({
+      readKey: () => SecureStore.getItemAsync(keyName),
+      hasLocalFiles: () =>
+        ['', '-wal', '-shm', '-journal'].some(
+          (suffix) =>
+            new File(SQLite.defaultDatabaseDirectory, databaseName + suffix)
+              .exists,
+        ),
+      generateKey: async () => {
         const bytes = await Crypto.getRandomBytesAsync(32);
-        key = Array.from(bytes, (byte) =>
+        return Array.from(bytes, (byte) =>
           byte.toString(16).padStart(2, '0'),
         ).join('');
-      }
-      if (!/^[0-9a-f]{64}$/.test(key))
-        throw new Error('Invalid workspace encryption key');
-      // Only generated/strictly validated hex reaches this PRAGMA, which cannot use bound parameters.
-      await db.execAsync(`PRAGMA key = '${key}'`);
-      // Wrong/missing keys fail here before schema writes; never recreate or delete a failed database.
-      await db.getFirstAsync(
-        'SELECT count(*) AS table_count FROM sqlite_master',
-      );
-      if (needsKeyStorage) {
-        await SecureStore.setItemAsync(keyName, key, {
+      },
+      saveKey: (key) =>
+        SecureStore.setItemAsync(keyName, key, {
           keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+        }),
+      open: async (key) => {
+        const db = await SQLite.openDatabaseAsync(databaseName, {
+          useNewConnection: true,
         });
-      }
-      const persistence = await createSqliteWorkspacePersistence(
-        createSerializedWorkspaceDriver(executor(db), () => db.closeAsync()),
-        options,
-      );
-      return createWorkspaceStore(persistence, options);
-    } catch (error) {
-      await db.closeAsync();
-      throw error;
-    }
-  });
+        try {
+          const cipher = await db.getFirstAsync<{ cipher_version: string }>(
+            'PRAGMA cipher_version',
+          );
+          if (!cipher?.cipher_version)
+            throw new Error(
+              'SQLCipher is required; this build cannot open workspace data',
+            );
+          // Strictly validated hex only. Wrong keys fail before schema writes.
+          await db.execAsync(`PRAGMA key = '${key}'`);
+          await db.getFirstAsync(
+            'SELECT count(*) AS table_count FROM sqlite_master',
+          );
+          const persistence = await createSqliteWorkspacePersistence(
+            createSerializedWorkspaceDriver(executor(db), () => db.closeAsync()),
+            options,
+          );
+          return createWorkspaceStore(persistence, options);
+        } catch (error) {
+          await db.closeAsync();
+          throw error;
+        }
+      },
+    }),
+  );
 }
