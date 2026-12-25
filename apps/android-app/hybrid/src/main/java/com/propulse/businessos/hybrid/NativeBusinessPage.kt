@@ -263,9 +263,12 @@ internal fun businessPage(route: String, data: JSONObject, pending: JSONObject?,
                 ?: module.replace('_', ' ') + " · " + item.label("id").take(8)
             if (record != null) {
                 if (route != root + "/" + record.label("id")) return null
-                fields(record, mapOf("status" to "Status", "kind" to "Type", "priority" to "Priority",
-                    "planned_end" to "Planned end", "quantity" to "Quantity", "unit" to "Unit",
-                    "completion_percentage" to "Completion (%)", "created_at" to "Created"))
+                fields(record, mapOf("code" to "Code", "status" to "Status", "kind" to "Type",
+                    "priority" to "Priority", "description" to "Description", "notes" to "Notes",
+                    "planned_start" to "Planned start", "planned_end" to "Planned end",
+                    "quantity" to "Quantity", "unit" to "Unit",
+                    "completion_percentage" to "Completion (%)",
+                    "created_at" to "Created", "updated_at" to "Updated"))
                 caption(record)
             } else {
                 if (route.substringBefore('?') != root) return null

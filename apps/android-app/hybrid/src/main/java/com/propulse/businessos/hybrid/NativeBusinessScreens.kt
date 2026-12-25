@@ -25,13 +25,20 @@ private val ink = Color(0xFF2C1E1E)
 
 @Composable
 internal fun BusinessScreen(status: String, route: String?, props: JSONObject?, pending: JSONObject?, projectEdit: JSONObject?,
-    saving: Boolean, back: () -> Unit, navigate: (String) -> Unit, save: (Map<String, String>) -> Unit) {
+    saving: Boolean, back: () -> Unit, navigate: (String) -> Unit, save: (Map<String, String>) -> Unit,
+    refreshNow: () -> Unit = {}) {
     val page = remember(route, props, pending?.toString(), projectEdit) {
         if (route == null || props == null) null else businessPage(route, props, pending, projectEdit)
     }
     var editing by remember(page?.editable) { mutableStateOf(false) }
-    val directory = route?.let { it in NativeDashboardPolicy.directories || NativeDashboardPolicy.module(it) == "quotations" } == true
-    val leads = route != null && NativeDashboardPolicy.module(route) == "leads" &&
+    val module = route?.let(NativeDashboardPolicy::module)
+    val registerList = module != null && module in NativeDashboardPolicy.registers &&
+        route?.substringBefore('?') == "/dashboard/operations/$module"
+    val directory = route?.let {
+        it in NativeDashboardPolicy.directories || module == "quotations" || module == "operations" || registerList
+    } == true
+    val finance = module == "finance" || module == "expenses"
+    val leads = route != null && module == "leads" &&
         props?.optBoolean("directoryComplete") == true
     var query by remember { mutableStateOf(if (leads) Uri.parse(route.orEmpty()).getQueryParameter("q").orEmpty() else "") }
     val rows = remember(page, query) {
@@ -47,7 +54,19 @@ internal fun BusinessScreen(status: String, route: String?, props: JSONObject?, 
                     Text(page?.title ?: "Workspace", color = Color.White, fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.headlineSmall)
                 }
+                TextButton(onClick = refreshNow, enabled = !saving) { Text("Refresh", color = Color.White) }
                 TextButton(onClick = back) { Text("Back", color = Color.White) }
+            }
+            if (finance) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = module == "finance",
+                        onClick = { if (module != "finance") navigate("/dashboard/finance?tab=invoices") },
+                        label = { Text("Invoices") })
+                    FilterChip(selected = module == "expenses",
+                        onClick = { if (module != "expenses") navigate("/dashboard/finance?tab=expenses") },
+                        label = { Text("Expenses") })
+                }
             }
             Text(if (props != null && page == null) "Record unavailable. Check access and sync again." else status,
                 Modifier.padding(horizontal = 18.dp, vertical = 10.dp), style = MaterialTheme.typography.bodySmall)

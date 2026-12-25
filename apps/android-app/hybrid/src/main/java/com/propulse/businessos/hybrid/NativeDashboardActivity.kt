@@ -80,7 +80,7 @@ class NativeDashboardActivity : ComponentActivity() {
             val view = snapshot
             key(view?.owner, view?.key, view?.route, view?.version) {
                 BusinessScreen(status, view?.route, view?.props, view?.pending, view?.projectEdit, saving,
-                    ::back, ::navigate, ::saveRecord)
+                    ::back, ::navigate, ::saveRecord, ::refreshNow)
             }
         }
     }
@@ -104,6 +104,25 @@ class NativeDashboardActivity : ComponentActivity() {
         reading = false
         route = target
         clear("Opening saved workspace…")
+        refresh()
+    }
+
+    private fun refreshNow() {
+        if (!active) return
+        status = if (SavedWebsite.connected(this)) "Refreshing workspace…" else "Offline · showing saved copy"
+        epoch++
+        reading = false
+        if (SavedWebsite.connected(this)) {
+            val origin = getString(R.string.business_os_origin)
+            val agent = runCatching { android.webkit.WebSettings.getDefaultUserAgent(this) }.getOrDefault("")
+            runCatching {
+                HybridSync.refresh(applicationContext, Uri.parse(origin + route), agent, true,
+                    active = { active && !isFinishing && !isDestroyed },
+                    priority = Uri.parse(origin + route)) {
+                    handler.post { if (active && !isFinishing && !isDestroyed) refresh() }
+                }
+            }
+        }
         refresh()
     }
 

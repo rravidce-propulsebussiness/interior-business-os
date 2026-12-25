@@ -72,6 +72,10 @@ class NativeBusinessPageTest {
         assertNull(businessPage(route, data.put("project", "different"), null))
         assertNull(businessPage("/dashboard/operations/project_tasks/$id",
             JSONObject("""{"entity":"project_tasks","row":{"id":"different"}}"""), null))
+        val detail = requireNotNull(businessPage("/dashboard/operations/project_tasks/$id",
+            JSONObject("""{"entity":"project_tasks","row":{"id":"$id","name":"Pour slab","status":"in_progress","description":"Check rebar cover","updated_at":"2026-12-25T09:00:00Z"}}"""), null))
+        assertTrue(detail.entries.any { it.title == "Description" && it.text == "Check rebar cover" })
+        assertTrue(detail.entries.any { it.title == "Updated" && it.text == "2026-12-25T09:00:00Z" })
     }
 
     @Test fun expensesAndSalesRemainSeparate() {
