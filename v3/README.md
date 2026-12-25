@@ -37,8 +37,16 @@ Production remains unchanged. The V3 source is the only replacement candidate.
 - [ ] Complete full quick-add field/configuration parity and canonical lead
   creation receipts before allowing real submissions. Existing quick-add action
   returns a success flag, not an exact durable original receipt.
-- [ ] Resolve and commit reproducible pnpm lockfile; verify SDK dependencies,
-  typecheck, web/Android/iOS bundles and real native development builds.
+- [x] Isolated dependency lockfile committed. Earlier CI run 51777873748
+  passed dependency resolution, Expo checks, TypeScript, web/Android/iOS
+  bundle exports, data tests and native prebuild at 37023d18.
+- [x] Projects, Quotations, Finance and Employees directory decoder sources
+  added; latest CI and full UI/action parity remain pending.
+- [x] Frozen-lock validation and isolated test-signed Android preview gate.
+  See RELEASE-GATE.md; no original-app release is created by this workflow.
+- [x] Separate read-only full ancestry inventory workflow; results pending.
+- [ ] Verify latest commit and actual native Android build, run device and
+  browser tests, verify production upgrade and data migration.
 - [ ] Move the validated application into apps/universal and root pnpm workspace.
 - [ ] Authenticate existing server sessions; signed, expiring scoped grants;
   per-user/org encrypted storage; protected browser storage; worker ownership.
@@ -86,8 +94,9 @@ unique changes, merge resolutions and verified recoverability before cleanup.
 
 SDK 58 versions were selected from Expo's official sdk-58 bundledNativeModules
 manifest and repository React 19.3 baseline. The current local runner lacks
-GitHub/npm DNS and native SDKs. No Expo compile, SQLCipher runtime, browser
-execution, production API integration, signed APK or release is claimed.
+GitHub/npm DNS and native SDKs. The earlier CI bundle/prebuild checks passed. No current native binary,
+SQLCipher runtime, browser runtime, production API integration or production
+release is claimed.
 
 Worker tests use simulated transport with actual SQLite. They do not prove
 server receipt authenticity or live integration. Scope retirement must close or

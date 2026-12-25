@@ -10,13 +10,15 @@ permissions:
   contents: read
 concurrency:
   group: v3-universal-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   data-foundation:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
@@ -30,18 +32,14 @@ jobs:
         working-directory: v3/universal
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .node-version
-      # Bootstrap only until the first dependency lock is verified and committed.
-      - name: Resolve candidate dependency graph
-        run: |
-          if test -f pnpm-lock.yaml; then
-            pnpm install --frozen-lockfile
-          else
-            pnpm install --no-frozen-lockfile
-          fi
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
       - name: Preserve exact dependency resolution
         uses: actions/upload-artifact@v4
         with:
@@ -60,4 +58,60 @@ jobs:
         with:
           name: v3-synthetic-web
           path: v3/universal/dist/web
+          if-no-files-found: error
+  android-preview:
+    needs: [data-foundation, universal-bundles]
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    defaults:
+      run:
+        working-directory: v3/universal
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Verify isolated preview configuration
+        run: node --test ../scripts/preview-release-gate.test.mjs
+      - name: Generate native Android project
+        run: pnpm exec expo prebuild --platform android --no-install --clean
+      - name: Build standalone test-signed preview
+        working-directory: v3/universal/android
+        run: ./gradlew --no-daemon :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64
+      - name: Verify package, version, signing and embedded bundle
+        run: |
+          set -euo pipefail
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$apk"
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/v3-preview-signer.txt"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/v3-preview-badging.txt"
+          grep -F "package: name='in.sghomes.businessos.v3development'" "$RUNNER_TEMP/v3-preview-badging.txt"
+          if grep -q '^application-debuggable' "$RUNNER_TEMP/v3-preview-badging.txt"; then exit 1; fi
+          if grep -F '9aa8ab6fdc7356423e18dab3e74e5cdef2bb83d9033a18536797810173745f9d' "$RUNNER_TEMP/v3-preview-signer.txt"; then exit 1; fi
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/v3-preview-entries.txt"
+          grep -Fx 'assets/index.android.bundle' "$RUNNER_TEMP/v3-preview-entries.txt"
+          grep -E '^lib/arm64-v8a/.*[.]so$' "$RUNNER_TEMP/v3-preview-entries.txt" >/dev/null
+          grep -E '^lib/x86_64/.*[.]so$' "$RUNNER_TEMP/v3-preview-entries.txt" >/dev/null
+          mkdir -p dist/preview
+          cp "$apk" dist/preview/Business-OS-V3-Synthetic-Preview.apk
+          (cd dist/preview && sha256sum Business-OS-V3-Synthetic-Preview.apk > SHA256SUMS)
+          cp "$RUNNER_TEMP/v3-preview-signer.txt" dist/preview/signer.txt
+          cp "$RUNNER_TEMP/v3-preview-badging.txt" dist/preview/manifest.txt
+          git rev-parse HEAD > dist/preview/source-commit.txt
+      - name: Preserve isolated preview (never publish as production update)
+        uses: actions/upload-artifact@v4
+        with:
+          name: v3-synthetic-android-preview
+          path: v3/universal/dist/preview
           if-no-files-found: error
