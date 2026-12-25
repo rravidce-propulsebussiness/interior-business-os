@@ -38,7 +38,8 @@ concurrency:
   group: v3-universal-${{ github.ref }}
   # Validation has no deployment or production writes. A superseded queued
   # simulator job must not prevent the current commit from starting its gates.
-  cancel-in-progress: true
+  # Preserve the running native compile; newer commits queue behind it.
+  cancel-in-progress: false
 jobs:
   data-foundation:
     name: Scoped data, auth and existing business rules
