@@ -42,7 +42,8 @@
     "./universal-calling-read": "./src/universal-calling-read.ts",
     "./universal-lead-read-v2": "./src/universal-lead-read-v2.ts",
     "./universal-lead-edit": "./src/universal-lead-edit.ts",
-    "./universal-lead-edit-admission": "./src/universal-lead-edit-admission.ts"
+    "./universal-lead-edit-admission": "./src/universal-lead-edit-admission.ts",
+    "./universal-project-gate-admission": "./src/universal-project-gate-admission.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

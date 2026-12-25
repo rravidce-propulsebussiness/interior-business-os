@@ -126,6 +126,9 @@ before(async () => {
       export const universalApi={session(query={}){const pending=deferred();fixture.apiCalls.push({query,...pending});return pending.promise;}};
       export const createLeadEditAdmissionTransport=()=>{throw Error('Read-only fixture requested edit admission');};
       export const createLeadEditTransport=()=>{throw Error('Read-only fixture requested command transport');};
+      export const createProjectGateAdmissionTransport=()=>{throw Error('Read-only fixture requested project gate admission');};
+      export const createProjectGateV2Transport=()=>{throw Error('Read-only fixture requested project gate delivery');};
+      export const createProjectGateProjectsTransport=()=>{throw Error('Read-only fixture requested project gate selection');};
       fixture.auth=authController;
       fixture.respond=(index,organizations=[],activeContext=null)=>fixture.apiCalls[index].resolve({version:1,user:{id:authController.scope.capture().userId},organizations,pagination:{nextCursor:null,hasMore:false},activeContext});
       fixture.authenticate=()=>authController.signInPassword('reader@fixture.test','fixture-password');

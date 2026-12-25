@@ -1,4 +1,18 @@
 import {
+  boundedText,
+  envelope,
+  entry,
+  exactObject,
+  identifier,
+  invalid,
+  original,
+  origin,
+  safeInteger,
+  sameEntry,
+  sameEnvelope,
+  sameOrigin,
+} from './workspace-command-codec.ts';
+import {
   cancelUndispatched,
   claim as claimEntry,
   confirm as confirmEntry,
@@ -15,7 +29,7 @@ import {
   type WorkspaceCommandAuthority,
   type WorkspaceCommandEnvelope,
   type WorkspaceCommandGuard,
-  type WorkspaceCommandOrigin,
+  type WorkspaceProjectGateCommandEnvelope,
   type WorkspaceCommandPort,
   type WorkspaceCommandStore,
 } from './workspace-command-types.ts';
@@ -23,7 +37,14 @@ import {
   draftMatchesOrigin,
   makeCompletedDraft,
   parseCompletedDraft,
+  sameWorkspaceRowImage,
 } from './workspace-draft-completion.ts';
+import {
+  PROJECT_GATE_DRAFT_MODULE,
+  PROJECT_GATE_SUBMISSION_MODULE,
+  projectGateDraftMatchesOrigin,
+  projectGateDraftHasOrigin,
+} from './project-gate-draft-data.ts';
 import type {
   WorkspaceCommit,
   WorkspaceData,
@@ -34,237 +55,10 @@ const moduleKey = 'workspace-commands';
 const pageSize = 64;
 // Storage bounds, not permission grants or a second business validator. The
 // trusted authority applies the canonical lead-edit schema and receipt rules.
-const originalMaxBytes = 32768;
-const receiptMaxBytes = 131072;
 const envelopeMaxBytes = 262144;
-const maxBaseVersion = 2147483646;
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const receiptMaxBytes = 131072;
 const fingerprint = /^[0-9a-f]{64}$/;
-const states = new Set([
-  'queued',
-  'sending',
-  'unknown',
-  'confirmed',
-  'rejected',
-  'cancelled',
-]);
 
-function invalid(): never {
-  throw new Error('Invalid retained workspace command');
-}
-function exactObject(
-  value: unknown,
-  keys: readonly string[],
-): Record<string, unknown> {
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    Object.keys(value).length !== keys.length ||
-    Object.keys(value).some((key) => !keys.includes(key))
-  )
-    invalid();
-  return value as Record<string, unknown>;
-}
-function identifier(value: unknown): string {
-  if (typeof value !== 'string' || !uuid.test(value)) invalid();
-  return value;
-}
-function safeInteger(value: unknown, min = 0): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min)
-    invalid();
-  return value;
-}
-function boundedText(value: unknown, maxBytes: number): string {
-  if (
-    typeof value !== 'string' ||
-    !value.length ||
-    value.length > maxBytes ||
-    typeof TextEncoder !== 'function'
-  )
-    invalid();
-  // TextEncoder replaces lone surrogates. Reject them instead of retaining a
-  // string whose encoded bytes would differ from its original code points.
-  for (const character of value) {
-    const point = character.codePointAt(0)!;
-    if (point >= 0xd800 && point <= 0xdfff) invalid();
-  }
-  if (new TextEncoder().encode(value).byteLength > maxBytes) invalid();
-  return value;
-}
-function original(value: unknown): Command {
-  const command = exactObject(value, ['scope', 'id', 'operation', 'body']);
-  const owner = exactObject(command.scope, ['userId', 'organizationId']);
-  if (command.operation !== 'lead_edit') invalid();
-  const body = boundedText(command.body, originalMaxBytes);
-  const parsed = exactObject(JSON.parse(body), [
-    'leadId',
-    'baseVersion',
-    'fields',
-  ]);
-  identifier(parsed.leadId);
-  if (safeInteger(parsed.baseVersion, 1) > maxBaseVersion) invalid();
-  const fields = exactObject(parsed.fields, [
-    'name',
-    'phone',
-    'location',
-    'notes',
-  ]);
-  if (Object.values(fields).some((field) => typeof field !== 'string'))
-    invalid();
-  return Object.freeze({
-    scope: Object.freeze({
-      userId: identifier(owner.userId),
-      organizationId: identifier(owner.organizationId),
-    }),
-    id: identifier(command.id),
-    operation: command.operation,
-    body,
-  });
-}
-function entry(value: unknown): Entry {
-  const valueObject = exactObject(value, [
-    'scope',
-    'id',
-    'operation',
-    'body',
-    'state',
-    'attempts',
-    'nextAttemptAt',
-    'receipt',
-  ]);
-  const command = original({
-    scope: valueObject.scope,
-    id: valueObject.id,
-    operation: valueObject.operation,
-    body: valueObject.body,
-  });
-  const attempts = safeInteger(valueObject.attempts);
-  const nextAttemptAt = safeInteger(valueObject.nextAttemptAt);
-  if (typeof valueObject.state !== 'string' || !states.has(valueObject.state))
-    invalid();
-  const state = valueObject.state as Entry['state'];
-  if (
-    (['sending', 'unknown', 'confirmed', 'rejected'].includes(state) &&
-      attempts < 1) ||
-    (state === 'cancelled' && attempts !== 0)
-  )
-    invalid();
-  const receipt =
-    state === 'confirmed'
-      ? boundedText(valueObject.receipt, receiptMaxBytes)
-      : null;
-  if (state !== 'confirmed' && valueObject.receipt !== null) invalid();
-  if (receipt !== null) {
-    // The policy validates the canonical receipt and its exact command binding.
-    // A persisted receipt must at least remain bounded, well-formed JSON.
-    JSON.parse(receipt);
-  }
-  return Object.freeze({ ...command, state, attempts, nextAttemptAt, receipt });
-}
-function origin(value: unknown, command?: Command): WorkspaceCommandOrigin {
-  const metadata = exactObject(value, [
-    'kind',
-    'readFingerprint',
-    'editFingerprint',
-    'enrollmentGeneration',
-    'leadId',
-    'branchId',
-    'baseVersion',
-  ]);
-  const body = command
-    ? (JSON.parse(command.body) as { leadId: string; baseVersion: number })
-    : null;
-  if (
-    metadata.kind !== 'lead-edit-v1' ||
-    typeof metadata.readFingerprint !== 'string' ||
-    !fingerprint.test(metadata.readFingerprint) ||
-    typeof metadata.editFingerprint !== 'string' ||
-    !fingerprint.test(metadata.editFingerprint) ||
-    (body !== null &&
-      (metadata.leadId !== body.leadId ||
-        metadata.baseVersion !== body.baseVersion))
-  )
-    invalid();
-  const baseVersion = safeInteger(metadata.baseVersion, 1);
-  if (baseVersion > maxBaseVersion) invalid();
-  return Object.freeze({
-    kind: 'lead-edit-v1',
-    readFingerprint: metadata.readFingerprint,
-    editFingerprint: metadata.editFingerprint,
-    enrollmentGeneration: identifier(metadata.enrollmentGeneration),
-    leadId: identifier(metadata.leadId),
-    branchId: metadata.branchId === null ? null : identifier(metadata.branchId),
-    baseVersion,
-  });
-}
-function sameOrigin(a: WorkspaceCommandOrigin, b: WorkspaceCommandOrigin) {
-  return (
-    a.kind === b.kind &&
-    a.readFingerprint === b.readFingerprint &&
-    a.editFingerprint === b.editFingerprint &&
-    a.enrollmentGeneration === b.enrollmentGeneration &&
-    a.leadId === b.leadId &&
-    a.branchId === b.branchId &&
-    a.baseVersion === b.baseVersion
-  );
-}
-function envelope(value: unknown): WorkspaceCommandEnvelope {
-  const version =
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? (value as Record<string, unknown>).version
-      : undefined;
-  const retained = exactObject(
-    value,
-    version === 2
-      ? ['version', 'entry', 'origin', 'submittedDraft']
-      : ['version', 'entry', 'origin'],
-  );
-  if (retained.version !== 1 && retained.version !== 2) invalid();
-  const retainedEntry = entry(retained.entry);
-  const retainedOrigin = origin(retained.origin, retainedEntry);
-  if (retained.version === 1)
-    return Object.freeze({
-      version: 1,
-      entry: retainedEntry,
-      origin: retainedOrigin,
-    });
-  let submittedDraft: Readonly<{ revision: number }> | null = null;
-  if (retained.submittedDraft !== null) {
-    const link = exactObject(retained.submittedDraft, ['revision']);
-    const revision = safeInteger(link.revision, 1);
-    if (revision > Number.MAX_SAFE_INTEGER - 2) invalid();
-    submittedDraft = Object.freeze({ revision });
-  }
-  return Object.freeze({
-    version: 2,
-    entry: retainedEntry,
-    origin: retainedOrigin,
-    submittedDraft,
-  });
-}
-function sameEntry(a: Entry, b: Entry) {
-  return (
-    sameOriginal(a, b) &&
-    a.state === b.state &&
-    a.attempts === b.attempts &&
-    a.nextAttemptAt === b.nextAttemptAt &&
-    a.receipt === b.receipt
-  );
-}
-function sameEnvelope(
-  a: WorkspaceCommandEnvelope,
-  b: WorkspaceCommandEnvelope,
-) {
-  return (
-    sameEntry(a.entry, b.entry) &&
-    sameOrigin(a.origin, b.origin) &&
-    a.version === b.version &&
-    (a.version === 1 ||
-      (b.version === 2 &&
-        a.submittedDraft?.revision === b.submittedDraft?.revision))
-  );
-}
 function immutableRow(row: WorkspaceRow): WorkspaceRow {
   return Object.freeze({
     ...row,
@@ -282,7 +76,11 @@ function immutableRow(row: WorkspaceRow): WorkspaceRow {
   });
 }
 function fieldsFor(command: Command): WorkspaceData {
-  return (JSON.parse(command.body) as { fields: WorkspaceData }).fields;
+  const body = JSON.parse(command.body) as {
+    fields?: WorkspaceData;
+    values?: WorkspaceData;
+  };
+  return (command.operation === 'lead_edit' ? body.fields : body.values)!;
 }
 
 /** Private adapter over the existing workspace queue, CAS and encrypted row
@@ -363,14 +161,116 @@ export function createWorkspaceCommandStore(
     expectedRevision: number | null,
     guard: WorkspaceCommandGuard,
     extra: Omit<WorkspaceCommit, 'writes'> = {},
+    capture?: Readonly<{
+      binding: WorkspaceRow;
+      draft: WorkspaceRow;
+      expectedRevision: number;
+    }>,
   ) {
     guard();
     const row = makeRow(retained, (expectedRevision ?? 0) + 1);
     await port.persistence.commit(
-      { ...extra, writes: [{ type: 'draft', row, expectedRevision }] },
+      {
+        ...extra,
+        writes: [
+          { type: 'draft', row, expectedRevision },
+          ...(capture
+            ? [
+                {
+                  type: 'draft' as const,
+                  row: capture.binding,
+                  expectedRevision: null,
+                },
+                {
+                  type: 'draft' as const,
+                  row: capture.draft,
+                  expectedRevision: capture.expectedRevision,
+                },
+              ]
+            : []),
+        ],
+      },
       guard,
     );
     guard();
+  }
+  function makeGateBinding(
+    retained: WorkspaceProjectGateCommandEnvelope,
+  ): WorkspaceRow {
+    return {
+      kind: 'draft',
+      module: PROJECT_GATE_SUBMISSION_MODULE,
+      id: retained.origin.draftId,
+      status: 'bound',
+      revision: 1,
+      updatedAt: safeInteger(now()),
+      deleted: 0,
+      authorization: { fingerprint: retained.origin.readFingerprint },
+      json: JSON.stringify({
+        version: 1,
+        draftId: retained.origin.draftId,
+        submissionId: retained.entry.id,
+        submittedDraftRevision: retained.submittedDraft.revision,
+        origin: retained.origin,
+      }),
+    };
+  }
+  async function gateBinding(
+    retained: WorkspaceCommandEnvelope,
+    guard: WorkspaceCommandGuard,
+  ): Promise<WorkspaceRow | undefined> {
+    if (retained.version !== 3) return undefined;
+    const row = await port.persistence.get(
+      'draft',
+      PROJECT_GATE_SUBMISSION_MODULE,
+      retained.origin.draftId,
+    );
+    guard();
+    if (
+      !row ||
+      row.kind !== 'draft' ||
+      row.module !== PROJECT_GATE_SUBMISSION_MODULE ||
+      row.id !== retained.origin.draftId ||
+      row.status !== 'bound' ||
+      row.revision !== 1 ||
+      row.deleted !== 0 ||
+      row.feed !== undefined ||
+      row.authorization?.fingerprint !== retained.origin.readFingerprint ||
+      Object.keys(row.authorization).length !== 1
+    )
+      invalid();
+    const value = exactObject(
+      JSON.parse(boundedText(row.json, envelopeMaxBytes)),
+      [
+        'version',
+        'draftId',
+        'submissionId',
+        'submittedDraftRevision',
+        'origin',
+      ],
+    );
+    if (
+      value.version !== 1 ||
+      value.draftId !== retained.origin.draftId ||
+      value.submissionId !== retained.entry.id ||
+      value.submittedDraftRevision !== retained.submittedDraft.revision ||
+      !sameOrigin(origin(value.origin, retained.entry), retained.origin)
+    )
+      invalid();
+    const draft = await port.persistence.get(
+      'draft',
+      PROJECT_GATE_DRAFT_MODULE,
+      retained.origin.draftId,
+    );
+    guard();
+    if (
+      !projectGateDraftHasOrigin(draft, retained.origin) ||
+      draft?.authorization?.submission?.id !== retained.entry.id ||
+      draft.authorization.submission.revision !==
+        retained.submittedDraft.revision
+    )
+      invalid();
+    return immutableRow(row);
   }
   const failureIdentity = (id: string) => JSON.stringify(['command', id]);
 
@@ -392,6 +292,7 @@ export function createWorkspaceCommandStore(
           capturedGuard();
           if (!before) throw new Error('Retained workspace command is missing');
           const retained = decode(before);
+          const binding = await gateBinding(retained, capturedGuard);
           const next = entry(advance(retained.entry));
           if (!sameOriginal(retained.entry, next)) invalid();
           capturedGuard = combine(
@@ -416,9 +317,10 @@ export function createWorkspaceCommandStore(
               if (!(error instanceof WorkspaceCommandAccessError)) throw error;
             }
           }
-          const input = complete
-            ? port.captureDraftInput(retained.origin.leadId)
-            : () => false;
+          const input =
+            complete && retained.version === 2
+              ? port.captureDraftInput(retained.origin.leadId)
+              : () => false;
           const eligible = () => {
             if (!complete || !input()) return false;
             try {
@@ -428,7 +330,14 @@ export function createWorkspaceCommandStore(
               return false;
             }
           };
-          return { before, retained, next, guard: capturedGuard, eligible };
+          return {
+            before,
+            retained,
+            next,
+            guard: capturedGuard,
+            eligible,
+            binding,
+          };
         },
         () => capturedGuard(),
       )
@@ -485,7 +394,12 @@ export function createWorkspaceCommandStore(
                 Object.freeze({ ...retained, entry: prepared.next }),
                 latest.revision,
                 guard,
-                completeDraft ? { completeDraft } : {},
+                {
+                  ...(completeDraft ? { completeDraft } : {}),
+                  ...(prepared.binding
+                    ? { assertRows: [prepared.binding] }
+                    : {}),
+                },
               );
             }
             guard();
@@ -520,9 +434,87 @@ export function createWorkspaceCommandStore(
           guard();
           if (!row) return null;
           const retained = decode(row);
+          await gateBinding(retained, guard);
           guard = combine(authority.capture('read', retained));
           guard();
           return retained.entry;
+        },
+        () => guard(),
+      );
+    },
+    submissionForDraft(draftId, callerGuard) {
+      let guard = combine(callerGuard);
+      return port.read(
+        async () => {
+          guard();
+          identifier(draftId);
+          if (!authority.captureDraftLookup)
+            throw new WorkspaceCommandAccessError();
+          const lookup = authority.captureDraftLookup(draftId);
+          const expectedOrigin = origin(lookup.origin);
+          if (
+            expectedOrigin.kind !== 'project-gate-v1' ||
+            expectedOrigin.draftId !== draftId ||
+            expectedOrigin.readFingerprint !== currentFingerprint ||
+            typeof lookup.assertCurrent !== 'function'
+          )
+            throw new WorkspaceCommandAccessError();
+          guard = combine(callerGuard, lookup.assertCurrent);
+          guard();
+          const binding = await port.persistence.get(
+            'draft',
+            PROJECT_GATE_SUBMISSION_MODULE,
+            draftId,
+          );
+          guard();
+          if (!binding) {
+            const draft = await port.persistence.get(
+              'draft',
+              PROJECT_GATE_DRAFT_MODULE,
+              draftId,
+            );
+            guard();
+            if (
+              draft &&
+              (!projectGateDraftHasOrigin(draft, expectedOrigin) ||
+                draft.authorization?.submission)
+            )
+              throw new WorkspaceCommandAccessError();
+            return null;
+          }
+          const value = exactObject(
+            JSON.parse(boundedText(binding.json, envelopeMaxBytes)),
+            [
+              'version',
+              'draftId',
+              'submissionId',
+              'submittedDraftRevision',
+              'origin',
+            ],
+          );
+          if (!sameOrigin(origin(value.origin), expectedOrigin))
+            throw new WorkspaceCommandAccessError();
+          const command = await port.persistence.get(
+            'draft',
+            moduleKey,
+            identifier(value.submissionId),
+          );
+          guard();
+          if (!command) invalid();
+          const retained = decode(command);
+          if (
+            retained.version !== 3 ||
+            !sameOrigin(retained.origin, expectedOrigin)
+          )
+            throw new WorkspaceCommandAccessError();
+          const checkedBinding = await gateBinding(retained, guard);
+          if (
+            !checkedBinding ||
+            !sameWorkspaceRowImage(binding, checkedBinding)
+          )
+            invalid();
+          guard();
+          return retained.entry.id;
         },
         () => guard(),
       );
@@ -535,13 +527,8 @@ export function createWorkspaceCommandStore(
         if (!sameScope(copied.scope, scope))
           throw new WorkspaceCommandAccessError();
         const admission = authority.admit(copied);
-        const retained = envelope({
-          version: 2,
-          entry: newEntry(copied),
-          origin: admission.origin,
-          submittedDraft: null,
-        });
-        if (retained.origin.readFingerprint !== currentFingerprint)
+        const admittedOrigin = origin(admission.origin, copied);
+        if (admittedOrigin.readFingerprint !== currentFingerprint)
           throw new WorkspaceCommandAccessError();
         const admitted = combine(admission.assertCurrent, callerGuard);
         admitted();
@@ -556,31 +543,96 @@ export function createWorkspaceCommandStore(
               copied.id,
             );
             guard();
-            let result = before ? decode(before) : retained;
-            if (
-              !sameOriginal(result.entry, copied) ||
-              !sameOrigin(result.origin, retained.origin)
-            )
-              throw new Error(
-                'Command identity already retains another original or origin',
-              );
+            let result: WorkspaceCommandEnvelope;
             let assertedDraft: WorkspaceRow | undefined;
-            if (!before) {
-              const draft = await port.persistence.get(
+            let capture:
+              | Readonly<{
+                  binding: WorkspaceRow;
+                  draft: WorkspaceRow;
+                  expectedRevision: number;
+                }>
+              | undefined;
+            if (before) {
+              result = decode(before);
+              if (
+                !sameOriginal(result.entry, copied) ||
+                !sameOrigin(result.origin, admittedOrigin)
+              )
+                throw new Error(
+                  'Command identity already retains another original or origin',
+                );
+              await gateBinding(result, guard);
+            } else if (admittedOrigin.kind === 'project-gate-v1') {
+              const previousBinding = await port.persistence.get(
                 'draft',
-                'leads',
-                result.origin.leadId,
+                PROJECT_GATE_SUBMISSION_MODULE,
+                admittedOrigin.draftId,
+              );
+              guard();
+              if (previousBinding)
+                throw new Error(
+                  'This gate capture already owns a submission identity',
+                );
+              const saved = await port.persistence.get(
+                'draft',
+                PROJECT_GATE_DRAFT_MODULE,
+                admittedOrigin.draftId,
               );
               guard();
               if (
-                draft &&
-                draftMatchesOrigin(draft, result.origin, fieldsFor(copied))
+                !saved ||
+                !projectGateDraftMatchesOrigin(
+                  saved,
+                  admittedOrigin,
+                  fieldsFor(copied),
+                )
+              )
+                throw new WorkspaceCommandAccessError();
+              assertedDraft = immutableRow(saved);
+              result = envelope({
+                version: 3,
+                entry: newEntry(copied),
+                origin: admittedOrigin,
+                submittedDraft: { revision: saved.revision },
+              });
+              if (result.version !== 3) invalid();
+              capture = {
+                binding: makeGateBinding(result),
+                expectedRevision: saved.revision,
+                draft: immutableRow({
+                  ...saved,
+                  revision: safeInteger(saved.revision + 1, 1),
+                  updatedAt: safeInteger(now()),
+                  authorization: {
+                    ...saved.authorization!,
+                    submission: Object.freeze({
+                      id: copied.id,
+                      revision: saved.revision,
+                    }),
+                  },
+                }),
+              };
+            } else {
+              result = envelope({
+                version: 2,
+                entry: newEntry(copied),
+                origin: admittedOrigin,
+                submittedDraft: null,
+              });
+              const saved = await port.persistence.get(
+                'draft',
+                'leads',
+                admittedOrigin.leadId,
+              );
+              guard();
+              if (
+                saved &&
+                draftMatchesOrigin(saved, admittedOrigin, fieldsFor(copied))
               ) {
-                assertedDraft = immutableRow(draft);
+                assertedDraft = immutableRow(saved);
                 result = envelope({
                   ...result,
-                  version: 2,
-                  submittedDraft: { revision: draft.revision },
+                  submittedDraft: { revision: saved.revision },
                 });
               }
             }
@@ -592,6 +644,7 @@ export function createWorkspaceCommandStore(
                 null,
                 guard,
                 assertedDraft ? { assertRows: [assertedDraft] } : {},
+                capture,
               );
             guard();
             return result.entry;
@@ -618,6 +671,7 @@ export function createWorkspaceCommandStore(
             guard();
             for (const [index, row] of rows.entries()) {
               const retained = decode(row);
+              await gateBinding(retained, guard);
               current();
               if (retained.entry.nextAttemptAt > at) continue;
               try {
@@ -745,7 +799,7 @@ export function createWorkspaceCommandStore(
               invalid();
             const previousAuthorization = expected.authorization;
             if (
-              !previousAuthorization?.edit ||
+              previousAuthorization?.edit?.kind !== 'lead-edit-v1' ||
               previousAuthorization.projection !== undefined ||
               previousAuthorization.projectId !== undefined ||
               !sameOrigin(
@@ -767,6 +821,8 @@ export function createWorkspaceCommandStore(
               throw new WorkspaceCommandAccessError();
             const handoff = authority.captureDraftHandoff(retained);
             const fresh = origin(handoff.origin);
+            if (fresh.kind !== 'lead-edit-v1')
+              throw new WorkspaceCommandAccessError();
             const rawFields = exactObject(handoff.fields, [
               'name',
               'phone',
@@ -842,6 +898,7 @@ export function createWorkspaceCommandStore(
           const entries: Entry[] = [];
           for (const row of rows) {
             const retained = decode(row);
+            await gateBinding(retained, guard);
             current();
             try {
               const captured = authority.capture('read', retained);

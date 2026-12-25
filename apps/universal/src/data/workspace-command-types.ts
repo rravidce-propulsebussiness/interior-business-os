@@ -9,7 +9,7 @@ import type {
 
 /** Original admission metadata is retained with the immutable command. It is
  * correlation data, never a persisted permission or an offline reopening key. */
-export type WorkspaceCommandOrigin = Readonly<{
+export type WorkspaceLeadCommandOrigin = Readonly<{
   kind: 'lead-edit-v1';
   readFingerprint: string;
   editFingerprint: string;
@@ -18,14 +18,27 @@ export type WorkspaceCommandOrigin = Readonly<{
   branchId: string | null;
   baseVersion: number;
 }>;
-type WorkspaceCommandEnvelopeBody = Readonly<{
+export type WorkspaceProjectGateCommandOrigin = Readonly<{
+  kind: 'project-gate-v1';
+  readFingerprint: string;
+  authorityFingerprint: string;
+  authorizationEpoch: string;
+  enrollmentGeneration: string;
+  projectId: string;
+  branchId: string | null;
+  projectIncarnation: string;
+  draftId: string;
+}>;
+export type WorkspaceCommandOrigin =
+  WorkspaceLeadCommandOrigin | WorkspaceProjectGateCommandOrigin;
+type WorkspaceLeadCommandEnvelopeBody = Readonly<{
   entry: Entry;
-  origin: WorkspaceCommandOrigin;
+  origin: WorkspaceLeadCommandOrigin;
 }>;
 /** Local correlation only. The exact persisted draft image is asserted in
  * the enqueue transaction before this immutable link may be retained. */
 export type WorkspaceSubmittedDraft = Readonly<{ revision: number }>;
-export type WorkspaceCommandEnvelope = WorkspaceCommandEnvelopeBody &
+export type WorkspaceLeadCommandEnvelope = WorkspaceLeadCommandEnvelopeBody &
   (
     | Readonly<{ version: 1 }>
     | Readonly<{
@@ -33,11 +46,19 @@ export type WorkspaceCommandEnvelope = WorkspaceCommandEnvelopeBody &
         submittedDraft: WorkspaceSubmittedDraft | null;
       }>
   );
+export type WorkspaceProjectGateCommandEnvelope = Readonly<{
+  version: 3;
+  entry: Entry;
+  origin: WorkspaceProjectGateCommandOrigin;
+  submittedDraft: WorkspaceSubmittedDraft;
+}>;
+export type WorkspaceCommandEnvelope =
+  WorkspaceLeadCommandEnvelope | WorkspaceProjectGateCommandEnvelope;
 export type WorkspaceCommandAction =
   'read' | 'dispatch' | 'hold' | 'confirm' | 'cancel' | 'retry';
 export type WorkspaceCommandGuard = () => void;
 export type WorkspaceCommandDraftHandoff = Readonly<{
-  origin: WorkspaceCommandOrigin;
+  origin: WorkspaceLeadCommandOrigin;
   fields: WorkspaceData;
   assertCurrent: WorkspaceCommandGuard;
 }>;
@@ -67,6 +88,12 @@ export interface WorkspaceCommandAuthority {
   captureDraftHandoff?(
     envelope: WorkspaceCommandEnvelope,
   ): WorkspaceCommandDraftHandoff;
+  /** Exact gate capture discovery only. It reveals no original and grants no
+   * dispatch; a separate explicit submission registration remains required. */
+  captureDraftLookup?(draftId: string): Readonly<{
+    origin: WorkspaceProjectGateCommandOrigin;
+    assertCurrent: WorkspaceCommandGuard;
+  }>;
 }
 
 export type WorkspaceCompletedDraftSeed = Readonly<{
@@ -113,6 +140,10 @@ export interface WorkspaceCommandPort {
 export interface WorkspaceCommandStore {
   isActive(): boolean;
   get(id: string): Promise<Entry | null>;
+  submissionForDraft(
+    draftId: string,
+    guard?: WorkspaceCommandGuard,
+  ): Promise<string | null>;
   enqueue(command: Command, guard?: WorkspaceCommandGuard): Promise<Entry>;
   /** One bounded private ID page per call. The next call resumes its scan;
    * only a currently authorized candidate can leave this boundary. */

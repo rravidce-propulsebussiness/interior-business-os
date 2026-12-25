@@ -5,6 +5,7 @@ import type {
   WorkspaceAuthorization,
   WorkspaceTarget,
   WorkspaceLeadDraftMetadata,
+  WorkspaceProjectGateDraftMetadata,
 } from './workspace-authority.ts';
 export type {
   WorkspaceAuthority,
@@ -13,6 +14,8 @@ export type {
   WorkspaceGrantScope,
   WorkspaceTarget,
   WorkspaceLeadDraftMetadata,
+  WorkspaceProjectGateDraftMetadata,
+  WorkspaceDraftMetadata,
 } from './workspace-authority.ts';
 
 export type JsonValue =
@@ -110,6 +113,31 @@ export type WorkspaceDraftAdmissionHandle = Readonly<{
   assertCurrent(): void;
   close(): void;
 }>;
+export type WorkspaceProjectGateDraftScopeAdmission = Readonly<{
+  readOptions: WorkspaceOptions;
+  projectId: string;
+  branchId: string | null;
+  metadata: WorkspaceProjectGateDraftMetadata;
+  assertCurrent(): void;
+  subscribeRetirement(listener: () => void): () => void;
+}>;
+export type WorkspaceProjectGateDraftAdmission =
+  WorkspaceProjectGateDraftScopeAdmission & Readonly<{ draftId: string }>;
+export type WorkspaceProjectGateDraftDirectory = Readonly<{
+  /** One bounded local page, never a complete server directory or permission. */
+  nextPage(): Promise<Readonly<{ ids: readonly string[]; done: boolean }>>;
+  assertCurrent(): void;
+  close(): void;
+}>;
+export type WorkspaceProjectGateDraftHandle = Readonly<{
+  draftId: string;
+  projectId: string;
+  metadata: WorkspaceProjectGateDraftMetadata;
+  assertCurrent(): void;
+  close(): void;
+}>;
+export type WorkspaceScopedDraftHandle =
+  WorkspaceDraftAdmissionHandle | WorkspaceProjectGateDraftHandle;
 export interface ScopedWorkspaceStore extends ProjectionStore {
   readonly scope: Scope;
   readonly mode: WorkspaceAccess['kind'];
@@ -119,6 +147,12 @@ export interface ScopedWorkspaceStore extends ProjectionStore {
   admitLeadDraft(
     admission: WorkspaceLeadDraftAdmission,
   ): WorkspaceDraftAdmissionHandle;
+  admitProjectGateDraft(
+    admission: WorkspaceProjectGateDraftAdmission,
+  ): WorkspaceProjectGateDraftHandle;
+  discoverProjectGateDrafts(
+    admission: WorkspaceProjectGateDraftScopeAdmission,
+  ): WorkspaceProjectGateDraftDirectory;
   // UI affordance only. Unknown actions deny verified access; omitted target is module preflight.
   // Actual reads/writes independently recheck stored resource scope and current authority.
   can(

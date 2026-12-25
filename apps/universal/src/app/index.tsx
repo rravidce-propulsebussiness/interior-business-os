@@ -37,11 +37,18 @@ const shortcuts = [
     path: '/operations',
     mark: '04',
   },
+  {
+    title: 'Site project register',
+    detail: 'Open assigned projects and record gate activity.',
+    path: '/modules/projects',
+    mark: '05',
+  },
 ];
 const countCache = createDashboardCountCache();
 
 export default function Dashboard() {
-  const { store, generation, switching, isCurrentScope } = useWorkspace();
+  const { store, generation, switching, isCurrentScope, admission } =
+    useWorkspace();
   const staging = store?.mode === 'verified';
   const [retry, setRetry] = useState(0);
   const [loaded, setStats] = useState<{
@@ -163,7 +170,9 @@ export default function Dashboard() {
       <Card title="Work wherever you are">
         <Text style={ui.body}>
           {staging
-            ? 'View authorized lead records on this device. Open Leads to refresh them or pause automatic updates.'
+            ? admission?.projectId
+              ? 'Open the assigned project to save a gate-entry draft or check an earlier submission.'
+              : 'View authorized lead records on this device. Open Leads to refresh them or pause automatic updates.'
             : 'Read records and edit drafts from protected local storage, whether connected or disconnected. Your work is saved on this device.'}
         </Text>
         <Text style={ui.muted}>
@@ -174,7 +183,7 @@ export default function Dashboard() {
       </Card>
       <Notice>
         {staging
-          ? 'Staging access is limited to authorized lead operations. Production release acceptance is still in progress.'
+          ? 'Staging access is limited to the records and actions admitted for this workspace. Production release acceptance is still in progress.'
           : 'This development workspace contains synthetic records. Authentication, live synchronization and production release remain gated by acceptance testing.'}
       </Notice>
     </Screen>

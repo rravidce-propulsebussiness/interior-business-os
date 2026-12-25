@@ -1,5 +1,5 @@
 import type { WorkspaceAuthorization } from './workspace-authority.ts';
-import type { WorkspaceCommandOrigin } from './workspace-command-types.ts';
+import type { WorkspaceLeadCommandOrigin } from './workspace-command-types.ts';
 import { WorkspaceDraftConflictError } from './workspace-projection.ts';
 import type {
   WorkspaceCommit,
@@ -26,7 +26,17 @@ function authorizationImage(value: WorkspaceAuthorization | undefined) {
         value.edit?.kind,
         value.edit?.fingerprint,
         value.edit?.enrollmentGeneration,
-        value.edit?.baseVersion,
+        value.edit?.kind === 'lead-edit-v1'
+          ? value.edit.baseVersion
+          : undefined,
+        ...(value.edit?.kind === 'project-gate-v1'
+          ? [
+              value.edit.authorizationEpoch,
+              value.edit.projectIncarnation,
+              value.submission?.id,
+              value.submission?.revision,
+            ]
+          : []),
       ])
     : null;
 }
@@ -67,7 +77,7 @@ export function assertWorkspaceRowImage(
 
 export function draftMatchesOrigin(
   row: WorkspaceRow | null,
-  origin: WorkspaceCommandOrigin,
+  origin: WorkspaceLeadCommandOrigin,
   input: WorkspaceData,
 ): boolean {
   if (
@@ -84,7 +94,7 @@ export function draftMatchesOrigin(
     row.authorization.projection !== undefined ||
     row.authorization.projectId !== undefined ||
     (row.authorization.branchId ?? null) !== origin.branchId ||
-    row.authorization.edit?.kind !== origin.kind ||
+    row.authorization.edit?.kind !== 'lead-edit-v1' ||
     row.authorization.edit.fingerprint !== origin.editFingerprint ||
     row.authorization.edit.enrollmentGeneration !==
       origin.enrollmentGeneration ||

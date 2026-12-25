@@ -17,6 +17,7 @@ import {
   sameWorkspaceRowImage,
   WorkspaceDraftCompletionSuppressed,
 } from './workspace-draft-completion.ts';
+import { PROJECT_GATE_DRAFT_MODULE } from './project-gate-draft-data.ts';
 import {
   createWorkspaceAuthorityBoundary,
   nextAuthorityBinding,
@@ -83,8 +84,23 @@ function decode(row: SqlRow): WorkspaceRow {
   const authorization = storedWorkspaceAuthorization(
     row.authorization_json ? JSON.parse(row.authorization_json) : null,
   );
-  if (authorization?.edit && (row.kind !== 'draft' || row.module !== 'leads'))
-    throw new Error('Invalid scoped lead draft metadata');
+  if (
+    authorization?.edit &&
+    (row.kind !== 'draft' ||
+      row.feed_generation !== null ||
+      row.feed_revision !== null ||
+      row.module !==
+        (authorization.edit.kind === 'lead-edit-v1'
+          ? 'leads'
+          : PROJECT_GATE_DRAFT_MODULE))
+  )
+    throw new Error('Invalid scoped draft metadata');
+  if (
+    authorization?.submission &&
+    (authorization.submission.id === row.id ||
+      row.revision <= authorization.submission.revision)
+  )
+    throw new Error('Invalid gate draft submission correlation');
   const feed =
     row.feed_generation === null && row.feed_revision === null
       ? undefined

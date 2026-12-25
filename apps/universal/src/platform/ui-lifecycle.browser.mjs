@@ -72,6 +72,7 @@ before(async () => {
         sdk:()=>({async signInWithPassword({email}){return {error:null,data:{session:{access_token:'test.access.token',refresh_token:'test-refresh',expires_at:4102444800,user:{id:users[email[0]],email}}}};},async signOut(){}}),
       });
       export const universalApi={session(query={}){const pending=deferred();fixture.calls.push({query,scope:authController.scope.capture(),...pending});return pending.promise;}};
+      export const createProjectGateProjectsTransport=()=>{throw Error('Project gate selection is outside this lifecycle fixture');};
       fixture.authenticate=account=>authController.signInPassword(account+'@staging.example.test','fixture-password');
       fixture.auth=authController;
       fixture.respond=(index,organizations=[],nextCursor=null,activeContext=null)=>fixture.calls[index].resolve({version:1,user:{id:fixture.calls[index].scope.userId},organizations,pagination:{nextCursor,hasMore:nextCursor!==null},activeContext});

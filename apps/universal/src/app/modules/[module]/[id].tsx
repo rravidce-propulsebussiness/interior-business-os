@@ -16,6 +16,7 @@ import {
 import { NativeFields } from '../../../ui/NativeFields';
 import { LocalRecordDetails } from '../../../ui/LocalRecordDetails';
 import { VerifiedLeadRecord } from '../../../ui/VerifiedLeadRecord';
+import { VerifiedProjectGate } from '../../../ui/VerifiedProjectGate';
 
 export default function Record() {
   const params = useLocalSearchParams<{ module: string; id: string }>();
@@ -25,6 +26,8 @@ export default function Record() {
   const { store } = useWorkspace();
   if (store?.mode === 'verified' && moduleId === 'leads')
     return <VerifiedLeadRecord id={id} />;
+  if (store?.mode === 'verified' && moduleId === 'projects')
+    return <VerifiedProjectGate id={id} />;
   return store?.mode === 'fixture' &&
     store.can('draft:read', moduleId, { id }) &&
     store.can('draft:write', moduleId, { id }) ? (

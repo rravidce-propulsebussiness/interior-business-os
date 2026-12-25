@@ -10,7 +10,9 @@ export function canOpenWorkspaceRoute(
   if (!store) return false;
   if (store.mode === 'fixture') return true;
   if (pathname === '/' || pathname === '/modules')
-    return store.can('record:read', 'leads');
+    return (
+      store.can('record:read', 'leads') || store.can('record:read', 'projects')
+    );
   const route = /^\/modules\/([a-z0-9_-]+)(?:\/[a-zA-Z0-9_-]+)?$/.exec(
     pathname,
   );

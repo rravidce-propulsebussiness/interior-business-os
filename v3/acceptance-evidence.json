@@ -1,7 +1,7 @@
 {
   "version": 1,
   "checkpointDate": "2026-12-25",
-  "scope": "Shared lead completion, captured project-transport lifetime, register retry regression coverage and bounded native smoke diagnostics. Integrated on the preserved 0bd88a90f incoming presentation/routing checkpoint. Each check applies only to its stated source/run; production, all-module, hosted and physical-device acceptance remain false.",
+  "scope": "Exact-project shared gate admission, encrypted drafts, immutable delivery and receipt recovery, plus retained lead workflows. Local and published CI evidence is source-specific; production, all-module, hosted and physical-device acceptance remain false.",
   "productionReleaseAccepted": false,
   "allModuleParityAccepted": false,
   "hostedStagingAccepted": false,
@@ -996,6 +996,293 @@
       "evidenceFile": "post-0bd-expanded-ui-result.json",
       "scope": "Fresh web export/offline manifest and all exported Playwright cases, including desktop/mobile reconnect comparisons on the original5 and remaining12 local fixture screens.",
       "limitation": "Fixture register and shared-renderer parity is not full canonical module behavior, hosted synchronization or native runtime acceptance."
+    },
+    {
+      "id": "published-8fec-data-foundation",
+      "status": "passed",
+      "sourceCommit": "8fec0120307c18d57540a54ea48753a10312b566",
+      "runId": 51798889451,
+      "jobId": 160137206672,
+      "checks": {
+        "combinedNodeTests": {
+          "passed": 312,
+          "failed": 0,
+          "skipped": 0
+        },
+        "pythonSmokeHarness": {
+          "passed": 32,
+          "failed": 0
+        },
+        "universalVitest": {
+          "filesPassed": 26,
+          "testsPassed": 456
+        },
+        "canonicalDomainVitest": {
+          "filesPassed": 57,
+          "testsPassed": 1350
+        },
+        "additionalNodeChecks": {
+          "passed": 3,
+          "failed": 0,
+          "skipped": 0
+        },
+        "typechecks": [
+          "universal runtime and tests",
+          "core",
+          "quotation-engine",
+          "cutlist-engine",
+          "database"
+        ]
+      },
+      "evidenceFile": "github-8fec-data-foundation-success.json",
+      "scope": "Published-source scoped data/auth/domain/type/native-script gate only; not full Foundation, native compile or emulator runtime."
+    },
+    {
+      "id": "published-8fec-exports-browser",
+      "status": "passed",
+      "sourceCommit": "8fec0120307c18d57540a54ea48753a10312b566",
+      "runId": 51798889451,
+      "jobId": 160137611857,
+      "checks": {
+        "expoCompatibility": "dependencies up to date",
+        "javascriptExports": ["web", "android", "ios"],
+        "realChromium": {
+          "passed": 80,
+          "failed": 0,
+          "skipped": 0
+        },
+        "exportedPlaywright": {
+          "passed": 13,
+          "durationSeconds": 42.2
+        }
+      },
+      "evidenceFile": "github-8fec-bundles-browser-success.json",
+      "scope": "Published-source Expo/JavaScript and browser validation. Native compilation/runtime/provider acceptance is separate."
+    },
+    {
+      "id": "android-2de3-synthetic-runtime",
+      "status": "passed_limited_runtime",
+      "sourceCommit": "2de3fa6f2ad05348698f60786edcc0ce00a51a02",
+      "runId": 51797183851,
+      "jobId": 160139687601,
+      "artifactId": 17854446290,
+      "artifactSha256": "51d7cfb0033b7373d15883f090de53e571a8767a00d46f256b7ae39a22ad7cf4",
+      "acceptance": {
+        "sourceCommit": "2de3fa6f2ad05348698f60786edcc0ce00a51a02",
+        "apkSha256": "976d34a5f65fbd2122b59e984c088d2d049d8168095ac744ac65803c8ba5f0cd",
+        "package": "in.sghomes.businessos.v3development",
+        "emulator": "emulator-5554",
+        "offlineFirstLaunch": true,
+        "localDraftSaved": true,
+        "processRestartDraftRecovered": true,
+        "quotationCalculatedOffline": true,
+        "quotationRecoveredOffline": true,
+        "boqCalculatedOffline": true,
+        "boqRecoveredOffline": true,
+        "syntheticDataOnly": true,
+        "physicalDeviceVerified": false,
+        "liveSynchronizationVerified": false,
+        "productionReleaseAccepted": false
+      },
+      "limits": [
+        "Exact source2de3 before current connectivity-presentation/reconnect guards",
+        "Airplane/wifi/data settings and app-reported offline state were asserted; default network/transport independently unmeasured",
+        "No root probe",
+        "No key-loss/wrong-key encryption tests",
+        "No physical devices or live/provider synchronization"
+      ],
+      "evidenceFile": "android-2de3-emulator-success.inventory.json"
+    },
+    {
+      "id": "ios-2de3-simulator-compile",
+      "status": "passed_compile_only",
+      "sourceCommit": "2de3fa6f2ad05348698f60786edcc0ce00a51a02",
+      "runId": 51797183851,
+      "jobId": 160132236175,
+      "conclusion": "success",
+      "completedAt": "2026-12-25T14:39:04Z",
+      "artifactId": 17853534986,
+      "artifactSha256": "d9d34c7cdce4d185e681eb0aa8d9a2e266644508440556f37cf85ebc14da184f",
+      "buildSucceededMarker": 1,
+      "compilerErrorCount": 0,
+      "swiftModuleArchitectures": ["arm64", "x86_64"],
+      "googleSignInPodVersion": "10.1.0",
+      "iosIntegrity": {
+        "kind": "unsigned-simulator-build",
+        "bundleIdentifier": "in.sghomes.businessos.v3development",
+        "app": "BusinessOSV3Development.app",
+        "productionRelease": false,
+        "deviceRuntimeVerified": false
+      },
+      "appBinaryRetained": false,
+      "simulatorRuntimeVerified": false,
+      "physicalDeviceVerified": false,
+      "nativeEncryptionVerified": false,
+      "productionReleaseAccepted": false,
+      "evidenceFile": "github-2de3-ios-success.json",
+      "limitation": "Unsigned simulator compilation only; no retained app binary, simulator launch, provider, encryption or physical-device acceptance."
+    },
+    {
+      "id": "android-8fec-root-provenance",
+      "status": "failed_offline_ui_wait",
+      "sourceCommit": "8fec0120307c18d57540a54ea48753a10312b566",
+      "runId": 51798889451,
+      "jobId": 160142058392,
+      "artifactId": 17854227669,
+      "artifactSha256": "4aa067bed9c607d8420215d7b5e1e3f3514e03688129ab801ec1dcdcce371b1f",
+      "runtime": {
+        "sourceCommit": "8fec0120307c18d57540a54ea48753a10312b566",
+        "emulator": "emulator-5554",
+        "publicProperties": {
+          "ro.kernel.qemu": "1",
+          "ro.boot.qemu": "1",
+          "ro.build.version.sdk": "35",
+          "ro.build.version.release": "15",
+          "ro.build.type": "userdebug",
+          "ro.debuggable": "1",
+          "ro.product.cpu.abi": "x86_64",
+          "ro.product.model": "sdk_gphone64_x86_64",
+          "ro.product.manufacturer": "Google"
+        },
+        "freshBeforeProbe": true,
+        "rootCapability": {
+          "attempted": true,
+          "available": true,
+          "originalUid": "2000",
+          "rootCommand": {
+            "exitCode": 0,
+            "timedOut": false,
+            "stdout": "restarting adbd as root\n",
+            "stderr": "",
+            "stdoutTruncated": false,
+            "stderrTruncated": false,
+            "outputLimitBytes": 4096
+          },
+          "qemuAfterReconnect": {
+            "ro.kernel.qemu": "1",
+            "ro.boot.qemu": "1"
+          },
+          "observedUid": "0",
+          "restoredUid": "2000"
+        },
+        "originalShellUidRestored": true,
+        "freshBeforeInstall": true,
+        "nativeEncryptionVerified": false,
+        "privateDataRead": false
+      },
+      "evidenceFile": "android-8fec-emulator-evidence.inventory.json",
+      "limitation": "Fresh qemu/API35/root capability and original UID restoration were observed. Pixel Launcher ANR appeared at failed offline UI wait; no offline/encryption acceptance follows."
+    },
+    {
+      "id": "android-default-network-observer-c2cc",
+      "status": "passed_local_harness_only",
+      "sourceCommit": "c2cc7d323916a61927066d103c6b3e7f00a4fa02",
+      "pythonTestsPassed": 57,
+      "nativeNodeGuardsPassed": 19,
+      "evidenceFile": "native-default-network-38a-validation.json",
+      "scope": "Fixed read-only default-network observation and bounded sanitized evidence; app offline assertions retained. Independent review and exact source tree publication checked.",
+      "limitation": "Point-in-time observations only. Live emulator outcome for this exact source must be recorded separately; no continuous egress or encryption claim."
+    },
+    {
+      "id": "project-gate-server-contract-local",
+      "status": "passed",
+      "sourceBase": "8fec0120307c18d57540a54ea48753a10312b566",
+      "testsPassed": 404,
+      "testFilesPassed": 10,
+      "testsSkipped": 0,
+      "typeScriptVersion": "5.9.3",
+      "typechecks": ["core", "targeted backend", "database"],
+      "evidenceFile": "Business_OS_3_Project_Gate_Server_Validation_2026-12-25.json",
+      "sourceFilesVerified": 34,
+      "sourceDriftObserved": false,
+      "scope": "Exact-project admission, transient picker, constrained v2 delivery, portable decoders and retained v1/canonical gate regressions. Hosted enrollment remains disabled."
+    },
+    {
+      "id": "project-gate-postgresql-local",
+      "status": "passed",
+      "runtime": "PostgreSQL17.7",
+      "proofGroupsPassed": 13,
+      "seconds": 75.54,
+      "evidenceFile": "isolated-postgresql-universal-project-gate-final-proof-results.json",
+      "sourceDriftObserved": false,
+      "loopbackOnly": true,
+      "databaseStopped": true,
+      "productionAccess": false,
+      "scope": "Canonical assigned staff, finite admission, epoch/purpose/target checks, exact raw receipts, actual lock waits, duplicate submission and reset/recreation."
+    },
+    {
+      "id": "project-gate-client-types-auth-foundation-local",
+      "status": "passed",
+      "sourceBase": "8fec0120307c18d57540a54ea48753a10312b566",
+      "appTypeScriptVersion": "6.0.3",
+      "runtimeAndTestTypechecksPassed": true,
+      "authDomainTestsPassed": 534,
+      "authDomainFilesPassed": 30,
+      "dataPlatformNodeTestsPassed": 322,
+      "testsSkipped": 0,
+      "sourceFilesVerified": 292,
+      "sourceDriftObserved": false,
+      "evidenceFiles": [
+        "project-gate-final-app-types-result.json",
+        "project-gate-final-auth-domain-result.json",
+        "project-gate-final-foundation-result.json",
+        "project-gate-final-client-before.json",
+        "project-gate-final-client-after.json"
+      ],
+      "scope": "Integrated shared client, real local SQLite, installed project-owner transitions and retained lead/data/platform regressions. Synthetic HTTP, no provider or native SQLCipher acceptance."
+    },
+    {
+      "id": "project-gate-three-javascript-exports-local",
+      "status": "passed",
+      "platforms": ["web", "android", "ios"],
+      "webOfflineShell": "4d3a1e7a82757e69b49b",
+      "webCachedAssets": 41,
+      "evidenceFile": "Business_OS_3_Project_Gate_Export_Validation_2026-12-25.json",
+      "conservativeInputs": 335,
+      "runtimeAndBuildInputsUnchanged": true,
+      "testOnlyDriftFiles": 3,
+      "scope": "Three JavaScript exports and regenerated web offline shell. The only conservative-manifest changes were inert exports in three unimported browser test harnesses.",
+      "nativeCompilation": false
+    },
+    {
+      "id": "published-c2cc-data-and-exports",
+      "status": "passed",
+      "sourceCommit": "c2cc7d323916a61927066d103c6b3e7f00a4fa02",
+      "runId": 51802335939,
+      "dataJobId": 160148208449,
+      "exportBrowserJobId": 160148641381,
+      "evidenceFile": "native-ci-c2cc-38a-8fec-snapshot.json",
+      "scope": "Job conclusions observed at14:54:32UTC. This source predates the local exact-project workspace integration; Android/iOS/Foundation outcomes remain separate."
+    },
+    {
+      "id": "project-gate-integrated-chromium-local",
+      "status": "passed",
+      "testsPassed": 99,
+      "testsFailed": 0,
+      "testsSkipped": 0,
+      "seconds": 95.548,
+      "sourceFilesVerified": 333,
+      "sourceDriftObserved": false,
+      "evidenceFile": "Business_OS_3_Project_Gate_Full_Browser_Validation_2026-12-25.json",
+      "initialFailurePreserved": true,
+      "initialFailureReason": "Three existing fixture auth adapters lacked new project-gate factory exports; bundle setup failed before their cases.",
+      "scope": "All10 real Chromium storage/lifecycle/shared-workflow harnesses, including50 storage/draft cases and18 gate+retained-lead rendered cases. Those focused counts overlap this99-test total.",
+      "limitation": "Synthetic HTTP/platform ports, separate from exported-app and native runtime acceptance."
+    },
+    {
+      "id": "project-gate-exported-playwright-local",
+      "status": "passed",
+      "testsPassed": 13,
+      "testsFailed": 0,
+      "testsSkipped": 0,
+      "seconds": 91.544,
+      "evidenceFile": "Business_OS_3_Project_Gate_Exported_Web_Validation_2026-12-25.json",
+      "scope": "Fresh exported shared app: desktop/mobile layout, offline drafts/reopening, reconnect presentation, quotation/BOQ/cutlist, attachments, isolation, labels and guarded sign-in/update UI.",
+      "limitation": "Synthetic local workflows; separate from staged project-specific rendered cases, hosted synchronization and native runtime.",
+      "sourceFilesVerified": 337,
+      "exportFilesVerified": 43,
+      "sourceDriftObserved": false,
+      "exportDriftObserved": false
     }
   ],
   "unverifiedCapabilities": [
@@ -1011,10 +1298,10 @@
     "Complete normalized-domain local storage and all command-family delivery"
   ],
   "publishedCiCheckpoint": {
-    "commit": "2de3fa6f2ad05348698f60786edcc0ce00a51a02",
-    "tree": "97a29aea43ac30b8441f240b06b5b8038b0efe2d",
+    "commit": "c2cc7d323916a61927066d103c6b3e7f00a4fa02",
+    "tree": "6b75ed500b2c30f9fb17541873552f2c0ab61ad3",
     "productionDeployment": false,
-    "scope": "Published exact lead-completion checkpoint passed data/auth plus all three exports,73 actual browser cases and11 exported-app cases. Later79ac/0bd presentation changes and transport/native follow-ups have separate local evidence; native/whole-root acceptance remains separately observed."
+    "scope": "Latest published checkpoint before the local project-gate integration adds the independently reviewed Android default-network observer. Earlier 8fec data/three-export/browser and 2de3 Android runtime/iOS compile results remain attributed to their original sources; c2cc CI and later integration have separate gates."
   },
   "databaseEvidenceArtifacts": [
     {

@@ -13,6 +13,7 @@ import { googleAvailable } from '../auth/google-credentials';
 import { AuthClientError, safeAuthError } from '../auth/errors';
 import type { OrganizationChoice } from '../auth/scoped-api';
 import { StagingReadControls } from '../ui/StagingReadControls';
+import { ProjectGatePicker } from '../ui/ProjectGatePicker';
 import {
   Badge,
   Button,
@@ -186,11 +187,13 @@ function CredentialsForm({
 export default function SignIn() {
   const {
     openStagingWorkspace,
+    openStagingProject,
     returnToTestWorkspace,
     kind,
     switching,
     store,
     online,
+    admission,
   } = useWorkspace();
   const auth = useSyncExternalStore(
     authController.subscribe,
@@ -264,7 +267,7 @@ export default function SignIn() {
       )
         setFeedback({
           epoch: scope.epoch,
-          message: `Access verified for ${organization.name}. Open staging leads to load the records available to this account.`,
+          message: `Access verified for ${organization.name}. Open staging leads or choose an assigned site project.`,
         });
     } catch (error) {
       if (
@@ -330,6 +333,36 @@ export default function SignIn() {
       if (mounted.current && attempt === action.current) setPending(null);
     }
   }
+  async function openProject(projectId: string) {
+    const attempt = ++action.current;
+    const scope = authController.scope.capture();
+    setPending({ epoch: scope.epoch, attempt });
+    setFeedback(null);
+    try {
+      await openStagingProject(projectId);
+      if (
+        mounted.current &&
+        attempt === action.current &&
+        authController.scope.isCurrent(scope)
+      )
+        router.replace({
+          pathname: '/modules/[module]/[id]',
+          params: { module: 'projects', id: projectId },
+        });
+    } catch (error) {
+      if (
+        mounted.current &&
+        attempt === action.current &&
+        authController.scope.isCurrent(scope)
+      )
+        setFeedback({
+          epoch: scope.epoch,
+          message: safeAuthError(error, 'NETWORK_UNAVAILABLE').message,
+        });
+    } finally {
+      if (mounted.current && attempt === action.current) setPending(null);
+    }
+  }
   const configuration = authController.configuration;
   const available = configuration.enabled;
   const authenticated = auth.status === 'authenticated';
@@ -363,7 +396,7 @@ export default function SignIn() {
             busy={busy}
             onSelect={(organization) => void select(organization)}
           />
-          {(kind !== 'staging' || !store) && (
+          {(kind !== 'staging' || !store || admission?.projectId) && (
             <Button
               title="Open staging leads"
               busy={busy}
@@ -372,6 +405,17 @@ export default function SignIn() {
             />
           )}
           <StagingReadControls />
+          {auth.organizationId && (
+            <ProjectGatePicker
+              key={epoch}
+              busy={busy}
+              online={online}
+              selected={admission?.projectId}
+              onSelect={(projectId) => {
+                void openProject(projectId);
+              }}
+            />
+          )}
           <Button title="Sign out" secondary onPress={() => void signOut()} />
         </Card>
       ) : (
@@ -396,7 +440,7 @@ export default function SignIn() {
         />
       )}
       <Notice>
-        Staging leads are available for viewing after access is verified.
+        Staging leads and assigned site projects open after access is verified.
         Returning from the background requires a fresh check. The synthetic A/B
         workspaces keep their own saved drafts.
       </Notice>

@@ -57,11 +57,26 @@ export type WorkspaceLeadDraftMetadata = Readonly<{
   enrollmentGeneration: string;
   baseVersion: number;
 }>;
+export type WorkspaceProjectGateDraftMetadata = Readonly<{
+  kind: 'project-gate-v1';
+  fingerprint: string;
+  enrollmentGeneration: string;
+  authorizationEpoch: string;
+  projectIncarnation: string;
+}>;
+export type WorkspaceDraftMetadata =
+  WorkspaceLeadDraftMetadata | WorkspaceProjectGateDraftMetadata;
+export type WorkspaceProjectGateSubmission = Readonly<{
+  id: string;
+  revision: number;
+}>;
 export type WorkspaceAuthorization = WorkspaceTarget &
   Readonly<{
     fingerprint: string;
     projection?: string;
-    edit?: WorkspaceLeadDraftMetadata;
+    edit?: WorkspaceDraftMetadata;
+    // Local immutable capture correlation only; never part of a server grant.
+    submission?: WorkspaceProjectGateSubmission;
   }>;
 
 const identity = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,199}$/;
@@ -129,6 +144,7 @@ export function storedWorkspaceAuthorization(
           'branchId',
           'projectId',
           'edit',
+          'submission',
         ].includes(key),
     ) ||
     !fingerprint.test(metadata.fingerprint) ||
@@ -143,29 +159,67 @@ export function storedWorkspaceAuthorization(
   };
   validateWorkspaceTarget(target);
   const edit = metadata.edit;
-  if (
-    edit !== undefined &&
-    (!edit ||
+  if (edit !== undefined) {
+    if (
+      !edit ||
       typeof edit !== 'object' ||
       Array.isArray(edit) ||
-      Object.keys(edit).length !== 4 ||
-      Object.keys(edit).some(
-        (key) =>
-          ![
-            'kind',
-            'fingerprint',
-            'enrollmentGeneration',
-            'baseVersion',
-          ].includes(key),
-      ) ||
-      edit.kind !== 'lead-edit-v1' ||
       !fingerprint.test(edit.fingerprint) ||
       !uuid.test(edit.enrollmentGeneration) ||
-      !Number.isSafeInteger(edit.baseVersion) ||
-      edit.baseVersion < 1 ||
-      edit.baseVersion > 2147483646 ||
-      metadata.projection !== undefined ||
-      metadata.projectId !== undefined)
+      metadata.projection !== undefined
+    )
+      invalid();
+    if (edit.kind === 'lead-edit-v1') {
+      if (
+        Object.keys(edit).length !== 4 ||
+        Object.keys(edit).some(
+          (key) =>
+            ![
+              'kind',
+              'fingerprint',
+              'enrollmentGeneration',
+              'baseVersion',
+            ].includes(key),
+        ) ||
+        !Number.isSafeInteger(edit.baseVersion) ||
+        edit.baseVersion < 1 ||
+        edit.baseVersion > 2147483646 ||
+        metadata.projectId !== undefined
+      )
+        invalid();
+    } else if (edit.kind === 'project-gate-v1') {
+      if (
+        Object.keys(edit).length !== 5 ||
+        Object.keys(edit).some(
+          (key) =>
+            ![
+              'kind',
+              'fingerprint',
+              'enrollmentGeneration',
+              'authorizationEpoch',
+              'projectIncarnation',
+            ].includes(key),
+        ) ||
+        !fingerprint.test(edit.authorizationEpoch) ||
+        !uuid.test(edit.projectIncarnation) ||
+        metadata.projectId === undefined
+      )
+        invalid();
+    } else invalid();
+  }
+  const submission = metadata.submission;
+  if (
+    submission !== undefined &&
+    (edit?.kind !== 'project-gate-v1' ||
+      !submission ||
+      typeof submission !== 'object' ||
+      Array.isArray(submission) ||
+      Object.keys(submission).sort().join(',') !== 'id,revision' ||
+      typeof submission.id !== 'string' ||
+      !uuid.test(submission.id) ||
+      !Number.isSafeInteger(submission.revision) ||
+      submission.revision < 1 ||
+      submission.revision > Number.MAX_SAFE_INTEGER - 2)
   )
     invalid();
   return {
@@ -175,6 +229,7 @@ export function storedWorkspaceAuthorization(
       : {}),
     ...target,
     ...(edit ? { edit: Object.freeze({ ...edit }) } : {}),
+    ...(submission ? { submission: Object.freeze({ ...submission }) } : {}),
   };
 }
 export function validateAuthorityBinding(

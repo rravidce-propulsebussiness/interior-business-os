@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sourceDigest": "09031abd6ba6d15a0c52c8bdf995440db79f59b7690af5b0c186e771a5b4df7b",
+  "sourceDigest": "d8009cc5e1e800c9c25807318eaf583f8c89714ad89f38087e31bd297250a3ed",
   "scope": "Every current Business app Next route file and explicit export in files with a use-server directive, plus registered mobile module/editor contracts. Dynamic UI event reachability, permissions and behavior require separate verification; no route or action is declared migrated by this inventory.",
   "sources": [
     {
@@ -25,7 +25,7 @@
     "editorKinds": 67,
     "simpleEditors": 13,
     "screens": 139,
-    "routeHandlers": 113,
+    "routeHandlers": 117,
     "exportedServerActions": 273
   },
   "moduleRoutes": {
@@ -876,6 +876,14 @@
       "actionParity": "pending"
     },
     {
+      "route": "/api/universal/project-gate/admission",
+      "source": "apps/business-app/src/app/api/universal/project-gate/admission/route.ts",
+      "kind": "handler",
+      "sha256": "08e572fae0d28ed7331427549a8710b96f9d49edd22b86c0bb995f7c8b8b0e1c",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
       "route": "/api/universal/project-gate/commit",
       "source": "apps/business-app/src/app/api/universal/project-gate/commit/route.ts",
       "kind": "handler",
@@ -884,10 +892,34 @@
       "actionParity": "pending"
     },
     {
+      "route": "/api/universal/project-gate/projects",
+      "source": "apps/business-app/src/app/api/universal/project-gate/projects/route.ts",
+      "kind": "handler",
+      "sha256": "819cf15981636c3f6a3e3ceefb750d88fa99dadf2ef7ba61971490af2bf2a113",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
       "route": "/api/universal/project-gate/receipt",
       "source": "apps/business-app/src/app/api/universal/project-gate/receipt/route.ts",
       "kind": "handler",
       "sha256": "e2653c16197bc16767fe93c85e5f30798cc04ff5d6df33ec687620cfbcce4377",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/project-gate/v2/commit",
+      "source": "apps/business-app/src/app/api/universal/project-gate/v2/commit/route.ts",
+      "kind": "handler",
+      "sha256": "f15de4aeda0a64e76862647fdcc0510334b2da3212647a408015034d6106b40b",
+      "migration": "unverified",
+      "actionParity": "pending"
+    },
+    {
+      "route": "/api/universal/project-gate/v2/receipt",
+      "source": "apps/business-app/src/app/api/universal/project-gate/v2/receipt/route.ts",
+      "kind": "handler",
+      "sha256": "4cb17bbaf5bd2cf4e0340f02b9da23d36feedb10f06f18e6e3e849ead151ed9d",
       "migration": "unverified",
       "actionParity": "pending"
     },

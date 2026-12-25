@@ -23,6 +23,7 @@ import {
   sameWorkspaceRowImage,
   WorkspaceDraftCompletionSuppressed,
 } from './workspace-draft-completion.ts';
+import { PROJECT_GATE_DRAFT_MODULE } from './project-gate-draft-data.ts';
 import {
   createWorkspaceAuthorityBoundary,
   nextAuthorityBinding,
@@ -45,7 +46,7 @@ export type {
 } from './workspace-types.ts';
 
 type EncryptedRow = Omit<WorkspaceRow, 'json'> & {
-  envelopeVersion?: 2 | 3 | 4;
+  envelopeVersion?: 2 | 3 | 4 | 5;
   iv: Uint8Array<ArrayBuffer>;
   ciphertext: ArrayBuffer;
 };
@@ -297,7 +298,7 @@ export async function openWorkspaceStore(
       openingGuard();
     }
     function associatedData(
-      row: Omit<WorkspaceRow, 'json'> & { envelopeVersion?: 2 | 3 | 4 },
+      row: Omit<WorkspaceRow, 'json'> & { envelopeVersion?: 2 | 3 | 4 | 5 },
     ): Uint8Array<ArrayBuffer> {
       const legacy = [
         scopeIdentity,
@@ -317,34 +318,64 @@ export async function openWorkspaceStore(
       if (
         row.envelopeVersion !== 2 &&
         row.envelopeVersion !== 3 &&
-        row.envelopeVersion !== 4
+        row.envelopeVersion !== 4 &&
+        row.envelopeVersion !== 5
       )
         throw new Error('Unsupported workspace encryption envelope');
       if (row.envelopeVersion === 2 && row.authorization !== undefined)
         throw new Error('Unauthenticated workspace authority metadata');
       if (row.feed) validateCursor(row.feed);
       const authorization = storedWorkspaceAuthorization(row.authorization);
+      if (authorization?.edit && row.feed !== undefined)
+        throw new Error(
+          'Draft admission metadata cannot carry a feed checkpoint',
+        );
       if (
-        (row.envelopeVersion === 3 || row.envelopeVersion === 4) &&
+        authorization?.submission &&
+        (authorization.submission.id === row.id ||
+          row.revision <= authorization.submission.revision)
+      )
+        throw new Error('Invalid gate draft submission correlation');
+      if (
+        (row.envelopeVersion === 3 ||
+          row.envelopeVersion === 4 ||
+          row.envelopeVersion === 5) &&
         !authorization
       )
         throw new Error('Missing workspace authority metadata');
       if (
-        authorization?.edit &&
+        authorization?.edit?.kind === 'lead-edit-v1' &&
         (row.envelopeVersion !== 4 ||
           row.kind !== 'draft' ||
           row.module !== 'leads')
       )
         throw new Error('Unauthenticated lead draft admission metadata');
-      if (row.envelopeVersion === 4 && !authorization?.edit)
+      if (
+        row.envelopeVersion === 4 &&
+        authorization?.edit?.kind !== 'lead-edit-v1'
+      )
         throw new Error('Missing lead draft admission metadata');
+      if (
+        authorization?.edit?.kind === 'project-gate-v1' &&
+        (row.envelopeVersion !== 5 ||
+          row.kind !== 'draft' ||
+          row.module !== PROJECT_GATE_DRAFT_MODULE)
+      )
+        throw new Error('Unauthenticated gate draft admission metadata');
+      if (
+        row.envelopeVersion === 5 &&
+        authorization?.edit?.kind !== 'project-gate-v1'
+      )
+        throw new Error('Missing gate draft admission metadata');
       return new TextEncoder().encode(
         JSON.stringify([
           ...legacy,
           row.envelopeVersion,
           row.feed?.generation ?? null,
           row.feed?.revision ?? null,
-          ...(row.envelopeVersion === 3 || row.envelopeVersion === 4
+          ...(row.envelopeVersion === 3 ||
+          row.envelopeVersion === 4 ||
+          row.envelopeVersion === 5
             ? [
                 authorization!.fingerprint,
                 authorization!.projection ?? null,
@@ -352,12 +383,25 @@ export async function openWorkspaceStore(
                 authorization!.projectId ?? null,
               ]
             : []),
-          ...(row.envelopeVersion === 4
+          ...(row.envelopeVersion === 4 &&
+          authorization?.edit?.kind === 'lead-edit-v1'
             ? [
                 authorization!.edit!.kind,
                 authorization!.edit!.fingerprint,
                 authorization!.edit!.enrollmentGeneration,
                 authorization!.edit!.baseVersion,
+              ]
+            : []),
+          ...(row.envelopeVersion === 5 &&
+          authorization?.edit?.kind === 'project-gate-v1'
+            ? [
+                authorization.edit.kind,
+                authorization.edit.fingerprint,
+                authorization.edit.enrollmentGeneration,
+                authorization.edit.authorizationEpoch,
+                authorization.edit.projectIncarnation,
+                authorization.submission?.id ?? null,
+                authorization.submission?.revision ?? null,
               ]
             : []),
         ]),
@@ -367,11 +411,13 @@ export async function openWorkspaceStore(
       const { json, ...fields } = row;
       const metadata = {
         ...fields,
-        envelopeVersion: (row.authorization?.edit
-          ? 4
-          : row.authorization
-            ? 3
-            : 2) as 2 | 3 | 4,
+        envelopeVersion: (row.authorization?.edit?.kind === 'project-gate-v1'
+          ? 5
+          : row.authorization?.edit
+            ? 4
+            : row.authorization
+              ? 3
+              : 2) as 2 | 3 | 4 | 5,
       };
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const ciphertext = await crypto.subtle.encrypt(

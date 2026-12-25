@@ -8,6 +8,12 @@ import { readAuthConfiguration } from './config';
 import { AuthClientError } from './errors';
 import { googleCredentials } from './google-credentials';
 import { ProjectGateTransport } from './project-gate-transport';
+import { ProjectGateAdmissionTransport } from './project-gate-admission-transport';
+import { ProjectGateProjectsTransport } from './project-gate-projects-transport';
+import {
+  ProjectGateV2Transport,
+  type ProjectGateRequestAuthorityResolver,
+} from './project-gate-v2-transport';
 import { LeadSnapshotTransport } from './lead-snapshot-transport';
 import { LeadReadV2Transport } from './lead-read-v2-transport';
 import {
@@ -117,4 +123,32 @@ export function createLeadEditAdmissionTransport(parent: LeadReadAdmission) {
     requestId: randomUUID,
     lifecycle: admissionLifecycle,
   });
+}
+
+/** Explicit exact-project header/child admission; no request runs at construction. */
+export function createProjectGateAdmissionTransport() {
+  return new ProjectGateAdmissionTransport(configuration, authController, {
+    requestId: randomUUID,
+    lifecycle: admissionLifecycle,
+  });
+}
+
+/** Transient assigned-project choices; selecting one still requires admission. */
+export function createProjectGateProjectsTransport() {
+  return new ProjectGateProjectsTransport(configuration, authController, {
+    requestId: randomUUID,
+    lifecycle: admissionLifecycle,
+  });
+}
+
+/** Admitted versioned gateway on the existing immutable command worker. */
+export function createProjectGateV2Transport(
+  authorize: ProjectGateRequestAuthorityResolver,
+) {
+  return new ProjectGateV2Transport(
+    configuration,
+    authController,
+    admissionLifecycle,
+    authorize,
+  );
 }

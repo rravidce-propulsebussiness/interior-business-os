@@ -1,4 +1,9 @@
 import { sameScope } from './outbox.ts';
+import {
+  PROJECT_GATE_DRAFT_MODULE,
+  PROJECT_GATE_SUBMISSION_MODULE,
+  assertProjectGateDraftData,
+} from './project-gate-draft-data.ts';
 import { registerWorkspaceCommandPort } from './workspace-command-registry.ts';
 import type { WorkspaceCompletedDraftSeed } from './workspace-command-types.ts';
 import {
@@ -40,13 +45,18 @@ import type {
   WorkspaceWrite,
   WorkspaceLeadDraftAdmission,
   WorkspaceDraftAdmissionHandle,
+  WorkspaceProjectGateDraftAdmission,
+  WorkspaceProjectGateDraftHandle,
+  WorkspaceProjectGateDraftScopeAdmission,
+  WorkspaceProjectGateDraftDirectory,
 } from './workspace-types.ts';
 
 const identity = /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,199}$/;
 const moduleName = /^[a-z][a-z0-9_-]{0,79}$/;
 const leadDraftFields = new Set(['name', 'phone', 'location', 'notes']);
-type LeadDraftGrant = {
-  leadId: string;
+type DraftGrant = {
+  module: string;
+  id: string;
   authorization: WorkspaceAuthorization;
   assertCurrent(): void;
   retire(notify?: boolean): void;
@@ -61,12 +71,17 @@ function sameDraftAuthorization(
     !!right.edit &&
     left.fingerprint === right.fingerprint &&
     left.projection === undefined &&
-    left.projectId === undefined &&
+    left.projectId === right.projectId &&
     left.branchId === right.branchId &&
     left.edit.kind === right.edit.kind &&
     left.edit.fingerprint === right.edit.fingerprint &&
     left.edit.enrollmentGeneration === right.edit.enrollmentGeneration &&
-    left.edit.baseVersion === right.edit.baseVersion
+    (left.edit.kind === 'lead-edit-v1' && right.edit.kind === 'lead-edit-v1'
+      ? left.edit.baseVersion === right.edit.baseVersion
+      : left.edit.kind === 'project-gate-v1' &&
+        right.edit.kind === 'project-gate-v1' &&
+        left.edit.authorizationEpoch === right.edit.authorizationEpoch &&
+        left.edit.projectIncarnation === right.edit.projectIncarnation)
   );
 }
 
@@ -92,6 +107,11 @@ export function assertWorkspaceOptions(options: WorkspaceOptions): void {
 }
 
 function assertIdentity(module: string, id?: string): void {
+  if (
+    module === 'workspace-commands' ||
+    module === PROJECT_GATE_SUBMISSION_MODULE
+  )
+    throw new WorkspaceAccessDeniedError();
   if (
     typeof module !== 'string' ||
     !moduleName.test(module) ||
@@ -181,7 +201,8 @@ export function createWorkspaceStore(
   let editorSequence = 0;
   let completionSequence = 0;
   let everAdmittedEdit = false;
-  const draftGrants = new Map<string, LeadDraftGrant>();
+  const draftGrants = new Map<string, DraftGrant>();
+  const gateDraftDirectories = new Set<() => void>();
   const listeners = new Set<() => void>();
   const pendingWrites = new Set<Promise<unknown>>();
   const pendingWriteIdentities = new Map<Promise<unknown>, string>();
@@ -399,9 +420,13 @@ export function createWorkspaceStore(
   function activeDraftGrant(
     module: string,
     id: string,
-  ): LeadDraftGrant | undefined {
-    if (module !== 'leads' || access.kind !== 'verified') return undefined;
-    const grant = draftGrants.get(id);
+  ): DraftGrant | undefined {
+    if (
+      (module !== 'leads' && module !== PROJECT_GATE_DRAFT_MODULE) ||
+      access.kind !== 'verified'
+    )
+      return undefined;
+    const grant = draftGrants.get(draftKey(module, id));
     if (!grant) return undefined;
     try {
       grant.assertCurrent();
@@ -417,29 +442,29 @@ export function createWorkspaceStore(
   ): boolean {
     if (
       (action !== 'draft:read' && action !== 'draft:write') ||
-      module !== 'leads'
+      (module !== 'leads' && module !== PROJECT_GATE_DRAFT_MODULE)
     )
       return false;
     if (target) {
-      if (
-        !target.id ||
-        target.projectId !== undefined ||
-        target.projection !== undefined
-      )
-        return false;
+      if (!target.id || target.projection !== undefined) return false;
       const grant = activeDraftGrant(module, target.id);
       return (
         !!grant &&
+        (target.projectId === undefined ||
+          target.projectId === grant.authorization.projectId) &&
         (target.branchId === undefined ||
           target.branchId === grant.authorization.branchId)
       );
     }
-    return [...draftGrants.keys()].some((id) => !!activeDraftGrant(module, id));
+    return [...draftGrants.values()].some(
+      (grant) =>
+        grant.module === module && !!activeDraftGrant(module, grant.id),
+    );
   }
   function draftReadGuard(
     module: string,
     id?: string,
-    used?: Set<LeadDraftGrant>,
+    used?: Set<DraftGrant>,
   ): void {
     guard();
     if (
@@ -454,10 +479,7 @@ export function createWorkspaceStore(
       throw new WorkspaceAccessDeniedError();
     for (const grant of used ?? []) grant.assertCurrent();
   }
-  function captureDraftWrite(
-    module: string,
-    id: string,
-  ): LeadDraftGrant | null {
+  function captureDraftWrite(module: string, id: string): DraftGrant | null {
     guard();
     const grant = activeDraftGrant(module, id);
     if (grant) return grant;
@@ -477,22 +499,22 @@ export function createWorkspaceStore(
         'Lead drafts contain only raw name, phone, location and notes fields',
       );
   }
-  function admitLeadDraft(
-    input: WorkspaceLeadDraftAdmission,
-  ): WorkspaceDraftAdmissionHandle {
+  function prepareDraftAdmission(
+    input:
+      WorkspaceLeadDraftAdmission | WorkspaceProjectGateDraftScopeAdmission,
+    module: string,
+    projectId?: string,
+  ) {
     guard();
     if (
       access.kind !== 'verified' ||
       input?.readOptions?.access.kind !== 'verified' ||
       input.readOptions.access.getAuthority !== access.getAuthority ||
       input.readOptions.access.fingerprint !== access.fingerprint ||
-      input.readOptions.now !== now ||
+      input.readOptions.now !== options.now ||
       !sameScope(input.readOptions.scope, scope) ||
       typeof input.assertCurrent !== 'function' ||
       typeof input.subscribeRetirement !== 'function' ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
-        input.leadId,
-      ) ||
       (input.branchId !== null && typeof input.branchId !== 'string')
     )
       throw new WorkspaceAccessDeniedError();
@@ -503,24 +525,47 @@ export function createWorkspaceStore(
       storedWorkspaceAuthorization({
         fingerprint: access.fingerprint,
         ...(input.branchId === null ? {} : { branchId: input.branchId }),
+        ...(projectId === undefined ? {} : { projectId }),
         edit: input.metadata,
       })!,
     );
-    if (!authorization.edit) throw new WorkspaceAccessDeniedError();
-    const leadId = input.leadId;
+    if (
+      !authorization.edit ||
+      (module === 'leads'
+        ? authorization.edit.kind !== 'lead-edit-v1'
+        : module !== PROJECT_GATE_DRAFT_MODULE ||
+          authorization.edit.kind !== 'project-gate-v1')
+    )
+      throw new WorkspaceAccessDeniedError();
+    return { authorization, assertAdmission, subscribeRetirement };
+  }
+  function installDraftGrant(
+    input: WorkspaceLeadDraftAdmission | WorkspaceProjectGateDraftAdmission,
+    module: string,
+    id: string,
+    projectId?: string,
+  ): DraftGrant {
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)
+    )
+      throw new WorkspaceAccessDeniedError();
+    const { authorization, assertAdmission, subscribeRetirement } =
+      prepareDraftAdmission(input, module, projectId);
+    const key = draftKey(module, id);
     let closed = false;
     let stop = () => {};
-    const grant: LeadDraftGrant = {
-      leadId,
+    const grant: DraftGrant = {
+      module,
+      id,
       authorization,
       assertCurrent() {
         guard();
-        if (closed || draftGrants.get(leadId) !== grant)
+        if (closed || draftGrants.get(key) !== grant)
           throw new WorkspaceAccessDeniedError();
         try {
           assertAdmission();
           guard();
-          if (closed || draftGrants.get(leadId) !== grant)
+          if (closed || draftGrants.get(key) !== grant)
             throw new WorkspaceAccessDeniedError();
         } catch {
           grant.retire();
@@ -531,14 +576,14 @@ export function createWorkspaceStore(
         if (closed) return;
         closed = true;
         stop();
-        if (draftGrants.get(leadId) === grant) draftGrants.delete(leadId);
+        if (draftGrants.get(key) === grant) draftGrants.delete(key);
         if (announce) notify();
       },
     };
     // Set before publishing any edit affordance, including synchronous observers.
     everAdmittedEdit = true;
-    draftGrants.get(leadId)?.retire(false);
-    draftGrants.set(leadId, grant);
+    draftGrants.get(key)?.retire(false);
+    draftGrants.set(key, grant);
     try {
       const unsubscribe = subscribeRetirement(() => grant.retire());
       if (closed) {
@@ -549,18 +594,162 @@ export function createWorkspaceStore(
       grant.assertCurrent();
       notify();
       grant.assertCurrent();
-      return Object.freeze({
-        leadId,
-        metadata: authorization.edit,
-        assertCurrent: grant.assertCurrent,
-        close: () => grant.retire(),
-      });
+      return grant;
     } catch (error) {
       grant.retire();
       throw error;
     }
   }
-  function mayReadRow(row: WorkspaceRow, used?: Set<LeadDraftGrant>): boolean {
+  function admitLeadDraft(
+    input: WorkspaceLeadDraftAdmission,
+  ): WorkspaceDraftAdmissionHandle {
+    const grant = installDraftGrant(input, 'leads', input?.leadId);
+    if (grant.authorization.edit?.kind !== 'lead-edit-v1')
+      throw new WorkspaceAccessDeniedError();
+    return Object.freeze({
+      leadId: grant.id,
+      metadata: grant.authorization.edit,
+      assertCurrent: grant.assertCurrent,
+      close: () => grant.retire(),
+    });
+  }
+  function admitProjectGateDraft(
+    input: WorkspaceProjectGateDraftAdmission,
+  ): WorkspaceProjectGateDraftHandle {
+    guard();
+    const project = {
+      id: input?.projectId,
+      projectId: input?.projectId,
+      projection: 'project-gate-header-v1',
+      ...(input?.branchId ? { branchId: input.branchId } : {}),
+    };
+    authority.assert('record:read', 'projects', project);
+    authority.assert('projection:replace', 'projects', project);
+    const grant = installDraftGrant(
+      input,
+      PROJECT_GATE_DRAFT_MODULE,
+      input?.draftId,
+      input?.projectId,
+    );
+    if (
+      grant.authorization.edit?.kind !== 'project-gate-v1' ||
+      !grant.authorization.projectId
+    )
+      throw new WorkspaceAccessDeniedError();
+    return Object.freeze({
+      draftId: grant.id,
+      projectId: grant.authorization.projectId,
+      metadata: grant.authorization.edit,
+      assertCurrent: grant.assertCurrent,
+      close: () => grant.retire(),
+    });
+  }
+  function discoverProjectGateDrafts(
+    input: WorkspaceProjectGateDraftScopeAdmission,
+  ): WorkspaceProjectGateDraftDirectory {
+    const { authorization, assertAdmission, subscribeRetirement } =
+      prepareDraftAdmission(input, PROJECT_GATE_DRAFT_MODULE, input?.projectId);
+    const project = {
+      id: input.projectId,
+      projectId: input.projectId,
+      projection: 'project-gate-header-v1',
+      ...(input.branchId === null ? {} : { branchId: input.branchId }),
+    };
+    let closed = false;
+    let stop = () => {};
+    let after: string | undefined;
+    let done = false;
+    let pageTail: Promise<unknown> = Promise.resolve();
+    const closeDirectory = () => {
+      if (closed) return;
+      closed = true;
+      gateDraftDirectories.delete(closeDirectory);
+      stop();
+    };
+    const assertCurrent = () => {
+      try {
+        guard();
+        if (closed) throw new WorkspaceAccessDeniedError();
+        assertAdmission();
+        authority.assert('record:read', 'projects', project);
+        authority.assert('projection:replace', 'projects', project);
+        guard();
+        if (closed) throw new WorkspaceAccessDeniedError();
+      } catch {
+        closeDirectory();
+        throw new WorkspaceAccessDeniedError();
+      }
+    };
+    assertCurrent();
+    gateDraftDirectories.add(closeDirectory);
+    try {
+      const unsubscribe = subscribeRetirement(closeDirectory);
+      if (closed) {
+        unsubscribe();
+        throw new WorkspaceAccessDeniedError();
+      }
+      stop = unsubscribe;
+      assertCurrent();
+    } catch (error) {
+      closeDirectory();
+      throw error;
+    }
+    return Object.freeze({
+      assertCurrent,
+      close: closeDirectory,
+      nextPage() {
+        const pending = pageTail
+          .then(() =>
+            read(async () => {
+              assertCurrent();
+              if (done)
+                return Object.freeze({
+                  ids: Object.freeze([] as string[]),
+                  done: true,
+                });
+              const rows = await persistence.list(
+                'draft',
+                PROJECT_GATE_DRAFT_MODULE,
+                {
+                  limit: 64,
+                  offset: 0,
+                  ...(after === undefined ? {} : { after }),
+                },
+              );
+              assertCurrent();
+              if (rows.length > 64)
+                throw new Error('Invalid gate draft discovery page');
+              let previous = after ?? '';
+              const ids: string[] = [];
+              for (const row of rows) {
+                if (
+                  row.kind !== 'draft' ||
+                  row.module !== PROJECT_GATE_DRAFT_MODULE ||
+                  row.deleted !== 0 ||
+                  row.id <= previous ||
+                  !identity.test(row.id)
+                )
+                  throw new Error('Invalid gate draft discovery page');
+                previous = row.id;
+                if (sameDraftAuthorization(row.authorization, authorization))
+                  ids.push(row.id);
+              }
+              assertCurrent();
+              if (rows.length) after = previous;
+              done = rows.length < 64;
+              return Object.freeze({ ids: Object.freeze(ids), done });
+            }, assertCurrent),
+          )
+          .then((page) => {
+            assertCurrent();
+            return page;
+          });
+        pageTail = pending.catch(() => undefined);
+        return pending;
+      },
+    });
+  }
+  function mayReadRow(row: WorkspaceRow, used?: Set<DraftGrant>): boolean {
     guard();
     if (access.kind === 'fixture') return true;
     if (row.kind === 'record') {
@@ -601,20 +790,25 @@ export function createWorkspaceStore(
     module: string,
     id: string,
     before: WorkspaceRow | null,
-    grant: LeadDraftGrant | null = null,
+    grant: DraftGrant | null = null,
   ): Promise<WorkspaceAuthorization | undefined> {
     assertOrdinaryDraftMutation(before);
     if (access.kind === 'fixture') return undefined;
     if (grant) {
       grant.assertCurrent();
       if (
-        module !== 'leads' ||
-        id !== grant.leadId ||
+        module !== grant.module ||
+        id !== grant.id ||
         (before &&
           !sameDraftAuthorization(before.authorization, grant.authorization))
       )
         throw new WorkspaceAccessDeniedError();
-      return grant.authorization;
+      return before?.authorization?.submission
+        ? Object.freeze({
+            ...grant.authorization,
+            submission: before.authorization.submission,
+          })
+        : grant.authorization;
     }
     if (before?.authorization?.edit) throw new WorkspaceAccessDeniedError();
     let origin = before?.authorization;
@@ -646,7 +840,7 @@ export function createWorkspaceStore(
     kind: WorkspaceRow['kind'],
     module: string,
     query: WorkspaceQuery = {},
-    used?: Set<LeadDraftGrant>,
+    used?: Set<DraftGrant>,
   ): Promise<WorkspaceRow[]> {
     assertIdentity(module, query.after);
     assertModuleRead(kind, module);
@@ -711,12 +905,18 @@ export function createWorkspaceStore(
     expected: () => number | null,
     writeIdentity: string,
     committed?: (revision: number) => void,
-    captured?: { grant: LeadDraftGrant | null },
+    captured?: { grant: DraftGrant | null },
   ): Promise<WorkspaceDraft> {
-    assertIdentity(module, id);
+    try {
+      assertIdentity(module, id);
+    } catch (error) {
+      if (error instanceof WorkspaceAccessDeniedError)
+        return Promise.reject(error);
+      throw error;
+    }
     acceptDraftInput(module, id, writeIdentity);
     let json: string;
-    let grant: LeadDraftGrant | null;
+    let grant: DraftGrant | null;
     try {
       grant = captured ? captured.grant : captureDraftWrite(module, id);
       grant?.assertCurrent();
@@ -728,7 +928,10 @@ export function createWorkspaceStore(
       return Promise.reject(error);
     }
     try {
-      if (grant) validateLeadDraftData(data);
+      if (grant?.authorization.edit?.kind === 'lead-edit-v1')
+        validateLeadDraftData(data);
+      else if (grant?.authorization.edit?.kind === 'project-gate-v1')
+        assertProjectGateDraftData(data);
       json = encodeData(data);
       validateDraftWrite(expected(), json);
     } catch (error) {
@@ -803,8 +1006,8 @@ export function createWorkspaceStore(
     if (
       access.kind !== 'verified' ||
       !marker ||
-      !fresh?.edit ||
-      !before.authorization?.edit ||
+      fresh?.edit?.kind !== 'lead-edit-v1' ||
+      before.authorization?.edit?.kind !== 'lead-edit-v1' ||
       !grant ||
       !sameDraftAuthorization(fresh, grant.authorization) ||
       fresh.fingerprint !== before.authorization.fingerprint ||
@@ -1011,6 +1214,7 @@ export function createWorkspaceStore(
     if (retired) return;
     retired = true;
     for (const grant of [...draftGrants.values()]) grant.retire(false);
+    for (const closeDirectory of [...gateDraftDirectories]) closeDirectory();
     persistence.retire?.(revokeRequested);
     stopExternal?.();
     notify();
@@ -1037,9 +1241,16 @@ export function createWorkspaceStore(
       return everAdmittedEdit;
     },
     admitLeadDraft,
+    admitProjectGateDraft,
+    discoverProjectGateDrafts,
     can(action, module, target) {
       try {
         guard();
+        if (
+          module === 'workspace-commands' ||
+          module === PROJECT_GATE_SUBMISSION_MODULE
+        )
+          return false;
         if (access.kind === 'fixture') return true;
       } catch {
         return false;
@@ -1139,7 +1350,7 @@ export function createWorkspaceStore(
       };
     },
     getDraft(module, id) {
-      const used = new Set<LeadDraftGrant>();
+      const used = new Set<DraftGrant>();
       return read(
         async () => {
           assertIdentity(module, id);
@@ -1153,7 +1364,7 @@ export function createWorkspaceStore(
       );
     },
     getDraftState(module, id) {
-      const used = new Set<LeadDraftGrant>();
+      const used = new Set<DraftGrant>();
       return read(
         async () => {
           assertIdentity(module, id);
@@ -1170,16 +1381,22 @@ export function createWorkspaceStore(
       );
     },
     listDrafts(module, query) {
-      const used = new Set<LeadDraftGrant>();
+      const used = new Set<DraftGrant>();
       return read(
         async () => (await listRows('draft', module, query, used)).map(draft),
         () => draftReadGuard(module, undefined, used),
       );
     },
     deleteDraft(module, id, expectedRevision) {
-      assertIdentity(module, id);
+      try {
+        assertIdentity(module, id);
+      } catch (error) {
+        if (error instanceof WorkspaceAccessDeniedError)
+          return Promise.reject(error);
+        throw error;
+      }
       validateDraftWrite(expectedRevision, '{}');
-      let grant: LeadDraftGrant | null;
+      let grant: DraftGrant | null;
       try {
         grant = captureDraftWrite(module, id);
       } catch (error) {

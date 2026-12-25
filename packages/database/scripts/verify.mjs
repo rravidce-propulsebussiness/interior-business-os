@@ -131,6 +131,9 @@ if (!initializeOnly) {
   // recovery, authorization waits and transaction rollback in its own new DB.
   await import('./test-universal-lead-edit.mjs');
   await import('./test-universal-lead-edit-admission.mjs');
+  // Exact-project site admission, current-incarnation gateway and transient
+  // reviewed picker use a fresh disposable DB; nested initialization skips it.
+  await import('./test-universal-project-gate-admission.mjs');
 } else {
   console.log(
     'Fresh schema/seed initialization only; no regression PASS is claimed.',

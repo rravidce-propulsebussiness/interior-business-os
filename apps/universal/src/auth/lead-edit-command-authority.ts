@@ -26,7 +26,8 @@ import {
   type WorkspaceCommandDraftHandoff,
   type WorkspaceCommandEnvelope,
   type WorkspaceCommandGuard,
-  type WorkspaceCommandOrigin,
+  type WorkspaceLeadCommandOrigin as WorkspaceCommandOrigin,
+  type WorkspaceLeadCommandEnvelope,
 } from '../data/workspace-command-types';
 import type { ScopedWorkspaceStore } from '../data/workspace-types';
 import type { ScopedLeadEditAdmission } from './lead-edit-admission-transport';
@@ -229,7 +230,7 @@ function immutableEntry(raw: Entry): Entry {
 }
 function immutableEnvelope(
   raw: WorkspaceCommandEnvelope,
-): WorkspaceCommandEnvelope {
+): WorkspaceLeadCommandEnvelope {
   exactObject(
     raw,
     raw?.version === 2
@@ -259,8 +260,8 @@ function immutableEnvelope(
 }
 
 function sameEnvelope(
-  left: WorkspaceCommandEnvelope,
-  right: WorkspaceCommandEnvelope,
+  left: WorkspaceLeadCommandEnvelope,
+  right: WorkspaceLeadCommandEnvelope,
 ) {
   return (
     sameEntry(left.entry, right.entry) &&

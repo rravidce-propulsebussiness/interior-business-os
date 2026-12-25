@@ -18,8 +18,8 @@ import type { Cursor, VerifiedSnapshot } from '../data/record-store';
 import { openWorkspaceCommandStore } from '../data/workspace-command-registry';
 import {
   WorkspaceCommandAccessError,
-  type WorkspaceCommandEnvelope,
-  type WorkspaceCommandOrigin,
+  type WorkspaceLeadCommandEnvelope as WorkspaceCommandEnvelope,
+  type WorkspaceLeadCommandOrigin as WorkspaceCommandOrigin,
 } from '../data/workspace-command-types';
 import type { ScopedWorkspaceStore } from '../data/workspace-types';
 import { openTestWorkspace } from '../data/workspace-test-fixture.mjs';

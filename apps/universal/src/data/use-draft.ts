@@ -11,7 +11,7 @@ import type {
   ScopedWorkspaceStore,
   WorkspaceData,
   WorkspaceDraftEditor,
-  WorkspaceDraftAdmissionHandle,
+  WorkspaceScopedDraftHandle,
 } from './workspace-types';
 
 type Status = 'loading' | 'saved' | 'saving' | 'error';
@@ -26,12 +26,9 @@ type Recovery = {
 // A failed storage write cannot be durably backed up to the failed storage. Keep the raw input in
 // this scope's memory so returning to the form can recover it. It is never copied to another scope.
 const recoveries = new WeakMap<ScopedWorkspaceStore, Map<string, Recovery>>();
-const admissionIdentities = new WeakMap<
-  WorkspaceDraftAdmissionHandle,
-  number
->();
+const admissionIdentities = new WeakMap<WorkspaceScopedDraftHandle, number>();
 let admissionSequence = 0;
-function admissionIdentity(admission: WorkspaceDraftAdmissionHandle): number {
+function admissionIdentity(admission: WorkspaceScopedDraftHandle): number {
   let identity = admissionIdentities.get(admission);
   if (identity === undefined) {
     identity = ++admissionSequence;
@@ -46,6 +43,19 @@ function recoveryMap(store: ScopedWorkspaceStore): Map<string, Recovery> {
     recoveries.set(store, entries);
   }
   return entries;
+}
+function isGateCapture(
+  admission: WorkspaceScopedDraftHandle | undefined,
+  module: string,
+  id: string,
+): boolean {
+  return (
+    !!admission &&
+    admission.metadata.kind === 'project-gate-v1' &&
+    'draftId' in admission &&
+    admission.draftId === id &&
+    module === 'project-gate-drafts'
+  );
 }
 function saveError(error: unknown): { error: string; conflict: boolean } {
   const conflict =
@@ -62,7 +72,7 @@ export function useDraft(
   module: string,
   id: string,
   defaults: WorkspaceData,
-  admission?: WorkspaceDraftAdmissionHandle,
+  admission?: WorkspaceScopedDraftHandle,
 ) {
   const { store, switching, isCurrentScope } = useWorkspace();
   const templateJson = JSON.stringify(defaults);
@@ -147,7 +157,9 @@ export function useDraft(
         ? [null, null]
         : await Promise.all([
             owner.getDraftState(identity.module, identity.id),
-            owner.get(identity.module, identity.id),
+            isGateCapture(identity.admission, identity.module, identity.id)
+              ? null
+              : owner.get(identity.module, identity.id),
           ]);
       if (!active || committed.current !== identity || !isCurrentScope(owner))
         return;
@@ -318,7 +330,9 @@ export function useDraft(
       await recovery?.settled;
       const [state, record] = await Promise.all([
         owner.getDraftState(identity.module, identity.id),
-        owner.get(identity.module, identity.id),
+        isGateCapture(identity.admission, identity.module, identity.id)
+          ? null
+          : owner.get(identity.module, identity.id),
       ]);
       if (!stillCurrent()) {
         restore();

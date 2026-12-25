@@ -11,7 +11,11 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 import { useNetworkState } from 'expo-network';
-import { createLeadReadV2Transport } from '../auth/client';
+import {
+  createLeadReadV2Transport,
+  createProjectGateAdmissionTransport,
+} from '../auth/client';
+import type { ProjectGateReadAdmission } from '../auth/project-gate-admission-transport';
 import { admissionLifecycle } from '../auth/admission-lifecycle';
 import type { LeadReadV2Admission } from '../auth/lead-read-v2-transport';
 import { createDeviceServices } from '../platform/device-services';
@@ -34,6 +38,10 @@ type Context = WorkspaceSessionSnapshot & {
   online: boolean;
   switchAccount(): Promise<void>;
   openStagingWorkspace(): Promise<void>;
+  openStagingProject(projectId: string): Promise<void>;
+  getProjectGateReadAdmission(
+    store: ScopedWorkspaceStore,
+  ): ProjectGateReadAdmission;
   returnToTestWorkspace(): Promise<void>;
   refreshStagingLeads(): Promise<FeedSyncResult>;
   getStagingReadAdmission(store: ScopedWorkspaceStore): LeadReadV2Admission;
@@ -64,6 +72,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       seed: seedDemoWorkspace,
       devices: createDeviceServices,
       loadAdmission: () => createLeadReadV2Transport().load(),
+      loadProjectGateAdmission: (projectId) =>
+        createProjectGateAdmissionTransport().load(projectId),
       lifecycle: admissionLifecycle,
     });
     session.current = owner;
@@ -90,6 +100,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
   const openStagingWorkspace = useCallback(
     () => requireSession().openStaging(),
+    [requireSession],
+  );
+  const openStagingProject = useCallback(
+    (projectId: string) => requireSession().openStagingProject(projectId),
+    [requireSession],
+  );
+  const getProjectGateReadAdmission = useCallback(
+    (store: ScopedWorkspaceStore) =>
+      requireSession().getProjectGateReadAdmission(store),
     [requireSession],
   );
   const returnToTestWorkspace = useCallback(
@@ -130,6 +149,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         online,
         switchAccount,
         openStagingWorkspace,
+        openStagingProject,
+        getProjectGateReadAdmission,
         returnToTestWorkspace,
         refreshStagingLeads,
         getStagingReadAdmission,

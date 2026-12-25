@@ -1,3 +1,4 @@
+import type { ProjectGateReadAdmission } from '../auth/project-gate-admission-transport.ts';
 import type { AdmissionLifecycle } from '../auth/admission-lifecycle-types.ts';
 import type {
   LeadReadV2Admission,
@@ -11,10 +12,18 @@ import type {
   WorkspaceOptions,
 } from './workspace-types.ts';
 
+type StagingAdmission = LeadReadV2Admission | ProjectGateReadAdmission;
+function projectAdmission(
+  admission: StagingAdmission,
+): admission is ProjectGateReadAdmission {
+  return 'kind' in admission && admission.kind === 'project-gate';
+}
+
 export type WorkspaceAdmissionInfo = Readonly<{
   recordCount: number;
   observedAt: string;
   expiresAt: string;
+  projectId?: string;
 }>;
 export type WorkspaceReadSync = Readonly<{
   paused: boolean;
@@ -39,6 +48,9 @@ type Dependencies = Readonly<{
   seed(store: ScopedWorkspaceStore): Promise<void>;
   devices(options: WorkspaceOptions): DeviceServices;
   loadAdmission(): Promise<LeadReadV2Admission>;
+  loadProjectGateAdmission?(
+    projectId: string,
+  ): Promise<ProjectGateReadAdmission>;
   lifecycle: AdmissionLifecycle;
   /** Testable timer boundary only. It grants no authority and owns no data. */
   schedule?(callback: () => void, delayMs: number): () => void;
@@ -46,7 +58,7 @@ type Dependencies = Readonly<{
 type Owner = {
   store: ScopedWorkspaceStore;
   devices: DeviceServices | null;
-  admission: LeadReadV2Admission | null;
+  admission: StagingAdmission | null;
   synchronizer: LeadReadV2Synchronizer | null;
   refreshing: boolean;
   manualRefresh: boolean;
@@ -64,10 +76,9 @@ type Owner = {
 // projection constructed by the reviewed read admission. This predicate cannot
 // be recomputed after an edit grant expires: the owner also carries a sticky
 // everAdmittedEditing fence for later command/editor integration.
-function readOnlyLeadProjection(
-  admission: LeadReadV2Admission | null,
-): boolean {
+function readOnlyLeadProjection(admission: StagingAdmission | null): boolean {
   try {
+    if (admission && projectAdmission(admission)) return false;
     const access = admission?.options.access;
     if (!access || access.kind !== 'verified') return false;
     const authority = access.getAuthority();
@@ -317,7 +328,7 @@ export class WorkspaceSession {
   }
   private observe(
     store: ScopedWorkspaceStore,
-    admission: LeadReadV2Admission | null,
+    admission: StagingAdmission | null,
   ): Owner {
     const owner: Owner = {
       store,
@@ -348,7 +359,7 @@ export class WorkspaceSession {
   }
   private async candidate(
     options: WorkspaceOptions,
-    admission: LeadReadV2Admission | null,
+    admission: StagingAdmission | null,
     attempt: number,
   ): Promise<{ owner: Owner; syncEnabled: boolean }> {
     let owner: Owner | null = null;
@@ -361,17 +372,19 @@ export class WorkspaceSession {
       if (admission) {
         await admission.install(store);
         const captured = owner;
-        owner.synchronizer = admission.createSynchronizer(store, {
-          enabled: () =>
-            this.owner === captured &&
-            !this.closed &&
-            !captured.retired &&
-            store.isActive() &&
-            (captured.manualRefresh || !this.readPaused),
-          online: () =>
-            this.online && this.dependencies.lifecycle.isForeground(),
-          limit: 100,
-        });
+        owner.synchronizer = projectAdmission(admission)
+          ? null
+          : admission.createSynchronizer(store, {
+              enabled: () =>
+                this.owner === captured &&
+                !this.closed &&
+                !captured.retired &&
+                store.isActive() &&
+                (captured.manualRefresh || !this.readPaused),
+              online: () =>
+                this.online && this.dependencies.lifecycle.isForeground(),
+              limit: 100,
+            });
       } else await this.dependencies.seed(store);
       this.assertAttempt(attempt);
       admission?.assertCurrent();
@@ -392,11 +405,15 @@ export class WorkspaceSession {
       throw error;
     }
   }
-  private async transition(kind: 'fixture' | 'staging', account: number) {
+  private async transition(
+    kind: 'fixture' | 'staging',
+    account: number,
+    projectId?: string,
+  ) {
     if (this.closed || this.state.switching)
       throw new Error('Workspace is busy');
     if (kind === 'staging' && !this.online)
-      throw new Error('Connect before opening staging leads');
+      throw new Error('Connect before opening a verified workspace');
     const scope = this.dependencies.fixtures[account];
     if (!scope) throw new Error('Unknown test workspace');
     const attempt = ++this.sequence;
@@ -429,8 +446,26 @@ export class WorkspaceSession {
       }
       drained = true;
       this.assertAttempt(attempt);
-      const admission =
-        kind === 'staging' ? await this.dependencies.loadAdmission() : null;
+      let admission: StagingAdmission | null = null;
+      if (kind === 'staging') {
+        if (projectId === undefined)
+          admission = await this.dependencies.loadAdmission();
+        else {
+          if (!this.dependencies.loadProjectGateAdmission)
+            throw new Error('Project gate access is not configured');
+          admission =
+            await this.dependencies.loadProjectGateAdmission(projectId);
+          if (
+            !projectAdmission(admission) ||
+            admission.projectId !== projectId
+          ) {
+            admission.close();
+            throw new Error(
+              'The admitted project did not match the selected project',
+            );
+          }
+        }
+      }
       let prepared;
       try {
         this.assertAttempt(attempt);
@@ -461,6 +496,9 @@ export class WorkspaceSession {
               recordCount: next.admission.recordCount,
               observedAt: next.admission.observedAt,
               expiresAt: next.admission.expiresAt,
+              ...(projectAdmission(next.admission)
+                ? { projectId: next.admission.projectId }
+                : {}),
             })
           : null,
         syncEnabled: prepared.syncEnabled,
@@ -515,6 +553,18 @@ export class WorkspaceSession {
   }
   start = () => this.transition('fixture', 0);
   openStaging = () => this.transition('staging', this.state.account);
+  openStagingProject = (projectId: string) => {
+    if (
+      typeof projectId !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(
+        projectId,
+      )
+    )
+      return Promise.reject(
+        new Error('Select a valid project before opening its gate'),
+      );
+    return this.transition('staging', this.state.account, projectId);
+  };
   returnToFixture = () => this.transition('fixture', this.state.account);
   switchAccount = () =>
     this.transition(
@@ -566,6 +616,42 @@ export class WorkspaceSession {
     if (
       !owner ||
       !admission ||
+      projectAdmission(admission) ||
+      !this.isCurrentScope(store) ||
+      this.owner !== owner ||
+      owner.store !== store ||
+      this.state.kind !== 'staging' ||
+      this.state.store !== store
+    )
+      throw unavailable();
+    try {
+      admission.assertInstalled(store);
+      // Liveness checks can synchronously retire an expired owner and notify
+      // subscribers. Recheck the captured identities after that boundary.
+      if (
+        !this.isCurrentScope(store) ||
+        this.owner !== owner ||
+        owner.admission !== admission ||
+        this.state.kind !== 'staging' ||
+        this.state.store !== store
+      )
+        throw unavailable();
+      return admission;
+    } catch {
+      throw unavailable();
+    }
+  };
+  getProjectGateReadAdmission = (
+    store: ScopedWorkspaceStore,
+  ): ProjectGateReadAdmission => {
+    const owner = this.owner;
+    const admission = owner?.admission;
+    const unavailable = () =>
+      new Error('Current project gate access is not available');
+    if (
+      !owner ||
+      !admission ||
+      !projectAdmission(admission) ||
       !this.isCurrentScope(store) ||
       this.owner !== owner ||
       owner.store !== store ||

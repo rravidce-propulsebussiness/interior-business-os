@@ -32,6 +32,14 @@ const files = new Map([
     new URL('../data/workspace-command-store.ts', import.meta.url),
   ],
   [
+    'data/workspace-command-codec.ts',
+    new URL('../data/workspace-command-codec.ts', import.meta.url),
+  ],
+  [
+    'data/project-gate-draft-data.ts',
+    new URL('../data/project-gate-draft-data.ts', import.meta.url),
+  ],
+  [
     'data/workspace-command-types.ts',
     new URL('../data/workspace-command-types.ts', import.meta.url),
   ],

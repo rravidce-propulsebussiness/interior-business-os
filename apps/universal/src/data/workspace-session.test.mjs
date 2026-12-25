@@ -199,6 +199,100 @@ test('installs a fresh staging read before publishing it in the same workspace',
   await assert.rejects(f.session.setSyncEnabled(true), /not available/);
 });
 
+const gateProjectId = '55555555-5555-4555-8555-555555555555';
+function projectFixture(t, returnedProject = gateProjectId) {
+  const f = fixture(t);
+  const admission = {
+    ...f.admission,
+    kind: 'project-gate',
+    projectId: returnedProject,
+    canSubmit: true,
+  };
+  f.dependencies.loadProjectGateAdmission = async (projectId) => {
+    f.calls.push(['project-admission', projectId]);
+    return admission;
+  };
+  return { ...f, gate: admission };
+}
+test('installs an exact project in the same session without a lead synchronizer or widened snapshot', async (t) => {
+  const f = projectFixture(t);
+  await f.session.start();
+  const prior = f.session.getSnapshot().store;
+  await f.session.openStagingProject(gateProjectId);
+  const state = f.session.getSnapshot();
+  assert.equal(prior.isActive(), false);
+  assert.equal(state.kind, 'staging');
+  assert.equal(state.admission.projectId, gateProjectId);
+  assert.equal(state.readSync, null);
+  assert.equal(state.devices, null);
+  assert.equal(state.syncEnabled, false);
+  assert.equal(f.session.getProjectGateReadAdmission(state.store), f.gate);
+  assert.throws(() => f.session.getStagingReadAdmission(state.store));
+  assert.throws(() =>
+    f.session.getProjectGateReadAdmission({ ...state.store }),
+  );
+  assert.deepEqual(
+    f.calls.filter(([name]) => ['admission', 'coordinator'].includes(name)),
+    [],
+  );
+  assert.deepEqual(Object.keys(state.admission).sort(), [
+    'expiresAt',
+    'observedAt',
+    'projectId',
+    'recordCount',
+  ]);
+});
+test('rejects a mismatched project parent before publishing a replacement store', async (t) => {
+  const f = projectFixture(t, '66666666-6666-4666-8666-666666666666');
+  await f.session.start();
+  const previous = f.session.getSnapshot().store;
+  await assert.rejects(f.session.openStagingProject(gateProjectId));
+  assert.equal(f.session.getSnapshot().store, previous);
+  assert.equal(previous.isActive(), true);
+  assert.equal(f.stores.filter((store) => store.mode === 'verified').length, 0);
+  assert.throws(() => f.gate.assertCurrent());
+});
+test('rejects invalid project identifiers without starting a transition', async (t) => {
+  const f = projectFixture(t);
+  await f.session.start();
+  const before = f.session.getSnapshot();
+  await assert.rejects(async () =>
+    f.session.openStagingProject('../different'),
+  );
+  assert.equal(f.session.getSnapshot(), before);
+  assert.equal(
+    f.calls.filter(([name]) => name === 'project-admission').length,
+    0,
+  );
+});
+test('keeps the exact project drain barrier when prior editor work cannot flush', async (t) => {
+  const f = projectFixture(t);
+  await f.session.start();
+  const store = f.session.getSnapshot().store;
+  store.flush = async () => {
+    throw new Error('retained input has not saved');
+  };
+  await assert.rejects(
+    f.session.openStagingProject(gateProjectId),
+    /not saved/,
+  );
+  assert.equal(store.isActive(), true);
+  assert.equal(
+    f.calls.filter(([name]) => name === 'project-admission').length,
+    0,
+  );
+  store.flush = async () => {};
+});
+test('retires the exact project bridge on lifecycle changes and does not start a lead timer', async (t) => {
+  const f = projectFixture(t);
+  await f.session.start();
+  await f.session.openStagingProject(gateProjectId);
+  const store = f.session.getSnapshot().store;
+  for (const listener of [...f.lifecycleListeners]) listener();
+  assert.throws(() => f.session.getProjectGateReadAdmission(store));
+  assert.equal(f.timers.size, 0);
+});
+
 test('exposes only the exact live installed staging parent without serializing it or classifying editing', async (t) => {
   const f = fixture(t);
   await f.session.start();

@@ -14868,6 +14868,40 @@ export interface Database {
         Returns: Json;
       };
       universal_lead_snapshot: { Args: { p_org: string }; Returns: Json };
+      universal_project_gate_admission: {
+        Args: { p_org: string; p_project: string; p_purpose: string };
+        Returns: Json;
+      };
+      universal_project_gate_commit_v2: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_kind: string;
+          p_description: string;
+          p_notes: string;
+          p_submission: string;
+          p_origin: string;
+          p_expected: Json;
+        };
+        Returns: Json;
+      };
+      universal_project_gate_projects: {
+        Args: { p_org: string };
+        Returns: Json;
+      };
+      universal_project_gate_receipt_v2: {
+        Args: {
+          p_org: string;
+          p_project: string;
+          p_kind: string;
+          p_description: string;
+          p_notes: string;
+          p_submission: string;
+          p_origin: string;
+          p_expected: Json;
+        };
+        Returns: Json;
+      };
       website_asset_manage: {
         Args: {
           p_organization_id: string;

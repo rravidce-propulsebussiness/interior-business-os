@@ -15,7 +15,10 @@ before(async () => {
   const stubs = {
     'react-native': `import React from 'react'; export const View=({children})=>React.createElement('div',null,children); export const AppState={addEventListener:()=>({remove(){}})};`,
     'expo-network': `export const useNetworkState=()=>({isConnected:true,isInternetReachable:true});`,
-    '../auth/client': `export const createLeadReadV2Transport=()=>({async load(){throw Error('Staging admission is unavailable in this fixture-only lifecycle suite');}});`,
+    '../auth/client': `
+      export const createLeadReadV2Transport=()=>({async load(){throw Error('Staging admission is unavailable in this fixture-only lifecycle suite');}});
+      export const createProjectGateAdmissionTransport=()=>{throw Error('Project gate admission is outside this fixture-only lifecycle suite');};
+    `,
     './demo-workspace': `export const demoScopes=[{userId:'fixture-user-a',organizationId:'fixture-org-a'},{userId:'fixture-user-b',organizationId:'fixture-org-b'}]; export async function seedDemoWorkspace(store){if(await store.getCursor())return;await store.applyChangeBatch({scope:store.scope,expectedCursor:null,nextCursor:'c1',changes:['first','second'].map(id=>({kind:'upsert',module:'leads',id,revision:1,data:{name:id==='first'?'First private name':'Second private name',privateField:id}}))});}`,
     './components': `import React from 'react'; export const ui={row:{}};export const Button=({title,onPress,disabled,busy})=>React.createElement('button',{onClick:onPress,disabled:disabled||busy},title);export const Notice=({children})=>React.createElement('p',null,children);`,
     '../domain/calculators': `export const serializableData=value=>JSON.parse(JSON.stringify(value));`,

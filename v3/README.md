@@ -21,6 +21,14 @@ has actual SQLite and rendered Chromium proof with synthetic HTTP. Hosted
 staging, physical-device, all-module and production acceptance remain false.
 The app is still a development candidate.
 
+The shared project-entry screen now connects an exact reviewed project header,
+fresh command or receipt-purpose admission, three raw gate fields, durable local
+drafts and the same outbox/worker. It includes bounded project selection, saved
+draft discovery, explicit offline queueing and receipt-only recovery. The
+[workspace contract](../docs/v3-project-gate-workspace.md) describes capture
+identity, retirement and failed-input recovery. Its finite live admission does
+not provide persistent offline authorization after restart or expiry.
+
 - Expo SDK 58, the root frozen pnpm lockfile, shared UI, local company workspaces,
   forms and domain calculations are connected to the existing repository.
 - The existing quotation engine and extracted cutlist engine serve the universal
@@ -37,10 +45,11 @@ The app is still a development candidate.
 - Native auth exchanges a provider ID token through the public Supabase client.
   The staging client uses bearer requests, rejects late responses after account
   or company changes, and never interprets a directory page as a complete sync
-  snapshot. A fixed staging-only project-gate adapter now reuses the existing
-  commit and receipt-read RPCs with the exact retained original. It does not
-  start a worker, enable UI submission or retry an uncertain delivery. Other
-  command families and live synchronization integration remain pending. The
+  snapshot. The project-gate v2 client now connects exact live admission to the
+  shared entry screen and existing worker, using the canonical commit and
+  receipt-read RPCs with the retained original. Delivery is explicit; uncertain
+  originals are inspected through receipt-only recovery. Other command families
+  and live synchronization integration remain pending. The
   [lead edit contract](../docs/v3-universal-lead-edit.md) now adds exact retained
   receipts around the existing canonical writer and a fixed client/outbox
   adapter. The separate exact-record edit admission has core, HTTP and real PostgreSQL proof. Its [shared workspace integration](../docs/v3-lead-edit-workspace.md) now adds the four-field editor, one per-owner command coordinator, durable-before-send admission and receipt-only unknown recovery. This enables no tenant or production switch.
@@ -91,9 +100,12 @@ reaching app UI. Its diagnostic screen showed a Pixel Launcher ANR; the original
 wrapper did not preserve command output, so the cause is not established.
 Concurrent checkpoint `39d1d95e` resolves the explicit application component.
 The iOS `3319bce3` job could not acquire a hosted runner and did not compile.
-The later `b08c7045` iOS job acquired a runner; its result remains separately
-tracked. No offline recovery, native-encryption or physical-device pass follows
-from the successful APK artifact check.
+The later `b08c7045` iOS job acquired a runner and passed unsigned simulator
+compilation. Checkpoint `2de3fa6f` also passed that compile gate and an Android
+synthetic offline draft/calculation recovery run. The Android run used app and
+radio-state assertions; it did not independently observe the default network.
+No native-encryption, provider or physical-device pass follows from those
+compile/artifact checks.
 
 Checkpoint `b08c7045` also separates the strict app and Node test TypeScript
 projects. Both use the app's pinned TypeScript 6.0.3. Historical local checks
@@ -162,14 +174,41 @@ is included in the 80-case integrated browser suite, so those counts overlap.
 The native smoke harness preserves the incoming reconnect/presentation checks
 and adds bounded public diagnostics, exact install/launch assertions, fresh-qemu
 provenance and restoration of the original shell UID before installation. Its
-combined 32 Python cases and 19 native build guards passed locally. Actual emulator
-root capability and encrypted-storage/device acceptance have not been observed.
+combined 32 Python cases and 19 native build guards passed locally. At source
+`8fec0120`, the actual fresh API 35 emulator proved root capability and restoration
+of the original shell UID, but the offline UI wait failed with a Pixel Launcher
+ANR visible. Encrypted-storage/device acceptance remains open.
+
+Checkpoint `c2cc7d32` adds a fixed read-only Android default-network observer while
+retaining the app assertions. Offline acceptance requires no active default and
+no current Internet-capable network; online acceptance requires a validated
+Internet-capable default. Only bounded sanitized transport/count evidence leaves
+the observer. Its 57 Python cases and 19 native build guards passed locally, and
+its published data and three-export/browser jobs subsequently passed. Actual
+emulator outcome remains source-specific. These are point-in-time observations,
+not proof of continuous network isolation.
 
 ## Parity and retained work
 
+The exact-project workspace integration has passed the app's TypeScript 6.0.3
+runtime/test projects, 534 authentication/domain tests, 322 data/platform Node
+tests, 99 actual Chromium cases, 13 exported-app Playwright cases and all three
+JavaScript exports. The server's
+separate 404 contract/regression tests and 13 disposable PostgreSQL proof groups
+also passed. Counts are distinct suites only where stated: the 50 storage/draft
+and 18 gate/lead rendered cases are included in the 99-case Chromium total.
+Three retained browser fixture adapters initially lacked the new factory
+exports; inert throwing stubs fixed setup without changing their assertions.
+The failed initial run and the subsequent complete pass are both retained.
+
+This slice supports one reviewed project and three gate fields. Complete project
+history, arbitrary project edits, attachments and all-module parity remain open.
+An offline draft remains durable, but live admission expires and must be obtained
+again online after restart or expiry.
+
 [module-parity.json](module-parity.json) is the current generated inventory of the
 canonical Business application. At this checkpoint it discovers 139 screens,
-113 route handlers, 273 exported server actions, 73 module feeds, 67 editor
+117 route handlers, 273 exported server actions, 73 module feeds, 67 editor
 kinds and 13 simple editors. Every route and action keeps its unverified or
 pending status until a corresponding workflow has been exercised. Navigation
 entries, generic forms, registered feeds and passing fixtures do not constitute
