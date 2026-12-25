@@ -372,12 +372,17 @@ class MainActivity : ComponentActivity() {
                 val items = mutableListOf("Saved records and pending changes", "Sync settings")
                 if (updates.supported) items.add(updates.label)
                 val studio = items.size
-                if (QuotationRuntime.key(this) != null) items.add("Create quotation on device")
+                val canCreate = QuotationRuntime.key(this) != null
+                if (canCreate) items.add("Create quotation on device")
+                val native = items.size
+                val canOpenNative = NativeDashboardActivity.available(this)
+                if (canOpenNative) items.add("Native dashboard preview")
                 AlertDialog.Builder(this).setItems(items.toTypedArray()) { _, which ->
-                    when (which) {
-                        0 -> startActivity(Intent(this, WorkspaceActivity::class.java).putExtra("path", page.path))
-                        1 -> syncSettings()
-                        studio -> web.loadUrl(origin.toString()+QuotationRuntime.PATH)
+                    when {
+                        canOpenNative && which == native -> startActivity(Intent(this, NativeDashboardActivity::class.java))
+                        which == 0 -> startActivity(Intent(this, WorkspaceActivity::class.java).putExtra("path", page.path))
+                        which == 1 -> syncSettings()
+                        canCreate && which == studio -> web.loadUrl(origin.toString()+QuotationRuntime.PATH)
                         else -> updates.check(true)
                     }
                 }.show()
