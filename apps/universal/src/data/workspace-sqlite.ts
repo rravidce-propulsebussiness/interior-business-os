@@ -153,7 +153,9 @@ export async function createSqliteWorkspacePersistence(
     options.scope.organizationId,
   ];
   const predicate = 'namespace = ? AND user_id = ? AND organization_id = ?';
+  openGuard();
   await db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;');
+  openGuard();
   const version = await db.get<{ user_version: number }>('PRAGMA user_version');
   if ((version?.user_version ?? 0) > 3)
     throw new Error('Workspace database requires a newer app');

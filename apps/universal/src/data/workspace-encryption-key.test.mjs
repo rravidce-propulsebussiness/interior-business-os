@@ -8,6 +8,7 @@ function fixture({ stored = null, files = false, failSave = false } = {}) {
   return {
     calls,
     options: {
+      assertCurrent: () => {},
       readKey: async () => (calls.push('read'), stored),
       hasLocalFiles: () => (calls.push('files'), files),
       generateKey: async () => (calls.push('generate'), key),
@@ -59,4 +60,55 @@ test('invalid keys and unreadable metadata fail closed before database access', 
   };
   await assert.rejects(withWorkspaceEncryptionKey(unreadable.options), /Cannot inspect/);
   assert.deepEqual(unreadable.calls, ['read']);
+});
+
+test('retired authority cannot access native keys', async () => {
+  const { calls, options } = fixture({ stored: key, files: true });
+  options.assertCurrent = () => {
+    throw new Error('Workspace retired');
+  };
+  await assert.rejects(withWorkspaceEncryptionKey(options), /Workspace retired/);
+  assert.deepEqual(calls, []);
+});
+
+for (const boundary of ['readKey', 'generateKey', 'saveKey']) {
+  test('retirement during ' + boundary + ' prevents database opening', async () => {
+    const { calls, options } = fixture();
+    let active = true;
+    options.assertCurrent = () => {
+      if (!active) throw new Error('Workspace retired');
+    };
+    const operation = options[boundary];
+    options[boundary] = async (...args) => {
+      const result = await operation(...args);
+      active = false;
+      return result;
+    };
+    await assert.rejects(withWorkspaceEncryptionKey(options), /Workspace retired/);
+    assert.equal(calls.includes('open'), false);
+    if (boundary !== 'saveKey') assert.equal(calls.includes('save'), false);
+    if (boundary === 'readKey') assert.deepEqual(calls, ['read']);
+  });
+}
+
+test('failed initial database open retries the same stored key', async () => {
+  const { calls, options } = fixture();
+  let stored = null;
+  options.readKey = async () => stored;
+  options.saveKey = async (value) => {
+    calls.push('save');
+    stored = value;
+  };
+  options.open = async () => {
+    throw new Error('Native database unavailable');
+  };
+  await assert.rejects(
+    withWorkspaceEncryptionKey(options),
+    /Native database unavailable/,
+  );
+  options.open = async (value) => value;
+  options.hasLocalFiles = () => true;
+  assert.equal(await withWorkspaceEncryptionKey(options), key);
+  assert.equal(calls.filter((entry) => entry === 'generate').length, 1);
+  assert.equal(calls.filter((entry) => entry === 'save').length, 1);
 });

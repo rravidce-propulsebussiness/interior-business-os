@@ -1,8 +1,9 @@
 import * as Crypto from 'expo-crypto';
 import { File } from 'expo-file-system';
-import { withWorkspaceEncryptionKey } from './workspace-encryption-key.ts';
 import * as SecureStore from 'expo-secure-store';
 import * as SQLite from 'expo-sqlite';
+import { createWorkspaceAuthorityBoundary } from './workspace-authority.ts';
+import { withWorkspaceEncryptionKey } from './workspace-encryption-key.ts';
 import {
   assertWorkspaceOptions,
   createWorkspaceStore,
@@ -65,8 +66,12 @@ export async function openWorkspaceStore(
     access: { ...options.access },
   };
   assertWorkspaceOptions(options);
+  const authority = createWorkspaceAuthorityBoundary(options);
+  const openingGuard = () => authority.assertCurrent();
+  openingGuard();
   if (!(await SecureStore.isAvailableAsync()))
     throw new Error('Secure key storage is required');
+  openingGuard();
   const digest = await Crypto.digestStringAsync(
     Crypto.CryptoDigestAlgorithm.SHA256,
     JSON.stringify([
@@ -79,6 +84,7 @@ export async function openWorkspaceStore(
   const databaseName = `business-os-v3-${options.access.kind}-${digest}.sqlite`;
   return initializeOnceAtATime(keyName, () =>
     withWorkspaceEncryptionKey({
+      assertCurrent: openingGuard,
       readKey: () => SecureStore.getItemAsync(keyName),
       hasLocalFiles: () =>
         ['', '-wal', '-shm', '-journal'].some(
@@ -101,6 +107,7 @@ export async function openWorkspaceStore(
           useNewConnection: true,
         });
         try {
+          openingGuard();
           const cipher = await db.getFirstAsync<{ cipher_version: string }>(
             'PRAGMA cipher_version',
           );
@@ -109,14 +116,18 @@ export async function openWorkspaceStore(
               'SQLCipher is required; this build cannot open workspace data',
             );
           // Strictly validated hex only. Wrong keys fail before schema writes.
+          openingGuard();
           await db.execAsync(`PRAGMA key = '${key}'`);
+          openingGuard();
           await db.getFirstAsync(
             'SELECT count(*) AS table_count FROM sqlite_master',
           );
+          openingGuard();
           const persistence = await createSqliteWorkspacePersistence(
             createSerializedWorkspaceDriver(executor(db), () => db.closeAsync()),
             options,
           );
+          openingGuard();
           return createWorkspaceStore(persistence, options);
         } catch (error) {
           await db.closeAsync();
