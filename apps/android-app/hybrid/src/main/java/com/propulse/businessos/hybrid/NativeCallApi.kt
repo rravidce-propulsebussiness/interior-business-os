@@ -14,7 +14,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
     private val origin = context.getString(R.string.business_os_origin)
     private val endpoint = origin + "/api/whatsapp/calling"
 
-    class Failure(val status: Int, message: String) : Exception(message)
+    class Failure(val status: Int, message: String, val apiResponse: Boolean = false) : Exception(message)
 
     fun get(action: String, vararg params: Pair<String, String>): JSONObject {
         val target = Uri.parse(endpoint).buildUpon()
@@ -213,9 +213,13 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
             if (cookies.getCookie(endpoint) != session) throw Failure(409, "Your session changed. Refresh the conversation.")
             // An optional preview can outlive its alert budget. Never let it replace
             // the stored login or detach Sync from its verified scope.
+            val jsonResponse = connection.contentType?.substringBefore(';')?.trim()
+                ?.equals("application/json", ignoreCase = true) == true
             if (previewOnly) {
-                if (status !in 200..299) throw Failure(status, "Preview unavailable")
-                val preview = JSONObject(input?.bufferedReader()?.use { it.readText() } ?: "{}")
+                val body = input?.bufferedReader()?.use { it.readText() } ?: "{}"
+                if (status !in 200..299) throw Failure(status, "Preview unavailable",
+                    jsonResponse && runCatching { JSONObject(body) }.isSuccess)
+                val preview = JSONObject(body)
                 if (cookies.getCookie(endpoint) != session) throw Failure(409, "Sign-in changed")
                 return preview
             }
@@ -223,7 +227,8 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
             val refreshedCookies=connection.headerFields.entries
                 .filter { it.key?.equals("Set-Cookie", true) == true }
                 .flatMap { it.value }
-            val result = runCatching { JSONObject(input?.bufferedReader()?.use { it.readText() } ?: "{}") }.getOrDefault(JSONObject())
+            val parsed = runCatching { JSONObject(input?.bufferedReader()?.use { it.readText() } ?: "{}") }
+            val result = parsed.getOrDefault(JSONObject())
             val verifiedScope = NativeSessionBinding.scope(uri.path.orEmpty(), result)
             if (cookies.getCookie(endpoint) != session) throw Failure(409, "Sign-in changed")
             if (expected != null && status in 200..299) {
@@ -234,7 +239,7 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
             refreshedCookies.forEach { value -> cookies.setCookie(endpoint, value) }
             if (status !in 200..299) {
                 val safe = result.optString("message").take(180).ifBlank { "Calling request failed ($status)" }
-                throw Failure(status, safe)
+                throw Failure(status, safe, jsonResponse && parsed.isSuccess)
             }
             val refreshed=cookies.getCookie(endpoint).orEmpty()
             if(verifiedScope!=null && (uri.path != "/api/whatsapp/calling" || verifiedScope == (expected ?: bound)) &&
@@ -243,8 +248,11 @@ internal class NativeCallApi(context: Context, private val connectionId: String,
                 // rebind storage after token rotation. Compare the exact cookie
                 // transition so an unrelated login never inherits this scope.
                 val localSession=LocalWork.session(app)
-                if(cookies.getCookie(endpoint)==refreshed)
+                if(cookies.getCookie(endpoint)==refreshed) {
                     ChatFiles.bind(app,verifiedScope,localSession)
+                    if (bound == verifiedScope)
+                        AndroidAlertRegistration.advanceVerifiedSession(app, verifiedScope, LocalWork.digest(session), localSession)
+                }
             }
             if (restore && ChatFiles.scope(app) != expected) throw Failure(409, "Sign in again to answer calls.")
             return result

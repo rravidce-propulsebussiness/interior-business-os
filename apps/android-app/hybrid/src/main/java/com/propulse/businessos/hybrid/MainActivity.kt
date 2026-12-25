@@ -880,7 +880,7 @@ class MainActivity : ComponentActivity() {
         publishSyncState()
         if(explicit || !PhoneSync.chosen(this,scope))syncSettings()
         else if(PhoneSync.enabled(this)){
-            AlertRegistrationJob.scheduleIfPending(this)
+            AndroidAlertRegistration.ensureRegistered(this)
             networkState(SavedWebsite.connected(this))
             offerFirstRunCallSetup()
         }
@@ -989,6 +989,7 @@ class MainActivity : ComponentActivity() {
                     AlertRegistrationJob.scheduleIfPending(this)
                     if(SavedWebsite.connected(this)){
                         SavedWebsite.visit(applicationContext,Uri.parse(web.url.orEmpty()),web.settings.userAgentString,true)
+                        AndroidAlertRegistration.ensureRegistered(this)
                         if (!book.isChecked || PhoneBook.granted(this)) offerFirstRunCallSetup()
                     }else Toast.makeText(this,"Sync will start when connected.",Toast.LENGTH_LONG).show()
                 }else{
@@ -1113,6 +1114,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         DocumentSync.visible=true
         if (::web.isInitialized) web.post {
+            offerFirstRunCallSetup()
             updates.resumed()
             val current = Uri.parse(web.url.orEmpty())
             if (!settingsOpen && trusted(current) && dashboard(current) && SavedWebsite.connected(this))
@@ -1136,34 +1138,52 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Android only offers a runtime Allow dialog for notifications. On Android
-     * 14+, full-screen call access has a separate, user-controlled Settings
-     * switch; never present opening Settings as permission being granted. */
-    private fun offerFirstRunCallSetup() {
-        if (Build.VERSION.SDK_INT < 33 || isFinishing || isDestroyed ||
-            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
-            NativeCallService.snapshot.phase != "idle") return
-        val page = Uri.parse(web.url.orEmpty())
-        if (!trusted(page) || !dashboard(page) || errorPanel.visibility == View.VISIBLE) return
-        val prefs = getSharedPreferences("call_permission_onboarding", MODE_PRIVATE)
-        if (prefs.getBoolean("shown_v1", false)) return
-        if(notificationPermissionReply!=null || settingsOpen || !hasWindowFocus())return
-        prefs.edit().putBoolean("shown_v1", true).apply()
-        // Sync was enabled by the user. Let Android show its runtime dialog directly.
-        if(checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
-            notificationPermissionReply={ granted -> if(granted) offerFullScreenCallSetting() }
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),NOTIFICATION_REQUEST)
-        }else offerFullScreenCallSetting()
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && ::web.isInitialized) web.post { offerFirstRunCallSetup() }
     }
 
-    private fun offerFullScreenCallSetting() {
-        if (isFinishing || isDestroyed ||
-            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+    /** Android owns both permission surfaces. Full-screen access is a separate
+     * special-access switch on Android 14+, not another app-generated dialog.
+     * One attempt per missing permission, including upgrades from shown_v1. */
+    private fun offerFirstRunCallSetup() {
+        if (Build.VERSION.SDK_INT < 33 || isFinishing || isDestroyed ||
+            !::web.isInitialized || !::errorPanel.isInitialized || !::origin.isInitialized ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            !hasWindowFocus() || settingsOpen || !PhoneSync.enabled(this) ||
+            notificationPermissionReply != null || callPermissionReply != null ||
+            contactOwner.isNotEmpty() || microphoneRequest != null ||
+            NativeCallService.snapshot.phase != "idle" || IncomingRingService.isRinging() ||
+            ActiveCallActivity.pendingStatus(this) != null) return
         val page = Uri.parse(web.url.orEmpty())
-        if (!trusted(page) || !dashboard(page)) return
-        // Android 14+ full-screen access is a user-controlled system setting.
-        // Open it from Incoming call settings, not a duplicate permission dialog.
-        web.evaluateJavascript("window.dispatchEvent(new Event('android-call-setup-completed'));", null)
+        if (!trusted(page) || !dashboard(page) || errorPanel.visibility == View.VISIBLE) return
+        AndroidAlertRegistration.ensureRegistered(this)
+        val prefs = getSharedPreferences("call_permission_onboarding", MODE_PRIVATE)
+        val action = CallNotificationSettings.status(this).onboardingAction(
+            Build.VERSION.SDK_INT,
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED,
+            prefs.getBoolean("notification_requested_v2", false),
+            prefs.getBoolean("full_screen_requested_v2", false),
+        )
+        when (action) {
+            CallNotificationReadiness.OnboardingAction.REQUEST_NOTIFICATIONS -> {
+                prefs.edit().putBoolean("notification_requested_v2", true).apply()
+                notificationPermissionReply = { granted ->
+                    if (granted && !isDestroyed && !isFinishing) {
+                        web.evaluateJavascript("window.dispatchEvent(new Event('android-call-setup-completed'));", null)
+                        web.post { offerFirstRunCallSetup() }
+                    }
+                }
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
+            }
+            CallNotificationReadiness.OnboardingAction.OPEN_FULL_SCREEN -> {
+                // The user must grant access in the real Android Settings app.
+                // Record the attempt before leaving; declining never causes a loop.
+                prefs.edit().putBoolean("full_screen_requested_v2", true).apply()
+                if (CallNotificationSettings.open(this)) notificationSettingsPage = page.toString()
+            }
+            CallNotificationReadiness.OnboardingAction.NONE -> Unit
+        }
     }
 
     private fun recoverMainPage(request:WebResourceRequest, allowSaved:Boolean) {
@@ -1462,6 +1482,11 @@ class MainActivity : ComponentActivity() {
             respondNotifications(registration.saved())
         } else if (!SavedWebsite.connected(this)) {
             finishRegistration("", registration.deferred())
+        } else if (setup && !notificationsAllowed) {
+            // A background WebView status refresh must not repeatedly request
+            // permission. The native foreground onboarding owns that request.
+            offerFirstRunCallSetup()
+            respondNotifications(registration.saved())
         } else if (enabling && Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             if (notificationPermissionReply != null) {
@@ -1469,9 +1494,13 @@ class MainActivity : ComponentActivity() {
                 return
             }
             prefs.edit().putBoolean("asked", true).apply()
+            getSharedPreferences("call_permission_onboarding", MODE_PRIVATE).edit()
+                .putBoolean("notification_requested_v2", true).apply()
             notificationPermissionReply = { granted ->
-                if (granted && web.url == page.toString()) register()
-                else respondNotifications(JSONObject().put("error", "Allow notifications in Android settings and retry"))
+                if (granted && web.url == page.toString()) {
+                    register()
+                    web.post { offerFirstRunCallSetup() }
+                } else respondNotifications(JSONObject().put("error", "Allow notifications in Android settings and retry"))
             }
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFICATION_REQUEST)
         } else if (enabling && !notificationsAllowed) {

@@ -111,7 +111,9 @@ internal class AndroidAlertRegistration(
                 return JSONObject().put("error", "Sign-in changed. Reopen this page.")
             return value.put("nativeConfigured", true)
         }
-        if (retryableStatus(status) || (status in 200..299 && value == null)) return deferred()
+        // HTML denial from the CDN is not an authenticated API sign-out.
+        if (retryableStatus(status) || (status in 200..299 && value == null) ||
+            (status in listOf(401,403) && value == null)) return deferred()
         if ((status == 401 || status == 403) && current()) revoke(context, session)
         if (operation == "subscribe") clearPending()
         return JSONObject().put("error", when (status) {
@@ -146,6 +148,7 @@ internal class AndroidAlertRegistration(
         if (refreshedSession.isBlank() || cookies.getCookie(endpoint) != refreshed) return false
         ChatFiles.bind(context, verifiedScope, refreshedSession)
         if (ChatFiles.scope(context) != verifiedScope || cookies.getCookie(endpoint) != refreshed) return false
+        if (priorScope == verifiedScope) advanceVerifiedSession(context, verifiedScope, session, refreshedSession)
         session = refreshedSession
         cookies.flush()
         return current()
@@ -161,6 +164,7 @@ internal class AndroidAlertRegistration(
         if (value.optBoolean("subscribed") && !value.optBoolean("registrationPending")) {
             prefs.edit().putBoolean("enabled", true).putString("registered_token", token)
                 .putString("registered_session", session).putString("registered_scope", ChatFiles.scope(context))
+                .putLong("last_registered_at", System.currentTimeMillis())
                 .putBoolean("registration_pending", false).remove("pending_session").remove("pending_scope").apply()
         }
         return value
@@ -172,13 +176,58 @@ internal class AndroidAlertRegistration(
         internal fun revoke(context: Context, session: String) {
             if (session.isBlank() || LocalWork.session(context) != session) return
             val prefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
-            prefs.edit().putBoolean("enabled", false)
-                .remove("registered_token").remove("registered_session").remove("registered_scope")
+            prefs.edit().putBoolean("enabled", false).putBoolean("asked", true)
+                .remove("last_registered_at").remove("registered_token").remove("registered_session").remove("registered_scope")
                 .remove("pending_session").remove("pending_scope").remove("resume_scope")
                 .putBoolean("registration_pending", false).remove("registration_generation").apply()
             runCatching { AlertRegistrationJob.cancel(context) }
             runCatching { IncomingRingService.stop() }
             runCatching { context.getSystemService(android.app.NotificationManager::class.java).cancelAll() }
+        }
+
+        /** Preserve only the same verified workspace's registration across a
+         * successful authenticated cookie refresh. A different account must
+         * register independently. No transport failure advances this lease. */
+        internal fun advanceVerifiedSession(context: Context, owner: String, previous: String, current: String) {
+            if (previous.isBlank() || current.isBlank() || previous == current ||
+                current != LocalWork.session(context) || ChatFiles.scope(context) != owner) return
+            val prefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
+            val edit = prefs.edit()
+            if (prefs.getBoolean("enabled", false) && prefs.getString("registered_scope", null) == owner &&
+                prefs.getString("registered_session", null) == previous)
+                edit.putString("registered_session", current)
+            if (prefs.getBoolean("registration_pending", false) &&
+                prefs.getString("pending_scope", null) == owner && prefs.getString("pending_session", null) == previous)
+                edit.putString("pending_session", current)
+            edit.apply()
+        }
+
+        /** Native registration repair does not depend on a dashboard WebView
+         * running JavaScript. Keep the existing consent and current workspace. */
+        internal fun ensureRegistered(context: Context) {
+            val owner = ChatFiles.scope(context)
+            val session = LocalWork.session(context)
+            if (owner.isBlank() || session.isBlank() || !PhoneSync.enabled(context, owner) ||
+                !context.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) return
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED) return
+            val prefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
+            if (hasPending(context)) {
+                AlertRegistrationJob.scheduleIfPending(context)
+                return
+            }
+            val confirmed = trustedSavedRegistration(prefs.getBoolean("enabled", false),
+                prefs.getString("registered_token", "").orEmpty(), prefs.getString("registered_session", "").orEmpty(),
+                prefs.getString("registered_scope", "").orEmpty(), session, owner)
+            val age = System.currentTimeMillis() - prefs.getLong("last_registered_at", 0L)
+            val previouslyAllowed = prefs.getBoolean("enabled", false) &&
+                prefs.getString("registered_scope", null) == owner
+            if (!previouslyAllowed && prefs.getBoolean("asked", false)) return
+            if (confirmed && age in 0L..86_400_000L) return
+            if (com.google.firebase.FirebaseApp.getApps(context).isNotEmpty())
+                runCatching { com.google.firebase.messaging.FirebaseMessaging.getInstance().isAutoInitEnabled = true }
+            AndroidAlertRegistration(context, "notification_prepare").queueRetry()
         }
 
         // FCM can start this process with no WebView. The last confirmed
@@ -187,11 +236,12 @@ internal class AndroidAlertRegistration(
             val prefs = context.getSharedPreferences("alerts", Context.MODE_PRIVATE)
             val owner = prefs.getString("registered_scope", null) ?: return null
             val identity = context.getSharedPreferences("mobile_identity", Context.MODE_PRIVATE)
-            val currentSession = LocalWork.session(context)
+            val currentSession = runCatching { LocalWork.session(context) }.getOrDefault("")
             if (currentSession.isNotEmpty() && identity.getString("session", null) != currentSession) return null
             if (!prefs.getBoolean("enabled", false) ||
                 prefs.getString("registered_token", null).isNullOrBlank() ||
                 prefs.getString("registered_session", null).isNullOrBlank() ||
+                prefs.getString("registered_session", null) != identity.getString("session", null) ||
                 owner != identity.getString("scope", null) || owner.length != 73 || owner[36] != ':' ||
                 !NativeCallUiPolicy.validConnection(owner.take(36)) ||
                 !NativeCallUiPolicy.validConnection(owner.takeLast(36)) ||

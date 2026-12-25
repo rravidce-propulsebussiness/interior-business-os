@@ -48,6 +48,7 @@ internal object HybridSync {
                 val documents = runCatching { DocumentSync.drain(app, ::current) }.getOrDefault(true)
                 if ((retry || documents) && current()) runCatching { Edits.schedule(app) }
                 if (!current()) return@execute
+                AndroidAlertRegistration.ensureRegistered(app)
                 PhoneBook.refresh(app)
                 ReplyPump.kick(app)
                 SavedWebsite.update(app, page, agent, ::current) { changed ->
