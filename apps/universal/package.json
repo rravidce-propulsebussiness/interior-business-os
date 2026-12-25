@@ -8,7 +8,7 @@
   "scripts": {
     "start": "expo start --dev-client",
     "web": "expo start --web",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit --project tsconfig.json && tsc --noEmit --project tsconfig.tests.json",
     "build:web": "expo export --platform web --output-dir dist/web && node ../../v3/scripts/build-web-offline.mjs dist/web",
     "build:android-bundle": "expo export --platform android",
     "build:ios-bundle": "expo export --platform ios",
