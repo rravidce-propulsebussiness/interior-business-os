@@ -147,6 +147,28 @@ def matches(xml, labels, editable=False):
     return list(dict.fromkeys(result))
 
 
+def system_launcher_anr_wait_button(xml):
+    """Return the Wait button center strictly for an unrelated Pixel Launcher ANR."""
+    nodes = list(ET.fromstring(xml).iter('node'))
+    if not any(
+        node.get('package') == 'android' and node.get('text') == "Pixel Launcher isn't responding"
+        for node in nodes
+    ):
+        return None
+    for node in nodes:
+        if (
+            node.get('package') == 'android'
+            and node.get('enabled') == 'true'
+            and node.get('text') == 'Wait'
+        ):
+            bounds = re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', node.get('bounds', ''))
+            if bounds:
+                x1, y1, x2, y2 = map(int, bounds.groups())
+                if x2 > x1 and y2 > y1:
+                    return ((x1 + x2) // 2, (y1 + y2) // 2)
+    return None
+
+
 def visible_presentation(xml):
     """Compare app-owned accessibility geometry and controls, not the OS chrome."""
     rows = []
@@ -268,9 +290,13 @@ class Emulator:
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             try:
-                points = matches(self.xml(), labels, editable)
+                xml = self.xml()
+                points = matches(xml, labels, editable)
                 if points:
                     return points[0]
+                anr_wait = system_launcher_anr_wait_button(xml)
+                if anr_wait:
+                    self.adb('shell', 'input', 'tap', str(anr_wait[0]), str(anr_wait[1]))
             except (subprocess.SubprocessError, RuntimeError, ET.ParseError):
                 pass
             time.sleep(1)
@@ -338,11 +364,20 @@ class Emulator:
         self.wait('Offline · saved on device')
 
 
+    def wait_global_setting(self, key, expected, timeout=15):
+        end = time.monotonic() + timeout
+        while True:
+            if self.adb('shell', 'settings', 'get', 'global', key).strip() == expected:
+                return True
+            if time.monotonic() >= end:
+                return False
+            time.sleep(0.5)
+
     def online(self):
         self.adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'disable')
         self.adb('shell', 'svc', 'wifi', 'enable')
         self.adb('shell', 'svc', 'data', 'enable')
-        if self.adb('shell', 'settings', 'get', 'global', 'airplane_mode_on').strip() != '0':
+        if not self.wait_global_setting('airplane_mode_on', '0'):
             raise RuntimeError('Airplane mode did not deactivate')
         self.wait('Network available', 'Online')
 
@@ -350,9 +385,9 @@ class Emulator:
         self.adb('shell', 'cmd', 'connectivity', 'airplane-mode', 'enable')
         self.adb('shell', 'svc', 'wifi', 'disable')
         self.adb('shell', 'svc', 'data', 'disable')
-        if self.adb('shell', 'settings', 'get', 'global', 'airplane_mode_on').strip() != '1':
+        if not self.wait_global_setting('airplane_mode_on', '1'):
             raise RuntimeError('Airplane mode did not activate')
-        if self.adb('shell', 'settings', 'get', 'global', 'wifi_on').strip() != '0':
+        if not self.wait_global_setting('wifi_on', '0'):
             raise RuntimeError('Wi-Fi did not turn off')
 
 

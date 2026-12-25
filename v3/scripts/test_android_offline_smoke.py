@@ -441,6 +441,38 @@ class Guards(unittest.TestCase):
             self.assertFalse(smoke.preserve_failure_ui(emulator, output))
         emulator.xml.assert_called_once()
 
+    def test_system_launcher_anr_wait_never_dismisses_app_dialogs(self):
+        anr_xml = (
+            '<hierarchy>'
+            '<node package="android" text="Pixel Launcher isn\'t responding" enabled="true" bounds="[133,1068][947,1131]"/>'
+            '<node package="android" text="Close app" enabled="true" bounds="[70,1170][1010,1296]"/>'
+            '<node package="android" text="Wait" enabled="true" bounds="[70,1296][1010,1422]"/>'
+            '</hierarchy>'
+        )
+        self.assertEqual(smoke.system_launcher_anr_wait_button(anr_xml), (540, 1359))
+        app_anr = anr_xml.replace('Pixel Launcher', 'Business OS')
+        self.assertIsNone(smoke.system_launcher_anr_wait_button(app_anr))
+        wrong_pkg = anr_xml.replace('package="android"', f'package="{smoke.PACKAGE}"')
+        self.assertIsNone(smoke.system_launcher_anr_wait_button(wrong_pkg))
+
+    def test_offline_waits_for_wifi_global_setting_to_settle(self):
+        emulator = object.__new__(smoke.Emulator)
+        wifi_reads = iter(['1', '1', '0'])
+        def fake_adb(*args, check=True):
+            if args == ('shell', 'settings', 'get', 'global', 'airplane_mode_on'):
+                return '1\n'
+            if args == ('shell', 'settings', 'get', 'global', 'wifi_on'):
+                return next(wifi_reads) + '\n'
+            return ''
+        emulator.adb = Mock(side_effect=fake_adb)
+        with patch.object(smoke.time, 'sleep'):
+            emulator.offline()
+        wifi_calls = [
+            call for call in emulator.adb.call_args_list
+            if call.args == ('shell', 'settings', 'get', 'global', 'wifi_on')
+        ]
+        self.assertEqual(len(wifi_calls), 3)
+
 
 if __name__ == '__main__':
     unittest.main()
