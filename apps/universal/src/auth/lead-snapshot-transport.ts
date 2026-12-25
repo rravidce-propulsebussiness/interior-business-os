@@ -141,7 +141,7 @@ function admission(
   const expiresAt = Date.parse(response.authority.expiresAt);
   let lastClock = started;
   let retired = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined = undefined;
   let unsubscribe = () => {};
   const listeners = new Set<() => void>();
   const retire = () => {

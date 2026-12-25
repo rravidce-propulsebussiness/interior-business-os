@@ -149,7 +149,9 @@ jobs:
           retention-days: 7
   android-development-compile:
     name: Compile standalone Android development preview
-    needs: universal-bundles
+    # Compile independently of browser layout checks. Every job remains part
+    # of validation; these isolated previews never sign or deploy production.
+    needs: data-foundation
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     steps:
@@ -209,7 +211,7 @@ jobs:
           retention-days: 7
   ios-simulator-compile:
     name: Compile unsigned iOS simulator application
-    needs: universal-bundles
+    needs: data-foundation
     # SDK 58 requires Xcode 26.4+. This explicit image provides Xcode 26.6.
     # Sources: docs.expo.dev/versions/v58.0.0 and actions/runner-images.
     runs-on: macos-26

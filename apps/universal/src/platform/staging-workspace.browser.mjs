@@ -204,8 +204,7 @@ before(async () => {
   await once(server, 'listening');
   origin = `http://127.0.0.1:${server.address().port}`;
   browser = await chromium.launch({
-    executablePath:
-      process.env.BUSINESS_OS_BROWSER_EXECUTABLE ?? '/tmp/chromium',
+    executablePath: process.env.BUSINESS_OS_BROWSER_EXECUTABLE,
     headless: true,
     args: ['--no-sandbox'],
   });

@@ -239,7 +239,7 @@ export function WorkspaceFrame({ children }: { children: ReactNode }) {
             </View>
           )}
         </ScrollView>
-        <View style={s.main}>
+        <View style={[s.main, wide && s.wideMain]}>
           {error && (
             <View style={s.fatal}>
               <Text accessibilityRole="alert" style={s.error}>
@@ -332,7 +332,7 @@ const s = StyleSheet.create({
   },
   testText: { fontSize: 11, lineHeight: 17, color: '#76551d' },
   body: { flex: 1 },
-  wide: { flexDirection: 'row' },
+  wide: { flexDirection: 'row', flexWrap: 'wrap' },
   sidebar: {
     flexGrow: 0,
     width: 234,
@@ -381,6 +381,10 @@ const s = StyleSheet.create({
   footerTitle: { color: '#675b54', fontWeight: '600', fontSize: 11 },
   footerBody: { color: '#8e827b', fontSize: 11, lineHeight: 17 },
   main: { flex: 1, minWidth: 0 },
+  // A resize can constrain the committed desktop layout before the dimensions
+  // hook switches navigation. Wrap the columns before squeezing forms below
+  // their usable width during that interval.
+  wideMain: { flexBasis: 320 },
   fatal: {
     margin: 20,
     padding: 20,
